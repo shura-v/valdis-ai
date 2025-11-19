@@ -3,17 +3,7 @@ import Foundation
 import Logging
 #if os(iOS)
     import UIKit
-#elseif os(macOS)
-    import AppKit
-#endif
-#if os(iOS)
-    import UIKit
-#elseif os(macOS)
-    import AppKit
-#endif
-#if os(iOS)
-    import UIKit
-#elseif os(macOS)
+#else
     import AppKit
 #endif
 
@@ -46,9 +36,7 @@ struct ChatAudioFeature {
         var isObserving = false
         var isTranscriptFinal = false
         var isPermissionPromptPresented = false
-        var pendingAutoCommit = false
-        var shouldResumeRecordingAfterAutoCommit = false
-        var shouldKeepRecordingModeOnCommit = false
+        var autoCommit = AutoCommitState()
         var activeSelectionID: String?
         var pendingConfigRestart = false
         var isPreparing = false
@@ -67,6 +55,16 @@ struct ChatAudioFeature {
 
             var message: String
             var cta: CTA
+        }
+
+        struct AutoCommitState: Equatable {
+            var isPending = false
+            var shouldResumeRecording = false
+            var shouldKeepRecordingMode = false
+
+            mutating func reset() {
+                self = .init()
+            }
         }
     }
 
@@ -134,14 +132,10 @@ struct ChatAudioFeature {
                 state.isObserving = false
                 state.isRecording = false
                 state.mode = .idle
-                state.transcript = ""
-                state.segments = []
+                state.clearTranscript()
                 state.error = nil
-                state.isTranscriptFinal = false
                 state.isPermissionPromptPresented = false
-                state.pendingAutoCommit = false
-                state.shouldResumeRecordingAfterAutoCommit = false
-                state.shouldKeepRecordingModeOnCommit = false
+                state.autoCommit.reset()
                 state.activeSelectionID = nil
                 state.pendingConfigRestart = false
                 state.isPreparing = false
@@ -215,13 +209,9 @@ struct ChatAudioFeature {
                 state.error = nil
                 state.mode = .recording
                 state.isRecording = true
-                state.transcript = ""
-                state.segments = []
-                state.isTranscriptFinal = false
+                state.clearTranscript()
                 state.shouldAutoSend = true
-                state.pendingAutoCommit = false
-                state.shouldResumeRecordingAfterAutoCommit = false
-                state.shouldKeepRecordingModeOnCommit = false
+                state.autoCommit.reset()
                 state.pendingConfigRestart = false
                 state.activeSelectionID = nil
                 state.isPreparing = true
@@ -240,9 +230,7 @@ struct ChatAudioFeature {
                 // events auto-send in the current iteration; a review UI might land later.
                 state.shouldAutoSend = false
                 state.isTranscriptFinal = false
-                state.pendingAutoCommit = false
-                state.shouldResumeRecordingAfterAutoCommit = false
-                state.shouldKeepRecordingModeOnCommit = false
+                state.autoCommit.reset()
                 state.isPreparing = false
                 state.pendingConfigRestart = false
                 state.activeSelectionID = nil
@@ -257,15 +245,11 @@ struct ChatAudioFeature {
             case .cancelTapped:
                 state.isRecording = false
                 state.mode = .idle
-                state.transcript = ""
-                state.segments = []
+                state.clearTranscript()
                 state.error = nil
                 state.shouldAutoSend = true
-                state.isTranscriptFinal = false
                 state.isPermissionPromptPresented = false
-                state.pendingAutoCommit = false
-                state.shouldResumeRecordingAfterAutoCommit = false
-                state.shouldKeepRecordingModeOnCommit = false
+                state.autoCommit.reset()
                 state.pendingConfigRestart = false
                 state.activeSelectionID = nil
                 state.isPreparing = false
@@ -299,13 +283,13 @@ struct ChatAudioFeature {
                 state.isTranscriptFinal = true
                 state.isAutoStarting = false
                 state.autoStartFailureCount = 0
-                if state.pendingAutoCommit {
-                    state.pendingAutoCommit = false
+                if state.autoCommit.isPending {
+                    state.autoCommit.isPending = false
                     return .send(.commitTranscript)
                 }
                 if state.shouldAutoSend, state.isRecording {
-                    state.shouldKeepRecordingModeOnCommit = true
-                    state.shouldResumeRecordingAfterAutoCommit = true
+                    state.autoCommit.shouldKeepRecordingMode = true
+                    state.autoCommit.shouldResumeRecording = true
                     return .merge(
                         .send(.commitTranscript),
                         .run { [whisperTranscriber] _ in
@@ -316,8 +300,8 @@ struct ChatAudioFeature {
                 return scheduleAutoCommit()
 
             case .transcriptionEvent(.finished):
-                if state.shouldResumeRecordingAfterAutoCommit {
-                    state.shouldResumeRecordingAfterAutoCommit = false
+                if state.autoCommit.shouldResumeRecording {
+                    state.autoCommit.shouldResumeRecording = false
                     guard
                         state.isRecording,
                         let sessionState = state.sessionState,
@@ -360,9 +344,7 @@ struct ChatAudioFeature {
                 state.shouldAutoSend = false
                 state.error = message
                 state.isTranscriptFinal = false
-                state.pendingAutoCommit = false
-                state.shouldResumeRecordingAfterAutoCommit = false
-                state.shouldKeepRecordingModeOnCommit = false
+                state.autoCommit.reset()
                 state.pendingConfigRestart = false
                 state.activeSelectionID = nil
                 var effects: [Effect<Action>] = [
@@ -383,16 +365,14 @@ struct ChatAudioFeature {
             case .commitTranscript:
                 let trimmed = state.transcript.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard trimmed.isEmpty == false else { return .none }
-                state.transcript = ""
-                state.segments = []
-                if state.shouldKeepRecordingModeOnCommit {
-                    state.shouldKeepRecordingModeOnCommit = false
+                state.clearTranscript()
+                if state.autoCommit.shouldKeepRecordingMode {
+                    state.autoCommit.shouldKeepRecordingMode = false
                 } else {
                     state.mode = .idle
                 }
                 state.shouldAutoSend = true
                 state.error = nil
-                state.isTranscriptFinal = false
                 return .send(.delegate(.sendMessage(trimmed)))
 
             case let .delegate(.sendMessage(message)):
@@ -470,15 +450,15 @@ struct ChatAudioFeature {
                 guard trimmed.isEmpty == false else {
                     return .cancel(id: CancelID.autoCommit)
                 }
-                state.shouldKeepRecordingModeOnCommit = state.isRecording
+                state.autoCommit.shouldKeepRecordingMode = state.isRecording
                 guard state.isRecording else {
                     return .merge(
                         .send(.commitTranscript),
                         .cancel(id: CancelID.autoCommit)
                     )
                 }
-                state.pendingAutoCommit = true
-                state.shouldResumeRecordingAfterAutoCommit = true
+                state.autoCommit.isPending = true
+                state.autoCommit.shouldResumeRecording = true
                 return .merge(
                     .run { [whisperTranscriber] _ in
                         await whisperTranscriber.stopRecording()
@@ -606,14 +586,10 @@ private extension ChatAudioFeature {
         guard state.isRecording else { return .none }
         state.isRecording = false
         state.mode = .idle
-        state.transcript = ""
-        state.segments = []
+        state.clearTranscript()
         state.error = nil
         state.shouldAutoSend = true
-        state.isTranscriptFinal = false
-        state.pendingAutoCommit = false
-        state.shouldResumeRecordingAfterAutoCommit = false
-        state.shouldKeepRecordingModeOnCommit = false
+        state.autoCommit.reset()
         state.pendingConfigRestart = false
         state.activeSelectionID = nil
         state.isPreparing = false
@@ -635,12 +611,8 @@ private extension ChatAudioFeature {
         guard state.isRecording else { return .none }
         state.isRecording = false
         state.pendingConfigRestart = true
-        state.pendingAutoCommit = false
-        state.shouldResumeRecordingAfterAutoCommit = false
-        state.shouldKeepRecordingModeOnCommit = false
-        state.isTranscriptFinal = false
-        state.transcript = ""
-        state.segments = []
+        state.autoCommit.reset()
+        state.clearTranscript()
         state.error = nil
         state.isPreparing = true
         state.isAutoStarting = false
@@ -708,6 +680,12 @@ private extension ChatAudioFeature {
 }
 
 private extension ChatAudioFeature.State {
+    mutating func clearTranscript() {
+        transcript = ""
+        segments = []
+        isTranscriptFinal = false
+    }
+
     var sttChannel: SetupAggregator.CapabilityChannels? {
         sttSnapshot.channels[.stt]
     }
@@ -783,12 +761,16 @@ private extension ChatAudioFeature {
 private func openSystemSettings() async {
 #if os(iOS)
     await MainActor.run {
-        guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
+        guard let url = URL(string: UIApplication.openSettingsURLString) else {
+            return
+        }
         UIApplication.shared.open(url)
     }
 #elseif os(macOS)
     await MainActor.run {
-        let settingsURL = URL(fileURLWithPath: "/System/Applications/System Settings.app")
+        guard let settingsURL = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone") else {
+            return
+        }
         NSWorkspace.shared.open(settingsURL)
     }
 #else

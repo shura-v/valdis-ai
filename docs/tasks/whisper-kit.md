@@ -20,7 +20,7 @@
 - Обновлять `docs/CHANGELOG.md` и документацию/README, чтобы везде фигурировало текущее название.
 
 ### 2. WhisperKit runtime client ✅
-- Добавить новый dependency (`WhisperTranscriberClient` или аналог) в `Valdis/Core/Dependencies`: обёртка над WhisperKit + `AVAudioEngine` (или `AVAudioSession` на iOS) с операциями `prepare(modelID:)`, `startRecording()`, `stopRecording()`, `transcribe(buffer:)`, `reset()`.
+- Добавить новый dependency (`WhisperTranscriberClient` или аналог) в `Valdis/Core/Dependencies`: обёртка над WhisperKit + `AVAudioEngine` (или `AVAudioSession` на iOS) с операциями `prepare(modelID:)`, `startRecording()`, `stopRecording()`, `reset()`.
 - В live-реализации внутри создать actor, который:
   - Инициализирует WhisperKit с выбранным вариантом модели (берём из `SessionState.inventory`, fallback — `STTModelSupport.defaultModel`).
   - Управляет микрофонными правами + `AVAudioEngine`, собирает PCM буферы и скармливает их в WhisperKit streaming API (см. `WhisperTranscriber` / `WhisperContext` из пакета).
