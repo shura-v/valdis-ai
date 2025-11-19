@@ -101,7 +101,7 @@ final class ChatAudioFeatureTests: XCTestCase {
             $0.sessionState = sessionState
         }
 
-        await store.send(.recordButtonTapped) {
+        await store.send(.recordButtonTapped()) {
             $0.mode = .recording
             $0.isRecording = true
             $0.isTranscriptFinal = false
@@ -181,6 +181,96 @@ final class ChatAudioFeatureTests: XCTestCase {
         sessionStream.continuation.finish()
     }
 
+    func testAutoStartTriggeredWhenAudioModeReady() async {
+        let conversationID = UUID()
+        let streamContinuation = LockedValue<AsyncStream<TranscriptionEvent>.Continuation?>(nil)
+        let sttSelection = RoleSelectionRecord(
+            capability: .stt,
+            instanceId: UUID(),
+            resourceID: "whisper-medium",
+            paramsJSON: Data(),
+            updatedAt: .now
+        )
+        let capabilityEntries: [Capability: CapabilityStore.State.Entry] = [
+            .stt: .init(selection: sttSelection, provider: nil, providers: [], installables: []),
+            .tts: .init(selection: nil, provider: nil, providers: [], installables: [])
+        ]
+        let store = TestStore(initialState: ChatAudioFeature.State()) {
+            ChatAudioFeature()
+        } withDependencies: {
+            $0.setupAggregator = SetupAggregatorClient.test()
+            $0.capabilitySessions = .noop
+            $0.whisperTranscriber = .test(
+                prepare: { _ in },
+                startRecording: {
+                    AsyncStream { continuation in
+                        streamContinuation.withValue { $0 = continuation }
+                    }
+                },
+                stopRecording: {},
+                reset: {}
+            )
+            $0.capabilityStoreDependency = .mock(entries: capabilityEntries)
+        }
+
+        let sessionState = makeSessionState(
+            phase: .connected,
+            providerKind: .whisper,
+            inventory: [
+                .sttModel(id: "whisper-medium", displayName: nil, isDefault: true)
+            ]
+        )
+        let snapshot = makeSnapshot(session: sessionState, resource: .ok)
+
+        await store.send(.activeConversationChanged(conversationID)) {
+            $0.activeConversationId = conversationID
+        }
+        await store.send(.interactionModeChanged(.audio)) {
+            $0.interaction = .audio
+        }
+        await store.send(.sttSessionUpdated(sessionState)) {
+            $0.sessionState = sessionState
+        }
+        await store.send(.setupSnapshotUpdated(snapshot)) {
+            $0.sttSnapshot = snapshot
+        }
+
+        await store.receive(.recordButtonTapped(isAutoStart: true)) {
+            $0.mode = .recording
+            $0.isRecording = true
+            $0.transcript = ""
+            $0.segments = []
+            $0.isTranscriptFinal = false
+            $0.shouldAutoSend = true
+            $0.pendingAutoCommit = false
+            $0.shouldResumeRecordingAfterAutoCommit = false
+            $0.shouldKeepRecordingModeOnCommit = false
+            $0.pendingConfigRestart = false
+            $0.activeSelectionID = nil
+            $0.isPreparing = true
+            $0.isAutoStarting = true
+        }
+
+        await store.receive(._activeSelectionUpdated("whisper-medium")) {
+            $0.activeSelectionID = "whisper-medium"
+        }
+        await store.receive(._preparedModel("whisper-medium")) {
+            $0.lastModelID = "whisper-medium"
+        }
+        await store.receive(._permissionStatusChanged(.granted)) {
+            $0.permissionStatus = .granted
+            $0.isPreparing = false
+            $0.isAutoStarting = false
+        }
+
+        streamContinuation.withValue { continuation in
+            continuation?.finish()
+            continuation = nil
+        }
+
+        await store.receive(.transcriptionEvent(.finished))
+    }
+
     func testRecordButtonFailsWhenSetupMissing() async {
         let snapshotStream = AsyncStream<SetupAggregator.Snapshot>.makeStream()
         let sessionStream = AsyncStream<SessionState>.makeStream()
@@ -218,7 +308,7 @@ final class ChatAudioFeatureTests: XCTestCase {
             $0.sessionState = sessionState
         }
 
-        await store.send(.recordButtonTapped) {
+        await store.send(.recordButtonTapped()) {
             $0.error = "Model not selected"
             $0.mode = .idle
             $0.isTranscriptFinal = false
@@ -305,7 +395,7 @@ final class ChatAudioFeatureTests: XCTestCase {
             $0.sessionState = sessionState
         }
 
-        await store.send(.recordButtonTapped) {
+        await store.send(.recordButtonTapped()) {
             $0.isRecording = true
             $0.mode = .recording
             $0.isTranscriptFinal = false
@@ -414,7 +504,7 @@ final class ChatAudioFeatureTests: XCTestCase {
             $0.sessionState = sessionState
         }
 
-        await store.send(.recordButtonTapped) {
+        await store.send(.recordButtonTapped()) {
             $0.isRecording = true
             $0.mode = .recording
             $0.isTranscriptFinal = false
@@ -536,7 +626,7 @@ final class ChatAudioFeatureTests: XCTestCase {
             $0.sessionState = sessionState
         }
 
-        await store.send(.recordButtonTapped) {
+        await store.send(.recordButtonTapped()) {
             $0.isRecording = true
             $0.mode = .recording
             $0.isTranscriptFinal = false

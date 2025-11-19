@@ -2,7 +2,7 @@ import ComposableArchitecture
 import SwiftData
 import SwiftUI
 
-enum ChatAudioInteraction {
+enum ChatAudioInteraction: Equatable {
     case text
     case audio
 }
@@ -92,17 +92,19 @@ private struct ChatInterfaceTCARenderer: View {
         let isRecording = audioStore.withState(\.isRecording)
         let isTranscriptFinal = audioStore.withState(\.isTranscriptFinal)
         let isPreparing = audioStore.withState(\.isPreparing)
+        let isAutoStarting = audioStore.withState(\.isAutoStarting)
 
         return ChatAudioInteractionView(
             transcript: transcript,
             isTranscriptFinal: isTranscriptFinal,
             isRecording: isRecording,
             isPreparing: isPreparing,
+            isAutoStarting: isAutoStarting,
             onToggleRecording: {
                 if audioStore.withState(\.isRecording) {
                     audioStore.send(.stopTapped)
                 } else {
-                    audioStore.send(.recordButtonTapped)
+                    audioStore.send(.recordButtonTapped())
                 }
             },
             onCancelTap: {

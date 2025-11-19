@@ -5,6 +5,7 @@ struct ChatAudioInteractionView: View {
     var isTranscriptFinal: Bool
     var isRecording: Bool
     var isPreparing: Bool
+    var isAutoStarting: Bool
     var onToggleRecording: () -> Void
     var onCancelTap: () -> Void
 
@@ -30,7 +31,7 @@ struct ChatAudioInteractionView: View {
             .padding(.vertical, 24)
             .padding(.horizontal, 24)
 
-            if isPreparing {
+            if isPreparing && isAutoStarting == false {
                 VStack(spacing: 8) {
                     ProgressView()
                         .progressViewStyle(.circular)

@@ -1,3 +1,8 @@
+## 2025-11-19 17:20 – Chat audio auto-start
+- ChatAudioFeature now tracks the active conversation + interaction mode, auto-starting Whisper when `.audio` is shown with a connected STT session and suppressing the preparation overlay via the new `isAutoStarting` flag.
+- MainView publishes conversation/interaction changes into the audio reducer so returning to chat immediately resumes the mic without extra taps, and ChatAudioInteractionView consumes the new flag to avoid flicker.
+- Added `ChatAudioFeatureTests.testAutoStartTriggeredWhenAudioModeReady` to lock in the autostart path alongside the existing regression suite.
+
 ## 2025-11-18 22:50 – WhisperKit silence auto-commit
 - ChatAudioFeature now keeps the mic UI live by stopping WhisperKit on the silence timer, auto-committing the flushed `.final` transcript, and immediately spinning a fresh stream (without re-preparing), with new state flags/tests covering the restart + timer wiring.
 - Recording now tears down the Whisper stream whenever SetupAggregator reports an STT issue or the session disconnects, and it auto-restarts with the latest capability selection when users change models mid-stream (tested via the new disconnect regression).
