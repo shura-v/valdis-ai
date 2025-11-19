@@ -1,6 +1,21 @@
 import ComposableArchitecture
 import Foundation
 import Logging
+#if os(iOS)
+    import UIKit
+#elseif os(macOS)
+    import AppKit
+#endif
+#if os(iOS)
+    import UIKit
+#elseif os(macOS)
+    import AppKit
+#endif
+#if os(iOS)
+    import UIKit
+#elseif os(macOS)
+    import AppKit
+#endif
 
 @Reducer
 struct ChatAudioFeature {
@@ -29,6 +44,13 @@ struct ChatAudioFeature {
         var lastModelID: String?
         var shouldAutoSend = true
         var isObserving = false
+        var isTranscriptFinal = false
+        var isPermissionPromptPresented = false
+        var pendingAutoCommit = false
+        var shouldResumeRecordingAfterAutoCommit = false
+        var shouldKeepRecordingModeOnCommit = false
+        var activeSelectionID: String?
+        var pendingConfigRestart = false
     }
 
     enum DelegateAction: Equatable {
@@ -49,18 +71,26 @@ struct ChatAudioFeature {
         case delegate(DelegateAction)
         case _preparedModel(String)
         case _permissionStatusChanged(State.PermissionStatus)
+        case permissionAlertDismissed
+        case openSettingsButtonTapped
+        case autoCommitFired
+        case _activeSelectionUpdated(String?)
+        case _selectionSnapshotEvaluated(String?)
     }
 
     @Dependency(\.setupAggregator) private var setupAggregator
     @Dependency(\.capabilitySessions) private var capabilitySessions
     @Dependency(\.whisperTranscriber) private var whisperTranscriber
     @Dependency(\.capabilityStoreDependency) private var capabilityStore
+    @Dependency(\.appSettingsOpener) private var appSettingsOpener
+    @Dependency(\.continuousClock) private var clock
     private let logger = Logger(label: "Chat.AudioFeature")
 
     private enum CancelID: Hashable {
         case setupSnapshot
         case session
         case transcription
+        case autoCommit
     }
 
     var body: some ReducerOf<Self> {
@@ -84,10 +114,18 @@ struct ChatAudioFeature {
                 state.transcript = ""
                 state.segments = []
                 state.error = nil
+                state.isTranscriptFinal = false
+                state.isPermissionPromptPresented = false
+                state.pendingAutoCommit = false
+                state.shouldResumeRecordingAfterAutoCommit = false
+                state.shouldKeepRecordingModeOnCommit = false
+                state.activeSelectionID = nil
+                state.pendingConfigRestart = false
                 return .merge(
                     .cancel(id: CancelID.setupSnapshot),
                     .cancel(id: CancelID.session),
                     .cancel(id: CancelID.transcription),
+                    .cancel(id: CancelID.autoCommit),
                     .run { [setupAggregator, whisperTranscriber] _ in
                         await setupAggregator.stop()
                         await whisperTranscriber.reset()
@@ -95,17 +133,24 @@ struct ChatAudioFeature {
                 )
 
             case let .setupSnapshotUpdated(snapshot):
+                let previousSnapshot = state.sttSnapshot
+                let wasRecording = state.isRecording
                 state.sttSnapshot = snapshot
                 if state.hasSetupIssue {
-                    state.isRecording = false
-                    state.mode = .idle
+                    return stopRecordingForInvalidState(&state, resetClient: true)
                 }
-                return .none
+                guard wasRecording else { return .none }
+                let previousChannel = previousSnapshot.channels[.stt]
+                let currentChannel = snapshot.channels[.stt]
+                if shouldRestartForSessionChange(previous: previousChannel, current: currentChannel) {
+                    return requestConfigRestart(&state)
+                }
+                return evaluateSelectionChange()
 
             case let .sttSessionUpdated(sessionState):
                 state.sessionState = sessionState
                 if sessionState.phase != .connected {
-                    state.isRecording = false
+                    return stopRecordingForInvalidState(&state, resetClient: false)
                 }
                 return .none
 
@@ -136,7 +181,13 @@ struct ChatAudioFeature {
                 state.isRecording = true
                 state.transcript = ""
                 state.segments = []
+                state.isTranscriptFinal = false
                 state.shouldAutoSend = true
+                state.pendingAutoCommit = false
+                state.shouldResumeRecordingAfterAutoCommit = false
+                state.shouldKeepRecordingModeOnCommit = false
+                state.pendingConfigRestart = false
+                state.activeSelectionID = nil
                 return startRecording(sessionState: sessionState, previousModelID: state.lastModelID)
 
             case .stopTapped:
@@ -146,9 +197,18 @@ struct ChatAudioFeature {
                 // Stopping early intentionally cancels the pending transcript — only Whisper's `.final`
                 // events auto-send in the current iteration; a review UI might land later.
                 state.shouldAutoSend = false
-                return .run { [whisperTranscriber] _ in
-                    await whisperTranscriber.stopRecording()
-                }
+                state.isTranscriptFinal = false
+                state.pendingAutoCommit = false
+                state.shouldResumeRecordingAfterAutoCommit = false
+                state.shouldKeepRecordingModeOnCommit = false
+                state.pendingConfigRestart = false
+                state.activeSelectionID = nil
+                return .merge(
+                    .cancel(id: CancelID.autoCommit),
+                    .run { [whisperTranscriber] _ in
+                        await whisperTranscriber.stopRecording()
+                    }
+                )
 
             case .cancelTapped:
                 state.isRecording = false
@@ -157,8 +217,16 @@ struct ChatAudioFeature {
                 state.segments = []
                 state.error = nil
                 state.shouldAutoSend = true
+                state.isTranscriptFinal = false
+                state.isPermissionPromptPresented = false
+                state.pendingAutoCommit = false
+                state.shouldResumeRecordingAfterAutoCommit = false
+                state.shouldKeepRecordingModeOnCommit = false
+                state.pendingConfigRestart = false
+                state.activeSelectionID = nil
                 return .merge(
                     .cancel(id: CancelID.transcription),
+                    .cancel(id: CancelID.autoCommit),
                     .run { [whisperTranscriber] _ in
                         await whisperTranscriber.reset()
                     }
@@ -169,27 +237,58 @@ struct ChatAudioFeature {
                 state.transcript = snapshot.text
                 state.segments = snapshot.segments
                 state.error = nil
+                state.isTranscriptFinal = false
                 if state.mode != .recording {
                     state.mode = .recording
                 }
-                return .none
+                return scheduleAutoCommit()
 
             case let .transcriptionEvent(.final(snapshot)):
                 state.permissionStatus = .granted
                 state.transcript = snapshot.text
                 state.segments = snapshot.segments
-                state.isRecording = false
-                state.mode = .reviewing
                 state.error = nil
-                guard state.shouldAutoSend else { return .none }
-                let trimmed = snapshot.text.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard trimmed.isEmpty == false else { return .none }
-                return .send(.commitTranscript)
+                state.isTranscriptFinal = true
+                if state.pendingAutoCommit {
+                    state.pendingAutoCommit = false
+                    return .send(.commitTranscript)
+                }
+                return scheduleAutoCommit()
 
             case .transcriptionEvent(.finished):
-                state.isRecording = false
-                if state.mode == .recording {
-                    state.mode = .reviewing
+                if state.shouldResumeRecordingAfterAutoCommit {
+                    state.shouldResumeRecordingAfterAutoCommit = false
+                    guard
+                        state.isRecording,
+                        let sessionState = state.sessionState,
+                        sessionState.phase == .connected
+                    else {
+                        state.isRecording = false
+                        state.mode = .idle
+                        return .none
+                    }
+                    return startRecording(
+                        sessionState: sessionState,
+                        previousModelID: state.lastModelID,
+                        skipPrepare: true
+                    )
+                }
+                if state.pendingConfigRestart {
+                    state.pendingConfigRestart = false
+                    guard
+                        let sessionState = state.sessionState,
+                        sessionState.phase == .connected
+                    else {
+                        state.isRecording = false
+                        state.mode = .idle
+                        return .none
+                    }
+                    state.isRecording = true
+                    state.mode = .recording
+                    return startRecording(
+                        sessionState: sessionState,
+                        previousModelID: state.lastModelID
+                    )
                 }
                 return .none
 
@@ -198,7 +297,13 @@ struct ChatAudioFeature {
                 state.mode = .idle
                 state.shouldAutoSend = false
                 state.error = message
-                return .none
+                state.isTranscriptFinal = false
+                state.pendingAutoCommit = false
+                state.shouldResumeRecordingAfterAutoCommit = false
+                state.shouldKeepRecordingModeOnCommit = false
+                state.pendingConfigRestart = false
+                state.activeSelectionID = nil
+                return .cancel(id: CancelID.autoCommit)
 
             case .transcriptionEvent:
                 return .none
@@ -208,9 +313,14 @@ struct ChatAudioFeature {
                 guard trimmed.isEmpty == false else { return .none }
                 state.transcript = ""
                 state.segments = []
-                state.mode = .idle
+                if state.shouldKeepRecordingModeOnCommit {
+                    state.shouldKeepRecordingModeOnCommit = false
+                } else {
+                    state.mode = .idle
+                }
                 state.shouldAutoSend = true
                 state.error = nil
+                state.isTranscriptFinal = false
                 return .send(.delegate(.sendMessage(trimmed)))
 
             case let .delegate(.sendMessage(message)):
@@ -221,13 +331,60 @@ struct ChatAudioFeature {
                 state.lastModelID = modelID
                 return .none
 
+            case let ._activeSelectionUpdated(selectionID):
+                state.activeSelectionID = selectionID
+                return .none
+
+            case let ._selectionSnapshotEvaluated(selectionID):
+                guard state.isRecording else { return .none }
+                guard selectionID != state.activeSelectionID else { return .none }
+                state.activeSelectionID = selectionID
+                return requestConfigRestart(&state)
+
             case let ._permissionStatusChanged(status):
                 state.permissionStatus = status
                 if status == .denied {
                     state.isRecording = false
                     state.mode = .idle
+                    state.isPermissionPromptPresented = true
+                } else {
+                    state.isPermissionPromptPresented = false
                 }
                 return .none
+
+            case .permissionAlertDismissed:
+                state.isPermissionPromptPresented = false
+                return .none
+
+            case .openSettingsButtonTapped:
+                state.isPermissionPromptPresented = false
+                return .run { [appSettingsOpener] _ in
+                    await appSettingsOpener.open()
+                }
+
+            case .autoCommitFired:
+                guard state.shouldAutoSend else {
+                    return .cancel(id: CancelID.autoCommit)
+                }
+                let trimmed = state.transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard trimmed.isEmpty == false else {
+                    return .cancel(id: CancelID.autoCommit)
+                }
+                state.shouldKeepRecordingModeOnCommit = state.isRecording
+                guard state.isRecording else {
+                    return .merge(
+                        .send(.commitTranscript),
+                        .cancel(id: CancelID.autoCommit)
+                    )
+                }
+                state.pendingAutoCommit = true
+                state.shouldResumeRecordingAfterAutoCommit = true
+                return .merge(
+                    .run { [whisperTranscriber] _ in
+                        await whisperTranscriber.stopRecording()
+                    },
+                    .cancel(id: CancelID.autoCommit)
+                )
             }
         }
     }
@@ -259,44 +416,49 @@ private extension ChatAudioFeature {
 
     func startRecording(
         sessionState: SessionState,
-        previousModelID: String?
+        previousModelID: String?,
+        skipPrepare: Bool = false
     ) -> Effect<Action> {
         let inventory = sessionState.inventory
         return .run { [capabilityStore, whisperTranscriber, logger] send in
             do {
-                let entries = await MainActor.run {
-                    let store = capabilityStore()
-                    let sttEntry = store.withState { $0.entry(for: .stt) }
-                    let ttsEntry = store.withState { $0.entry(for: .tts) }
-                    return (stt: sttEntry, tts: ttsEntry)
+                if skipPrepare == false {
+                    let entries = await MainActor.run {
+                        let store = capabilityStore()
+                        let sttEntry = store.withState { $0.entry(for: .stt) }
+                        let ttsEntry = store.withState { $0.entry(for: .tts) }
+                        return (stt: sttEntry, tts: ttsEntry)
+                    }
+
+                    let requestedModelID = entries.stt.selection?.resourceID.nonEmpty
+                    guard let fallback = Self.fallbackModelID(
+                        preferred: previousModelID,
+                        inventory: inventory
+                    ) ?? requestedModelID else {
+                        throw RecordingPreparationError.missingModelSelection
+                    }
+
+                    let resolvedModelID = requestedModelID ?? fallback
+                    let languageCode = Self.languageCode(from: entries.tts)
+                    let configuration = WhisperTranscriberClient.Configuration(
+                        modelID: requestedModelID,
+                        fallbackModelID: fallback,
+                        languageCode: languageCode
+                    )
+
+                    await send(._activeSelectionUpdated(requestedModelID))
+
+                    logger.debug(
+                        "Preparing Whisper",
+                        metadata: [
+                            "modelID": .string(resolvedModelID),
+                            "fallback": .string(fallback),
+                            "language": .string(languageCode ?? "nil")
+                        ]
+                    )
+                    try await whisperTranscriber.prepare(configuration)
+                    await send(._preparedModel(resolvedModelID))
                 }
-
-                let requestedModelID = entries.stt.selection?.resourceID.nonEmpty
-                guard let fallback = Self.fallbackModelID(
-                    preferred: previousModelID,
-                    inventory: inventory
-                ) ?? requestedModelID else {
-                    throw RecordingPreparationError.missingModelSelection
-                }
-
-                let resolvedModelID = requestedModelID ?? fallback
-                let languageCode = Self.languageCode(from: entries.tts)
-                let configuration = WhisperTranscriberClient.Configuration(
-                    modelID: requestedModelID,
-                    fallbackModelID: fallback,
-                    languageCode: languageCode
-                )
-
-                logger.debug(
-                    "Preparing Whisper",
-                    metadata: [
-                        "modelID": .string(resolvedModelID),
-                        "fallback": .string(fallback),
-                        "language": .string(languageCode ?? "nil")
-                    ]
-                )
-                try await whisperTranscriber.prepare(configuration)
-                await send(._preparedModel(resolvedModelID))
                 let events = try await whisperTranscriber.startRecording()
                 await send(._permissionStatusChanged(.granted))
                 for await event in events {
@@ -305,6 +467,7 @@ private extension ChatAudioFeature {
                 }
                 await send(.transcriptionEvent(.finished))
             } catch is CancellationError {
+                logger.info("Cancelled audio recording")
                 return
             } catch let error as WhisperTranscriberClient.WhisperTranscriberError {
                 logger.error("Transcriber error", metadata: ["reason": "\(error)"])
@@ -318,6 +481,90 @@ private extension ChatAudioFeature {
             }
         }
         .cancellable(id: CancelID.transcription, cancelInFlight: true)
+    }
+
+    func scheduleAutoCommit() -> Effect<Action> {
+        .run { [clock] send in
+            try await clock.sleep(for: .seconds(1))
+            await send(.autoCommitFired)
+        }
+        .cancellable(id: CancelID.autoCommit, cancelInFlight: true)
+    }
+
+    func evaluateSelectionChange() -> Effect<Action> {
+        .run { [capabilityStore] send in
+            let selectionID = await MainActor.run {
+                capabilityStore().withState {
+                    $0.entry(for: .stt).selection?.resourceID.nonEmpty
+                }
+            }
+            await send(._selectionSnapshotEvaluated(selectionID))
+        }
+    }
+
+    func stopRecordingForInvalidState(
+        _ state: inout State,
+        resetClient: Bool
+    ) -> Effect<Action> {
+        guard state.isRecording else { return .none }
+        state.isRecording = false
+        state.mode = .idle
+        state.transcript = ""
+        state.segments = []
+        state.error = nil
+        state.shouldAutoSend = true
+        state.isTranscriptFinal = false
+        state.pendingAutoCommit = false
+        state.shouldResumeRecordingAfterAutoCommit = false
+        state.shouldKeepRecordingModeOnCommit = false
+        state.pendingConfigRestart = false
+        state.activeSelectionID = nil
+        return .merge(
+            .cancel(id: CancelID.autoCommit),
+            .run { [whisperTranscriber] _ in
+                if resetClient {
+                    await whisperTranscriber.reset()
+                } else {
+                    await whisperTranscriber.stopRecording()
+                }
+            }
+        )
+    }
+
+    func requestConfigRestart(_ state: inout State) -> Effect<Action> {
+        guard state.isRecording else { return .none }
+        state.isRecording = false
+        state.pendingConfigRestart = true
+        state.pendingAutoCommit = false
+        state.shouldResumeRecordingAfterAutoCommit = false
+        state.shouldKeepRecordingModeOnCommit = false
+        state.isTranscriptFinal = false
+        state.transcript = ""
+        state.segments = []
+        state.error = nil
+        return .merge(
+            .cancel(id: CancelID.autoCommit),
+            .run { [whisperTranscriber] _ in
+                await whisperTranscriber.stopRecording()
+            }
+        )
+    }
+
+    func shouldRestartForSessionChange(
+        previous: SetupAggregator.CapabilityChannels?,
+        current: SetupAggregator.CapabilityChannels?
+    ) -> Bool {
+        guard let previous, let current else { return false }
+        if previous.session?.provider?.id != current.session?.provider?.id {
+            return true
+        }
+        if previous.session?.inventory != current.session?.inventory {
+            return true
+        }
+        if previous.params != current.params {
+            return true
+        }
+        return false
     }
 }
 
@@ -371,5 +618,46 @@ private extension ChatAudioFeature {
         case let .unsupportedSampleRate(rate):
             return "Unsupported audio sample rate: \(rate)."
         }
+    }
+}
+
+private func openSystemSettings() async {
+#if os(iOS)
+    await MainActor.run {
+        guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
+        UIApplication.shared.open(url)
+    }
+#elseif os(macOS)
+    await MainActor.run {
+        let settingsURL = URL(fileURLWithPath: "/System/Applications/System Settings.app")
+        NSWorkspace.shared.open(settingsURL)
+    }
+#else
+    await MainActor.run {}
+#endif
+}
+
+struct AppSettingsOpener: Sendable {
+    var open: @Sendable () async -> Void
+}
+
+extension AppSettingsOpener {
+    static let live = AppSettingsOpener {
+        await openSystemSettings()
+    }
+
+    static let noop = AppSettingsOpener {}
+}
+
+private enum AppSettingsOpenerKey: DependencyKey {
+    static let liveValue = AppSettingsOpener.live
+    static let testValue = AppSettingsOpener.noop
+    static let previewValue = AppSettingsOpener.live
+}
+
+extension DependencyValues {
+    var appSettingsOpener: AppSettingsOpener {
+        get { self[AppSettingsOpenerKey.self] }
+        set { self[AppSettingsOpenerKey.self] = newValue }
     }
 }

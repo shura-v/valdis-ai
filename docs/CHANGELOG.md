@@ -1,6 +1,14 @@
+## 2025-11-18 22:50 – WhisperKit silence auto-commit
+- ChatAudioFeature now keeps the mic UI live by stopping WhisperKit on the silence timer, auto-committing the flushed `.final` transcript, and immediately spinning a fresh stream (without re-preparing), with new state flags/tests covering the restart + timer wiring.
+- Recording now tears down the Whisper stream whenever SetupAggregator reports an STT issue or the session disconnects, and it auto-restarts with the latest capability selection when users change models mid-stream (tested via the new disconnect regression).
+- Special-token filtering is re-enabled so streaming/buffered snapshots drop tokenizer IDs ≥ `specialTokenBegin` while still stripping WhisperKit's "Waiting for speech..." placeholder before surfacing text.
+
 ## 2025-11-18 17:05 – Chat audio transcription reducer
 - Added `ChatAudioFeature` to `ChatRootFeature`, wiring it to `SetupAggregator` + `.observe(.stt)` so the audio interaction mode can gate recording on configured Whisper sessions, stream transcription events, and forward final transcripts straight into `ChatConversationFeature`.
 - Scoped `ChatInterfaceView` to the new reducer, updated the placeholder controls to drive `.recordButtonTapped`/`.stopTapped`/`.cancelTapped`, and introduced `ChatAudioFeatureTests` to cover the happy path, guard rails, and cancel/reset flows.
+
+## 2025-11-18 21:18 – WhisperKit streaming plan
+- Documented the follow-up plan in `docs/tasks/whisper-kit.md` for silence-based auto-commit (stop + immediate restart of the WhisperKit stream so the mic stays live) and for filtering Whisper special tokens by dropping any tokenizer IDs ≥ `specialTokenBegin` (parity with the CLI’s `skipSpecialTokens` flag). No code changes yet.
 
 ## 2025-11-18 13:13 – Whisper runtime client
 - Added the `TranscriptionEvent` domain type and a live `WhisperTranscriberClient` that spins up a WhisperKit streaming actor, manages microphone permission/AVAudioEngine, exposes prepare/start/stop/transcribe/reset operations, and ships deterministic test helpers.

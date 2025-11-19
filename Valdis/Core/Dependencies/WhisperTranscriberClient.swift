@@ -229,6 +229,7 @@ private final actor WhisperTranscriberRuntime {
         )
         logger.info("Preparing WhisperKit runtime", metadata: ["modelID": "\(modelID)"])
         let runtime = try await WhisperKit(config)
+        logger.info("Prepared WhisperKit runtime")
         kit = runtime
     }
 
@@ -246,10 +247,11 @@ private final actor WhisperTranscriberRuntime {
             throw WhisperTranscriberClient.WhisperTranscriberError.tokenizerUnavailable
         }
 
+        let filter = SpecialTokenFilter(tokenizer: tokenizer)
         let stateHandler: AudioStreamTranscriberCallback = { [weak self] oldState, newState in
             guard let self else { return }
-            let oldSnapshot = StreamStateSnapshot(state: oldState)
-            let newSnapshot = StreamStateSnapshot(state: newState)
+            let oldSnapshot = StreamStateSnapshot(state: oldState, filter: filter)
+            let newSnapshot = StreamStateSnapshot(state: newState, filter: filter)
             Task {
                 await self.handleStateChange(oldState: oldSnapshot, newState: newSnapshot)
             }
@@ -352,23 +354,61 @@ private extension WhisperTranscriberRuntime {
             self.unconfirmedSegments = unconfirmedSegments
         }
 
-        init(state: AudioStreamTranscriber.State) {
+        init(state: AudioStreamTranscriber.State, filter: SpecialTokenFilter) {
             self.isRecording = state.isRecording
-            self.currentText = state.currentText
-            self.confirmedSegments = Self.mapSegments(state.confirmedSegments)
-            self.unconfirmedSegments = Self.mapSegments(state.unconfirmedSegments)
+            self.currentText = filter.clean(text: state.currentText)
+            self.confirmedSegments = Self.mapSegments(state.confirmedSegments, filter: filter)
+            self.unconfirmedSegments = Self.mapSegments(state.unconfirmedSegments, filter: filter)
         }
 
-        static func mapSegments(_ segments: [TranscriptionSegment]) -> [TranscriptionEvent.Segment] {
-            segments.map {
+        static func mapSegments(
+            _ segments: [TranscriptionSegment],
+            filter: SpecialTokenFilter
+        ) -> [TranscriptionEvent.Segment] {
+            segments.map { segment in
                 TranscriptionEvent.Segment(
-                    id: $0.id,
-                    start: $0.start,
-                    end: $0.end,
-                    text: $0.text,
-                    noSpeechProbability: $0.noSpeechProb
+                    id: segment.id,
+                    start: segment.start,
+                    end: segment.end,
+                    text: filter.clean(tokens: segment.tokens, fallback: segment.text),
+                    noSpeechProbability: segment.noSpeechProb
                 )
             }
+        }
+    }
+
+    enum PlaceholderSanitizer {
+        private static let waitingForSpeechPlaceholder = "Waiting for speech..."
+
+        static func sanitize(_ text: String) -> String {
+            text == waitingForSpeechPlaceholder ? "" : text
+        }
+    }
+
+    struct SpecialTokenFilter: Sendable {
+        let tokenizer: (any WhisperTokenizer)?
+
+        private var specialTokenBegin: Int? {
+            tokenizer?.specialTokens.specialTokenBegin
+        }
+
+        func clean(tokens: [Int], fallback: String) -> String {
+            let sanitizedFallback = PlaceholderSanitizer.sanitize(fallback)
+            guard let tokenizer, let specialTokenBegin else { return sanitizedFallback }
+            let filtered = tokens.filter { $0 < specialTokenBegin }
+            guard filtered.count != tokens.count else { return sanitizedFallback }
+            guard filtered.isEmpty == false else { return "" }
+            return PlaceholderSanitizer.sanitize(tokenizer.decode(tokens: filtered))
+        }
+
+        func clean(text: String) -> String {
+            let sanitized = PlaceholderSanitizer.sanitize(text)
+            guard let tokenizer, let specialTokenBegin else { return sanitized }
+            let tokenized = tokenizer.encode(text: sanitized)
+            guard tokenized.contains(where: { $0 >= specialTokenBegin }) else { return sanitized }
+            let filtered = tokenized.filter { $0 < specialTokenBegin }
+            guard filtered.isEmpty == false else { return "" }
+            return PlaceholderSanitizer.sanitize(tokenizer.decode(tokens: filtered))
         }
     }
 
@@ -449,16 +489,23 @@ private extension WhisperTranscriberRuntime {
                 decodeOptions: decodingOptions()
             )
             let segments = results.flatMap(\.segments)
-            let mergedText = results.map(\.text).joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+            let mergedText = results
+                .map(\.text)
+                .joined(separator: " ")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let filter = SpecialTokenFilter(tokenizer: kit.tokenizer)
+            let sanitizedMergedText = filter.clean(text: mergedText)
+            let sanitizedSegments = StreamStateSnapshot.mapSegments(segments, filter: filter)
+            let fallbackText = sanitizedSegments.map(\.text).joined()
             let text: String
-            if mergedText.isEmpty {
-                text = segments.map(\.text).joined()
+            if sanitizedMergedText.isEmpty {
+                text = fallbackText
             } else {
-                text = mergedText
+                text = sanitizedMergedText
             }
             let snapshot = TranscriptionEvent.Snapshot(
                 text: text,
-                segments: StreamStateSnapshot.mapSegments(segments),
+                segments: sanitizedSegments,
                 languageCode: results.first?.language ?? languageCode
             )
             continuation.yield(.final(snapshot))
