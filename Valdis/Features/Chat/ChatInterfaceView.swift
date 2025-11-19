@@ -51,7 +51,7 @@ private struct ChatInterfaceTCARenderer: View {
     private var textInteractionView: some View {
         let conversationStore = store.scope(state: \.conversation, action: \.conversation)
         let activeConversationId = conversationStore.withState(\.activeConversationId)
-        let fallback = audioStore.withState(\.autoStartFallback)
+        let fallback = audioStore.withState(\.autoStart.fallback)
 
         return VStack(spacing: 12) {
             if let fallback {
@@ -114,11 +114,11 @@ private struct ChatInterfaceTCARenderer: View {
     }
 
     private var audioInteractionView: some View {
-        let transcript = audioStore.withState(\.transcript)
+        let transcript = audioStore.withState(\.transcript.text)
         let isRecording = audioStore.withState(\.isRecording)
-        let isTranscriptFinal = audioStore.withState(\.isTranscriptFinal)
+        let isTranscriptFinal = audioStore.withState(\.transcript.isFinal)
         let isPreparing = audioStore.withState(\.isPreparing)
-        let isAutoStarting = audioStore.withState(\.isAutoStarting)
+        let isAutoStarting = audioStore.withState(\.autoStart.isAutoStarting)
 
         return ChatAudioInteractionView(
             transcript: transcript,
@@ -155,7 +155,7 @@ private extension ChatInterfaceTCARenderer {
 
     private var audioFallbackPublisher: AnyPublisher<ChatAudioInteraction?, Never> {
         audioStore.publisher
-            .map(\.pendingInteractionFallback)
+            .map(\.autoStart.pendingInteractionFallback)
             .removeDuplicates()
             .eraseToAnyPublisher()
     }

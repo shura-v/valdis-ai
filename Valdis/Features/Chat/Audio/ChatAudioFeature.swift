@@ -27,14 +27,11 @@ struct ChatAudioFeature {
         var permissionStatus: PermissionStatus = .unknown
         var sttSnapshot = SetupAggregator.Snapshot(channels: [:])
         var sessionState: SessionState?
-        var transcript: String = ""
-        var segments: [TranscriptionEvent.Segment] = []
+        var transcript = TranscriptState()
         var isRecording = false
         var error: String?
         var lastModelID: String?
-        var shouldAutoSend = true
         var isObserving = false
-        var isTranscriptFinal = false
         var isPermissionPromptPresented = false
         var autoCommit = AutoCommitState()
         var activeSelectionID: String?
@@ -42,10 +39,10 @@ struct ChatAudioFeature {
         var isPreparing = false
         var activeConversationId: UUID?
         var interaction: ChatAudioInteraction = .text
-        var isAutoStarting = false
-        var autoStartFailureCount = 0
-        var pendingInteractionFallback: ChatAudioInteraction?
-        var autoStartFallback: AutoStartFallback?
+        var autoStart = AutoStartState()
+        var isActuallyRecording: Bool {
+            mode == .recording && isRecording
+        }
 
         struct AutoStartFallback: Equatable {
             enum CTA: Equatable {
@@ -63,6 +60,35 @@ struct ChatAudioFeature {
             var shouldKeepRecordingMode = false
 
             mutating func reset() {
+                self = .init()
+            }
+        }
+
+        struct TranscriptState: Equatable {
+            var text: String = ""
+            var segments: [TranscriptionEvent.Segment] = []
+            var isFinal = false
+            var shouldAutoSend = true
+
+            mutating func clear() {
+                text = ""
+                segments = []
+                isFinal = false
+            }
+        }
+
+        struct AutoStartState: Equatable {
+            var isAutoStarting = false
+            var failureCount = 0
+            var pendingInteractionFallback: ChatAudioInteraction?
+            var fallback: AutoStartFallback?
+
+            mutating func resetSoft() {
+                isAutoStarting = false
+                failureCount = 0
+            }
+
+            mutating func resetHard() {
                 self = .init()
             }
         }
@@ -139,10 +165,7 @@ struct ChatAudioFeature {
                 state.activeSelectionID = nil
                 state.pendingConfigRestart = false
                 state.isPreparing = false
-                state.isAutoStarting = false
-                state.autoStartFailureCount = 0
-                state.pendingInteractionFallback = nil
-                state.autoStartFallback = nil
+                state.autoStart.resetHard()
                 return .merge(
                     .cancel(id: CancelID.setupSnapshot),
                     .cancel(id: CancelID.session),
@@ -204,21 +227,22 @@ struct ChatAudioFeature {
                     return .none
                 }
                 if isAutoStart == false {
-                    state.autoStartFailureCount = 0
+                    state.autoStart.failureCount = 0
                 }
                 state.error = nil
                 state.mode = .recording
                 state.isRecording = true
                 state.clearTranscript()
-                state.shouldAutoSend = true
+                state.transcript.shouldAutoSend = true
                 state.autoCommit.reset()
                 state.pendingConfigRestart = false
                 state.activeSelectionID = nil
                 state.isPreparing = true
-                state.isAutoStarting = isAutoStart
+                state.autoStart.isAutoStarting = isAutoStart
                 if isAutoStart == false {
-                    state.autoStartFallback = nil
-                    state.pendingInteractionFallback = nil
+                    state.autoStart.resetSoft()
+                    state.autoStart.pendingInteractionFallback = nil
+                    state.autoStart.fallback = nil
                 }
                 return startRecording(sessionState: sessionState, previousModelID: state.lastModelID)
 
@@ -228,13 +252,13 @@ struct ChatAudioFeature {
                 state.mode = .reviewing
                 // Stopping early intentionally cancels the pending transcript — only Whisper's `.final`
                 // events auto-send in the current iteration; a review UI might land later.
-                state.shouldAutoSend = false
-                state.isTranscriptFinal = false
+                state.transcript.shouldAutoSend = false
+                state.transcript.isFinal = false
                 state.autoCommit.reset()
                 state.isPreparing = false
                 state.pendingConfigRestart = false
                 state.activeSelectionID = nil
-                state.isAutoStarting = false
+                state.autoStart.isAutoStarting = false
                 return .merge(
                     .cancel(id: CancelID.autoCommit),
                     .run { [whisperTranscriber] _ in
@@ -247,13 +271,13 @@ struct ChatAudioFeature {
                 state.mode = .idle
                 state.clearTranscript()
                 state.error = nil
-                state.shouldAutoSend = true
+                state.transcript.shouldAutoSend = true
                 state.isPermissionPromptPresented = false
                 state.autoCommit.reset()
                 state.pendingConfigRestart = false
                 state.activeSelectionID = nil
                 state.isPreparing = false
-                state.isAutoStarting = false
+                state.autoStart.isAutoStarting = false
                 return .merge(
                     .cancel(id: CancelID.transcription),
                     .cancel(id: CancelID.autoCommit),
@@ -264,12 +288,11 @@ struct ChatAudioFeature {
 
             case let .transcriptionEvent(.partial(snapshot)):
                 state.permissionStatus = .granted
-                state.transcript = snapshot.text
-                state.segments = snapshot.segments
+                state.transcript.text = snapshot.text
+                state.transcript.segments = snapshot.segments
                 state.error = nil
-                state.isTranscriptFinal = false
-                state.isAutoStarting = false
-                state.autoStartFailureCount = 0
+                state.transcript.isFinal = false
+                state.autoStart.resetSoft()
                 if state.mode != .recording {
                     state.mode = .recording
                 }
@@ -277,17 +300,16 @@ struct ChatAudioFeature {
 
             case let .transcriptionEvent(.final(snapshot)):
                 state.permissionStatus = .granted
-                state.transcript = snapshot.text
-                state.segments = snapshot.segments
+                state.transcript.text = snapshot.text
+                state.transcript.segments = snapshot.segments
                 state.error = nil
-                state.isTranscriptFinal = true
-                state.isAutoStarting = false
-                state.autoStartFailureCount = 0
+                state.transcript.isFinal = true
+                state.autoStart.resetSoft()
                 if state.autoCommit.isPending {
                     state.autoCommit.isPending = false
                     return .send(.commitTranscript)
                 }
-                if state.shouldAutoSend, state.isRecording {
+                if state.transcript.shouldAutoSend, state.isActuallyRecording {
                     state.autoCommit.shouldKeepRecordingMode = true
                     state.autoCommit.shouldResumeRecording = true
                     return .merge(
@@ -335,35 +357,35 @@ struct ChatAudioFeature {
                         previousModelID: state.lastModelID
                     )
                 }
-                state.isAutoStarting = false
+                state.autoStart.isAutoStarting = false
                 return .none
 
             case let .transcriptionEvent(.error(message)):
                 state.isRecording = false
                 state.mode = .idle
-                state.shouldAutoSend = false
+                state.transcript.shouldAutoSend = false
                 state.error = message
-                state.isTranscriptFinal = false
+                state.transcript.isFinal = false
                 state.autoCommit.reset()
                 state.pendingConfigRestart = false
                 state.activeSelectionID = nil
                 var effects: [Effect<Action>] = [
                     .cancel(id: CancelID.autoCommit)
                 ]
-                if state.isAutoStarting {
-                    state.autoStartFailureCount += 1
-                    if state.autoStartFailureCount >= Self.autoStartFailureThreshold {
+                if state.autoStart.isAutoStarting {
+                    state.autoStart.failureCount += 1
+                    if state.autoStart.failureCount >= Self.autoStartFailureThreshold {
                         effects.append(triggerAutoStartFallback(&state, reason: .repeatedFailure))
                     }
                 }
-                state.isAutoStarting = false
+                state.autoStart.isAutoStarting = false
                 return .merge(effects)
 
             case .transcriptionEvent:
                 return .none
 
             case .commitTranscript:
-                let trimmed = state.transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+                let trimmed = state.transcript.text.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard trimmed.isEmpty == false else { return .none }
                 state.clearTranscript()
                 if state.autoCommit.shouldKeepRecordingMode {
@@ -371,7 +393,6 @@ struct ChatAudioFeature {
                 } else {
                     state.mode = .idle
                 }
-                state.shouldAutoSend = true
                 state.error = nil
                 return .send(.delegate(.sendMessage(trimmed)))
 
@@ -403,9 +424,9 @@ struct ChatAudioFeature {
                     state.isPermissionPromptPresented = false
                 }
                 state.isPreparing = false
-                let wasAutoStarting = state.isAutoStarting
-                state.isAutoStarting = false
-                state.autoStartFailureCount = 0
+                let wasAutoStarting = state.autoStart.isAutoStarting
+                state.autoStart.isAutoStarting = false
+                state.autoStart.failureCount = 0
                 if status == .denied, wasAutoStarting {
                     return triggerAutoStartFallback(&state, reason: .permissionDenied)
                 }
@@ -428,30 +449,30 @@ struct ChatAudioFeature {
             case let .interactionModeChanged(interaction):
                 state.interaction = interaction
                 if interaction == .text {
-                    state.isAutoStarting = false
-                    state.pendingInteractionFallback = nil
+                    state.autoStart.isAutoStarting = false
+                    state.autoStart.pendingInteractionFallback = nil
                     return .none
                 }
                 return attemptAutoStartRecording(&state)
 
             case .interactionFallbackHandled:
-                state.pendingInteractionFallback = nil
+                state.autoStart.pendingInteractionFallback = nil
                 return .none
 
             case .autoStartFallbackDismissed:
-                state.autoStartFallback = nil
+                state.autoStart.fallback = nil
                 return .none
 
             case .autoCommitFired:
-                guard state.shouldAutoSend else {
+                guard state.transcript.shouldAutoSend else {
                     return .cancel(id: CancelID.autoCommit)
                 }
-                let trimmed = state.transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+                let trimmed = state.transcript.text.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard trimmed.isEmpty == false else {
                     return .cancel(id: CancelID.autoCommit)
                 }
-                state.autoCommit.shouldKeepRecordingMode = state.isRecording
-                guard state.isRecording else {
+                state.autoCommit.shouldKeepRecordingMode = state.isActuallyRecording
+                guard state.isActuallyRecording else {
                     return .merge(
                         .send(.commitTranscript),
                         .cancel(id: CancelID.autoCommit)
@@ -588,13 +609,12 @@ private extension ChatAudioFeature {
         state.mode = .idle
         state.clearTranscript()
         state.error = nil
-        state.shouldAutoSend = true
+        state.transcript.shouldAutoSend = true
         state.autoCommit.reset()
         state.pendingConfigRestart = false
         state.activeSelectionID = nil
         state.isPreparing = false
-        state.isAutoStarting = false
-        state.autoStartFailureCount = 0
+        state.autoStart.resetSoft()
         return .merge(
             .cancel(id: CancelID.autoCommit),
             .run { [whisperTranscriber] _ in
@@ -615,8 +635,7 @@ private extension ChatAudioFeature {
         state.clearTranscript()
         state.error = nil
         state.isPreparing = true
-        state.isAutoStarting = false
-        state.autoStartFailureCount = 0
+        state.autoStart.resetSoft()
         return .merge(
             .cancel(id: CancelID.autoCommit),
             .run { [whisperTranscriber] _ in
@@ -629,13 +648,13 @@ private extension ChatAudioFeature {
         guard state.interaction == .audio else { return .none }
         guard state.mode == .idle else { return .none }
         guard state.activeConversationId != nil else { return .none }
-        guard state.isRecording == false else { return .none }
+        guard state.isActuallyRecording == false else { return .none }
         guard state.isPreparing == false else { return .none }
         guard state.pendingConfigRestart == false else { return .none }
         guard state.permissionStatus != .denied else { return .none }
         guard state.hasSetupIssue == false else { return .none }
-        guard state.pendingInteractionFallback == nil else { return .none }
-        guard state.autoStartFallback == nil else { return .none }
+        guard state.autoStart.pendingInteractionFallback == nil else { return .none }
+        guard state.autoStart.fallback == nil else { return .none }
         guard
             let sessionState = state.sessionState,
             sessionState.phase == .connected,
@@ -667,23 +686,21 @@ private extension ChatAudioFeature {
         _ state: inout State,
         reason: AutoStartFallbackReason
     ) -> Effect<Action> {
-        guard state.autoStartFallback == nil else { return .none }
-        state.autoStartFallback = reason.fallback
-        state.pendingInteractionFallback = .text
+        guard state.autoStart.fallback == nil else { return .none }
+        state.autoStart.fallback = reason.fallback
+        state.autoStart.pendingInteractionFallback = .text
         state.interaction = .text
-        state.isAutoStarting = false
+        state.autoStart.isAutoStarting = false
         state.isRecording = false
         state.mode = .idle
-        state.autoStartFailureCount = 0
+        state.autoStart.failureCount = 0
         return .none
     }
 }
 
 private extension ChatAudioFeature.State {
     mutating func clearTranscript() {
-        transcript = ""
-        segments = []
-        isTranscriptFinal = false
+        transcript.clear()
     }
 
     var sttChannel: SetupAggregator.CapabilityChannels? {

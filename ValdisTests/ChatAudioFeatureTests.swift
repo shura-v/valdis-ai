@@ -104,7 +104,7 @@ final class ChatAudioFeatureTests: XCTestCase {
         await store.send(.recordButtonTapped()) {
             $0.mode = .recording
             $0.isRecording = true
-            $0.isTranscriptFinal = false
+            $0.transcript.isFinal = false
             $0.isPreparing = true
         }
 
@@ -124,8 +124,8 @@ final class ChatAudioFeatureTests: XCTestCase {
         }
         await store.receive(.transcriptionEvent(.partial(partial))) {
             $0.permissionStatus = .granted
-            $0.transcript = "hel"
-            $0.isTranscriptFinal = false
+            $0.transcript.text = "hel"
+            $0.transcript.isFinal = false
         }
 
         await clock.advance(by: .seconds(1))
@@ -137,15 +137,15 @@ final class ChatAudioFeatureTests: XCTestCase {
         }
 
         await store.receive(.transcriptionEvent(.final(final))) {
-            $0.transcript = "hello world"
-            $0.isTranscriptFinal = true
+            $0.transcript.text = "hello world"
+            $0.transcript.isFinal = true
             $0.pendingAutoCommit = false
         }
 
         await store.receive(.commitTranscript) {
             $0.mode = .recording
-            $0.transcript = ""
-            $0.isTranscriptFinal = false
+            $0.transcript.text = ""
+            $0.transcript.isFinal = false
             $0.shouldKeepRecordingModeOnCommit = false
         }
 
@@ -165,8 +165,8 @@ final class ChatAudioFeatureTests: XCTestCase {
             $0.mode = .idle
             $0.isObserving = false
             $0.error = nil
-            $0.transcript = ""
-            $0.isTranscriptFinal = false
+            $0.transcript.text = ""
+            $0.transcript.isFinal = false
             $0.isRecording = false
             $0.pendingAutoCommit = false
             $0.shouldResumeRecordingAfterAutoCommit = false
@@ -238,17 +238,17 @@ final class ChatAudioFeatureTests: XCTestCase {
         await store.receive(.recordButtonTapped(isAutoStart: true)) {
             $0.mode = .recording
             $0.isRecording = true
-            $0.transcript = ""
-            $0.segments = []
-            $0.isTranscriptFinal = false
-            $0.shouldAutoSend = true
+            $0.transcript.text = ""
+            $0.transcript.segments = []
+            $0.transcript.isFinal = false
+            $0.transcript.shouldAutoSend = true
             $0.pendingAutoCommit = false
             $0.shouldResumeRecordingAfterAutoCommit = false
             $0.shouldKeepRecordingModeOnCommit = false
             $0.pendingConfigRestart = false
             $0.activeSelectionID = nil
             $0.isPreparing = true
-            $0.isAutoStarting = true
+            $0.autoStart.isAutoStarting = true
         }
 
         await store.receive(._activeSelectionUpdated("whisper-medium")) {
@@ -260,7 +260,7 @@ final class ChatAudioFeatureTests: XCTestCase {
         await store.receive(._permissionStatusChanged(.granted)) {
             $0.permissionStatus = .granted
             $0.isPreparing = false
-            $0.isAutoStarting = false
+            $0.autoStart.isAutoStarting = false
         }
 
         streamContinuation.withValue { continuation in
@@ -273,7 +273,7 @@ final class ChatAudioFeatureTests: XCTestCase {
 
     func testAutoStartPermissionDenialTriggersFallback() async {
         var initialState = ChatAudioFeature.State()
-        initialState.isAutoStarting = true
+        initialState.autoStart.isAutoStarting = true
         initialState.isRecording = true
         initialState.mode = .recording
         initialState.interaction = .audio
@@ -288,23 +288,23 @@ final class ChatAudioFeatureTests: XCTestCase {
             $0.mode = .idle
             $0.isPermissionPromptPresented = true
             $0.isPreparing = false
-            $0.isAutoStarting = false
-            $0.autoStartFailureCount = 0
-            $0.autoStartFallback = .init(
+            $0.autoStart.isAutoStarting = false
+            $0.autoStart.failureCount = 0
+            $0.autoStart.fallback = .init(
                 message: "Голосовой ввод отключён: разрешите доступ к микрофону в настройках.",
                 cta: .openSettings
             )
-            $0.pendingInteractionFallback = .text
+            $0.autoStart.pendingInteractionFallback = .text
             $0.interaction = .text
         }
     }
 
     func testAutoStartRepeatedFailureTriggersFallbackAfterThreshold() async {
         var initialState = ChatAudioFeature.State()
-        initialState.isAutoStarting = true
+        initialState.autoStart.isAutoStarting = true
         initialState.isRecording = true
         initialState.mode = .recording
-        initialState.autoStartFailureCount = 1
+        initialState.autoStart.failureCount = 1
         initialState.interaction = .audio
 
         let store = TestStore(initialState: initialState) {
@@ -314,22 +314,22 @@ final class ChatAudioFeatureTests: XCTestCase {
         await store.send(.transcriptionEvent(.error("Failed to start"))) {
             $0.isRecording = false
             $0.mode = .idle
-            $0.shouldAutoSend = false
+            $0.transcript.shouldAutoSend = false
             $0.error = "Failed to start"
-            $0.isTranscriptFinal = false
+            $0.transcript.isFinal = false
             $0.pendingAutoCommit = false
             $0.shouldResumeRecordingAfterAutoCommit = false
             $0.shouldKeepRecordingModeOnCommit = false
             $0.pendingConfigRestart = false
             $0.activeSelectionID = nil
-            $0.autoStartFailureCount = 0
-            $0.autoStartFallback = .init(
+            $0.autoStart.failureCount = 0
+            $0.autoStart.fallback = .init(
                 message: "Не удалось автоматически включить микрофон. Продолжайте в текстовом режиме и попробуйте позже.",
                 cta: .retryAudio
             )
-            $0.pendingInteractionFallback = .text
+            $0.autoStart.pendingInteractionFallback = .text
             $0.interaction = .text
-            $0.isAutoStarting = false
+            $0.autoStart.isAutoStarting = false
         }
     }
 
@@ -429,22 +429,22 @@ final class ChatAudioFeatureTests: XCTestCase {
             continuation?.yield(.partial(partial))
         }
         await store.receive(.transcriptionEvent(.partial(partial))) {
-            $0.transcript = "hel"
-            $0.isTranscriptFinal = false
+            $0.transcript.text = "hel"
+            $0.transcript.isFinal = false
         }
 
         streamContinuation.withValue { continuation in
             continuation?.yield(.final(final))
         }
         await store.receive(.transcriptionEvent(.final(final))) {
-            $0.transcript = "hello world"
-            $0.isTranscriptFinal = true
+            $0.transcript.text = "hello world"
+            $0.transcript.isFinal = true
             $0.shouldKeepRecordingModeOnCommit = true
             $0.shouldResumeRecordingAfterAutoCommit = true
         }
         await store.receive(.commitTranscript) {
-            $0.transcript = ""
-            $0.isTranscriptFinal = false
+            $0.transcript.text = ""
+            $0.transcript.isFinal = false
             $0.shouldKeepRecordingModeOnCommit = false
         }
         await store.receive(.delegate(.sendMessage("hello world")))
@@ -510,14 +510,14 @@ final class ChatAudioFeatureTests: XCTestCase {
         await store.send(.recordButtonTapped()) {
             $0.error = "Model not selected"
             $0.mode = .idle
-            $0.isTranscriptFinal = false
+            $0.transcript.isFinal = false
         }
 
         await store.send(.onDisappear) {
             $0.isObserving = false
             $0.error = nil
-            $0.transcript = ""
-            $0.isTranscriptFinal = false
+            $0.transcript.text = ""
+            $0.transcript.isFinal = false
             $0.pendingConfigRestart = false
             $0.activeSelectionID = nil
         }
@@ -597,7 +597,7 @@ final class ChatAudioFeatureTests: XCTestCase {
         await store.send(.recordButtonTapped()) {
             $0.isRecording = true
             $0.mode = .recording
-            $0.isTranscriptFinal = false
+            $0.transcript.isFinal = false
             $0.isPreparing = true
         }
 
@@ -615,8 +615,8 @@ final class ChatAudioFeatureTests: XCTestCase {
         await store.send(.cancelTapped) {
             $0.isRecording = false
             $0.mode = .idle
-            $0.transcript = ""
-            $0.isTranscriptFinal = false
+            $0.transcript.text = ""
+            $0.transcript.isFinal = false
             $0.pendingConfigRestart = false
             $0.activeSelectionID = nil
             $0.isPreparing = false
@@ -625,8 +625,8 @@ final class ChatAudioFeatureTests: XCTestCase {
 
         await store.send(.onDisappear) {
             $0.isObserving = false
-            $0.transcript = ""
-            $0.isTranscriptFinal = false
+            $0.transcript.text = ""
+            $0.transcript.isFinal = false
             $0.pendingConfigRestart = false
             $0.activeSelectionID = nil
             $0.isPreparing = false
@@ -706,7 +706,7 @@ final class ChatAudioFeatureTests: XCTestCase {
         await store.send(.recordButtonTapped()) {
             $0.isRecording = true
             $0.mode = .recording
-            $0.isTranscriptFinal = false
+            $0.transcript.isFinal = false
             $0.isPreparing = true
         }
 
@@ -727,9 +727,9 @@ final class ChatAudioFeatureTests: XCTestCase {
         }
 
         await store.receive(.transcriptionEvent(.error("Microphone access is required for transcription."))) {
-            $0.shouldAutoSend = false
+            $0.transcript.shouldAutoSend = false
             $0.error = "Microphone access is required for transcription."
-            $0.isTranscriptFinal = false
+            $0.transcript.isFinal = false
             $0.activeSelectionID = nil
             $0.pendingConfigRestart = false
         }
@@ -741,8 +741,8 @@ final class ChatAudioFeatureTests: XCTestCase {
 
         await store.send(.onDisappear) {
             $0.isObserving = false
-            $0.transcript = ""
-            $0.isTranscriptFinal = false
+            $0.transcript.text = ""
+            $0.transcript.isFinal = false
             $0.isPermissionPromptPresented = false
             $0.error = nil
             $0.pendingConfigRestart = false
@@ -828,7 +828,7 @@ final class ChatAudioFeatureTests: XCTestCase {
         await store.send(.recordButtonTapped()) {
             $0.isRecording = true
             $0.mode = .recording
-            $0.isTranscriptFinal = false
+            $0.transcript.isFinal = false
             $0.isPreparing = true
         }
 
@@ -854,11 +854,11 @@ final class ChatAudioFeatureTests: XCTestCase {
             $0.sessionState = disconnectingState
             $0.isRecording = false
             $0.mode = .idle
-            $0.transcript = ""
-            $0.segments = []
+            $0.transcript.text = ""
+            $0.transcript.segments = []
             $0.error = nil
-            $0.shouldAutoSend = true
-            $0.isTranscriptFinal = false
+            $0.transcript.shouldAutoSend = true
+            $0.transcript.isFinal = false
             $0.pendingAutoCommit = false
             $0.shouldResumeRecordingAfterAutoCommit = false
             $0.shouldKeepRecordingModeOnCommit = false
@@ -872,8 +872,8 @@ final class ChatAudioFeatureTests: XCTestCase {
         await store.send(.onDisappear) {
             $0.isObserving = false
             $0.mode = .idle
-            $0.transcript = ""
-            $0.isTranscriptFinal = false
+            $0.transcript.text = ""
+            $0.transcript.isFinal = false
             $0.pendingConfigRestart = false
             $0.activeSelectionID = nil
             $0.isPreparing = false
