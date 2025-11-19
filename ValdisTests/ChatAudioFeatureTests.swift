@@ -271,6 +271,205 @@ final class ChatAudioFeatureTests: XCTestCase {
         await store.receive(.transcriptionEvent(.finished))
     }
 
+    func testAutoStartPermissionDenialTriggersFallback() async {
+        var initialState = ChatAudioFeature.State()
+        initialState.isAutoStarting = true
+        initialState.isRecording = true
+        initialState.mode = .recording
+        initialState.interaction = .audio
+
+        let store = TestStore(initialState: initialState) {
+            ChatAudioFeature()
+        }
+
+        await store.send(._permissionStatusChanged(.denied)) {
+            $0.permissionStatus = .denied
+            $0.isRecording = false
+            $0.mode = .idle
+            $0.isPermissionPromptPresented = true
+            $0.isPreparing = false
+            $0.isAutoStarting = false
+            $0.autoStartFailureCount = 0
+            $0.autoStartFallback = .init(
+                message: "Голосовой ввод отключён: разрешите доступ к микрофону в настройках.",
+                cta: .openSettings
+            )
+            $0.pendingInteractionFallback = .text
+            $0.interaction = .text
+        }
+    }
+
+    func testAutoStartRepeatedFailureTriggersFallbackAfterThreshold() async {
+        var initialState = ChatAudioFeature.State()
+        initialState.isAutoStarting = true
+        initialState.isRecording = true
+        initialState.mode = .recording
+        initialState.autoStartFailureCount = 1
+        initialState.interaction = .audio
+
+        let store = TestStore(initialState: initialState) {
+            ChatAudioFeature()
+        }
+
+        await store.send(.transcriptionEvent(.error("Failed to start"))) {
+            $0.isRecording = false
+            $0.mode = .idle
+            $0.shouldAutoSend = false
+            $0.error = "Failed to start"
+            $0.isTranscriptFinal = false
+            $0.pendingAutoCommit = false
+            $0.shouldResumeRecordingAfterAutoCommit = false
+            $0.shouldKeepRecordingModeOnCommit = false
+            $0.pendingConfigRestart = false
+            $0.activeSelectionID = nil
+            $0.autoStartFailureCount = 0
+            $0.autoStartFallback = .init(
+                message: "Не удалось автоматически включить микрофон. Продолжайте в текстовом режиме и попробуйте позже.",
+                cta: .retryAudio
+            )
+            $0.pendingInteractionFallback = .text
+            $0.interaction = .text
+            $0.isAutoStarting = false
+        }
+    }
+
+    func testFinalSnapshotCommitsAndRestartsWithoutTimer() async {
+        let snapshotStream = AsyncStream<SetupAggregator.Snapshot>.makeStream()
+        let sessionStream = AsyncStream<SessionState>.makeStream()
+        let clock = TestClock()
+        let prepareCount = LockedValue(0)
+        let startCount = LockedValue(0)
+        let stopCount = LockedValue(0)
+        let streamContinuation = LockedValue<AsyncStream<TranscriptionEvent>.Continuation?>(nil)
+
+        let setupAggregator = SetupAggregatorClient.test(
+            start: {},
+            stop: {},
+            subscribe: { snapshotStream.stream },
+            current: { SetupAggregator.Snapshot(channels: [:]) }
+        )
+        var capabilitySessions = CapabilitySessionsClient.noop
+        capabilitySessions.observeStream = { _, _ in sessionStream.stream }
+
+        let sttSelection = RoleSelectionRecord(
+            capability: .stt,
+            instanceId: UUID(),
+            resourceID: "whisper-medium",
+            paramsJSON: Data(),
+            updatedAt: .now
+        )
+
+        let capabilityEntries: [Capability: CapabilityStore.State.Entry] = [
+            .stt: .init(selection: sttSelection, provider: nil, providers: [], installables: []),
+            .tts: .init(selection: nil, provider: nil, providers: [], installables: [])
+        ]
+
+        let partial = TranscriptionEvent.Snapshot(text: "hel", segments: [], languageCode: "en")
+        let final = TranscriptionEvent.Snapshot(text: "hello world", segments: [], languageCode: "en")
+
+        let store = TestStore(initialState: ChatAudioFeature.State()) {
+            ChatAudioFeature()
+        } withDependencies: {
+            $0.setupAggregator = setupAggregator
+            $0.capabilitySessions = capabilitySessions
+            $0.whisperTranscriber = .test(
+                prepare: { _ in prepareCount.withValue { $0 += 1 } },
+                startRecording: {
+                    startCount.withValue { $0 += 1 }
+                    return AsyncStream { continuation in
+                        streamContinuation.withValue { $0 = continuation }
+                    }
+                },
+                stopRecording: {
+                    stopCount.withValue { $0 += 1 }
+                }
+            )
+            $0.capabilityStoreDependency = .mock(entries: capabilityEntries)
+            $0.continuousClock = clock
+        }
+
+        await store.send(.onAppear) {
+            $0.isObserving = true
+        }
+
+        let sessionState = makeSessionState(
+            phase: .connected,
+            providerKind: .whisper,
+            inventory: [.sttModel(id: "whisper-medium", displayName: nil, isDefault: true)]
+        )
+        let snapshot = makeSnapshot(session: sessionState, resource: .ok)
+        snapshotStream.continuation.yield(snapshot)
+        sessionStream.continuation.yield(sessionState)
+
+        await store.receive(.setupSnapshotUpdated(snapshot)) {
+            $0.sttSnapshot = snapshot
+        }
+        await store.receive(.sttSessionUpdated(sessionState)) {
+            $0.sessionState = sessionState
+        }
+
+        await store.send(.recordButtonTapped()) {
+            $0.isRecording = true
+            $0.mode = .recording
+            $0.isPreparing = true
+        }
+
+        await store.receive(._activeSelectionUpdated("whisper-medium")) {
+            $0.activeSelectionID = "whisper-medium"
+        }
+        await store.receive(._preparedModel("whisper-medium")) {
+            $0.lastModelID = "whisper-medium"
+        }
+        await store.receive(._permissionStatusChanged(.granted)) {
+            $0.permissionStatus = .granted
+            $0.isPreparing = false
+        }
+
+        streamContinuation.withValue { continuation in
+            continuation?.yield(.partial(partial))
+        }
+        await store.receive(.transcriptionEvent(.partial(partial))) {
+            $0.transcript = "hel"
+            $0.isTranscriptFinal = false
+        }
+
+        streamContinuation.withValue { continuation in
+            continuation?.yield(.final(final))
+        }
+        await store.receive(.transcriptionEvent(.final(final))) {
+            $0.transcript = "hello world"
+            $0.isTranscriptFinal = true
+            $0.shouldKeepRecordingModeOnCommit = true
+            $0.shouldResumeRecordingAfterAutoCommit = true
+        }
+        await store.receive(.commitTranscript) {
+            $0.transcript = ""
+            $0.isTranscriptFinal = false
+            $0.shouldKeepRecordingModeOnCommit = false
+        }
+        await store.receive(.delegate(.sendMessage("hello world")))
+
+        streamContinuation.withValue { continuation in
+            continuation?.yield(.finished)
+        }
+        await store.receive(.transcriptionEvent(.finished)) {
+            $0.shouldResumeRecordingAfterAutoCommit = false
+        }
+        await store.receive(._permissionStatusChanged(.granted))
+
+        XCTAssertEqual(stopCount.get(), 1)
+        XCTAssertEqual(startCount.get(), 2)
+
+        await store.send(.onDisappear) {
+            $0.isObserving = false
+            $0.activeSelectionID = nil
+            $0.isRecording = false
+            $0.mode = .idle
+        }
+        snapshotStream.continuation.finish()
+        sessionStream.continuation.finish()
+    }
+
     func testRecordButtonFailsWhenSetupMissing() async {
         let snapshotStream = AsyncStream<SetupAggregator.Snapshot>.makeStream()
         let sessionStream = AsyncStream<SessionState>.makeStream()

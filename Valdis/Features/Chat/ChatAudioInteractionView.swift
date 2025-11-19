@@ -93,3 +93,44 @@ private struct ChatAudioInteractionControls: View {
         .accessibilityLabel("Cancel")
     }
 }
+
+struct ChatAudioFallbackBanner: View {
+    let fallback: ChatAudioFeature.State.AutoStartFallback
+    let onDismiss: () -> Void
+    let onCTATap: () -> Void
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Голосовой ввод недоступен")
+                    .font(.headline)
+                Text(fallback.message)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 8)
+            Button(action: onCTATap) {
+                Text(fallback.cta.buttonTitle)
+                    .font(.footnote.weight(.semibold))
+            }
+            Button(action: onDismiss) {
+                Image(systemName: "xmark")
+                    .font(.footnote.weight(.semibold))
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(16)
+        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 16))
+    }
+}
+
+extension ChatAudioFeature.State.AutoStartFallback.CTA {
+    var buttonTitle: String {
+        switch self {
+        case .openSettings:
+            return "Открыть настройки"
+        case .retryAudio:
+            return "Попробовать снова"
+        }
+    }
+}

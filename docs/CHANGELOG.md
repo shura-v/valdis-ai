@@ -1,7 +1,12 @@
+## 2025-11-19 19:42 – Whisper auto segmentation
+- Silence timer + spontaneous Whisper `.final` events now both funnel through the same auto-send path: the reducer immediately commits the transcript, keeps the mic UI “on”, and restarts WhisperKit without re-preparing so users can keep speaking without taps.
+- Added `ChatAudioFeatureTests.testFinalSnapshotCommitsAndRestartsWithoutTimer` for the natural-final path and documented the completed lifecycle bullets in `docs/tasks/whisper-kit.md`.
+
 ## 2025-11-19 17:20 – Chat audio auto-start
 - ChatAudioFeature now tracks the active conversation + interaction mode, auto-starting Whisper when `.audio` is shown with a connected STT session and suppressing the preparation overlay via the new `isAutoStarting` flag.
 - MainView publishes conversation/interaction changes into the audio reducer so returning to chat immediately resumes the mic without extra taps, and ChatAudioInteractionView consumes the new flag to avoid flicker.
 - Added `ChatAudioFeatureTests.testAutoStartTriggeredWhenAudioModeReady` to lock in the autostart path alongside the existing regression suite.
+- Auto-start now fails closed: permission denials or two back-to-back preparation errors trigger a fallback banner that switches chat back to text, tells the user why the mic is off, and surfaces a CTA (open Settings or retry audio) so the recovery path stays obvious.
 
 ## 2025-11-18 22:50 – WhisperKit silence auto-commit
 - ChatAudioFeature now keeps the mic UI live by stopping WhisperKit on the silence timer, auto-committing the flushed `.final` transcript, and immediately spinning a fresh stream (without re-preparing), with new state flags/tests covering the restart + timer wiring.
