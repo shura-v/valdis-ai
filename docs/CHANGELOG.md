@@ -1,3 +1,39 @@
+## 2025-11-19 22:49 – Whisper stream teardown guards
+- WhisperTranscriberRuntime now tracks each recording session as a dedicated context (transcriber + continuation + task), stops only that context on teardown, and leaves its continuation alive until `.final/.finished` are delivered — auto-commit receives the last snapshot, and the next auto-started stream isn’t interrupted by a delayed stop.
+
+## 2025-11-19 19:42 – Whisper auto segmentation
+- Silence timer + spontaneous Whisper `.final` events now both funnel through the same auto-send path: the reducer immediately commits the transcript, keeps the mic UI “on”, and restarts WhisperKit without re-preparing so users can keep speaking without taps.
+- Added `ChatAudioFeatureTests.testFinalSnapshotCommitsAndRestartsWithoutTimer` for the natural-final path and documented the completed lifecycle bullets in `docs/tasks/whisper-kit.md`.
+
+## 2025-11-19 17:20 – Chat audio auto-start
+- ChatAudioFeature now tracks the active conversation + interaction mode, auto-starting Whisper when `.audio` is shown with a connected STT session and suppressing the preparation overlay via the new `isAutoStarting` flag.
+- MainView publishes conversation/interaction changes into the audio reducer so returning to chat immediately resumes the mic without extra taps, and ChatAudioInteractionView consumes the new flag to avoid flicker.
+- Added `ChatAudioFeatureTests.testAutoStartTriggeredWhenAudioModeReady` to lock in the autostart path alongside the existing regression suite.
+- Auto-start now fails closed: permission denials or two back-to-back preparation errors trigger a fallback banner that switches chat back to text, tells the user why the mic is off, and surfaces a CTA (open Settings or retry audio) so the recovery path stays obvious.
+
+## 2025-11-18 22:50 – WhisperKit silence auto-commit
+- ChatAudioFeature now keeps the mic UI live by stopping WhisperKit on the silence timer, auto-committing the flushed `.final` transcript, and immediately spinning a fresh stream (without re-preparing), with new state flags/tests covering the restart + timer wiring.
+- Recording now tears down the Whisper stream whenever SetupAggregator reports an STT issue or the session disconnects, and it auto-restarts with the latest capability selection when users change models mid-stream (tested via the new disconnect regression).
+- Special-token filtering is re-enabled so streaming/buffered snapshots drop tokenizer IDs ≥ `specialTokenBegin` while still stripping WhisperKit's "Waiting for speech..." placeholder before surfacing text.
+
+## 2025-11-18 17:05 – Chat audio transcription reducer
+- Added `ChatAudioFeature` to `ChatRootFeature`, wiring it to `SetupAggregator` + `.observe(.stt)` so the audio interaction mode can gate recording on configured Whisper sessions, stream transcription events, and forward final transcripts straight into `ChatConversationFeature`.
+- Scoped `ChatInterfaceView` to the new reducer, updated the placeholder controls to drive `.recordButtonTapped`/`.stopTapped`/`.cancelTapped`, and introduced `ChatAudioFeatureTests` to cover the happy path, guard rails, and cancel/reset flows.
+
+## 2025-11-18 21:18 – WhisperKit streaming plan
+- Documented the follow-up plan in `docs/tasks/whisper-kit.md` for silence-based auto-commit (stop + immediate restart of the WhisperKit stream so the mic stays live) and for filtering Whisper special tokens by dropping any tokenizer IDs ≥ `specialTokenBegin` (parity with the CLI’s `skipSpecialTokens` flag). No code changes yet.
+
+## 2025-11-18 13:13 – Whisper runtime client
+- Added the `TranscriptionEvent` domain type and a live `WhisperTranscriberClient` that spins up a WhisperKit streaming actor, manages microphone permission/AVAudioEngine, exposes prepare/start/stop/transcribe/reset operations, and ships deterministic test helpers.
+- Hooked the new client into the dependency graph (with DI wiring in `ValdisApp`) so features can request live or test transcribers directly.
+
+## 2025-11-18 11:12 – SetupAggregator base layer
+- Renamed the health aggregator type/client/dependency surface to `SetupAggregator`, updated `ValdisApp`, `SetupHealthCheckFeature`, and the setup test harness to the new dependency key, and ensured the DI helpers expose the actor under the neutral name.
+- Refreshed the WhisperKit task notes and historical changelog entries so documentation consistently references `SetupAggregator`.
+
+## 2025-11-18 10:44 – Apple TTS picker prioritizes voice quality
+- Apple TTS voice picker now reorders Premium/Enhanced voices to the top (while keeping the built-in names) so users can quickly pick the higher-fidelity options.
+
 ## 2025-11-15 16:49 – Local retry button surfaces once
 - Chat conversation banners now only reflect reducer-driven errors so conversation-state failures render once inside the placeholder row instead of twice.
 - Local providers expose the Retry affordance and `retryActiveInference` replays the latest prompt through `LocalMessageFacet`; added a dedicated unit test to cover the path.
@@ -46,8 +82,8 @@
 - `RealtimeEventEmitter.sendError` now requires either a socket or conversation target and uses `ClientHub` subscriptions to deliver `ErrorEvent`s only to the initiating client while still broadcasting `conversation.updated` to everyone.
 - Realtime routes, facets, and the inference runner plumb the conversation id through the new API, plus the tests were updated to exercise the scoped delivery path.
 
-## 2025-11-14 19:35 – Setup health aggregator stream
-- Added the `SetupHealthAggregator` actor/client pair that fuses session snapshots with capability selections, and wired `SetupHealthCheckFeature` to the new snapshot stream so the overlay updates off a single source of truth.
+## 2025-11-14 19:35 – Setup aggregator stream
+- Added the `SetupAggregator` actor/client pair that fuses session snapshots with capability selections, and wired `SetupHealthCheckFeature` to the new snapshot stream so the overlay updates off a single source of truth.
 - Updated the setup tests to drive the reducer via snapshot actions and ensured `ValdisApp` boots the aggregator alongside the other global clients.
 
 ## 2025-11-14 13:58 – Sidebar keeps chat full height

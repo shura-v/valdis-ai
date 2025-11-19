@@ -42,7 +42,7 @@ struct SetupHealthCheckFeature {
     enum Action: Equatable {
         case start
         case cancel
-        case snapshotUpdated(SetupHealthAggregator.Snapshot)
+        case snapshotUpdated(SetupAggregator.Snapshot)
         case delegate(DelegateAction)
     }
 
@@ -50,7 +50,7 @@ struct SetupHealthCheckFeature {
         case finishedSuccessfully
     }
 
-    @Dependency(\.setupHealthAggregator) private var healthAggregator
+    @Dependency(\.setupAggregator) private var setupAggregator
     @Dependency(\.continuousClock) private var clock
 
     enum CancelID: Hashable {
@@ -65,9 +65,9 @@ struct SetupHealthCheckFeature {
             state.didAnnounceSuccess = false
             return .merge(
                 .cancel(id: CancelID.successDelay),
-                .run { [healthAggregator] send in
-                    await healthAggregator.start()
-                    let stream = await healthAggregator.subscribe()
+                .run { [setupAggregator] send in
+                    await setupAggregator.start()
+                    let stream = await setupAggregator.subscribe()
                     for await snapshot in stream {
                         guard Task.isCancelled == false else { break }
                         await send(.snapshotUpdated(snapshot))
@@ -81,7 +81,7 @@ struct SetupHealthCheckFeature {
             return .merge(
                 .cancel(id: CancelID.successDelay),
                 .cancel(id: CancelID.snapshotObservation),
-                .run { [healthAggregator] _ in await healthAggregator.stop() }
+                .run { [setupAggregator] _ in await setupAggregator.stop() }
             )
 
         case let .snapshotUpdated(snapshot):
@@ -108,7 +108,7 @@ private extension SetupHealthCheckFeature.State {
 private extension SetupHealthCheckFeature {
     func update(
         _ state: inout State,
-        with snapshot: SetupHealthAggregator.Snapshot
+        with snapshot: SetupAggregator.Snapshot
     ) -> Effect<Action> {
         for (kind, channel) in snapshot.channels {
             guard var item = state.items[id: kind] else { continue }

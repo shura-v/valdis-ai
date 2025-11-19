@@ -11,18 +11,21 @@ struct ChatRootFeature {
         var session = SessionCoordinator.State()
         var realtimeObserver = RealtimeObserverFeature.State()
         var sessionState: SessionState?
+        var audio = ChatAudioFeature.State()
         init(
             list: ChatListFeature.State = .init(),
             conversation: ChatConversationFeature.State = .init(),
             session: SessionCoordinator.State = .init(),
             realtimeObserver: RealtimeObserverFeature.State = .init(),
-            sessionState: SessionState? = nil
+            sessionState: SessionState? = nil,
+            audio: ChatAudioFeature.State = .init()
         ) {
             self.list = list
             self.conversation = conversation
             self.session = session
             self.realtimeObserver = realtimeObserver
             self.sessionState = sessionState
+            self.audio = audio
         }
     }
 
@@ -36,6 +39,7 @@ struct ChatRootFeature {
         case realtimeObserver(RealtimeObserverFeature.Action)
         case _historyPipelineEvent(HistoryPipelineEvent)
         case sessionStateUpdated(SessionState)
+        case audio(ChatAudioFeature.Action)
     }
 
     @Dependency(\.chatSettings) var chatSettings
@@ -44,6 +48,9 @@ struct ChatRootFeature {
 
 
     var body: some ReducerOf<Self> {
+        Scope(state: \.audio, action: \.audio) {
+            ChatAudioFeature()
+        }
         Reduce { state, action in
             switch action {
             case .onAppear:
@@ -124,6 +131,12 @@ struct ChatRootFeature {
                     .send(.conversation(.requestHistory(shouldFlush: false)))
                 )
             case ._historyPipelineEvent:
+                return .none
+
+            case let .audio(.delegate(.sendMessage(message))):
+                return .send(.conversation(.sendText(message)))
+
+            case .audio:
                 return .none
             }
         }

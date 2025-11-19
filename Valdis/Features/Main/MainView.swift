@@ -5,6 +5,7 @@
 //  Created by Alexander Vlasov on 13. 8. 2025..
 //
 
+import Combine
 import ComposableArchitecture
 import SwiftUI
 
@@ -40,9 +41,15 @@ struct MainView: View {
         .onAppear {
             store.send(.setHealthCheckPresented(true))
             store.send(.configureInitialVisibility(horizontalSizeClass))
+            chatRootStore.send(.audio(.interactionModeChanged(viewStore.chatInteraction)))
+            let conversationId = chatRootStore.withState { $0.conversation.activeConversationId }
+            chatRootStore.send(.audio(.activeConversationChanged(conversationId)))
         }
         .onChange(of: horizontalSizeClass) { _, newValue in
             store.send(.configureInitialVisibility(newValue))
+        }
+        .onReceive(activeConversationPublisher) { conversationId in
+            chatRootStore.send(.audio(.activeConversationChanged(conversationId)))
         }
     }
 
@@ -191,6 +198,13 @@ struct MainView: View {
         sessionStateFeatureStore.withState { $0.sessionState(for: .llm) }
     }
 
+    private var activeConversationPublisher: AnyPublisher<UUID?, Never> {
+        chatRootStore.publisher
+            .map(\.conversation.activeConversationId)
+            .removeDuplicates()
+            .eraseToAnyPublisher()
+    }
+
     // MARK: - Actions
 
     private func openSettings() {
@@ -232,7 +246,10 @@ struct MainView: View {
     private var chatInteractionBinding: Binding<ChatAudioInteraction> {
         Binding(
             get: { viewStore.chatInteraction },
-            set: { store.send(.setChatInteraction($0)) }
+            set: {
+                store.send(.setChatInteraction($0))
+                chatRootStore.send(.audio(.interactionModeChanged($0)))
+            }
         )
     }
 }

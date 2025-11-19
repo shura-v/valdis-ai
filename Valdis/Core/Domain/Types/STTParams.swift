@@ -21,7 +21,11 @@ extension STTModelSupport {
 }
 
 struct STTParams: Codable, Equatable, Sendable {
-    // Empty for now
+    var languageCode: String?
+
+    init(languageCode: String? = nil) {
+        self.languageCode = languageCode
+    }
 }
 
 extension STTParams {
@@ -32,4 +36,3 @@ extension STTParams {
 
     func toData() -> Data? { try? JSONEncoder().encode(self) }
 }
-

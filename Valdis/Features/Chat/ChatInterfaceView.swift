@@ -1,8 +1,9 @@
+import Combine
 import ComposableArchitecture
 import SwiftData
 import SwiftUI
 
-enum ChatAudioInteraction {
+enum ChatAudioInteraction: Equatable {
     case text
     case audio
 }
@@ -30,6 +31,11 @@ private struct ChatInterfaceTCARenderer: View {
         content
             .task { _ = store.send(.onAppear) }
             .onDisappear { store.send(.onDisappear) }
+            .onReceive(audioFallbackPublisher) { fallbackInteraction in
+                guard let fallbackInteraction, interaction != fallbackInteraction else { return }
+                interaction = fallbackInteraction
+                audioStore.send(.interactionFallbackHandled)
+            }
     }
 
     @ViewBuilder
@@ -45,8 +51,29 @@ private struct ChatInterfaceTCARenderer: View {
     private var textInteractionView: some View {
         let conversationStore = store.scope(state: \.conversation, action: \.conversation)
         let activeConversationId = conversationStore.withState(\.activeConversationId)
+        let fallback = audioStore.withState(\.autoStart.fallback)
 
-        return VStack(spacing: 0) {
+        return VStack(spacing: 12) {
+            if let fallback {
+                ChatAudioFallbackBanner(
+                    fallback: fallback,
+                    onDismiss: {
+                        audioStore.send(.autoStartFallbackDismissed)
+                    },
+                    onCTATap: {
+                        switch fallback.cta {
+                        case .openSettings:
+                            audioStore.send(.openSettingsButtonTapped)
+                            audioStore.send(.autoStartFallbackDismissed)
+                        case .retryAudio:
+                            audioStore.send(.autoStartFallbackDismissed)
+                            interaction = .audio
+                        }
+                    }
+                )
+                .padding(.horizontal, 24)
+            }
+
             if let conversationId = activeConversationId {
                 let errorMessage = conversationStore.withState(\.presentedError)
                 let isAwaitingResponse = conversationStore.withState { state in
@@ -87,11 +114,50 @@ private struct ChatInterfaceTCARenderer: View {
     }
 
     private var audioInteractionView: some View {
-        ChatAudioInteractionControlsView(
-            onMicrophoneTap: {},
-            onCancelTap: { interaction = .text }
+        let transcript = audioStore.withState(\.transcript.text)
+        let isRecording = audioStore.withState(\.isRecording)
+        let isTranscriptFinal = audioStore.withState(\.transcript.isFinal)
+        let isPreparing = audioStore.withState(\.isPreparing)
+        let isAutoStarting = audioStore.withState(\.autoStart.isAutoStarting)
+
+        return ChatAudioInteractionView(
+            transcript: transcript,
+            isTranscriptFinal: isTranscriptFinal,
+            isRecording: isRecording,
+            isPreparing: isPreparing,
+            isAutoStarting: isAutoStarting,
+            onToggleRecording: {
+                if audioStore.withState(\.isRecording) {
+                    audioStore.send(.stopTapped)
+                } else {
+                    audioStore.send(.recordButtonTapped())
+                }
+            },
+            onCancelTap: {
+                audioStore.send(.cancelTapped)
+                interaction = .text
+            }
         )
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onAppear {
+            audioStore.send(.onAppear)
+        }
+        .onDisappear {
+            audioStore.send(.onDisappear)
+        }
+    }
+}
+
+private extension ChatInterfaceTCARenderer {
+    private var audioStore: StoreOf<ChatAudioFeature> {
+        store.scope(state: \.audio, action: \.audio)
+    }
+
+    private var audioFallbackPublisher: AnyPublisher<ChatAudioInteraction?, Never> {
+        audioStore.publisher
+            .map(\.autoStart.pendingInteractionFallback)
+            .removeDuplicates()
+            .eraseToAnyPublisher()
     }
 }
 
