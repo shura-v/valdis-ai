@@ -1,7 +1,7 @@
 import ComposableArchitecture
 import Foundation
 
-actor SetupHealthAggregator {
+actor SetupAggregator {
     struct Snapshot: Equatable, Sendable {
         var channels: [SetupHealthCheckKind: CapabilityChannels]
     }
@@ -30,6 +30,7 @@ actor SetupHealthAggregator {
     private var cachedSnapshot: Snapshot
     private var channels: [SetupHealthCheckKind: CapabilityChannels]
     private var sessionStates: [SetupHealthCheckKind: SessionState?] = [:]
+    private var activationCount = 0
 
     init(
         setupSessions: SetupSessionsClient,
@@ -45,6 +46,36 @@ actor SetupHealthAggregator {
     }
 
     func start() {
+        activationCount += 1
+        guard activationCount == 1 else { return }
+        startTasksIfNeeded()
+    }
+
+    func stop() {
+        guard activationCount > 0 else { return }
+        activationCount -= 1
+        guard activationCount == 0 else { return }
+        stopAllTasks()
+    }
+
+    func currentSnapshot() -> Snapshot {
+        cachedSnapshot
+    }
+
+    func subscribe() -> AsyncStream<Snapshot> {
+        AsyncStream { continuation in
+            let id = UUID()
+            continuations[id] = continuation
+            continuation.onTermination = { [weak self] _ in
+                Task { await self?.removeContinuation(id) }
+            }
+            continuation.yield(cachedSnapshot)
+        }
+    }
+}
+
+private extension SetupAggregator {
+    func startTasksIfNeeded() {
         guard sessionTasks.isEmpty else { return }
 
         for kind in SetupHealthCheckKind.allCases {
@@ -75,7 +106,7 @@ actor SetupHealthAggregator {
         }
     }
 
-    func stop() {
+    func stopAllTasks() {
         for task in sessionTasks.values {
             task.cancel()
         }
@@ -89,24 +120,6 @@ actor SetupHealthAggregator {
         }
         continuations.removeAll()
     }
-
-    func currentSnapshot() -> Snapshot {
-        cachedSnapshot
-    }
-
-    func subscribe() -> AsyncStream<Snapshot> {
-        AsyncStream { continuation in
-            let id = UUID()
-            continuations[id] = continuation
-            continuation.onTermination = { [weak self] _ in
-                Task { await self?.removeContinuation(id) }
-            }
-            continuation.yield(cachedSnapshot)
-        }
-    }
-}
-
-private extension SetupHealthAggregator {
     func didUpdateSession(_ session: SessionState, for kind: SetupHealthCheckKind) async {
         sessionStates[kind] = session
         await refresh(kind: kind)
@@ -207,13 +220,13 @@ private extension SetupHealthAggregator {
     }
 }
 
-extension SetupHealthAggregator.CapabilityChannels {
+extension SetupAggregator.CapabilityChannels {
     var issueMessage: String? {
         resource.issueMessage ?? params.issueMessage
     }
 }
 
-extension SetupHealthAggregator.ChannelStatus {
+extension SetupAggregator.ChannelStatus {
     var issueMessage: String? {
         switch self {
         case .notApplicable, .ok:

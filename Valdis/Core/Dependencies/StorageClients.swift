@@ -40,6 +40,7 @@ enum StorageSelectionParams: Equatable, Sendable {
     case none
     case llm(LLMParams?)
     case ttsVoice(TTSParams?)
+    case stt(STTParams?)
 }
 
 struct StorageProviderInstancesClient: Sendable {
@@ -135,6 +136,8 @@ private extension StorageSelectionClient {
                     params = value
                 case let .ttsVoice(voiceParams):
                     params = voiceParams
+                case let .stt(sttParams):
+                    params = sttParams
                 }
                 storageSelectionLogger.info(
                     "selection_write_apply",

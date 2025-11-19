@@ -110,7 +110,10 @@ struct ChatAudioInteractionToggleButton: View {
     }
 
     private var iconName: String {
-        interaction == .text ? "waveform.and.person.filled" : "bubble.left.and.text.bubble.right.fill"
+        interaction == .text
+            // ? "waveform.and.person.filled"
+            ? "waveform.badge.microphone"
+            : "bubble.left.and.text.bubble.right.fill"
     }
 
     private var buttonTitle: String {

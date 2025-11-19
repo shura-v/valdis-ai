@@ -147,6 +147,29 @@ struct WhisperSetupView: View {
             if store.installedSize == 0 {
                 modelDownloader
             }
+            Divider()
+                .padding(.vertical, 4)
+            languageSelector
+        }
+    }
+
+    private var languageSelector: some View {
+        let binding = Binding(
+            get: { store.selectedLanguageCode },
+            set: { store.send(.selectLanguage($0)) }
+        )
+
+        return VStack(alignment: .leading, spacing: 8) {
+            Picker("Language", selection: binding) {
+                ForEach(store.languageOptions) { option in
+                    Text(option.label).tag(option.code)
+                }
+            }
+            .pickerStyle(.menu)
+            .disabled(store.isDownloading || store.provider == nil)
+            Text("Defaults to your system language. You can change it anytime.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
         }
     }
     

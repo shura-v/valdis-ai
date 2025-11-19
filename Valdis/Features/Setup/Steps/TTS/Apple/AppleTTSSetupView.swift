@@ -5,6 +5,7 @@
 //  Created by Alexander Vlasov on 14. 8. 2025..
 //
 
+import AVFoundation
 import ComposableArchitecture
 import Foundation
 import SwiftUI
@@ -79,8 +80,10 @@ struct AppleTTSSetupView: View {
 
     @ViewBuilder
     private var voiceSelection: some View {
+        let pickerVoices = makePickerVoices(from: store.voicesForSelectedLanguage)
+
         Group {
-            if store.voicesForSelectedLanguage.isEmpty {
+            if pickerVoices.isEmpty {
                 Text(
                     "No enhanced or premium voices installed. See info below."
                 )
@@ -93,8 +96,8 @@ struct AppleTTSSetupView: View {
                         set: { store.send(.selectVoice($0.isEmpty ? nil : $0)) }
                     )
                 ) {
-                    ForEach(store.voicesForSelectedLanguage, id: \.id) { voice in
-                        Text(voice.name).tag(voice.id)
+                    ForEach(pickerVoices) { voice in
+                        Text(voice.displayName).tag(voice.voice.id)
                     }
                 }
                 .pickerStyle(.menu)
@@ -138,5 +141,57 @@ struct AppleTTSSetupView: View {
                 }
             #endif
         }
+    }
+}
+
+private struct ApplePickerVoice: Identifiable {
+    let voice: TTSVoice
+    let quality: AppleVoiceQuality
+
+    var id: String { voice.id }
+
+    var displayName: String { voice.name }
+}
+
+private enum AppleVoiceQuality: Int, Comparable {
+    case premium = 0
+    case enhanced = 1
+    case standard = 2
+
+    init(identifier: String) {
+        guard
+            let avVoice = AVSpeechSynthesisVoice(identifier: identifier)
+        else {
+            self = .standard
+            return
+        }
+
+        switch avVoice.quality {
+        case .premium:
+            self = .premium
+        case .enhanced:
+            self = .enhanced
+        default:
+            self = .standard
+        }
+    }
+
+    static func < (lhs: AppleVoiceQuality, rhs: AppleVoiceQuality) -> Bool {
+        lhs.rawValue < rhs.rawValue
+    }
+}
+
+extension AppleTTSSetupView {
+    private func makePickerVoices(from voices: [TTSVoice]) -> [ApplePickerVoice] {
+        voices
+            .map { voice in
+                ApplePickerVoice(voice: voice, quality: AppleVoiceQuality(identifier: voice.id))
+            }
+            .sorted { lhs, rhs in
+                if lhs.quality != rhs.quality {
+                    return lhs.quality < rhs.quality
+                }
+                return lhs.voice.name < rhs.voice.name
+            }
     }
 }
