@@ -1,3 +1,6 @@
+## 2025-11-19 22:49 – Whisper stream teardown guards
+- WhisperTranscriberRuntime now tracks each recording session as a dedicated context (transcriber + continuation + task), stops only that context on teardown, and leaves its continuation alive until `.final/.finished` are delivered — auto-commit receives the last snapshot, and the next auto-started stream isn’t interrupted by a delayed stop.
+
 ## 2025-11-19 19:42 – Whisper auto segmentation
 - Silence timer + spontaneous Whisper `.final` events now both funnel through the same auto-send path: the reducer immediately commits the transcript, keeps the mic UI “on”, and restarts WhisperKit without re-preparing so users can keep speaking without taps.
 - Added `ChatAudioFeatureTests.testFinalSnapshotCommitsAndRestartsWithoutTimer` for the natural-final path and documented the completed lifecycle bullets in `docs/tasks/whisper-kit.md`.
