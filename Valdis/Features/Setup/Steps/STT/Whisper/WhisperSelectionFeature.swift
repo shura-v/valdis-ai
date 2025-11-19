@@ -8,9 +8,19 @@
 import ComposableArchitecture
 import Foundation
 import Logging
+import WhisperKit
 
 @Reducer
 struct WhisperSelectionFeature {
+    struct LanguageOption: Equatable, Identifiable {
+        var code: String
+        var label: String
+
+        var id: String { code }
+    }
+
+    static let languageOptions: [LanguageOption] = Self.makeLanguageOptions()
+    static let defaultLanguageCode: String = Self.resolveDefaultLanguageCode()
     @ObservableState
     struct State: Equatable {
         var instanceId: UUID?
@@ -27,6 +37,8 @@ struct WhisperSelectionFeature {
         var errorMessage: String?
         var showDeleteConfirmation: Bool = false
         var pendingAutoApplyDefault: Bool = false
+        var languageOptions: [LanguageOption] = WhisperSelectionFeature.languageOptions
+        var selectedLanguageCode: String = WhisperSelectionFeature.defaultLanguageCode
 
         var supportedModels: [String] { modelSupport.supportedModels }
         var defaultModel: String { modelSupport.defaultModel }
@@ -47,6 +59,7 @@ struct WhisperSelectionFeature {
         case capabilityEntryUpdated(CapabilityStore.State.Entry)
         case refreshModelSupport
         case selectModel(String?)
+        case selectLanguage(String)
         case applySelection
         case validateSelection
         case downloadModel
@@ -133,6 +146,11 @@ struct WhisperSelectionFeature {
             state.isDownloading = false
             state.showDeleteConfirmation = false
             state.pendingAutoApplyDefault = (selection?.resourceID.nonEmpty == nil)
+            if let params = STTParams.from(data: selection?.paramsJSON), let code = params.languageCode?.nonEmpty {
+                state.selectedLanguageCode = code
+            } else if selection == nil {
+                state.selectedLanguageCode = Self.defaultLanguageCode
+            }
 
             if previousInstance != nextInstance {
                 state.modelSupport = .empty
@@ -185,9 +203,25 @@ struct WhisperSelectionFeature {
                 runApplySelection(
                     instanceId: instanceId,
                     providerKind: provider.kind,
-                    modelId: model
+                    modelId: model,
+                    languageCode: state.selectedLanguageCode
                 ),
                 .send(.validateSelection)
+            )
+
+        case let .selectLanguage(code):
+            state.selectedLanguageCode = code
+            guard let instanceId = state.instanceId, let provider = state.provider else {
+                return .none
+            }
+            guard let model = state.selectedModel, model.isEmpty == false else {
+                return .none
+            }
+            return runApplySelection(
+                instanceId: instanceId,
+                providerKind: provider.kind,
+                modelId: model,
+                languageCode: state.selectedLanguageCode
             )
 
         case .applySelection:
@@ -196,7 +230,8 @@ struct WhisperSelectionFeature {
             return runApplySelection(
                 instanceId: instanceId,
                 providerKind: provider.kind,
-                modelId: model
+                modelId: model,
+                languageCode: state.selectedLanguageCode
             )
 
         case .validateSelection:
@@ -350,7 +385,12 @@ struct WhisperSelectionFeature {
         )
     }
 
-    private func runApplySelection(instanceId: UUID, providerKind: ProviderKind, modelId: String) -> Effect<Action> {
+    private func runApplySelection(
+        instanceId: UUID,
+        providerKind: ProviderKind,
+        modelId: String,
+        languageCode: String?
+    ) -> Effect<Action> {
         .run { [logger, storageClient] _ in
             logger.info(
                 "selection_apply_requested",
@@ -360,14 +400,16 @@ struct WhisperSelectionFeature {
                     "resourceId": .string(modelId)
                 ]
             )
+            let sttParams = STTParams(languageCode: languageCode?.nonEmpty)
+            let selectionParams: StorageSelectionParams = sttParams.languageCode == nil ? .none : .stt(sttParams)
             await storageClient.selections.apply(
                 StorageSelectionWrite(
                     capability: .stt,
                     providerKind: providerKind,
                     instanceId: instanceId,
                     resourceID: modelId,
-                    params: .none,
-                    clearParams: true
+                    params: selectionParams,
+                    clearParams: sttParams.languageCode == nil
                 )
             )
             logger.info(
@@ -519,6 +561,40 @@ private extension WhisperSelectionFeature {
         let supported = sttItems.map(\.id)
         let defaultModel = sttItems.first(where: { $0.isDefault })?.id ?? supported.first ?? ""
         return STTModelSupport(defaultModel: defaultModel, supportedModels: supported)
+    }
+
+    static func makeLanguageOptions() -> [LanguageOption] {
+        var seen = Set<String>()
+        let options = Constants.languages
+            .map { key, code -> LanguageOption in
+                let normalizedCode = code.lowercased()
+                let localized = Locale.current.localizedString(forLanguageCode: normalizedCode) ?? key.capitalized
+                return LanguageOption(code: normalizedCode, label: localized)
+            }
+            .sorted { $0.label.localizedCaseInsensitiveCompare($1.label) == .orderedAscending }
+
+        return options.filter { seen.insert($0.code).inserted }
+    }
+
+    static func resolveDefaultLanguageCode() -> String {
+        let supported = Set(languageOptions.map(\.code))
+        let candidates = Locale.preferredLanguages + [Locale.current.identifier]
+        for identifier in candidates {
+            if let code = normalizedLanguageIdentifier(identifier), supported.contains(code) {
+                return code
+            }
+        }
+        return Constants.defaultLanguageCode
+    }
+
+    static func normalizedLanguageIdentifier(_ identifier: String) -> String? {
+        let lowered = identifier.lowercased()
+        if lowered.isEmpty { return nil }
+        let separators: CharacterSet = ["-", "_"]
+        if let range = lowered.rangeOfCharacter(from: separators) {
+            return String(lowered[..<range.lowerBound])
+        }
+        return lowered
     }
 }
 

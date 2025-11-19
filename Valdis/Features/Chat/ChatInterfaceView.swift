@@ -91,11 +91,13 @@ private struct ChatInterfaceTCARenderer: View {
         let transcript = audioStore.withState(\.transcript)
         let isRecording = audioStore.withState(\.isRecording)
         let isTranscriptFinal = audioStore.withState(\.isTranscriptFinal)
+        let isPreparing = audioStore.withState(\.isPreparing)
 
         return ChatAudioInteractionView(
             transcript: transcript,
             isTranscriptFinal: isTranscriptFinal,
             isRecording: isRecording,
+            isPreparing: isPreparing,
             onToggleRecording: {
                 if audioStore.withState(\.isRecording) {
                     audioStore.send(.stopTapped)

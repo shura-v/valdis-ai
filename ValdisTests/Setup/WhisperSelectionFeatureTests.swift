@@ -148,8 +148,12 @@ final class WhisperSelectionFeatureTests: XCTestCase {
         XCTAssertEqual(write.providerKind, provider.kind)
         XCTAssertEqual(write.instanceId, instanceId)
         XCTAssertEqual(write.resourceID, support.defaultModel)
-        XCTAssertEqual(write.params, .none)
-        XCTAssertTrue(write.clearParams)
+        if case let .stt(params) = write.params {
+            XCTAssertEqual(params?.languageCode, store.state.selectedLanguageCode)
+        } else {
+            XCTFail("Expected STT params in selection write")
+        }
+        XCTAssertFalse(write.clearParams)
     }
 
     func testSessionInventoryHydratesModelSupport() async {
