@@ -921,3 +921,20 @@ private func makeSessionState(
         inventory: inventory
     )
 }
+
+private extension ChatAudioFeature.State {
+    var pendingAutoCommit: Bool {
+        get { autoCommit.isPending }
+        set { autoCommit.isPending = newValue }
+    }
+
+    var shouldResumeRecordingAfterAutoCommit: Bool {
+        get { autoCommit.shouldResumeRecording }
+        set { autoCommit.shouldResumeRecording = newValue }
+    }
+
+    var shouldKeepRecordingModeOnCommit: Bool {
+        get { autoCommit.shouldKeepRecordingMode }
+        set { autoCommit.shouldKeepRecordingMode = newValue }
+    }
+}

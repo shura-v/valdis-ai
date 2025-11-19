@@ -8,7 +8,6 @@ struct WhisperTranscriberClient: Sendable {
     var prepare: @Sendable (_ configuration: Configuration) async throws -> Void
     var startRecording: @Sendable () async throws -> AsyncStream<TranscriptionEvent>
     var stopRecording: @Sendable () async -> Void
-    var transcribe: @Sendable (_ buffer: AudioBuffer) async throws -> AsyncStream<TranscriptionEvent>
     var reset: @Sendable () async -> Void
 }
 
@@ -32,32 +31,6 @@ extension WhisperTranscriberClient {
     struct AudioBuffer: Equatable, Sendable {
         var samples: [Float]
         var sampleRate: Double
-
-        init(samples: [Float], sampleRate: Double = Double(WhisperKit.sampleRate)) {
-            self.samples = samples
-            self.sampleRate = sampleRate
-        }
-
-        init?(pcmBuffer: AVAudioPCMBuffer) {
-            guard let channelData = pcmBuffer.floatChannelData else { return nil }
-            let channelCount = Int(pcmBuffer.format.channelCount)
-            let frameLength = Int(pcmBuffer.frameLength)
-            if channelCount == 0 || frameLength == 0 {
-                return nil
-            }
-
-            var monoSamples = [Float](repeating: 0, count: frameLength)
-            let divisor = Float(channelCount)
-            for frame in 0..<frameLength {
-                var mixed: Float = 0
-                for channelIndex in 0..<channelCount {
-                    mixed += channelData[channelIndex][frame]
-                }
-                monoSamples[frame] = mixed / divisor
-            }
-
-            self.init(samples: monoSamples, sampleRate: Double(pcmBuffer.format.sampleRate))
-        }
     }
 }
 
@@ -106,9 +79,6 @@ extension WhisperTranscriberClient {
             stopRecording: {
                 await runtime.stopRecording()
             },
-            transcribe: { buffer in
-                try await runtime.transcribe(buffer: buffer)
-            },
             reset: {
                 await runtime.reset()
             }
@@ -123,18 +93,12 @@ extension WhisperTranscriberClient {
             }
         },
         stopRecording: @escaping @Sendable () async -> Void = {},
-        transcribe: @escaping @Sendable (_ buffer: AudioBuffer) async throws -> AsyncStream<TranscriptionEvent> = { _ in
-            AsyncStream { continuation in
-                continuation.finish()
-            }
-        },
         reset: @escaping @Sendable () async -> Void = {}
     ) -> Self {
         Self(
             prepare: prepare,
             startRecording: startRecording,
             stopRecording: stopRecording,
-            transcribe: transcribe,
             reset: reset
         )
     }
@@ -150,10 +114,6 @@ extension WhisperTranscriberClient {
         stopRecording: {
             XCTFail("WhisperTranscriberClient.stopRecording is unimplemented")
         },
-        transcribe: { _ in
-            XCTFail("WhisperTranscriberClient.transcribe is unimplemented")
-            return AsyncStream { $0.finish() }
-        },
         reset: {
             XCTFail("WhisperTranscriberClient.reset is unimplemented")
         }
@@ -164,20 +124,6 @@ extension WhisperTranscriberClient {
     static func deterministic(events: [TranscriptionEvent]) -> Self {
         Self.test(
             startRecording: {
-                AsyncStream { continuation in
-                    let task = Task {
-                        for event in events {
-                            continuation.yield(event)
-                            try? await Task.sleep(nanoseconds: 10_000)
-                        }
-                        continuation.finish()
-                    }
-                    continuation.onTermination = { _ in
-                        task.cancel()
-                    }
-                }
-            },
-            transcribe: { _ in
                 AsyncStream { continuation in
                     let task = Task {
                         for event in events {
@@ -322,27 +268,6 @@ private final actor WhisperTranscriberRuntime {
         await context.transcriber.stopStreamTranscription()
         await context.task?.value
         await finishContext(id: streamID)
-    }
-
-    func transcribe(buffer: WhisperTranscriberClient.AudioBuffer) async throws -> AsyncStream<TranscriptionEvent> {
-        guard kit != nil else {
-            throw WhisperTranscriberClient.WhisperTranscriberError.notPrepared
-        }
-        guard buffer.sampleRate == Double(WhisperKit.sampleRate) else {
-            throw WhisperTranscriberClient.WhisperTranscriberError.unsupportedSampleRate(buffer.sampleRate)
-        }
-        let samples = buffer.samples
-        return AsyncStream { continuation in
-            let task = Task {
-                await self.performBufferTranscription(
-                    samples: samples,
-                    continuation: continuation
-                )
-            }
-            continuation.onTermination = { _ in
-                task.cancel()
-            }
-        }
     }
 
     func reset() async {
@@ -492,55 +417,6 @@ private extension WhisperTranscriberRuntime {
         return confirmed + pending + state.currentText
     }
 
-    func performBufferTranscription(
-        samples: [Float],
-        continuation: AsyncStream<TranscriptionEvent>.Continuation
-    ) async {
-        do {
-            try Task.checkCancellation()
-            guard let kit else {
-                continuation.yield(.error("Transcriber reset during buffer processing"))
-                continuation.yield(.finished)
-                continuation.finish()
-                return
-            }
-            let results = try await kit.transcribe(
-                audioArray: samples,
-                decodeOptions: decodingOptions()
-            )
-            let segments = results.flatMap(\.segments)
-            let mergedText = results
-                .map(\.text)
-                .joined(separator: " ")
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            let filter = SpecialTokenFilter(tokenizer: kit.tokenizer)
-            let sanitizedMergedText = filter.clean(text: mergedText)
-            let sanitizedSegments = StreamStateSnapshot.mapSegments(segments, filter: filter)
-            let fallbackText = sanitizedSegments.map(\.text).joined()
-            let text: String
-            if sanitizedMergedText.isEmpty {
-                text = fallbackText
-            } else {
-                text = sanitizedMergedText
-            }
-            let snapshot = TranscriptionEvent.Snapshot(
-                text: text,
-                segments: sanitizedSegments,
-                languageCode: results.first?.language ?? languageCode
-            )
-            continuation.yield(.final(snapshot))
-        } catch is CancellationError {
-            logger.debug("Buffer transcription cancelled")
-        } catch {
-            logger.error(
-                "Buffer transcription failed",
-                metadata: ["error": "\(error)"]
-            )
-            continuation.yield(.error(String(describing: error)))
-        }
-        continuation.yield(.finished)
-        continuation.finish()
-    }
 }
 
 private enum WhisperTranscriberClientKey: DependencyKey, TestDependencyKey {
