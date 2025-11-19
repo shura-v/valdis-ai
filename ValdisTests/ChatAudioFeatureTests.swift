@@ -1,4 +1,5 @@
 import ComposableArchitecture
+import Dependencies
 import Foundation
 import XCTest
 @testable import Valdis
@@ -8,12 +9,17 @@ final class ChatAudioFeatureTests: XCTestCase {
     func testRecordHappyPathAutoSend() async {
         let snapshotStream = AsyncStream<SetupAggregator.Snapshot>.makeStream()
         let sessionStream = AsyncStream<SessionState>.makeStream()
-        let startCount = LockedValue(0)
-        let stopCount = LockedValue(0)
+        let aggregatorStartCount = LockedValue(0)
+        let aggregatorStopCount = LockedValue(0)
+        let clock = TestClock()
+        let prepareCount = LockedValue(0)
+        let transcriberStartCount = LockedValue(0)
+        let transcriberStopCount = LockedValue(0)
+        let streamContinuation = LockedValue<AsyncStream<TranscriptionEvent>.Continuation?>(nil)
 
         let setupAggregator = SetupAggregatorClient.test(
-            start: { startCount.withValue { $0 += 1 } },
-            stop: { stopCount.withValue { $0 += 1 } },
+            start: { aggregatorStartCount.withValue { $0 += 1 } },
+            stop: { aggregatorStopCount.withValue { $0 += 1 } },
             subscribe: { snapshotStream.stream },
             current: { SetupAggregator.Snapshot(channels: [:]) }
         )
@@ -46,21 +52,38 @@ final class ChatAudioFeatureTests: XCTestCase {
 
         let partial = TranscriptionEvent.Snapshot(text: "hel", segments: [], languageCode: "en")
         let final = TranscriptionEvent.Snapshot(text: "hello world", segments: [], languageCode: "en")
-        let events: [TranscriptionEvent] = [.partial(partial), .final(final)]
-
         let store = TestStore(initialState: ChatAudioFeature.State()) {
             ChatAudioFeature()
         } withDependencies: {
             $0.setupAggregator = setupAggregator
             $0.capabilitySessions = capabilitySessions
-            $0.whisperTranscriber = .deterministic(events: events)
+            $0.whisperTranscriber = .test(
+                prepare: { _ in prepareCount.withValue { $0 += 1 } },
+                startRecording: {
+                    transcriberStartCount.withValue { $0 += 1 }
+                    return AsyncStream { continuation in
+                        streamContinuation.withValue { storedContinuation in
+                            storedContinuation = continuation
+                        }
+                    }
+                },
+                stopRecording: {
+                    transcriberStopCount.withValue { $0 += 1 }
+                    streamContinuation.withValue { continuation in
+                        continuation?.yield(.final(final))
+                        continuation?.finish()
+                        continuation = nil
+                    }
+                }
+            )
             $0.capabilityStoreDependency = .mock(entries: capabilityEntries)
+            $0.continuousClock = clock
         }
 
         await store.send(.onAppear) {
             $0.isObserving = true
         }
-        XCTAssertEqual(startCount.get(), 1)
+        XCTAssertEqual(aggregatorStartCount.get(), 1)
 
         let sessionState = makeSessionState(
             phase: .connected,
@@ -81,6 +104,11 @@ final class ChatAudioFeatureTests: XCTestCase {
         await store.send(.recordButtonTapped) {
             $0.mode = .recording
             $0.isRecording = true
+            $0.isTranscriptFinal = false
+        }
+
+        await store.receive(._activeSelectionUpdated("whisper-medium")) {
+            $0.activeSelectionID = "whisper-medium"
         }
 
         await store.receive(._preparedModel("whisper-medium")) {
@@ -89,30 +117,62 @@ final class ChatAudioFeatureTests: XCTestCase {
         await store.receive(._permissionStatusChanged(.granted)) {
             $0.permissionStatus = .granted
         }
+        streamContinuation.withValue { continuation in
+            continuation?.yield(.partial(partial))
+        }
         await store.receive(.transcriptionEvent(.partial(partial))) {
             $0.permissionStatus = .granted
             $0.transcript = "hel"
+            $0.isTranscriptFinal = false
+        }
+
+        await clock.advance(by: .seconds(1))
+
+        await store.receive(.autoCommitFired) {
+            $0.pendingAutoCommit = true
+            $0.shouldResumeRecordingAfterAutoCommit = true
+            $0.shouldKeepRecordingModeOnCommit = true
         }
 
         await store.receive(.transcriptionEvent(.final(final))) {
             $0.transcript = "hello world"
-            $0.isRecording = false
-            $0.mode = .reviewing
+            $0.isTranscriptFinal = true
+            $0.pendingAutoCommit = false
         }
 
         await store.receive(.commitTranscript) {
+            $0.mode = .recording
             $0.transcript = ""
-            $0.mode = .idle
+            $0.isTranscriptFinal = false
+            $0.shouldKeepRecordingModeOnCommit = false
         }
 
         await store.receive(.delegate(.sendMessage("hello world")))
-        await store.receive(.transcriptionEvent(.finished))
+
+        await store.receive(.transcriptionEvent(.finished)) {
+            $0.shouldResumeRecordingAfterAutoCommit = false
+        }
+
+        await store.receive(._permissionStatusChanged(.granted))
+
+        XCTAssertEqual(prepareCount.get(), 1)
+        XCTAssertEqual(transcriberStartCount.get(), 2)
+        XCTAssertEqual(transcriberStopCount.get(), 1)
 
         await store.send(.onDisappear) {
+            $0.mode = .idle
             $0.isObserving = false
             $0.error = nil
+            $0.transcript = ""
+            $0.isTranscriptFinal = false
+            $0.isRecording = false
+            $0.pendingAutoCommit = false
+            $0.shouldResumeRecordingAfterAutoCommit = false
+            $0.shouldKeepRecordingModeOnCommit = false
+            $0.pendingConfigRestart = false
+            $0.activeSelectionID = nil
         }
-        XCTAssertEqual(stopCount.get(), 1)
+        XCTAssertEqual(aggregatorStopCount.get(), 1)
 
         snapshotStream.continuation.finish()
         sessionStream.continuation.finish()
@@ -158,11 +218,16 @@ final class ChatAudioFeatureTests: XCTestCase {
         await store.send(.recordButtonTapped) {
             $0.error = "Model not selected"
             $0.mode = .idle
+            $0.isTranscriptFinal = false
         }
 
         await store.send(.onDisappear) {
             $0.isObserving = false
             $0.error = nil
+            $0.transcript = ""
+            $0.isTranscriptFinal = false
+            $0.pendingConfigRestart = false
+            $0.activeSelectionID = nil
         }
         snapshotStream.continuation.finish()
         sessionStream.continuation.finish()
@@ -240,6 +305,11 @@ final class ChatAudioFeatureTests: XCTestCase {
         await store.send(.recordButtonTapped) {
             $0.isRecording = true
             $0.mode = .recording
+            $0.isTranscriptFinal = false
+        }
+
+        await store.receive(._activeSelectionUpdated("whisper-small")) {
+            $0.activeSelectionID = "whisper-small"
         }
 
         await store.receive(._preparedModel("whisper-small")) {
@@ -252,16 +322,265 @@ final class ChatAudioFeatureTests: XCTestCase {
             $0.isRecording = false
             $0.mode = .idle
             $0.transcript = ""
+            $0.isTranscriptFinal = false
+            $0.pendingConfigRestart = false
+            $0.activeSelectionID = nil
         }
         XCTAssertEqual(didReset.get(), 1)
 
         await store.send(.onDisappear) {
             $0.isObserving = false
+            $0.transcript = ""
+            $0.isTranscriptFinal = false
+            $0.pendingConfigRestart = false
+            $0.activeSelectionID = nil
         }
         snapshotStream.continuation.finish()
         sessionStream.continuation.finish()
         eventsStream.continuation.finish()
     }
+
+    func testPermissionDeniedShowsPromptAndOpensSettings() async {
+        let snapshotStream = AsyncStream<SetupAggregator.Snapshot>.makeStream()
+        let sessionStream = AsyncStream<SessionState>.makeStream()
+        let openCount = LockedValue(0)
+
+        let setupAggregator = SetupAggregatorClient.test(
+            start: {},
+            stop: {},
+            subscribe: { snapshotStream.stream },
+            current: { SetupAggregator.Snapshot(channels: [:]) }
+        )
+        var capabilitySessions = CapabilitySessionsClient.noop
+        capabilitySessions.observeStream = { _, _ in sessionStream.stream }
+
+        let sttSelection = RoleSelectionRecord(
+            capability: .stt,
+            instanceId: UUID(),
+            resourceID: "whisper-small",
+            paramsJSON: Data(),
+            updatedAt: .now
+        )
+        let ttsSelection = RoleSelectionRecord(
+            capability: .tts,
+            instanceId: UUID(),
+            resourceID: "en-US",
+            paramsJSON: Data(),
+            updatedAt: .now
+        )
+
+        let capabilityEntries: [Capability: CapabilityStore.State.Entry] = [
+            .stt: .init(selection: sttSelection, provider: nil, providers: [], installables: []),
+            .tts: .init(selection: ttsSelection, provider: nil, providers: [], installables: [])
+        ]
+
+        let store = TestStore(initialState: ChatAudioFeature.State()) {
+            ChatAudioFeature()
+        } withDependencies: {
+            $0.setupAggregator = setupAggregator
+            $0.capabilitySessions = capabilitySessions
+            $0.whisperTranscriber = .test(
+                startRecording: {
+                    throw WhisperTranscriberClient.WhisperTranscriberError.microphonePermissionDenied
+                }
+            )
+            $0.capabilityStoreDependency = .mock(entries: capabilityEntries)
+            $0.appSettingsOpener = .init(open: { openCount.withValue { $0 += 1 } })
+        }
+
+        await store.send(.onAppear) {
+            $0.isObserving = true
+        }
+
+        let sessionState = makeSessionState(
+            phase: .connected,
+            providerKind: .whisper,
+            inventory: [.sttModel(id: "whisper-small", displayName: nil, isDefault: true)]
+        )
+        let snapshot = makeSnapshot(session: sessionState, resource: .ok)
+        snapshotStream.continuation.yield(snapshot)
+        sessionStream.continuation.yield(sessionState)
+        await store.receive(.setupSnapshotUpdated(snapshot)) {
+            $0.sttSnapshot = snapshot
+        }
+        await store.receive(.sttSessionUpdated(sessionState)) {
+            $0.sessionState = sessionState
+        }
+
+        await store.send(.recordButtonTapped) {
+            $0.isRecording = true
+            $0.mode = .recording
+            $0.isTranscriptFinal = false
+        }
+
+        await store.receive(._activeSelectionUpdated("whisper-small")) {
+            $0.activeSelectionID = "whisper-small"
+        }
+
+        await store.receive(._preparedModel("whisper-small")) {
+            $0.lastModelID = "whisper-small"
+        }
+
+        await store.receive(._permissionStatusChanged(.denied)) {
+            $0.permissionStatus = .denied
+            $0.isRecording = false
+            $0.mode = .idle
+            $0.isPermissionPromptPresented = true
+        }
+
+        await store.receive(.transcriptionEvent(.error("Microphone access is required for transcription."))) {
+            $0.shouldAutoSend = false
+            $0.error = "Microphone access is required for transcription."
+            $0.isTranscriptFinal = false
+            $0.activeSelectionID = nil
+            $0.pendingConfigRestart = false
+        }
+
+        await store.send(.openSettingsButtonTapped) {
+            $0.isPermissionPromptPresented = false
+        }
+        XCTAssertEqual(openCount.get(), 1)
+
+        await store.send(.onDisappear) {
+            $0.isObserving = false
+            $0.transcript = ""
+            $0.isTranscriptFinal = false
+            $0.isPermissionPromptPresented = false
+            $0.error = nil
+            $0.pendingConfigRestart = false
+            $0.activeSelectionID = nil
+        }
+        snapshotStream.continuation.finish()
+        sessionStream.continuation.finish()
+    }
+
+    func testSessionDisconnectStopsRecording() async {
+        let snapshotStream = AsyncStream<SetupAggregator.Snapshot>.makeStream()
+        let sessionStream = AsyncStream<SessionState>.makeStream()
+        let eventsStream = AsyncStream<TranscriptionEvent>.makeStream()
+        let stopCount = LockedValue(0)
+
+        let setupAggregator = SetupAggregatorClient.test(
+            start: {},
+            stop: {},
+            subscribe: { snapshotStream.stream },
+            current: { SetupAggregator.Snapshot(channels: [:]) }
+        )
+
+        var capabilitySessions = CapabilitySessionsClient.noop
+        capabilitySessions.observeStream = { _, _ in sessionStream.stream }
+
+        let sttSelection = RoleSelectionRecord(
+            capability: .stt,
+            instanceId: UUID(),
+            resourceID: "whisper-small",
+            paramsJSON: Data(),
+            updatedAt: .now
+        )
+        let ttsSelection = RoleSelectionRecord(
+            capability: .tts,
+            instanceId: UUID(),
+            resourceID: "en-US",
+            paramsJSON: Data(),
+            updatedAt: .now
+        )
+
+        let capabilityEntries: [Capability: CapabilityStore.State.Entry] = [
+            .stt: .init(selection: sttSelection, provider: nil, providers: [], installables: []),
+            .tts: .init(selection: ttsSelection, provider: nil, providers: [], installables: [])
+        ]
+
+        let whisperClient = WhisperTranscriberClient.test(
+            startRecording: { eventsStream.stream },
+            stopRecording: {
+                stopCount.withValue { $0 += 1 }
+                eventsStream.continuation.finish()
+            }
+        )
+
+        let store = TestStore(initialState: ChatAudioFeature.State()) {
+            ChatAudioFeature()
+        } withDependencies: {
+            $0.setupAggregator = setupAggregator
+            $0.capabilitySessions = capabilitySessions
+            $0.whisperTranscriber = whisperClient
+            $0.capabilityStoreDependency = .mock(entries: capabilityEntries)
+        }
+
+        await store.send(.onAppear) {
+            $0.isObserving = true
+        }
+
+        let sessionState = makeSessionState(
+            phase: .connected,
+            providerKind: .whisper,
+            inventory: [.sttModel(id: "whisper-small", displayName: nil, isDefault: true)]
+        )
+        let snapshot = makeSnapshot(session: sessionState, resource: .ok)
+        snapshotStream.continuation.yield(snapshot)
+        sessionStream.continuation.yield(sessionState)
+        await store.receive(.setupSnapshotUpdated(snapshot)) {
+            $0.sttSnapshot = snapshot
+        }
+        await store.receive(.sttSessionUpdated(sessionState)) {
+            $0.sessionState = sessionState
+        }
+
+        await store.send(.recordButtonTapped) {
+            $0.isRecording = true
+            $0.mode = .recording
+            $0.isTranscriptFinal = false
+        }
+
+        await store.receive(._activeSelectionUpdated("whisper-small")) {
+            $0.activeSelectionID = "whisper-small"
+        }
+
+        await store.receive(._preparedModel("whisper-small")) {
+            $0.lastModelID = "whisper-small"
+        }
+        await store.receive(._permissionStatusChanged(.granted)) {
+            $0.permissionStatus = .granted
+        }
+
+        let disconnectingState = makeSessionState(
+            phase: .connecting,
+            providerKind: .whisper,
+            inventory: [.sttModel(id: "whisper-small", displayName: nil, isDefault: true)]
+        )
+        sessionStream.continuation.yield(disconnectingState)
+        await store.receive(.sttSessionUpdated(disconnectingState)) {
+            $0.sessionState = disconnectingState
+            $0.isRecording = false
+            $0.mode = .idle
+            $0.transcript = ""
+            $0.segments = []
+            $0.error = nil
+            $0.shouldAutoSend = true
+            $0.isTranscriptFinal = false
+            $0.pendingAutoCommit = false
+            $0.shouldResumeRecordingAfterAutoCommit = false
+            $0.shouldKeepRecordingModeOnCommit = false
+            $0.pendingConfigRestart = false
+            $0.activeSelectionID = nil
+        }
+        await store.receive(.transcriptionEvent(.finished))
+        XCTAssertEqual(stopCount.get(), 1)
+
+        await store.send(.onDisappear) {
+            $0.isObserving = false
+            $0.mode = .idle
+            $0.transcript = ""
+            $0.isTranscriptFinal = false
+            $0.pendingConfigRestart = false
+            $0.activeSelectionID = nil
+        }
+
+        snapshotStream.continuation.finish()
+        sessionStream.continuation.finish()
+        eventsStream.continuation.finish()
+    }
+
 }
 
 // MARK: - Helpers

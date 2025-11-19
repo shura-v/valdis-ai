@@ -88,9 +88,21 @@ private struct ChatInterfaceTCARenderer: View {
 
     private var audioInteractionView: some View {
         let audioStore = store.scope(state: \.audio, action: \.audio)
-        return ChatAudioInteractionControlsView(
-            onMicrophoneTap: { audioStore.send(.recordButtonTapped) },
-            onStopTap: { audioStore.send(.stopTapped) },
+        let transcript = audioStore.withState(\.transcript)
+        let isRecording = audioStore.withState(\.isRecording)
+        let isTranscriptFinal = audioStore.withState(\.isTranscriptFinal)
+
+        return ChatAudioInteractionView(
+            transcript: transcript,
+            isTranscriptFinal: isTranscriptFinal,
+            isRecording: isRecording,
+            onToggleRecording: {
+                if audioStore.withState(\.isRecording) {
+                    audioStore.send(.stopTapped)
+                } else {
+                    audioStore.send(.recordButtonTapped)
+                }
+            },
             onCancelTap: {
                 audioStore.send(.cancelTapped)
                 interaction = .text
