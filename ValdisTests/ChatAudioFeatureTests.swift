@@ -105,6 +105,7 @@ final class ChatAudioFeatureTests: XCTestCase {
             $0.mode = .recording
             $0.isRecording = true
             $0.isTranscriptFinal = false
+            $0.isPreparing = true
         }
 
         await store.receive(._activeSelectionUpdated("whisper-medium")) {
@@ -116,6 +117,7 @@ final class ChatAudioFeatureTests: XCTestCase {
         }
         await store.receive(._permissionStatusChanged(.granted)) {
             $0.permissionStatus = .granted
+            $0.isPreparing = false
         }
         streamContinuation.withValue { continuation in
             continuation?.yield(.partial(partial))
@@ -171,6 +173,7 @@ final class ChatAudioFeatureTests: XCTestCase {
             $0.shouldKeepRecordingModeOnCommit = false
             $0.pendingConfigRestart = false
             $0.activeSelectionID = nil
+            $0.isPreparing = false
         }
         XCTAssertEqual(aggregatorStopCount.get(), 1)
 
@@ -306,6 +309,7 @@ final class ChatAudioFeatureTests: XCTestCase {
             $0.isRecording = true
             $0.mode = .recording
             $0.isTranscriptFinal = false
+            $0.isPreparing = true
         }
 
         await store.receive(._activeSelectionUpdated("whisper-small")) {
@@ -317,6 +321,7 @@ final class ChatAudioFeatureTests: XCTestCase {
         }
         await store.receive(._permissionStatusChanged(.granted)) {
             $0.permissionStatus = .granted
+            $0.isPreparing = false
         }
         await store.send(.cancelTapped) {
             $0.isRecording = false
@@ -325,6 +330,7 @@ final class ChatAudioFeatureTests: XCTestCase {
             $0.isTranscriptFinal = false
             $0.pendingConfigRestart = false
             $0.activeSelectionID = nil
+            $0.isPreparing = false
         }
         XCTAssertEqual(didReset.get(), 1)
 
@@ -334,6 +340,7 @@ final class ChatAudioFeatureTests: XCTestCase {
             $0.isTranscriptFinal = false
             $0.pendingConfigRestart = false
             $0.activeSelectionID = nil
+            $0.isPreparing = false
         }
         snapshotStream.continuation.finish()
         sessionStream.continuation.finish()
@@ -411,6 +418,7 @@ final class ChatAudioFeatureTests: XCTestCase {
             $0.isRecording = true
             $0.mode = .recording
             $0.isTranscriptFinal = false
+            $0.isPreparing = true
         }
 
         await store.receive(._activeSelectionUpdated("whisper-small")) {
@@ -426,6 +434,7 @@ final class ChatAudioFeatureTests: XCTestCase {
             $0.isRecording = false
             $0.mode = .idle
             $0.isPermissionPromptPresented = true
+            $0.isPreparing = false
         }
 
         await store.receive(.transcriptionEvent(.error("Microphone access is required for transcription."))) {
@@ -449,6 +458,7 @@ final class ChatAudioFeatureTests: XCTestCase {
             $0.error = nil
             $0.pendingConfigRestart = false
             $0.activeSelectionID = nil
+            $0.isPreparing = false
         }
         snapshotStream.continuation.finish()
         sessionStream.continuation.finish()
@@ -530,6 +540,7 @@ final class ChatAudioFeatureTests: XCTestCase {
             $0.isRecording = true
             $0.mode = .recording
             $0.isTranscriptFinal = false
+            $0.isPreparing = true
         }
 
         await store.receive(._activeSelectionUpdated("whisper-small")) {
@@ -541,6 +552,7 @@ final class ChatAudioFeatureTests: XCTestCase {
         }
         await store.receive(._permissionStatusChanged(.granted)) {
             $0.permissionStatus = .granted
+            $0.isPreparing = false
         }
 
         let disconnectingState = makeSessionState(
@@ -563,6 +575,7 @@ final class ChatAudioFeatureTests: XCTestCase {
             $0.shouldKeepRecordingModeOnCommit = false
             $0.pendingConfigRestart = false
             $0.activeSelectionID = nil
+            $0.isPreparing = false
         }
         await store.receive(.transcriptionEvent(.finished))
         XCTAssertEqual(stopCount.get(), 1)
@@ -574,6 +587,7 @@ final class ChatAudioFeatureTests: XCTestCase {
             $0.isTranscriptFinal = false
             $0.pendingConfigRestart = false
             $0.activeSelectionID = nil
+            $0.isPreparing = false
         }
 
         snapshotStream.continuation.finish()

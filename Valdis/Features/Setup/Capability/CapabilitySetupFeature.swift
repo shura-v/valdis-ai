@@ -248,13 +248,15 @@ private extension CapabilitySetupFeature {
 
         case .stt:
             let rememberedId = remembered?.resourceID.nonEmpty
+            let sttParams = remembered?.decodeParams(STTParams.self)
+            let params: StorageSelectionParams = sttParams.map { .stt($0) } ?? .none
             return StorageSelectionWrite(
                 capability: capability,
                 providerKind: providerKind,
                 instanceId: instanceId,
                 resourceID: rememberedId ?? "",
-                params: .none,
-                clearParams: rememberedId == nil
+                params: params,
+                clearParams: sttParams == nil
             )
 
         case .tts:

@@ -51,6 +51,7 @@ struct ChatAudioFeature {
         var shouldKeepRecordingModeOnCommit = false
         var activeSelectionID: String?
         var pendingConfigRestart = false
+        var isPreparing = false
     }
 
     enum DelegateAction: Equatable {
@@ -121,6 +122,7 @@ struct ChatAudioFeature {
                 state.shouldKeepRecordingModeOnCommit = false
                 state.activeSelectionID = nil
                 state.pendingConfigRestart = false
+                state.isPreparing = false
                 return .merge(
                     .cancel(id: CancelID.setupSnapshot),
                     .cancel(id: CancelID.session),
@@ -188,6 +190,7 @@ struct ChatAudioFeature {
                 state.shouldKeepRecordingModeOnCommit = false
                 state.pendingConfigRestart = false
                 state.activeSelectionID = nil
+                state.isPreparing = true
                 return startRecording(sessionState: sessionState, previousModelID: state.lastModelID)
 
             case .stopTapped:
@@ -201,6 +204,7 @@ struct ChatAudioFeature {
                 state.pendingAutoCommit = false
                 state.shouldResumeRecordingAfterAutoCommit = false
                 state.shouldKeepRecordingModeOnCommit = false
+                state.isPreparing = false
                 state.pendingConfigRestart = false
                 state.activeSelectionID = nil
                 return .merge(
@@ -224,6 +228,7 @@ struct ChatAudioFeature {
                 state.shouldKeepRecordingModeOnCommit = false
                 state.pendingConfigRestart = false
                 state.activeSelectionID = nil
+                state.isPreparing = false
                 return .merge(
                     .cancel(id: CancelID.transcription),
                     .cancel(id: CancelID.autoCommit),
@@ -285,6 +290,7 @@ struct ChatAudioFeature {
                     }
                     state.isRecording = true
                     state.mode = .recording
+                    state.isPreparing = true
                     return startRecording(
                         sessionState: sessionState,
                         previousModelID: state.lastModelID
@@ -350,6 +356,7 @@ struct ChatAudioFeature {
                 } else {
                     state.isPermissionPromptPresented = false
                 }
+                state.isPreparing = false
                 return .none
 
             case .permissionAlertDismissed:
@@ -423,28 +430,25 @@ private extension ChatAudioFeature {
         return .run { [capabilityStore, whisperTranscriber, logger] send in
             do {
                 if skipPrepare == false {
-                    let entries = await MainActor.run {
-                        let store = capabilityStore()
-                        let sttEntry = store.withState { $0.entry(for: .stt) }
-                        let ttsEntry = store.withState { $0.entry(for: .tts) }
-                        return (stt: sttEntry, tts: ttsEntry)
-                    }
+                let sttEntry = await MainActor.run {
+                    capabilityStore().withState { $0.entry(for: .stt) }
+                }
 
-                    let requestedModelID = entries.stt.selection?.resourceID.nonEmpty
-                    guard let fallback = Self.fallbackModelID(
-                        preferred: previousModelID,
-                        inventory: inventory
-                    ) ?? requestedModelID else {
-                        throw RecordingPreparationError.missingModelSelection
-                    }
+                let requestedModelID = sttEntry.selection?.resourceID.nonEmpty
+                guard let fallback = Self.fallbackModelID(
+                    preferred: previousModelID,
+                    inventory: inventory
+                ) ?? requestedModelID else {
+                    throw RecordingPreparationError.missingModelSelection
+                }
 
-                    let resolvedModelID = requestedModelID ?? fallback
-                    let languageCode = Self.languageCode(from: entries.tts)
-                    let configuration = WhisperTranscriberClient.Configuration(
-                        modelID: requestedModelID,
-                        fallbackModelID: fallback,
-                        languageCode: languageCode
-                    )
+                let resolvedModelID = requestedModelID ?? fallback
+                let languageCode = Self.languageCode(from: sttEntry)
+                let configuration = WhisperTranscriberClient.Configuration(
+                    modelID: requestedModelID,
+                    fallbackModelID: fallback,
+                    languageCode: languageCode
+                )
 
                     await send(._activeSelectionUpdated(requestedModelID))
 
@@ -519,6 +523,7 @@ private extension ChatAudioFeature {
         state.shouldKeepRecordingModeOnCommit = false
         state.pendingConfigRestart = false
         state.activeSelectionID = nil
+        state.isPreparing = false
         return .merge(
             .cancel(id: CancelID.autoCommit),
             .run { [whisperTranscriber] _ in
@@ -542,6 +547,7 @@ private extension ChatAudioFeature {
         state.transcript = ""
         state.segments = []
         state.error = nil
+        state.isPreparing = true
         return .merge(
             .cancel(id: CancelID.autoCommit),
             .run { [whisperTranscriber] _ in
@@ -602,7 +608,7 @@ private extension ChatAudioFeature {
     }
 
     static func languageCode(from entry: CapabilityStore.State.Entry) -> String? {
-        entry.selection?.resourceID.nonEmpty
+        STTParams.from(data: entry.selection?.paramsJSON)?.languageCode?.nonEmpty
     }
 
     static func errorMessage(for error: WhisperTranscriberClient.WhisperTranscriberError) -> String {

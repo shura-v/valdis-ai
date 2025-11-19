@@ -27,7 +27,7 @@
   - Возвращает steams `AsyncStream<TranscriptionEvent>` с промежуточным текстом и итогом.
 - В тестовой реализации — полностью детерминированные `AsyncStream`ы, чтобы можно было сценарно проверять reducer.
 
-### 3. ChatAudioTranscriptionFeature (TCA)
+### 3. ChatAudioTranscriptionFeature (TCA) ✅
 - Добавить новый редьюсер (например `ChatAudioFeature`) и подключить его к состоянию/действиям через `ValdisApp` (а не напрямую внутри `ChatRootFeature`), чтобы зависимость конфигурировалась на уровне точки входа.
   - `State`: `mode`, `permissionStatus`, `sttSnapshot` (из `SetupAggregator.Snapshot`), `sessionState` (из `.observe(.stt)`), `transcript`, `segments`, `isRecording`, `error`, `lastModelID`, `shouldAutoSend`.
   - `Action`: `.onAppear`, `.onDisappear`, `.setupSnapshotUpdated`, `.sttSessionUpdated(SessionState)`, `.recordButtonTapped`, `.stopTapped`, `.cancelTapped`, `.transcriptionEvent(TranscriptionEvent)`, `.commitTranscript`, `.delegate(.sendMessage(String))`.
@@ -55,6 +55,13 @@
 - Обновить `docs/CHANGELOG.md` и добавить заметки в `docs/architecture.md` про новое место использования `SetupAggregator`.
 - Зафиксировать manual test checklist для аудио в `docs/tests.md` (микрофон разрешён, snapshot ok, transcript уходит в диалог).
 
+-### 6. Follow-up: silence auto-commit & special tokens (WIP)
+- [x] **WhisperKit streaming behaviour.** Пакет отдаёт `.partial` пока `AudioStreamTranscriber` активен и только `.final`, когда поток остановлен. Чтобы фразы автосабмитились без ручного стопа, но микрофон визуально оставался «включённым»:
+  1. В `ChatAudioFeature` держим таймер молчания (1‑2 сек) после каждого `.partial/.final`.
+  2. Когда таймер срабатывает, **внутри** клиента делаем `stopRecording()` → WhisperKit отдаёт `.final`/`.finished`, сразу же запускаем `startRecording()` заново (без повторного `prepare`), а `state.isRecording`/UI не трогаем — для пользователя микрофон не мигнет.
+  3. Таймер по истечении отправляет `.autoCommitFired` → `.commitTranscript`, затем слушаем следующую фразу.
+- [x] **Special tokens.** WhisperKit возвращает строки с `<|startoftranscript|>`, `<|0.00|>` и т.д. Нужно фильтровать их аналогично `skipSpecialTokens` в CLI: перед формированием `TranscriptionEvent.Snapshot` отбрасываем токены ≥ `tokenizer.specialTokens.specialTokenBegin` (можно добавив флаг в `WhisperTranscriberRuntime.handleStateChange`). Тогда в чат уйдёт только чистый текст.
+
 ## Открытые вопросы
 - Решено: WhisperKit работает в live stream режиме — ловим финальное событие, автоматически отправляем текст, язык берём из настроек TTS.
 - Решено: аудио режим должен работать и на macOS, и на iOS.
@@ -63,3 +70,17 @@
 - Управление `AVAudioSession`/микрофонными правами (особенно на macOS, где нужна `NSSpeechRecognitionUsageDescription` и `NSTemporaryExceptionAllowsInsecureHTTPLoads` уже настроены/нет?).
 - Whisper модели весят много: пока опираемся на то, что setup обеспечил выбор и загрузку — надо убедиться в UX (если модели нет, сообщаем и отправляем в Setup).
 - Следить за Sendable/actor правилами: `WhisperTranscriberClient` должен быть Sendable, `AVAudioEngine` хранить внутри MainActor/объекта-актора, чтобы не гонять UI поток.
+
+
+### Whisper STT language support 📌
+- WhisperKit уже хранит словарь `WhisperKit.Constants.languages` (112 записей), где ключ — читаемое название ("english", "russian" и т.д.), а значение — ISO код (`"en"`, `"ru"`). CLI валидирует `--language` именно против этого списка.
+- Tokenizer умеет превращать `<|{code}|>` в ID, поэтому мы можем пробрасывать выбранный язык сразу в `DecodingOptions.language`; это даст фиксированную локаль вместо auto-detect.
+- План: вывести список языков в STT setup и сохранять выбор в `CapabilityStore.State.Entry.params` (например, `{ "languageCode": "ru" }`). `ChatAudioFeature` при `startRecording` читает код и передаёт в `WhisperTranscriberClient.Configuration(languageCode:)`.
+- Любое изменение кода/модели должно перезапускать стрим: `shouldRestartForSessionChange` уже проверяет `.params`, так что достаточно обновлять params при смене языка.
+
+
+### Whisper audio lifecycle expectations
+- При входе в чат, если пользователь ранее активировал аудио-режим, `ChatAudioFeature` автоматически перезапускает микрофон (без видимых миганий кнопки) — `interaction` остаётся `.audio`, и мы не требуем повторного тапа.
+- Таймер молчания только сегментирует фразы: по истечении таймера клиент делает `stopRecording()` → получает `.final` → отправляет текст и тут же вызывает `startRecording(skipPrepare: true)`; кнопки/UI остаются в состоянии `mic on`.
+- После каждой финальной фразы пользователь может продолжить говорить без повторного нажатия: мы дропаем WhisperKit стрим и создаём новый прозрачно.
+- [x] **STT language selection.** Setup now exposes Whisper's language list, saves the chosen code in `STTParams`, defaults to the system locale, and ChatAudioFeature uses it instead of piggy-backing on TTS.
