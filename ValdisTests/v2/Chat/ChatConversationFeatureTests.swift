@@ -321,7 +321,7 @@ final class ChatConversationFeatureTests: XCTestCase {
         await store.finish()
     }
 
-    func testHistorySyncStartsResponseWhenLastMessageIsUser() async {
+    func testHistorySyncStartsResponseWhenLastMessageIsUser() async throws {
         let conversationID = UUID()
         let provider = ProviderSnapshot(
             id: UUID(),
@@ -415,17 +415,19 @@ final class ChatConversationFeatureTests: XCTestCase {
             }
         )
 
-        let submitExpectation = expectation(description: "submit called")
-        let recorder = SubmitRecorder()
+        let resumeExpectation = expectation(description: "resume called")
+        let resumeRecorder = ResumeRecorder()
 
         let serverFacet = ServerBackedMessageFacetClient(
             stage: { _ in },
             submit: { request in
-                await recorder.record(request)
-                submitExpectation.fulfill()
+                XCTFail("submit should not be invoked during history resume")
                 return ServerBackedMessageSubmitResult(messageIDs: request.items.map(\.id))
             },
-            resumeResponse: { _ in },
+            resumeResponse: { request in
+                await resumeRecorder.record(request)
+                resumeExpectation.fulfill()
+            },
             handleMessageCreated: { _ in },
             handleMessageUpdated: { _ in },
             handleConversationCreated: { _ in },
@@ -479,12 +481,16 @@ final class ChatConversationFeatureTests: XCTestCase {
             state.historyPhase = .idle
         }
 
-        await fulfillment(of: [submitExpectation], timeout: 1.0)
+        await fulfillment(of: [resumeExpectation], timeout: 1.0)
 
-        let capturedRequests = await recorder.all()
+        let capturedRequests = await resumeRecorder.all()
         XCTAssertEqual(capturedRequests.count, 1)
-        XCTAssertEqual(capturedRequests.first?.items.map(\.id), [userTrailing.id])
-        XCTAssertEqual(capturedRequests.first?.items.last?.id, userTrailing.id)
+        let request = try XCTUnwrap(capturedRequests.first)
+        XCTAssertEqual(request.conversationID, conversationID)
+        XCTAssertEqual(request.provider.id, provider.id)
+        XCTAssertEqual(request.model, selectionSnapshot.resourceID)
+        XCTAssertNil(request.params)
+        XCTAssertNil(request.replyTo)
 
         await store.finish()
     }
@@ -2364,6 +2370,18 @@ private actor SubmitRecorder {
     }
 
     func all() -> [ServerBackedMessageSubmitRequest] {
+        requests
+    }
+}
+
+private actor ResumeRecorder {
+    private var requests: [ServerBackedResponseResumeRequest] = []
+
+    func record(_ request: ServerBackedResponseResumeRequest) {
+        requests.append(request)
+    }
+
+    func all() -> [ServerBackedResponseResumeRequest] {
         requests
     }
 }

@@ -256,6 +256,9 @@ private extension WhisperSttCapability {
         )
 
         do {
+            guard await AudioProcessor.requestRecordPermission() else {
+                throw WhisperTranscriberClient.WhisperTranscriberError.microphonePermissionDenied
+            }
             try await transcriber.prepare(configuration)
             let events = try await transcriber.startRecording()
             transcriptionTask = Task<Void, Never> { [weak self] in
@@ -293,6 +296,7 @@ private extension WhisperSttCapability {
 
     func performEndTranscribe(transcriptionID: UUID) async throws {
         try Task.checkCancellation()
+        guard let activeTranscriptionID else { return }
         guard activeTranscriptionID == transcriptionID else {
             throw ProviderError.operationFailed("No active transcription with id \(transcriptionID).")
         }

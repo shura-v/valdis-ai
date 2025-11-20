@@ -152,16 +152,21 @@ private final actor WhisperTranscriberRuntime {
         let transcriber: AudioStreamTranscriber
         let continuation: AsyncStream<TranscriptionEvent>.Continuation
         let task: Task<Void, Never>?
+        var hasStarted: Bool
     }
 
     private var contexts: [UUID: RecordingContext] = [:]
     private var activeContextID: UUID?
+    private var currentConfiguration: WhisperTranscriberClient.Configuration?
 
     init(logger: Logger) {
         self.logger = logger
     }
 
     func prepare(configuration: WhisperTranscriberClient.Configuration) async throws {
+        if let currentConfiguration, currentConfiguration == configuration, kit != nil {
+            return
+        }
         await stopRecording()
         let resolvedModel = configuration.modelID?.nonBlank ?? configuration.fallbackModelID.nonBlank
         guard let modelID = resolvedModel else {
@@ -183,6 +188,7 @@ private final actor WhisperTranscriberRuntime {
         let runtime = try await WhisperKit(config)
         logger.info("Prepared WhisperKit runtime")
         kit = runtime
+        currentConfiguration = configuration
     }
 
     func startRecording() async throws -> AsyncStream<TranscriptionEvent> {
@@ -203,9 +209,15 @@ private final actor WhisperTranscriberRuntime {
         let streamID = UUID()
         let stateHandler: AudioStreamTranscriberCallback = { [weak self] oldState, newState in
             guard let self else { return }
-            let oldSnapshot = StreamStateSnapshot(state: oldState, filter: filter)
-            let newSnapshot = StreamStateSnapshot(state: newState, filter: filter)
             Task {
+                if newState.isRecording == false {
+                    self.logger.info(
+                        "Whisper raw final state",
+                        metadata: ["state": .string(String(describing: newState))]
+                    )
+                }
+                let oldSnapshot = StreamStateSnapshot(state: oldState, filter: filter)
+                let newSnapshot = StreamStateSnapshot(state: newState, filter: filter)
                 await self.handleStateChange(
                     contextID: streamID,
                     oldState: oldSnapshot,
@@ -251,7 +263,8 @@ private final actor WhisperTranscriberRuntime {
                 id: streamID,
                 transcriber: transcriber,
                 continuation: continuation,
-                task: task
+                task: task,
+                hasStarted: false
             )
             self.activeContextID = streamID
         }
@@ -265,7 +278,10 @@ private final actor WhisperTranscriberRuntime {
         if activeContextID == streamID {
             activeContextID = nil
         }
-        await context.transcriber.stopStreamTranscription()
+        if context.hasStarted {
+            await context.transcriber.stopStreamTranscription()
+        }
+        context.task?.cancel()
         await context.task?.value
         await finishContext(id: streamID)
     }
@@ -374,8 +390,12 @@ private extension WhisperTranscriberRuntime {
         await finishContext(id: streamID)
     }
 
-    func finishContext(id: UUID) async {
+    private func finishContext(id: UUID) async {
         guard let context = contexts.removeValue(forKey: id) else { return }
+        await finishContext(id: id, context: context)
+    }
+
+    private func finishContext(id: UUID, context: RecordingContext) async {
         if activeContextID == id {
             activeContextID = nil
         }
@@ -396,6 +416,11 @@ private extension WhisperTranscriberRuntime {
             return
         }
         guard let context = contexts[contextID] else { return }
+        if context.hasStarted == false {
+            var updated = context
+            updated.hasStarted = true
+            contexts[contextID] = updated
+        }
 
         let snapshot = TranscriptionEvent.Snapshot(
             text: makeSnapshotText(from: newState),

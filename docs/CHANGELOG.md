@@ -1,3 +1,44 @@
+## 2025-11-21 02:16 – Whisper transcriber reuse plan
+- Drafted `docs/tasks/new-whisper.md` outlining reuse of a single `AudioStreamTranscriber` while the mic UI is active, to reduce churn and crashes before changing tests.
+
+## 2025-11-21 01:55 – Whisper prepare reuse
+- `WhisperTranscriberRuntime` reuses the prepared WhisperKit runtime when the requested model/language config is unchanged, reducing repeated setup while keeping stop/start semantics the same.
+
+## 2025-11-21 01:52 – Whisper final logging
+- Whisper transcriber now logs the raw WhisperKit final state before emitting the `.final` event, so we can inspect the unfiltered payload.
+
+## 2025-11-21 01:28 – Whisper permission ordering + docs
+- Request microphone permission before Whisper model preparation to avoid loading/downloading when access is denied.
+- Documented WhisperKit library behavior (prep, permission, streaming, stop/reset, completion flow) in `docs/whisper-kit-library.md`.
+
+## 2025-11-21 01:25 – Whisper stop ordering fix
+- Adjusted Whisper stop ordering to stop the transcriber before canceling its task to avoid AVAudio engine teardown crashes during shutdown.
+
+## 2025-11-21 01:20 – App settings opener shared
+- Moved `AppSettingsOpener` into a global dependency file, wired it through `ValdisApp`, and pointed it at the shared `SystemSettingsOpener` utility for opening microphone privacy settings without UI imports in reducers.
+
+## 2025-11-21 00:55 – Whisper stop keeps final snapshot
+- Restored Whisper transcriber stop flow to keep contexts alive during shutdown so final partial/final events still deliver before finishing.
+- Extracted a main-actor `SystemSettingsOpener` utility for opening microphone privacy settings without pulling UI deps into reducers.
+
+## 2025-11-21 00:48 – Whisper restart crash guard
+- Whisper transcriber shutdown no longer crashes when a stream fails to start or tears down without producing audio; we skip tap removal for non-started streams and finish cleanly before the next prepare.
+
+## 2025-11-21 00:19 – Whisper endTranscribe idempotent
+- Whisper STT `endTranscribe` now returns cleanly when the transcription already finished, avoiding spurious `operationFailed` errors after `.final/.finished` events.
+
+## 2025-11-21 00:19 – ChatAudio stop logging
+- Chat audio reducer now logs transcription stops, finishes, cancels, and error payloads so we can see why the mic shuts off.
+
+## 2025-11-20 23:46 – History resume expectation
+- `ChatConversationFeatureTests.testHistorySyncStartsResponseWhenLastMessageIsUser` now validates the history-resume path via `resumeResponse` requests (not submit), checking provider/model wiring and ensuring the replayed request targets the synced conversation.
+
+## 2025-11-20 23:39 – Realtime inference prompt expectation
+- `RealtimeRoutesIntegrationTests.testRealtimeInferenceCompletesThroughLocalPipeline` now asserts the prompt and echo text without redundant `User:` prefix, matching the local message facet’s current prompt normalization.
+
+## 2025-11-20 23:07 – ChatAudioFeature test fixes
+- ChatAudioFeature now sources transcription IDs from the `IdGenerator` dependency, and `ChatAudioFeatureTests` use deterministic UUID streams plus sendable STT harnesses/locked session state to satisfy Swift 6 concurrency checks and keep expectations aligned with restart flows.
+
 ## 2025-11-20 19:27 – Whisper transcriber surface trimmed
 - Removed app-wide dependency wiring for `WhisperTranscriberClient`; the Whisper STT capability now owns the runtime directly, keeping the transcriber surface scoped to the capability and shedding unused DI plumbing.
 
