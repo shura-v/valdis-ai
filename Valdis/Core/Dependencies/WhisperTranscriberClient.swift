@@ -245,6 +245,7 @@ private final actor WhisperTranscriberRuntime {
             tokenizer: tokenizer,
             audioProcessor: kit.audioProcessor,
             decodingOptions: decodingOptions(),
+            useVAD: true,
             stateChangeCallback: stateHandler
         )
         let stream = AsyncStream<TranscriptionEvent>(
