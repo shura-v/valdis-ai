@@ -37,6 +37,7 @@ struct ChatAudioFeature {
         var activeSelectionID: String?
         var pendingConfigRestart = false
         var isPreparing = false
+        var activeTranscriptionID: UUID?
         var activeConversationId: UUID?
         var interaction: ChatAudioInteraction = .text
         var autoStart = AutoStartState()
@@ -125,7 +126,6 @@ struct ChatAudioFeature {
 
     @Dependency(\.setupAggregator) private var setupAggregator
     @Dependency(\.capabilitySessions) private var capabilitySessions
-    @Dependency(\.whisperTranscriber) private var whisperTranscriber
     @Dependency(\.capabilityStoreDependency) private var capabilityStore
     @Dependency(\.appSettingsOpener) private var appSettingsOpener
     @Dependency(\.continuousClock) private var clock
@@ -166,15 +166,14 @@ struct ChatAudioFeature {
                 state.pendingConfigRestart = false
                 state.isPreparing = false
                 state.autoStart.resetHard()
+                let transcriptionID = state.activeTranscriptionID
+                state.activeTranscriptionID = nil
                 return .merge(
                     .cancel(id: CancelID.setupSnapshot),
                     .cancel(id: CancelID.session),
                     .cancel(id: CancelID.transcription),
                     .cancel(id: CancelID.autoCommit),
-                    .run { [setupAggregator, whisperTranscriber] _ in
-                        await setupAggregator.stop()
-                        await whisperTranscriber.reset()
-                    }
+                    teardownTranscriptionOnDisappear(transcriptionID: transcriptionID)
                 )
 
             case let .setupSnapshotUpdated(snapshot):
@@ -244,7 +243,13 @@ struct ChatAudioFeature {
                     state.autoStart.pendingInteractionFallback = nil
                     state.autoStart.fallback = nil
                 }
-                return startRecording(sessionState: sessionState, previousModelID: state.lastModelID)
+                let transcriptionID = UUID()
+                state.activeTranscriptionID = transcriptionID
+                return startRecording(
+                    sessionState: sessionState,
+                    previousModelID: state.lastModelID,
+                    transcriptionID: transcriptionID
+                )
 
             case .stopTapped:
                 guard state.isRecording else { return .none }
@@ -259,11 +264,11 @@ struct ChatAudioFeature {
                 state.pendingConfigRestart = false
                 state.activeSelectionID = nil
                 state.autoStart.isAutoStarting = false
+                let transcriptionID = state.activeTranscriptionID
+                state.activeTranscriptionID = nil
                 return .merge(
                     .cancel(id: CancelID.autoCommit),
-                    .run { [whisperTranscriber] _ in
-                        await whisperTranscriber.stopRecording()
-                    }
+                    endTranscription(transcriptionID)
                 )
 
             case .cancelTapped:
@@ -278,12 +283,12 @@ struct ChatAudioFeature {
                 state.activeSelectionID = nil
                 state.isPreparing = false
                 state.autoStart.isAutoStarting = false
+                let transcriptionID = state.activeTranscriptionID
+                state.activeTranscriptionID = nil
                 return .merge(
                     .cancel(id: CancelID.transcription),
                     .cancel(id: CancelID.autoCommit),
-                    .run { [whisperTranscriber] _ in
-                        await whisperTranscriber.reset()
-                    }
+                    endTranscription(transcriptionID)
                 )
 
             case let .transcriptionEvent(.partial(snapshot)):
@@ -312,16 +317,17 @@ struct ChatAudioFeature {
                 if state.transcript.shouldAutoSend, state.isActuallyRecording {
                     state.autoCommit.shouldKeepRecordingMode = true
                     state.autoCommit.shouldResumeRecording = true
+                    let transcriptionID = state.activeTranscriptionID
+                    state.activeTranscriptionID = nil
                     return .merge(
                         .send(.commitTranscript),
-                        .run { [whisperTranscriber] _ in
-                            await whisperTranscriber.stopRecording()
-                        }
+                        endTranscription(transcriptionID)
                     )
                 }
                 return scheduleAutoCommit()
 
             case .transcriptionEvent(.finished):
+                state.activeTranscriptionID = nil
                 if state.autoCommit.shouldResumeRecording {
                     state.autoCommit.shouldResumeRecording = false
                     guard
@@ -333,9 +339,12 @@ struct ChatAudioFeature {
                         state.mode = .idle
                         return .none
                     }
+                    let transcriptionID = UUID()
+                    state.activeTranscriptionID = transcriptionID
                     return startRecording(
                         sessionState: sessionState,
                         previousModelID: state.lastModelID,
+                        transcriptionID: transcriptionID,
                         skipPrepare: true
                     )
                 }
@@ -352,9 +361,12 @@ struct ChatAudioFeature {
                     state.isRecording = true
                     state.mode = .recording
                     state.isPreparing = true
+                    let transcriptionID = UUID()
+                    state.activeTranscriptionID = transcriptionID
                     return startRecording(
                         sessionState: sessionState,
-                        previousModelID: state.lastModelID
+                        previousModelID: state.lastModelID,
+                        transcriptionID: transcriptionID
                     )
                 }
                 state.autoStart.isAutoStarting = false
@@ -369,6 +381,7 @@ struct ChatAudioFeature {
                 state.autoCommit.reset()
                 state.pendingConfigRestart = false
                 state.activeSelectionID = nil
+                state.activeTranscriptionID = nil
                 var effects: [Effect<Action>] = [
                     .cancel(id: CancelID.autoCommit)
                 ]
@@ -480,10 +493,10 @@ struct ChatAudioFeature {
                 }
                 state.autoCommit.isPending = true
                 state.autoCommit.shouldResumeRecording = true
+                let transcriptionID = state.activeTranscriptionID
+                state.activeTranscriptionID = nil
                 return .merge(
-                    .run { [whisperTranscriber] _ in
-                        await whisperTranscriber.stopRecording()
-                    },
+                    endTranscription(transcriptionID),
                     .cancel(id: CancelID.autoCommit)
                 )
             }
@@ -515,15 +528,51 @@ private extension ChatAudioFeature {
         .cancellable(id: CancelID.session, cancelInFlight: true)
     }
 
+    func teardownTranscriptionOnDisappear(transcriptionID: UUID?) -> Effect<Action> {
+        .run { [setupAggregator, capabilitySessions, logger] _ in
+            await setupAggregator.stop()
+            guard let transcriptionID else { return }
+            do {
+                try await capabilitySessions.withSttSession { session, _ in
+                    try await session.endTranscribe(transcriptionID: transcriptionID)
+                }
+            } catch {
+                logger.debug(
+                    "Failed to end transcription on disappear",
+                    metadata: ["error": .string(String(describing: error))]
+                )
+            }
+        }
+    }
+
+    func endTranscription(_ transcriptionID: UUID?) -> Effect<Action> {
+        guard let transcriptionID else { return .none }
+        return .run { [capabilitySessions, logger] _ in
+            do {
+                try await capabilitySessions.withSttSession { session, _ in
+                    try await session.endTranscribe(transcriptionID: transcriptionID)
+                }
+            } catch {
+                logger.debug(
+                    "Failed to end transcription",
+                    metadata: [
+                        "transcriptionId": .string(transcriptionID.uuidString),
+                        "error": .string(String(describing: error))
+                    ]
+                )
+            }
+        }
+    }
+
     func startRecording(
         sessionState: SessionState,
         previousModelID: String?,
+        transcriptionID: UUID,
         skipPrepare: Bool = false
     ) -> Effect<Action> {
         let inventory = sessionState.inventory
-        return .run { [capabilityStore, whisperTranscriber, logger] send in
+        return .run { [capabilityStore, capabilitySessions, logger] send in
             do {
-                if skipPrepare == false {
                 let sttEntry = await MainActor.run {
                     capabilityStore().withState { $0.entry(for: .stt) }
                 }
@@ -538,41 +587,51 @@ private extension ChatAudioFeature {
 
                 let resolvedModelID = requestedModelID ?? fallback
                 let languageCode = Self.languageCode(from: sttEntry)
-                let configuration = WhisperTranscriberClient.Configuration(
+                let params = STTParams(
                     modelID: requestedModelID,
                     fallbackModelID: fallback,
                     languageCode: languageCode
                 )
 
-                    await send(._activeSelectionUpdated(requestedModelID))
+                await send(._activeSelectionUpdated(requestedModelID))
 
-                    logger.debug(
-                        "Preparing Whisper",
-                        metadata: [
-                            "modelID": .string(resolvedModelID),
-                            "fallback": .string(fallback),
-                            "language": .string(languageCode ?? "nil")
-                        ]
+                logger.debug(
+                    "Starting STT transcription",
+                    metadata: [
+                        "modelID": .string(resolvedModelID),
+                        "fallback": .string(fallback),
+                        "language": .string(languageCode ?? "nil")
+                    ]
+                )
+
+                try await capabilitySessions.withSttSession { session, _ in
+                    try await session.startTranscribe(
+                        SttTranscriptionRequest(
+                            transcriptionID: transcriptionID,
+                            params: params
+                        )
                     )
-                    try await whisperTranscriber.prepare(configuration)
                     await send(._preparedModel(resolvedModelID))
+                    await send(._permissionStatusChanged(.granted))
+                    let events = await session.events()
+                    for await event in events {
+                        guard Task.isCancelled == false else { break }
+                        guard case let .transcription(payload) = event,
+                              payload.transcriptionID == transcriptionID
+                        else {
+                            continue
+                        }
+                        await send(.transcriptionEvent(payload.event))
+                        if case .finished = payload.event {
+                            break
+                        }
+                    }
                 }
-                let events = try await whisperTranscriber.startRecording()
-                await send(._permissionStatusChanged(.granted))
-                for await event in events {
-                    guard Task.isCancelled == false else { break }
-                    await send(.transcriptionEvent(event))
-                }
-                await send(.transcriptionEvent(.finished))
             } catch is CancellationError {
                 logger.info("Cancelled audio recording")
-                return
-            } catch let error as WhisperTranscriberClient.WhisperTranscriberError {
-                logger.error("Transcriber error", metadata: ["reason": "\(error)"])
-                if case .microphonePermissionDenied = error {
-                    await send(._permissionStatusChanged(.denied))
-                }
-                await send(.transcriptionEvent(.error(Self.errorMessage(for: error))))
+            } catch let error as ProviderError {
+                logger.error("Transcription failed", metadata: ["error": "\(error)"])
+                await send(.transcriptionEvent(.error(error.localizedDescription ?? "Unable to start recording.")))
             } catch {
                 logger.error("Failed to start audio recording", metadata: ["error": "\(error)"])
                 await send(.transcriptionEvent(.error("Unable to start recording.")))
@@ -615,15 +674,11 @@ private extension ChatAudioFeature {
         state.activeSelectionID = nil
         state.isPreparing = false
         state.autoStart.resetSoft()
+        let transcriptionID = state.activeTranscriptionID
+        state.activeTranscriptionID = nil
         return .merge(
             .cancel(id: CancelID.autoCommit),
-            .run { [whisperTranscriber] _ in
-                if resetClient {
-                    await whisperTranscriber.reset()
-                } else {
-                    await whisperTranscriber.stopRecording()
-                }
-            }
+            endTranscription(transcriptionID)
         )
     }
 
@@ -636,11 +691,11 @@ private extension ChatAudioFeature {
         state.error = nil
         state.isPreparing = true
         state.autoStart.resetSoft()
+        let transcriptionID = state.activeTranscriptionID
+        state.activeTranscriptionID = nil
         return .merge(
             .cancel(id: CancelID.autoCommit),
-            .run { [whisperTranscriber] _ in
-                await whisperTranscriber.stopRecording()
-            }
+            endTranscription(transcriptionID)
         )
     }
 
@@ -759,20 +814,6 @@ private extension ChatAudioFeature {
         STTParams.from(data: entry.selection?.paramsJSON)?.languageCode?.nonEmpty
     }
 
-    static func errorMessage(for error: WhisperTranscriberClient.WhisperTranscriberError) -> String {
-        switch error {
-        case .microphonePermissionDenied:
-            return "Microphone access is required for transcription."
-        case .recordingAlreadyRunning:
-            return "Recording already in progress."
-        case .tokenizerUnavailable:
-            return "Whisper tokenizer unavailable."
-        case .notPrepared, .invalidModelSelection:
-            return "STT model is not ready."
-        case let .unsupportedSampleRate(rate):
-            return "Unsupported audio sample rate: \(rate)."
-        }
-    }
 }
 
 private func openSystemSettings() async {

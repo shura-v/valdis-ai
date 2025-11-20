@@ -17,6 +17,7 @@ actor SttSession {
     private var subscribers: [UUID: Subscriber] = [:]
     private var outcome: TerminationOutcome?
     private var eventTask: Task<Void, Never>?
+    private var activeTranscriptions: Set<UUID> = []
 
     init(
         snapshot: ProviderSnapshot,
@@ -43,11 +44,18 @@ actor SttSession {
 
     func startTranscribe(_ request: SttTranscriptionRequest) async throws {
         try Task.checkCancellation()
-        try await capability.startTranscribe(request)
+        activeTranscriptions.insert(request.transcriptionID)
+        do {
+            try await capability.startTranscribe(request)
+        } catch {
+            activeTranscriptions.remove(request.transcriptionID)
+            throw error
+        }
     }
 
     func endTranscribe(transcriptionID: UUID) async throws {
         try Task.checkCancellation()
+        defer { activeTranscriptions.remove(transcriptionID) }
         try await capability.endTranscribe(transcriptionID: transcriptionID)
     }
 
@@ -108,6 +116,8 @@ private extension SttSession {
     func broadcast(_ event: SttSessionEvent) async {
         guard outcome == nil else { return }
 
+        handleTranscriptionLifecycleIfNeeded(event)
+
         for id in subscribers.keys {
             subscribers[id]?.continuation.yield(event)
         }
@@ -138,6 +148,7 @@ private extension SttSession {
         alreadyDeliveredError: Bool
     ) async {
         guard self.outcome == nil else { return }
+        await cancelActiveTranscriptions()
         self.outcome = outcome
 
         let localSubscribers = subscribers
@@ -159,6 +170,25 @@ private extension SttSession {
             for subscriber in localSubscribers.values {
                 subscriber.continuation.finish()
             }
+        }
+    }
+
+    func handleTranscriptionLifecycleIfNeeded(_ event: SttSessionEvent) {
+        guard case let .transcription(streamEvent) = event else { return }
+        switch streamEvent.event {
+        case .partial, .final:
+            break
+        case .error, .finished:
+            activeTranscriptions.remove(streamEvent.transcriptionID)
+        }
+    }
+
+    func cancelActiveTranscriptions() async {
+        guard activeTranscriptions.isEmpty == false else { return }
+        let ids = activeTranscriptions
+        activeTranscriptions.removeAll()
+        for id in ids {
+            try? await capability.endTranscribe(transcriptionID: id)
         }
     }
 
