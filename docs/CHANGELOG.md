@@ -1,3 +1,6 @@
+## 2025-11-20 19:06 – ChatAudioFeature tests through STT sessions
+- `ChatAudioFeatureTests` now drive recording flows via `CapabilitySessionsClient.withSttSession` + the `SttSession` harness, consuming `SttSessionEvent.transcription` payloads instead of the legacy `WhisperTranscriber` stream and asserting restart/teardown through `startTranscribe`/`endTranscribe` call tracking.
+
 ## 2025-11-20 15:30 – 4.1 Завершить перепрошивку редьюсера
 - `ChatAudioFeature` now treats `.transcription(.finished/.error)` as the single teardown point: every stop/cancel/autocommit/restart flow clears `activeTranscriptionID`, resets auto-commit, cancels timers, and only restarts once the capability acknowledges the prior stream, so the reducer no longer gets stuck in a phantom “recording” state.
 
