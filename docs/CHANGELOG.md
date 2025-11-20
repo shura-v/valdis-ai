@@ -1,6 +1,9 @@
 ## 2025-11-21 02:16 – Whisper transcriber reuse plan
 - Drafted `docs/tasks/new-whisper.md` outlining reuse of a single `AudioStreamTranscriber` while the mic UI is active, to reduce churn and crashes before changing tests.
 
+## 2025-11-21 02:20 – Whisper restart helper
+- Added `restartRecording` to `WhisperTranscriberClient` to combine stop+start for timeout-driven restarts while keeping tests unchanged.
+
 ## 2025-11-21 01:55 – Whisper prepare reuse
 - `WhisperTranscriberRuntime` reuses the prepared WhisperKit runtime when the requested model/language config is unchanged, reducing repeated setup while keeping stop/start semantics the same.
 
