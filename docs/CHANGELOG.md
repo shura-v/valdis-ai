@@ -1,6 +1,9 @@
 ## 2025-11-21 02:16 – Whisper transcriber reuse plan
 - Drafted `docs/tasks/new-whisper.md` outlining reuse of a single `AudioStreamTranscriber` while the mic UI is active, to reduce churn and crashes before changing tests.
 
+## 2025-11-21 02:25 – Whisper VAD explicit
+- Whisper transcriber now sets `useVAD` explicitly when creating `AudioStreamTranscriber` to ensure voice-activity detection stays on for live streams.
+
 ## 2025-11-21 02:20 – Whisper restart helper
 - Added `restartRecording` to `WhisperTranscriberClient` to combine stop+start for timeout-driven restarts while keeping tests unchanged.
 
