@@ -103,15 +103,13 @@ final class ChatAudioFeatureTests: XCTestCase {
         await store.receive(._preparedModel("whisper-medium")) {
             $0.lastModelID = "whisper-medium"
         }
-        await store.receive(._permissionStatusChanged(.granted)) {
-            $0.permissionStatus = .granted
-            $0.isPreparing = false
-        }
         sttHarness.emit(.partial(partial), transcriptionID: transcriptionID)
         await store.receive(.transcriptionEvent(.partial(partial))) {
             $0.permissionStatus = .granted
             $0.transcript.text = "hel"
             $0.transcript.isFinal = false
+            $0.isPreparing = false
+            $0.isPermissionPromptPresented = false
         }
 
         await clock.advance(by: .seconds(1))
@@ -127,6 +125,8 @@ final class ChatAudioFeatureTests: XCTestCase {
             $0.transcript.text = "hello world"
             $0.transcript.isFinal = true
             $0.pendingAutoCommit = false
+            $0.isPreparing = false
+            $0.isPermissionPromptPresented = false
         }
 
         await store.receive(.commitTranscript) {
@@ -141,9 +141,8 @@ final class ChatAudioFeatureTests: XCTestCase {
         sttHarness.emitFinished(transcriptionID: transcriptionID)
         await store.receive(.transcriptionEvent(.finished)) {
             $0.shouldResumeRecordingAfterAutoCommit = false
+            $0.isPreparing = false
         }
-
-        await store.receive(._permissionStatusChanged(.granted))
 
         let started = await sttHarness.startedRequests.count
         XCTAssertEqual(started, 2)
@@ -244,18 +243,16 @@ final class ChatAudioFeatureTests: XCTestCase {
         await store.receive(._preparedModel("whisper-medium")) {
             $0.lastModelID = "whisper-medium"
         }
-        await store.receive(._permissionStatusChanged(.granted)) {
-            $0.permissionStatus = .granted
-            $0.isPreparing = false
-            $0.autoStart.isAutoStarting = false
-        }
 
         streamContinuation.withValue { continuation in
             continuation?.finish()
             continuation = nil
         }
 
-        await store.receive(.transcriptionEvent(.finished))
+        await store.receive(.transcriptionEvent(.finished)) {
+            $0.autoStart.isAutoStarting = false
+            $0.isPreparing = false
+        }
     }
 
     func testAutoStartPermissionDenialTriggersFallback() async {
@@ -269,12 +266,21 @@ final class ChatAudioFeatureTests: XCTestCase {
             ChatAudioFeature()
         }
 
-        await store.send(._permissionStatusChanged(.denied)) {
-            $0.permissionStatus = .denied
+        await store.send(.transcriptionEvent(.error("Microphone access is required for transcription."))) {
             $0.isRecording = false
             $0.mode = .idle
-            $0.isPermissionPromptPresented = true
+            $0.transcript.shouldAutoSend = false
+            $0.error = "Microphone access is required for transcription."
+            $0.transcript.isFinal = false
             $0.isPreparing = false
+            $0.pendingAutoCommit = false
+            $0.shouldResumeRecordingAfterAutoCommit = false
+            $0.shouldKeepRecordingModeOnCommit = false
+            $0.pendingConfigRestart = false
+            $0.activeSelectionID = nil
+            $0.activeTranscriptionID = nil
+            $0.permissionStatus = .denied
+            $0.isPermissionPromptPresented = true
             $0.autoStart.isAutoStarting = false
             $0.autoStart.failureCount = 0
             $0.autoStart.fallback = .init(
@@ -304,6 +310,8 @@ final class ChatAudioFeatureTests: XCTestCase {
             $0.transcript.shouldAutoSend = false
             $0.error = "Failed to start"
             $0.transcript.isFinal = false
+            $0.isPreparing = false
+            $0.isPermissionPromptPresented = false
             $0.pendingAutoCommit = false
             $0.shouldResumeRecordingAfterAutoCommit = false
             $0.shouldKeepRecordingModeOnCommit = false
@@ -407,10 +415,6 @@ final class ChatAudioFeatureTests: XCTestCase {
         await store.receive(._preparedModel("whisper-medium")) {
             $0.lastModelID = "whisper-medium"
         }
-        await store.receive(._permissionStatusChanged(.granted)) {
-            $0.permissionStatus = .granted
-            $0.isPreparing = false
-        }
 
         streamContinuation.withValue { continuation in
             continuation?.yield(.partial(partial))
@@ -418,6 +422,9 @@ final class ChatAudioFeatureTests: XCTestCase {
         await store.receive(.transcriptionEvent(.partial(partial))) {
             $0.transcript.text = "hel"
             $0.transcript.isFinal = false
+            $0.permissionStatus = .granted
+            $0.isPreparing = false
+            $0.isPermissionPromptPresented = false
         }
 
         streamContinuation.withValue { continuation in
@@ -428,6 +435,9 @@ final class ChatAudioFeatureTests: XCTestCase {
             $0.transcript.isFinal = true
             $0.shouldKeepRecordingModeOnCommit = true
             $0.shouldResumeRecordingAfterAutoCommit = true
+            $0.permissionStatus = .granted
+            $0.isPreparing = false
+            $0.isPermissionPromptPresented = false
         }
         await store.receive(.commitTranscript) {
             $0.transcript.text = ""
@@ -441,8 +451,8 @@ final class ChatAudioFeatureTests: XCTestCase {
         }
         await store.receive(.transcriptionEvent(.finished)) {
             $0.shouldResumeRecordingAfterAutoCommit = false
+            $0.isPreparing = false
         }
-        await store.receive(._permissionStatusChanged(.granted))
 
         XCTAssertEqual(stopCount.get(), 1)
         XCTAssertEqual(startCount.get(), 2)
@@ -595,10 +605,6 @@ final class ChatAudioFeatureTests: XCTestCase {
         await store.receive(._preparedModel("whisper-small")) {
             $0.lastModelID = "whisper-small"
         }
-        await store.receive(._permissionStatusChanged(.granted)) {
-            $0.permissionStatus = .granted
-            $0.isPreparing = false
-        }
         await store.send(.cancelTapped) {
             $0.isRecording = false
             $0.mode = .idle
@@ -705,20 +711,21 @@ final class ChatAudioFeatureTests: XCTestCase {
             $0.lastModelID = "whisper-small"
         }
 
-        await store.receive(._permissionStatusChanged(.denied)) {
-            $0.permissionStatus = .denied
+        await store.receive(.transcriptionEvent(.error("Microphone access is required for transcription."))) {
             $0.isRecording = false
             $0.mode = .idle
-            $0.isPermissionPromptPresented = true
-            $0.isPreparing = false
-        }
-
-        await store.receive(.transcriptionEvent(.error("Microphone access is required for transcription."))) {
             $0.transcript.shouldAutoSend = false
             $0.error = "Microphone access is required for transcription."
             $0.transcript.isFinal = false
-            $0.activeSelectionID = nil
+            $0.isPreparing = false
+            $0.pendingAutoCommit = false
+            $0.shouldResumeRecordingAfterAutoCommit = false
+            $0.shouldKeepRecordingModeOnCommit = false
             $0.pendingConfigRestart = false
+            $0.activeSelectionID = nil
+            $0.activeTranscriptionID = nil
+            $0.permissionStatus = .denied
+            $0.isPermissionPromptPresented = true
         }
 
         await store.send(.openSettingsButtonTapped) {
@@ -825,10 +832,6 @@ final class ChatAudioFeatureTests: XCTestCase {
 
         await store.receive(._preparedModel("whisper-small")) {
             $0.lastModelID = "whisper-small"
-        }
-        await store.receive(._permissionStatusChanged(.granted)) {
-            $0.permissionStatus = .granted
-            $0.isPreparing = false
         }
 
         let disconnectingState = makeSessionState(

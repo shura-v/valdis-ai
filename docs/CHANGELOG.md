@@ -1,3 +1,6 @@
+## 2025-11-20 15:30 – 4.1 Завершить перепрошивку редьюсера
+- `ChatAudioFeature` now treats `.transcription(.finished/.error)` as the single teardown point: every stop/cancel/autocommit/restart flow clears `activeTranscriptionID`, resets auto-commit, cancels timers, and only restarts once the capability acknowledges the prior stream, so the reducer no longer gets stuck in a phantom “recording” state.
+
 ## 2025-11-20 13:20 – SttSession transcription lifecycle
 - `SttSession` now tracks active `transcriptionID`s, adds them when `startTranscribe` is called, removes them on `.transcription(.finished/.error)`, and invokes `capability.endTranscribe` if the session tears down while a stream is still running so Whisper runtimes stop cleanly.
 - Abrupt teardown keeps forwarding `SttSessionEvent.transcription` through the same buffered `AsyncStream`, and new tests assert teardown cancels unfinished streams while ignoring already finished ones.
