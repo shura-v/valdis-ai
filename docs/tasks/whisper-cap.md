@@ -22,7 +22,7 @@
 3. **Обновление `SttSession`.** ✅
     - Актор теперь ведёт `activeTranscriptions`: добавляет `transcriptionID` при `startTranscribe`, удаляет на `.finished`/`.error`, и гарантированно вызывает `capability.endTranscribe` при `endTranscribe` или `teardown`, чтобы Whisper рантайм останавливался даже при аварийном завершении.
     - Подписчики продолжают получать `SttSessionEvent.transcription` через существующий `AsyncStream`, а тесты покрывают, что завершившиеся транскрипции не трогаются повторно при отмене сессии.
-4. **Интеграция в `ChatAudioFeature`.**
+4. **Интеграция в `ChatAudioFeature`.** ✅
     - Заменить прямые вызовы `whisperTranscriber` на работу через `capabilitySessions.withSttSession`: 
         * `recordButtonTapped` → `withSttSession` + `startTranscribe`.
         * Эффект чтения транскрипций подписывается на `SttSession.events()` и фильтрует связанный `transcriptionID`.
