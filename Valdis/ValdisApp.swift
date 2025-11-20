@@ -316,7 +316,8 @@ struct ValdisApp: App {
                 serverBackedMessageFacet: serverBackedMessageFacetClient,
                 sessionPolicy: sessionPolicy,
                 capabilityEvents: capabilityEvents,
-                setupAggregator: .unimplemented
+                setupAggregator: .unimplemented,
+                appSettingsOpener: .live,
             )
             self.selectionBootstrapper = selectionBootstrapper
 
@@ -622,6 +623,7 @@ private struct AppDependencies {
     let sessionPolicy: SessionPolicy
     let capabilityEvents: CapabilityEvents
     var setupAggregator: SetupAggregatorClient
+    let appSettingsOpener: AppSettingsOpener
     var sessionStateStoreDependency: SessionStateStoreDependency?
     var capabilityStoreDependency: CapabilityStoreDependency?
     var setupValidityStoreDependency: SetupValidityStoreDependency?
@@ -645,6 +647,7 @@ private struct AppDependencies {
         values.serverBackedMessageFacet = serverBackedMessageFacet
         values.sessionPolicy = sessionPolicy
         values.capabilityEvents = capabilityEvents
+        values.appSettingsOpener = appSettingsOpener
         values.setupAggregator = setupAggregator
         if let sessionStateStoreDependency {
             values.sessionStateStore = sessionStateStoreDependency

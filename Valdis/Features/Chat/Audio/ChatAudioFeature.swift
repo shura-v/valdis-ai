@@ -1,11 +1,6 @@
 import ComposableArchitecture
 import Foundation
 import Logging
-#if os(iOS)
-    import UIKit
-#else
-    import AppKit
-#endif
 
 @Reducer
 struct ChatAudioFeature {
@@ -128,6 +123,7 @@ struct ChatAudioFeature {
     @Dependency(\.capabilityStoreDependency) private var capabilityStore
     @Dependency(\.appSettingsOpener) private var appSettingsOpener
     @Dependency(\.continuousClock) private var clock
+    @Dependency(\.uuid) private var uuid
     private let logger = Logger(label: "Chat.AudioFeature")
     private static let autoStartFailureThreshold = 2
 
@@ -243,7 +239,7 @@ struct ChatAudioFeature {
                     state.autoStart.pendingInteractionFallback = nil
                     state.autoStart.fallback = nil
                 }
-                let transcriptionID = UUID()
+                let transcriptionID = uuid.next()
                 state.activeTranscriptionID = transcriptionID
                 return startRecording(
                     sessionState: sessionState,
@@ -255,6 +251,10 @@ struct ChatAudioFeature {
                 guard state.isRecording else { return .none }
                 state.isRecording = false
                 state.mode = .reviewing
+                logger.info(
+                    "Transcription stop tapped",
+                    metadata: ["transcriptionId": .string(state.activeTranscriptionID?.uuidString ?? "nil")]
+                )
                 // Stopping early intentionally cancels the pending transcript — only Whisper's `.final`
                 // events auto-send in the current iteration; a review UI might land later.
                 state.transcript.shouldAutoSend = false
@@ -283,6 +283,10 @@ struct ChatAudioFeature {
                 state.activeSelectionID = nil
                 state.isPreparing = false
                 state.autoStart.isAutoStarting = false
+                logger.info(
+                    "Transcription cancelled",
+                    metadata: ["transcriptionId": .string(state.activeTranscriptionID?.uuidString ?? "nil")]
+                )
                 let transcriptionID = state.activeTranscriptionID
                 state.activeTranscriptionID = nil
                 return .merge(
@@ -331,6 +335,10 @@ struct ChatAudioFeature {
                 return scheduleAutoCommit()
 
             case .transcriptionEvent(.finished):
+                logger.info(
+                    "Transcription finished event",
+                    metadata: ["transcriptionId": .string(state.activeTranscriptionID?.uuidString ?? "nil")]
+                )
                 state.activeTranscriptionID = nil
                 let cancelAutoCommit: Effect<Action> = .cancel(id: CancelID.autoCommit)
                 if state.autoCommit.shouldResumeRecording {
@@ -346,7 +354,7 @@ struct ChatAudioFeature {
                         state.autoStart.isAutoStarting = false
                         return cancelAutoCommit
                     }
-                    let transcriptionID = UUID()
+                    let transcriptionID = uuid.next()
                     state.activeTranscriptionID = transcriptionID
                     return .merge(
                         startRecording(
@@ -372,7 +380,7 @@ struct ChatAudioFeature {
                     state.isRecording = true
                     state.mode = .recording
                     state.isPreparing = true
-                    let transcriptionID = UUID()
+                    let transcriptionID = uuid.next()
                     state.activeTranscriptionID = transcriptionID
                     return .merge(
                         startRecording(
@@ -393,6 +401,13 @@ struct ChatAudioFeature {
                 return cancelAutoCommit
 
             case let .transcriptionEvent(.error(message)):
+                logger.warning(
+                    "Transcription error event",
+                    metadata: [
+                        "transcriptionId": .string(state.activeTranscriptionID?.uuidString ?? "nil"),
+                        "reason": .string(message)
+                    ]
+                )
                 state.isRecording = false
                 state.mode = .idle
                 state.transcript.shouldAutoSend = false
@@ -834,50 +849,5 @@ private extension ChatAudioFeature {
     static func isPermissionError(_ message: String) -> Bool {
         message
             .localizedCaseInsensitiveContains("microphone access is required for transcription")
-    }
-}
-
-private func openSystemSettings() async {
-#if os(iOS)
-    await MainActor.run {
-        guard let url = URL(string: UIApplication.openSettingsURLString) else {
-            return
-        }
-        UIApplication.shared.open(url)
-    }
-#elseif os(macOS)
-    await MainActor.run {
-        guard let settingsURL = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone") else {
-            return
-        }
-        NSWorkspace.shared.open(settingsURL)
-    }
-#else
-    await MainActor.run {}
-#endif
-}
-
-struct AppSettingsOpener: Sendable {
-    var open: @Sendable () async -> Void
-}
-
-extension AppSettingsOpener {
-    static let live = AppSettingsOpener {
-        await openSystemSettings()
-    }
-
-    static let noop = AppSettingsOpener {}
-}
-
-private enum AppSettingsOpenerKey: DependencyKey {
-    static let liveValue = AppSettingsOpener.live
-    static let testValue = AppSettingsOpener.noop
-    static let previewValue = AppSettingsOpener.live
-}
-
-extension DependencyValues {
-    var appSettingsOpener: AppSettingsOpener {
-        get { self[AppSettingsOpenerKey.self] }
-        set { self[AppSettingsOpenerKey.self] = newValue }
     }
 }

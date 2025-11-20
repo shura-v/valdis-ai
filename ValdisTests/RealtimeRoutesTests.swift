@@ -364,11 +364,11 @@ final class RealtimeRoutesIntegrationTests: XCTestCase {
         let snapshots = try await system.waitForAssistantMessage(conversationId: conversationId)
         XCTAssertEqual(snapshots.count, 2)
         XCTAssertEqual(snapshots.map(\.role), [.user, .assistant])
-        XCTAssertEqual(snapshots.last?.text, "Echo: User: Hello from realtime")
+        XCTAssertEqual(snapshots.last?.text, "Echo: Hello from realtime")
 
         let recordedRequests = await system.capabilityHandler.requests()
         XCTAssertEqual(recordedRequests.count, 1)
-        XCTAssertEqual(recordedRequests.first?.prompt, "User: Hello from realtime")
+        XCTAssertEqual(recordedRequests.first?.prompt, "Hello from realtime")
         XCTAssertEqual(recordedRequests.first?.modelID, responseEnvelope.model)
 
         let conversation = try await system.storage.conversations.snapshot(conversationId)
