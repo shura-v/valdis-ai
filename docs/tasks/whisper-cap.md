@@ -1,9 +1,9 @@
 # Whisper capability streaming plan
 
 ## Контекст
-- Whisper STT capability сейчас поддерживает только `listModels` / provisioning: `startTranscribe` и `endTranscribe` намеренно бросают `capabilityUnavailable`, а `SttSessionEvent` транслирует исключительно `connected`, `disconnected`, `error`, `modelSupportResponse`.
-- Голосовой чат ( `ChatAudioFeature` ) работает напрямую через `WhisperTranscriberClient`, чтобы включить WhisperKit поток, выбрать модель по `SessionState.inventory` и отдавать `TranscriptionEvent` назад в редьюсер.
-- Чтобы соблюсти единый контракт capability‑сессий и убрать дублирование, нужно перенести стриминг в `WhisperSttCapability` и отдавать события через `SttSession`, после чего UI сможет пользоваться только `CapabilitySessionsClient.withSttSession`.
+- Whisper STT capability транслирует `SttSessionEvent.transcription` и реализует `startTranscribe`/`endTranscribe`, ретранслируя WhisperKit поток через capability-сессию.
+- Голосовой чат (`ChatAudioFeature`) ходит только через `CapabilitySessionsClient.withSttSession`, подписывается на `SttSession.events()` и не держит прямой зависимости от `WhisperTranscriberClient`.
+- Основной долг — держать поверхность транскриптора только внутри capability и закрыть устаревшую обвязку.
 
 ## Цель инкремента
 Добавить полноценный поток транскрипций в STT capability и `SttSession`, оставив UX неизменным, но убрав прямую зависимость `ChatAudioFeature` от локального `WhisperTranscriberClient`.
@@ -33,9 +33,9 @@
         1. Завершить перепрошивку редьюсера: убедиться, что все ветки (`stop`, `cancel`, автокоммит, рестарты) снимают/ставят `activeTranscriptionID`, зовут `endTranscribe`, сбрасывают состояние на `.transcription(.finished/.error)`.
         2. Переписать эффект `startRecording` под новый поток (`SttSession.events`) и убрать остатки конфигурации `WhisperTranscriber` (permission, skipPrepare и т.д.) — события должны приходить только через capability.
         3. Обновить `ChatAudioFeatureTests`: заменить зависимость на `CapabilitySessionsClient.withSttSession` + `SttSession` harness, переписать сценарии на новые события `SttSessionEvent.transcription`, прогнать `swift test --filter ChatAudioFeatureTests`.
-5. **Чистка и документация.**
-    - Удалить/сузить поверхность `WhisperTranscriberClient`, если он используется только в capability.
-    - Обновить `docs/tasks/whisper-kit.md`, `docs/architecture.md`, changelog (после реализации).
+5. **Чистка и документация.** ✅
+    - Сузили поверхность `WhisperTranscriberClient`: он больше не прокидывается через AppDependencies и живёт только внутри Whisper capability.
+    - Обновили `docs/tasks/whisper-kit.md` и changelog; отдельные архитектурные заметки остаются без изменений.
     - Проверить, что `CapabilitySessionsClient` документация и клиенты (`SetupSessionsClient`) учитывают новые события, и нет мёртвых API.
 
 ## Проверки

@@ -1,3 +1,6 @@
+## 2025-11-20 19:27 – Whisper transcriber surface trimmed
+- Removed app-wide dependency wiring for `WhisperTranscriberClient`; the Whisper STT capability now owns the runtime directly, keeping the transcriber surface scoped to the capability and shedding unused DI plumbing.
+
 ## 2025-11-20 19:06 – ChatAudioFeature tests through STT sessions
 - `ChatAudioFeatureTests` now drive recording flows via `CapabilitySessionsClient.withSttSession` + the `SttSession` harness, consuming `SttSessionEvent.transcription` payloads instead of the legacy `WhisperTranscriber` stream and asserting restart/teardown through `startTranscribe`/`endTranscribe` call tracking.
 

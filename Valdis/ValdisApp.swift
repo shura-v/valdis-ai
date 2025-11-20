@@ -193,9 +193,6 @@ struct ValdisApp: App {
             )
             self.setupSessionsClient = setupSessionsClient
             self.setupSelectionClient = setupSelectionClient
-            let whisperTranscriberClient = WhisperTranscriberClient.live(
-                logger: Logger(label: "Dependencies.WhisperTranscriber")
-            )
             let composerStore = ChatComposerDraftStore()
             _composerStore = StateObject(wrappedValue: composerStore)
 
@@ -319,7 +316,6 @@ struct ValdisApp: App {
                 serverBackedMessageFacet: serverBackedMessageFacetClient,
                 sessionPolicy: sessionPolicy,
                 capabilityEvents: capabilityEvents,
-                whisperTranscriber: whisperTranscriberClient,
                 setupAggregator: .unimplemented
             )
             self.selectionBootstrapper = selectionBootstrapper
@@ -625,7 +621,6 @@ private struct AppDependencies {
     let serverBackedMessageFacet: ServerBackedMessageFacetClient
     let sessionPolicy: SessionPolicy
     let capabilityEvents: CapabilityEvents
-    let whisperTranscriber: WhisperTranscriberClient
     var setupAggregator: SetupAggregatorClient
     var sessionStateStoreDependency: SessionStateStoreDependency?
     var capabilityStoreDependency: CapabilityStoreDependency?
@@ -650,7 +645,6 @@ private struct AppDependencies {
         values.serverBackedMessageFacet = serverBackedMessageFacet
         values.sessionPolicy = sessionPolicy
         values.capabilityEvents = capabilityEvents
-        values.whisperTranscriber = whisperTranscriber
         values.setupAggregator = setupAggregator
         if let sessionStateStoreDependency {
             values.sessionStateStore = sessionStateStoreDependency

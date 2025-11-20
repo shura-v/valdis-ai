@@ -20,11 +20,11 @@
 - Обновлять `docs/CHANGELOG.md` и документацию/README, чтобы везде фигурировало текущее название.
 
 ### 2. WhisperKit runtime client ✅
-- Добавить новый dependency (`WhisperTranscriberClient` или аналог) в `Valdis/Core/Dependencies`: обёртка над WhisperKit + `AVAudioEngine` (или `AVAudioSession` на iOS) с операциями `prepare(modelID:)`, `startRecording()`, `stopRecording()`, `reset()`.
-- В live-реализации внутри создать actor, который:
+- Whisper STT capability держит `WhisperTranscriberClient` (обёртка над WhisperKit + `AVAudioEngine`/`AVAudioSession`) с операциями `prepare(modelID:)`, `startRecording()`, `stopRecording()`, `reset()`, а наружу отдаёт только `SttSessionEvent.transcription`.
+- В live-реализации actor:
   - Инициализирует WhisperKit с выбранным вариантом модели (берём из `SessionState.inventory`, fallback — `STTModelSupport.defaultModel`).
   - Управляет микрофонными правами + `AVAudioEngine`, собирает PCM буферы и скармливает их в WhisperKit streaming API (см. `WhisperTranscriber` / `WhisperContext` из пакета).
-  - Возвращает steams `AsyncStream<TranscriptionEvent>` с промежуточным текстом и итогом.
+  - Возвращает steams `AsyncStream<TranscriptionEvent>` с промежуточным текстом и итогом; UI работает только через `SttSession.events()`.
 - В тестовой реализации — полностью детерминированные `AsyncStream`ы, чтобы можно было сценарно проверять reducer.
 
 ### 3. ChatAudioTranscriptionFeature (TCA) ✅
@@ -34,11 +34,11 @@
 - Эффекты:
   - При appear → подписка на `setupAggregator.subscribe()` и `capabilitySessions.observe(.stt)` (CancelID для каждой).
   - На `.recordButtonTapped` проверяем, что snapshot `.stt` == `.ok`, и что `sessionState.phase == .connected`; если нет — выставляем ошибку.
-  - Берём provider/model: `SessionState.inventory` → `CapabilityInventoryItem.sttModel` + `CapabilityStore.State.Entry.selection.resourceID`. Передаём модель в `WhisperTranscriberClient.prepare`.
-  - `WhisperTranscriberClient.start()` возвращает поток событий (partial/final) в live-режиме. Мы держим запись активной, пока WhisperKit стримит сегменты, отслеживаем паузу завершения и итоговый сегмент сразу отправляем в чат.
+  - Берём provider/model: `SessionState.inventory` → `CapabilityInventoryItem.sttModel` + `CapabilityStore.State.Entry.selection.resourceID`, передаём в `SttTranscriptionRequest` и ждём события из `SttSession.events()`.
+  - Поток отдаёт `TranscriptionEvent.partial/final/finished/error`; держим запись активной, пока приходят сегменты, отслеживаем паузу завершения и итоговый сегмент сразу отправляем в чат.
   - Язык для распознавания берём из текущих настроек TTS (тот же код/locale, что и выбранный голос); на этом этапе отдельного языка для STT не делаем.
   - `.commitTranscript` вызывается автоматически при финальном событии и сразу отправляет текст через делегат `ChatConversationFeature` без дополнительного подтверждения (мануальный retry/stop остаётся для ошибок).
-  - `.cancelTapped` дергает `transcriber.reset()` и чистит state.
+  - `.cancelTapped` дергает `endTranscribe` и чистит state.
 - Guardrails: если `sessionState.provider?.kind != .whisper`, показываем отдельный экран “Unsupported STT provider”; если `setupSnapshot.channels[.stt].resource != .ok`, выводим CTA «Configure in Setup».
 
 ### 4. UI интеграция
@@ -55,7 +55,7 @@
 - Обновить `docs/CHANGELOG.md` и добавить заметки в `docs/architecture.md` про новое место использования `SetupAggregator`.
 - Зафиксировать manual test checklist для аудио в `docs/tests.md` (микрофон разрешён, snapshot ok, transcript уходит в диалог).
 
--### 6. Follow-up: silence auto-commit & special tokens (WIP)
+### 6. Follow-up: silence auto-commit & special tokens (WIP)
 - [x] **WhisperKit streaming behaviour.** Пакет отдаёт `.partial` пока `AudioStreamTranscriber` активен и только `.final`, когда поток остановлен. Чтобы фразы автосабмитились без ручного стопа, но микрофон визуально оставался «включённым»:
   1. В `ChatAudioFeature` держим таймер молчания (1‑2 сек) после каждого `.partial/.final`.
   2. Когда таймер срабатывает, **внутри** клиента делаем `stopRecording()` → WhisperKit отдаёт `.final`/`.finished`, сразу же запускаем `startRecording()` заново (без повторного `prepare`), а `state.isRecording`/UI не трогаем — для пользователя микрофон не мигнет.
@@ -82,7 +82,7 @@
 ### Whisper STT language support 📌
 - WhisperKit уже хранит словарь `WhisperKit.Constants.languages` (112 записей), где ключ — читаемое название ("english", "russian" и т.д.), а значение — ISO код (`"en"`, `"ru"`). CLI валидирует `--language` именно против этого списка.
 - Tokenizer умеет превращать `<|{code}|>` в ID, поэтому мы можем пробрасывать выбранный язык сразу в `DecodingOptions.language`; это даст фиксированную локаль вместо auto-detect.
-- План: вывести список языков в STT setup и сохранять выбор в `CapabilityStore.State.Entry.params` (например, `{ "languageCode": "ru" }`). `ChatAudioFeature` при `startRecording` читает код и передаёт в `WhisperTranscriberClient.Configuration(languageCode:)`.
+ - План: вывести список языков в STT setup и сохранять выбор в `CapabilityStore.State.Entry.params` (например, `{ "languageCode": "ru" }`). Whisper STT capability читает код и передаёт его в `WhisperTranscriberClient.Configuration(languageCode:)`.
 - Любое изменение кода/модели должно перезапускать стрим: `shouldRestartForSessionChange` уже проверяет `.params`, так что достаточно обновлять params при смене языка.
 
 
