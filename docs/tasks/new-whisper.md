@@ -10,6 +10,7 @@ Context: to cut down on crashes and latency from rebuilding `AudioStreamTranscri
   - Start stream (if not already recording) on mic start.
   - Stop stream on auto-commit/stop, but **do not deallocate the transcriber**; allow a new `startStreamTranscription()` on the same instance.
   - Resume on next start without recreating the transcriber or re-preparing the runtime, unless model/lang changes.
+- Provide a helper for timeout restarts (`stop` + `start` bundled) so restart paths don’t duplicate teardown/start logic.
 - Teardown (UI disappears, session disconnects, capability change) should still stop any running stream and then dispose the transcriber/runtime.
 
 ## Open points

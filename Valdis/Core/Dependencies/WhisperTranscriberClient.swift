@@ -8,6 +8,7 @@ struct WhisperTranscriberClient: Sendable {
     var prepare: @Sendable (_ configuration: Configuration) async throws -> Void
     var startRecording: @Sendable () async throws -> AsyncStream<TranscriptionEvent>
     var stopRecording: @Sendable () async -> Void
+    var restartRecording: @Sendable () async throws -> AsyncStream<TranscriptionEvent>
     var reset: @Sendable () async -> Void
 }
 
@@ -79,6 +80,9 @@ extension WhisperTranscriberClient {
             stopRecording: {
                 await runtime.stopRecording()
             },
+            restartRecording: {
+                try await runtime.restartRecording()
+            },
             reset: {
                 await runtime.reset()
             }
@@ -93,12 +97,16 @@ extension WhisperTranscriberClient {
             }
         },
         stopRecording: @escaping @Sendable () async -> Void = {},
+        restartRecording: @escaping @Sendable () async throws -> AsyncStream<TranscriptionEvent> = {
+            AsyncStream { $0.finish() }
+        },
         reset: @escaping @Sendable () async -> Void = {}
     ) -> Self {
         Self(
             prepare: prepare,
             startRecording: startRecording,
             stopRecording: stopRecording,
+            restartRecording: restartRecording,
             reset: reset
         )
     }
@@ -113,6 +121,10 @@ extension WhisperTranscriberClient {
         },
         stopRecording: {
             XCTFail("WhisperTranscriberClient.stopRecording is unimplemented")
+        },
+        restartRecording: {
+            XCTFail("WhisperTranscriberClient.restartRecording is unimplemented")
+            return AsyncStream { $0.finish() }
         },
         reset: {
             XCTFail("WhisperTranscriberClient.reset is unimplemented")
@@ -270,6 +282,11 @@ private final actor WhisperTranscriberRuntime {
         }
 
         return stream
+    }
+
+    func restartRecording() async throws -> AsyncStream<TranscriptionEvent> {
+        await stopRecording()
+        return try await startRecording()
     }
 
     func stopRecording(targetID: UUID? = nil) async {
