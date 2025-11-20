@@ -121,6 +121,9 @@ extension SetupSessionsClientImplementation {
                 throw ProviderError.operationFailed(reason)
             case .connected:
                 continue
+
+            case .transcription:
+                continue
             }
         }
         throw ProviderError.operationFailed("STT model support response missing")

@@ -94,10 +94,18 @@ inline instead of having to stub a global actor.
 v2 factories (`LlmCapabilityFactory`, `SttCapabilityFactory`, `TtsCapabilityFactory`)
 on top of `CapabilitySessionsClient`. Each helper spins up the matching session actor,
 waits for the domain event (`providerModelListResponse`,
-`SttSessionEvent.modelSupportResponse`, `TtsSessionEvent.voiceListResponse`,
-or provisioning progress), and tears the actor down once the result is delivered.
-This eliminates the legacy `SessionFactory` / `LLMProvider` stack while keeping
+`SttSessionEvent.modelSupportResponse`, `SttSessionEvent.transcription`,
+`TtsSessionEvent.voiceListResponse`, or provisioning progress), and tears the actor
+down once the result is delivered. The transcription payload carries a
+`TranscriptionEvent` plus the `transcriptionID`, and it still rides on the
+session’s `AsyncStream` with `SessionPolicy.eventBufferLimit` buffering so UI
+consumers never bypass the registry to access raw WhisperKit callbacks. This
+eliminates the legacy `SessionFactory` / `LLMProvider` stack while keeping
 reducers free of transport state and preserving buffered event handling.
+`SttSession` keeps track of every in-flight `transcriptionID`, removes them
+when the capability emits `.finished`/`.error` payloads, and calls
+`capability.endTranscribe` during teardown so abrupt disconnects cancel the
+Whisper runtime before the session finishes its stream.
 
 ### LLM capability factory
 

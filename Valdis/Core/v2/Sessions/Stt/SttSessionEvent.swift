@@ -10,9 +10,20 @@ struct SttModelSupportResponseEvent: Equatable, Sendable {
     }
 }
 
+struct SttTranscriptionStreamEvent: Equatable, Sendable {
+    var transcriptionID: UUID
+    var event: TranscriptionEvent
+
+    init(transcriptionID: UUID, event: TranscriptionEvent) {
+        self.transcriptionID = transcriptionID
+        self.event = event
+    }
+}
+
 enum SttSessionEvent: Equatable, Sendable {
     case connected
     case disconnected(RealtimeSessionDisconnection)
     case error(RealtimeErrorPayload)
     case modelSupportResponse(SttModelSupportResponseEvent)
+    case transcription(SttTranscriptionStreamEvent)
 }
