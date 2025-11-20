@@ -62,6 +62,13 @@
   3. Таймер по истечении отправляет `.autoCommitFired` → `.commitTranscript`, затем слушаем следующую фразу.
 - [x] **Special tokens.** WhisperKit возвращает строки с `<|startoftranscript|>`, `<|0.00|>` и т.д. Нужно фильтровать их аналогично `skipSpecialTokens` в CLI: перед формированием `TranscriptionEvent.Snapshot` отбрасываем токены ≥ `tokenizer.specialTokens.specialTokenBegin` (можно добавив флаг в `WhisperTranscriberRuntime.handleStateChange`). Тогда в чат уйдёт только чистый текст.
 
+### STT session events (обновлено)
+- Поток `SttSession.events()` теперь помимо `connected/disconnected/error/modelSupportResponse` отдаёт
+  `SttSessionEvent.transcription(SttTranscriptionStreamEvent)`, где содержится `transcriptionID` и сам
+  `TranscriptionEvent` (`partial`/`final`/`error`/`finished`). Это тот же `AsyncStream` с буферизацией
+  `.bufferingOldest(SessionPolicy.eventBufferLimit)`, так что UI-фичи (ChatAudio, Setup и т.д.) получают
+  WhisperKit стрим исключительно через capability-сессию без обхода `CapabilitySessionsClient`.
+
 ## Открытые вопросы
 - Решено: WhisperKit работает в live stream режиме — ловим финальное событие, автоматически отправляем текст, язык берём из настроек TTS.
 - Решено: аудио режим должен работать и на macOS, и на iOS.

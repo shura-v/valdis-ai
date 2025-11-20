@@ -1,3 +1,15 @@
+## 2025-11-20 13:20 – SttSession transcription lifecycle
+- `SttSession` now tracks active `transcriptionID`s, adds them when `startTranscribe` is called, removes them on `.transcription(.finished/.error)`, and invokes `capability.endTranscribe` if the session tears down while a stream is still running so Whisper runtimes stop cleanly.
+- Abrupt teardown keeps forwarding `SttSessionEvent.transcription` through the same buffered `AsyncStream`, and new tests assert teardown cancels unfinished streams while ignoring already finished ones.
+
+## 2025-11-20 12:46 – Whisper capability streaming runtime
+- `WhisperSttCapability` now embeds the Whisper transcriber runtime: `startTranscribe` resolves `STTParams` (model fallback + language), prepares WhisperKit, streams `TranscriptionEvent` values as `SttSessionEvent.transcription`, and enforces a single active transcription per session while `endTranscribe` stops the live stream.
+- Transcriber failures (permission denied, tokenizer missing, unsupported sample rate, etc.) emit `SttSessionEvent.error` with provider/transcription metadata, and deterministic tests cover happy-path streaming, stop, and error propagation.
+
+## 2025-11-20 10:17 – Whisper capability streaming plan
+- Captured the migration scope in `docs/tasks/whisper-cap.md`, outlining how to extend `SttSessionEvent`, add real `startTranscribe`/`endTranscribe` handling to `WhisperSttCapability`, and rewire `ChatAudioFeature` through `CapabilitySessionsClient` instead of the local transcriber runtime.
+- Documented exclusions, verification steps, and cleanup items so the next increment can proceed without broad refactors outside the STT stack.
+
 ## 2025-11-19 22:49 – Whisper stream teardown guards
 - WhisperTranscriberRuntime now tracks each recording session as a dedicated context (transcriber + continuation + task), stops only that context on teardown, and leaves its continuation alive until `.final/.finished` are delivered — auto-commit receives the last snapshot, and the next auto-started stream isn’t interrupted by a delayed stop.
 

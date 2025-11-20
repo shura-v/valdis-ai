@@ -121,21 +121,31 @@ final actor WhisperSttCapability: SttCapability {
     private let logger = Logger(label: "Capabilities.WhisperSttCapability")
     private let service: ModelService
     private let provisioning: WhisperModelProvisioning
+    private let transcriber: WhisperTranscriberClient
 
     private var continuation: AsyncStream<SttSessionEvent>.Continuation?
     private var continuationToken: UUID?
     private var hasEmittedConnected = false
     private var pendingEvents: [SttSessionEvent] = []
+    private var activeTranscriptionID: UUID?
+    private var transcriptionTask: Task<Void, Never>?
 
     init(
         snapshot: ProviderSnapshot,
         eventBufferLimit: Int = SessionPolicy().eventBufferLimit,
-        service: ModelService = .live
+        service: ModelService = .live,
+        transcriber: WhisperTranscriberClient? = nil
     ) {
         self.snapshot = snapshot
         self.eventBufferLimit = eventBufferLimit
         self.service = service
         provisioning = WhisperModelProvisioning(service: service, logger: logger)
+        let transcriberLogger = Logger(label: "Capabilities.WhisperSttCapability.Transcriber")
+        self.transcriber = transcriber ?? WhisperTranscriberClient.live(logger: transcriberLogger)
+    }
+
+    deinit {
+        transcriptionTask?.cancel()
     }
 
     nonisolated var modelProvisioning: ModelProvisioning? { provisioning }
@@ -145,15 +155,11 @@ final actor WhisperSttCapability: SttCapability {
     }
 
     nonisolated func startTranscribe(_ request: SttTranscriptionRequest) async throws {
-        try await performUnsupported(
-            reason: "Streaming transcription is not supported for Whisper providers."
-        )
+        try await performStartTranscribe(request)
     }
 
     nonisolated func endTranscribe(transcriptionID: UUID) async throws {
-        try await performUnsupported(
-            reason: "Streaming transcription is not supported for Whisper providers."
-        )
+        try await performEndTranscribe(transcriptionID: transcriptionID)
     }
 
     nonisolated func events() -> AsyncStream<SttSessionEvent> {
@@ -186,16 +192,6 @@ private extension WhisperSttCapability {
             )
             throw error
         }
-    }
-
-    func performUnsupported(reason: String) throws {
-        logger.warning(
-            "Unsupported STT operation invoked",
-            metadata: LogMetadataContext(snapshot: snapshot).metadata([
-                "reason": .string(reason)
-            ])
-        )
-        throw ProviderError.capabilityUnavailable(reason)
     }
 
     func install(continuation: AsyncStream<SttSessionEvent>.Continuation) {
@@ -240,6 +236,177 @@ private extension WhisperSttCapability {
         continuationToken = nil
         hasEmittedConnected = false
         pendingEvents.removeAll(keepingCapacity: true)
+    }
+
+    func performStartTranscribe(_ request: SttTranscriptionRequest) async throws {
+        try Task.checkCancellation()
+        guard activeTranscriptionID == nil else {
+            throw ProviderError.operationFailed("Another transcription is already running.")
+        }
+
+        let configuration = try configuration(for: request)
+        activeTranscriptionID = request.transcriptionID
+        logger.info(
+            "Starting Whisper transcription",
+            metadata: [
+                "transcriptionId": .string(request.transcriptionID.uuidString),
+                "modelID": .string(configuration.modelID ?? configuration.fallbackModelID),
+                "language": .string(configuration.languageCode ?? "auto")
+            ]
+        )
+
+        do {
+            try await transcriber.prepare(configuration)
+            let events = try await transcriber.startRecording()
+            transcriptionTask = Task<Void, Never> { [weak self] in
+                await self?.consumeTranscription(events: events, transcriptionID: request.transcriptionID)
+            }
+        } catch let error as WhisperTranscriberClient.WhisperTranscriberError {
+            activeTranscriptionID = nil
+            await transcriber.reset()
+            let payload = makeErrorPayload(
+                message: whisperTranscriberMessage(for: error),
+                transcriptionID: request.transcriptionID,
+                extra: ["reason": String(describing: error)]
+            )
+            emit(.error(payload))
+            throw ProviderError.operationFailed(payload.message)
+        } catch {
+            activeTranscriptionID = nil
+            await transcriber.reset()
+            logger.error(
+                "Failed to start Whisper transcription",
+                metadata: [
+                    "transcriptionId": .string(request.transcriptionID.uuidString),
+                    "error": .string(String(describing: error))
+                ]
+            )
+            let payload = makeErrorPayload(
+                message: "Failed to start transcription.",
+                transcriptionID: request.transcriptionID,
+                extra: ["reason": String(describing: error)]
+            )
+            emit(.error(payload))
+            throw error
+        }
+    }
+
+    func performEndTranscribe(transcriptionID: UUID) async throws {
+        try Task.checkCancellation()
+        guard activeTranscriptionID == transcriptionID else {
+            throw ProviderError.operationFailed("No active transcription with id \(transcriptionID).")
+        }
+
+        logger.info(
+            "Stopping Whisper transcription",
+            metadata: ["transcriptionId": .string(transcriptionID.uuidString)]
+        )
+        await transcriber.stopRecording()
+    }
+
+    func configuration(for request: SttTranscriptionRequest) throws -> WhisperTranscriberClient.Configuration {
+        guard let fallback = request.params?.fallbackModelID?.nonEmpty ??
+            request.params?.modelID?.nonEmpty
+        else {
+            throw ProviderError.operationFailed("STT transcription missing model selection.")
+        }
+
+        let requested = request.params?.modelID?.nonEmpty
+        return WhisperTranscriberClient.Configuration(
+            modelID: requested,
+            fallbackModelID: fallback,
+            languageCode: request.params?.languageCode?.nonEmpty
+        )
+    }
+
+    func consumeTranscription(
+        events: AsyncStream<TranscriptionEvent>,
+        transcriptionID: UUID
+    ) async {
+        for await event in events {
+            guard Task.isCancelled == false else { break }
+            let shouldContinue = await handleTranscriptionEvent(event, transcriptionID: transcriptionID)
+            if shouldContinue == false {
+                break
+            }
+        }
+        await finalizeTranscription(id: transcriptionID)
+    }
+
+    @discardableResult
+    func handleTranscriptionEvent(
+        _ event: TranscriptionEvent,
+        transcriptionID: UUID
+    ) async -> Bool {
+        switch event {
+        case .partial, .final:
+            let payload = SttTranscriptionStreamEvent(
+                transcriptionID: transcriptionID,
+                event: event
+            )
+            emit(.transcription(payload))
+            return true
+
+        case .finished:
+            let payload = SttTranscriptionStreamEvent(
+                transcriptionID: transcriptionID,
+                event: event
+            )
+            emit(.transcription(payload))
+            return false
+
+        case let .error(message):
+            let payload = SttTranscriptionStreamEvent(
+                transcriptionID: transcriptionID,
+                event: .error(message)
+            )
+            emit(.transcription(payload))
+            await transcriber.reset()
+            return false
+        }
+    }
+
+    func finalizeTranscription(id: UUID) async {
+        guard activeTranscriptionID == id else { return }
+        logger.info(
+            "Whisper transcription finished",
+            metadata: ["transcriptionId": .string(id.uuidString)]
+        )
+        transcriptionTask = nil
+        activeTranscriptionID = nil
+    }
+
+    func makeErrorPayload(
+        message: String,
+        transcriptionID: UUID?,
+        extra: [String: String] = [:]
+    ) -> RealtimeErrorPayload {
+        var details: [String: String] = [
+            "providerId": snapshot.id.uuidString,
+            "providerKind": snapshot.kind.rawValue
+        ]
+        if let transcriptionID {
+            details["transcriptionId"] = transcriptionID.uuidString
+        }
+        extra.forEach { details[$0.key] = $0.value }
+        return RealtimeErrorPayload(message: message, details: details)
+    }
+
+    func whisperTranscriberMessage(
+        for error: WhisperTranscriberClient.WhisperTranscriberError
+    ) -> String {
+        switch error {
+        case .microphonePermissionDenied:
+            return "Microphone access is required for transcription."
+        case .recordingAlreadyRunning:
+            return "Recording already in progress."
+        case .tokenizerUnavailable:
+            return "Whisper tokenizer unavailable."
+        case .notPrepared, .invalidModelSelection:
+            return "STT model is not ready."
+        case let .unsupportedSampleRate(rate):
+            return "Unsupported audio sample rate: \(rate)."
+        }
     }
 }
 
