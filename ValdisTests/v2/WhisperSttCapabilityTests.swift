@@ -23,7 +23,8 @@ final class WhisperSttCapabilityTests: XCTestCase {
                 baseURL: ""
             ),
             eventBufferLimit: 4,
-            service: service
+            service: service,
+            installables: WhisperInstallablesStub.stub()
         )
 
         let expectation = XCTestExpectation(description: "Received model support response")
@@ -88,7 +89,8 @@ final class WhisperSttCapabilityTests: XCTestCase {
                 baseURL: ""
             ),
             eventBufferLimit: 4,
-            service: service
+            service: service,
+            installables: WhisperInstallablesStub.stub()
         )
 
         guard let provisioning = capability.modelProvisioning else {
@@ -154,7 +156,8 @@ final class WhisperSttCapabilityTests: XCTestCase {
             ),
             eventBufferLimit: 4,
             service: .live,
-            transcriber: transcriber
+            transcriber: transcriber,
+            installables: WhisperInstallablesStub.stub()
         )
 
         let expectation = XCTestExpectation(description: "Transcription events delivered")
@@ -178,7 +181,8 @@ final class WhisperSttCapabilityTests: XCTestCase {
         try await capability.startTranscribe(
             SttTranscriptionRequest(
                 transcriptionID: transcriptionID,
-                params: STTParams(modelID: "preferred", fallbackModelID: "fallback", languageCode: "ru")
+                modelID: "preferred",
+                params: STTParams(languageCode: "ru")
             )
         )
 
@@ -222,7 +226,8 @@ final class WhisperSttCapabilityTests: XCTestCase {
             ),
             eventBufferLimit: 4,
             service: .live,
-            transcriber: transcriber
+            transcriber: transcriber,
+            installables: WhisperInstallablesStub.stub()
         )
 
         let collector = Task<[SttSessionEvent], Never> {
@@ -241,7 +246,8 @@ final class WhisperSttCapabilityTests: XCTestCase {
         try await capability.startTranscribe(
             SttTranscriptionRequest(
                 transcriptionID: transcriptionID,
-                params: STTParams(modelID: "preferred", fallbackModelID: "fallback")
+                modelID: "preferred",
+                params: STTParams(languageCode: nil)
             )
         )
 
@@ -281,7 +287,8 @@ final class WhisperSttCapabilityTests: XCTestCase {
             ),
             eventBufferLimit: 4,
             service: .live,
-            transcriber: transcriber
+            transcriber: transcriber,
+            installables: WhisperInstallablesStub.stub()
         )
 
         let stream = capability.events()
@@ -301,7 +308,8 @@ final class WhisperSttCapabilityTests: XCTestCase {
             try await capability.startTranscribe(
                 SttTranscriptionRequest(
                     transcriptionID: UUID(),
-                    params: STTParams(modelID: "preferred", fallbackModelID: "fallback")
+                    modelID: "preferred",
+                    params: STTParams(languageCode: nil)
                 )
             )
         )
@@ -334,14 +342,16 @@ final class WhisperSttCapabilityTests: XCTestCase {
             ),
             eventBufferLimit: 4,
             service: .live,
-            transcriber: transcriber
+            transcriber: transcriber,
+            installables: WhisperInstallablesStub.stub()
         )
 
         let transcriptionID = UUID()
         try await capability.startTranscribe(
             SttTranscriptionRequest(
                 transcriptionID: transcriptionID,
-                params: STTParams(modelID: "preferred", fallbackModelID: "fallback")
+                modelID: "preferred",
+                params: STTParams(languageCode: nil)
             )
         )
         try await capability.endTranscribe(transcriptionID: transcriptionID)
@@ -375,16 +385,19 @@ final class WhisperSttCapabilityTests: XCTestCase {
             ),
             eventBufferLimit: 4,
             service: .live,
-            transcriber: transcriber
+            transcriber: transcriber,
+            installables: WhisperInstallablesStub.stub()
         )
 
         let firstRequest = SttTranscriptionRequest(
             transcriptionID: UUID(),
-            params: STTParams(modelID: "preferred", fallbackModelID: "fallback")
+            modelID: "preferred",
+            params: STTParams(languageCode: nil)
         )
         let secondRequest = SttTranscriptionRequest(
             transcriptionID: UUID(),
-            params: STTParams(modelID: "preferred", fallbackModelID: "fallback")
+            modelID: "preferred",
+            params: STTParams(languageCode: nil)
         )
 
         async let firstStart: Void = capability.startTranscribe(firstRequest)
