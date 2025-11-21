@@ -687,8 +687,8 @@
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/argmaxinc/WhisperKit.git";
 			requirement = {
-				branch = main;
-				kind = branch;
+				kind = upToNextMajorVersion;
+				minimumVersion = 0.15.0;
 			};
 		};
 		BF0BA9382E7F0BF500DCC37D /* XCRemoteSwiftPackageReference "vapor" */ = {
