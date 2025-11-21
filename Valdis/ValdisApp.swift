@@ -133,6 +133,7 @@ struct ValdisApp: App {
             customizedPolicy.periodicProbeInterval = .seconds(120)
             customizedPolicy.pingInterval = .seconds(5)
             let sessionPolicy = customizedPolicy
+            let storageClient = StorageClient.live(storage: storage)
             let transportFactory = TransportFactory(
                 serverBackedRemote: { snapshot in
                     try ServerBackedWebSocketConnection(
@@ -157,7 +158,6 @@ struct ValdisApp: App {
                 eventBufferLimit: sessionPolicy.eventBufferLimit
             )
             let capabilitySessionStateRegistry = CapabilitySessionStateRegistry()
-            let storageClient = StorageClient.live(storage: storage)
             let capabilitySessions = CapabilitySessionRegistry(
                 sessionRegistry: capabilitySessionStateRegistry,
                 llmFactory: llmCapabilityFactory,

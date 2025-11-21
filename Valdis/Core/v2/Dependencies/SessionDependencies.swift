@@ -8,7 +8,7 @@ private enum LlmCapabilityFactoryKey: DependencyKey {
 }
 
 private enum SttCapabilityFactoryKey: DependencyKey {
-    static let liveValue: SttCapabilityFactory = .live()
+    static let liveValue: SttCapabilityFactory = .live(installables: .unimplemented)
     static let testValue: SttCapabilityFactory = .unsupported
     static let previewValue: SttCapabilityFactory = .unsupported
 }

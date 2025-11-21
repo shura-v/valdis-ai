@@ -334,7 +334,7 @@ private extension WhisperSttCapability {
     func configuration(for request: SttTranscriptionRequest) throws -> StartConfiguration {
         return StartConfiguration(
             modelID: request.modelID,
-            languageCode: request.params?.languageCode?.nonEmpty
+            languageCode: request.params.languageCode?.nonEmpty
         )
     }
 

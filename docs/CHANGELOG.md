@@ -1,3 +1,12 @@
+## 2025-11-21 14:55 – STT transcription restarts on context changes
+- Added a recording context key (mic tap + STT channels + conversation) and restart logic in `ChatAudioFeature` so mic streams cancel and relaunch whenever the key changes, keeping transcribes aligned with the latest selection.
+- Grouped recording state into a `RecordingContext` and drive auto stop/restart solely from the recomputed key (readiness now folds into the key instead of extra guards); UI state now derives from the active recording intent instead of a separate mode.
+- Simplified recording UI flow by removing the review mode and flattening auto-commit flags (no `AutoCommitState` wrapper).
+
+## 2025-11-21 13:27 – ChatAudio selection guard removed
+- Simplified `ChatAudioFeature` by dropping the model-selection guard/fallback path and the previous-model tracking/logging, relying on session updates to handle selection changes.
+- Wired the STT capability factory to expect `StorageInstallablesClient` while keeping dependency defaults compiling.
+
 ## 2025-11-21 02:16 – Whisper transcriber reuse plan
 - Drafted `docs/tasks/new-whisper.md` outlining reuse of a single `AudioStreamTranscriber` while the mic UI is active, to reduce churn and crashes before changing tests.
 
