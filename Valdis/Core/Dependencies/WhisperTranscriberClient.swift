@@ -192,12 +192,12 @@ private final actor WhisperTranscriberRuntime {
 
         let config = WhisperKitConfig(
             model: modelID,
+            modelFolder: modelFolder.path,
             verbose: false,
             logLevel: .error,
             prewarm: false,
             load: true,
             download: false,
-            modelFolder: modelFolder.path
         )
         logger.info("Preparing WhisperKit runtime", metadata: ["modelID": "\(modelID)"])
         let runtime = try await WhisperKit(config)
@@ -404,7 +404,7 @@ private extension WhisperTranscriberRuntime {
     }
 
     func decodingOptions() -> DecodingOptions {
-        var options = DecodingOptions(
+        let options = DecodingOptions(
             verbose: true,
             task: .transcribe,
             language: languageCode,

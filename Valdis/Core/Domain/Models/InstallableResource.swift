@@ -46,6 +46,13 @@ import Foundation
         return url
     }
 
+    static func modelFolder(
+        capability: Capability = .stt,
+        providerKind: ProviderKind = .whisper
+    ) -> URL {
+        ensureBaseURL(capability: capability, providerKind: providerKind)
+    }
+
     var capability: Capability { get { .init(rawValue: capabilityRaw) ?? .stt } set { capabilityRaw = newValue.rawValue } }
     var providerKind: ProviderKind { get { .init(rawValue: providerKindRaw) ?? .whisper } set { providerKindRaw = newValue.rawValue } }
 
