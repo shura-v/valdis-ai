@@ -630,6 +630,7 @@ private extension ChatAudioFeature {
                     try await session.startTranscribe(
                         SttTranscriptionRequest(
                             transcriptionID: transcriptionID,
+                            modelID: resolvedModelID,
                             params: params
                         )
                     )
