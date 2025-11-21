@@ -203,7 +203,6 @@ private final actor WhisperTranscriberRuntime {
         kit = runtime
         currentConfiguration = configuration
         transcriber = nil
-        lastDeliveredSegmentID = nil
     }
 
     func startRecording() async throws -> AsyncStream<TranscriptionEvent> {
@@ -240,9 +239,9 @@ private final actor WhisperTranscriberRuntime {
                 )
             }
         }
-        let transcriber: AudioStreamTranscriber
+        let activeTranscriber: AudioStreamTranscriber
         if let existing = transcriber {
-            transcriber = existing
+            activeTranscriber = existing
         } else {
             let created = AudioStreamTranscriber(
                 audioEncoder: kit.audioEncoder,
@@ -255,7 +254,7 @@ private final actor WhisperTranscriberRuntime {
                 useVAD: true,
                 stateChangeCallback: stateHandler
             )
-            transcriber = created
+            activeTranscriber = created
             self.transcriber = created
         }
         let stream = AsyncStream<TranscriptionEvent>(
@@ -270,7 +269,7 @@ private final actor WhisperTranscriberRuntime {
             let task = Task { [weak self] in
                 guard let self else { return }
                 do {
-                    try await transcriber.startStreamTranscription()
+                    try await activeTranscriber.startStreamTranscription()
                 } catch is CancellationError {
                     self.logger.debug("Recording task cancelled")
                 } catch {
@@ -284,7 +283,7 @@ private final actor WhisperTranscriberRuntime {
             }
             self.contexts[streamID] = RecordingContext(
                 id: streamID,
-                transcriber: transcriber,
+                transcriber: activeTranscriber,
                 continuation: continuation,
                 task: task,
                 hasStarted: false
