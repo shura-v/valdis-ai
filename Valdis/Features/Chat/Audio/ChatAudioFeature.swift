@@ -42,11 +42,13 @@ struct ChatAudioFeature {
             var segments: [TranscriptionEvent.Segment] = []
             var isFinal = false
             var shouldAutoSend = true
+            var consumedSegmentCount = 0
 
             mutating func clear() {
                 text = ""
                 segments = []
                 isFinal = false
+                consumedSegmentCount = 0
             }
         }
 
@@ -258,19 +260,7 @@ struct ChatAudioFeature {
                 state.autoStart.resetSoft()
                 state.isPreparing = false
                 state.isPermissionPromptPresented = false
-                if state.autoCommitPending {
-                    state.autoCommitPending = false
-                    return .send(.commitTranscript)
-                }
-                if state.transcript.shouldAutoSend, state.recording.isRecording {
-                    let transcriptionID = state.activeTranscriptionID
-                    state.activeTranscriptionID = nil
-                    return .merge(
-                        .send(.commitTranscript),
-                        endTranscription(transcriptionID)
-                    )
-                }
-                return scheduleAutoCommit()
+                return .send(.commitTranscript)
 
             case .transcriptionEvent(.finished):
                 logger.info(
@@ -283,6 +273,7 @@ struct ChatAudioFeature {
                 state.recording.isRecording = false
                 state.isPreparing = false
                 state.autoStart.isAutoStarting = false
+                state.clearTranscript()
                 clearRecordingIntent(&state)
                 return cancelAutoCommit
 
@@ -298,6 +289,7 @@ struct ChatAudioFeature {
                 state.transcript.shouldAutoSend = false
                 state.error = message
                 state.transcript.isFinal = false
+                state.transcript.consumedSegmentCount = 0
                 state.isPreparing = false
                 state.autoCommitPending = false
                 state.activeTranscriptionID = nil
@@ -329,11 +321,10 @@ struct ChatAudioFeature {
                 return .none
 
             case .commitTranscript:
-                let trimmed = state.transcript.text.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard trimmed.isEmpty == false else { return .none }
-                state.clearTranscript()
+                guard let message = consumeNewTranscript(&state) else { return .none }
                 state.error = nil
-                return .send(.delegate(.sendMessage(trimmed)))
+                state.transcript.isFinal = false
+                return .send(.delegate(.sendMessage(message)))
 
             case let .delegate(.sendMessage(message)):
                 logger.info("Forwarding transcript", metadata: ["length": "\(message.count)"])
@@ -377,21 +368,14 @@ struct ChatAudioFeature {
                 guard state.transcript.shouldAutoSend else {
                     return .cancel(id: CancelID.autoCommit)
                 }
-                let trimmed = state.transcript.text.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard trimmed.isEmpty == false else {
+                guard let message = consumeNewTranscript(&state) else {
                     return .cancel(id: CancelID.autoCommit)
                 }
-                guard state.recording.isRecording else {
-                    return .merge(
-                        .send(.commitTranscript),
-                        .cancel(id: CancelID.autoCommit)
-                    )
-                }
-                state.autoCommitPending = true
-                let transcriptionID = state.activeTranscriptionID
-                state.activeTranscriptionID = nil
+                state.error = nil
+                state.transcript.isFinal = false
+                state.autoCommitPending = false
                 return .merge(
-                    endTranscription(transcriptionID),
+                    .send(.delegate(.sendMessage(message))),
                     .cancel(id: CancelID.autoCommit)
                 )
             }
@@ -627,6 +611,17 @@ private extension ChatAudioFeature {
     func clearRecordingIntent(_ state: inout State) {
         state.recording.intentID = nil
         state.recording.key = nil
+    }
+
+    func consumeNewTranscript(_ state: inout State) -> String? {
+        let consumed = state.transcript.consumedSegmentCount
+        let segments = state.transcript.segments
+        guard consumed < segments.count else { return nil }
+        let suffix = segments.dropFirst(consumed)
+        state.transcript.consumedSegmentCount = segments.count
+        let joined = suffix.map(\.text).joined()
+        let trimmed = joined.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
     }
 
     func attemptAutoStartRecording(_ state: inout State) -> Effect<Action> {
