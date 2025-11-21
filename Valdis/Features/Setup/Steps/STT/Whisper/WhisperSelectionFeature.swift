@@ -565,7 +565,10 @@ private extension WhisperSelectionFeature {
 
     static func makeLanguageOptions() -> [LanguageOption] {
         var seen = Set<String>()
-        let options = Constants.languages
+        var options: [LanguageOption] = [
+            LanguageOption(code: "", label: "Auto (detect)")
+        ]
+        options += Constants.languages
             .map { key, code -> LanguageOption in
                 let normalizedCode = code.lowercased()
                 let localized = Locale.current.localizedString(forLanguageCode: normalizedCode) ?? key.capitalized
