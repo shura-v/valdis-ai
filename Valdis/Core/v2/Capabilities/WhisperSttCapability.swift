@@ -252,8 +252,10 @@ private extension WhisperSttCapability {
         }
 
         let configuration = try configuration(for: request)
-        let resolvedModelID = configuration.modelID ?? configuration.fallbackModelID
-        guard let modelURL = await installables.localURL(.stt, .whisper, resolvedModelID) else {
+        guard let modelID = configuration.modelID else {
+            throw ProviderError.operationFailed("Whisper model is not selected.")
+        }
+        guard let modelURL = await installables.localURL(.stt, .whisper, modelID) else {
             throw ProviderError.operationFailed("Whisper model is not installed.")
         }
         let modelFolder = modelURL.hasDirectoryPath ? modelURL : modelURL.deletingLastPathComponent()
@@ -262,7 +264,7 @@ private extension WhisperSttCapability {
             "Starting Whisper transcription",
             metadata: [
                 "transcriptionId": .string(request.transcriptionID.uuidString),
-                "modelID": .string(configuration.modelID ?? configuration.fallbackModelID),
+                "modelID": .string(modelID),
                 "language": .string(configuration.languageCode ?? "auto")
             ]
         )
@@ -273,8 +275,7 @@ private extension WhisperSttCapability {
             }
             try await transcriber.prepare(
                 WhisperTranscriberClient.Configuration(
-                    modelID: configuration.modelID,
-                    fallbackModelID: configuration.fallbackModelID,
+                    modelID: modelID,
                     languageCode: configuration.languageCode,
                     modelFolder: modelFolder
                 )
