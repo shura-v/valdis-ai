@@ -332,11 +332,8 @@ private extension WhisperSttCapability {
     }
 
     func configuration(for request: SttTranscriptionRequest) throws -> StartConfiguration {
-        guard let modelID = request.modelID.nonEmpty else {
-            throw ProviderError.operationFailed("STT transcription missing model selection.")
-        }
         return StartConfiguration(
-            modelID: modelID,
+            modelID: request.modelID,
             languageCode: request.params?.languageCode?.nonEmpty
         )
     }
