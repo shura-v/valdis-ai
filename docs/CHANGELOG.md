@@ -5,7 +5,7 @@
 - Whisper transcriber now sets `useVAD` explicitly when creating `AudioStreamTranscriber` to ensure voice-activity detection stays on for live streams.
 
 ## 2025-11-21 02:30 – Whisper transcriber reuse mechanics
-- Whisper runtime now reuses a single `AudioStreamTranscriber` per mic session, tracks the last confirmed segment ID, and filters snapshots to avoid duplicate text across timeout restarts while keeping the transcriber alive.
+- Whisper runtime now reuses a single `AudioStreamTranscriber` per mic session instead of recreating it; timeout restarts still stop/start the stream, but the transcriber instance is kept alive.
 
 ## 2025-11-21 02:20 – Whisper restart helper
 - Added `restartRecording` to `WhisperTranscriberClient` to combine stop+start for timeout-driven restarts while keeping tests unchanged.

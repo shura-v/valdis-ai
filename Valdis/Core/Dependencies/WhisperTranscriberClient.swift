@@ -159,7 +159,6 @@ private final actor WhisperTranscriberRuntime {
     private var kit: WhisperKit?
     private var languageCode: String?
     private var transcriber: AudioStreamTranscriber?
-    private var lastDeliveredSegmentID: Int?
 
     private struct RecordingContext {
         let id: UUID
@@ -222,7 +221,6 @@ private final actor WhisperTranscriberRuntime {
         }
 
         let filter = SpecialTokenFilter(tokenizer: tokenizer)
-        let anchor = lastDeliveredSegmentID ?? -1
         let streamID = UUID()
         let stateHandler: AudioStreamTranscriberCallback = { [weak self] oldState, newState in
             guard let self else { return }
@@ -238,8 +236,7 @@ private final actor WhisperTranscriberRuntime {
                 await self.handleStateChange(
                     contextID: streamID,
                     oldState: oldSnapshot,
-                    newState: newSnapshot,
-                    anchorSegmentID: anchor
+                    newState: newSnapshot
                 )
             }
         }
@@ -260,7 +257,6 @@ private final actor WhisperTranscriberRuntime {
             )
             transcriber = created
             self.transcriber = created
-            lastDeliveredSegmentID = nil
         }
         let stream = AsyncStream<TranscriptionEvent>(
             bufferingPolicy: .bufferingNewest(64)
@@ -438,8 +434,7 @@ private extension WhisperTranscriberRuntime {
     func handleStateChange(
         contextID: UUID,
         oldState: StreamStateSnapshot,
-        newState: StreamStateSnapshot,
-        anchorSegmentID: Int
+        newState: StreamStateSnapshot
     ) async {
         guard newState.currentText != oldState.currentText ||
                 newState.unconfirmedSegments != oldState.unconfirmedSegments ||
@@ -447,10 +442,6 @@ private extension WhisperTranscriberRuntime {
                 newState.isRecording != oldState.isRecording
         else {
             return
-        }
-        let maxConfirmed = newState.confirmedSegments.map(\.id).max()
-        if let maxConfirmed {
-            lastDeliveredSegmentID = max(lastDeliveredSegmentID ?? -1, maxConfirmed)
         }
         guard let context = contexts[contextID] else { return }
         if context.hasStarted == false {
@@ -460,8 +451,8 @@ private extension WhisperTranscriberRuntime {
         }
 
         let snapshot = TranscriptionEvent.Snapshot(
-            text: makeSnapshotText(from: newState, anchor: anchorSegmentID),
-            segments: filteredSegments(from: newState, anchor: anchorSegmentID),
+            text: makeSnapshotText(from: newState),
+            segments: newState.confirmedSegments + newState.unconfirmedSegments,
             languageCode: languageCode
         )
 
@@ -473,15 +464,9 @@ private extension WhisperTranscriberRuntime {
         }
     }
 
-    func filteredSegments(from state: StreamStateSnapshot, anchor: Int) -> [TranscriptionEvent.Segment] {
-        let confirmed = state.confirmedSegments.filter { $0.id > anchor }
-        let pending = state.unconfirmedSegments.filter { $0.id > anchor }
-        return confirmed + pending
-    }
-
-    func makeSnapshotText(from state: StreamStateSnapshot, anchor: Int) -> String {
-        let confirmed = state.confirmedSegments.filter { $0.id > anchor }.map(\.text).joined()
-        let pending = state.unconfirmedSegments.filter { $0.id > anchor }.map(\.text).joined()
+    func makeSnapshotText(from state: StreamStateSnapshot) -> String {
+        let confirmed = state.confirmedSegments.map(\.text).joined()
+        let pending = state.unconfirmedSegments.map(\.text).joined()
         return confirmed + pending + state.currentText
     }
 
