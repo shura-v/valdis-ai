@@ -17,16 +17,6 @@ extension WhisperTranscriberClient {
         var modelID: String
         var languageCode: String?
         var modelFolder: URL
-
-        init(
-            modelID: String,
-            languageCode: String? = nil,
-            modelFolder: URL
-        ) {
-            self.modelID = modelID
-            self.languageCode = languageCode
-            self.modelFolder = modelFolder
-        }
     }
 
     struct AudioBuffer: Equatable, Sendable {

@@ -606,19 +606,13 @@ private extension ChatAudioFeature {
                     capabilityStore().withState { $0.entry(for: .stt) }
                 }
 
-                let requestedModelID = sttEntry.selection?.resourceID.nonEmpty
-                guard let fallback = Self.fallbackModelID(
-                    preferred: previousModelID,
-                    inventory: inventory
-                ) ?? requestedModelID else {
+                guard let resolvedModelID = sttEntry.selection?.resourceID.nonEmpty else {
                     throw RecordingPreparationError.missingModelSelection
                 }
 
-                let resolvedModelID = requestedModelID ?? fallback
                 let languageCode = Self.languageCode(from: sttEntry)
                 let params = STTParams(
-                    modelID: requestedModelID,
-                    fallbackModelID: fallback,
+                    modelID: resolvedModelID,
                     languageCode: languageCode
                 )
 
