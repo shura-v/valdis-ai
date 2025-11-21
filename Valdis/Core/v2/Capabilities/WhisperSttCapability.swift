@@ -326,17 +326,17 @@ private extension WhisperSttCapability {
         await transcriber.stopRecording()
     }
 
-    func configuration(for request: SttTranscriptionRequest) throws -> WhisperTranscriberClient.Configuration {
-        guard let fallback = request.params?.fallbackModelID?.nonEmpty ??
-            request.params?.modelID?.nonEmpty
-        else {
+    struct StartConfiguration: Equatable, Sendable {
+        var modelID: String
+        var languageCode: String?
+    }
+
+    func configuration(for request: SttTranscriptionRequest) throws -> StartConfiguration {
+        guard let modelID = request.params?.modelID.nonEmpty else {
             throw ProviderError.operationFailed("STT transcription missing model selection.")
         }
-
-        let requested = request.params?.modelID?.nonEmpty
-        return WhisperTranscriberClient.Configuration(
-            modelID: requested,
-            fallbackModelID: fallback,
+        return StartConfiguration(
+            modelID: modelID,
             languageCode: request.params?.languageCode?.nonEmpty
         )
     }
