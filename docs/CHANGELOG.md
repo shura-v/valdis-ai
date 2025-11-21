@@ -7,6 +7,9 @@
 ## 2025-11-21 02:30 – Whisper transcriber reuse mechanics
 - Whisper runtime now reuses a single `AudioStreamTranscriber` per mic session instead of recreating it; timeout restarts still stop/start the stream, but the transcriber instance is kept alive.
 
+## 2025-11-21 03:52 – Whisper decoding opts tightened
+- Disable prefill prompts and enable auto language detection only when no language is provided to reduce upfront latency on live streams.
+
 ## 2025-11-21 02:20 – Whisper restart helper
 - Added `restartRecording` to `WhisperTranscriberClient` to combine stop+start for timeout-driven restarts while keeping tests unchanged.
 
