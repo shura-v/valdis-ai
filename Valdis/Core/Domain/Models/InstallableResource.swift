@@ -81,87 +81,15 @@ import Foundation
 
 
     /// Set local path from a URL.
-    /// For file URLs, stores a container-agnostic relative path prefixed with
-    /// "Documents/" or "Library/Application Support/" whenever the file resides
-    /// under those standard locations. Otherwise stores the absolute file path.
-    /// For non-file URLs, stores `absoluteString`.
     /// Calls `touch()` after updating.
     func setLocalPath(url: URL) {
-        if url.isFileURL {
-            let fm = FileManager.default
-            let path = url.path
-
-            let docsBase = fm.urls(for: .documentDirectory, in: .userDomainMask).first?.path
-            let appSupBase = try? fm.url(for: .applicationSupportDirectory,
-                                         in: .userDomainMask,
-                                         appropriateFor: nil,
-                                         create: true).path
-
-            if let base = docsBase, path.hasPrefix(base) {
-                // Strip container-specific prefix and store relative to Documents
-                var rel = String(path.dropFirst(base.count))
-                if rel.hasPrefix("/") { rel.removeFirst() }
-                self.localPath = rel.isEmpty ? "Documents" : "Documents/" + rel
-            } else if let base = appSupBase, path.hasPrefix(base) {
-                // Strip prefix and store relative to Application Support
-                var rel = String(path.dropFirst(base.count))
-                if rel.hasPrefix("/") { rel.removeFirst() }
-                self.localPath = rel.isEmpty ? "Library/Application Support"
-                                             : "Library/Application Support/" + rel
-            } else {
-                // Fallback: store absolute path
-                self.localPath = path
-            }
-        } else {
-            self.localPath = url.absoluteString
-        }
+        self.localPath = url.path
         self.touch()
     }
 
     /// Returns a URL built from the stored `localPath`.
-    /// If `localPath` is absolute (starts with "/"), returns that file URL as-is.
-    /// If it starts with "Documents/" or equals "Documents", resolves against the
-    /// current container's Documents directory. If it starts with
-    /// "Library/Application Support/" (or equals it), resolves against the current
-    /// Application Support directory. Otherwise, attempts URL(string:), and as a
-    /// last resort resolves relative to Documents.
     func getLocalUrl() -> URL? {
-        if localPath.isEmpty { return nil }
-
-        // Absolute file path stays absolute
-        if localPath.hasPrefix("/") {
-            return URL(fileURLWithPath: localPath)
-        }
-
-        // Documents-relative
-        if localPath == "Documents" || localPath.hasPrefix("Documents/") {
-            let rel = String(localPath.dropFirst("Documents".count)).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-            if let base = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
-                return rel.isEmpty ? base : base.appendingPathComponent(rel, isDirectory: false)
-            }
-            return nil
-        }
-
-        // Application Support-relative
-        if localPath == "Library/Application Support" || localPath.hasPrefix("Library/Application Support/") {
-            let rel = String(localPath.dropFirst("Library/Application Support".count)).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-            if let base = try? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true) {
-                return rel.isEmpty ? base : base.appendingPathComponent(rel, isDirectory: false)
-            }
-            return nil
-        }
-
-        // Try as a regular (possibly remote) URL
-        if let url = URL(string: localPath), url.scheme != nil {
-            return url
-        }
-
-        // Fallback: treat as path relative to Documents
-        if let base = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
-            return base.appendingPathComponent(localPath, isDirectory: false)
-        }
-
-        // Last resort
+        guard !localPath.isEmpty else { return nil }
         return URL(fileURLWithPath: localPath)
     }
 
