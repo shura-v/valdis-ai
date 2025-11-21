@@ -8,7 +8,6 @@ struct WhisperTranscriberClient: Sendable {
     var prepare: @Sendable (_ configuration: Configuration) async throws -> Void
     var startRecording: @Sendable () async throws -> AsyncStream<TranscriptionEvent>
     var stopRecording: @Sendable () async -> Void
-    var restartRecording: @Sendable () async throws -> AsyncStream<TranscriptionEvent>
     var reset: @Sendable () async -> Void
 }
 
@@ -26,27 +25,6 @@ extension WhisperTranscriberClient {
 }
 
 extension WhisperTranscriberClient {
-    struct RecordingStream: Sendable {
-        var events: AsyncStream<TranscriptionEvent>
-        var stop: @Sendable () async -> Void
-
-        init(
-            events: AsyncStream<TranscriptionEvent>,
-            stop: @escaping @Sendable () async -> Void
-        ) {
-            self.events = events
-            self.stop = stop
-        }
-    }
-
-    func recordingStream() async throws -> RecordingStream {
-        let events = try await startRecording()
-        return RecordingStream(
-            events: events,
-            stop: { await stopRecording() }
-        )
-    }
-
     enum WhisperTranscriberError: Swift.Error, Equatable, Sendable {
         case invalidModelSelection
         case microphonePermissionDenied
@@ -70,9 +48,6 @@ extension WhisperTranscriberClient {
             stopRecording: {
                 await runtime.stopRecording()
             },
-            restartRecording: {
-                try await runtime.restartRecording()
-            },
             reset: {
                 await runtime.reset()
             }
@@ -87,16 +62,12 @@ extension WhisperTranscriberClient {
             }
         },
         stopRecording: @escaping @Sendable () async -> Void = {},
-        restartRecording: @escaping @Sendable () async throws -> AsyncStream<TranscriptionEvent> = {
-            AsyncStream { $0.finish() }
-        },
         reset: @escaping @Sendable () async -> Void = {}
     ) -> Self {
         Self(
             prepare: prepare,
             startRecording: startRecording,
             stopRecording: stopRecording,
-            restartRecording: restartRecording,
             reset: reset
         )
     }
@@ -112,10 +83,6 @@ extension WhisperTranscriberClient {
         stopRecording: {
             XCTFail("WhisperTranscriberClient.stopRecording is unimplemented")
         },
-        restartRecording: {
-            XCTFail("WhisperTranscriberClient.restartRecording is unimplemented")
-            return AsyncStream { $0.finish() }
-        },
         reset: {
             XCTFail("WhisperTranscriberClient.reset is unimplemented")
         }
@@ -123,24 +90,6 @@ extension WhisperTranscriberClient {
 }
 
 extension WhisperTranscriberClient {
-    static func deterministic(events: [TranscriptionEvent]) -> Self {
-        Self.test(
-            startRecording: {
-                AsyncStream { continuation in
-                    let task = Task {
-                        for event in events {
-                            continuation.yield(event)
-                            try? await Task.sleep(nanoseconds: 10_000)
-                        }
-                        continuation.finish()
-                    }
-                    continuation.onTermination = { _ in
-                        task.cancel()
-                    }
-                }
-            }
-        )
-    }
 }
 
 private final actor WhisperTranscriberRuntime {
@@ -212,12 +161,6 @@ private final actor WhisperTranscriberRuntime {
         let stateHandler: AudioStreamTranscriberCallback = { [weak self] oldState, newState in
             guard let self else { return }
             Task {
-                if newState.isRecording == false {
-                    self.logger.info(
-                        "Whisper raw final state",
-                        metadata: ["state": .string(String(describing: newState))]
-                    )
-                }
                 let oldSnapshot = StreamStateSnapshot(state: oldState, filter: filter)
                 let newSnapshot = StreamStateSnapshot(state: newState, filter: filter)
                 await self.handleStateChange(
@@ -230,6 +173,10 @@ private final actor WhisperTranscriberRuntime {
         let activeTranscriber: AudioStreamTranscriber
         if let existing = transcriber {
             activeTranscriber = existing
+            logger.debug(
+                "Reusing audio transcriber",
+                metadata: ["streamId": .string(streamID.uuidString)]
+            )
         } else {
             let created = AudioStreamTranscriber(
                 audioEncoder: kit.audioEncoder,
@@ -244,6 +191,10 @@ private final actor WhisperTranscriberRuntime {
             )
             activeTranscriber = created
             self.transcriber = created
+            logger.debug(
+                "Created audio transcriber",
+                metadata: ["streamId": .string(streamID.uuidString)]
+            )
         }
         let stream = AsyncStream<TranscriptionEvent>(
             bufferingPolicy: .bufferingNewest(64)
@@ -268,6 +219,7 @@ private final actor WhisperTranscriberRuntime {
                     await self.emitError(String(describing: error), streamID: streamID)
                 }
                 await self.finishContext(id: streamID)
+                await self.resetTranscriberAfterFailure(streamID: streamID)
             }
             self.contexts[streamID] = RecordingContext(
                 id: streamID,
@@ -282,11 +234,6 @@ private final actor WhisperTranscriberRuntime {
         return stream
     }
 
-    func restartRecording() async throws -> AsyncStream<TranscriptionEvent> {
-        await stopRecording()
-        return try await startRecording()
-    }
-
     func stopRecording(targetID: UUID? = nil) async {
         let streamID = targetID ?? activeContextID
         guard let streamID, let context = contexts[streamID] else { return }
@@ -294,6 +241,10 @@ private final actor WhisperTranscriberRuntime {
             activeContextID = nil
         }
         if context.hasStarted {
+            logger.info(
+                "Stopping audio transcriber",
+                metadata: ["streamId": .string(streamID.uuidString)]
+            )
             await context.transcriber.stopStreamTranscription()
         }
         context.task?.cancel()
@@ -305,6 +256,18 @@ private final actor WhisperTranscriberRuntime {
         await stopRecording()
         kit = nil
         languageCode = nil
+    }
+
+    private func resetTranscriberAfterFailure(streamID: UUID) {
+        guard activeContextID == streamID || contexts.isEmpty else { return }
+        logger.debug(
+            "Resetting audio transcriber after failure",
+            metadata: ["streamId": .string(streamID.uuidString)]
+        )
+        transcriber = nil
+        if activeContextID == streamID {
+            activeContextID = nil
+        }
     }
 
     private static func ensureModelFolder() -> URL {
