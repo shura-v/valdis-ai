@@ -561,8 +561,14 @@ private extension ChatAudioFeature {
     }
 
     func scheduleAutoCommit() -> Effect<Action> {
-        .run { [clock] send in
-            try await clock.sleep(for: .seconds(1))
+        let delay: Duration = .seconds(1)
+        return .run { [clock, logger] send in
+            logger.debug(
+                "Auto commit timer started",
+                metadata: ["delay": .string("\(delay)")]
+            )
+            try await clock.sleep(for: delay)
+            logger.debug("Auto commit timer fired")
             await send(.autoCommitFired)
         }
         .cancellable(id: CancelID.autoCommit, cancelInFlight: true)
