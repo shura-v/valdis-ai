@@ -158,6 +158,8 @@ private final actor WhisperTranscriberRuntime {
 
     private var kit: WhisperKit?
     private var languageCode: String?
+    private var transcriber: AudioStreamTranscriber?
+    private var lastDeliveredSegmentID: Int?
 
     private struct RecordingContext {
         let id: UUID
@@ -201,6 +203,8 @@ private final actor WhisperTranscriberRuntime {
         logger.info("Prepared WhisperKit runtime")
         kit = runtime
         currentConfiguration = configuration
+        transcriber = nil
+        lastDeliveredSegmentID = nil
     }
 
     func startRecording() async throws -> AsyncStream<TranscriptionEvent> {
@@ -218,6 +222,7 @@ private final actor WhisperTranscriberRuntime {
         }
 
         let filter = SpecialTokenFilter(tokenizer: tokenizer)
+        let anchor = lastDeliveredSegmentID ?? -1
         let streamID = UUID()
         let stateHandler: AudioStreamTranscriberCallback = { [weak self] oldState, newState in
             guard let self else { return }
@@ -233,21 +238,30 @@ private final actor WhisperTranscriberRuntime {
                 await self.handleStateChange(
                     contextID: streamID,
                     oldState: oldSnapshot,
-                    newState: newSnapshot
+                    newState: newSnapshot,
+                    anchorSegmentID: anchor
                 )
             }
         }
-        let transcriber = AudioStreamTranscriber(
-            audioEncoder: kit.audioEncoder,
-            featureExtractor: kit.featureExtractor,
-            segmentSeeker: kit.segmentSeeker,
-            textDecoder: kit.textDecoder,
-            tokenizer: tokenizer,
-            audioProcessor: kit.audioProcessor,
-            decodingOptions: decodingOptions(),
-            useVAD: true,
-            stateChangeCallback: stateHandler
-        )
+        let transcriber: AudioStreamTranscriber
+        if let existing = transcriber {
+            transcriber = existing
+        } else {
+            let created = AudioStreamTranscriber(
+                audioEncoder: kit.audioEncoder,
+                featureExtractor: kit.featureExtractor,
+                segmentSeeker: kit.segmentSeeker,
+                textDecoder: kit.textDecoder,
+                tokenizer: tokenizer,
+                audioProcessor: kit.audioProcessor,
+                decodingOptions: decodingOptions(),
+                useVAD: true,
+                stateChangeCallback: stateHandler
+            )
+            transcriber = created
+            self.transcriber = created
+            lastDeliveredSegmentID = nil
+        }
         let stream = AsyncStream<TranscriptionEvent>(
             bufferingPolicy: .bufferingNewest(64)
         ) { continuation in
@@ -424,7 +438,8 @@ private extension WhisperTranscriberRuntime {
     func handleStateChange(
         contextID: UUID,
         oldState: StreamStateSnapshot,
-        newState: StreamStateSnapshot
+        newState: StreamStateSnapshot,
+        anchorSegmentID: Int
     ) async {
         guard newState.currentText != oldState.currentText ||
                 newState.unconfirmedSegments != oldState.unconfirmedSegments ||
@@ -432,6 +447,10 @@ private extension WhisperTranscriberRuntime {
                 newState.isRecording != oldState.isRecording
         else {
             return
+        }
+        let maxConfirmed = newState.confirmedSegments.map(\.id).max()
+        if let maxConfirmed {
+            lastDeliveredSegmentID = max(lastDeliveredSegmentID ?? -1, maxConfirmed)
         }
         guard let context = contexts[contextID] else { return }
         if context.hasStarted == false {
@@ -441,8 +460,8 @@ private extension WhisperTranscriberRuntime {
         }
 
         let snapshot = TranscriptionEvent.Snapshot(
-            text: makeSnapshotText(from: newState),
-            segments: newState.confirmedSegments + newState.unconfirmedSegments,
+            text: makeSnapshotText(from: newState, anchor: anchorSegmentID),
+            segments: filteredSegments(from: newState, anchor: anchorSegmentID),
             languageCode: languageCode
         )
 
@@ -454,9 +473,15 @@ private extension WhisperTranscriberRuntime {
         }
     }
 
-    func makeSnapshotText(from state: StreamStateSnapshot) -> String {
-        let confirmed = state.confirmedSegments.map(\.text).joined()
-        let pending = state.unconfirmedSegments.map(\.text).joined()
+    func filteredSegments(from state: StreamStateSnapshot, anchor: Int) -> [TranscriptionEvent.Segment] {
+        let confirmed = state.confirmedSegments.filter { $0.id > anchor }
+        let pending = state.unconfirmedSegments.filter { $0.id > anchor }
+        return confirmed + pending
+    }
+
+    func makeSnapshotText(from state: StreamStateSnapshot, anchor: Int) -> String {
+        let confirmed = state.confirmedSegments.filter { $0.id > anchor }.map(\.text).joined()
+        let pending = state.unconfirmedSegments.filter { $0.id > anchor }.map(\.text).joined()
         return confirmed + pending + state.currentText
     }
 
