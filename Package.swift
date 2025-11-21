@@ -16,7 +16,7 @@ let package = Package(
         .package(url: "https://github.com/pointfreeco/swift-composable-architecture.git", from: "1.23.0"),
         .package(url: "https://github.com/gonzalezreal/MarkdownUI", from: "2.4.1"),
         .package(url: "https://github.com/vapor/vapor.git", from: "4.117.0"),
-        .package(url: "https://github.com/argmaxinc/WhisperKit.git", branch: "main")
+        .package(url: "https://github.com/argmaxinc/WhisperKit.git", from: "0.15.0"),
     ],
     targets: [
         .target(
