@@ -612,7 +612,6 @@ private extension ChatAudioFeature {
 
                 let languageCode = Self.languageCode(from: sttEntry)
                 let params = STTParams(
-                    modelID: resolvedModelID,
                     languageCode: languageCode
                 )
 
