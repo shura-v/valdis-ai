@@ -252,9 +252,7 @@ private extension WhisperSttCapability {
         }
 
         let configuration = try configuration(for: request)
-        guard let modelID = configuration.modelID else {
-            throw ProviderError.operationFailed("Whisper model is not selected.")
-        }
+        let modelID = configuration.modelID
         guard let modelURL = await installables.localURL(.stt, .whisper, modelID) else {
             throw ProviderError.operationFailed("Whisper model is not installed.")
         }
