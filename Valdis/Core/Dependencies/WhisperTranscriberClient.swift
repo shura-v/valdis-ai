@@ -405,9 +405,10 @@ private extension WhisperTranscriberRuntime {
             temperature: 0,
             temperatureIncrementOnFallback: 0.2,
             temperatureFallbackCount: 2,
-            chunkingStrategy: ChunkingStrategy.none
+            chunkingStrategy: ChunkingStrategy.none,
+            usePrefillPrompt: false,
+            detectLanguage: languageCode == nil
         )
-        options.detectLanguage = languageCode == nil
         return options
     }
 
