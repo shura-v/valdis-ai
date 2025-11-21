@@ -40,6 +40,7 @@ import Foundation
             ?? URL(fileURLWithPath: NSTemporaryDirectory())
         let url = base
             .appendingPathComponent("providers_data", isDirectory: true)
+            .appendingPathComponent(capability.rawValue, isDirectory: true)
             .appendingPathComponent(providerKind.rawValue, isDirectory: true)
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         return url
