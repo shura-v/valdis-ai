@@ -687,3 +687,5 @@
 ## 2025-11-08 17:38 – History shares the LLM session
 - Simplified `CapabilitySessionRegistry+History` so it no longer spins a dedicated connection: `sessionForHistory` now just wraps the active `LlmSession` transport, and `ensureHistoryConnection` mirrors LLM state into the legacy history slot.
 - HistoryClient still calls `withHistorySession`, but that helper now proxies into the shared LLM session and, together with the new `CapabilitySessionsClient.observeHistory`, keeps all history sync traffic on the single websocket. Added `docs/tasks/history-simplification.md` to track the remaining cleanup.
+## 2025-11-21 04:00 – Whisper setup language auto option
+- Added an “Auto (detect)” language choice at the top of STT setup so users can explicitly pick automatic detection.
