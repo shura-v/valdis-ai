@@ -1,3 +1,12 @@
+## 2025-11-21 18:16 – Whisper intent doc checklist
+- Added checkboxes to `docs/tasks/whisper-intent.md` and noted that each stage should be ticked before committing once completed.
+
+## 2025-11-21 18:07 – Whisper intent-based transcriber doc
+- Added `docs/tasks/whisper-intent.md` outlining the Russian plan to keep `AudioStreamTranscriber` alive for the whole intent, slice auto-commits by confirmed segment offset, and avoid per-commit restarts (critical for iPhone background where `stopTranscribe` can turn the mic off). The doc now starts with a test-triage-first step so we drop outdated cases before fixing logic.
+
+## 2025-11-21 18:00 – Whisper audio chain doc
+- Added `docs/architecture/whisper.md` to map the call graph between `ChatAudioFeature`, `SttSession`, and `WhisperSttCapability`, clarifying that the UI drives STT via capability sessions while WhisperKit stays encapsulated inside the capability.
+
 ## 2025-11-21 14:55 – STT transcription restarts on context changes
 - Added a recording context key (mic tap + STT channels + conversation) and restart logic in `ChatAudioFeature` so mic streams cancel and relaunch whenever the key changes, keeping transcribes aligned with the latest selection.
 - Grouped recording state into a `RecordingContext` and drive auto stop/restart solely from the recomputed key (readiness now folds into the key instead of extra guards); UI state now derives from the active recording intent instead of a separate mode.
