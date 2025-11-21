@@ -150,7 +150,8 @@ struct ValdisApp: App {
                 transportFactory: transportFactory
             )
             let sttCapabilityFactory = SttCapabilityFactory.live(
-                eventBufferLimit: sessionPolicy.eventBufferLimit
+                eventBufferLimit: sessionPolicy.eventBufferLimit,
+                installables: storageClient.installables
             )
             let ttsCapabilityFactory = TtsCapabilityFactory.live(
                 eventBufferLimit: sessionPolicy.eventBufferLimit
