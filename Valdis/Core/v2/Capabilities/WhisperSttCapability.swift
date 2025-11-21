@@ -126,6 +126,7 @@ final actor WhisperSttCapability: SttCapability {
     private let service: ModelService
     private let provisioning: WhisperModelProvisioning
     private let transcriber: WhisperTranscriberClient
+    private let installables: StorageInstallablesClient
 
     private var continuation: AsyncStream<SttSessionEvent>.Continuation?
     private var continuationToken: UUID?
@@ -138,7 +139,8 @@ final actor WhisperSttCapability: SttCapability {
         snapshot: ProviderSnapshot,
         eventBufferLimit: Int = SessionPolicy().eventBufferLimit,
         service: ModelService = .live,
-        transcriber: WhisperTranscriberClient? = nil
+        transcriber: WhisperTranscriberClient? = nil,
+        installables: StorageInstallablesClient
     ) {
         self.snapshot = snapshot
         self.eventBufferLimit = eventBufferLimit
@@ -146,6 +148,7 @@ final actor WhisperSttCapability: SttCapability {
         provisioning = WhisperModelProvisioning(service: service, logger: logger)
         let transcriberLogger = Logger(label: "Capabilities.WhisperSttCapability.Transcriber")
         self.transcriber = transcriber ?? WhisperTranscriberClient.live(logger: transcriberLogger)
+        self.installables = installables
     }
 
     deinit {
@@ -249,6 +252,11 @@ private extension WhisperSttCapability {
         }
 
         let configuration = try configuration(for: request)
+        let resolvedModelID = configuration.modelID ?? configuration.fallbackModelID
+        guard let modelURL = await installables.localURL(.stt, .whisper, resolvedModelID) else {
+            throw ProviderError.operationFailed("Whisper model is not installed.")
+        }
+        let modelFolder = modelURL.hasDirectoryPath ? modelURL : modelURL.deletingLastPathComponent()
         activeTranscriptionID = request.transcriptionID
         logger.info(
             "Starting Whisper transcription",
@@ -263,7 +271,14 @@ private extension WhisperSttCapability {
             guard await AudioProcessor.requestRecordPermission() else {
                 throw WhisperTranscriberClient.WhisperTranscriberError.microphonePermissionDenied
             }
-            try await transcriber.prepare(configuration)
+            try await transcriber.prepare(
+                WhisperTranscriberClient.Configuration(
+                    modelID: configuration.modelID,
+                    fallbackModelID: configuration.fallbackModelID,
+                    languageCode: configuration.languageCode,
+                    modelFolder: modelFolder
+                )
+            )
             let events = try await transcriber.startRecording()
             transcriptionTask = Task<Void, Never> { [weak self] in
                 await self?.consumeTranscription(events: events, transcriptionID: request.transcriptionID)

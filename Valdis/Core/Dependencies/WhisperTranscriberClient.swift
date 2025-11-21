@@ -17,15 +17,18 @@ extension WhisperTranscriberClient {
         var modelID: String?
         var fallbackModelID: String
         var languageCode: String?
+        var modelFolder: URL?
 
         init(
             modelID: String? = nil,
             fallbackModelID: String,
-            languageCode: String? = nil
+            languageCode: String? = nil,
+            modelFolder: URL? = nil
         ) {
             self.modelID = modelID
             self.fallbackModelID = fallbackModelID
             self.languageCode = languageCode
+            self.modelFolder = modelFolder
         }
     }
 
@@ -186,11 +189,12 @@ private final actor WhisperTranscriberRuntime {
             logger.error("No STT model available during prepare")
             throw WhisperTranscriberClient.WhisperTranscriberError.invalidModelSelection
         }
+        guard let modelFolder = configuration.modelFolder else {
+            logger.error("No model folder provided for Whisper transcriber")
+            throw WhisperTranscriberClient.WhisperTranscriberError.invalidModelSelection
+        }
         kit = nil
         languageCode = configuration.languageCode
-        let modelFolder = InstallableResource
-            .modelFolder(capability: .stt, providerKind: .whisper)
-            .appendingPathComponent(modelID, isDirectory: true)
         try? FileManager.default.createDirectory(at: modelFolder, withIntermediateDirectories: true)
 
         let config = WhisperKitConfig(
