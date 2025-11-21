@@ -8,7 +8,8 @@ final actor WhisperSttCapability: SttCapability {
         var download: @Sendable (
             _ variant: String,
             _ useBackgroundSession: Bool,
-            _ progress: @escaping @Sendable (Double) -> Void
+            _ progress: @escaping @Sendable (Double) -> Void,
+            _ modelFolder: URL
         ) async throws -> URL
 
         init(
@@ -16,7 +17,8 @@ final actor WhisperSttCapability: SttCapability {
             download: @escaping @Sendable (
                 _ variant: String,
                 _ useBackgroundSession: Bool,
-                _ progress: @escaping @Sendable (Double) -> Void
+                _ progress: @escaping @Sendable (Double) -> Void,
+                _ modelFolder: URL
             ) async throws -> URL
         ) {
             self.loadSupport = loadSupport
@@ -75,7 +77,7 @@ final actor WhisperSttCapability: SttCapability {
                     do {
                         let useBackground = Self.useBackgroundFlag(from: request.metadata)
                         let variant = request.variant ?? request.modelID
-                        let url = try await service.download(variant, useBackground) { fraction in
+                        let url = try await service.download(variant, useBackground, Self.modelFolder(for: request.modelID)) { fraction in
                             let progress = ProvisionProgress(fractionCompleted: fraction)
                             continuation.yield(.progress(progress))
                         }
@@ -113,6 +115,10 @@ final actor WhisperSttCapability: SttCapability {
             default:
                 return false
             }
+        }
+
+        private static func modelFolder(for modelID: String) -> URL {
+            InstallableResource.modelFolder().appendingPathComponent(modelID, isDirectory: true)
         }
     }
 

@@ -192,12 +192,12 @@ private final actor WhisperTranscriberRuntime {
 
         let config = WhisperKitConfig(
             model: modelID,
-            modelFolder: modelFolder.path,
+            modelFolder: modelFolder.appendingPathComponent(modelID, isDirectory: true).path,
             verbose: false,
             logLevel: .error,
             prewarm: false,
             load: true,
-            download: false,
+            download: false
         )
         logger.info("Preparing WhisperKit runtime", metadata: ["modelID": "\(modelID)"])
         let runtime = try await WhisperKit(config)
