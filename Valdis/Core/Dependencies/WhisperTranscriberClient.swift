@@ -195,7 +195,6 @@ private final actor WhisperTranscriberRuntime {
         }
         kit = nil
         languageCode = configuration.languageCode
-        try? FileManager.default.createDirectory(at: modelFolder, withIntermediateDirectories: true)
 
         let config = WhisperKitConfig(
             model: modelID,
