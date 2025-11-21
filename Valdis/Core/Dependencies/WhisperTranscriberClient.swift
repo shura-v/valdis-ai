@@ -149,9 +149,6 @@ private final actor WhisperTranscriberRuntime {
         guard activeContextID == nil else {
             throw WhisperTranscriberClient.WhisperTranscriberError.recordingAlreadyRunning
         }
-        guard await AudioProcessor.requestRecordPermission() else {
-            throw WhisperTranscriberClient.WhisperTranscriberError.microphonePermissionDenied
-        }
         guard let tokenizer = kit.tokenizer else {
             throw WhisperTranscriberClient.WhisperTranscriberError.tokenizerUnavailable
         }
@@ -270,6 +267,14 @@ private final actor WhisperTranscriberRuntime {
         }
     }
 
+    private func cleanupTranscriberIfIdle() {
+        guard contexts.isEmpty else { return }
+        if transcriber != nil {
+            logger.debug("Disposing audio transcriber after stream finished")
+        }
+        transcriber = nil
+    }
+
     private static func ensureModelFolder() -> URL {
         InstallableResource.ensureBaseURL(capability: .stt, providerKind: .whisper)
     }
@@ -379,6 +384,7 @@ private extension WhisperTranscriberRuntime {
         }
         context.continuation.yield(.finished)
         context.continuation.finish()
+        cleanupTranscriberIfIdle()
     }
 
     func handleStateChange(
