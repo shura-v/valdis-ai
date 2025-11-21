@@ -188,11 +188,14 @@ private final actor WhisperTranscriberRuntime {
         }
         kit = nil
         languageCode = configuration.languageCode
-        let modelFolder = InstallableResource.ensureBaseURL(capability: .stt, providerKind: .whisper)
+        let modelFolder = InstallableResource
+            .modelFolder(capability: .stt, providerKind: .whisper)
+            .appendingPathComponent(modelID, isDirectory: true)
+        try? FileManager.default.createDirectory(at: modelFolder, withIntermediateDirectories: true)
 
         let config = WhisperKitConfig(
             model: modelID,
-            modelFolder: modelFolder.appendingPathComponent(modelID, isDirectory: true).path,
+            modelFolder: modelFolder.path,
             verbose: false,
             logLevel: .error,
             prewarm: false,

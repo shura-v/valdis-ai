@@ -8,8 +8,7 @@ final actor WhisperSttCapability: SttCapability {
         var download: @Sendable (
             _ variant: String,
             _ useBackgroundSession: Bool,
-            _ progress: @escaping @Sendable (Double) -> Void,
-            _ modelFolder: URL
+            _ progress: @escaping @Sendable (Double) -> Void
         ) async throws -> URL
 
         init(
@@ -17,8 +16,7 @@ final actor WhisperSttCapability: SttCapability {
             download: @escaping @Sendable (
                 _ variant: String,
                 _ useBackgroundSession: Bool,
-                _ progress: @escaping @Sendable (Double) -> Void,
-                _ modelFolder: URL
+                _ progress: @escaping @Sendable (Double) -> Void
             ) async throws -> URL
         ) {
             self.loadSupport = loadSupport
@@ -77,7 +75,7 @@ final actor WhisperSttCapability: SttCapability {
                     do {
                         let useBackground = Self.useBackgroundFlag(from: request.metadata)
                         let variant = request.variant ?? request.modelID
-                        let url = try await service.download(variant, useBackground, Self.modelFolder(for: request.modelID)) { fraction in
+                        let url = try await service.download(variant, useBackground) { fraction in
                             let progress = ProvisionProgress(fractionCompleted: fraction)
                             continuation.yield(.progress(progress))
                         }
@@ -118,7 +116,7 @@ final actor WhisperSttCapability: SttCapability {
         }
 
         private static func modelFolder(for modelID: String) -> URL {
-            InstallableResource.modelFolder().appendingPathComponent(modelID, isDirectory: true)
+            InstallableResource.modelFolder()
         }
     }
 
@@ -435,8 +433,10 @@ extension WhisperSttCapability.ModelService {
                 return STTModelSupport(defaultModel: defaultModel, supportedModels: supported)
             },
             download: { variant, useBackgroundSession, progress in
+                let base = InstallableResource.modelFolder()
                 let location = try await WhisperKit.download(
                     variant: variant,
+                    downloadBase: base,
                     useBackgroundSession: useBackgroundSession
                 ) { downloadProgress in
                     let fraction = downloadProgress.fractionCompleted
