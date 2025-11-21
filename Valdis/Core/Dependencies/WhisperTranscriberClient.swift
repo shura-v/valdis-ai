@@ -14,19 +14,16 @@ struct WhisperTranscriberClient: Sendable {
 
 extension WhisperTranscriberClient {
     struct Configuration: Equatable, Sendable {
-        var modelID: String?
-        var fallbackModelID: String
+        var modelID: String
         var languageCode: String?
-        var modelFolder: URL?
+        var modelFolder: URL
 
         init(
-            modelID: String? = nil,
-            fallbackModelID: String,
+            modelID: String,
             languageCode: String? = nil,
-            modelFolder: URL? = nil
+            modelFolder: URL
         ) {
             self.modelID = modelID
-            self.fallbackModelID = fallbackModelID
             self.languageCode = languageCode
             self.modelFolder = modelFolder
         }
@@ -184,15 +181,8 @@ private final actor WhisperTranscriberRuntime {
             return
         }
         await stopRecording()
-        let resolvedModel = configuration.modelID?.nonBlank ?? configuration.fallbackModelID.nonBlank
-        guard let modelID = resolvedModel else {
-            logger.error("No STT model available during prepare")
-            throw WhisperTranscriberClient.WhisperTranscriberError.invalidModelSelection
-        }
-        guard let modelFolder = configuration.modelFolder else {
-            logger.error("No model folder provided for Whisper transcriber")
-            throw WhisperTranscriberClient.WhisperTranscriberError.invalidModelSelection
-        }
+        let modelID = configuration.modelID
+        let modelFolder = configuration.modelFolder
         kit = nil
         languageCode = configuration.languageCode
 
