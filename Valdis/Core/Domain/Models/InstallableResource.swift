@@ -31,6 +31,20 @@ import Foundation
     var sizeBytes: Int64 = 0
     var updatedAt: Date = Date.init()
 
+    /// Base directory for installable payloads of a given capability/provider.
+    static func ensureBaseURL(
+        capability: Capability,
+        providerKind: ProviderKind
+    ) -> URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? URL(fileURLWithPath: NSTemporaryDirectory())
+        let url = base
+            .appendingPathComponent("providers_data", isDirectory: true)
+            .appendingPathComponent(providerKind.rawValue, isDirectory: true)
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }
+
     var capability: Capability { get { .init(rawValue: capabilityRaw) ?? .stt } set { capabilityRaw = newValue.rawValue } }
     var providerKind: ProviderKind { get { .init(rawValue: providerKindRaw) ?? .whisper } set { providerKindRaw = newValue.rawValue } }
 

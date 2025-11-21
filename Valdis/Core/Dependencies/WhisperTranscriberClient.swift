@@ -188,6 +188,7 @@ private final actor WhisperTranscriberRuntime {
         }
         kit = nil
         languageCode = configuration.languageCode
+        let modelFolder = InstallableResource.ensureBaseURL(capability: .stt, providerKind: .whisper)
 
         let config = WhisperKitConfig(
             model: modelID,
@@ -195,7 +196,8 @@ private final actor WhisperTranscriberRuntime {
             logLevel: .error,
             prewarm: false,
             load: true,
-            download: false
+            download: false,
+            modelFolder: modelFolder.path
         )
         logger.info("Preparing WhisperKit runtime", metadata: ["modelID": "\(modelID)"])
         let runtime = try await WhisperKit(config)
@@ -317,6 +319,10 @@ private final actor WhisperTranscriberRuntime {
         await stopRecording()
         kit = nil
         languageCode = nil
+    }
+
+    private static func ensureModelFolder() -> URL {
+        InstallableResource.ensureBaseURL(capability: .stt, providerKind: .whisper)
     }
 }
 
