@@ -4,6 +4,9 @@
 ## 2025-11-21 02:25 – Whisper VAD explicit
 - Whisper transcriber now sets `useVAD` explicitly when creating `AudioStreamTranscriber` to ensure voice-activity detection stays on for live streams.
 
+## 2025-11-21 02:30 – Whisper transcriber reuse mechanics
+- Whisper runtime now reuses a single `AudioStreamTranscriber` per mic session, tracks the last confirmed segment ID, and filters snapshots to avoid duplicate text across timeout restarts while keeping the transcriber alive.
+
 ## 2025-11-21 02:20 – Whisper restart helper
 - Added `restartRecording` to `WhisperTranscriberClient` to combine stop+start for timeout-driven restarts while keeping tests unchanged.
 
