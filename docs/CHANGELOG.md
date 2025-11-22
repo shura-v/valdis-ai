@@ -1,3 +1,17 @@
+## 2025-11-22 01:22 – Whisper early error events
+- Whisper transcriber now installs the recording context before kicking off the stream task so failures (e.g., missing input) still emit events instead of being dropped on startup.
+
+## 2025-11-21 23:29 – Ollama model refresh updates inventory
+- LLM setup view now listens for inventory changes (not just phase/provider), so refreshing after `ollama pull` updates the model list immediately.
+
+## 2025-11-21 23:15 – Whisper segment logging + decoder cleanup
+- Whisper transcriber now logs each confirmed segment line-by-line as `"Whisper segment: …"` without stream identifiers to aid debugging delayed deliveries.
+- Removed the manual special-token stripping; decoding now relies on `skipSpecialTokens` in `DecodingOptions` for cleaner, faster segment emission.
+
+## 2025-11-21 22:52 – Whisper mic missing input guard
+- Whisper transcriber now preflights audio inputs and surfaces a clear error when no input device is available instead of crashing the AVAudio engine tap.
+- Whisper STT maps the microphone-unavailable error to a user-facing message so the capability fails gracefully.
+
 ## 2025-11-21 18:16 – Whisper intent doc checklist
 - Added checkboxes to `docs/tasks/whisper-intent.md` and noted that each stage should be ticked before committing once completed.
 

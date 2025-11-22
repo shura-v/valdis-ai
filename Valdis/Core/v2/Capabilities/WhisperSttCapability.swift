@@ -417,6 +417,8 @@ private extension WhisperSttCapability {
         switch error {
         case .microphonePermissionDenied:
             return "Microphone access is required for transcription."
+        case .microphoneUnavailable:
+            return "No input audio device is available. Plug in or enable a microphone."
         case .recordingAlreadyRunning:
             return "Recording already in progress."
         case .tokenizerUnavailable:
