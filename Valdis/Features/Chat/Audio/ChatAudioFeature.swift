@@ -20,7 +20,6 @@ struct ChatAudioFeature {
         var error: String?
         var isObserving = false
         var isPermissionPromptPresented = false
-        var autoCommitPending = false
         var isPreparing = false
         var activeTranscriptionID: UUID?
         var activeConversationId: UUID?
@@ -241,6 +240,13 @@ struct ChatAudioFeature {
                     )
 
             case let .transcriptionEvent(.partial(snapshot)):
+                logger.debug(
+                    "Transcription partial",
+                    metadata: [
+                        "confirmedCount": .string("\(snapshot.confirmedSegments.count)"),
+                        "pendingCount": .string("\(snapshot.pendingSegments.count)")
+                    ]
+                )
                 state.permissionStatus = .granted
                 state.transcript.text = snapshot.displayText
                 state.transcript.segments = snapshot.confirmedSegments
