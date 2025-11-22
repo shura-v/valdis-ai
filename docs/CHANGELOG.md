@@ -6,6 +6,7 @@
 - Whisper transcriber now emits an explicit error if the audio stream never starts (e.g., CoreAudio refuses to spin up) instead of finishing silently.
 - Fixed Whisper transcriber context mutation so transcriber/task references are stored correctly instead of being dropped through optional chaining.
 - Added a reference copy of WhisperKit’s `AudioStreamTranscriber` (guarded out of build) at `Valdis/Core/WhisperKit/AudioStreamTranscriberReference.swift` for inspection.
+- Marked the reference transcriber state/callbacks as `Sendable` so it compiles cleanly under Swift 6 concurrency checks.
 
 ## 2025-11-22 01:22 – Whisper early error events
 - Whisper transcriber now installs the recording context before kicking off the stream task so failures (e.g., missing input) still emit events instead of being dropped on startup.
