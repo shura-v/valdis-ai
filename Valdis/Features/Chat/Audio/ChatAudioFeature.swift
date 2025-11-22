@@ -249,7 +249,8 @@ struct ChatAudioFeature {
                 state.autoStart.resetSoft()
                 state.isPreparing = false
                 state.isPermissionPromptPresented = false
-                guard state.autoCommitPending == false else { return .none }
+                let hasNewConfirmed = snapshot.confirmedSegments.count > state.transcript.consumedSegmentCount
+                guard hasNewConfirmed else { return .none }
                 state.autoCommitPending = true
                 return scheduleAutoCommit()
 
@@ -368,11 +369,9 @@ struct ChatAudioFeature {
 
             case .autoCommitFired:
                 guard state.transcript.shouldAutoSend else {
-                    state.autoCommitPending = false
                     return .cancel(id: CancelID.autoCommit)
                 }
                 guard let message = consumeNewTranscript(&state) else {
-                    state.autoCommitPending = false
                     return .cancel(id: CancelID.autoCommit)
                 }
                 state.error = nil
