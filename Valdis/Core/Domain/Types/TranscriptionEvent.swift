@@ -1,7 +1,6 @@
 import Foundation
 
 enum TranscriptionEvent: Equatable, Sendable {
-    case preparing
     case snapshot(Snapshot)
     case error(String)
     case finished

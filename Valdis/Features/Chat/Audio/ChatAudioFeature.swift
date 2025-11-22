@@ -47,7 +47,10 @@ struct ChatAudioFeature {
             }
 
             var pendingText: String {
-                confirmed.map(\.text).joined(separator: " ")
+                let uncommittedConfirmed = confirmed[committedSegmentCount...]
+                let parts = uncommittedConfirmed + unconfirmed
+                let text = parts.map(\.text).joined(separator: " ")
+                return text.trimmingCharacters(in: .whitespacesAndNewlines)
             }
 
             mutating func clear() {
@@ -235,22 +238,27 @@ struct ChatAudioFeature {
 
             case .stopTapped:
                 guard state.recording.isRecording else { return .none }
+                let pendingText = consumeNewTranscript(&state)
                 state.recording.intentID = nil
                 logger.info(
                     "Transcription stop tapped",
                     metadata: ["transcriptionId": .string(state.activeTranscriptionID?.uuidString ?? "nil")]
                 )
-                state.clearTranscript()
                 state.error = nil
                 state.isPreparing = false
                 state.autoStart.isAutoStarting = false
                 let transcriptionID = state.activeTranscriptionID
                 state.activeTranscriptionID = nil
                 clearRecordingIntent(&state)
-                return .merge(
+                state.clearTranscript()
+                var effects: [Effect<Action>] = [
                     .cancel(id: CancelID.autoCommit),
-                        endTranscription(transcriptionID)
-                    )
+                    endTranscription(transcriptionID)
+                ]
+                if let pendingText {
+                    effects.append(.send(.delegate(.sendMessage(pendingText))))
+                }
+                return .merge(effects)
 
             case let .transcriptionEvent(.snapshot(snapshot)):
                 logger.debug(
@@ -262,7 +270,8 @@ struct ChatAudioFeature {
                 )
                 state.transcript.confirmed = snapshot.confirmed
                 state.transcript.unconfirmed = snapshot.unconfirmed
-                state.transcript.commitNewSegments()
+                state.isPreparing = false
+                state.autoStart.isAutoStarting = false
                 state.error = nil
                 return scheduleAutoCommit()
 
@@ -271,6 +280,7 @@ struct ChatAudioFeature {
                     "Transcription finished event",
                     metadata: ["transcriptionId": .string(state.activeTranscriptionID?.uuidString ?? "nil")]
                 )
+                let pendingText = consumeNewTranscript(&state)
                 state.activeTranscriptionID = nil
                 let cancelAutoCommit: Effect<Action> = .cancel(id: CancelID.autoCommit)
                 state.recording.intentID = nil
@@ -278,7 +288,11 @@ struct ChatAudioFeature {
                 state.autoStart.isAutoStarting = false
                 state.clearTranscript()
                 clearRecordingIntent(&state)
-                return cancelAutoCommit
+                var effects: [Effect<Action>] = [cancelAutoCommit]
+                if let pendingText {
+                    effects.append(.send(.delegate(.sendMessage(pendingText))))
+                }
+                return .merge(effects)
 
             case let .transcriptionEvent(.error(message)):
                 logger.warning(

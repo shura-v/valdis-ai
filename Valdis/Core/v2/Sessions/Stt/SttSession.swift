@@ -176,8 +176,6 @@ private extension SttSession {
     func handleTranscriptionLifecycleIfNeeded(_ event: SttSessionEvent) {
         guard case let .transcription(streamEvent) = event else { return }
         switch streamEvent.event {
-        case .preparing:
-            break
         case .snapshot(_):
             break
         case .error, .finished:

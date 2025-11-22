@@ -1,3 +1,16 @@
+## 2025-11-22 20:30 – Chat audio stop flush
+- Stopping voice input now flushes pending confirmed transcript text before clearing state, ensuring short recordings send even if `.finished` arrives late or not at all.
+
+## 2025-11-22 20:07 – Chat audio finish flush
+- STT finish now flushes pending confirmed transcript text before clearing state so quick mic stops still send the last utterance; the auto-commit timer is cancelled only after the flush.
+
+## 2025-11-22 18:44 – Chat audio preparing overlay fix
+- Clear the preparing flag once the first Whisper snapshot arrives (and end auto-start) so the voice UI leaves the spinner as soon as text starts streaming.
+
+## 2025-11-22 18:32 – Chat audio transcript fixes
+- Auto-commit timer now consumes newly confirmed segments instead of marking them committed on snapshot, so spoken text sends again.
+- Live transcript preview uses unconfirmed segments once more, restoring in-progress Whisper text in the UI.
+
 ## 2025-11-22 18:19 – Setup snapshot exposes resource id
 - Setup health snapshot now carries the selected resource ID on each capability channel so downstream clients can read the current model/voice selection.
 
