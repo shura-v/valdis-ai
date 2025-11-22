@@ -1,3 +1,12 @@
+## 2025-11-22 18:19 – Setup snapshot exposes resource id
+- Setup health snapshot now carries the selected resource ID on each capability channel so downstream clients can read the current model/voice selection.
+
+## 2025-11-22 17:53 – Whisper start failure reset
+- Reset the Whisper transcriber runtime and clear pending transcription tasks on any start failure so retries after a missing mic/device error don’t crash `performStartTranscribe`.
+
+## 2025-11-22 15:29 – Chat auto-commit simplification
+- Dropped the `autoCommitPending` flag and now restart the auto-commit timer any time confirmed Whisper text changes (cancellable timer prevents duplicates and captures updates within the same segment).
+
 ## 2025-11-22 14:28 – Whisper audio processor hook
 - Added a local `WhisperAudioProcessor` subclass wired into WhisperKit config to allow future microphone tweaks without forking the dependency.
 

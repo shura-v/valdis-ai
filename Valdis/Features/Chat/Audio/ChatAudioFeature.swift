@@ -15,6 +15,7 @@ struct ChatAudioFeature {
         var permissionStatus: PermissionStatus = .unknown
         var sttSnapshot = SetupAggregator.Snapshot(channels: [:])
         var sessionState: SessionState?
+
         var transcript = TranscriptState()
         var recording = RecordingContext()
         var error: String?
@@ -37,17 +38,34 @@ struct ChatAudioFeature {
         }
 
         struct TranscriptState: Equatable {
-            var text: String = ""
-            var segments: [TranscriptionEvent.Segment] = []
-            var isFinal = false
-            var shouldAutoSend = true
-            var consumedSegmentCount = 0
+            var confirmed: [TranscriptionEvent.Segment] = []
+            var unconfirmed: [TranscriptionEvent.Segment] = []
+            var committedSegmentCount: Int = 0
+
+            var confirmedText: String {
+                confirmed.map(\.text).joined(separator: " ")
+            }
+
+            var pendingText: String {
+                confirmed.map(\.text).joined(separator: " ")
+            }
 
             mutating func clear() {
-                text = ""
-                segments = []
-                isFinal = false
-                consumedSegmentCount = 0
+                confirmed = []
+                unconfirmed = []
+                committedSegmentCount = 0
+            }
+
+            /// Returns text for newly confirmed segments, without mutating commit state.
+            var newConfirmedText: String {
+                let newSegments = confirmed[committedSegmentCount...]
+                let text = newSegments.map(\.text).joined(separator: " ")
+                return text.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+
+            /// Marks all current confirmed segments as committed.
+            mutating func commitNewSegments() {
+                committedSegmentCount = confirmed.count
             }
         }
 
@@ -68,9 +86,12 @@ struct ChatAudioFeature {
         }
 
         struct RecordingContext: Equatable, Sendable {
-            var isRecording = false // mic should be live
-            var intentID: UUID? // tap that initiated the current recording intent
-            var key: RecordingKey? // composed context key (intent + STT channels + conversation)
+            var intentID: UUID?
+            var key: RecordingKey?
+
+            var isRecording: Bool {
+                return intentID != nil
+            }
         }
     }
 
@@ -87,7 +108,6 @@ struct ChatAudioFeature {
         case recordButtonTapped(isAutoStart: Bool = false)
         case stopTapped
         case transcriptionEvent(TranscriptionEvent)
-        case commitTranscript
         case delegate(DelegateAction)
         case permissionAlertDismissed
         case openSettingsButtonTapped
@@ -137,11 +157,10 @@ struct ChatAudioFeature {
             case .onDisappear:
                 guard state.isObserving else { return .none }
                 state.isObserving = false
-                state.recording.isRecording = false
+                state.recording.intentID = nil
                 state.clearTranscript()
                 state.error = nil
                 state.isPermissionPromptPresented = false
-                state.autoCommitPending = false
                 state.isPreparing = false
                 clearRecordingIntent(&state)
                 state.autoStart.resetHard()
@@ -195,11 +214,8 @@ struct ChatAudioFeature {
                     state.autoStart.failureCount = 0
                 }
                 state.error = nil
-                state.recording.isRecording = true
                 state.clearTranscript()
-                state.transcript.shouldAutoSend = true
                 state.isPermissionPromptPresented = false
-                state.autoCommitPending = false
                 state.isPreparing = true
                 state.autoStart.isAutoStarting = isAutoStart
                 let intentID = uuid.next()
@@ -219,16 +235,13 @@ struct ChatAudioFeature {
 
             case .stopTapped:
                 guard state.recording.isRecording else { return .none }
-                state.recording.isRecording = false
+                state.recording.intentID = nil
                 logger.info(
                     "Transcription stop tapped",
                     metadata: ["transcriptionId": .string(state.activeTranscriptionID?.uuidString ?? "nil")]
                 )
                 state.clearTranscript()
                 state.error = nil
-                state.transcript.shouldAutoSend = true
-                state.transcript.isFinal = false
-                state.autoCommitPending = false
                 state.isPreparing = false
                 state.autoStart.isAutoStarting = false
                 let transcriptionID = state.activeTranscriptionID
@@ -239,37 +252,19 @@ struct ChatAudioFeature {
                         endTranscription(transcriptionID)
                     )
 
-            case let .transcriptionEvent(.partial(snapshot)):
+            case let .transcriptionEvent(.snapshot(snapshot)):
                 logger.debug(
                     "Transcription partial",
                     metadata: [
-                        "confirmedCount": .string("\(snapshot.confirmedSegments.count)"),
-                        "pendingCount": .string("\(snapshot.pendingSegments.count)")
+                        "confirmedCount": .string("\(snapshot.confirmed.count)"),
+                        "unconfirmedCount": .string("\(snapshot.unconfirmed.count)")
                     ]
                 )
-                state.permissionStatus = .granted
-                state.transcript.text = snapshot.displayText
-                state.transcript.segments = snapshot.confirmedSegments
+                state.transcript.confirmed = snapshot.confirmed
+                state.transcript.unconfirmed = snapshot.unconfirmed
+                state.transcript.commitNewSegments()
                 state.error = nil
-                state.transcript.isFinal = false
-                state.autoStart.resetSoft()
-                state.isPreparing = false
-                state.isPermissionPromptPresented = false
-                let hasNewConfirmed = snapshot.confirmedSegments.count > state.transcript.consumedSegmentCount
-                guard hasNewConfirmed else { return .none }
-                state.autoCommitPending = true
                 return scheduleAutoCommit()
-
-            case let .transcriptionEvent(.final(snapshot)):
-                state.permissionStatus = .granted
-                state.transcript.text = snapshot.displayText
-                state.transcript.segments = snapshot.confirmedSegments
-                state.error = nil
-                state.transcript.isFinal = true
-                state.autoStart.resetSoft()
-                state.isPreparing = false
-                state.isPermissionPromptPresented = false
-                return .none
 
             case .transcriptionEvent(.finished):
                 logger.info(
@@ -278,8 +273,7 @@ struct ChatAudioFeature {
                 )
                 state.activeTranscriptionID = nil
                 let cancelAutoCommit: Effect<Action> = .cancel(id: CancelID.autoCommit)
-                state.autoCommitPending = false
-                state.recording.isRecording = false
+                state.recording.intentID = nil
                 state.isPreparing = false
                 state.autoStart.isAutoStarting = false
                 state.clearTranscript()
@@ -294,13 +288,10 @@ struct ChatAudioFeature {
                         "reason": .string(message)
                     ]
                 )
-                state.recording.isRecording = false
-                state.transcript.shouldAutoSend = false
+                state.recording.intentID = nil
                 state.error = message
-                state.transcript.isFinal = false
-                state.transcript.consumedSegmentCount = 0
+                state.transcript.committedSegmentCount = 0
                 state.isPreparing = false
-                state.autoCommitPending = false
                 state.activeTranscriptionID = nil
                 let permissionDenied = Self.isPermissionError(message)
                 if permissionDenied {
@@ -328,12 +319,6 @@ struct ChatAudioFeature {
 
             case .transcriptionEvent:
                 return .none
-
-            case .commitTranscript:
-                guard let message = consumeNewTranscript(&state) else { return .none }
-                state.error = nil
-                state.transcript.isFinal = false
-                return .send(.delegate(.sendMessage(message)))
 
             case let .delegate(.sendMessage(message)):
                 logger.info("Forwarding transcript", metadata: ["length": "\(message.count)"])
@@ -374,15 +359,10 @@ struct ChatAudioFeature {
                 return .none
 
             case .autoCommitFired:
-                guard state.transcript.shouldAutoSend else {
-                    return .cancel(id: CancelID.autoCommit)
-                }
                 guard let message = consumeNewTranscript(&state) else {
                     return .cancel(id: CancelID.autoCommit)
                 }
                 state.error = nil
-                state.transcript.isFinal = false
-                state.autoCommitPending = false
                 return .merge(
                     .send(.delegate(.sendMessage(message))),
                     .cancel(id: CancelID.autoCommit)
@@ -450,10 +430,7 @@ private extension ChatAudioFeature {
         let newTranscriptionID = uuid.next()
         state.activeTranscriptionID = newTranscriptionID
         state.transcript.clear()
-        state.transcript.shouldAutoSend = true
-        state.transcript.isFinal = false
         state.error = nil
-        state.autoCommitPending = false
         state.isPreparing = true
 
         return .merge(
@@ -587,11 +564,9 @@ private extension ChatAudioFeature {
         _ state: inout State
     ) -> Effect<Action> {
         guard state.recording.isRecording else { return .none }
-        state.recording.isRecording = false
+        state.recording.intentID = nil
         state.clearTranscript()
         state.error = nil
-        state.transcript.shouldAutoSend = true
-        state.autoCommitPending = false
         state.isPreparing = false
         state.autoStart.resetSoft()
         let transcriptionID = state.activeTranscriptionID
@@ -606,7 +581,6 @@ private extension ChatAudioFeature {
     static func makeRecordingKey(
         for state: State
     ) -> RecordingKey? {
-        guard state.recording.isRecording else { return nil }
         guard let intentID = state.recording.intentID else { return nil }
         guard state.hasSetupIssue == false else { return nil }
         guard
@@ -629,14 +603,10 @@ private extension ChatAudioFeature {
     }
 
     func consumeNewTranscript(_ state: inout State) -> String? {
-        let consumed = state.transcript.consumedSegmentCount
-        let segments = state.transcript.segments
-        guard consumed < segments.count else { return nil }
-        let suffix = segments.dropFirst(consumed)
-        state.transcript.consumedSegmentCount = segments.count
-        let joined = suffix.map(\.text).joined()
-        let trimmed = joined.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? nil : trimmed
+        let text = state.transcript.newConfirmedText
+        guard text.isEmpty == false else { return nil }
+        state.transcript.commitNewSegments()
+        return text
     }
 
     func attemptAutoStartRecording(_ state: inout State) -> Effect<Action> {
@@ -668,7 +638,7 @@ private extension ChatAudioFeature {
         state.autoStart.pendingInteractionFallback = .text
         state.interaction = .text
         state.autoStart.isAutoStarting = false
-        state.recording.isRecording = false
+        state.recording.intentID = nil
         state.autoStart.failureCount = 0
         return .none
     }

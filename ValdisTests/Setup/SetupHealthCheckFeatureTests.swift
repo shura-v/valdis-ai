@@ -240,12 +240,14 @@ private func makeSnapshot(
 private func makeChannel(
     _ kind: SetupHealthCheckKind,
     session: SessionState?,
+    resourceID: String? = nil,
     resource: SetupAggregator.ChannelStatus,
     params: SetupAggregator.ChannelStatus = .notApplicable
 ) -> SetupAggregator.CapabilityChannels {
     SetupAggregator.CapabilityChannels(
         kind: kind,
         session: session,
+        resourceID: resourceID,
         resource: resource,
         params: params
     )
