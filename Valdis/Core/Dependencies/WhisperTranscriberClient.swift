@@ -98,11 +98,11 @@ private final actor WhisperTranscriberRuntime {
 
     private var kit: WhisperKit?
     private var languageCode: String?
-    private var transcriber: AudioStreamTranscriber?
+    private var transcriber: WhisperAudioStreamTranscriber?
 
     private struct RecordingContext {
         let id: UUID
-        var transcriber: AudioStreamTranscriber
+        var transcriber: WhisperAudioStreamTranscriber
         let continuation: AsyncStream<TranscriptionEvent>.Continuation
         var task: Task<Void, Never>?
         var hasStarted: Bool
@@ -261,11 +261,11 @@ private final actor WhisperTranscriberRuntime {
     private func makeTranscriber(
         streamID: UUID,
         tokenizer: any WhisperTokenizer
-    ) throws -> AudioStreamTranscriber {
+    ) throws -> WhisperAudioStreamTranscriber {
         guard let kit else {
             throw WhisperTranscriberClient.WhisperTranscriberError.notPrepared
         }
-        let stateHandler: AudioStreamTranscriberCallback = { [weak self] oldState, newState in
+        let stateHandler: WhisperAudioStreamTranscriberCallback = { [weak self] oldState, newState in
             guard let self else { return }
             Task {
                 let newCount = newState.confirmedSegments.count - oldState.confirmedSegments.count
@@ -284,7 +284,7 @@ private final actor WhisperTranscriberRuntime {
                 )
             }
         }
-        let created = AudioStreamTranscriber(
+        let created = WhisperAudioStreamTranscriber(
             audioEncoder: kit.audioEncoder,
             featureExtractor: kit.featureExtractor,
             segmentSeeker: kit.segmentSeeker,
@@ -292,7 +292,7 @@ private final actor WhisperTranscriberRuntime {
             tokenizer: tokenizer,
             audioProcessor: kit.audioProcessor,
             decodingOptions: decodingOptions(),
-            useVAD: true,
+//             useVAD: true,
             stateChangeCallback: stateHandler
         )
         transcriber = created
@@ -343,7 +343,7 @@ private extension WhisperTranscriberRuntime {
             self.unconfirmedSegments = unconfirmedSegments
         }
 
-        init(state: AudioStreamTranscriber.State) {
+        init(state: WhisperAudioStreamTranscriber.State) {
             self.isRecording = state.isRecording
             self.currentText = PlaceholderSanitizer.sanitize(state.currentText)
             self.confirmedSegments = Self.mapSegments(state.confirmedSegments)
