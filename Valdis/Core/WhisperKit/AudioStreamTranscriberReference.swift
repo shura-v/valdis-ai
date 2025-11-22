@@ -1,11 +1,11 @@
 // Reference copy of WhisperKit's AudioStreamTranscriber for inspection.
-// Not compiled; remove the guard only when intentionally forking the implementation.
+// Compiles alongside the app for debugging/experiments; keep in sync with WhisperKit updates.
 
 import Foundation
-import WhisperKit
+@preconcurrency import WhisperKit
 
 public extension WhisperAudioStreamTranscriber {
-    struct State {
+    struct State: Sendable {
         public var isRecording: Bool = false
         public var currentFallbacks: Int = 0
         public var lastBufferSize: Int = 0
@@ -18,7 +18,7 @@ public extension WhisperAudioStreamTranscriber {
     }
 }
 
-public typealias WhisperAudioStreamTranscriberCallback = (WhisperAudioStreamTranscriber.State, WhisperAudioStreamTranscriber.State) -> Void
+public typealias WhisperAudioStreamTranscriberCallback = @Sendable (WhisperAudioStreamTranscriber.State, WhisperAudioStreamTranscriber.State) -> Void
 
 /// Responsible for streaming audio from the microphone, processing it, and transcribing it in real-time.
 public actor WhisperAudioStreamTranscriber {
