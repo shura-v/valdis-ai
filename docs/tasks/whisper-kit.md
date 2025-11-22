@@ -29,7 +29,7 @@
 
 ### 3. ChatAudioTranscriptionFeature (TCA) ✅
 - Добавить новый редьюсер (например `ChatAudioFeature`) и подключить его к состоянию/действиям через `ValdisApp` (а не напрямую внутри `ChatRootFeature`), чтобы зависимость конфигурировалась на уровне точки входа.
-  - `State`: `mode`, `permissionStatus`, `sttSnapshot` (из `SetupAggregator.Snapshot`), `sessionState` (из `.observe(.stt)`), `transcript`, `segments`, `isRecording`, `error`, `lastModelID`, `shouldAutoSend`.
+- `State`: `mode`, `sttSnapshot` (из `SetupAggregator.Snapshot`), `sessionState` (из `.observe(.stt)`), `transcript`, `segments`, `isRecording`, `error`, `lastModelID`, `shouldAutoSend`.
   - `Action`: `.onAppear`, `.onDisappear`, `.setupSnapshotUpdated`, `.sttSessionUpdated(SessionState)`, `.recordButtonTapped`, `.stopTapped`, `.cancelTapped`, `.transcriptionEvent(TranscriptionEvent)`, `.commitTranscript`, `.delegate(.sendMessage(String))`.
 - Эффекты:
   - При appear → подписка на `setupAggregator.subscribe()` и `capabilitySessions.observe(.stt)` (CancelID для каждой).
