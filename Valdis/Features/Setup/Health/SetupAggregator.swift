@@ -9,6 +9,7 @@ actor SetupAggregator {
     struct CapabilityChannels: Equatable, Sendable {
         var kind: SetupHealthCheckKind
         var session: SessionState?
+        var resourceID: String?
         var resource: ChannelStatus
         var params: ChannelStatus
     }
@@ -183,10 +184,12 @@ private extension SetupAggregator {
         )
         let resourceStatus = channelStatus(from: resourceIssue)
         let paramsStatus = paramsStatus(for: kind, selection: selection, inventory: inventory)
+        let resourceID = selection?.resourceID.nonEmpty
 
         return CapabilityChannels(
             kind: kind,
             session: session,
+            resourceID: resourceID,
             resource: resourceStatus,
             params: paramsStatus
         )

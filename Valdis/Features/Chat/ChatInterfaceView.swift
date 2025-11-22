@@ -114,7 +114,7 @@ private struct ChatInterfaceTCARenderer: View {
     }
 
     private var audioInteractionView: some View {
-        let transcript = audioStore.withState(\.transcript.text)
+        let transcript = audioStore.withState(\.transcript.pendingText)
         let isRecording = audioStore.withState(\.recording.isRecording)
         let isPreparing = audioStore.withState(\.isPreparing)
         let isAutoStarting = audioStore.withState(\.autoStart.isAutoStarting)

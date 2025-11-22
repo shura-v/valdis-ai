@@ -144,9 +144,8 @@ private final actor WhisperTranscriberRuntime {
             load: true,
             download: false,
         )
-        logger.info("Preparing WhisperKit runtime", metadata: ["modelID": "\(modelID)"])
         let runtime = try await WhisperKit(config)
-        logger.info("Prepared WhisperKit runtime")
+
         kit = runtime
         currentConfiguration = configuration
         transcriber = nil
@@ -256,12 +255,12 @@ private final actor WhisperTranscriberRuntime {
 
     private func ensureAudioInputAvailable() throws {
         #if os(macOS)
-        let availableInputs = AudioProcessor.getAudioDevices()
-        guard availableInputs.isEmpty == false else {
-            logger.error("No audio input devices detected")
-            throw WhisperTranscriberClient.WhisperTranscriberError.microphoneUnavailable
-        }
-        logger.info("Audio inputs", metadata: ["inputs": .string(describeInputs(availableInputs))])
+            let availableInputs = AudioProcessor.getAudioDevices()
+            guard availableInputs.isEmpty == false else {
+                logger.error("No audio input devices detected")
+                throw WhisperTranscriberClient.WhisperTranscriberError.microphoneUnavailable
+            }
+            logger.info("Audio inputs", metadata: ["inputs": .string(describeInputs(availableInputs))])
         #endif
     }
 
@@ -275,21 +274,7 @@ private final actor WhisperTranscriberRuntime {
         let stateHandler: WhisperAudioStreamTranscriberCallback = { [weak self] oldState, newState in
             guard let self else { return }
             Task {
-                let newCount = newState.confirmedSegments.count - oldState.confirmedSegments.count
-                if newCount > 0 {
-                    let appended = newState.confirmedSegments.suffix(newCount).map(\.text).joined(separator: " | ")
-                    self.logger.debug(
-                        "Whisper confirmed segments appended",
-                        metadata: ["segments": .string(appended)]
-                    )
-                }
-                let oldSnapshot = StreamStateSnapshot(state: oldState)
-                let newSnapshot = StreamStateSnapshot(state: newState)
-                await self.handleStateChange(
-                    contextID: streamID,
-                    oldState: oldSnapshot,
-                    newState: newSnapshot
-                )
+                await self.handleStateChange(contextID: streamID, oldState: oldState, newState: newState)
             }
         }
         let created = WhisperAudioStreamTranscriber(
@@ -300,7 +285,8 @@ private final actor WhisperTranscriberRuntime {
             tokenizer: tokenizer,
             audioProcessor: kit.audioProcessor,
             decodingOptions: decodingOptions(),
-//             useVAD: true,
+            requiredSegmentsForConfirmation: 1,
+            useVAD: true,
             stateChangeCallback: stateHandler
         )
         transcriber = created
@@ -332,60 +318,20 @@ private final actor WhisperTranscriberRuntime {
     }
 
     private func describeInputs(_ inputs: [AudioDevice]) -> String {
-        inputs.map { "\($0.name ?? "unknown"):\($0.id)" }.joined(separator: ", ")
+        inputs.map { "\($0.name):\($0.id)" }.joined(separator: ", ")
     }
 }
 
-private extension WhisperTranscriberRuntime {
-    struct StreamStateSnapshot: Equatable, Sendable {
-        var isRecording: Bool
-        var currentText: String
-        var confirmedSegments: [TranscriptionEvent.Segment]
-        var unconfirmedSegments: [TranscriptionEvent.Segment]
-
-        init(
-            isRecording: Bool,
-            currentText: String,
-            confirmedSegments: [TranscriptionEvent.Segment],
-            unconfirmedSegments: [TranscriptionEvent.Segment]
-        ) {
-            self.isRecording = isRecording
-            self.currentText = currentText
-            self.confirmedSegments = confirmedSegments
-            self.unconfirmedSegments = unconfirmedSegments
-        }
-
-        init(state: WhisperAudioStreamTranscriber.State) {
-            self.isRecording = state.isRecording
-            self.currentText = PlaceholderSanitizer.sanitize(state.currentText)
-            self.confirmedSegments = Self.mapSegments(state.confirmedSegments)
-            self.unconfirmedSegments = Self.mapSegments(state.unconfirmedSegments)
-        }
-
-        static func mapSegments(
-            _ segments: [TranscriptionSegment]
-        ) -> [TranscriptionEvent.Segment] {
-            segments.map { segment in
-                TranscriptionEvent.Segment(
-                    id: segment.id,
-                    start: segment.start,
-                    end: segment.end,
-                    text: PlaceholderSanitizer.sanitize(segment.text),
-                    noSpeechProbability: segment.noSpeechProb
-                )
-            }
+extension WhisperTranscriberRuntime {
+    private func mapSegments(
+        _ segments: [TranscriptionSegment]
+    ) -> [TranscriptionEvent.Segment] {
+        segments.map { segment in
+            TranscriptionEvent.Segment(id: segment.id, text: segment.text)
         }
     }
 
-    enum PlaceholderSanitizer {
-        private static let waitingForSpeechPlaceholder = "Waiting for speech..."
-
-        static func sanitize(_ text: String) -> String {
-            text == waitingForSpeechPlaceholder ? "" : text
-        }
-    }
-
-    func decodingOptions() -> DecodingOptions {
+    fileprivate func decodingOptions() -> DecodingOptions {
         let options = DecodingOptions(
             verbose: true,
             task: .transcribe,
@@ -396,7 +342,7 @@ private extension WhisperTranscriberRuntime {
         return options
     }
 
-    func emitError(_ message: String, streamID: UUID) async {
+    fileprivate func emitError(_ message: String, streamID: UUID) async {
         guard let context = contexts[streamID] else { return }
         context.continuation.yield(.error(message))
         await finishContext(id: streamID)
@@ -436,19 +382,16 @@ private extension WhisperTranscriberRuntime {
         await emitError("Audio input did not start. Check microphone routing.", streamID: streamID)
     }
 
-    func handleStateChange(
+    fileprivate func handleStateChange(
         contextID: UUID,
-        oldState: StreamStateSnapshot,
-        newState: StreamStateSnapshot
+        oldState: WhisperAudioStreamTranscriber.State,
+        newState: WhisperAudioStreamTranscriber.State
     ) async {
-        guard newState.currentText != oldState.currentText ||
-                newState.unconfirmedSegments != oldState.unconfirmedSegments ||
-                newState.confirmedSegments != oldState.confirmedSegments ||
-                newState.isRecording != oldState.isRecording
-        else {
-            return
-        }
+        let newConfirmed = mapSegments(newState.confirmedSegments)
+        let newUnconfirmed = mapSegments(newState.unconfirmedSegments)
+
         guard let context = contexts[contextID] else { return }
+
         if context.hasStarted == false {
             var updated = context
             updated.hasStarted = true
@@ -456,19 +399,16 @@ private extension WhisperTranscriberRuntime {
         }
 
         let snapshot = TranscriptionEvent.Snapshot(
-            confirmedSegments: newState.confirmedSegments,
-            pendingSegments: newState.unconfirmedSegments,
+            confirmed: newConfirmed,
+            unconfirmed: newUnconfirmed,
             languageCode: languageCode
         )
 
-        if newState.isRecording {
-            context.continuation.yield(.partial(snapshot))
-        } else {
-            context.continuation.yield(.final(snapshot))
+        context.continuation.yield(.snapshot(snapshot))
+        if !newState.isRecording {
             await finishContext(id: contextID)
         }
     }
-
 }
 
 private enum WhisperTranscriberClientKey: DependencyKey, TestDependencyKey {

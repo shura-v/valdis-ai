@@ -284,6 +284,7 @@ private extension WhisperSttCapability {
             }
         } catch let error as WhisperTranscriberClient.WhisperTranscriberError {
             activeTranscriptionID = nil
+            transcriptionTask = nil
             await transcriber.reset()
             let payload = makeErrorPayload(
                 message: whisperTranscriberMessage(for: error),
@@ -294,6 +295,7 @@ private extension WhisperSttCapability {
             throw ProviderError.operationFailed(payload.message)
         } catch {
             activeTranscriptionID = nil
+            transcriptionTask = nil
             await transcriber.reset()
             logger.error(
                 "Failed to start Whisper transcription",
@@ -358,7 +360,9 @@ private extension WhisperSttCapability {
         transcriptionID: UUID
     ) async -> Bool {
         switch event {
-        case .partial, .final:
+        case .preparing:
+            return true
+        case .snapshot(_):
             let payload = SttTranscriptionStreamEvent(
                 transcriptionID: transcriptionID,
                 event: event
