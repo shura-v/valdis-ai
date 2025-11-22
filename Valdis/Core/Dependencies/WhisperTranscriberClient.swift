@@ -204,7 +204,9 @@ private final actor WhisperTranscriberRuntime {
                 }
                 await self.finishContext(id: streamID)
             }
-            self.contexts[streamID]?.task = task
+            self.updateContext(streamID) { context in
+                context.task = task
+            }
         }
 
         return stream
@@ -294,7 +296,9 @@ private final actor WhisperTranscriberRuntime {
             stateChangeCallback: stateHandler
         )
         transcriber = created
-        contexts[streamID]?.transcriber = created
+        updateContext(streamID) { context in
+            context.transcriber = created
+        }
         logger.debug(
             "Created audio transcriber",
             metadata: ["streamId": .string(streamID.uuidString)]
@@ -398,6 +402,15 @@ private extension WhisperTranscriberRuntime {
         context.continuation.yield(.finished)
         context.continuation.finish()
         cleanupTranscriberIfIdle()
+    }
+
+    private func updateContext(
+        _ id: UUID,
+        with update: (inout RecordingContext) -> Void
+    ) {
+        guard var context = contexts[id] else { return }
+        update(&context)
+        contexts[id] = context
     }
 
     func handleStateChange(
