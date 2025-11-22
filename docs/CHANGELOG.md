@@ -1,3 +1,6 @@
+## 2025-11-23 00:48 – Whisper transcriber file rename
+- Renamed the local WhisperKit reference file to `WhisperAudioStreamTranscriber.swift` so it matches the contained type and upcoming edits.
+
 ## 2025-11-23 00:40 – Chat audio permission banner removed
 - Dropped the in-app microphone-permission banner/actions (`isPermissionPromptPresented`, open-settings button); we now rely entirely on the system prompt and surface failures only through the generic error overlay.
 
