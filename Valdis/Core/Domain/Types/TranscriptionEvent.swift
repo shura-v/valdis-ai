@@ -7,14 +7,30 @@ enum TranscriptionEvent: Equatable, Sendable {
     case finished
 
     struct Snapshot: Equatable, Sendable {
-        var text: String
-        var segments: [Segment]
+        var confirmedSegments: [Segment]
+        var pendingSegments: [Segment]
         var languageCode: String?
 
-        init(text: String, segments: [Segment], languageCode: String?) {
-            self.text = text
-            self.segments = segments
+        init(
+            confirmedSegments: [Segment],
+            pendingSegments: [Segment],
+            languageCode: String?
+        ) {
+            self.confirmedSegments = confirmedSegments
+            self.pendingSegments = pendingSegments
             self.languageCode = languageCode
+        }
+
+        var confirmedText: String {
+            confirmedSegments.map(\.text).joined()
+        }
+
+        var pendingText: String {
+            pendingSegments.map(\.text).joined()
+        }
+
+        var displayText: String {
+            confirmedText + pendingText
         }
     }
 

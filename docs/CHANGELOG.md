@@ -1,3 +1,9 @@
+## 2025-11-22 12:19 – Chat audio error overlay
+- Chat audio view now shows active STT errors centered over the mic UI so microphone/permission failures are visible without leaving the screen.
+- Audio interaction copy is English-only (error/preparing prompts and fallback CTAs).
+- Chat audio no longer auto-sends on Whisper `.final`; we rely on timer-based commits during the live stream and use final only when the stream ends.
+- Auto-commit now uses only confirmed Whisper segments; pending hypotheses stay out of both the sent text and the on-screen transcript.
+
 ## 2025-11-22 01:22 – Whisper early error events
 - Whisper transcriber now installs the recording context before kicking off the stream task so failures (e.g., missing input) still emit events instead of being dropped on startup.
 

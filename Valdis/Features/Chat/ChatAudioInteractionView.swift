@@ -6,6 +6,7 @@ struct ChatAudioInteractionView: View {
     var isRecording: Bool
     var isPreparing: Bool
     var isAutoStarting: Bool
+    var errorMessage: String?
     var onToggleRecording: () -> Void
     var onCancelTap: () -> Void
 
@@ -31,11 +32,24 @@ struct ChatAudioInteractionView: View {
             .padding(.vertical, 24)
             .padding(.horizontal, 24)
 
-            if isPreparing && isAutoStarting == false {
+            if let errorMessage {
+                VStack(spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.title2)
+                        .foregroundStyle(.red)
+                    Text(errorMessage)
+                        .font(.body.weight(.semibold))
+                        .multilineTextAlignment(.center)
+                        .foregroundStyle(.primary)
+                }
+                .padding(20)
+                .frame(maxWidth: 360)
+                .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 16))
+            } else if isPreparing && isAutoStarting == false {
                 VStack(spacing: 8) {
                     ProgressView()
                         .progressViewStyle(.circular)
-                    Text("Подготовка микрофона…")
+                    Text("Preparing speech…")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -46,7 +60,7 @@ struct ChatAudioInteractionView: View {
     }
 
     private var displayedTranscript: String {
-        transcript.isEmpty ? "Начните говорить…" : transcript
+        transcript.isEmpty ? "Start speaking…" : transcript
     }
 
     private var transcriptColor: Color {
@@ -102,7 +116,7 @@ struct ChatAudioFallbackBanner: View {
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Голосовой ввод недоступен")
+                Text("Voice input is unavailable")
                     .font(.headline)
                 Text(fallback.message)
                     .font(.footnote)
@@ -128,9 +142,9 @@ extension ChatAudioFeature.State.AutoStartFallback.CTA {
     var buttonTitle: String {
         switch self {
         case .openSettings:
-            return "Открыть настройки"
+            return "Open Settings"
         case .retryAudio:
-            return "Попробовать снова"
+            return "Try again"
         }
     }
 }

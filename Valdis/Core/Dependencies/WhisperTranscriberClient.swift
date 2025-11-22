@@ -168,9 +168,7 @@ private final actor WhisperTranscriberRuntime {
             streamID: streamID,
             tokenizer: tokenizer
         )
-        let stream = AsyncStream<TranscriptionEvent>(
-            bufferingPolicy: .bufferingNewest(64)
-        ) { continuation in
+        let stream = AsyncStream<TranscriptionEvent> { continuation in
             continuation.onTermination = { [weak self] _ in
                 guard let self else { return }
                 Task {
@@ -260,7 +258,6 @@ private final actor WhisperTranscriberRuntime {
         guard let kit else {
             fatalError("WhisperKit runtime not prepared")
         }
-        logger.info("Creating transcriber...")
         let stateHandler: AudioStreamTranscriberCallback = { [weak self] oldState, newState in
             guard let self else { return }
             Task {
@@ -288,7 +285,7 @@ private final actor WhisperTranscriberRuntime {
             tokenizer: tokenizer,
             audioProcessor: kit.audioProcessor,
             decodingOptions: decodingOptions(),
-//            useVAD: true,
+            useVAD: true,
             stateChangeCallback: stateHandler
         )
         transcriber = created
@@ -418,8 +415,8 @@ private extension WhisperTranscriberRuntime {
         }
 
         let snapshot = TranscriptionEvent.Snapshot(
-            text: makeSnapshotText(from: newState),
-            segments: newState.confirmedSegments + newState.unconfirmedSegments,
+            confirmedSegments: newState.confirmedSegments,
+            pendingSegments: newState.unconfirmedSegments,
             languageCode: languageCode
         )
 
@@ -429,12 +426,6 @@ private extension WhisperTranscriberRuntime {
             context.continuation.yield(.final(snapshot))
             await finishContext(id: contextID)
         }
-    }
-
-    func makeSnapshotText(from state: StreamStateSnapshot) -> String {
-        let confirmed = state.confirmedSegments.map(\.text).joined()
-        let pending = state.unconfirmedSegments.map(\.text).joined()
-        return confirmed + pending + state.currentText
     }
 
 }

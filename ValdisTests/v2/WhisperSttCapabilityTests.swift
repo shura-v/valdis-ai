@@ -186,7 +186,11 @@ final class WhisperSttCapabilityTests: XCTestCase {
             )
         )
 
-        let snapshot = TranscriptionEvent.Snapshot(text: "hello", segments: [], languageCode: "ru")
+        let snapshot = TranscriptionEvent.Snapshot(
+            confirmedSegments: [],
+            pendingSegments: [],
+            languageCode: "ru"
+        )
         stream.continuation.yield(.partial(snapshot))
         stream.continuation.yield(.final(snapshot))
         stream.continuation.yield(.finished)

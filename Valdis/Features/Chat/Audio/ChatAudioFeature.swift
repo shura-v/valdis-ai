@@ -242,8 +242,8 @@ struct ChatAudioFeature {
 
             case let .transcriptionEvent(.partial(snapshot)):
                 state.permissionStatus = .granted
-                state.transcript.text = snapshot.text
-                state.transcript.segments = snapshot.segments
+                state.transcript.text = snapshot.displayText
+                state.transcript.segments = snapshot.confirmedSegments
                 state.error = nil
                 state.transcript.isFinal = false
                 state.autoStart.resetSoft()
@@ -253,14 +253,14 @@ struct ChatAudioFeature {
 
             case let .transcriptionEvent(.final(snapshot)):
                 state.permissionStatus = .granted
-                state.transcript.text = snapshot.text
-                state.transcript.segments = snapshot.segments
+                state.transcript.text = snapshot.displayText
+                state.transcript.segments = snapshot.confirmedSegments
                 state.error = nil
                 state.transcript.isFinal = true
                 state.autoStart.resetSoft()
                 state.isPreparing = false
                 state.isPermissionPromptPresented = false
-                return .send(.commitTranscript)
+                return .none
 
             case .transcriptionEvent(.finished):
                 logger.info(
@@ -697,12 +697,12 @@ private extension ChatAudioFeature {
             switch self {
             case .permissionDenied:
                 return .init(
-                    message: "Голосовой ввод отключён: разрешите доступ к микрофону в настройках.",
+                    message: "Voice input is disabled. Allow microphone access in Settings.",
                     cta: .openSettings
                 )
             case .repeatedFailure:
                 return .init(
-                    message: "Не удалось автоматически включить микрофон. Продолжайте в текстовом режиме и попробуйте позже.",
+                    message: "Could not start the mic automatically. Continue in text mode and try again.",
                     cta: .retryAudio
                 )
             }
