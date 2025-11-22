@@ -4,7 +4,7 @@
 import Foundation
 @preconcurrency import WhisperKit
 
-public extension WhisperAudioStreamTranscriber {
+public extension LiveAudioStreamTranscriber {
     struct State: Sendable {
         public var isRecording: Bool = false
         public var currentFallbacks: Int = 0
@@ -18,17 +18,17 @@ public extension WhisperAudioStreamTranscriber {
     }
 }
 
-public typealias WhisperAudioStreamTranscriberCallback = @Sendable (WhisperAudioStreamTranscriber.State, WhisperAudioStreamTranscriber.State) -> Void
+public typealias LiveAudioStreamTranscriberCallback = @Sendable (LiveAudioStreamTranscriber.State, LiveAudioStreamTranscriber.State) -> Void
 
 /// Responsible for streaming audio from the microphone, processing it, and transcribing it in real-time.
-public actor WhisperAudioStreamTranscriber {
-    private var state: WhisperAudioStreamTranscriber.State = .init() {
+public actor LiveAudioStreamTranscriber {
+    private var state: LiveAudioStreamTranscriber.State = .init() {
         didSet {
             stateChangeCallback?(oldValue, state)
         }
     }
 
-    private let stateChangeCallback: WhisperAudioStreamTranscriberCallback?
+    private let stateChangeCallback: LiveAudioStreamTranscriberCallback?
 
     private let requiredSegmentsForConfirmation: Int
     private let useVAD: Bool
@@ -50,7 +50,7 @@ public actor WhisperAudioStreamTranscriber {
         silenceThreshold: Float = 0.3,
         compressionCheckWindow: Int = 60,
         useVAD: Bool = true,
-        stateChangeCallback: WhisperAudioStreamTranscriberCallback?
+        stateChangeCallback: LiveAudioStreamTranscriberCallback?
     ) {
         self.transcribeTask = TranscribeTask(
             currentTimings: TranscriptionTimings(),
@@ -198,7 +198,7 @@ public actor WhisperAudioStreamTranscriber {
             Task { [weak self] in
                 await self?.onProgressCallback(progress)
             }
-            return WhisperAudioStreamTranscriber.shouldStopEarly(progress: progress, options: options, compressionCheckWindow: checkWindow)
+            return LiveAudioStreamTranscriber.shouldStopEarly(progress: progress, options: options, compressionCheckWindow: checkWindow)
         }
     }
 

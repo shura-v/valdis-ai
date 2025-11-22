@@ -98,14 +98,15 @@ private final actor WhisperTranscriberRuntime {
 
     private var kit: WhisperKit?
     private var languageCode: String?
-    private var transcriber: WhisperAudioStreamTranscriber?
+    private var transcriber: LiveAudioStreamTranscriber?
 
     private struct RecordingContext {
         let id: UUID
-        var transcriber: WhisperAudioStreamTranscriber
+        var transcriber: LiveAudioStreamTranscriber
         let continuation: AsyncStream<TranscriptionEvent>.Continuation
         var task: Task<Void, Never>?
         var hasStarted: Bool
+        var confirmedCount: Int
     }
 
     private var contexts: [UUID: RecordingContext] = [:]
@@ -181,7 +182,8 @@ private final actor WhisperTranscriberRuntime {
                 transcriber: transcriber,
                 continuation: continuation,
                 task: nil,
-                hasStarted: false
+                hasStarted: false,
+                confirmedCount: 0
             )
             self.activeContextID = streamID
             let task = Task { [weak self] in
@@ -267,17 +269,17 @@ private final actor WhisperTranscriberRuntime {
     private func makeTranscriber(
         streamID: UUID,
         tokenizer: any WhisperTokenizer
-    ) throws -> WhisperAudioStreamTranscriber {
+    ) throws -> LiveAudioStreamTranscriber {
         guard let kit else {
             throw WhisperTranscriberClient.WhisperTranscriberError.notPrepared
         }
-        let stateHandler: WhisperAudioStreamTranscriberCallback = { [weak self] oldState, newState in
+        let stateHandler: LiveAudioStreamTranscriberCallback = { [weak self] oldState, newState in
             guard let self else { return }
             Task {
                 await self.handleStateChange(contextID: streamID, oldState: oldState, newState: newState)
             }
         }
-        let created = WhisperAudioStreamTranscriber(
+        let created = LiveAudioStreamTranscriber(
             audioEncoder: kit.audioEncoder,
             featureExtractor: kit.featureExtractor,
             segmentSeeker: kit.segmentSeeker,
@@ -285,7 +287,7 @@ private final actor WhisperTranscriberRuntime {
             tokenizer: tokenizer,
             audioProcessor: kit.audioProcessor,
             decodingOptions: decodingOptions(),
-            requiredSegmentsForConfirmation: 1,
+            requiredSegmentsForConfirmation: 0,
             useVAD: true,
             stateChangeCallback: stateHandler
         )
@@ -384,32 +386,37 @@ extension WhisperTranscriberRuntime {
 
     fileprivate func handleStateChange(
         contextID: UUID,
-        oldState: WhisperAudioStreamTranscriber.State,
-        newState: WhisperAudioStreamTranscriber.State
+        oldState: LiveAudioStreamTranscriber.State,
+        newState: LiveAudioStreamTranscriber.State
     ) async {
-        let newConfirmed = mapSegments(newState.confirmedSegments)
-        let newUnconfirmed = mapSegments(newState.unconfirmedSegments)
+        guard var context = contexts[contextID] else { return }
 
-        guard
-            oldState.currentText != newState.currentText || oldState.unconfirmedText != newState.unconfirmedText
-                || oldState.confirmedSegments != oldState.confirmedSegments
-        else { return }
-
-        guard let context = contexts[contextID] else { return }
-
+        var shouldEmitStarted = false
         if context.hasStarted == false {
-            var updated = context
-            updated.hasStarted = true
-            contexts[contextID] = updated
+            context.hasStarted = true
+            shouldEmitStarted = true
         }
 
-        let snapshot = TranscriptionEvent.Snapshot(
-            confirmed: newConfirmed,
-            unconfirmed: newUnconfirmed,
-            languageCode: languageCode
-        )
+        let confirmedSegments = mapSegments(newState.confirmedSegments)
+        let previousCount = context.confirmedCount
+        let totalCount = confirmedSegments.count
+        let baseIndex = totalCount >= previousCount ? previousCount : 0
+        let newSegments = Array(confirmedSegments.dropFirst(baseIndex))
+        context.confirmedCount = totalCount
+        contexts[contextID] = context
 
-        context.continuation.yield(.snapshot(snapshot))
+        if shouldEmitStarted {
+            context.continuation.yield(.started)
+        }
+
+        if newSegments.isEmpty == false {
+            let snapshot = TranscriptionEvent.Snapshot(
+                transcripts: newSegments,
+                languageCode: languageCode
+            )
+            context.continuation.yield(.snapshot(snapshot))
+        }
+
         if !newState.isRecording {
             await finishContext(id: contextID)
         }
