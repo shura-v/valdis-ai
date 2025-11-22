@@ -136,6 +136,7 @@ private final actor WhisperTranscriberRuntime {
         let config = WhisperKitConfig(
             model: modelID,
             modelFolder: modelFolder.path,
+            audioProcessor: WhisperAudioProcessor(),
             verbose: true,
             logLevel: .debug,
             prewarm: false,

@@ -72,6 +72,7 @@ public actor WhisperAudioStreamTranscriber {
     }
 
     public func startStreamTranscription() async throws {
+        print("startStreamTranscription", state.isRecording)
         guard !state.isRecording else { return }
         guard await AudioProcessor.requestRecordPermission() else {
             Logging.error("Microphone access was not granted.")
@@ -124,6 +125,7 @@ public actor WhisperAudioStreamTranscriber {
     private func transcribeCurrentBuffer() async throws {
         // Retrieve the current audio buffer from the audio processor
         let currentBuffer = audioProcessor.audioSamples
+        print(currentBuffer)
 
         // Calculate the size and duration of the next buffer segment
         let nextBufferSize = currentBuffer.count - state.lastBufferSize
