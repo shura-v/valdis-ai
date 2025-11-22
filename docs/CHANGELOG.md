@@ -3,6 +3,7 @@
 - Audio interaction copy is English-only (error/preparing prompts and fallback CTAs).
 - Chat audio no longer auto-sends on Whisper `.final`; we rely on timer-based commits during the live stream and use final only when the stream ends.
 - Auto-commit now uses only confirmed Whisper segments; pending hypotheses stay out of both the sent text and the on-screen transcript.
+- Whisper transcriber now emits an explicit error if the audio stream never starts (e.g., CoreAudio refuses to spin up) instead of finishing silently.
 
 ## 2025-11-22 01:22 – Whisper early error events
 - Whisper transcriber now installs the recording context before kicking off the stream task so failures (e.g., missing input) still emit events instead of being dropped on startup.
