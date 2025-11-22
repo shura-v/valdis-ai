@@ -185,8 +185,10 @@ private final actor WhisperTranscriberRuntime {
             self.activeContextID = streamID
             let task = Task { [weak self] in
                 guard let self else { return }
+                var didStart = false
                 do {
                     try await transcriber.startStreamTranscription()
+                    didStart = true
                 } catch is CancellationError {
                     self.logger.debug("Recording task cancelled")
                 } catch {
@@ -196,6 +198,9 @@ private final actor WhisperTranscriberRuntime {
                     )
                     await self.emitError("Unable to start transcription.", streamID: streamID)
                     await self.resetTranscriberAfterFailure(streamID: streamID)
+                }
+                if didStart == false {
+                    await self.emitError("Unable to start transcription.", streamID: streamID)
                 }
                 await self.finishContext(id: streamID)
             }
