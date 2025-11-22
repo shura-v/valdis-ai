@@ -209,7 +209,7 @@ private final actor WhisperTranscriberRuntime {
                 context.task = task
             }
             self.startWatchdogs[streamID] = Task { [weak self] in
-                try? await Task.sleep(for: .seconds(1))
+                try? await Task.sleep(for: .seconds(3))
                 await self?.ensureStreamStarted(streamID: streamID)
             }
         }

@@ -360,8 +360,6 @@ private extension WhisperSttCapability {
         transcriptionID: UUID
     ) async -> Bool {
         switch event {
-        case .preparing:
-            return true
         case .snapshot(_):
             let payload = SttTranscriptionStreamEvent(
                 transcriptionID: transcriptionID,
