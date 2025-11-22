@@ -9,7 +9,7 @@ This note sketches how live audio chat flows from the UI down to WhisperKit and 
 - **WhisperTranscriberClient** — WhisperKit wrapper (prep/start/stop/reset) used only inside the Whisper capability. It surfaces `AsyncStream<TranscriptionEvent>` and never leaks to features.
 
 ## Who pulls whom
-- UI → `ChatAudioFeature` — controls user intents (auto-start/tap/stop) and subscribes to STT session state.
+- UI → `ChatAudioFeature` — handles user mic toggles (tap/stop) and subscribes to STT session state.
 - ChatAudio → `CapabilitySessionsClient.withSttSession` — borrows the live `SttSession` handle and pairs it with the latest `SessionState` before issuing `startTranscribe`/`endTranscribe`.
 - `SttSession` → `WhisperSttCapability` — delegates commands and fans out `SttSessionEvent` to all subscribers; manages lifecycle of active transcription IDs.
 - `WhisperSttCapability` → `WhisperTranscriberClient` (WhisperKit) — executes microphone/WhisperKit work and streams transcription snapshots upward as capability events.

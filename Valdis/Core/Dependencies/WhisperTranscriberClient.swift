@@ -139,7 +139,7 @@ private final actor WhisperTranscriberRuntime {
             modelFolder: modelFolder.path,
             audioProcessor: WhisperAudioProcessor(),
             verbose: true,
-            logLevel: .debug,
+            logLevel: .info,
             prewarm: false,
             load: true,
             download: false,
@@ -389,6 +389,11 @@ extension WhisperTranscriberRuntime {
     ) async {
         let newConfirmed = mapSegments(newState.confirmedSegments)
         let newUnconfirmed = mapSegments(newState.unconfirmedSegments)
+
+        guard
+            oldState.currentText != newState.currentText || oldState.unconfirmedText != newState.unconfirmedText
+                || oldState.confirmedSegments != oldState.confirmedSegments
+        else { return }
 
         guard let context = contexts[contextID] else { return }
 

@@ -1,3 +1,14 @@
+## 2025-11-23 00:40 – Chat audio permission banner removed
+- Dropped the in-app microphone-permission banner/actions (`isPermissionPromptPresented`, open-settings button); we now rely entirely on the system prompt and surface failures only through the generic error overlay.
+
+## 2025-11-23 00:34 – Chat audio auto-start removed
+- Removed the auto-start state machine/fallback UI from `ChatAudioFeature`, so voice capture now begins only when the user hits the mic button (closing a source of unsolicited session churn).
+- Simplified `ChatInterfaceView`/`ChatAudioInteractionView` accordingly (no more auto-start banners or spinner suppression); the reducer just tracks manual recording plus teardown on disappear.
+
+## 2025-11-23 00:14 – Chat audio restart sequencing
+- ChatAudioFeature now ends the previous STT transcription before starting a new one when the recording key changes, preventing Whisper from throwing “Another transcription is already running.”
+- Restart flows reuse the new `startRecording` sequencing instead of issuing parallel stop/start effects, so rapid chat switches no longer trip the capability guard.
+
 ## 2025-11-22 20:30 – Chat audio stop flush
 - Stopping voice input now flushes pending confirmed transcript text before clearing state, ensuring short recordings send even if `.finished` arrives late or not at all.
 
