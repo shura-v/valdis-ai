@@ -164,7 +164,7 @@ private final actor WhisperTranscriberRuntime {
 
         let streamID = UUID()
 
-        let transcriber = makeTranscriber(
+        let transcriber = try makeTranscriber(
             streamID: streamID,
             tokenizer: tokenizer
         )
@@ -261,9 +261,9 @@ private final actor WhisperTranscriberRuntime {
     private func makeTranscriber(
         streamID: UUID,
         tokenizer: any WhisperTokenizer
-    ) -> AudioStreamTranscriber {
+    ) throws -> AudioStreamTranscriber {
         guard let kit else {
-            fatalError("WhisperKit runtime not prepared")
+            throw WhisperTranscriberClient.WhisperTranscriberError.notPrepared
         }
         let stateHandler: AudioStreamTranscriberCallback = { [weak self] oldState, newState in
             guard let self else { return }
