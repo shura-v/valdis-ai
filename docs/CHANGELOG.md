@@ -1,3 +1,15 @@
+## 2025-11-23 01:42 – Drop unconfirmed transcript segments
+- Removed `unconfirmed` payloads from `TranscriptionEvent.Snapshot` and stopped emitting them from the live Whisper runtime so we only track confirmed text.
+- Forced `LiveAudioStreamTranscriber` to confirm every emitted segment (`requiredSegmentsForConfirmation = 0`) so whispers during long pauses no longer get stuck in limbo.
+- Whisper runtime now diffs each state change and only emits newly confirmed segments, so reducers don’t need to slice arrays to find fresh text.
+- A new `.started` transcription event fires on the first Whisper state change so the voice UI can drop its preparing spinner before the first transcript chunk arrives.
+- ChatAudioFeature now streams every confirmed chunk straight into `sendMessage` (no local transcript buffer or auto-commit timer) and exposes a lightweight `previewText` for the mic UI.
+- Renamed the snapshot payload to `transcripts` (plus `text`) so downstream code no longer relies on Whisper’s “confirmed” wording.
+- Updated chat audio state/tests to operate on confirmed segments exclusively (preview now reflects only the committed tail, and snapshot logs no longer reference unconfirmed counts).
+
+## 2025-11-23 01:29 – Live transcriber rename
+- Renamed the WhisperKit reference actor/file to `LiveAudioStreamTranscriber` across the project as a first step toward the new streaming plan.
+
 ## 2025-11-23 00:48 – Whisper transcriber file rename
 - Renamed the local WhisperKit reference file to `WhisperAudioStreamTranscriber.swift` so it matches the contained type and upcoming edits.
 
