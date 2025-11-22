@@ -277,10 +277,11 @@ private final actor WhisperTranscriberRuntime {
             Task {
                 let newCount = newState.confirmedSegments.count - oldState.confirmedSegments.count
                 if newCount > 0 {
-                    let appended = newState.confirmedSegments.suffix(newCount).map(\.text)
-                    for segmentText in appended {
-                        self.logger.debug("Whisper segment: \(segmentText)")
-                    }
+                    let appended = newState.confirmedSegments.suffix(newCount).map(\.text).joined(separator: " | ")
+                    self.logger.debug(
+                        "Whisper confirmed segments appended",
+                        metadata: ["segments": .string(appended)]
+                    )
                 }
                 let oldSnapshot = StreamStateSnapshot(state: oldState)
                 let newSnapshot = StreamStateSnapshot(state: newState)
