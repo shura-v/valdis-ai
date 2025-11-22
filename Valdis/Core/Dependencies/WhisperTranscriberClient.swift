@@ -111,6 +111,7 @@ private final actor WhisperTranscriberRuntime {
     private var contexts: [UUID: RecordingContext] = [:]
     private var activeContextID: UUID?
     private var currentConfiguration: WhisperTranscriberClient.Configuration?
+    private var startWatchdogs: [UUID: Task<Void, Never>] = [:]
 
     init(logger: Logger) {
         self.logger = logger
@@ -208,6 +209,10 @@ private final actor WhisperTranscriberRuntime {
             self.updateContext(streamID) { context in
                 context.task = task
             }
+            self.startWatchdogs[streamID] = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(1))
+                await self?.ensureStreamStarted(streamID: streamID)
+            }
         }
 
         return stream
@@ -256,6 +261,7 @@ private final actor WhisperTranscriberRuntime {
             logger.error("No audio input devices detected")
             throw WhisperTranscriberClient.WhisperTranscriberError.microphoneUnavailable
         }
+        logger.info("Audio inputs", metadata: ["inputs": .string(describeInputs(availableInputs))])
         #endif
     }
 
@@ -322,6 +328,10 @@ private final actor WhisperTranscriberRuntime {
 
     private static func ensureModelFolder() -> URL {
         InstallableResource.ensureBaseURL(capability: .stt, providerKind: .whisper)
+    }
+
+    private func describeInputs(_ inputs: [AudioDevice]) -> String {
+        inputs.map { "\($0.name ?? "unknown"):\($0.id)" }.joined(separator: ", ")
     }
 }
 
@@ -402,6 +412,8 @@ private extension WhisperTranscriberRuntime {
         }
         context.continuation.yield(.finished)
         context.continuation.finish()
+        startWatchdogs[id]?.cancel()
+        startWatchdogs.removeValue(forKey: id)
         cleanupTranscriberIfIdle()
     }
 
@@ -412,6 +424,15 @@ private extension WhisperTranscriberRuntime {
         guard var context = contexts[id] else { return }
         update(&context)
         contexts[id] = context
+    }
+
+    private func ensureStreamStarted(streamID: UUID) async {
+        guard let context = contexts[streamID], context.hasStarted == false else { return }
+        logger.warning(
+            "No audio buffers received after start",
+            metadata: ["streamId": .string(streamID.uuidString)]
+        )
+        await emitError("Audio input did not start. Check microphone routing.", streamID: streamID)
     }
 
     func handleStateChange(

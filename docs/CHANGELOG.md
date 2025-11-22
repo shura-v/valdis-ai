@@ -1,3 +1,6 @@
+## 2025-11-22 14:28 – Whisper audio processor hook
+- Added a local `WhisperAudioProcessor` subclass wired into WhisperKit config to allow future microphone tweaks without forking the dependency.
+
 ## 2025-11-22 12:19 – Chat audio error overlay
 - Chat audio view now shows active STT errors centered over the mic UI so microphone/permission failures are visible without leaving the screen.
 - Audio interaction copy is English-only (error/preparing prompts and fallback CTAs).
