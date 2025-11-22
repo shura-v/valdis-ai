@@ -54,8 +54,8 @@ final class SttSessionTests: XCTestCase {
 
         let transcriptionID = UUID()
         let snapshotEvent = TranscriptionEvent.Snapshot(
-            text: "привет",
-            segments: [],
+            confirmedSegments: [],
+            pendingSegments: [],
             languageCode: "ru"
         )
         let payload = SttTranscriptionStreamEvent(
