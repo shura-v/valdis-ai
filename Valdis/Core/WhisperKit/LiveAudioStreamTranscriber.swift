@@ -5,11 +5,11 @@ public enum LiveAudioStreamEvent: Sendable {
     case started
     case transcript(text: String)
     case finished
-    case error(String)
+    case error(LiveAudioStreamTranscriberError)
 }
 
-struct LiveAudioStreamTranscriberError: Swift.Error, Equatable, Sendable {
-    enum Code: String, Equatable, Sendable {
+public struct LiveAudioStreamTranscriberError: Swift.Error, Equatable, Sendable {
+    public enum Code: String, Equatable, Sendable {
         case unknown
         case microphonePermissionDenied
         case microphoneDisconnected
@@ -19,17 +19,17 @@ struct LiveAudioStreamTranscriberError: Swift.Error, Equatable, Sendable {
         case startFailed
     }
 
-    var code: Code
-    var details: [String: String]
-    var customMessage: String?
+    public var code: Code
+    public var details: [String: String]
+    public var customMessage: String?
 
-    init(code: Code = .unknown, message: String? = nil, details: [String: String] = [:]) {
+    public init(code: Code = .unknown, message: String? = nil, details: [String: String] = [:]) {
         self.code = code
         self.customMessage = message
         self.details = details
     }
 
-    var message: String {
+    public var message: String {
         if let custom = customMessage { return custom }
 
         switch code {
@@ -109,7 +109,9 @@ public actor LiveAudioStreamTranscriber {
         guard isRecording == false else { return }
         didEmitError = false
         guard await AudioProcessor.requestRecordPermission() else {
-            emitErrorOnce("Microphone access was not granted.")
+            emitErrorOnce(
+                LiveAudioStreamTranscriberError(code: .microphonePermissionDenied)
+            )
             return
         }
         isRecording = true
@@ -132,7 +134,9 @@ public actor LiveAudioStreamTranscriber {
                 break
             } catch {
                 stopRecordingInternal()
-                emitErrorOnce("Streaming transcription failed.")
+                emitErrorOnce(
+                    LiveAudioStreamTranscriberError(code: .streamingLoopFailed)
+                )
                 break
             }
             try? await Task.sleep(nanoseconds: pollIntervalNanoseconds)
@@ -193,7 +197,9 @@ public actor LiveAudioStreamTranscriber {
             guard text.isEmpty == false else { return }
             eventHandler?(.transcript(text: text))
         } catch {
-            emitErrorOnce("Unable to transcribe audio.")
+            emitErrorOnce(
+                LiveAudioStreamTranscriberError(code: .chunkTranscriptionFailed)
+            )
             throw error
         }
     }
@@ -228,10 +234,10 @@ public actor LiveAudioStreamTranscriber {
         }
     }
 
-    private func emitErrorOnce(_ message: String) {
+    private func emitErrorOnce(_ error: LiveAudioStreamTranscriberError) {
         guard didEmitError == false else { return }
         didEmitError = true
-        eventHandler?(.error(message))
+        eventHandler?(.error(error))
     }
 
     private static func shouldStopEarly(

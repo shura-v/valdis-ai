@@ -1,6 +1,9 @@
 ## 2025-11-23 06:30 – Whisper live error type stub
 - Added the `LiveAudioStreamTranscriberError` code/message catalog that covers every `TranscriptionEvent.error` string so we can later replace raw literals with structured cases inside the live transcriber.
 - Renamed `SttCapabilityError` to the reusable `CapabilityError` and kept the same custom-message/default-code pattern so capability errors can override user-facing text while still tracking structured codes (defaults to `.unknown` when omitted).
+- Removed the bespoke `WhisperTranscriberError` in favor of throwing/handling `CapabilityError` directly inside the Whisper STT capability and tests.
+- Expanded `CapabilityError` (new codes + ProviderError bridge) and refactored all STT flows (factory, sessions client, registry, capability start/end) to surface `CapabilityError` instead of `ProviderError`.
+- Wired `LiveAudioStreamTranscriberError` through the runtime so `TranscriptionEvent.error` now carries a full `CapabilityError`, letting ChatAudioFeature and tests react to structured error codes instead of raw strings.
 
 ## 2025-11-23 06:17 – Skip history sync for local conversations
 - `ChatConversationFeature` now only boots the history sync pipeline when the session reports a server-backed provider, so purely local chats (including STT-driven transcripts) no longer spam “History sync cancelled” logs right after sending a message.
