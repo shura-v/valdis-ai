@@ -13,6 +13,10 @@ import Logging
 struct LLMSelectionFeature {
     @ObservableState
     struct State: Equatable {
+        static let minContextWindowTokens = 4_096
+        static let maxContextWindowTokens = 262_144
+        static let contextWindowStep = 4_096
+
         var instanceId: UUID?
         var provider: ProviderSnapshot?
         var sessionState: SessionState?
@@ -24,7 +28,30 @@ struct LLMSelectionFeature {
         var isSelectionValid: Bool = false
         var lastPersistedModel: String?
         var pendingSelection: String?
+        var params: LLMParams = LLMParams()
         var currentSelection: String { selectedModel ?? "" }
+
+        var showsContextControls: Bool {
+            provider?.kind == .ollama
+        }
+
+        var contextSliderValue: Int {
+            params.contextWindowTokens ?? Self.minContextWindowTokens
+        }
+
+        var contextLengthDisplay: String {
+            "\(contextSliderValue / 1024)k"
+        }
+
+        var isContextSliderEnabled: Bool {
+            showsContextControls && instanceId != nil && !isLoading
+        }
+    }
+
+    private static func sanitizeContextWindowTokens(_ value: Int) -> Int {
+        let clamped = max(State.minContextWindowTokens, min(value, State.maxContextWindowTokens))
+        let remainder = clamped % State.contextWindowStep
+        return clamped - remainder
     }
 
     enum Action: Equatable {
@@ -33,6 +60,8 @@ struct LLMSelectionFeature {
         case capabilityEntryUpdated(CapabilityStore.State.Entry)
         case refreshModels(forceRefresh: Bool)
         case selectModel(String?)
+        case updateContextWindowTokens(Int)
+        case commitContextWindowTokens
         case validateSelection
         case response(Response)
     }
@@ -134,6 +163,8 @@ struct LLMSelectionFeature {
             state.isLoading = false
             state.missingPreviouslySelectedModel = nil
             state.pendingSelection = nil
+            state.params = LLMParams.from(data: selection?.paramsJSON) ?? LLMParams()
+            state.params.contextWindowTokens = state.params.contextWindowTokens.map(Self.sanitizeContextWindowTokens)
             if previousInstance != nextInstance {
                 state.models = []
             }
@@ -194,9 +225,31 @@ struct LLMSelectionFeature {
                 runSelectModel(
                     instanceId: instanceId,
                     providerKind: provider.kind,
-                    modelId: sanitized
+                    modelId: sanitized,
+                    params: state.params
                 ),
                 .send(.validateSelection)
+            )
+
+        case let .updateContextWindowTokens(rawValue):
+            let sanitized = Self.sanitizeContextWindowTokens(rawValue)
+            if state.params.contextWindowTokens == sanitized {
+                return .none
+            }
+            state.params.contextWindowTokens = sanitized
+            return .none
+
+        case .commitContextWindowTokens:
+            guard let instanceId = state.instanceId, let provider = state.provider else {
+                return .none
+            }
+            if state.params.contextWindowTokens == nil {
+                state.params.contextWindowTokens = State.minContextWindowTokens
+            }
+            return runPersistParams(
+                instanceId: instanceId,
+                providerKind: provider.kind,
+                params: state.params
             )
 
         case .validateSelection:
@@ -308,10 +361,44 @@ struct LLMSelectionFeature {
         )
     }
 
+    private func runPersistParams(
+        instanceId: UUID,
+        providerKind: ProviderKind,
+        params: LLMParams
+    ) -> Effect<Action> {
+        .run { [instanceId, logger, storageClient] _ in
+            logger.info(
+                "selection_params_apply_requested",
+                metadata: [
+                    "capability": .string("llm"),
+                    "instanceId": .string(instanceId.uuidString)
+                ]
+            )
+            await storageClient.selections.apply(
+                StorageSelectionWrite(
+                    capability: .llm,
+                    providerKind: providerKind,
+                    instanceId: instanceId,
+                    resourceID: nil,
+                    params: .llm(params),
+                    clearParams: false
+                )
+            )
+            logger.info(
+                "selection_params_apply_completed",
+                metadata: [
+                    "capability": .string("llm"),
+                    "instanceId": .string(instanceId.uuidString)
+                ]
+            )
+        }
+    }
+
     private func runSelectModel(
         instanceId: UUID,
         providerKind: ProviderKind,
-        modelId: String
+        modelId: String,
+        params: LLMParams
     ) -> Effect<Action> {
         .run { [instanceId, logger, storageClient] send in
             logger.info(
@@ -328,8 +415,8 @@ struct LLMSelectionFeature {
                     providerKind: providerKind,
                     instanceId: instanceId,
                     resourceID: modelId,
-                    params: .none,
-                    clearParams: true
+                    params: .llm(params),
+                    clearParams: false
                 )
             )
             logger.info(

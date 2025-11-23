@@ -201,8 +201,8 @@ struct OllamaSetupFeature {
                                 providerKind: providerKind,
                                 instanceId: instanceId,
                                 resourceID: nil,
-                                params: .none,
-                                clearParams: true
+                                params: .llm(LLMParams()),
+                                clearParams: false
                             )
                         )
                     } else {
