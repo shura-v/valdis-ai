@@ -111,6 +111,8 @@ private final actor WhisperTranscriberRuntime {
     private var contexts: [UUID: RecordingContext] = [:]
     private var activeContextID: UUID?
     private var currentConfiguration: WhisperTranscriberClient.Configuration?
+    private var startWatchdogTask: Task<Void, Never>?
+    private let startWatchdogTimeoutNanoseconds: UInt64 = 7_000_000_000
 
     init(logger: Logger) {
         self.logger = logger
@@ -208,6 +210,7 @@ private final actor WhisperTranscriberRuntime {
             self.updateContext(streamID) { context in
                 context.task = task
             }
+            self.scheduleStartWatchdog(for: streamID)
         }
 
         return stream
@@ -219,13 +222,14 @@ private final actor WhisperTranscriberRuntime {
         if activeContextID == streamID {
             activeContextID = nil
         }
+        // `.started` is UI-only; we always tear down the transcriber so warmup cancels release the mic.
+        let metadata: Logger.Metadata = ["streamId": .string(streamID.uuidString)]
         if context.hasStarted {
-            logger.info(
-                "Stopping audio transcriber",
-                metadata: ["streamId": .string(streamID.uuidString)]
-            )
-            await context.transcriber.stopStreamTranscription()
+            logger.info("Stopping audio transcriber", metadata: metadata)
+        } else {
+            logger.debug("Stopping warmup audio transcriber", metadata: metadata)
         }
+        await context.transcriber.stopStreamTranscription()
         context.task?.cancel()
         await context.task?.value
         await finishContext(id: streamID)
@@ -343,6 +347,7 @@ extension WhisperTranscriberRuntime {
         if activeContextID == id {
             activeContextID = nil
         }
+        cancelStartWatchdog()
         context.continuation.yield(.finished)
         context.continuation.finish()
         cleanupTranscriberIfIdle()
@@ -357,6 +362,30 @@ extension WhisperTranscriberRuntime {
         contexts[id] = context
     }
 
+    private func scheduleStartWatchdog(for streamID: UUID) {
+        startWatchdogTask?.cancel()
+        startWatchdogTask = Task { [weak self] in
+            guard let self else { return }
+            try? await Task.sleep(nanoseconds: startWatchdogTimeoutNanoseconds)
+            await self.handleStartWatchdog(streamID: streamID)
+        }
+    }
+
+    private func cancelStartWatchdog() {
+        startWatchdogTask?.cancel()
+        startWatchdogTask = nil
+    }
+
+    private func handleStartWatchdog(streamID: UUID) async {
+        guard let context = contexts[streamID], context.hasStarted == false else { return }
+        logger.error(
+            "Microphone stream failed to start",
+            metadata: ["streamId": .string(streamID.uuidString)]
+        )
+        context.continuation.yield(.error("Microphone input produced no audio."))
+        await stopRecording(targetID: streamID)
+    }
+
     fileprivate func handleTranscriberEvent(
         contextID: UUID,
         event: LiveAudioStreamEvent
@@ -368,6 +397,7 @@ extension WhisperTranscriberRuntime {
             if context.hasStarted == false {
                 context.hasStarted = true
                 contexts[contextID] = context
+                cancelStartWatchdog()
                 context.continuation.yield(.started)
             }
 

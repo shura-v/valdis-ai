@@ -26,8 +26,8 @@ public actor LiveAudioStreamTranscriber {
     private var lastSampleOffset = 0
     private var lastVadSampleOffset = 0
     private var silenceBeganAt: ContinuousClock.Instant?
-    private var firstSampleCapturedAt: ContinuousClock.Instant?
     private var didEmitStarted = false
+    private var didEmitError = false
 
     public init(
         audioEncoder: any AudioEncoding,
@@ -64,28 +64,21 @@ public actor LiveAudioStreamTranscriber {
 
     public func startStreamTranscription() async throws {
         guard isRecording == false else { return }
+        didEmitError = false
         guard await AudioProcessor.requestRecordPermission() else {
-            eventHandler?(.error("Microphone access was not granted."))
+            emitErrorOnce("Microphone access was not granted.")
             return
         }
         isRecording = true
         didEmitStarted = false
-        firstSampleCapturedAt = nil
         try audioProcessor.startRecordingLive { _ in }
         await realtimeLoop()
     }
 
     public func stopStreamTranscription() async {
         guard isRecording else { return }
-        isRecording = false
-        audioProcessor.stopRecording()
+        stopRecordingInternal()
         eventHandler?(.finished)
-        hasPendingSpeech = false
-        silenceBeganAt = nil
-        lastSampleOffset = 0
-        lastVadSampleOffset = 0
-        firstSampleCapturedAt = nil
-        didEmitStarted = false
     }
 
     private func realtimeLoop() async {
@@ -95,7 +88,8 @@ public actor LiveAudioStreamTranscriber {
             } catch is CancellationError {
                 break
             } catch {
-                eventHandler?(.error("Streaming transcription failed."))
+                stopRecordingInternal()
+                emitErrorOnce("Streaming transcription failed.")
                 break
             }
             try? await Task.sleep(nanoseconds: pollIntervalNanoseconds)
@@ -109,9 +103,6 @@ public actor LiveAudioStreamTranscriber {
 
         if newVadSampleCount > 0 {
             lastVadSampleOffset = totalSamples
-            if firstSampleCapturedAt == nil {
-                firstSampleCapturedAt = clock.now
-            }
             emitStartedEventIfNeeded()
             let seconds = Float(newVadSampleCount) / Float(WhisperKit.sampleRate)
             let voiceDetected = AudioProcessor.isVoiceDetected(
@@ -159,15 +150,25 @@ public actor LiveAudioStreamTranscriber {
             guard text.isEmpty == false else { return }
             eventHandler?(.transcript(text: text, silence: silence))
         } catch {
-            eventHandler?(.error("Unable to transcribe audio."))
+            emitErrorOnce("Unable to transcribe audio.")
             throw error
         }
     }
 
+    private func stopRecordingInternal() {
+        isRecording = false
+        // Manual stop represents a hard cancel per spec, so we do not flush `hasPendingSpeech`;
+        // only silence-based flushes emit text (see docs/whisper-kit-library.md).
+        audioProcessor.stopRecording()
+        hasPendingSpeech = false
+        silenceBeganAt = nil
+        lastSampleOffset = 0
+        lastVadSampleOffset = 0
+        didEmitStarted = false
+    }
+
     private func emitStartedEventIfNeeded() {
-        guard didEmitStarted == false, let capturedAt = firstSampleCapturedAt else { return }
-        let elapsed = clock.now - capturedAt
-        guard elapsed >= .seconds(1) else { return }
+        guard didEmitStarted == false else { return }
         didEmitStarted = true
         eventHandler?(.started)
     }
@@ -182,6 +183,12 @@ public actor LiveAudioStreamTranscriber {
                 compressionCheckWindow: window
             )
         }
+    }
+
+    private func emitErrorOnce(_ message: String) {
+        guard didEmitError == false else { return }
+        didEmitError = true
+        eventHandler?(.error(message))
     }
 
     private static func shouldStopEarly(

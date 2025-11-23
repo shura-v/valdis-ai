@@ -1,3 +1,26 @@
+## 2025-11-23 06:17 – Skip history sync for local conversations
+- `ChatConversationFeature` now only boots the history sync pipeline when the session reports a server-backed provider, so purely local chats (including STT-driven transcripts) no longer spam “History sync cancelled” logs right after sending a message.
+- Provider-related checks now read directly from `sessionState.provider` (no more per-conversation `activeProvider` shadow), ensuring we always honor the latest capability selection.
+- Session-connected transitions reuse the same guard, keeping local providers in the `.idle` history phase while still flushing buffered messages immediately.
+- Refreshed `CapabilitySessionRegistryTests` to avoid `ContinuousClock` so they run reliably even inside host-application test harnesses.
+
+## 2025-11-23 05:43 – Whisper started event fires immediately
+- Dropped the one-second warmup in `LiveAudioStreamTranscriber`, so `.started` emits as soon as audio samples arrive and the start watchdog no longer trips after short utterances.
+- Updated `docs/whisper-kit-library.md` to describe the immediate started event and keep the UI-only semantics documented.
+
+## 2025-11-23 05:31 – Whisper start watchdog + error teardown
+- `WhisperTranscriberRuntime` now keeps a single start watchdog that fails fast (error + teardown) when no audio arrives within ~7 s, so “Preparing speech…” no longer hangs on silent/invalid inputs.
+- `LiveAudioStreamTranscriber` now stops the audio processor on every error and deduplicates error events, ensuring the mic indicator shuts off before propagating `.error/.finished`.
+- Documented the watchdog/error behavior in `docs/whisper-kit-library.md`.
+
+## 2025-11-23 05:18 – Whisper warmup stop fix
+- `WhisperTranscriberRuntime.stopRecording` now tears down the live transcriber even if `.started` never fired, so <1s taps no longer leave the microphone stuck recording in the background.
+- Updated `docs/whisper-kit-library.md` to spell out that `.started` is UI-only and that we always stop the audio engine on early cancels.
+
+## 2025-11-23 05:15 – Whisper stop semantics documented
+- Captured the intentional “stop equals cancel” behavior in `docs/whisper-kit-library.md`, clarifying that manual mic stops drop pending buffers even though we always tear down the WhisperKit actor.
+- Annotated `LiveAudioStreamTranscriber` and `WhisperTranscriberRuntime.stopRecording` with spec references so future reviewers understand why we skip flushing pending speech on manual stops.
+
 ## 2025-11-23 04:55 – Local flush unblocks overlapping sends
 - Local-mode flush now drops the `isFlushInFlight` gate as soon as ingestion finishes and keeps its effect cancellable-free, so new user messages immediately cancel the previous inference instead of waiting for completion.
 - Added reducer coverage that stages two local sends back-to-back and asserts both flushes run while the original inference task is still suspended.
