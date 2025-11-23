@@ -57,6 +57,7 @@ struct OllamaSetupFeature {
 
     @Dependency(\.storageClient) var storageClient
     @Dependency(\.secretsClient) var secretsClient
+    @Dependency(\.capabilitySessions) var capabilitySessions
     private let logger = Logger(label: "Setup.OllamaSetupFeature")
 
     func reduce(into state: inout State, action: Action) -> Effect<Action> {
@@ -135,6 +136,7 @@ struct OllamaSetupFeature {
 
             let storageClient = self.storageClient
             let secretsClient = self.secretsClient
+            let capabilitySessions = self.capabilitySessions
             let logger = self.logger
 
             let configureEffect: Effect<Action> = .run { [
@@ -145,6 +147,7 @@ struct OllamaSetupFeature {
                 secret,
                 storageClient,
                 secretsClient,
+                capabilitySessions,
                 logger
             ] send in
                 do {
@@ -182,13 +185,11 @@ struct OllamaSetupFeature {
                     let selectionSnapshot = await storageClient.selections.snapshot(.llm)
                     let selectionNeedsUpdate: Bool
                     if let selectionSnapshot {
-                        let instanceMismatch = selectionSnapshot.instanceId != instanceId
-                        let resourcePresent = selectionSnapshot.resourceID.isEmpty == false
-                        let paramsPresent = selectionSnapshot.paramsJSON.isEmpty == false
-                        selectionNeedsUpdate = instanceMismatch || resourcePresent || paramsPresent
+                        selectionNeedsUpdate = selectionSnapshot.instanceId != instanceId || shouldUpdateProvider
                     } else {
                         selectionNeedsUpdate = true
                     }
+                    let shouldOnlyRefreshInventory = !shouldUpdateProvider && !selectionNeedsUpdate
 
                     if selectionNeedsUpdate {
                         logger.info(
@@ -201,7 +202,7 @@ struct OllamaSetupFeature {
                                 providerKind: providerKind,
                                 instanceId: instanceId,
                                 resourceID: nil,
-                                params: .llm(LLMParams()),
+                                params: .llm(nil),
                                 clearParams: false
                             )
                         )
@@ -210,6 +211,14 @@ struct OllamaSetupFeature {
                             "ollama_submit_selection_skipped",
                             metadata: ["instanceId": .string(instanceId.uuidString)]
                         )
+                    }
+
+                    if shouldOnlyRefreshInventory {
+                        logger.debug(
+                            "ollama_submit_refresh_inventory",
+                            metadata: ["instanceId": .string(instanceId.uuidString)]
+                        )
+                        await capabilitySessions.refreshInventory(.llm)
                     }
 
                     let snapshot = shouldUpdateProvider
