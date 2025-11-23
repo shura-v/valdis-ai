@@ -236,40 +236,40 @@ private extension CapabilitySetupFeature {
         case .llm:
             let rememberedId = remembered?.resourceID.nonEmpty
             let llmParams = remembered?.decodeParams(LLMParams.self)
-            let params: StorageSelectionParams = llmParams.map { .llm($0) } ?? .none
+            let params: StorageSelectionParams = .llm(llmParams ?? LLMParams())
             return StorageSelectionWrite(
                 capability: capability,
                 providerKind: providerKind,
                 instanceId: instanceId,
                 resourceID: rememberedId ?? "",
                 params: params,
-                clearParams: rememberedId == nil || llmParams == nil
+                clearParams: false
             )
 
         case .stt:
             let rememberedId = remembered?.resourceID.nonEmpty
             let sttParams = remembered?.decodeParams(STTParams.self)
-            let params: StorageSelectionParams = sttParams.map { .stt($0) } ?? .none
+            let params: StorageSelectionParams = .stt(sttParams ?? STTParams())
             return StorageSelectionWrite(
                 capability: capability,
                 providerKind: providerKind,
                 instanceId: instanceId,
                 resourceID: rememberedId ?? "",
                 params: params,
-                clearParams: sttParams == nil
+                clearParams: false
             )
 
         case .tts:
             let language = remembered?.resourceID.nonEmpty
             let voiceParams = remembered?.decodeParams(TTSParams.self)
-            let params: StorageSelectionParams = voiceParams.map { .ttsVoice($0) } ?? .none
+            let params: StorageSelectionParams = .ttsVoice(voiceParams ?? TTSParams())
             return StorageSelectionWrite(
                 capability: capability,
                 providerKind: providerKind,
                 instanceId: instanceId,
                 resourceID: language ?? "",
                 params: params,
-                clearParams: voiceParams == nil
+                clearParams: false
             )
         }
     }

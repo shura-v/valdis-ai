@@ -526,8 +526,8 @@ extension TTSSelectionFeature {
                     providerKind: providerKind,
                     instanceId: instanceId,
                     resourceID: languageCode,
-                    params: .none,
-                    clearParams: true
+                    params: .ttsVoice(TTSParams(voiceID: nil)),
+                    clearParams: false
                 )
             )
 
@@ -561,8 +561,8 @@ extension TTSSelectionFeature {
                 providerKind: providerKind,
                 instanceId: instanceId,
                 resourceID: nil,
-                params: voiceID.map { StorageSelectionParams.ttsVoice(TTSParams(voiceID: $0)) } ?? .none,
-                clearParams: voiceID == nil
+                params: .ttsVoice(TTSParams(voiceID: voiceID)),
+                clearParams: false
             )
 
             await storageClient.selections.apply(write)

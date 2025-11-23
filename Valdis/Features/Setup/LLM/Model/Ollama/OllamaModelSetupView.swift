@@ -58,6 +58,9 @@ struct OllamaModelSetupView: View {
         } else {
             Group {
                 modelPicker
+                if store.showsContextControls {
+                    contextLengthControl
+                }
                 refreshButton
             }
         }
@@ -140,6 +143,38 @@ struct OllamaModelSetupView: View {
                     .progressViewStyle(.circular)
                     .controlSize(.small)
             }
+        }
+    }
+
+    private var contextLengthControl: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Context length")
+                Spacer()
+                Text(store.contextLengthDisplay)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+
+            Slider(
+                value: Binding(
+                    get: { Double(store.contextSliderValue) },
+                    set: { store.send(.updateContextWindowTokens(Int($0.rounded()))) }
+                ),
+                in: Double(LLMSelectionFeature.State.minContextWindowTokens)
+                    ... Double(LLMSelectionFeature.State.maxContextWindowTokens),
+                step: Double(LLMSelectionFeature.State.contextWindowStep),
+                onEditingChanged: { isEditing in
+                    if !isEditing {
+                        store.send(.commitContextWindowTokens)
+                    }
+                }
+            )
+            .disabled(!store.isContextSliderEnabled)
+
+            Text("Applies to Ollama's num_ctx.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
     }
 

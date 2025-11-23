@@ -1,3 +1,9 @@
+## 2025-11-23 17:47 – Ollama context length control
+- Stopped clearing selection params across setup flows so LLM/STT/TTS remember their language/voice/context tweaks instead of silently resetting them.
+- Extended `LLMParams` with an optional `contextWindowTokens` knob that the Ollama capability now forwards as `num_ctx` and exposed an Ollama-only slider (4k–256k, 4k steps) in the LLM setup UI.
+- Kept existing `maxContextMessages` history trimming while letting the new slider persist independently, so history limits and token window tuning no longer fight each other.
+- `InferenceRunner` now logs the concrete context settings alongside the “Starting inference” metadata so debugging param mismatches is straightforward.
+
 ## 2025-11-23 06:30 – Whisper live error type stub
 - Added the `LiveAudioStreamTranscriberError` code/message catalog that covers every `TranscriptionEvent.error` string so we can later replace raw literals with structured cases inside the live transcriber.
 - Renamed `SttCapabilityError` to the reusable `CapabilityError` and kept the same custom-message/default-code pattern so capability errors can override user-facing text while still tracking structured codes (defaults to `.unknown` when omitted).

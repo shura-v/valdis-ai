@@ -244,8 +244,8 @@ struct ServerBackedSetupFeature {
                             providerKind: snapshot.providerKind,
                             instanceId: snapshot.id,
                             resourceID: nil,
-                            params: .none,
-                            clearParams: true
+                            params: .llm(LLMParams()),
+                            clearParams: false
                         )
                     )
 
