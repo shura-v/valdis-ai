@@ -1,6 +1,6 @@
 import Foundation
 
-struct SttCapabilityError: Swift.Error, Equatable, Sendable {
+struct CapabilityError: Swift.Error, Equatable, Sendable {
     enum Code: String, Equatable, Sendable {
         case microphonePermissionDenied
         case microphoneUnavailable
