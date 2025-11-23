@@ -2,7 +2,7 @@ import Foundation
 
 enum TranscriptionEvent: Equatable, Sendable {
     case started
-    case snapshot(Snapshot)
+    case transcriptedSegments(Snapshot)
     case error(String)
     case finished
 

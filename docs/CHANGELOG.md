@@ -3,6 +3,7 @@
 - Forced `LiveAudioStreamTranscriber` to confirm every emitted segment (`requiredSegmentsForConfirmation = 0`) so whispers during long pauses no longer get stuck in limbo.
 - Whisper runtime now diffs each state change and only emits newly confirmed segments, so reducers don’t need to slice arrays to find fresh text.
 - A new `.started` transcription event fires on the first Whisper state change so the voice UI can drop its preparing spinner before the first transcript chunk arrives.
+- Live audio transcriber now emits simple events: after ~1.5 s of silence it transcribes the pending audio chunk, sends it as a single transcript event, and drops local buffering/state diffs entirely.
 - ChatAudioFeature now streams every confirmed chunk straight into `sendMessage` (no local transcript buffer or auto-commit timer) and exposes a lightweight `previewText` for the mic UI.
 - Renamed the snapshot payload to `transcripts` (plus `text`) so downstream code no longer relies on Whisper’s “confirmed” wording.
 - Updated chat audio state/tests to operate on confirmed segments exclusively (preview now reflects only the committed tail, and snapshot logs no longer reference unconfirmed counts).
@@ -94,8 +95,8 @@
 ## 2025-11-21 02:16 – Whisper transcriber reuse plan
 - Drafted `docs/tasks/new-whisper.md` outlining reuse of a single `AudioStreamTranscriber` while the mic UI is active, to reduce churn and crashes before changing tests.
 
-## 2025-11-21 02:25 – Whisper VAD explicit
-- Whisper transcriber now sets `useVAD` explicitly when creating `AudioStreamTranscriber` to ensure voice-activity detection stays on for live streams.
+## 2025-11-21 02:25 – Whisper VAD always on
+- Whisper transcriber now always relies on the built-in voice-activity detector; the configuration flag was removed so VAD stays enabled without extra wiring.
 
 ## 2025-11-21 02:30 – Whisper transcriber reuse mechanics
 - Whisper runtime now reuses a single `AudioStreamTranscriber` per mic session instead of recreating it; timeout restarts still stop/start the stream, but the transcriber instance is kept alive.
