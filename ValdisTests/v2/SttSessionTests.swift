@@ -34,6 +34,39 @@ final class SttSessionTests: XCTestCase {
         XCTAssertNil(end)
     }
 
+    func testTranscriptionEventsForwarded() async throws {
+        let capability = TestSttCapability()
+        let snapshot = ProviderSnapshot(
+            id: UUID(),
+            capability: .stt,
+            kind: .whisper,
+            label: "Whisper",
+            baseURL: ""
+        )
+        let session = SttSession(
+            snapshot: snapshot,
+            capability: capability,
+            policy: SessionPolicy(eventBufferLimit: 4)
+        )
+
+        let events = await session.events()
+        var iterator = events.makeAsyncIterator()
+
+        let transcriptionID = UUID()
+        let snapshotEvent = TranscriptionEvent.Snapshot(
+            transcripts: [],
+            languageCode: "ru"
+        )
+        let payload = SttTranscriptionStreamEvent(
+            transcriptionID: transcriptionID,
+            event: .transcriptedSegments(snapshotEvent)
+        )
+        capability.send(.transcription(payload))
+
+        let next = await iterator.next()
+        XCTAssertEqual(next, .transcription(payload))
+    }
+
     func testCommandsDelegateToCapability() async throws {
         let capability = TestSttCapability()
         let snapshot = ProviderSnapshot(
@@ -52,7 +85,11 @@ final class SttSessionTests: XCTestCase {
         let listRequest = SttModelListRequest(requestID: UUID())
         try await session.listModels(listRequest)
 
-        let transcription = SttTranscriptionRequest(transcriptionID: UUID())
+        let transcription = SttTranscriptionRequest(
+            transcriptionID: UUID(),
+            modelID: "mock-model",
+            params: STTParams(languageCode: nil)
+        )
         try await session.startTranscribe(transcription)
 
         try await session.endTranscribe(transcriptionID: transcription.transcriptionID)
@@ -63,6 +100,75 @@ final class SttSessionTests: XCTestCase {
         XCTAssertEqual(startedReqs, [transcription])
         let ended = await capability.endedTranscriptions
         XCTAssertEqual(ended, [transcription.transcriptionID])
+    }
+
+    func testTeardownCancelsActiveTranscriptions() async throws {
+        let capability = TestSttCapability()
+        let snapshot = ProviderSnapshot(
+            id: UUID(),
+            capability: .stt,
+            kind: .whisper,
+            label: "Whisper",
+            baseURL: ""
+        )
+        let session = SttSession(
+            snapshot: snapshot,
+            capability: capability,
+            policy: SessionPolicy(eventBufferLimit: 4)
+        )
+
+        let transcription = SttTranscriptionRequest(
+            transcriptionID: UUID(),
+            modelID: "mock-model",
+            params: STTParams(languageCode: nil)
+        )
+        try await session.startTranscribe(transcription)
+        await session.teardown()
+
+        let ended = await capability.endedTranscriptions
+        XCTAssertEqual(ended, [transcription.transcriptionID])
+    }
+
+    func testFinishedTranscriptionNotCancelledOnTeardown() async throws {
+        let capability = TestSttCapability()
+        let snapshot = ProviderSnapshot(
+            id: UUID(),
+            capability: .stt,
+            kind: .whisper,
+            label: "Whisper",
+            baseURL: ""
+        )
+        let session = SttSession(
+            snapshot: snapshot,
+            capability: capability,
+            policy: SessionPolicy(eventBufferLimit: 4)
+        )
+
+        let transcription = SttTranscriptionRequest(
+            transcriptionID: UUID(),
+            modelID: "mock-model",
+            params: STTParams(languageCode: nil)
+        )
+        let events = await session.events()
+        var iterator = events.makeAsyncIterator()
+
+        try await session.startTranscribe(transcription)
+
+        capability.send(
+            .transcription(
+                SttTranscriptionStreamEvent(
+                    transcriptionID: transcription.transcriptionID,
+                    event: .finished
+                )
+            )
+        )
+
+        _ = await iterator.next()
+
+        await session.teardown()
+
+        let ended = await capability.endedTranscriptions
+        XCTAssertTrue(ended.isEmpty)
     }
 }
 

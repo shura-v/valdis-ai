@@ -17,7 +17,8 @@ extension SttCapabilityFactory {
 
     static func whisperLocal(
         eventBufferLimit: Int = SessionPolicy().eventBufferLimit,
-        service: WhisperSttCapability.ModelService = .live
+        service: WhisperSttCapability.ModelService = .live,
+        installables: StorageInstallablesClient
     ) -> Self {
         Self { snapshot in
             guard snapshot.kind == .whisper else {
@@ -29,18 +30,21 @@ extension SttCapabilityFactory {
             return WhisperSttCapability(
                 snapshot: snapshot,
                 eventBufferLimit: eventBufferLimit,
-                service: service
+                service: service,
+                installables: installables
             )
         }
     }
 
     static func live(
         eventBufferLimit: Int = SessionPolicy().eventBufferLimit,
-        service: WhisperSttCapability.ModelService = .live
+        service: WhisperSttCapability.ModelService = .live,
+        installables: StorageInstallablesClient
     ) -> Self {
         let whisper = Self.whisperLocal(
             eventBufferLimit: eventBufferLimit,
-            service: service
+            service: service,
+            installables: installables
         )
 
         return Self { snapshot in

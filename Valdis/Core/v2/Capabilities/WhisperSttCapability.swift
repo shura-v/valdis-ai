@@ -5,19 +5,21 @@ import WhisperKit
 final actor WhisperSttCapability: SttCapability {
     struct ModelService: Sendable {
         var loadSupport: @Sendable () async throws -> STTModelSupport
-        var download: @Sendable (
-            _ variant: String,
-            _ useBackgroundSession: Bool,
-            _ progress: @escaping @Sendable (Double) -> Void
-        ) async throws -> URL
-
-        init(
-            loadSupport: @escaping @Sendable () async throws -> STTModelSupport,
-            download: @escaping @Sendable (
+        var download:
+            @Sendable (
                 _ variant: String,
                 _ useBackgroundSession: Bool,
                 _ progress: @escaping @Sendable (Double) -> Void
             ) async throws -> URL
+
+        init(
+            loadSupport: @escaping @Sendable () async throws -> STTModelSupport,
+            download:
+                @escaping @Sendable (
+                    _ variant: String,
+                    _ useBackgroundSession: Bool,
+                    _ progress: @escaping @Sendable (Double) -> Void
+                ) async throws -> URL
         ) {
             self.loadSupport = loadSupport
             self.download = download
@@ -89,7 +91,7 @@ final actor WhisperSttCapability: SttCapability {
                             "Provisioning failed",
                             metadata: [
                                 "operation": .string(operation.rawValue),
-                                "error": .string(String(describing: error))
+                                "error": .string(String(describing: error)),
                             ]
                         )
                         continuation.yield(.failed(.operationFailed(String(describing: error))))
@@ -106,13 +108,17 @@ final actor WhisperSttCapability: SttCapability {
         private static func useBackgroundFlag(from metadata: [String: JSONValue]) -> Bool {
             guard let value = metadata["useBackgroundSession"] else { return false }
             switch value {
-            case let .bool(flag):
+            case .bool(let flag):
                 return flag
-            case let .string(string):
+            case .string(let string):
                 return (string as NSString).boolValue
             default:
                 return false
             }
+        }
+
+        private static func modelFolder(for modelID: String) -> URL {
+            InstallableResource.modelFolder()
         }
     }
 
@@ -121,21 +127,34 @@ final actor WhisperSttCapability: SttCapability {
     private let logger = Logger(label: "Capabilities.WhisperSttCapability")
     private let service: ModelService
     private let provisioning: WhisperModelProvisioning
+    private let transcriber: WhisperTranscriberClient
+    private let installables: StorageInstallablesClient
 
     private var continuation: AsyncStream<SttSessionEvent>.Continuation?
     private var continuationToken: UUID?
     private var hasEmittedConnected = false
     private var pendingEvents: [SttSessionEvent] = []
+    private var activeTranscriptionID: UUID?
+    private var transcriptionTask: Task<Void, Never>?
 
     init(
         snapshot: ProviderSnapshot,
         eventBufferLimit: Int = SessionPolicy().eventBufferLimit,
-        service: ModelService = .live
+        service: ModelService = .live,
+        transcriber: WhisperTranscriberClient? = nil,
+        installables: StorageInstallablesClient
     ) {
         self.snapshot = snapshot
         self.eventBufferLimit = eventBufferLimit
         self.service = service
         provisioning = WhisperModelProvisioning(service: service, logger: logger)
+        let transcriberLogger = Logger(label: "Capabilities.WhisperSttCapability.Transcriber")
+        self.transcriber = transcriber ?? WhisperTranscriberClient.live(logger: transcriberLogger)
+        self.installables = installables
+    }
+
+    deinit {
+        transcriptionTask?.cancel()
     }
 
     nonisolated var modelProvisioning: ModelProvisioning? { provisioning }
@@ -145,15 +164,11 @@ final actor WhisperSttCapability: SttCapability {
     }
 
     nonisolated func startTranscribe(_ request: SttTranscriptionRequest) async throws {
-        try await performUnsupported(
-            reason: "Streaming transcription is not supported for Whisper providers."
-        )
+        try await performStartTranscribe(request)
     }
 
     nonisolated func endTranscribe(transcriptionID: UUID) async throws {
-        try await performUnsupported(
-            reason: "Streaming transcription is not supported for Whisper providers."
-        )
+        try await performEndTranscribe(transcriptionID: transcriptionID)
     }
 
     nonisolated func events() -> AsyncStream<SttSessionEvent> {
@@ -167,8 +182,8 @@ final actor WhisperSttCapability: SttCapability {
     }
 }
 
-private extension WhisperSttCapability {
-    func performListModels(_ request: SttModelListRequest) async throws {
+extension WhisperSttCapability {
+    fileprivate func performListModels(_ request: SttModelListRequest) async throws {
         try Task.checkCancellation()
         do {
             let support = try await service.loadSupport()
@@ -188,17 +203,7 @@ private extension WhisperSttCapability {
         }
     }
 
-    func performUnsupported(reason: String) throws {
-        logger.warning(
-            "Unsupported STT operation invoked",
-            metadata: LogMetadataContext(snapshot: snapshot).metadata([
-                "reason": .string(reason)
-            ])
-        )
-        throw ProviderError.capabilityUnavailable(reason)
-    }
-
-    func install(continuation: AsyncStream<SttSessionEvent>.Continuation) {
+    fileprivate func install(continuation: AsyncStream<SttSessionEvent>.Continuation) {
         let token = UUID()
         continuationToken = token
         self.continuation = continuation
@@ -222,7 +227,7 @@ private extension WhisperSttCapability {
         }
     }
 
-    func emit(_ event: SttSessionEvent) {
+    fileprivate func emit(_ event: SttSessionEvent) {
         if let continuation {
             continuation.yield(event)
             return
@@ -234,12 +239,190 @@ private extension WhisperSttCapability {
         }
     }
 
-    func handleTermination(for token: UUID) {
+    fileprivate func handleTermination(for token: UUID) {
         guard token == continuationToken else { return }
         continuation = nil
         continuationToken = nil
         hasEmittedConnected = false
         pendingEvents.removeAll(keepingCapacity: true)
+    }
+
+    fileprivate func performStartTranscribe(_ request: SttTranscriptionRequest) async throws {
+        try Task.checkCancellation()
+        guard activeTranscriptionID == nil else {
+            throw ProviderError.operationFailed("Another transcription is already running.")
+        }
+
+        let configuration = try configuration(for: request)
+        let modelID = configuration.modelID
+        guard let modelURL = await installables.localURL(.stt, .whisper, modelID) else {
+            throw ProviderError.operationFailed("Whisper model is not installed.")
+        }
+        let modelFolder = modelURL.hasDirectoryPath ? modelURL : modelURL.deletingLastPathComponent()
+        activeTranscriptionID = request.transcriptionID
+        logger.info(
+            "Starting Whisper transcription",
+            metadata: [
+                "transcriptionId": .string(request.transcriptionID.uuidString),
+                "modelID": .string(modelID),
+                "language": .string(configuration.languageCode ?? "auto"),
+            ]
+        )
+
+        do {
+            guard await AudioProcessor.requestRecordPermission() else {
+                throw WhisperTranscriberClient.WhisperTranscriberError.microphonePermissionDenied
+            }
+            try await transcriber.prepare(
+                WhisperTranscriberClient.Configuration(
+                    modelID: modelID,
+                    languageCode: configuration.languageCode,
+                    modelFolder: modelFolder
+                )
+            )
+            let events = try await transcriber.startRecording()
+            transcriptionTask = Task<Void, Never> { [weak self] in
+                await self?.consumeTranscription(events: events, transcriptionID: request.transcriptionID)
+            }
+        } catch let error as WhisperTranscriberClient.WhisperTranscriberError {
+            activeTranscriptionID = nil
+            transcriptionTask = nil
+            await transcriber.reset()
+            let payload = makeErrorPayload(
+                message: whisperTranscriberMessage(for: error),
+                transcriptionID: request.transcriptionID,
+                extra: ["reason": String(describing: error)]
+            )
+            emit(.error(payload))
+            throw ProviderError.operationFailed(payload.message)
+        } catch {
+            activeTranscriptionID = nil
+            transcriptionTask = nil
+            await transcriber.reset()
+            logger.error(
+                "Failed to start Whisper transcription",
+                metadata: [
+                    "transcriptionId": .string(request.transcriptionID.uuidString),
+                    "error": .string(String(describing: error)),
+                ]
+            )
+            let payload = makeErrorPayload(
+                message: "Failed to start transcription.",
+                transcriptionID: request.transcriptionID,
+                extra: ["reason": String(describing: error)]
+            )
+            emit(.error(payload))
+            throw error
+        }
+    }
+
+    fileprivate func performEndTranscribe(transcriptionID: UUID) async throws {
+        try Task.checkCancellation()
+        guard let activeTranscriptionID else { return }
+        guard activeTranscriptionID == transcriptionID else {
+            throw ProviderError.operationFailed("No active transcription with id \(transcriptionID).")
+        }
+
+        logger.info(
+            "Stopping Whisper transcription",
+            metadata: ["transcriptionId": .string(transcriptionID.uuidString)]
+        )
+        await transcriber.stopRecording()
+    }
+
+    fileprivate struct StartConfiguration: Equatable, Sendable {
+        var modelID: String
+        var languageCode: String?
+    }
+
+    fileprivate func configuration(for request: SttTranscriptionRequest) throws -> StartConfiguration {
+        return StartConfiguration(
+            modelID: request.modelID,
+            languageCode: request.params.languageCode?.nonEmpty
+        )
+    }
+
+    fileprivate func consumeTranscription(
+        events: AsyncStream<TranscriptionEvent>,
+        transcriptionID: UUID
+    ) async {
+        for await event in events {
+            guard Task.isCancelled == false else { break }
+            let shouldContinue = await handleTranscriptionEvent(event, transcriptionID: transcriptionID)
+            if shouldContinue == false {
+                break
+            }
+        }
+        await finalizeTranscription(id: transcriptionID)
+    }
+
+    @discardableResult
+    fileprivate func handleTranscriptionEvent(
+        _ event: TranscriptionEvent,
+        transcriptionID: UUID
+    ) async -> Bool {
+        switch event {
+        case .error(let message):
+            let payload = SttTranscriptionStreamEvent(
+                transcriptionID: transcriptionID,
+                event: .error(message)
+            )
+            emit(.transcription(payload))
+            await transcriber.reset()
+            return false
+        default:
+            let payload = SttTranscriptionStreamEvent(
+                transcriptionID: transcriptionID,
+                event: event
+            )
+            emit(.transcription(payload))
+            return true
+        }
+    }
+
+    fileprivate func finalizeTranscription(id: UUID) async {
+        guard activeTranscriptionID == id else { return }
+        logger.info(
+            "Whisper transcription finished",
+            metadata: ["transcriptionId": .string(id.uuidString)]
+        )
+        transcriptionTask = nil
+        activeTranscriptionID = nil
+    }
+
+    fileprivate func makeErrorPayload(
+        message: String,
+        transcriptionID: UUID?,
+        extra: [String: String] = [:]
+    ) -> RealtimeErrorPayload {
+        var details: [String: String] = [
+            "providerId": snapshot.id.uuidString,
+            "providerKind": snapshot.kind.rawValue,
+        ]
+        if let transcriptionID {
+            details["transcriptionId"] = transcriptionID.uuidString
+        }
+        extra.forEach { details[$0.key] = $0.value }
+        return RealtimeErrorPayload(message: message, details: details)
+    }
+
+    fileprivate func whisperTranscriberMessage(
+        for error: WhisperTranscriberClient.WhisperTranscriberError
+    ) -> String {
+        switch error {
+        case .microphonePermissionDenied:
+            return "Microphone access is required for transcription."
+        case .microphoneUnavailable:
+            return "No input audio device is available. Plug in or enable a microphone."
+        case .recordingAlreadyRunning:
+            return "Recording already in progress."
+        case .tokenizerUnavailable:
+            return "Whisper tokenizer unavailable."
+        case .notPrepared, .invalidModelSelection:
+            return "STT model is not ready."
+        case .unsupportedSampleRate(let rate):
+            return "Unsupported audio sample rate: \(rate)."
+        }
     }
 }
 
@@ -258,8 +441,10 @@ extension WhisperSttCapability.ModelService {
                 return STTModelSupport(defaultModel: defaultModel, supportedModels: supported)
             },
             download: { variant, useBackgroundSession, progress in
+                let base = InstallableResource.modelFolder()
                 let location = try await WhisperKit.download(
                     variant: variant,
+                    downloadBase: base,
                     useBackgroundSession: useBackgroundSession
                 ) { downloadProgress in
                     let fraction = downloadProgress.fractionCompleted
@@ -281,7 +466,7 @@ extension WhisperSttCapability.ModelService {
         }
 
         #if os(iOS)
-        filtered = filtered.filter { model in model.contains("large") == false }
+            filtered = filtered.filter { model in model.contains("large") == false }
         #endif
 
         return filtered

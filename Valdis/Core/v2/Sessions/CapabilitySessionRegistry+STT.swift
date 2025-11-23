@@ -286,6 +286,9 @@ private extension CapabilitySessionRegistry {
 
             case .connected:
                 continue
+
+            case .transcription:
+                continue
             }
         }
         throw ProviderError.operationFailed("STT model support response missing")
