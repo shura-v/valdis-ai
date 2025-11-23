@@ -48,7 +48,7 @@ struct RenameConversationSheet: View {
                 }
             }
             .onAppear {
-                DispatchQueue.main.async {
+                Task { @MainActor in
                     isFieldFocused = true
                 }
             }

@@ -1,7 +1,7 @@
 import Foundation
 
 extension CapabilitySessionRegistry {
-    func bootstrapSelectionObservers() async {
+    func bootstrapObservers() {
         for capability in Capability.allCases {
             startSelectionObserver(for: capability)
         }
@@ -12,9 +12,15 @@ extension CapabilitySessionRegistry {
     }
 
     private func startSelectionObserver(for capability: Capability) {
-        selectionObservationTasks[capability]?.cancel()
-        selectionObservationTasks[capability] = Task { [weak self] in
-            guard let self else { return }
+        guard selectionObservationTasks[capability] == nil else {
+            logger.error(
+                "selection_observer_already_running",
+                metadata: ["capability": .string(capability.rawValue)]
+            )
+            return
+        }
+
+        selectionObservationTasks[capability] = Task {
             logger.debug(
                 "selection_observer_attaching",
                 metadata: ["capability": .string(capability.rawValue)]
@@ -24,7 +30,7 @@ extension CapabilitySessionRegistry {
                 "selection_observer_stream_attached",
                 metadata: ["capability": .string(capability.rawValue)]
             )
-            await self.markSelectionObserverReady(capability)
+            markSelectionObserverReady(capability)
             logger.debug(
                 "selection_observer_ready",
                 metadata: ["capability": .string(capability.rawValue)]
@@ -38,7 +44,7 @@ extension CapabilitySessionRegistry {
                         "instanceId": .string(record?.instanceId.uuidString ?? "nil")
                     ]
                 )
-                await self.handleSelectionRecord(record, capability: capability)
+                await handleSelectionRecord(record, capability: capability)
             }
             logger.debug(
                 "selection_observer_finished",
@@ -51,14 +57,20 @@ extension CapabilitySessionRegistry {
     }
 
     private func startProviderObserver(for capability: Capability) {
-        providerObservationTasks[capability]?.cancel()
-        providerObservationTasks[capability] = Task { [weak self] in
-            guard let self else { return }
+        guard providerObservationTasks[capability] == nil else {
+            logger.error(
+                "provider_observer_already_running",
+                metadata: ["capability": .string(capability.rawValue)]
+            )
+            return
+        }
+
+        providerObservationTasks[capability] = Task {
             let stream = await providerInstances.observe(capability, true)
-            await self.markProviderObserverReady(capability)
+            markProviderObserverReady(capability)
             for await snapshots in stream {
                 guard Task.isCancelled == false else { break }
-                await self.handleProviderSnapshots(snapshots, capability: capability)
+                await handleProviderSnapshots(snapshots, capability: capability)
             }
         }
     }

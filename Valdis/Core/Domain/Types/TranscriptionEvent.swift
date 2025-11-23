@@ -16,15 +16,7 @@ enum TranscriptionEvent: Equatable, Sendable {
     }
 
     struct Segment: Equatable, Sendable, Identifiable {
-        var id: Int
+        var id: UUID = UUID()
         var text: String
-
-        init(
-            id: Int,
-            text: String,
-        ) {
-            self.id = id
-            self.text = text
-        }
     }
 }

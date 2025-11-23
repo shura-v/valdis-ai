@@ -39,6 +39,7 @@ struct ChatAudioFeature {
         case sttSessionUpdated(SessionState)
         case recordButtonTapped
         case stopTapped
+        case stopCompleted
         case transcriptionEvent(TranscriptionEvent)
         case delegate(DelegateAction)
         case activeConversationChanged(UUID?)
@@ -142,12 +143,16 @@ struct ChatAudioFeature {
                     metadata: ["transcriptionId": .string(state.activeTranscriptionID?.uuidString ?? "nil")]
                 )
                 state.error = nil
-                state.isPreparing = false
+                state.isPreparing = true
                 let transcriptionID = state.activeTranscriptionID
                 state.activeTranscriptionID = nil
                 clearRecordingIntent(&state)
                 state.previewText = ""
                 return endTranscription(transcriptionID)
+
+            case .stopCompleted:
+                state.isPreparing = false
+                return .none
 
             case .transcriptionEvent(.started):
                 logger.debug("Transcription started")
@@ -298,22 +303,25 @@ private extension ChatAudioFeature {
     }
 
     func endTranscription(_ transcriptionID: UUID?) -> Effect<Action> {
-        guard let transcriptionID else { return .none }
-        return .run { [capabilitySessions, logger] _ in
-            do {
-                try await capabilitySessions.withSttSession { session, _ in
-                    try await session.endTranscribe(transcriptionID: transcriptionID)
-                }
-            } catch {
+        guard let transcriptionID else { return .send(.stopCompleted) }
+        return .concatenate(
+            .run { [capabilitySessions, logger] _ in
+                do {
+                    try await capabilitySessions.withSttSession { session, _ in
+                        try await session.endTranscribe(transcriptionID: transcriptionID)
+                    }
+                } catch {
                 logger.debug(
                     "Failed to end transcription",
                     metadata: [
                         "transcriptionId": .string(transcriptionID.uuidString),
                         "error": .string(String(describing: error))
                     ]
-                )
-            }
-        }
+                    )
+                }
+            },
+            .send(.stopCompleted)
+        )
     }
 
     func startRecording(

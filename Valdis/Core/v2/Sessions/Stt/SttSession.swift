@@ -7,7 +7,6 @@ actor SttSession {
 
     private enum TerminationOutcome {
         case completed
-        case failed(RealtimeErrorPayload)
     }
 
     private let snapshot: ProviderSnapshot
@@ -17,7 +16,7 @@ actor SttSession {
     private var subscribers: [UUID: Subscriber] = [:]
     private var outcome: TerminationOutcome?
     private var eventTask: Task<Void, Never>?
-    private var activeTranscriptions: Set<UUID> = []
+    private var currentTranscriptionID: UUID?
 
     init(
         snapshot: ProviderSnapshot,
@@ -44,18 +43,27 @@ actor SttSession {
 
     func startTranscribe(_ request: SttTranscriptionRequest) async throws {
         try Task.checkCancellation()
-        activeTranscriptions.insert(request.transcriptionID)
+        if let ongoingID = currentTranscriptionID {
+            await cancelTranscriptionIfNeeded(transcriptionID: ongoingID)
+        }
+        currentTranscriptionID = request.transcriptionID
         do {
             try await capability.startTranscribe(request)
         } catch {
-            activeTranscriptions.remove(request.transcriptionID)
+            if currentTranscriptionID == request.transcriptionID {
+                currentTranscriptionID = nil
+            }
             throw error
         }
     }
 
     func endTranscribe(transcriptionID: UUID) async throws {
         try Task.checkCancellation()
-        defer { activeTranscriptions.remove(transcriptionID) }
+        defer {
+            if currentTranscriptionID == transcriptionID {
+                currentTranscriptionID = nil
+            }
+        }
         try await capability.endTranscribe(transcriptionID: transcriptionID)
     }
 
@@ -67,7 +75,7 @@ actor SttSession {
         )
 
         continuation.onTermination = { [weak self] _ in
-            _ = Task<Void, Never> { [weak self, identifier] in
+            Task<Void, Never> { [weak self, identifier] in
                 guard let self else { return }
                 await self.removeSubscriber(id: identifier)
             }
@@ -80,14 +88,7 @@ actor SttSession {
     }
 
     func teardown() async {
-        let error = RealtimeErrorPayload(
-            message: "Session cancelled",
-            details: [
-                "providerKind": snapshot.kind.rawValue,
-                "connectionType": snapshot.connectionType.rawValue
-            ]
-        )
-        await finish(with: .failed(error), alreadyDeliveredError: false)
+        await finish(with: .completed)
         eventTask?.cancel()
         eventTask = nil
     }
@@ -99,8 +100,8 @@ private extension SttSession {
         guard eventTask == nil else { return }
         let sessionCapability = capability
         let task = Task<Void, Never> { [weak self, sessionCapability] in
-            let stream = sessionCapability.events()
             guard let self else { return }
+            let stream = sessionCapability.events()
             await self.consume(stream: stream)
         }
         eventTask = task
@@ -110,7 +111,7 @@ private extension SttSession {
         for await event in stream {
             await broadcast(event)
         }
-        await finish(with: .completed, alreadyDeliveredError: false)
+        await finish(with: .completed)
     }
 
     func broadcast(_ event: SttSessionEvent) async {
@@ -122,8 +123,8 @@ private extension SttSession {
             subscribers[id]?.continuation.yield(event)
         }
 
-        if case let .error(error) = event {
-            await finish(with: .failed(error), alreadyDeliveredError: true)
+        if case .error = event {
+            return
         }
     }
 
@@ -144,8 +145,7 @@ private extension SttSession {
     }
 
     private func finish(
-        with outcome: TerminationOutcome,
-        alreadyDeliveredError: Bool
+        with outcome: TerminationOutcome
     ) async {
         guard self.outcome == nil else { return }
         await cancelActiveTranscriptions()
@@ -159,17 +159,6 @@ private extension SttSession {
             for subscriber in localSubscribers.values {
                 subscriber.continuation.finish()
             }
-
-        case let .failed(error):
-            if !alreadyDeliveredError {
-                for subscriber in localSubscribers.values {
-                    subscriber.continuation.yield(.error(error))
-                }
-            }
-
-            for subscriber in localSubscribers.values {
-                subscriber.continuation.finish()
-            }
         }
     }
 
@@ -177,19 +166,24 @@ private extension SttSession {
         guard case let .transcription(streamEvent) = event else { return }
         switch streamEvent.event {
         case .error, .finished:
-            activeTranscriptions.remove(streamEvent.transcriptionID)
+            if currentTranscriptionID == streamEvent.transcriptionID {
+                currentTranscriptionID = nil
+            }
         default:
             break
         }
     }
 
     func cancelActiveTranscriptions() async {
-        guard activeTranscriptions.isEmpty == false else { return }
-        let ids = activeTranscriptions
-        activeTranscriptions.removeAll()
-        for id in ids {
-            try? await capability.endTranscribe(transcriptionID: id)
-        }
+        guard let transcriptionID = currentTranscriptionID else { return }
+        currentTranscriptionID = nil
+        try? await capability.endTranscribe(transcriptionID: transcriptionID)
+    }
+
+    func cancelTranscriptionIfNeeded(transcriptionID: UUID) async {
+        guard currentTranscriptionID == transcriptionID else { return }
+        currentTranscriptionID = nil
+        try? await capability.endTranscribe(transcriptionID: transcriptionID)
     }
 
     private func replayTermination(
@@ -198,10 +192,6 @@ private extension SttSession {
     ) {
         switch outcome {
         case .completed:
-            continuation.finish()
-
-        case let .failed(error):
-            continuation.yield(.error(error))
             continuation.finish()
         }
     }

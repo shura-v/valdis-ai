@@ -113,9 +113,7 @@ actor LocalMessageFacet {
 private extension LocalMessageFacet {
     func startSessionObservation() async {
         guard sessionObservationTask == nil else { return }
-        sessionObservationTask = Task {
-            await self.observeSessionStateChanges()
-        }
+        await observeSessionStateChanges()
     }
 
     func latestUserMessage(in history: [MessageSnapshot]) -> String? {

@@ -87,35 +87,10 @@ private struct ChatInterfaceTCARenderer: View {
     }
 
     private var audioInteractionView: some View {
-        let transcript = audioStore.withState(\.previewText)
-        let isRecording = audioStore.withState(\.recording.isRecording)
-        let isPreparing = audioStore.withState(\.isPreparing)
-        let errorMessage = audioStore.withState(\.error)
-
-        return ChatAudioInteractionView(
-            transcript: transcript,
-            isTranscriptFinal: false,
-            isRecording: isRecording,
-            isPreparing: isPreparing,
-            errorMessage: errorMessage,
-            onToggleRecording: {
-                if audioStore.withState(\.recording.isRecording) {
-                    audioStore.send(.stopTapped)
-                } else {
-                    audioStore.send(.recordButtonTapped)
-                }
-            },
-            onCancelTap: {
-                interaction = .text
-            }
+        ChatAudioInteractionRenderer(
+            store: audioStore,
+            interaction: $interaction
         )
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onAppear {
-            audioStore.send(.onAppear)
-        }
-        .onDisappear {
-            audioStore.send(.onDisappear)
-        }
     }
 }
 
@@ -159,6 +134,38 @@ private struct ChatComposerTCARenderer: View {
         store.send(.sendText(message))
         let activeConversationId = store.withState(\.activeConversationId)
         composerStore.clearDraft(for: activeConversationId)
+    }
+}
+
+private struct ChatAudioInteractionRenderer: View {
+    let store: StoreOf<ChatAudioFeature>
+    @Binding var interaction: ChatAudioInteraction
+
+    var body: some View {
+        ChatAudioInteractionView(
+            transcript: store.previewText,
+            isTranscriptFinal: false,
+            isRecording: store.recording.isRecording,
+            isPreparing: store.isPreparing,
+            errorMessage: store.error,
+            onToggleRecording: {
+                if store.recording.isRecording {
+                    store.send(.stopTapped)
+                } else {
+                    store.send(.recordButtonTapped)
+                }
+            },
+            onCancelTap: {
+                interaction = .text
+            }
+        )
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onAppear {
+            store.send(.onAppear)
+        }
+        .onDisappear {
+            store.send(.onDisappear)
+        }
     }
 }
 

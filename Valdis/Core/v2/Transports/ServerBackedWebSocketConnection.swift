@@ -13,7 +13,7 @@ actor ServerBackedWebSocketConnection: WebSocketConnection {
     private var eventContinuation: AsyncStream<RealtimeSessionEvent>.Continuation?
     nonisolated private let provisioningStream: AsyncStream<ProvisionEvent>
     private var provisioningContinuation: AsyncStream<ProvisionEvent>.Continuation?
-    nonisolated(unsafe) private var connectionLoopTask: Task<Void, Never>?
+    private var connectionLoopTask: Task<Void, Never>?
     private var shouldReconnect = true
 
     init(
@@ -47,6 +47,12 @@ actor ServerBackedWebSocketConnection: WebSocketConnection {
             timeout: policy.requestTimeout
         )
 
+        Task {
+            await startConnectionLoop()
+        }
+    }
+
+    func startConnectionLoop() async {
         connectionLoopTask = Task { await self.connectionLoop() }
     }
 

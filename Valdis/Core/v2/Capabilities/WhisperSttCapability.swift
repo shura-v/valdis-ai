@@ -273,21 +273,20 @@ extension WhisperSttCapability {
             guard await AudioProcessor.requestRecordPermission() else {
                 throw WhisperTranscriberClient.WhisperTranscriberError.microphonePermissionDenied
             }
-            try await transcriber.prepare(
+            let events = try await transcriber.startRecording(
                 WhisperTranscriberClient.Configuration(
                     modelID: modelID,
                     languageCode: configuration.languageCode,
                     modelFolder: modelFolder
                 )
             )
-            let events = try await transcriber.startRecording()
             transcriptionTask = Task<Void, Never> { [weak self] in
                 await self?.consumeTranscription(events: events, transcriptionID: request.transcriptionID)
             }
         } catch let error as WhisperTranscriberClient.WhisperTranscriberError {
             activeTranscriptionID = nil
             transcriptionTask = nil
-            await transcriber.reset()
+            await transcriber.stopRecording()
             let payload = makeErrorPayload(
                 message: whisperTranscriberMessage(for: error),
                 transcriptionID: request.transcriptionID,
@@ -298,7 +297,7 @@ extension WhisperSttCapability {
         } catch {
             activeTranscriptionID = nil
             transcriptionTask = nil
-            await transcriber.reset()
+            await transcriber.stopRecording()
             logger.error(
                 "Failed to start Whisper transcription",
                 metadata: [
@@ -368,7 +367,7 @@ extension WhisperSttCapability {
                 event: .error(message)
             )
             emit(.transcription(payload))
-            await transcriber.reset()
+            await transcriber.stopRecording()
             return false
         default:
             let payload = SttTranscriptionStreamEvent(
@@ -418,10 +417,10 @@ extension WhisperSttCapability {
             return "Recording already in progress."
         case .tokenizerUnavailable:
             return "Whisper tokenizer unavailable."
-        case .notPrepared, .invalidModelSelection:
+        case .notPrepared:
             return "STT model is not ready."
-        case .unsupportedSampleRate(let rate):
-            return "Unsupported audio sample rate: \(rate)."
+        case .microphoneNotSupported(let rate):
+            return "Microphone input is not supported (sample rate: \(rate))."
         }
     }
 }

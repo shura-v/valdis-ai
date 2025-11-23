@@ -86,8 +86,8 @@ private extension TtsSession {
         guard eventTask == nil else { return }
         let sessionCapability = capability
         let task = Task<Void, Never> { [weak self, sessionCapability] in
-            let stream = sessionCapability.events()
             guard let self else { return }
+            let stream = sessionCapability.events()
             await self.consume(stream: stream)
         }
         eventTask = task

@@ -13,8 +13,8 @@ extension HistoryClientActor {
     func startObservationIfNeeded() {
         guard observationTask == nil else { return }
         hasObservationStreamCompleted = false
-        observationTask = Task { [weak self] in
-            await self?.observeHistorySession()
+        observationTask = Task {
+            await observeHistorySession()
         }
     }
 

@@ -671,9 +671,7 @@ actor ServerBackedMessageFacet {
 private extension ServerBackedMessageFacet {
     func startSessionObservation() async {
         guard sessionObservationTask == nil else { return }
-        sessionObservationTask = Task {
-            await self.observeSessionStateChanges()
-        }
+        await self.observeSessionStateChanges()
     }
 
     func observeInferenceResult(
