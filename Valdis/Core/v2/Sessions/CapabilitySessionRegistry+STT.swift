@@ -276,12 +276,13 @@ private extension CapabilitySessionRegistry {
                 return response.support
 
             case let .error(error):
-                throw ProviderError.operationFailed(error.message)
+                throw CapabilityError(code: .unknown, message: error.message)
 
             case let .disconnected(disconnection):
                 if disconnection.willRetry { continue }
-                throw ProviderError.operationFailed(
-                    disconnection.reason ?? "STT capability disconnected"
+                throw CapabilityError(
+                    code: .unknown,
+                    message: disconnection.reason ?? "STT capability disconnected"
                 )
 
             case .connected:
@@ -291,6 +292,9 @@ private extension CapabilitySessionRegistry {
                 continue
             }
         }
-        throw ProviderError.operationFailed("STT model support response missing")
+        throw CapabilityError(
+            code: .unknown,
+            message: "STT model support response missing"
+        )
     }
 }

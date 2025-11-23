@@ -250,13 +250,13 @@ extension WhisperSttCapability {
     fileprivate func performStartTranscribe(_ request: SttTranscriptionRequest) async throws {
         try Task.checkCancellation()
         guard activeTranscriptionID == nil else {
-            throw ProviderError.operationFailed("Another transcription is already running.")
+            throw CapabilityError(code: .recordingAlreadyRunning)
         }
 
         let configuration = try configuration(for: request)
         let modelID = configuration.modelID
         guard let modelURL = await installables.localURL(.stt, .whisper, modelID) else {
-            throw ProviderError.operationFailed("Whisper model is not installed.")
+            throw CapabilityError(code: .modelNotInstalled)
         }
         let modelFolder = modelURL.hasDirectoryPath ? modelURL : modelURL.deletingLastPathComponent()
         activeTranscriptionID = request.transcriptionID
@@ -271,7 +271,7 @@ extension WhisperSttCapability {
 
         do {
             guard await AudioProcessor.requestRecordPermission() else {
-                throw WhisperTranscriberClient.WhisperTranscriberError.microphonePermissionDenied
+                throw CapabilityError(code: .microphonePermissionDenied)
             }
             let events = try await transcriber.startRecording(
                 WhisperTranscriberClient.Configuration(
@@ -283,17 +283,20 @@ extension WhisperSttCapability {
             transcriptionTask = Task<Void, Never> { [weak self] in
                 await self?.consumeTranscription(events: events, transcriptionID: request.transcriptionID)
             }
-        } catch let error as WhisperTranscriberClient.WhisperTranscriberError {
+        } catch let error as CapabilityError {
             activeTranscriptionID = nil
             transcriptionTask = nil
             await transcriber.stopRecording()
             let payload = makeErrorPayload(
-                message: whisperTranscriberMessage(for: error),
+                message: error.message,
                 transcriptionID: request.transcriptionID,
-                extra: ["reason": String(describing: error)]
+                extra: [
+                    "reason": String(describing: error),
+                    "code": error.code.rawValue,
+                ]
             )
             emit(.error(payload))
-            throw ProviderError.operationFailed(payload.message)
+            throw error
         } catch {
             activeTranscriptionID = nil
             transcriptionTask = nil
@@ -319,7 +322,10 @@ extension WhisperSttCapability {
         try Task.checkCancellation()
         guard let activeTranscriptionID else { return }
         guard activeTranscriptionID == transcriptionID else {
-            throw ProviderError.operationFailed("No active transcription with id \(transcriptionID).")
+            throw CapabilityError(
+                code: .transcriptionNotFound,
+                message: "No active transcription with id \(transcriptionID)."
+            )
         }
 
         logger.info(
@@ -361,10 +367,10 @@ extension WhisperSttCapability {
         transcriptionID: UUID
     ) async -> Bool {
         switch event {
-        case .error(let message):
+        case .error(let error):
             let payload = SttTranscriptionStreamEvent(
                 transcriptionID: transcriptionID,
-                event: .error(message)
+                event: .error(error)
             )
             emit(.transcription(payload))
             await transcriber.stopRecording()
@@ -405,24 +411,6 @@ extension WhisperSttCapability {
         return RealtimeErrorPayload(message: message, details: details)
     }
 
-    fileprivate func whisperTranscriberMessage(
-        for error: WhisperTranscriberClient.WhisperTranscriberError
-    ) -> String {
-        switch error {
-        case .microphonePermissionDenied:
-            return "Microphone access is required for transcription."
-        case .microphoneUnavailable:
-            return "No input audio device is available. Plug in or enable a microphone."
-        case .recordingAlreadyRunning:
-            return "Recording already in progress."
-        case .tokenizerUnavailable:
-            return "Whisper tokenizer unavailable."
-        case .notPrepared:
-            return "STT model is not ready."
-        case .microphoneNotSupported(let rate):
-            return "Microphone input is not supported (sample rate: \(rate))."
-        }
-    }
 }
 
 extension WhisperSttCapability.ModelService {

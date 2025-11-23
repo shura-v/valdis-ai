@@ -18,15 +18,6 @@ extension WhisperTranscriberClient {
 }
 
 extension WhisperTranscriberClient {
-    enum WhisperTranscriberError: Swift.Error, Equatable, Sendable {
-        case microphonePermissionDenied
-        case microphoneUnavailable
-        case notPrepared
-        case recordingAlreadyRunning
-        case tokenizerUnavailable
-        case microphoneNotSupported(Double)
-    }
-
     static func live(
         logger: Logger = Logger(label: "Dependencies.WhisperTranscriber")
     ) -> Self {
@@ -129,7 +120,7 @@ private final actor WhisperTranscriberRuntime {
         let kit = try await WhisperKit(config)
         activeTranscriber = nil
         guard let tokenizer = kit.tokenizer else {
-            throw WhisperTranscriberClient.WhisperTranscriberError.tokenizerUnavailable
+            throw CapabilityError(code: .tokenizerUnavailable)
         }
 
         // Ensure microphone before model load / prewarm
@@ -167,7 +158,9 @@ private final actor WhisperTranscriberRuntime {
                     do {
                         try await transcriber.startStreamTranscription()
                     } catch is CancellationError {} catch {
-                        await self.emitError("Unable to start transcription.")
+                        await self.emitError(
+                            CapabilityError(code: .internalTranscriptionError)
+                        )
                     }
                     await self.stopRecording()
                 },
@@ -199,7 +192,7 @@ private final actor WhisperTranscriberRuntime {
             let availableInputs = AudioProcessor.getAudioDevices()
             guard availableInputs.isEmpty == false else {
                 logger.error("No audio input devices detected")
-                throw WhisperTranscriberClient.WhisperTranscriberError.microphoneUnavailable
+                throw CapabilityError(code: .microphoneUnavailable)
             }
             logger.info("Audio inputs", metadata: ["inputs": .string(describeInputs(availableInputs))])
         #endif
@@ -234,7 +227,11 @@ private final actor WhisperTranscriberRuntime {
                     "Audio route changed, stopping transcription",
                     metadata: ["reason": .string(reason.map { String(describing: $0) } ?? "unknown")]
                 )
-                context.continuation.yield(.error("Microphone disconnected."))
+                let error = CapabilityError(
+                    code: .microphoneUnavailable,
+                    message: "Microphone disconnected."
+                )
+                context.continuation.yield(.error(error))
                 await stopRecording()
             }
         }
@@ -261,9 +258,9 @@ extension WhisperTranscriberRuntime {
         return options
     }
 
-    fileprivate func emitError(_ message: String) async {
+    fileprivate func emitError(_ error: CapabilityError) async {
         guard let context = activeContext else { return }
-        context.continuation.yield(.error(message))
+        context.continuation.yield(.error(error))
         await stopRecording()
     }
 
@@ -284,7 +281,8 @@ extension WhisperTranscriberRuntime {
     private func handleStartWatchdog() async {
         guard let context = activeContext, hasStarted == false else { return }
         logger.error("Microphone stream failed to start")
-        context.continuation.yield(.error("Microphone input produced no audio."))
+        let error = CapabilityError(code: .microphoneInputSilent)
+        context.continuation.yield(.error(error))
         await stopRecording()
     }
 
@@ -313,8 +311,9 @@ extension WhisperTranscriberRuntime {
         case .finished:
             await stopRecording()
 
-        case .error(let message):
-            context.continuation.yield(.error(message))
+        case .error(let liveError):
+            let capabilityError = CapabilityError(liveTranscriberError: liveError)
+            context.continuation.yield(.error(capabilityError))
             await stopRecording()
         }
     }
@@ -330,5 +329,24 @@ extension DependencyValues {
     var whisperTranscriber: WhisperTranscriberClient {
         get { self[WhisperTranscriberClientKey.self] }
         set { self[WhisperTranscriberClientKey.self] = newValue }
+    }
+}
+
+private extension CapabilityError {
+    init(liveTranscriberError error: LiveAudioStreamTranscriberError) {
+        let code: CapabilityError.Code
+        switch error.code {
+        case .unknown:
+            code = .unknown
+        case .microphonePermissionDenied:
+            code = .microphonePermissionDenied
+        case .microphoneDisconnected:
+            code = .microphoneUnavailable
+        case .microphoneInputSilent:
+            code = .microphoneInputSilent
+        case .streamingLoopFailed, .chunkTranscriptionFailed, .startFailed:
+            code = .internalTranscriptionError
+        }
+        self.init(code: code, message: error.message, details: error.details)
     }
 }

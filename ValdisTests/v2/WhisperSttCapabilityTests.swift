@@ -251,7 +251,9 @@ final class WhisperSttCapabilityTests: XCTestCase {
             )
         )
 
-        stream.continuation.yield(.error("mic issue"))
+        stream.continuation.yield(
+            .error(CapabilityError(code: .unknown, message: "mic issue"))
+        )
         stream.continuation.finish()
         let events = await collector.value
 
@@ -261,8 +263,8 @@ final class WhisperSttCapabilityTests: XCTestCase {
         })
         XCTAssertTrue(events.contains { event in
             if case let .transcription(streamEvent) = event,
-               case let .error(message) = streamEvent.event {
-                return message == "mic issue"
+               case let .error(error) = streamEvent.event {
+                return error.message == "mic issue"
             }
             return false
         })
@@ -272,7 +274,7 @@ final class WhisperSttCapabilityTests: XCTestCase {
         enum TestError: Error { case failure }
         let transcriber = WhisperTranscriberClient.test(
             startRecording: { _ in
-                throw WhisperTranscriberClient.WhisperTranscriberError.microphonePermissionDenied
+                throw CapabilityError(code: .microphonePermissionDenied)
             }
         )
 

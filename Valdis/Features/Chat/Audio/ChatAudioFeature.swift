@@ -186,16 +186,16 @@ struct ChatAudioFeature {
                 clearRecordingIntent(&state)
                 return .none
 
-            case let .transcriptionEvent(.error(message)):
+            case let .transcriptionEvent(.error(error)):
                 logger.warning(
                     "Transcription error event",
                     metadata: [
                         "transcriptionId": .string(state.activeTranscriptionID?.uuidString ?? "nil"),
-                        "reason": .string(message)
+                        "reason": .string(error.message)
                     ]
                 )
                 state.recording.intentID = nil
-                state.error = message
+                state.error = error.message
                 state.isPreparing = false
                 state.activeTranscriptionID = nil
                 state.previewText = ""
@@ -390,16 +390,21 @@ private extension ChatAudioFeature {
                 }
             } catch is CancellationError {
                 logger.info("Cancelled audio recording")
+            } catch let error as CapabilityError {
+                logger.error("Transcription failed", metadata: ["error": "\(error)"])
+                await send(.transcriptionEvent(.error(error)))
             } catch let error as ProviderError {
                 logger.error("Transcription failed", metadata: ["error": "\(error)"])
-                await send(
-                    .transcriptionEvent(
-                        .error(error.localizedDescription.nonEmpty ?? "Unable to start recording.")
-                    )
-                )
+                let capabilityError = CapabilityError(providerError: error)
+                await send(.transcriptionEvent(.error(capabilityError)))
             } catch {
                 logger.error("Failed to start audio recording", metadata: ["error": "\(error)"])
-                await send(.transcriptionEvent(.error("Unable to start recording.")))
+                let capabilityError = CapabilityError(
+                    code: .unknown,
+                    message: "Unable to start recording.",
+                    details: ["reason": String(describing: error)]
+                )
+                await send(.transcriptionEvent(.error(capabilityError)))
             }
         }
         .cancellable(id: CancelID.transcription, cancelInFlight: true)
