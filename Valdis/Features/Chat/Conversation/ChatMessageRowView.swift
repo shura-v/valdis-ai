@@ -148,7 +148,8 @@ extension ChatMessageRowView {
             let generator = UINotificationFeedbackGenerator()
             generator.notificationOccurred(.success)
             withAnimation { showCopyToast = true }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 1_200_000_000)
                 withAnimation { showCopyToast = false }
             }
         #endif

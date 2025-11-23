@@ -3,7 +3,7 @@ import SwiftUI
 enum Keyboard {
     static func dismiss() {
         #if os(iOS)
-        DispatchQueue.main.async {
+        Task { @MainActor in
             guard
                 let scene = UIApplication.shared.connectedScenes
                     .compactMap({ $0 as? UIWindowScene })

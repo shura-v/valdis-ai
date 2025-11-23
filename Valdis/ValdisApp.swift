@@ -168,6 +168,9 @@ struct RealValdisApp: App {
                 providerInstances: storageClient.providerInstances,
                 storageSelections: storageClient.selections,
             )
+            Task {
+                await capabilitySessions.bootstrapObservers()
+            }
             self.capabilitySessions = capabilitySessions
             self.capabilitySessionStateRegistry = capabilitySessionStateRegistry
             let capabilitySessionRegistryClient = CapabilitySessionRegistryClient.live(registry: capabilitySessions)

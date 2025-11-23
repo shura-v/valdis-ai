@@ -1,11 +1,57 @@
+//  For licensing see accompanying LICENSE.md file.
+//  Copyright © 2024 Argmax, Inc. All rights reserved.
+
 import Foundation
 @preconcurrency import WhisperKit
 
 public enum LiveAudioStreamEvent: Sendable {
     case started
-    case transcript(text: String, silence: Duration)
+    case transcript(text: String)
     case finished
-    case error(String)
+    case error(LiveAudioStreamTranscriberError)
+}
+
+public struct LiveAudioStreamTranscriberError: Swift.Error, Equatable, Sendable {
+    public enum Code: String, Equatable, Sendable {
+        case unknown
+        case microphonePermissionDenied
+        case microphoneDisconnected
+        case microphoneInputSilent
+        case streamingLoopFailed
+        case chunkTranscriptionFailed
+        case startFailed
+    }
+
+    public var code: Code
+    public var details: [String: String]
+    public var customMessage: String?
+
+    public init(code: Code = .unknown, message: String? = nil, details: [String: String] = [:]) {
+        self.code = code
+        self.customMessage = message
+        self.details = details
+    }
+
+    public var message: String {
+        if let custom = customMessage { return custom }
+
+        switch code {
+        case .unknown:
+            return "Unknown error."
+        case .microphonePermissionDenied:
+            return "Microphone access was not granted."
+        case .microphoneDisconnected:
+            return "Microphone disconnected."
+        case .microphoneInputSilent:
+            return "Microphone input produced no audio."
+        case .streamingLoopFailed:
+            return "Streaming transcription failed."
+        case .chunkTranscriptionFailed:
+            return "Unable to transcribe audio."
+        case .startFailed:
+            return "Unable to start transcription."
+        }
+    }
 }
 
 public typealias LiveAudioStreamTranscriberCallback = @Sendable (LiveAudioStreamEvent) -> Void
@@ -66,7 +112,9 @@ public actor LiveAudioStreamTranscriber {
         guard isRecording == false else { return }
         didEmitError = false
         guard await AudioProcessor.requestRecordPermission() else {
-            emitErrorOnce("Microphone access was not granted.")
+            emitErrorOnce(
+                LiveAudioStreamTranscriberError(code: .microphonePermissionDenied)
+            )
             return
         }
         isRecording = true
@@ -89,7 +137,9 @@ public actor LiveAudioStreamTranscriber {
                 break
             } catch {
                 stopRecordingInternal()
-                emitErrorOnce("Streaming transcription failed.")
+                emitErrorOnce(
+                    LiveAudioStreamTranscriberError(code: .streamingLoopFailed)
+                )
                 break
             }
             try? await Task.sleep(nanoseconds: pollIntervalNanoseconds)
@@ -122,15 +172,15 @@ public actor LiveAudioStreamTranscriber {
         if let start = silenceBeganAt {
             let elapsed = clock.now - start
             if elapsed >= silenceDelay {
-                try await flushPendingSamples(silence: elapsed)
+                try await flushPendingSamples()
             }
         } else {
             silenceBeganAt = clock.now
         }
     }
 
-    private func flushPendingSamples(force: Bool = false, silence: Duration = .zero) async throws {
-        guard hasPendingSpeech || force else { return }
+    private func flushPendingSamples() async throws {
+        guard hasPendingSpeech else { return }
         let samples = audioProcessor.audioSamples
         guard samples.count > lastSampleOffset else { return }
         let chunk = Array(samples[lastSampleOffset..<samples.count])
@@ -148,9 +198,11 @@ public actor LiveAudioStreamTranscriber {
             silenceBeganAt = nil
             emitStartedEventIfNeeded()
             guard text.isEmpty == false else { return }
-            eventHandler?(.transcript(text: text, silence: silence))
+            eventHandler?(.transcript(text: text))
         } catch {
-            emitErrorOnce("Unable to transcribe audio.")
+            emitErrorOnce(
+                LiveAudioStreamTranscriberError(code: .chunkTranscriptionFailed)
+            )
             throw error
         }
     }
@@ -185,10 +237,10 @@ public actor LiveAudioStreamTranscriber {
         }
     }
 
-    private func emitErrorOnce(_ message: String) {
+    private func emitErrorOnce(_ error: LiveAudioStreamTranscriberError) {
         guard didEmitError == false else { return }
         didEmitError = true
-        eventHandler?(.error(message))
+        eventHandler?(.error(error))
     }
 
     private static func shouldStopEarly(

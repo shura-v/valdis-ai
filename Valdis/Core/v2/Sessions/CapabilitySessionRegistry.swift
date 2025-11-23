@@ -70,8 +70,6 @@ actor CapabilitySessionRegistry {
     let logger: Logger
     let providerInstances: StorageProviderInstancesClient
     let storageSelections: StorageSelectionClient
-    private let observeStorage: Bool
-    nonisolated(unsafe) private var bootstrapTask: Task<Void, Never>?
 
     var selectedLlmProvider: ProviderSnapshot?
     var selectedSttProvider: ProviderSnapshot?
@@ -102,7 +100,6 @@ actor CapabilitySessionRegistry {
         providerInstances: StorageProviderInstancesClient = .noop,
         storageSelections: StorageSelectionClient = .noop,
         logger: Logger = Logger(label: "CapabilitySessions"),
-        observeStorage: Bool = true
     ) {
         self.llmFactory = llmFactory
         self.sttFactory = sttFactory
@@ -112,27 +109,6 @@ actor CapabilitySessionRegistry {
         self.logger = logger
         self.storageSelections = storageSelections
         self.providerInstances = providerInstances
-        self.observeStorage = observeStorage
-        self.bootstrapTask = nil
-
-        if observeStorage {
-            bootstrapTask = Task { [weak self] in
-                guard let self else { return }
-                await self.bootstrapSelectionObservers()
-            }
-        }
-    }
-
-    deinit {
-        bootstrapTask?.cancel()
-        observers.values.forEach { $0.finish() }
-        observers.removeAll()
-        periodicProbeTasks.values.forEach { $0.cancel() }
-        periodicProbeTasks.removeAll()
-        selectionObservationTasks.values.forEach { $0.cancel() }
-        selectionObservationTasks.removeAll()
-        providerObservationTasks.values.forEach { $0.cancel() }
-        providerObservationTasks.removeAll()
     }
 
     func events() -> AsyncStream<CapabilitySessionRegistryEvent> {
@@ -143,8 +119,6 @@ actor CapabilitySessionRegistry {
     }
 
     func _testAwaitBootstrap() async {
-        guard observeStorage, let bootstrapTask else { return }
-        await bootstrapTask.value
         await bootstrapReady()
     }
 

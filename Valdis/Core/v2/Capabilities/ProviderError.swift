@@ -18,3 +18,17 @@ extension ProviderError: LocalizedError {
         }
     }
 }
+
+extension CapabilityError {
+    init(providerError: ProviderError) {
+        switch providerError {
+        case let .capabilityUnavailable(reason):
+            self.init(code: .capabilityUnavailable, message: reason)
+        case let .operationFailed(reason):
+            self.init(code: .unknown, message: reason)
+        case let .unsupportedCombination(storageKind, connectionType):
+            let message = "Unsupported combination: storage=\(storageKind.rawValue), connection=\(connectionType.rawValue)"
+            self.init(code: .capabilityUnavailable, message: message)
+        }
+    }
+}

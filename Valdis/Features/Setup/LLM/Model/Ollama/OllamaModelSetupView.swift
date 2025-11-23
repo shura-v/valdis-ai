@@ -32,7 +32,8 @@ struct OllamaModelSetupView: View {
             inventoryIDs: sessionState?.inventory.map(\.id) ?? []
         )
 
-        return content
+        return
+            content
             .task {
                 await store.send(.task).finish()
             }
@@ -58,13 +59,15 @@ struct OllamaModelSetupView: View {
         } else {
             Group {
                 modelPicker
-                refreshButton
+                if store.showsContextControls {
+                    contextLengthControl
+                }
             }
         }
     }
 
     private var loadingState: some View {
-        VStack(spacing: 8) {
+        Group {
             ProgressView()
                 .progressViewStyle(.circular)
                 .controlSize(.large)
@@ -78,7 +81,7 @@ struct OllamaModelSetupView: View {
     }
 
     private func errorState(message: String) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
+        Group {
             Label(
                 "No response from your llama. Maybe it’s chewing grass… 🦙🌱 \(message)",
                 systemImage: "xmark.octagon.fill"
@@ -93,7 +96,7 @@ struct OllamaModelSetupView: View {
     }
 
     private var emptyState: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        Group {
             Label(
                 "Try `ollama pull` and press Refresh.",
                 systemImage: "exclamationmark.triangle.fill"
@@ -103,22 +106,26 @@ struct OllamaModelSetupView: View {
     }
 
     private var modelPicker: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Picker(
-                "Model",
-                selection: Binding(
-                    get: { store.currentSelection },
-                    set: { store.send(.selectModel($0.nonEmpty)) }
-                )
-            ) {
-                if let missing = store.missingPreviouslySelectedModel {
-                    Text(missing).tag(missing)
+        Group {
+            HStack {
+                Picker(
+                    "Model",
+                    selection: Binding(
+                        get: { store.currentSelection },
+                        set: { store.send(.selectModel($0.nonEmpty)) }
+                    )
+                ) {
+                    if let missing = store.missingPreviouslySelectedModel {
+                        Text(missing).tag(missing)
+                    }
+                    ForEach(store.models, id: \.id) { model in
+                        Text(model.displayName).tag(model.id)
+                    }
                 }
-                ForEach(store.models, id: \.id) { model in
-                    Text(model.displayName).tag(model.id)
-                }
+                .disabled(store.isLoading || store.provider == nil)
+
+                refreshButtonSmall
             }
-            .disabled(store.isLoading || store.provider == nil)
 
             if store.missingPreviouslySelectedModel == store.selectedModel {
                 Label(
@@ -131,7 +138,7 @@ struct OllamaModelSetupView: View {
 
     private var refreshButton: some View {
         HStack(spacing: 8) {
-            Button("Refresh list") {
+            Button("Refresh") {
                 store.send(.refreshModels(forceRefresh: true))
             }
 
@@ -140,6 +147,45 @@ struct OllamaModelSetupView: View {
                     .progressViewStyle(.circular)
                     .controlSize(.small)
             }
+        }
+    }
+
+    private var refreshButtonSmall: some View {
+        HStack(spacing: 8) {
+            Button(action: {
+                store.send(.refreshModels(forceRefresh: true))
+            }) {
+                Image(systemName: "arrow.clockwise")
+            }
+            .disabled(store.isLoading)
+        }
+    }
+
+    private var contextLengthControl: some View {
+        HStack {
+            Slider(
+                value: Binding(
+                    get: { Double(store.contextSliderValue) },
+                    set: { store.send(.updateContextWindowTokens(Int($0.rounded()))) }
+                ),
+                in: Double(
+                    LLMSelectionFeature.State.minContextWindowTokens
+                )...Double(LLMSelectionFeature.State.maxContextWindowTokens),
+                step: Double(LLMSelectionFeature.State.contextWindowStep),
+                label: {
+                    Text("Context length")
+                },
+                onEditingChanged: { isEditing in
+                    if !isEditing {
+                        store.send(.commitContextWindowTokens)
+                    }
+                }
+            )
+            .disabled(!store.isContextSliderEnabled)
+
+            Text(store.contextLengthDisplay)
+                .font(.callout)
+                .foregroundStyle(.secondary)
         }
     }
 

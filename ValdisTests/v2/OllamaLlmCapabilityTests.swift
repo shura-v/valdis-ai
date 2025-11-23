@@ -93,6 +93,7 @@ final class OllamaLlmCapabilityTests: XCTestCase {
                     XCTAssertEqual(payload.messages.count, history.count)
                     XCTAssertEqual(payload.messages.first?.content, "Hi")
                     XCTAssertFalse(payload.stream)
+                    XCTAssertEqual(payload.options?.num_ctx, 32_768)
                     let response = HTTPURLResponse(
                         url: request.url!,
                         statusCode: 200,
@@ -129,6 +130,7 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             items: [ConversationItemsCreateEvent.Item(text: "Hi", id: messageID)],
             prompt: "Hi",
             modelID: "llama",
+            params: LLMParams(contextWindowTokens: 32_768),
             history: history
         )
 
@@ -388,9 +390,14 @@ private struct TestChatRequest: Decodable {
         let content: String
     }
 
+    struct Options: Decodable {
+        let num_ctx: Int
+    }
+
     let model: String
     let messages: [Message]
     let stream: Bool
+    let options: Options?
 }
 
 private struct StubRestConnection: RestConnection {

@@ -1,14 +1,12 @@
 import AVFoundation
 import Dependencies
 import Logging
-@preconcurrency import WhisperKit
+import WhisperKit
 import XCTestDynamicOverlay
 
 struct WhisperTranscriberClient: Sendable {
-    var prepare: @Sendable (_ configuration: Configuration) async throws -> Void
-    var startRecording: @Sendable () async throws -> AsyncStream<TranscriptionEvent>
+    var startRecording: @Sendable (_ configuration: Configuration) async throws -> AsyncStream<TranscriptionEvent>
     var stopRecording: @Sendable () async -> Void
-    var reset: @Sendable () async -> Void
 }
 
 extension WhisperTranscriberClient {
@@ -17,102 +15,67 @@ extension WhisperTranscriberClient {
         var languageCode: String?
         var modelFolder: URL
     }
-
-    struct AudioBuffer: Equatable, Sendable {
-        var samples: [Float]
-        var sampleRate: Double
-    }
 }
 
 extension WhisperTranscriberClient {
-    enum WhisperTranscriberError: Swift.Error, Equatable, Sendable {
-        case invalidModelSelection
-        case microphonePermissionDenied
-        case microphoneUnavailable
-        case notPrepared
-        case recordingAlreadyRunning
-        case tokenizerUnavailable
-        case unsupportedSampleRate(Double)
-    }
-
     static func live(
         logger: Logger = Logger(label: "Dependencies.WhisperTranscriber")
     ) -> Self {
         let runtime = WhisperTranscriberRuntime(logger: logger)
         return Self(
-            prepare: { configuration in
-                try await runtime.prepare(configuration: configuration)
-            },
-            startRecording: {
-                try await runtime.startRecording()
+            startRecording: { configuration in
+                try await runtime.startRecording(configuration: configuration)
             },
             stopRecording: {
                 await runtime.stopRecording()
-            },
-            reset: {
-                await runtime.reset()
             }
         )
     }
 
     static func test(
-        prepare: @escaping @Sendable (_ configuration: Configuration) async throws -> Void = { _ in },
-        startRecording: @escaping @Sendable () async throws -> AsyncStream<TranscriptionEvent> = {
-            AsyncStream { continuation in
-                continuation.finish()
-            }
-        },
-        stopRecording: @escaping @Sendable () async -> Void = {},
-        reset: @escaping @Sendable () async -> Void = {}
+        startRecording:
+            @escaping @Sendable (_ configuration: Configuration) async throws -> AsyncStream<TranscriptionEvent> = {
+                _ in
+                AsyncStream { continuation in
+                    continuation.finish()
+                }
+            },
+        stopRecording: @escaping @Sendable () async -> Void = {}
     ) -> Self {
         Self(
-            prepare: prepare,
             startRecording: startRecording,
-            stopRecording: stopRecording,
-            reset: reset
+            stopRecording: stopRecording
         )
     }
 
     static let unimplemented = Self(
-        prepare: { _ in
-            XCTFail("WhisperTranscriberClient.prepare is unimplemented")
-        },
-        startRecording: {
+        startRecording: { _ in
             XCTFail("WhisperTranscriberClient.startRecording is unimplemented")
             return AsyncStream { $0.finish() }
         },
         stopRecording: {
             XCTFail("WhisperTranscriberClient.stopRecording is unimplemented")
         },
-        reset: {
-            XCTFail("WhisperTranscriberClient.reset is unimplemented")
-        }
     )
-}
-
-extension WhisperTranscriberClient {
 }
 
 private final actor WhisperTranscriberRuntime {
     private let logger: Logger
 
-    private var kit: WhisperKit?
     private var languageCode: String?
-    private var transcriber: LiveAudioStreamTranscriber?
+    private var activeTranscriber: LiveAudioStreamTranscriber?
+    private var hasStarted: Bool = false
 
     private struct RecordingContext {
-        let id: UUID
-        var transcriber: LiveAudioStreamTranscriber
         let continuation: AsyncStream<TranscriptionEvent>.Continuation
-        var task: Task<Void, Never>?
-        var hasStarted: Bool
-        var nextSegmentID: Int
+        var task: Task<Void, Never>
     }
-    private var contexts: [UUID: RecordingContext] = [:]
-    private var activeContextID: UUID?
-    private var currentConfiguration: WhisperTranscriberClient.Configuration?
+    private var activeContext: RecordingContext?
     private var startWatchdogTask: Task<Void, Never>?
     private let startWatchdogTimeoutNanoseconds: UInt64 = 7_000_000_000
+    #if os(iOS)
+        private var routeChangeObserver: NSObjectProtocol?
+    #endif
 
     init(logger: Logger) {
         self.logger = logger
@@ -123,161 +86,48 @@ private final actor WhisperTranscriberRuntime {
                 await self.handleAudioEngineConfigChange()
             }
         }
+        #if os(iOS)
+            subscribeToRouteChanges()
+        #endif
     }
 
-    func prepare(configuration: WhisperTranscriberClient.Configuration) async throws {
-        if let currentConfiguration, currentConfiguration == configuration, kit != nil {
-            return
-        }
+    deinit {
+        #if os(iOS)
+            if let observer = routeChangeObserver {
+                NotificationCenter.default.removeObserver(observer)
+            }
+        #endif
+    }
+
+    func startRecording(configuration: WhisperTranscriberClient.Configuration) async throws -> AsyncStream<
+        TranscriptionEvent
+    > {
         await stopRecording()
         let modelID = configuration.modelID
         let modelFolder = configuration.modelFolder
-        kit = nil
         languageCode = configuration.languageCode
 
         let config = WhisperKitConfig(
             model: modelID,
             modelFolder: modelFolder.path,
-            audioProcessor: WhisperAudioProcessor(),
             verbose: true,
             logLevel: .info,
             prewarm: false,
             load: true,
-            download: false,
+            download: false
         )
-        let runtime = try await WhisperKit(config)
 
-        kit = runtime
-        currentConfiguration = configuration
-        transcriber = nil
-    }
-
-    func startRecording() async throws -> AsyncStream<TranscriptionEvent> {
-        guard let kit else {
-            throw WhisperTranscriberClient.WhisperTranscriberError.notPrepared
-        }
-        guard activeContextID == nil else {
-            throw WhisperTranscriberClient.WhisperTranscriberError.recordingAlreadyRunning
-        }
+        let kit = try await WhisperKit(config)
+        activeTranscriber = nil
         guard let tokenizer = kit.tokenizer else {
-            throw WhisperTranscriberClient.WhisperTranscriberError.tokenizerUnavailable
+            throw CapabilityError(code: .tokenizerUnavailable)
         }
+
+        // Ensure microphone before model load / prewarm
         try ensureAudioInputAvailable()
 
-        let streamID = UUID()
-
-        let transcriber = try makeTranscriber(
-            streamID: streamID,
-            tokenizer: tokenizer
-        )
-        let stream = AsyncStream<TranscriptionEvent> { continuation in
-            continuation.onTermination = { [weak self] _ in
-                guard let self else { return }
-                Task {
-                    await self.stopRecording(targetID: streamID)
-                }
-            }
-        self.contexts[streamID] = RecordingContext(
-            id: streamID,
-            transcriber: transcriber,
-            continuation: continuation,
-            task: nil,
-            hasStarted: false,
-            nextSegmentID: 0
-        )
-            self.activeContextID = streamID
-            let task = Task { [weak self] in
-                guard let self else { return }
-                var didStart = false
-                do {
-                    try await transcriber.startStreamTranscription()
-                    didStart = true
-                } catch is CancellationError {
-                    self.logger.debug("Recording task cancelled")
-                } catch {
-                    self.logger.error(
-                        "Streaming transcription failed",
-                        metadata: ["error": "\(error)"]
-                    )
-                    await self.emitError("Unable to start transcription.", streamID: streamID)
-                    await self.resetTranscriberAfterFailure(streamID: streamID)
-                }
-                if didStart == false {
-                    await self.emitError("Unable to start transcription.", streamID: streamID)
-                }
-                await self.finishContext(id: streamID)
-            }
-            self.updateContext(streamID) { context in
-                context.task = task
-            }
-            self.scheduleStartWatchdog(for: streamID)
-        }
-
-        return stream
-    }
-
-    func stopRecording(targetID: UUID? = nil) async {
-        let streamID = targetID ?? activeContextID
-        guard let streamID, let context = contexts[streamID] else { return }
-        if activeContextID == streamID {
-            activeContextID = nil
-        }
-        // `.started` is UI-only; we always tear down the transcriber so warmup cancels release the mic.
-        let metadata: Logger.Metadata = ["streamId": .string(streamID.uuidString)]
-        if context.hasStarted {
-            logger.info("Stopping audio transcriber", metadata: metadata)
-        } else {
-            logger.debug("Stopping warmup audio transcriber", metadata: metadata)
-        }
-        await context.transcriber.stopStreamTranscription()
-        context.task?.cancel()
-        await context.task?.value
-        await finishContext(id: streamID)
-    }
-
-    func reset() async {
-        await stopRecording()
-        kit = nil
-        languageCode = nil
-    }
-
-    private func resetTranscriberAfterFailure(streamID: UUID) {
-        guard activeContextID == streamID || contexts.isEmpty else { return }
-        logger.debug(
-            "Resetting audio transcriber after failure",
-            metadata: ["streamId": .string(streamID.uuidString)]
-        )
-        transcriber = nil
-        if activeContextID == streamID {
-            activeContextID = nil
-        }
-    }
-
-    private func ensureAudioInputAvailable() throws {
-        #if os(macOS)
-            let availableInputs = AudioProcessor.getAudioDevices()
-            guard availableInputs.isEmpty == false else {
-                logger.error("No audio input devices detected")
-                throw WhisperTranscriberClient.WhisperTranscriberError.microphoneUnavailable
-            }
-            logger.info("Audio inputs", metadata: ["inputs": .string(describeInputs(availableInputs))])
-        #endif
-    }
-
-    private func makeTranscriber(
-        streamID: UUID,
-        tokenizer: any WhisperTokenizer
-    ) throws -> LiveAudioStreamTranscriber {
-        guard let kit else {
-            throw WhisperTranscriberClient.WhisperTranscriberError.notPrepared
-        }
-        let eventHandler: LiveAudioStreamTranscriberCallback = { [weak self] event in
-            guard let self else { return }
-            Task {
-                await self.handleTranscriberEvent(contextID: streamID, event: event)
-            }
-        }
-        let created = LiveAudioStreamTranscriber(
+        // Create our live transcriber
+        let transcriber = LiveAudioStreamTranscriber(
             audioEncoder: kit.audioEncoder,
             featureExtractor: kit.featureExtractor,
             segmentSeeker: kit.segmentSeeker,
@@ -285,31 +135,107 @@ private final actor WhisperTranscriberRuntime {
             tokenizer: tokenizer,
             audioProcessor: kit.audioProcessor,
             decodingOptions: decodingOptions(),
-            eventHandler: eventHandler
+            eventHandler: { [weak self] event in
+                guard let self else { return }
+                Task {
+                    await self.handleTranscriberEvent(event: event)
+                }
+            }
         )
-        transcriber = created
-        updateContext(streamID) { context in
-            context.transcriber = created
+        self.activeTranscriber = transcriber
+
+        return AsyncStream<TranscriptionEvent> { continuation in
+            continuation.onTermination = { [weak self] _ in
+                Task {
+                    await self?.stopRecording()
+                }
+            }
+            self.hasStarted = false
+            self.activeContext = RecordingContext(
+                continuation: continuation,
+                task: Task { [weak self] in
+                    guard let self else { return }
+                    do {
+                        try await transcriber.startStreamTranscription()
+                    } catch is CancellationError {} catch {
+                        await self.emitError(
+                            CapabilityError(code: .internalTranscriptionError)
+                        )
+                    }
+                    await self.stopRecording()
+                },
+            )
+            self.scheduleStartWatchdog()
         }
-        logger.debug(
-            "Created audio transcriber",
-            metadata: ["streamId": .string(streamID.uuidString)]
-        )
-        return created
     }
 
-    private func cleanupTranscriberIfIdle() {
-        guard contexts.isEmpty else { return }
-        if transcriber != nil {
-            logger.debug("Disposing audio transcriber after stream finished")
+    func stopRecording() async {
+        cancelStartWatchdog()
+
+        if let context = activeContext {
+            context.task.cancel()
+            context.continuation.yield(.finished)
+            context.continuation.finish()
+            activeContext = nil
         }
-        transcriber = nil
+
+        if let transcriber = activeTranscriber {
+            await transcriber.stopStreamTranscription()
+            activeTranscriber = nil
+        }
+
+        languageCode = nil
+    }
+
+    private func ensureAudioInputAvailable() throws {
+        #if os(macOS)
+            let availableInputs = AudioProcessor.getAudioDevices()
+            guard availableInputs.isEmpty == false else {
+                logger.error("No audio input devices detected")
+                throw CapabilityError(code: .microphoneUnavailable)
+            }
+            logger.info("Audio inputs", metadata: ["inputs": .string(describeInputs(availableInputs))])
+        #endif
     }
 
     private func handleAudioEngineConfigChange() async {
         logger.debug("Audio engine configuration changed")
-        // await reset()
+        await stopRecording()
     }
+
+    #if os(iOS)
+        private func subscribeToRouteChanges() {
+            routeChangeObserver = NotificationCenter.default.addObserver(
+                forName: AVAudioSession.routeChangeNotification,
+                object: nil,
+                queue: nil
+            ) { [weak self] notification in
+                guard let self else { return }
+                Task {
+                    await self.handleRouteChange(notification: notification)
+                }
+            }
+        }
+
+        private func handleRouteChange(notification: Notification) async {
+            let reasonValue = notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt
+            let reason = reasonValue.flatMap { AVAudioSession.RouteChangeReason(rawValue: $0) }
+            let hasInput = AVAudioSession.sharedInstance().currentRoute.inputs?.isEmpty == false
+            if reason == .oldDeviceUnavailable || reason == .categoryChange || hasInput == false {
+                guard let context = activeContext else { return }
+                logger.warning(
+                    "Audio route changed, stopping transcription",
+                    metadata: ["reason": .string(reason.map { String(describing: $0) } ?? "unknown")]
+                )
+                let error = CapabilityError(
+                    code: .microphoneUnavailable,
+                    message: "Microphone disconnected."
+                )
+                context.continuation.yield(.error(error))
+                await stopRecording()
+            }
+        }
+    #endif
 
     private static func ensureModelFolder() -> URL {
         InstallableResource.ensureBaseURL(capability: .stt, providerKind: .whisper)
@@ -332,42 +258,18 @@ extension WhisperTranscriberRuntime {
         return options
     }
 
-    fileprivate func emitError(_ message: String, streamID: UUID) async {
-        guard let context = contexts[streamID] else { return }
-        context.continuation.yield(.error(message))
-        await finishContext(id: streamID)
+    fileprivate func emitError(_ error: CapabilityError) async {
+        guard let context = activeContext else { return }
+        context.continuation.yield(.error(error))
+        await stopRecording()
     }
 
-    private func finishContext(id: UUID) async {
-        guard let context = contexts.removeValue(forKey: id) else { return }
-        await finishContext(id: id, context: context)
-    }
-
-    private func finishContext(id: UUID, context: RecordingContext) async {
-        if activeContextID == id {
-            activeContextID = nil
-        }
-        cancelStartWatchdog()
-        context.continuation.yield(.finished)
-        context.continuation.finish()
-        cleanupTranscriberIfIdle()
-    }
-
-    private func updateContext(
-        _ id: UUID,
-        with update: (inout RecordingContext) -> Void
-    ) {
-        guard var context = contexts[id] else { return }
-        update(&context)
-        contexts[id] = context
-    }
-
-    private func scheduleStartWatchdog(for streamID: UUID) {
+    private func scheduleStartWatchdog() {
         startWatchdogTask?.cancel()
         startWatchdogTask = Task { [weak self] in
             guard let self else { return }
             try? await Task.sleep(nanoseconds: startWatchdogTimeoutNanoseconds)
-            await self.handleStartWatchdog(streamID: streamID)
+            await self.handleStartWatchdog()
         }
     }
 
@@ -376,62 +278,44 @@ extension WhisperTranscriberRuntime {
         startWatchdogTask = nil
     }
 
-    private func handleStartWatchdog(streamID: UUID) async {
-        guard let context = contexts[streamID], context.hasStarted == false else { return }
-        logger.error(
-            "Microphone stream failed to start",
-            metadata: ["streamId": .string(streamID.uuidString)]
-        )
-        context.continuation.yield(.error("Microphone input produced no audio."))
-        await stopRecording(targetID: streamID)
+    private func handleStartWatchdog() async {
+        guard let context = activeContext, hasStarted == false else { return }
+        logger.error("Microphone stream failed to start")
+        let error = CapabilityError(code: .microphoneInputSilent)
+        context.continuation.yield(.error(error))
+        await stopRecording()
     }
 
     fileprivate func handleTranscriberEvent(
-        contextID: UUID,
         event: LiveAudioStreamEvent
     ) async {
-        guard var context = contexts[contextID] else { return }
+        guard let context = activeContext else { return }
 
         switch event {
         case .started:
-            if context.hasStarted == false {
-                context.hasStarted = true
-                contexts[contextID] = context
+            if hasStarted == false {
+                hasStarted = true
+                activeContext = context
                 cancelStartWatchdog()
                 context.continuation.yield(.started)
             }
 
-        case let .transcript(text, silence):
-            let segmentID = context.nextSegmentID
-            context.nextSegmentID += 1
-            contexts[contextID] = context
+        case .transcript(let text):
+            activeContext = context
             let snapshot = TranscriptionEvent.Snapshot(
-                transcripts: [TranscriptionEvent.Segment(id: segmentID, text: text)],
+                transcripts: [TranscriptionEvent.Segment(text: text)],
                 languageCode: languageCode
             )
             context.continuation.yield(.transcriptedSegments(snapshot))
-            logger.debug(
-                "Whisper chunk emitted",
-                metadata: [
-                    "streamId": .string(contextID.uuidString),
-                    "silenceSeconds": .string(formatSilence(silence))
-                ]
-            )
 
         case .finished:
-            await finishContext(id: contextID)
+            await stopRecording()
 
-        case let .error(message):
-            context.continuation.yield(.error(message))
-            await finishContext(id: contextID)
+        case .error(let liveError):
+            let capabilityError = CapabilityError(liveTranscriberError: liveError)
+            context.continuation.yield(.error(capabilityError))
+            await stopRecording()
         }
-    }
-
-    private func formatSilence(_ duration: Duration) -> String {
-        let components = duration.components
-        let seconds = Double(components.seconds)
-            + Double(components.attoseconds) / 1_000_000_000_000_000_000
-        return String(format: "%.2f", seconds)
     }
 }
 
@@ -445,5 +329,24 @@ extension DependencyValues {
     var whisperTranscriber: WhisperTranscriberClient {
         get { self[WhisperTranscriberClientKey.self] }
         set { self[WhisperTranscriberClientKey.self] = newValue }
+    }
+}
+
+private extension CapabilityError {
+    init(liveTranscriberError error: LiveAudioStreamTranscriberError) {
+        let code: CapabilityError.Code
+        switch error.code {
+        case .unknown:
+            code = .unknown
+        case .microphonePermissionDenied:
+            code = .microphonePermissionDenied
+        case .microphoneDisconnected:
+            code = .microphoneUnavailable
+        case .microphoneInputSilent:
+            code = .microphoneInputSilent
+        case .streamingLoopFailed, .chunkTranscriptionFailed, .startFailed:
+            code = .internalTranscriptionError
+        }
+        self.init(code: code, message: error.message, details: error.details)
     }
 }
