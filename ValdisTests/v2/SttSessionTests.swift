@@ -59,7 +59,7 @@ final class SttSessionTests: XCTestCase {
         )
         let payload = SttTranscriptionStreamEvent(
             transcriptionID: transcriptionID,
-            event: .partial(snapshotEvent)
+            event: .transcriptedSegments(snapshotEvent)
         )
         capability.send(.transcription(payload))
 

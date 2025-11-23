@@ -155,19 +155,18 @@ struct ChatAudioFeature {
                 state.error = nil
                 return .none
 
-            case let .transcriptionEvent(.snapshot(snapshot)):
+            case let .transcriptionEvent(.transcriptedSegments(snapshot)):
                 logger.debug(
-                    "Transcription partial",
+                    "Transcripts",
                     metadata: [
                         "transcriptCount": .string("\(snapshot.transcripts.count)"),
                     ]
                 )
                 state.error = nil
-                let text = snapshot.text.trimmingCharacters(in: .whitespacesAndNewlines)
-                state.previewText = text
-                guard let message = text.nonEmpty else {
+                guard let message = snapshot.text.nonEmpty else {
                     return .none
                 }
+                state.previewText = message
                 return .send(.delegate(.sendMessage(message)))
 
             case .transcriptionEvent(.finished):

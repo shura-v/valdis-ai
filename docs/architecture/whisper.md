@@ -15,4 +15,4 @@ This note sketches how live audio chat flows from the UI down to WhisperKit and 
 - `WhisperSttCapability` → `WhisperTranscriberClient` (WhisperKit) — executes microphone/WhisperKit work and streams transcription snapshots upward as capability events.
 
 ## Event flow back up
-WhisperKit emits `TranscriptionEvent.partial/final/finished/error` → Whisper capability wraps them into `SttSessionEvent.transcription` (or `.error`) → `SttSession` broadcasts to subscribers → `ChatAudioFeature` consumes matching `transcriptionID` events to update UI state and auto-commit messages.
+Our transcriber now emits discrete transcript chunks (`TranscriptionEvent.snapshot`) whenever it detects a 1.5 s pause, plus `.started/.finished/.error` markers; the capability forwards those into `SttSessionEvent.transcription`, and `ChatAudioFeature` immediately forwards each chunk as a chat message.

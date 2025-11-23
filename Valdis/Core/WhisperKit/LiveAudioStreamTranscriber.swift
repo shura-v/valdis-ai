@@ -1,42 +1,33 @@
-// Reference copy of WhisperKit's AudioStreamTranscriber for inspection.
-// Compiles alongside the app for debugging/experiments; keep in sync with WhisperKit updates.
-
 import Foundation
 @preconcurrency import WhisperKit
 
-public extension LiveAudioStreamTranscriber {
-    struct State: Sendable {
-        public var isRecording: Bool = false
-        public var currentFallbacks: Int = 0
-        public var lastBufferSize: Int = 0
-        public var lastConfirmedSegmentEndSeconds: Float = 0
-        public var bufferEnergy: [Float] = []
-        public var currentText: String = ""
-        public var confirmedSegments: [TranscriptionSegment] = []
-        public var unconfirmedSegments: [TranscriptionSegment] = []
-        public var unconfirmedText: [String] = []
-    }
+public enum LiveAudioStreamEvent: Sendable {
+    case started
+    case transcript(text: String, silence: Duration)
+    case finished
+    case error(String)
 }
 
-public typealias LiveAudioStreamTranscriberCallback = @Sendable (LiveAudioStreamTranscriber.State, LiveAudioStreamTranscriber.State) -> Void
+public typealias LiveAudioStreamTranscriberCallback = @Sendable (LiveAudioStreamEvent) -> Void
 
-/// Responsible for streaming audio from the microphone, processing it, and transcribing it in real-time.
 public actor LiveAudioStreamTranscriber {
-    private var state: LiveAudioStreamTranscriber.State = .init() {
-        didSet {
-            stateChangeCallback?(oldValue, state)
-        }
-    }
-
-    private let stateChangeCallback: LiveAudioStreamTranscriberCallback?
-
-    private let requiredSegmentsForConfirmation: Int
-    private let useVAD: Bool
-    private let silenceThreshold: Float
-    private let compressionCheckWindow: Int
+    private let eventHandler: LiveAudioStreamTranscriberCallback?
     private let transcribeTask: TranscribeTask
     private let audioProcessor: any AudioProcessing
     private let decodingOptions: DecodingOptions
+    private let silenceThreshold: Float
+    private let compressionCheckWindow: Int
+    private let silenceDelay: Duration
+    private let pollIntervalNanoseconds: UInt64
+    private let clock = ContinuousClock()
+
+    private var isRecording = false
+    private var hasPendingSpeech = false
+    private var lastSampleOffset = 0
+    private var lastVadSampleOffset = 0
+    private var silenceBeganAt: ContinuousClock.Instant?
+    private var firstSampleCapturedAt: ContinuousClock.Instant?
+    private var didEmitStarted = false
 
     public init(
         audioEncoder: any AudioEncoding,
@@ -46,11 +37,11 @@ public actor LiveAudioStreamTranscriber {
         tokenizer: any WhisperTokenizer,
         audioProcessor: any AudioProcessing,
         decodingOptions: DecodingOptions,
-        requiredSegmentsForConfirmation: Int = 2,
         silenceThreshold: Float = 0.3,
         compressionCheckWindow: Int = 60,
-        useVAD: Bool = true,
-        stateChangeCallback: LiveAudioStreamTranscriberCallback?
+        silenceDelay: Duration = .milliseconds(500),
+        pollIntervalNanoseconds: UInt64 = 100_000_000,
+        eventHandler: LiveAudioStreamTranscriberCallback?
     ) {
         self.transcribeTask = TranscribeTask(
             currentTimings: TranscriptionTimings(),
@@ -64,141 +55,132 @@ public actor LiveAudioStreamTranscriber {
         )
         self.audioProcessor = audioProcessor
         self.decodingOptions = decodingOptions
-        self.requiredSegmentsForConfirmation = requiredSegmentsForConfirmation
         self.silenceThreshold = silenceThreshold
         self.compressionCheckWindow = compressionCheckWindow
-        self.useVAD = useVAD
-        self.stateChangeCallback = stateChangeCallback
+        self.silenceDelay = silenceDelay
+        self.pollIntervalNanoseconds = pollIntervalNanoseconds
+        self.eventHandler = eventHandler
     }
 
     public func startStreamTranscription() async throws {
-        guard !state.isRecording else { return }
+        guard isRecording == false else { return }
         guard await AudioProcessor.requestRecordPermission() else {
-            Logging.error("Microphone access was not granted.")
+            eventHandler?(.error("Microphone access was not granted."))
             return
         }
-        state.isRecording = true
-        try audioProcessor.startRecordingLive { [weak self] _ in
-            Task { [weak self] in
-                await self?.onAudioBufferCallback()
-            }
-        }
+        isRecording = true
+        didEmitStarted = false
+        firstSampleCapturedAt = nil
+        try audioProcessor.startRecordingLive { _ in }
         await realtimeLoop()
-        Logging.info("Realtime transcription has started")
     }
 
-    public func stopStreamTranscription() {
-        state.isRecording = false
+    public func stopStreamTranscription() async {
+        guard isRecording else { return }
+        isRecording = false
         audioProcessor.stopRecording()
-        Logging.info("Realtime transcription has ended")
+        eventHandler?(.finished)
+        hasPendingSpeech = false
+        silenceBeganAt = nil
+        lastSampleOffset = 0
+        lastVadSampleOffset = 0
+        firstSampleCapturedAt = nil
+        didEmitStarted = false
     }
 
     private func realtimeLoop() async {
-        while state.isRecording {
+        while isRecording {
             do {
-                try await transcribeCurrentBuffer()
+                try await monitorBuffer()
+            } catch is CancellationError {
+                break
             } catch {
-                Logging.error("Error: \(error.localizedDescription)")
+                eventHandler?(.error("Streaming transcription failed."))
                 break
             }
+            try? await Task.sleep(nanoseconds: pollIntervalNanoseconds)
         }
     }
 
-    private func onAudioBufferCallback() {
-        state.bufferEnergy = audioProcessor.relativeEnergy
-    }
+    private func monitorBuffer() async throws {
+        let samples = audioProcessor.audioSamples
+        let totalSamples = samples.count
+        let newVadSampleCount = totalSamples - lastVadSampleOffset
 
-    private func onProgressCallback(_ progress: TranscriptionProgress) {
-        let fallbacks = Int(progress.timings.totalDecodingFallbacks)
-        if progress.text.count < state.currentText.count {
-            if fallbacks == state.currentFallbacks {
-                state.unconfirmedText.append(state.currentText)
-            } else {
-                Logging.info("Fallback occured: \(fallbacks)")
+        if newVadSampleCount > 0 {
+            lastVadSampleOffset = totalSamples
+            if firstSampleCapturedAt == nil {
+                firstSampleCapturedAt = clock.now
             }
-        }
-        state.currentText = progress.text
-        state.currentFallbacks = fallbacks
-    }
-
-    private func transcribeCurrentBuffer() async throws {
-        // Retrieve the current audio buffer from the audio processor
-        let currentBuffer = audioProcessor.audioSamples
-
-        // Calculate the size and duration of the next buffer segment
-        let nextBufferSize = currentBuffer.count - state.lastBufferSize
-        let nextBufferSeconds = Float(nextBufferSize) / Float(WhisperKit.sampleRate)
-
-        // Only run the transcribe if the next buffer has at least 1 second of audio
-        guard nextBufferSeconds > 1 else {
-            if state.currentText == "" {
-                state.currentText = "Waiting for speech..."
-            }
-            return try await Task.sleep(nanoseconds: 100_000_000) // sleep for 100ms for next buffer
-        }
-
-        if useVAD {
+            emitStartedEventIfNeeded()
+            let seconds = Float(newVadSampleCount) / Float(WhisperKit.sampleRate)
             let voiceDetected = AudioProcessor.isVoiceDetected(
                 in: audioProcessor.relativeEnergy,
-                nextBufferInSeconds: nextBufferSeconds,
+                nextBufferInSeconds: seconds,
                 silenceThreshold: silenceThreshold
             )
-            // Only run the transcribe if the next buffer has voice
-            if !voiceDetected {
-                Logging.debug("No voice detected, skipping transcribe")
-                if state.currentText == "" {
-                    state.currentText = "Waiting for speech..."
-                }
-                // Sleep for 100ms and check the next buffer
-                return try await Task.sleep(nanoseconds: 100_000_000)
+            if voiceDetected {
+                hasPendingSpeech = true
+                silenceBeganAt = nil
+                return
             }
         }
 
-        // Run transcribe
-        state.lastBufferSize = currentBuffer.count
+        guard hasPendingSpeech else { return }
 
-        let transcription = try await transcribeAudioSamples(Array(currentBuffer))
-
-        state.currentText = ""
-        state.unconfirmedText = []
-        let segments = transcription.segments
-
-        // Logic for moving segments to confirmedSegments
-        if segments.count > requiredSegmentsForConfirmation {
-            // Calculate the number of segments to confirm
-            let numberOfSegmentsToConfirm = segments.count - requiredSegmentsForConfirmation
-
-            // Confirm the required number of segments
-            let confirmedSegmentsArray = Array(segments.prefix(numberOfSegmentsToConfirm))
-            let remainingSegments = Array(segments.suffix(requiredSegmentsForConfirmation))
-
-            // Update lastConfirmedSegmentEnd based on the last confirmed segment
-            if let lastConfirmedSegment = confirmedSegmentsArray.last, lastConfirmedSegment.end > state.lastConfirmedSegmentEndSeconds {
-                state.lastConfirmedSegmentEndSeconds = lastConfirmedSegment.end
-
-                // Add confirmed segments to the confirmedSegments array
-                if !state.confirmedSegments.contains(confirmedSegmentsArray) {
-                    state.confirmedSegments.append(contentsOf: confirmedSegmentsArray)
-                }
+        if let start = silenceBeganAt {
+            let elapsed = clock.now - start
+            if elapsed >= silenceDelay {
+                try await flushPendingSamples(silence: elapsed)
             }
-
-            // Update transcriptions to reflect the remaining segments
-            state.unconfirmedSegments = remainingSegments
         } else {
-            // Handle the case where segments are fewer or equal to required
-            state.unconfirmedSegments = segments
+            silenceBeganAt = clock.now
         }
+    }
+
+    private func flushPendingSamples(force: Bool = false, silence: Duration = .zero) async throws {
+        guard hasPendingSpeech || force else { return }
+        let samples = audioProcessor.audioSamples
+        guard samples.count > lastSampleOffset else { return }
+        let chunk = Array(samples[lastSampleOffset..<samples.count])
+        lastSampleOffset = samples.count
+        lastVadSampleOffset = samples.count
+        guard chunk.isEmpty == false else { return }
+
+        do {
+            let transcription = try await transcribeAudioSamples(chunk)
+            let text = transcription.segments
+                .map { $0.text.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { $0.isEmpty == false }
+                .joined(separator: " ")
+            hasPendingSpeech = false
+            silenceBeganAt = nil
+            emitStartedEventIfNeeded()
+            guard text.isEmpty == false else { return }
+            eventHandler?(.transcript(text: text, silence: silence))
+        } catch {
+            eventHandler?(.error("Unable to transcribe audio."))
+            throw error
+        }
+    }
+
+    private func emitStartedEventIfNeeded() {
+        guard didEmitStarted == false, let capturedAt = firstSampleCapturedAt else { return }
+        let elapsed = clock.now - capturedAt
+        guard elapsed >= .seconds(1) else { return }
+        didEmitStarted = true
+        eventHandler?(.started)
     }
 
     private func transcribeAudioSamples(_ samples: [Float]) async throws -> TranscriptionResult {
-        var options = decodingOptions
-        options.clipTimestamps = [state.lastConfirmedSegmentEndSeconds]
-        let checkWindow = compressionCheckWindow
-        return try await transcribeTask.run(audioArray: samples, decodeOptions: options) { [weak self] progress in
-            Task { [weak self] in
-                await self?.onProgressCallback(progress)
-            }
-            return LiveAudioStreamTranscriber.shouldStopEarly(progress: progress, options: options, compressionCheckWindow: checkWindow)
+        let options = decodingOptions
+        let window = compressionCheckWindow
+        return try await transcribeTask.run(audioArray: samples, decodeOptions: options) { progress in
+            LiveAudioStreamTranscriber.shouldStopEarly(
+                progress: progress,
+                options: options,
+                compressionCheckWindow: window
+            )
         }
     }
 
