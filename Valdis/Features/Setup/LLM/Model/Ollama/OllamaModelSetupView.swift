@@ -11,6 +11,7 @@ import SwiftUI
 private struct SessionTaskKey: Equatable {
     var providerID: UUID?
     var phase: SessionPhase
+    var inventoryIDs: [String]
 }
 
 struct OllamaModelSetupView: View {
@@ -27,7 +28,8 @@ struct OllamaModelSetupView: View {
         let sessionState = sessionStateStore.withState { $0.sessionState(for: .llm) }
         let sessionTaskID = SessionTaskKey(
             providerID: sessionState?.provider?.id,
-            phase: sessionState?.phase ?? .idle
+            phase: sessionState?.phase ?? .idle,
+            inventoryIDs: sessionState?.inventory.map(\.id) ?? []
         )
 
         return content

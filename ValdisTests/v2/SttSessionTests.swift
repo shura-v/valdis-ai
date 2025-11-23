@@ -54,13 +54,12 @@ final class SttSessionTests: XCTestCase {
 
         let transcriptionID = UUID()
         let snapshotEvent = TranscriptionEvent.Snapshot(
-            text: "привет",
-            segments: [],
+            transcripts: [],
             languageCode: "ru"
         )
         let payload = SttTranscriptionStreamEvent(
             transcriptionID: transcriptionID,
-            event: .partial(snapshotEvent)
+            event: .transcriptedSegments(snapshotEvent)
         )
         capability.send(.transcription(payload))
 
@@ -86,7 +85,11 @@ final class SttSessionTests: XCTestCase {
         let listRequest = SttModelListRequest(requestID: UUID())
         try await session.listModels(listRequest)
 
-        let transcription = SttTranscriptionRequest(transcriptionID: UUID())
+        let transcription = SttTranscriptionRequest(
+            transcriptionID: UUID(),
+            modelID: "mock-model",
+            params: STTParams(languageCode: nil)
+        )
         try await session.startTranscribe(transcription)
 
         try await session.endTranscribe(transcriptionID: transcription.transcriptionID)
@@ -114,7 +117,11 @@ final class SttSessionTests: XCTestCase {
             policy: SessionPolicy(eventBufferLimit: 4)
         )
 
-        let transcription = SttTranscriptionRequest(transcriptionID: UUID())
+        let transcription = SttTranscriptionRequest(
+            transcriptionID: UUID(),
+            modelID: "mock-model",
+            params: STTParams(languageCode: nil)
+        )
         try await session.startTranscribe(transcription)
         await session.teardown()
 
@@ -137,7 +144,11 @@ final class SttSessionTests: XCTestCase {
             policy: SessionPolicy(eventBufferLimit: 4)
         )
 
-        let transcription = SttTranscriptionRequest(transcriptionID: UUID())
+        let transcription = SttTranscriptionRequest(
+            transcriptionID: UUID(),
+            modelID: "mock-model",
+            params: STTParams(languageCode: nil)
+        )
         let events = await session.events()
         var iterator = events.makeAsyncIterator()
 

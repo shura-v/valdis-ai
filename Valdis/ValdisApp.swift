@@ -8,11 +8,12 @@
 import ComposableArchitecture
 import Dependencies
 import Foundation
+import IssueReporting
 import Logging
 import SwiftData
 import SwiftUI
 
-struct ValdisApp: App {
+struct RealValdisApp: App {
     private let modelContainer: ModelContainer
     private let appName: String
     private let appIdentifier: String
@@ -90,10 +91,10 @@ struct ValdisApp: App {
 
             if CommandLine.arguments.contains("--reset-data") {
                 let ctx = ModelContext(container)
-                ValdisApp.reset(context: ctx)
+                RealValdisApp.reset(context: ctx)
             } else if CommandLine.arguments.contains("--reset-history") {
                 let ctx = ModelContext(container)
-                ValdisApp.reset(context: ctx, historyOnly: true)
+                RealValdisApp.reset(context: ctx, historyOnly: true)
             }
 
             let initialSettingsState = AppSettingsFeature.State.defaultsSnapshot(from: defaults)
@@ -133,6 +134,7 @@ struct ValdisApp: App {
             customizedPolicy.periodicProbeInterval = .seconds(120)
             customizedPolicy.pingInterval = .seconds(5)
             let sessionPolicy = customizedPolicy
+            let storageClient = StorageClient.live(storage: storage)
             let transportFactory = TransportFactory(
                 serverBackedRemote: { snapshot in
                     try ServerBackedWebSocketConnection(
@@ -150,13 +152,13 @@ struct ValdisApp: App {
                 transportFactory: transportFactory
             )
             let sttCapabilityFactory = SttCapabilityFactory.live(
-                eventBufferLimit: sessionPolicy.eventBufferLimit
+                eventBufferLimit: sessionPolicy.eventBufferLimit,
+                installables: storageClient.installables
             )
             let ttsCapabilityFactory = TtsCapabilityFactory.live(
                 eventBufferLimit: sessionPolicy.eventBufferLimit
             )
             let capabilitySessionStateRegistry = CapabilitySessionStateRegistry()
-            let storageClient = StorageClient.live(storage: storage)
             let capabilitySessions = CapabilitySessionRegistry(
                 sessionRegistry: capabilitySessionStateRegistry,
                 llmFactory: llmCapabilityFactory,
@@ -193,9 +195,6 @@ struct ValdisApp: App {
             )
             self.setupSessionsClient = setupSessionsClient
             self.setupSelectionClient = setupSelectionClient
-            let whisperTranscriberClient = WhisperTranscriberClient.live(
-                logger: Logger(label: "Dependencies.WhisperTranscriber")
-            )
             let composerStore = ChatComposerDraftStore()
             _composerStore = StateObject(wrappedValue: composerStore)
 
@@ -319,8 +318,8 @@ struct ValdisApp: App {
                 serverBackedMessageFacet: serverBackedMessageFacetClient,
                 sessionPolicy: sessionPolicy,
                 capabilityEvents: capabilityEvents,
-                whisperTranscriber: whisperTranscriberClient,
-                setupAggregator: .unimplemented
+                setupAggregator: .unimplemented,
+                appSettingsOpener: .live,
             )
             self.selectionBootstrapper = selectionBootstrapper
 
@@ -625,8 +624,8 @@ private struct AppDependencies {
     let serverBackedMessageFacet: ServerBackedMessageFacetClient
     let sessionPolicy: SessionPolicy
     let capabilityEvents: CapabilityEvents
-    let whisperTranscriber: WhisperTranscriberClient
     var setupAggregator: SetupAggregatorClient
+    let appSettingsOpener: AppSettingsOpener
     var sessionStateStoreDependency: SessionStateStoreDependency?
     var capabilityStoreDependency: CapabilityStoreDependency?
     var setupValidityStoreDependency: SetupValidityStoreDependency?
@@ -650,7 +649,7 @@ private struct AppDependencies {
         values.serverBackedMessageFacet = serverBackedMessageFacet
         values.sessionPolicy = sessionPolicy
         values.capabilityEvents = capabilityEvents
-        values.whisperTranscriber = whisperTranscriber
+        values.appSettingsOpener = appSettingsOpener
         values.setupAggregator = setupAggregator
         if let sessionStateStoreDependency {
             values.sessionStateStore = sessionStateStoreDependency
@@ -694,7 +693,19 @@ private struct AppDependencies {
     @main
     struct ValdisAppMain {
         static func main() {
-            ValdisApp.main()
+            if isTesting {
+                EmptyApp.main()
+            } else {
+                RealValdisApp.main()
+            }
+        }
+    }
+
+    private struct EmptyApp: App {
+        var body: some Scene {
+            WindowGroup {
+                EmptyView()
+            }
         }
     }
 #endif

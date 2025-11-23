@@ -216,12 +216,6 @@ private extension OllamaLlmCapability {
 
                 let encoder = JSONEncoder()
                 let body = try encoder.encode(chatPayload)
-                if let jsonString = String(data: body, encoding: .utf8) {
-                    logger.info(
-                        "\(jsonString)",
-                        metadata: requestContext.metadata()
-                    )
-                }
 
                 guard let chatRequest = Self.makeRequest(
                     baseURL: snapshot.baseURL,

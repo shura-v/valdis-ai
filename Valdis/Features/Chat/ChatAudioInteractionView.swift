@@ -5,7 +5,7 @@ struct ChatAudioInteractionView: View {
     var isTranscriptFinal: Bool
     var isRecording: Bool
     var isPreparing: Bool
-    var isAutoStarting: Bool
+    var errorMessage: String?
     var onToggleRecording: () -> Void
     var onCancelTap: () -> Void
 
@@ -31,11 +31,24 @@ struct ChatAudioInteractionView: View {
             .padding(.vertical, 24)
             .padding(.horizontal, 24)
 
-            if isPreparing && isAutoStarting == false {
+            if let errorMessage {
+                VStack(spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.title2)
+                        .foregroundStyle(.red)
+                    Text(errorMessage)
+                        .font(.body.weight(.semibold))
+                        .multilineTextAlignment(.center)
+                        .foregroundStyle(.primary)
+                }
+                .padding(20)
+                .frame(maxWidth: 360)
+                .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 16))
+            } else if isPreparing {
                 VStack(spacing: 8) {
                     ProgressView()
                         .progressViewStyle(.circular)
-                    Text("Подготовка микрофона…")
+                    Text("Preparing speech…")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -46,7 +59,7 @@ struct ChatAudioInteractionView: View {
     }
 
     private var displayedTranscript: String {
-        transcript.isEmpty ? "Начните говорить…" : transcript
+        transcript.isEmpty ? "Start speaking…" : transcript
     }
 
     private var transcriptColor: Color {
@@ -91,46 +104,5 @@ private struct ChatAudioInteractionControls: View {
         }
         .buttonStyle(CircleButtonStyle(color: .gray.opacity(0.4), size: 48, fontSize: 16))
         .accessibilityLabel("Cancel")
-    }
-}
-
-struct ChatAudioFallbackBanner: View {
-    let fallback: ChatAudioFeature.State.AutoStartFallback
-    let onDismiss: () -> Void
-    let onCTATap: () -> Void
-
-    var body: some View {
-        HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Голосовой ввод недоступен")
-                    .font(.headline)
-                Text(fallback.message)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer(minLength: 8)
-            Button(action: onCTATap) {
-                Text(fallback.cta.buttonTitle)
-                    .font(.footnote.weight(.semibold))
-            }
-            Button(action: onDismiss) {
-                Image(systemName: "xmark")
-                    .font(.footnote.weight(.semibold))
-            }
-            .buttonStyle(.plain)
-        }
-        .padding(16)
-        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 16))
-    }
-}
-
-extension ChatAudioFeature.State.AutoStartFallback.CTA {
-    var buttonTitle: String {
-        switch self {
-        case .openSettings:
-            return "Открыть настройки"
-        case .retryAudio:
-            return "Попробовать снова"
-        }
     }
 }

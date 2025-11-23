@@ -17,7 +17,8 @@ actor RoleSelectionRepo {
     private var observers: [Capability: [UUID: Observer]] = [:]
 
     private func get(capability: Capability) -> RoleSelection? {
-        let fd = FetchDescriptor<RoleSelection>(predicate: #Predicate { $0.capabilityRaw == capability.rawValue })
+        let cap = capability.rawValue
+        let fd = FetchDescriptor<RoleSelection>(predicate: #Predicate { $0.capabilityRaw == cap })
         return (try? modelContext.fetch(fd))?.first
     }
 

@@ -176,10 +176,10 @@ private extension SttSession {
     func handleTranscriptionLifecycleIfNeeded(_ event: SttSessionEvent) {
         guard case let .transcription(streamEvent) = event else { return }
         switch streamEvent.event {
-        case .partial, .final:
-            break
         case .error, .finished:
             activeTranscriptions.remove(streamEvent.transcriptionID)
+        default:
+            break
         }
     }
 
