@@ -105,7 +105,7 @@ struct WhisperSetupView: View {
                     get: { store.selectedModel ?? "" },
                     set: { store.send(.selectModel($0.isEmpty ? nil : $0)) }
                 )
-                
+
                 Picker("Model", selection: selectionBinding) {
                     if store.invalidSelection {
                         Text("\(selectedModel.whisperDisplayName) (Unavailable)").tag(selectedModel)
@@ -172,7 +172,7 @@ struct WhisperSetupView: View {
                 .foregroundStyle(.secondary)
         }
     }
-    
+
     private var modelDownloader: some View {
         return VStack {
             if store.isDownloading {
@@ -208,6 +208,13 @@ struct WhisperSetupView: View {
                     string:
                         "https://github.com/openai/whisper#available-models-and-languages"
                 )!
+            )
+            SetupFooterText(
+                "WhisperKit by Argmax lets you run Whisper models locally with optimized performance."
+            )
+            SetupFooterLink(
+                title: "WhisperKit by Argmax",
+                url: URL(string: "https://github.com/argmaxinc/WhisperKit")!
             )
         }
     }
