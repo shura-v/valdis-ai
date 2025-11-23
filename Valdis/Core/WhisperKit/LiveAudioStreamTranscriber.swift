@@ -1,3 +1,6 @@
+//  For licensing see accompanying LICENSE.md file.
+//  Copyright © 2024 Argmax, Inc. All rights reserved.
+
 import Foundation
 @preconcurrency import WhisperKit
 

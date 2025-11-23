@@ -1,3 +1,9 @@
+## 2025-11-23 19:38 – Keep Ollama context tweaks on poke
+- `OllamaSetupFeature` now pokes the stored selection without rewriting its resource/params payload, so the Ollama context slider no longer resets after “Poke”.
+- Added an `OllamaSetupFeatureTests` scenario that covers the missing-selection bootstrap and verifies we persist without writing dummy params.
+- Kept emitting the selection write (without changing resource/params) so the capability registry still receives the “poke” touch and reconnects immediately.
+- When the provider snapshot already matches storage we directly invoke `CapabilitySessionsClient.refreshInventory(.llm)`, forcing a fresh `listModels` without mutating storage.
+
 ## 2025-11-23 17:47 – Ollama context length control
 - Stopped clearing selection params across setup flows so LLM/STT/TTS remember their language/voice/context tweaks instead of silently resetting them.
 - Extended `LLMParams` with an optional `contextWindowTokens` knob that the Ollama capability now forwards as `num_ctx` and exposed an Ollama-only slider (4k–256k, 4k steps) in the LLM setup UI.

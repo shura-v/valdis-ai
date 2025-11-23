@@ -99,7 +99,7 @@ struct WhisperSetupView: View {
 
     private var modelSelection: some View {
         let selectedModel = store.selectedModel ?? ""
-        return VStack(alignment: .leading, spacing: 12) {
+        return Group {
             HStack(alignment: .center) {
                 let selectionBinding = Binding(
                     get: { store.selectedModel ?? "" },
@@ -147,8 +147,6 @@ struct WhisperSetupView: View {
             if store.installedSize == 0 {
                 modelDownloader
             }
-            Divider()
-                .padding(.vertical, 4)
             languageSelector
         }
     }
@@ -195,28 +193,6 @@ struct WhisperSetupView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .center)
-    }
-
-    var footerContent: some View {
-        return SetupFooterView {
-            SetupFooterText(
-                "Explore the official guide with models, their memory needs, speed trade-offs, and language support — so you can pick the perfect fit."
-            )
-            SetupFooterLink(
-                title: "OpenAI Whisper – models & languages",
-                url: URL(
-                    string:
-                        "https://github.com/openai/whisper#available-models-and-languages"
-                )!
-            )
-            SetupFooterText(
-                "WhisperKit by Argmax lets you run Whisper models locally with optimized performance."
-            )
-            SetupFooterLink(
-                title: "WhisperKit by Argmax",
-                url: URL(string: "https://github.com/argmaxinc/WhisperKit")!
-            )
-        }
     }
 
     private func formatBytes(_ bytes: Int64) -> String {

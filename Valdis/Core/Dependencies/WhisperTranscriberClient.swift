@@ -1,7 +1,7 @@
 import AVFoundation
 import Dependencies
 import Logging
-@preconcurrency import WhisperKit
+import WhisperKit
 import XCTestDynamicOverlay
 
 struct WhisperTranscriberClient: Sendable {
