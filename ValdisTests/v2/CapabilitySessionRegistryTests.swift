@@ -345,10 +345,9 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         let initialCount = await capability.count()
         await registry.refreshInventory(capability: .llm)
 
-        let clock = ContinuousClock()
-        let deadline = clock.now + .seconds(1)
+        let deadline = Date().addingTimeInterval(1)
         var didRefresh = false
-        while clock.now < deadline {
+        while Date() < deadline {
             let current = await capability.count()
             if current >= initialCount + 1 {
                 didRefresh = true
@@ -457,18 +456,11 @@ final class CapabilitySessionRegistryTests: XCTestCase {
 
         try await registry.withLlmSession { _, _ in }
 
-        let clock = ContinuousClock()
-        let deadline = clock.now + .seconds(2)
-        while clock.now < deadline {
-            let count = await capability.count()
-            if count >= 2 {
-                break
-            }
-            try await Task.sleep(for: .milliseconds(20))
+        let didProbe = await waitUntil(timeout: 2) {
+            await capability.count() >= 2
         }
 
-        let finalCount = await capability.count()
-        XCTAssertGreaterThanOrEqual(finalCount, 2)
+        XCTAssertTrue(didProbe)
     }
 
     func testPeriodicProbeFailureForcesReconnect() async throws {
@@ -493,18 +485,10 @@ final class CapabilitySessionRegistryTests: XCTestCase {
 
         try await registry.withLlmSession { _, _ in }
 
-        let clock = ContinuousClock()
-        let deadline = clock.now + .seconds(3)
-        var reconnected = false
-
-        while clock.now < deadline {
+        let reconnected = await waitUntil(timeout: 3) {
             let count = await capability.count()
             let state = await sessionRegistry.currentState(for: .llm)
-            if count >= 3, state.phase == .connected {
-                reconnected = true
-                break
-            }
-            try await Task.sleep(for: .milliseconds(20))
+            return count >= 3 && state.phase == .connected
         }
 
         XCTAssertTrue(reconnected, "Expected periodic probe failure to trigger reconnect and return to connected phase")
@@ -529,17 +513,9 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         let snapshot = makeSnapshot(capability: .llm, kind: .ollama, baseURL: "http://ollama.local")
         try await applySelection(snapshot, capability: .llm, registry: registry, store: providerStore)
 
-        let clock = ContinuousClock()
-        let deadline = clock.now + .seconds(3)
-        var recovered = false
-
-        while clock.now < deadline {
+        let recovered = await waitUntil(timeout: 3) {
             let state = await sessionRegistry.currentState(for: .llm)
-            if state.phase == .connected {
-                recovered = true
-                break
-            }
-            try await Task.sleep(for: .milliseconds(20))
+            return state.phase == .connected
         }
 
         XCTAssertTrue(recovered, "Expected handshake failures for local providers to recover automatically")
@@ -720,16 +696,11 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             event: .connected
         )
 
-        let clock = ContinuousClock()
-        let deadline = clock.now + .seconds(1)
-        var connectedState: SessionState?
-
-        while clock.now < deadline {
-            if let latest = await probe.last() {
-                connectedState = latest
-                break
-            }
-            try? await Task.sleep(for: .milliseconds(10))
+        let connectedState = await waitForValue(
+            timeout: 1,
+            pollInterval: 10_000_000
+        ) {
+            await probe.last()
         }
 
         XCTAssertNotNil(connectedState, "Expected connected event to emit a new session state")
@@ -1103,19 +1074,46 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         file: StaticString = #filePath,
         line: UInt = #line
     ) async {
-        let clock = ContinuousClock()
-        let deadline = clock.now + .milliseconds(100)
-        while clock.now < deadline {
-            let count = await recorder.count()
-            if count == expected {
-                XCTAssertEqual(count, expected, file: file, line: line)
-                return
-            }
-            try? await Task.sleep(nanoseconds: 10_000_000)
+        let matched = await waitUntil(timeout: 0.1, pollInterval: 10_000_000) {
+            await recorder.count() == expected
         }
         let count = await recorder.count()
-        XCTAssertEqual(count, expected, file: file, line: line)
+        if matched == false {
+            XCTFail("Expected invocation count \(expected), got \(count)", file: file, line: line)
+        } else {
+            XCTAssertEqual(count, expected, file: file, line: line)
+        }
     }
+}
+
+private func waitUntil(
+    timeout: TimeInterval,
+    pollInterval: UInt64 = 20_000_000,
+    condition: @escaping () async -> Bool
+) async -> Bool {
+    let deadline = Date().addingTimeInterval(timeout)
+    while Date() < deadline {
+        if await condition() {
+            return true
+        }
+        try? await Task.sleep(nanoseconds: pollInterval)
+    }
+    return await condition()
+}
+
+private func waitForValue<T>(
+    timeout: TimeInterval,
+    pollInterval: UInt64 = 20_000_000,
+    producer: @escaping () async -> T?
+) async -> T? {
+    let deadline = Date().addingTimeInterval(timeout)
+    while Date() < deadline {
+        if let value = await producer() {
+            return value
+        }
+        try? await Task.sleep(nanoseconds: pollInterval)
+    }
+    return await producer()
 }
 
 private func makeSnapshot(
@@ -1182,10 +1180,9 @@ private func awaitState(
     timeoutNanoseconds: UInt64 = 5_000_000_000,
     predicate: @escaping (SessionState) -> Bool
 ) async -> Bool {
-    let clock = ContinuousClock()
-    let deadline = clock.now + .nanoseconds(Int(timeoutNanoseconds))
+    let deadline = Date().addingTimeInterval(TimeInterval(timeoutNanoseconds) / 1_000_000_000)
 
-    while clock.now < deadline {
+    while Date() < deadline {
         let state = await registry.currentState(for: capability)
         if predicate(state) {
             return true
