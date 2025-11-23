@@ -158,8 +158,63 @@ final class LLMSelectionFeatureTests: XCTestCase {
         XCTAssertEqual(write.providerKind, provider.kind)
         XCTAssertEqual(write.instanceId, instanceId)
         XCTAssertEqual(write.resourceID, models[1])
-        XCTAssertEqual(write.params, .none)
-        XCTAssertTrue(write.clearParams)
+        XCTAssertEqual(write.params, .llm(store.state.params))
+        XCTAssertFalse(write.clearParams)
+    }
+
+    func testContextLengthSliderPersistsParams() async throws {
+        let instanceId = UUID()
+        let provider = ProviderSnapshot(
+            id: instanceId,
+            capability: .llm,
+            kind: .ollama,
+            label: "Ollama",
+            baseURL: "http://localhost:11434",
+            authKind: .none
+        )
+        let selectionRecorder = SelectionWriteRecorder()
+
+        let store = TestStore(
+            initialState: LLMSelectionFeature.State(
+                instanceId: instanceId,
+                provider: provider,
+                selectedModel: "llama",
+                isSelectionValid: true,
+                lastPersistedModel: "llama"
+            )
+        ) {
+            LLMSelectionFeature()
+        }
+        store.exhaustivity = .off
+
+        store.dependencies.storageClient = StorageClient(
+            selections: StorageSelectionClient(
+                apply: { write in
+                    await selectionRecorder.record(write)
+                },
+                snapshot: { _ in nil },
+                observe: { _, _ in AsyncStream { $0.finish() } }
+            ),
+            providerInstances: .unimplemented,
+            installables: .unimplemented,
+            conversations: .unimplemented,
+            tempHistory: .unimplemented,
+            lastResource: .init(snapshot: { _ in nil })
+        )
+
+        let expectedTokens = 8_192
+        await store.send(.updateContextWindowTokens(expectedTokens)) { state in
+            state.params.contextWindowTokens = expectedTokens
+        }
+
+        await store.send(.commitContextWindowTokens)
+        await store.finish()
+
+        let writes = await selectionRecorder.snapshot()
+        XCTAssertEqual(writes.count, 1)
+        let write = try XCTUnwrap(writes.first)
+        XCTAssertEqual(write.params, .llm(LLMParams(contextWindowTokens: expectedTokens)))
+        XCTAssertFalse(write.clearParams)
     }
 
     func testCapabilityEntryAndSessionUpdates() async {

@@ -140,3 +140,4 @@ final class SessionOrchestrator {
 - **Realtime-only clientId:** единственный идентификатор сокета — `clientId`, который выдаёт `RealtimeRoutes.registerConnection` и хранит `ClientHub`/`SocketStore`. Он используется только для регистрации/отписки и точечных логов внутри `RealtimeRoutes`. Никакой clientId/connectionId не должен попадать в фасеты, клиентов или registry, и не участвует в cancel/promote/handshake логике.
 - UI copy ships in English only; no localized strings.
 - No `fatalError`/`preconditionFailure` in app code — surface controlled errors instead so the UI can handle them.
+- Никогда не выполняй `git checkout --` или аналогичные команды отката файлов без прямой просьбы пользователя — такие действия приводят к потере оплаченного времени и усилий.

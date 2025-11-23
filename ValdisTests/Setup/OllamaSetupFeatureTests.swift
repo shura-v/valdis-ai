@@ -31,6 +31,9 @@ final class OllamaSetupFeatureTests: XCTestCase {
         }
         store.dependencies.storageClient = .unimplemented
         store.dependencies.secretsClient = .unimplemented
+        store.dependencies.capabilitySessions = .noop
+        store.dependencies.capabilitySessions = .noop
+        store.dependencies.capabilitySessions = .noop
 
         await store.send(.loadInitial(payload)) { state in
             state.instanceId = snapshot.id
@@ -121,7 +124,7 @@ final class OllamaSetupFeatureTests: XCTestCase {
         await store.finish()
     }
 
-    func testSubmitDoesNotTriggerInventoryRefresh() async {
+    func testSubmitRefreshesInventoryWhenValuesUnchanged() async {
         let instanceId = UUID()
         let providerKind: ProviderKind = .ollama
         let snapshot = ProviderSnapshot(
@@ -200,7 +203,7 @@ final class OllamaSetupFeatureTests: XCTestCase {
         }
 
         await store.finish()
-        XCTAssertEqual(refreshCalls.value, [])
+        XCTAssertEqual(refreshCalls.value, [.llm])
         XCTAssertEqual(editCalls.value, 0)
         XCTAssertEqual(selectionApplyCalls.value, 0)
     }
@@ -253,6 +256,7 @@ final class OllamaSetupFeatureTests: XCTestCase {
         }
 
         let selectionApplyCalls = LockIsolated(0)
+        let lastWrite = LockIsolated<StorageSelectionWrite?>(nil)
         storage.selections.snapshot = { capability in
             guard capability == .llm else { return nil }
             return RoleSelectionRecord(
@@ -263,11 +267,18 @@ final class OllamaSetupFeatureTests: XCTestCase {
                 updatedAt: Date()
             )
         }
-        storage.selections.apply = { _ in
+        storage.selections.apply = { write in
             selectionApplyCalls.withValue { $0 += 1 }
+            lastWrite.setValue(write)
         }
         store.dependencies.storageClient = storage
         store.dependencies.secretsClient = SecretsClient(hasSecret: { _ in true })
+        let refreshCalls = LockIsolated<[Capability]>([])
+        var capabilityClient = CapabilitySessionsClient.noop
+        capabilityClient.refreshInventory = { capability in
+            refreshCalls.withValue { $0.append(capability) }
+        }
+        store.dependencies.capabilitySessions = capabilityClient
 
         await store.send(.submit) { state in
             state.isChecking = true
@@ -295,5 +306,74 @@ final class OllamaSetupFeatureTests: XCTestCase {
         await store.finish()
         XCTAssertEqual(editCalls.value, 1)
         XCTAssertEqual(selectionApplyCalls.value, 1)
+        XCTAssertEqual(lastWrite.value?.params, .llm(nil))
+        XCTAssertEqual(refreshCalls.value, [])
+    }
+
+    func testSubmitCreatesSelectionWhenMissing() async {
+        let instanceId = UUID()
+        let providerKind: ProviderKind = .ollama
+        let snapshot = ProviderSnapshot(
+            id: instanceId,
+            capability: .llm,
+            kind: providerKind,
+            label: "Ollama",
+            baseURL: "http://localhost:11434",
+            authKind: .bearer,
+            keychainRef: "kc.test",
+            updatedAt: .init()
+        )
+
+        var initialState = OllamaSetupFeature.State()
+        initialState.instanceId = instanceId
+        initialState.providerKind = providerKind
+        initialState.baseURL = snapshot.baseURL
+
+        let store = TestStore(initialState: initialState) {
+            OllamaSetupFeature()
+        }
+        store.exhaustivity = .off
+
+        var storage = StorageClient.testNoop
+        storage.providerInstances.snapshot = { _ in snapshot }
+        let selectionApplyCalls = LockIsolated(0)
+        let lastWrite = LockIsolated<StorageSelectionWrite?>(nil)
+        storage.selections.snapshot = { _ in nil }
+        storage.selections.apply = { write in
+            selectionApplyCalls.withValue { $0 += 1 }
+            lastWrite.setValue(write)
+        }
+        store.dependencies.storageClient = storage
+        store.dependencies.secretsClient = SecretsClient(hasSecret: { _ in false })
+        store.dependencies.capabilitySessions = .noop
+
+        await store.send(.submit) { state in
+            state.isChecking = true
+        }
+
+        await store.receive(
+            .response(
+                .providerReady(
+                    instanceId,
+                    .init(
+                        baseURL: snapshot.baseURL,
+                        keychainRef: snapshot.keychainRef,
+                        hasStoredSecret: false
+                    )
+                )
+            )
+        ) { state in
+            state.baseURL = snapshot.baseURL
+            state.keychainRef = snapshot.keychainRef
+            state.hasStoredSecret = false
+            state.bearer = ""
+            state.isChecking = false
+        }
+
+        await store.finish()
+        XCTAssertEqual(selectionApplyCalls.value, 1)
+        let write = lastWrite.value
+        XCTAssertEqual(write?.instanceId, instanceId)
+        XCTAssertEqual(write?.params, .llm(nil))
     }
 }

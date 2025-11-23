@@ -702,7 +702,6 @@ private func makeIntegrationSystem() async throws -> RealtimeInferenceTestSystem
         policy: SessionPolicy(),
         providerInstances: .test(store: providerStore),
         storageSelections: .noop,
-        observeStorage: false
     )
 
     let capabilitySessions = CapabilitySessionsClient.live(

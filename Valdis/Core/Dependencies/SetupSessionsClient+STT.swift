@@ -44,7 +44,10 @@ extension SetupSessionsClientImplementation {
         let provider = try await requireProvider(for: .stt)
         return try await withSttSession { session in
             guard let provisioning = await session.modelProvisioning() else {
-                throw ProviderError.capabilityUnavailable("STT capability does not support provisioning")
+                throw CapabilityError(
+                    code: .capabilityUnavailable,
+                    message: "STT capability does not support provisioning"
+                )
             }
 
             var metadata: [String: JSONValue] = [:]
@@ -114,11 +117,11 @@ extension SetupSessionsClientImplementation {
                 guard response.requestID == requestID else { continue }
                 return response.support
             case .error(let error):
-                throw ProviderError.operationFailed(error.message)
+                throw CapabilityError(code: .unknown, message: error.message)
             case .disconnected(let disconnection):
                 if disconnection.willRetry { continue }
                 let reason = disconnection.reason ?? "STT capability disconnected"
-                throw ProviderError.operationFailed(reason)
+                throw CapabilityError(code: .unknown, message: reason)
             case .connected:
                 continue
 
@@ -126,7 +129,7 @@ extension SetupSessionsClientImplementation {
                 continue
             }
         }
-        throw ProviderError.operationFailed("STT model support response missing")
+        throw CapabilityError(code: .unknown, message: "STT model support response missing")
     }
 
     func consumeProvisioningStream(
@@ -145,15 +148,21 @@ extension SetupSessionsClientImplementation {
                 }
             case .completed(let model):
                 guard let location = model.location else {
-                    throw ProviderError.operationFailed("Provisioning completed without location")
+                    throw CapabilityError(
+                        code: .unknown,
+                        message: "Provisioning completed without location"
+                    )
                 }
                 return location
             case .failed(let error):
-                throw error
+                throw CapabilityError(providerError: error)
             case .cancelled:
                 throw CancellationError()
             }
         }
-        throw ProviderError.operationFailed("Provisioning finished without completion")
+        throw CapabilityError(
+            code: .unknown,
+            message: "Provisioning finished without completion"
+        )
     }
 }

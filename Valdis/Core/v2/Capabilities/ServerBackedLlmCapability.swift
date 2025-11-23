@@ -87,8 +87,7 @@ final actor ServerBackedLlmCapability: LlmCapability {
     private var responseContinuations: [UUID: CheckedContinuation<LlmResponseResult, Error>] = [:]
     private var responseContexts: [UUID: ResponseContext] = [:]
     private var responseByConversation: [UUID: UUID] = [:]
-    private var eventTask: Task<Void, Never>?
-
+    
     init(
         snapshot: ProviderSnapshot,
         transport: any TransportConnection,
@@ -112,11 +111,9 @@ final actor ServerBackedLlmCapability: LlmCapability {
             logger: logger
         )
 
-        Task { await self.startEventLoop() }
-    }
-
-    deinit {
-        eventTask?.cancel()
+        Task { [weak self] in
+            await self?.startEventLoop()
+        }
     }
 
     nonisolated var modelProvisioning: ModelProvisioning? { provisioning }
@@ -261,18 +258,12 @@ private extension ServerBackedLlmCapability {
 }
 
 private extension ServerBackedLlmCapability {
-    func startEventLoop() {
-        guard eventTask == nil else { return }
-
-        let transport = self.transport
-        eventTask = Task<Void, Never> { [weak self] in
-            guard let self else { return }
-            let events = transport.events()
-            for await event in events {
-                await self.handle(sessionEvent: event)
-            }
-            await self.failAll(error: ProviderError.operationFailed("Session disconnected"))
+    func startEventLoop() async {
+        let events = transport.events()
+        for await event in events {
+            await handle(sessionEvent: event)
         }
+        await failAll(error: ProviderError.operationFailed("Session disconnected"))
     }
 
     private func dispatchModelList(

@@ -144,15 +144,19 @@ actor InferenceRunner: InferenceRunning {
             )
 
             do {
+                var startMetadata: Logger.Metadata = [
+                    "conversationId": .string(request.conversationId.uuidString),
+                    "responseId": .string(responseId.uuidString),
+                    "model": .string(request.model),
+                    "attempt": .stringConvertible(attempt),
+                    "hasParams": .stringConvertible(request.params != nil)
+                ]
+                if let params = request.params {
+                    startMetadata.merge(loggerMetadata(for: params)) { current, _ in current }
+                }
                 logger.debug(
                     "Starting inference",
-                    metadata: [
-                        "conversationId": .string(request.conversationId.uuidString),
-                        "responseId": .string(responseId.uuidString),
-                        "model": .string(request.model),
-                        "hasParams": .stringConvertible(request.params != nil),
-                        "attempt": .stringConvertible(attempt)
-                    ]
+                    metadata: startMetadata
                 )
                 let result = try await inferenceSessions.runInference(
                     InferenceCommand(sessionState: currentState, request: inferenceRequest)
@@ -449,6 +453,17 @@ private extension InferenceRunner {
                 ]
             )
         }
+    }
+
+    private func loggerMetadata(for params: LLMParams) -> Logger.Metadata {
+        var metadata: Logger.Metadata = [:]
+        if let maxMessages = params.maxContextMessages {
+            metadata["maxContextMessages"] = .stringConvertible(maxMessages)
+        }
+        if let contextTokens = params.contextWindowTokens {
+            metadata["contextWindowTokens"] = .stringConvertible(contextTokens)
+        }
+        return metadata
     }
 }
 

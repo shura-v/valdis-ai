@@ -8,9 +8,11 @@ import Foundation
 
 struct LLMParams: Codable, Equatable, Sendable {
     var maxContextMessages: Int?
+    var contextWindowTokens: Int?
 
-    init(maxContextMessages: Int? = nil) {
+    init(maxContextMessages: Int? = nil, contextWindowTokens: Int? = nil) {
         self.maxContextMessages = maxContextMessages
+        self.contextWindowTokens = contextWindowTokens
     }
 }
 

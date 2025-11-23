@@ -3,7 +3,7 @@ import Foundation
 enum TranscriptionEvent: Equatable, Sendable {
     case started
     case transcriptedSegments(Snapshot)
-    case error(String)
+    case error(CapabilityError)
     case finished
 
     struct Snapshot: Equatable, Sendable {
@@ -16,15 +16,7 @@ enum TranscriptionEvent: Equatable, Sendable {
     }
 
     struct Segment: Equatable, Sendable, Identifiable {
-        var id: Int
+        var id: UUID = UUID()
         var text: String
-
-        init(
-            id: Int,
-            text: String,
-        ) {
-            self.id = id
-            self.text = text
-        }
     }
 }

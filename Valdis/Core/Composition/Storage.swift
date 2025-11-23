@@ -78,10 +78,19 @@ final class Storage: ObservableObject, @unchecked Sendable {
             lastInstanceId: instanceId
         )
 
-        if let r = resourceID {
+        let shouldUpdateLastResource = resourceID != nil || params != nil || clearParams
+        if shouldUpdateLastResource {
+            let resolvedResourceID: String
+            if let resourceID {
+                resolvedResourceID = resourceID
+            } else if let selection = await roleSelection.snapshot(capability: capability) {
+                resolvedResourceID = selection.resourceID
+            } else {
+                resolvedResourceID = ""
+            }
             await lastResource.upsert(
                 instanceId: instanceId,
-                resourceID: r,
+                resourceID: resolvedResourceID,
                 params: params,
                 clearParams: clearParams
             )

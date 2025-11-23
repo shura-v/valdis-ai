@@ -8,7 +8,7 @@ struct SessionPolicy: Equatable, Sendable {
         var maximumAttempts: Int?
 
         init(
-            delay: Duration = .seconds(1),
+            delay: Duration = .seconds(2),
             maximumAttempts: Int? = nil
         ) {
             self.delay = delay
