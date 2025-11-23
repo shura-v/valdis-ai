@@ -434,6 +434,7 @@ struct ChatConversationFeature {
                     state.presentedError = nil
                 }
                 let hasConnectedSession = state.hasConnectedSession
+                let isLocalProvider = state.activeProvider?.conversationAuthority.isServerBacked == false
 
                 let buffered = state.bufferedMessages
                     .values
@@ -446,7 +447,8 @@ struct ChatConversationFeature {
                         flushEffect(
                             conversationId: conversationId,
                             items: buffered,
-                            isConnected: hasConnectedSession
+                            isConnected: hasConnectedSession,
+                            isLocalProvider: isLocalProvider
                         )
                     )
                 } else if let provider = state.activeProvider {
@@ -941,7 +943,8 @@ struct ChatConversationFeature {
     private func flushEffect(
         conversationId: UUID,
         items: [ConversationItemsCreateEvent.Item],
-        isConnected: Bool
+        isConnected: Bool,
+        isLocalProvider: Bool
     ) -> Effect<Action> {
         guard items.isEmpty == false else { return .none }
         return .run { [
@@ -1037,19 +1040,19 @@ struct ChatConversationFeature {
                         requestID: requestID,
                         responseID: responseID
                     )
+                    let messageIds = pendingItems.map(\.id)
+                    await send(
+                        ._localSubmissionFinished(
+                            conversationId,
+                            messageIds
+                        )
+                    )
                     try await localMessageFacet.startResponse(responseRequest)
                     sendLogger.info(
                         "local_submit_finished",
                         metadata: sendMetadata(
                             conversationId: conversationId,
                             extra: ["item_count": .string("\(pendingItems.count)")]
-                        )
-                    )
-                    let messageIds = pendingItems.map(\.id)
-                    await send(
-                        ._localSubmissionFinished(
-                            conversationId,
-                            messageIds
                         )
                     )
                 } catch {
@@ -1156,7 +1159,10 @@ struct ChatConversationFeature {
                 await send(.sessionEvent(.error(payload)))
             }
         }
-        .cancellable(id: CancelID.flush(conversationId), cancelInFlight: true)
+        .cancellable(
+            id: CancelID.flush(conversationId),
+            cancelInFlight: isLocalProvider == false
+        )
     }
 
     private func flushBufferedIfNeeded(state: inout State, conversationId: UUID) -> Effect<Action> {
@@ -1169,6 +1175,7 @@ struct ChatConversationFeature {
         guard buffered.isEmpty == false else { return .none }
         state.isFlushInFlight = true
         let hasConnectedSession = state.hasConnectedSession
+        let isLocalProvider = state.activeProvider?.conversationAuthority.isServerBacked == false
         sendLogger.debug(
             "flush_buffered_start",
             metadata: sendMetadata(
@@ -1182,7 +1189,8 @@ struct ChatConversationFeature {
         return flushEffect(
             conversationId: conversationId,
             items: buffered,
-            isConnected: hasConnectedSession
+            isConnected: hasConnectedSession,
+            isLocalProvider: isLocalProvider
         )
     }
 }

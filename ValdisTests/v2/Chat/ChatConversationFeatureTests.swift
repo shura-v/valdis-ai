@@ -321,6 +321,145 @@ final class ChatConversationFeatureTests: XCTestCase {
         await store.finish()
     }
 
+    func testLocalFlushReleasesGateBeforeInferenceCompletes() async {
+        let conversationID = UUID()
+        let firstMessageID = UUID()
+        let secondMessageID = UUID()
+        let firstResponseID = UUID()
+        let secondResponseID = UUID()
+        let provider = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .ollama,
+            label: "Local",
+            baseURL: "http://localhost"
+        )
+        let selection = RoleSelectionSnapshot<LLMParams>(
+            instanceId: provider.id,
+            resourceID: "llama3",
+            params: nil,
+            updatedAt: Date()
+        )
+        let timestamp = Date()
+        let buffered = ChatConversationFeature.State.BufferedMessage(
+            id: firstMessageID,
+            conversationId: conversationID,
+            payload: .init(text: "Hello", id: firstMessageID),
+            order: 1,
+            createdAt: timestamp
+        )
+
+        let selectionClient = ChatSelectionClient(
+            llmSelection: { selection },
+            llmProvider: { provider },
+            llmContext: {
+                LlmSelectionContext(selection: selection, provider: provider)
+            }
+        )
+
+        let ingestRequests = LockIsolated<[LocalMessageRequest]>([])
+        let startRequests = LockIsolated<[LocalMessageRequest]>([])
+        let startContinuations = LockIsolated<[CheckedContinuation<Void, Error>]>([])
+
+        let localFacet = LocalMessageFacetClient(
+            ingest: { request in
+                ingestRequests.withValue { $0.append(request) }
+            },
+            startResponse: { request in
+                startRequests.withValue { $0.append(request) }
+                try await withCheckedThrowingContinuation { continuation in
+                    startContinuations.withValue { $0.append(continuation) }
+                }
+            },
+            submit: { _ in }
+        )
+
+        let messagesClient = MessagesClient(
+            importMessage: { _ in },
+            importMessages: { _ in },
+            upsert: { _ in },
+            orderedMessages: { _ in [] },
+            latestMessages: { _, _ in [] },
+            deleteConversation: { _ in },
+            delete: { _ in }
+        )
+
+        let uuidValues = LockIsolated([firstResponseID, secondMessageID, secondResponseID, UUID()])
+
+        let store = TestStore(
+            initialState: ChatConversationFeature.State(
+                activeConversationId: conversationID,
+                activeProvider: provider,
+                bufferedMessages: [firstMessageID: buffered],
+                nextBufferedOrder: 1,
+                historyPhase: .idle
+            )
+        ) {
+            ChatConversationFeature()
+        } withDependencies: {
+            $0.chatSelection = selectionClient
+            $0.chat = .testValue
+            $0.history = .noop
+            $0.serverBackedMessageFacet = .testValue
+            $0.localMessageFacet = localFacet
+            $0.messages = messagesClient
+            $0.chatSettings = .testValue
+            $0.uuid = IdGenerator {
+                uuidValues.withValue { $0.removeFirst() }
+            }
+            $0.date = DateGenerator { timestamp }
+        }
+
+        await store.send(.flushBufferedMessages) {
+            $0.isFlushInFlight = true
+            $0.presentedError = nil
+        }
+
+        await store.receive(._localSubmissionFinished(conversationID, [firstMessageID])) {
+            $0.isFlushInFlight = false
+            $0.bufferedMessages = [:]
+            $0.presentedError = nil
+        }
+
+        XCTAssertEqual(ingestRequests.withValue { $0.count }, 1)
+        XCTAssertEqual(startRequests.withValue { $0.count }, 1)
+
+        await store.send(.sendText("Follow up")) {
+            $0.nextBufferedOrder = 2
+            $0.bufferedMessages[secondMessageID] = .init(
+                id: secondMessageID,
+                conversationId: conversationID,
+                payload: .init(text: "Follow up", id: secondMessageID),
+                order: 2,
+                createdAt: timestamp
+            )
+            $0.isSending = false
+            $0.lastSentMessageId = nil
+        }
+
+        await store.receive(.flushBufferedMessages) {
+            $0.isFlushInFlight = true
+            $0.presentedError = nil
+        }
+
+        await store.receive(._localSubmissionFinished(conversationID, [secondMessageID])) {
+            $0.isFlushInFlight = false
+            $0.bufferedMessages = [:]
+            $0.presentedError = nil
+        }
+
+        XCTAssertEqual(ingestRequests.withValue { $0.count }, 2)
+        XCTAssertEqual(startRequests.withValue { $0.count }, 2)
+
+        startContinuations.withValue { continuations in
+            while continuations.isEmpty == false {
+                continuations.removeFirst().resume(returning: ())
+            }
+        }
+
+        await store.finish()
+    }
+
     func testHistorySyncStartsResponseWhenLastMessageIsUser() async throws {
         let conversationID = UUID()
         let provider = ProviderSnapshot(

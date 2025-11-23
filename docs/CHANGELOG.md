@@ -1,3 +1,7 @@
+## 2025-11-23 04:55 – Local flush unblocks overlapping sends
+- Local-mode flush now drops the `isFlushInFlight` gate as soon as ingestion finishes and keeps its effect cancellable-free, so new user messages immediately cancel the previous inference instead of waiting for completion.
+- Added reducer coverage that stages two local sends back-to-back and asserts both flushes run while the original inference task is still suspended.
+
 ## 2025-11-23 01:42 – Drop unconfirmed transcript segments
 - Removed `unconfirmed` payloads from `TranscriptionEvent.Snapshot` and stopped emitting them from the live Whisper runtime so we only track confirmed text.
 - Forced `LiveAudioStreamTranscriber` to confirm every emitted segment (`requiredSegmentsForConfirmation = 0`) so whispers during long pauses no longer get stuck in limbo.
