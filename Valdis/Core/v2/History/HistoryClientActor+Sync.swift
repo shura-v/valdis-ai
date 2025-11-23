@@ -190,7 +190,7 @@ extension HistoryClientActor {
             return .success
         } catch is CancellationError {
             var metadata = providerMetadata(conversationID: conversationID, provider: provider)
-            metadata["reason"] = .string("cancelled")
+            metadata["reason"] = .string("History sync cancelled")
             logger.debug("history_sync_cancelled", metadata: metadata)
             return .skipped
         } catch let error as SyncError {

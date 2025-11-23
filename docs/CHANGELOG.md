@@ -1,3 +1,70 @@
+## 2025-11-23 06:17 – Skip history sync for local conversations
+- `ChatConversationFeature` now only boots the history sync pipeline when the session reports a server-backed provider, so purely local chats (including STT-driven transcripts) no longer spam “History sync cancelled” logs right after sending a message.
+- Provider-related checks now read directly from `sessionState.provider` (no more per-conversation `activeProvider` shadow), ensuring we always honor the latest capability selection.
+- Session-connected transitions reuse the same guard, keeping local providers in the `.idle` history phase while still flushing buffered messages immediately.
+- Refreshed `CapabilitySessionRegistryTests` to avoid `ContinuousClock` so they run reliably even inside host-application test harnesses.
+
+## 2025-11-23 05:43 – Whisper started event fires immediately
+- Dropped the one-second warmup in `LiveAudioStreamTranscriber`, so `.started` emits as soon as audio samples arrive and the start watchdog no longer trips after short utterances.
+- Updated `docs/whisper-kit-library.md` to describe the immediate started event and keep the UI-only semantics documented.
+
+## 2025-11-23 05:31 – Whisper start watchdog + error teardown
+- `WhisperTranscriberRuntime` now keeps a single start watchdog that fails fast (error + teardown) when no audio arrives within ~7 s, so “Preparing speech…” no longer hangs on silent/invalid inputs.
+- `LiveAudioStreamTranscriber` now stops the audio processor on every error and deduplicates error events, ensuring the mic indicator shuts off before propagating `.error/.finished`.
+- Documented the watchdog/error behavior in `docs/whisper-kit-library.md`.
+
+## 2025-11-23 05:18 – Whisper warmup stop fix
+- `WhisperTranscriberRuntime.stopRecording` now tears down the live transcriber even if `.started` never fired, so <1s taps no longer leave the microphone stuck recording in the background.
+- Updated `docs/whisper-kit-library.md` to spell out that `.started` is UI-only and that we always stop the audio engine on early cancels.
+
+## 2025-11-23 05:15 – Whisper stop semantics documented
+- Captured the intentional “stop equals cancel” behavior in `docs/whisper-kit-library.md`, clarifying that manual mic stops drop pending buffers even though we always tear down the WhisperKit actor.
+- Annotated `LiveAudioStreamTranscriber` and `WhisperTranscriberRuntime.stopRecording` with spec references so future reviewers understand why we skip flushing pending speech on manual stops.
+
+## 2025-11-23 04:55 – Local flush unblocks overlapping sends
+- Local-mode flush now drops the `isFlushInFlight` gate as soon as ingestion finishes and keeps its effect cancellable-free, so new user messages immediately cancel the previous inference instead of waiting for completion.
+- Added reducer coverage that stages two local sends back-to-back and asserts both flushes run while the original inference task is still suspended.
+
+## 2025-11-23 01:42 – Drop unconfirmed transcript segments
+- Removed `unconfirmed` payloads from `TranscriptionEvent.Snapshot` and stopped emitting them from the live Whisper runtime so we only track confirmed text.
+- Forced `LiveAudioStreamTranscriber` to confirm every emitted segment (`requiredSegmentsForConfirmation = 0`) so whispers during long pauses no longer get stuck in limbo.
+- Whisper runtime now diffs each state change and only emits newly confirmed segments, so reducers don’t need to slice arrays to find fresh text.
+- A new `.started` transcription event fires on the first Whisper state change so the voice UI can drop its preparing spinner before the first transcript chunk arrives.
+- Live audio transcriber now emits simple events: after ~1.5 s of silence it transcribes the pending audio chunk, sends it as a single transcript event, and drops local buffering/state diffs entirely.
+- ChatAudioFeature now streams every confirmed chunk straight into `sendMessage` (no local transcript buffer or auto-commit timer) and exposes a lightweight `previewText` for the mic UI.
+- Renamed the snapshot payload to `transcripts` (plus `text`) so downstream code no longer relies on Whisper’s “confirmed” wording.
+- Updated chat audio state/tests to operate on confirmed segments exclusively (preview now reflects only the committed tail, and snapshot logs no longer reference unconfirmed counts).
+
+## 2025-11-23 01:29 – Live transcriber rename
+- Renamed the WhisperKit reference actor/file to `LiveAudioStreamTranscriber` across the project as a first step toward the new streaming plan.
+
+## 2025-11-23 00:48 – Whisper transcriber file rename
+- Renamed the local WhisperKit reference file to `WhisperAudioStreamTranscriber.swift` so it matches the contained type and upcoming edits.
+
+## 2025-11-23 00:40 – Chat audio permission banner removed
+- Dropped the in-app microphone-permission banner/actions (`isPermissionPromptPresented`, open-settings button); we now rely entirely on the system prompt and surface failures only through the generic error overlay.
+
+## 2025-11-23 00:34 – Chat audio auto-start removed
+- Removed the auto-start state machine/fallback UI from `ChatAudioFeature`, so voice capture now begins only when the user hits the mic button (closing a source of unsolicited session churn).
+- Simplified `ChatInterfaceView`/`ChatAudioInteractionView` accordingly (no more auto-start banners or spinner suppression); the reducer just tracks manual recording plus teardown on disappear.
+
+## 2025-11-23 00:14 – Chat audio restart sequencing
+- ChatAudioFeature now ends the previous STT transcription before starting a new one when the recording key changes, preventing Whisper from throwing “Another transcription is already running.”
+- Restart flows reuse the new `startRecording` sequencing instead of issuing parallel stop/start effects, so rapid chat switches no longer trip the capability guard.
+
+## 2025-11-22 20:30 – Chat audio stop flush
+- Stopping voice input now flushes pending confirmed transcript text before clearing state, ensuring short recordings send even if `.finished` arrives late or not at all.
+
+## 2025-11-22 20:07 – Chat audio finish flush
+- STT finish now flushes pending confirmed transcript text before clearing state so quick mic stops still send the last utterance; the auto-commit timer is cancelled only after the flush.
+
+## 2025-11-22 18:44 – Chat audio preparing overlay fix
+- Clear the preparing flag once the first Whisper snapshot arrives (and end auto-start) so the voice UI leaves the spinner as soon as text starts streaming.
+
+## 2025-11-22 18:32 – Chat audio transcript fixes
+- Auto-commit timer now consumes newly confirmed segments instead of marking them committed on snapshot, so spoken text sends again.
+- Live transcript preview uses unconfirmed segments once more, restoring in-progress Whisper text in the UI.
+
 ## 2025-11-22 18:19 – Setup snapshot exposes resource id
 - Setup health snapshot now carries the selected resource ID on each capability channel so downstream clients can read the current model/voice selection.
 
@@ -55,8 +122,8 @@
 ## 2025-11-21 02:16 – Whisper transcriber reuse plan
 - Drafted `docs/tasks/new-whisper.md` outlining reuse of a single `AudioStreamTranscriber` while the mic UI is active, to reduce churn and crashes before changing tests.
 
-## 2025-11-21 02:25 – Whisper VAD explicit
-- Whisper transcriber now sets `useVAD` explicitly when creating `AudioStreamTranscriber` to ensure voice-activity detection stays on for live streams.
+## 2025-11-21 02:25 – Whisper VAD always on
+- Whisper transcriber now always relies on the built-in voice-activity detector; the configuration flag was removed so VAD stays enabled without extra wiring.
 
 ## 2025-11-21 02:30 – Whisper transcriber reuse mechanics
 - Whisper runtime now reuses a single `AudioStreamTranscriber` per mic session instead of recreating it; timeout restarts still stop/start the stream, but the transcriber instance is kept alive.
