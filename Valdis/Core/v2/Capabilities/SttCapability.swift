@@ -10,10 +10,12 @@ struct SttModelListRequest: Equatable, Sendable {
 
 struct SttTranscriptionRequest: Equatable, Sendable {
     var transcriptionID: UUID
-    var params: STTParams?
+    var modelID: String
+    var params: STTParams
 
-    init(transcriptionID: UUID, params: STTParams? = nil) {
+    init(transcriptionID: UUID, modelID: String, params: STTParams) {
         self.transcriptionID = transcriptionID
+        self.modelID = modelID
         self.params = params
     }
 }

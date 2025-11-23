@@ -1,0 +1,214 @@
+import Foundation
+@preconcurrency import WhisperKit
+
+public enum LiveAudioStreamEvent: Sendable {
+    case started
+    case transcript(text: String, silence: Duration)
+    case finished
+    case error(String)
+}
+
+public typealias LiveAudioStreamTranscriberCallback = @Sendable (LiveAudioStreamEvent) -> Void
+
+public actor LiveAudioStreamTranscriber {
+    private let eventHandler: LiveAudioStreamTranscriberCallback?
+    private let transcribeTask: TranscribeTask
+    private let audioProcessor: any AudioProcessing
+    private let decodingOptions: DecodingOptions
+    private let silenceThreshold: Float
+    private let compressionCheckWindow: Int
+    private let silenceDelay: Duration
+    private let pollIntervalNanoseconds: UInt64
+    private let clock = ContinuousClock()
+
+    private var isRecording = false
+    private var hasPendingSpeech = false
+    private var lastSampleOffset = 0
+    private var lastVadSampleOffset = 0
+    private var silenceBeganAt: ContinuousClock.Instant?
+    private var didEmitStarted = false
+    private var didEmitError = false
+
+    public init(
+        audioEncoder: any AudioEncoding,
+        featureExtractor: any FeatureExtracting,
+        segmentSeeker: any SegmentSeeking,
+        textDecoder: any TextDecoding,
+        tokenizer: any WhisperTokenizer,
+        audioProcessor: any AudioProcessing,
+        decodingOptions: DecodingOptions,
+        silenceThreshold: Float = 0.3,
+        compressionCheckWindow: Int = 60,
+        silenceDelay: Duration = .milliseconds(500),
+        pollIntervalNanoseconds: UInt64 = 100_000_000,
+        eventHandler: LiveAudioStreamTranscriberCallback?
+    ) {
+        self.transcribeTask = TranscribeTask(
+            currentTimings: TranscriptionTimings(),
+            progress: Progress(),
+            audioProcessor: audioProcessor,
+            audioEncoder: audioEncoder,
+            featureExtractor: featureExtractor,
+            segmentSeeker: segmentSeeker,
+            textDecoder: textDecoder,
+            tokenizer: tokenizer
+        )
+        self.audioProcessor = audioProcessor
+        self.decodingOptions = decodingOptions
+        self.silenceThreshold = silenceThreshold
+        self.compressionCheckWindow = compressionCheckWindow
+        self.silenceDelay = silenceDelay
+        self.pollIntervalNanoseconds = pollIntervalNanoseconds
+        self.eventHandler = eventHandler
+    }
+
+    public func startStreamTranscription() async throws {
+        guard isRecording == false else { return }
+        didEmitError = false
+        guard await AudioProcessor.requestRecordPermission() else {
+            emitErrorOnce("Microphone access was not granted.")
+            return
+        }
+        isRecording = true
+        didEmitStarted = false
+        try audioProcessor.startRecordingLive { _ in }
+        await realtimeLoop()
+    }
+
+    public func stopStreamTranscription() async {
+        guard isRecording else { return }
+        stopRecordingInternal()
+        eventHandler?(.finished)
+    }
+
+    private func realtimeLoop() async {
+        while isRecording {
+            do {
+                try await monitorBuffer()
+            } catch is CancellationError {
+                break
+            } catch {
+                stopRecordingInternal()
+                emitErrorOnce("Streaming transcription failed.")
+                break
+            }
+            try? await Task.sleep(nanoseconds: pollIntervalNanoseconds)
+        }
+    }
+
+    private func monitorBuffer() async throws {
+        let samples = audioProcessor.audioSamples
+        let totalSamples = samples.count
+        let newVadSampleCount = totalSamples - lastVadSampleOffset
+
+        if newVadSampleCount > 0 {
+            lastVadSampleOffset = totalSamples
+            emitStartedEventIfNeeded()
+            let seconds = Float(newVadSampleCount) / Float(WhisperKit.sampleRate)
+            let voiceDetected = AudioProcessor.isVoiceDetected(
+                in: audioProcessor.relativeEnergy,
+                nextBufferInSeconds: seconds,
+                silenceThreshold: silenceThreshold
+            )
+            if voiceDetected {
+                hasPendingSpeech = true
+                silenceBeganAt = nil
+                return
+            }
+        }
+
+        guard hasPendingSpeech else { return }
+
+        if let start = silenceBeganAt {
+            let elapsed = clock.now - start
+            if elapsed >= silenceDelay {
+                try await flushPendingSamples(silence: elapsed)
+            }
+        } else {
+            silenceBeganAt = clock.now
+        }
+    }
+
+    private func flushPendingSamples(force: Bool = false, silence: Duration = .zero) async throws {
+        guard hasPendingSpeech || force else { return }
+        let samples = audioProcessor.audioSamples
+        guard samples.count > lastSampleOffset else { return }
+        let chunk = Array(samples[lastSampleOffset..<samples.count])
+        lastSampleOffset = samples.count
+        lastVadSampleOffset = samples.count
+        guard chunk.isEmpty == false else { return }
+
+        do {
+            let transcription = try await transcribeAudioSamples(chunk)
+            let text = transcription.segments
+                .map { $0.text.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { $0.isEmpty == false }
+                .joined(separator: " ")
+            hasPendingSpeech = false
+            silenceBeganAt = nil
+            emitStartedEventIfNeeded()
+            guard text.isEmpty == false else { return }
+            eventHandler?(.transcript(text: text, silence: silence))
+        } catch {
+            emitErrorOnce("Unable to transcribe audio.")
+            throw error
+        }
+    }
+
+    private func stopRecordingInternal() {
+        isRecording = false
+        // Manual stop represents a hard cancel per spec, so we do not flush `hasPendingSpeech`;
+        // only silence-based flushes emit text (see docs/whisper-kit-library.md).
+        audioProcessor.stopRecording()
+        hasPendingSpeech = false
+        silenceBeganAt = nil
+        lastSampleOffset = 0
+        lastVadSampleOffset = 0
+        didEmitStarted = false
+    }
+
+    private func emitStartedEventIfNeeded() {
+        guard didEmitStarted == false else { return }
+        didEmitStarted = true
+        eventHandler?(.started)
+    }
+
+    private func transcribeAudioSamples(_ samples: [Float]) async throws -> TranscriptionResult {
+        let options = decodingOptions
+        let window = compressionCheckWindow
+        return try await transcribeTask.run(audioArray: samples, decodeOptions: options) { progress in
+            LiveAudioStreamTranscriber.shouldStopEarly(
+                progress: progress,
+                options: options,
+                compressionCheckWindow: window
+            )
+        }
+    }
+
+    private func emitErrorOnce(_ message: String) {
+        guard didEmitError == false else { return }
+        didEmitError = true
+        eventHandler?(.error(message))
+    }
+
+    private static func shouldStopEarly(
+        progress: TranscriptionProgress,
+        options: DecodingOptions,
+        compressionCheckWindow: Int
+    ) -> Bool? {
+        let currentTokens = progress.tokens
+        if currentTokens.count > compressionCheckWindow {
+            let checkTokens: [Int] = currentTokens.suffix(compressionCheckWindow)
+            let compressionRatio = TextUtilities.compressionRatio(of: checkTokens)
+            if compressionRatio > options.compressionRatioThreshold ?? 0.0 {
+                return false
+            }
+        }
+        if let avgLogprob = progress.avgLogprob, let logProbThreshold = options.logProbThreshold {
+            if avgLogprob < logProbThreshold {
+                return false
+            }
+        }
+        return nil
+    }
+}
