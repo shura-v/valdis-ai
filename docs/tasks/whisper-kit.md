@@ -29,13 +29,13 @@
 
 ### 3. ChatAudioTranscriptionFeature (TCA) ✅
 - Добавить новый редьюсер (например `ChatAudioFeature`) и подключить его к состоянию/действиям через `ValdisApp` (а не напрямую внутри `ChatRootFeature`), чтобы зависимость конфигурировалась на уровне точки входа.
-  - `State`: `mode`, `permissionStatus`, `sttSnapshot` (из `SetupAggregator.Snapshot`), `sessionState` (из `.observe(.stt)`), `transcript`, `segments`, `isRecording`, `error`, `lastModelID`, `shouldAutoSend`.
+- `State`: `mode`, `sttSnapshot` (из `SetupAggregator.Snapshot`), `sessionState` (из `.observe(.stt)`), `transcript`, `segments`, `isRecording`, `error`, `lastModelID`, `shouldAutoSend`.
   - `Action`: `.onAppear`, `.onDisappear`, `.setupSnapshotUpdated`, `.sttSessionUpdated(SessionState)`, `.recordButtonTapped`, `.stopTapped`, `.cancelTapped`, `.transcriptionEvent(TranscriptionEvent)`, `.commitTranscript`, `.delegate(.sendMessage(String))`.
 - Эффекты:
   - При appear → подписка на `setupAggregator.subscribe()` и `capabilitySessions.observe(.stt)` (CancelID для каждой).
   - На `.recordButtonTapped` проверяем, что snapshot `.stt` == `.ok`, и что `sessionState.phase == .connected`; если нет — выставляем ошибку.
   - Берём provider/model: `SessionState.inventory` → `CapabilityInventoryItem.sttModel` + `CapabilityStore.State.Entry.selection.resourceID`, передаём в `SttTranscriptionRequest` и ждём события из `SttSession.events()`.
-  - Поток отдаёт `TranscriptionEvent.partial/final/finished/error`; держим запись активной, пока приходят сегменты, отслеживаем паузу завершения и итоговый сегмент сразу отправляем в чат.
+  - Поток отдаёт `TranscriptionEvent.started/snapshot/finished/error`; внутри трансцибера уже сидит пауза по тишине, поэтому наружу прилетают только готовые чанки (по одному `.snapshot` на фразу).
   - Язык для распознавания берём из текущих настроек TTS (тот же код/locale, что и выбранный голос); на этом этапе отдельного языка для STT не делаем.
   - `.commitTranscript` вызывается автоматически при финальном событии и сразу отправляет текст через делегат `ChatConversationFeature` без дополнительного подтверждения (мануальный retry/stop остаётся для ошибок).
   - `.cancelTapped` дергает `endTranscribe` и чистит state.
@@ -56,16 +56,14 @@
 - Зафиксировать manual test checklist для аудио в `docs/tests.md` (микрофон разрешён, snapshot ok, transcript уходит в диалог).
 
 ### 6. Follow-up: silence auto-commit & special tokens (WIP)
-- [x] **WhisperKit streaming behaviour.** Пакет отдаёт `.partial` пока `AudioStreamTranscriber` активен и только `.final`, когда поток остановлен. Чтобы фразы автосабмитились без ручного стопа, но микрофон визуально оставался «включённым»:
-  1. В `ChatAudioFeature` держим таймер молчания (1‑2 сек) после каждого `.partial/.final`.
-  2. Когда таймер срабатывает, **внутри** клиента делаем `stopRecording()` → WhisperKit отдаёт `.final`/`.finished`, сразу же запускаем `startRecording()` заново (без повторного `prepare`), а `state.isRecording`/UI не трогаем — для пользователя микрофон не мигнет.
+- [x] **WhisperKit streaming behaviour.** Теперь мы буферим аудио, ждём ~1.5 с тишины и только после этого транскрайбим весь накопленный кусок. Таймер молчания сидит внутри `LiveAudioStreamTranscriber`, поэтому `ChatAudioFeature` просто получает готовые `.snapshot` события и отправляет их в чат.
   3. Таймер по истечении отправляет `.autoCommitFired` → `.commitTranscript`, затем слушаем следующую фразу.
-- [x] **Special tokens.** WhisperKit возвращает строки с `<|startoftranscript|>`, `<|0.00|>` и т.д. Нужно фильтровать их аналогично `skipSpecialTokens` в CLI: перед формированием `TranscriptionEvent.Snapshot` отбрасываем токены ≥ `tokenizer.specialTokens.specialTokenBegin` (можно добавив флаг в `WhisperTranscriberRuntime.handleStateChange`). Тогда в чат уйдёт только чистый текст.
+- [x] **Special tokens.** WhisperKit возвращает строки с `<|startoftranscript|>`, `<|0.00|>` и т.д. Нужно фильтровать их аналогично `skipSpecialTokens` в CLI: перед формированием `TranscriptionEvent.Snapshot` отбрасываем токены ≥ `tokenizer.specialTokens.specialTokenBegin` (можно добавив флаг в `WhisperTranscriberRuntime.handleTranscriberEvent`). Тогда в чат уйдёт только чистый текст.
 
 ### STT session events (обновлено)
 - Поток `SttSession.events()` теперь помимо `connected/disconnected/error/modelSupportResponse` отдаёт
   `SttSessionEvent.transcription(SttTranscriptionStreamEvent)`, где содержится `transcriptionID` и сам
-  `TranscriptionEvent` (`partial`/`final`/`error`/`finished`). Это тот же `AsyncStream` с буферизацией
+  `TranscriptionEvent` (`started`/`snapshot`/`error`/`finished`). Это тот же `AsyncStream` с буферизацией
   `.bufferingOldest(SessionPolicy.eventBufferLimit)`, так что UI-фичи (ChatAudio, Setup и т.д.) получают
   WhisperKit стрим исключительно через capability-сессию без обхода `CapabilitySessionsClient`.
 

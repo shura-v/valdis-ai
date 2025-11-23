@@ -8,11 +8,12 @@
 import ComposableArchitecture
 import Dependencies
 import Foundation
+import IssueReporting
 import Logging
 import SwiftData
 import SwiftUI
 
-struct ValdisApp: App {
+struct RealValdisApp: App {
     private let modelContainer: ModelContainer
     private let appName: String
     private let appIdentifier: String
@@ -90,10 +91,10 @@ struct ValdisApp: App {
 
             if CommandLine.arguments.contains("--reset-data") {
                 let ctx = ModelContext(container)
-                ValdisApp.reset(context: ctx)
+                RealValdisApp.reset(context: ctx)
             } else if CommandLine.arguments.contains("--reset-history") {
                 let ctx = ModelContext(container)
-                ValdisApp.reset(context: ctx, historyOnly: true)
+                RealValdisApp.reset(context: ctx, historyOnly: true)
             }
 
             let initialSettingsState = AppSettingsFeature.State.defaultsSnapshot(from: defaults)
@@ -692,7 +693,19 @@ private struct AppDependencies {
     @main
     struct ValdisAppMain {
         static func main() {
-            ValdisApp.main()
+            if isTesting {
+                EmptyApp.main()
+            } else {
+                RealValdisApp.main()
+            }
+        }
+    }
+
+    private struct EmptyApp: App {
+        var body: some Scene {
+            WindowGroup {
+                EmptyView()
+            }
         }
     }
 #endif

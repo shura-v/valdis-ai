@@ -1,4 +1,3 @@
-import Combine
 import ComposableArchitecture
 import SwiftData
 import SwiftUI
@@ -31,11 +30,6 @@ private struct ChatInterfaceTCARenderer: View {
         content
             .task { _ = store.send(.onAppear) }
             .onDisappear { store.send(.onDisappear) }
-            .onReceive(audioFallbackPublisher) { fallbackInteraction in
-                guard let fallbackInteraction, interaction != fallbackInteraction else { return }
-                interaction = fallbackInteraction
-                audioStore.send(.interactionFallbackHandled)
-            }
     }
 
     @ViewBuilder
@@ -51,29 +45,8 @@ private struct ChatInterfaceTCARenderer: View {
     private var textInteractionView: some View {
         let conversationStore = store.scope(state: \.conversation, action: \.conversation)
         let activeConversationId = conversationStore.withState(\.activeConversationId)
-        let fallback = audioStore.withState(\.autoStart.fallback)
 
         return VStack(spacing: 12) {
-            if let fallback {
-                ChatAudioFallbackBanner(
-                    fallback: fallback,
-                    onDismiss: {
-                        audioStore.send(.autoStartFallbackDismissed)
-                    },
-                    onCTATap: {
-                        switch fallback.cta {
-                        case .openSettings:
-                            audioStore.send(.openSettingsButtonTapped)
-                            audioStore.send(.autoStartFallbackDismissed)
-                        case .retryAudio:
-                            audioStore.send(.autoStartFallbackDismissed)
-                            interaction = .audio
-                        }
-                    }
-                )
-                .padding(.horizontal, 24)
-            }
-
             if let conversationId = activeConversationId {
                 let errorMessage = conversationStore.withState(\.presentedError)
                 let isAwaitingResponse = conversationStore.withState { state in
@@ -87,7 +60,7 @@ private struct ChatInterfaceTCARenderer: View {
                     if state.bufferedMessages.values.contains(where: { $0.conversationId == active }) {
                         return true
                     }
-                    return state.activeProvider != nil
+                    return state.provider != nil
                 }
                 GeometryReader { geometry in
                     ChatConversationTCARenderer(
@@ -114,10 +87,9 @@ private struct ChatInterfaceTCARenderer: View {
     }
 
     private var audioInteractionView: some View {
-        let transcript = audioStore.withState(\.transcript.pendingText)
+        let transcript = audioStore.withState(\.previewText)
         let isRecording = audioStore.withState(\.recording.isRecording)
         let isPreparing = audioStore.withState(\.isPreparing)
-        let isAutoStarting = audioStore.withState(\.autoStart.isAutoStarting)
         let errorMessage = audioStore.withState(\.error)
 
         return ChatAudioInteractionView(
@@ -125,13 +97,12 @@ private struct ChatInterfaceTCARenderer: View {
             isTranscriptFinal: false,
             isRecording: isRecording,
             isPreparing: isPreparing,
-            isAutoStarting: isAutoStarting,
             errorMessage: errorMessage,
             onToggleRecording: {
                 if audioStore.withState(\.recording.isRecording) {
                     audioStore.send(.stopTapped)
                 } else {
-                    audioStore.send(.recordButtonTapped())
+                    audioStore.send(.recordButtonTapped)
                 }
             },
             onCancelTap: {
@@ -153,12 +124,6 @@ private extension ChatInterfaceTCARenderer {
         store.scope(state: \.audio, action: \.audio)
     }
 
-    private var audioFallbackPublisher: AnyPublisher<ChatAudioInteraction?, Never> {
-        audioStore.publisher
-            .map(\.autoStart.pendingInteractionFallback)
-            .removeDuplicates()
-            .eraseToAnyPublisher()
-    }
 }
 
 private struct ChatComposerTCARenderer: View {

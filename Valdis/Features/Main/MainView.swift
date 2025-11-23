@@ -41,7 +41,6 @@ struct MainView: View {
         .onAppear {
             store.send(.setHealthCheckPresented(true))
             store.send(.configureInitialVisibility(horizontalSizeClass))
-            chatRootStore.send(.audio(.interactionModeChanged(viewStore.chatInteraction)))
             let conversationId = chatRootStore.withState { $0.conversation.activeConversationId }
             chatRootStore.send(.audio(.activeConversationChanged(conversationId)))
         }
@@ -248,7 +247,6 @@ struct MainView: View {
             get: { viewStore.chatInteraction },
             set: {
                 store.send(.setChatInteraction($0))
-                chatRootStore.send(.audio(.interactionModeChanged($0)))
             }
         )
     }

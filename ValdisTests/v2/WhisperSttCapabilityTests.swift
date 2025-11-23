@@ -161,7 +161,7 @@ final class WhisperSttCapabilityTests: XCTestCase {
         )
 
         let expectation = XCTestExpectation(description: "Transcription events delivered")
-        expectation.expectedFulfillmentCount = 3
+        expectation.expectedFulfillmentCount = 2
 
         let collector = Task<[SttSessionEvent], Never> {
             var events: [SttSessionEvent] = []
@@ -187,12 +187,10 @@ final class WhisperSttCapabilityTests: XCTestCase {
         )
 
         let snapshot = TranscriptionEvent.Snapshot(
-            confirmedSegments: [],
-            pendingSegments: [],
+            transcripts: [],
             languageCode: "ru"
         )
-        stream.continuation.yield(.partial(snapshot))
-        stream.continuation.yield(.final(snapshot))
+        stream.continuation.yield(.transcriptedSegments(snapshot))
         stream.continuation.yield(.finished)
         stream.continuation.finish()
 
@@ -201,7 +199,7 @@ final class WhisperSttCapabilityTests: XCTestCase {
         let events = await collector.value
         XCTAssertTrue(events.contains { event in
             if case let .transcription(streamEvent) = event,
-               case .final = streamEvent.event {
+               case .transcriptedSegments = streamEvent.event {
                 return true
             }
             return false
