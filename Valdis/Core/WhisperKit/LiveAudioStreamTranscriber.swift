@@ -3,7 +3,7 @@ import Foundation
 
 public enum LiveAudioStreamEvent: Sendable {
     case started
-    case transcript(text: String, silence: Duration)
+    case transcript(text: String)
     case finished
     case error(String)
 }
@@ -122,15 +122,15 @@ public actor LiveAudioStreamTranscriber {
         if let start = silenceBeganAt {
             let elapsed = clock.now - start
             if elapsed >= silenceDelay {
-                try await flushPendingSamples(silence: elapsed)
+                try await flushPendingSamples()
             }
         } else {
             silenceBeganAt = clock.now
         }
     }
 
-    private func flushPendingSamples(force: Bool = false, silence: Duration = .zero) async throws {
-        guard hasPendingSpeech || force else { return }
+    private func flushPendingSamples() async throws {
+        guard hasPendingSpeech else { return }
         let samples = audioProcessor.audioSamples
         guard samples.count > lastSampleOffset else { return }
         let chunk = Array(samples[lastSampleOffset..<samples.count])
@@ -148,7 +148,7 @@ public actor LiveAudioStreamTranscriber {
             silenceBeganAt = nil
             emitStartedEventIfNeeded()
             guard text.isEmpty == false else { return }
-            eventHandler?(.transcript(text: text, silence: silence))
+            eventHandler?(.transcript(text: text))
         } catch {
             emitErrorOnce("Unable to transcribe audio.")
             throw error

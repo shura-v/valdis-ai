@@ -67,8 +67,10 @@ private final class _OverlayStyleView: NSView {
     }
 
     func applyOverlaySoon() {
-        // Дадим SwiftUI завершить раскладку
-        DispatchQueue.main.async { [weak self] in self?.applyOverlay() }
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            self.applyOverlay()
+        }
     }
 
     private func applyOverlay() {

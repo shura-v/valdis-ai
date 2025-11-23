@@ -13,7 +13,6 @@ final class CapabilitySessionsClientHistoryTests: XCTestCase {
             policy: SessionPolicy(),
             providerInstances: .test(store: providerStore),
             storageSelections: .noop,
-            observeStorage: false
         )
         let client = CapabilitySessionsClient.live(registry: registry, stateRegistry: stateRegistry)
 
@@ -67,7 +66,6 @@ final class CapabilitySessionsClientHistoryTests: XCTestCase {
             policy: SessionPolicy(),
             providerInstances: .test(store: providerStore),
             storageSelections: .noop,
-            observeStorage: false
         )
         let client = CapabilitySessionsClient.live(registry: registry, stateRegistry: stateRegistry)
 
@@ -96,7 +94,6 @@ final class CapabilitySessionsClientHistoryTests: XCTestCase {
             policy: SessionPolicy(),
             providerInstances: .test(store: providerStore),
             storageSelections: .noop,
-            observeStorage: false
         )
         let client = CapabilitySessionsClient.live(registry: registry, stateRegistry: stateRegistry)
 

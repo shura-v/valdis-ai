@@ -137,8 +137,7 @@ final class WhisperSttCapabilityTests: XCTestCase {
     func testStartTranscribeEmitsTranscriptionEvents() async throws {
         let stream = AsyncStream<TranscriptionEvent>.makeStream()
         let transcriber = WhisperTranscriberClient.test(
-            prepare: { _ in },
-            startRecording: {
+            startRecording: { _ in
                 stream.stream
             },
             stopRecording: {
@@ -209,8 +208,7 @@ final class WhisperSttCapabilityTests: XCTestCase {
     func testTranscriptionErrorSurfacesAsTranscriptionEvent() async throws {
         let stream = AsyncStream<TranscriptionEvent>.makeStream()
         let transcriber = WhisperTranscriberClient.test(
-            prepare: { _ in },
-            startRecording: {
+            startRecording: { _ in
                 stream.stream
             },
             stopRecording: {
@@ -273,8 +271,7 @@ final class WhisperSttCapabilityTests: XCTestCase {
     func testStartTranscribeEmitsErrorOnFailure() async throws {
         enum TestError: Error { case failure }
         let transcriber = WhisperTranscriberClient.test(
-            prepare: { _ in },
-            startRecording: {
+            startRecording: { _ in
                 throw WhisperTranscriberClient.WhisperTranscriberError.microphonePermissionDenied
             }
         )
@@ -324,8 +321,7 @@ final class WhisperSttCapabilityTests: XCTestCase {
         let stream = AsyncStream<TranscriptionEvent>.makeStream()
         let stopFlag = Flag()
         let transcriber = WhisperTranscriberClient.test(
-            prepare: { _ in },
-            startRecording: {
+            startRecording: { _ in
                 stream.stream
             },
             stopRecording: {
@@ -362,15 +358,13 @@ final class WhisperSttCapabilityTests: XCTestCase {
     }
 
     func testConcurrentStartRejectedWhilePreparing() async throws {
-        let prepareFlag = Flag()
+        let startFlag = Flag()
         let stream = AsyncStream<TranscriptionEvent>.makeStream()
         let transcriber = WhisperTranscriberClient.test(
-            prepare: { _ in
-                await prepareFlag.mark()
+            startRecording: { _ in
+                await startFlag.mark()
                 try? await Task.sleep(nanoseconds: 50_000_000)
-            },
-            startRecording: {
-                stream.stream
+                return stream.stream
             },
             stopRecording: {
                 stream.continuation.finish()
@@ -403,7 +397,7 @@ final class WhisperSttCapabilityTests: XCTestCase {
         )
 
         async let firstStart: Void = capability.startTranscribe(firstRequest)
-        await prepareFlag.waitUntilSet()
+        await startFlag.waitUntilSet()
         await XCTAssertThrowsErrorAsync(
             try await capability.startTranscribe(secondRequest)
         )
