@@ -8,6 +8,49 @@ public enum LiveAudioStreamEvent: Sendable {
     case error(String)
 }
 
+struct LiveAudioStreamTranscriberError: Swift.Error, Equatable, Sendable {
+    enum Code: String, Equatable, Sendable {
+        case unknown
+        case microphonePermissionDenied
+        case microphoneDisconnected
+        case microphoneInputSilent
+        case streamingLoopFailed
+        case chunkTranscriptionFailed
+        case startFailed
+    }
+
+    var code: Code
+    var details: [String: String]
+    var customMessage: String?
+
+    init(code: Code = .unknown, message: String? = nil, details: [String: String] = [:]) {
+        self.code = code
+        self.customMessage = message
+        self.details = details
+    }
+
+    var message: String {
+        if let custom = customMessage { return custom }
+
+        switch code {
+        case .unknown:
+            return "Unknown error."
+        case .microphonePermissionDenied:
+            return "Microphone access was not granted."
+        case .microphoneDisconnected:
+            return "Microphone disconnected."
+        case .microphoneInputSilent:
+            return "Microphone input produced no audio."
+        case .streamingLoopFailed:
+            return "Streaming transcription failed."
+        case .chunkTranscriptionFailed:
+            return "Unable to transcribe audio."
+        case .startFailed:
+            return "Unable to start transcription."
+        }
+    }
+}
+
 public typealias LiveAudioStreamTranscriberCallback = @Sendable (LiveAudioStreamEvent) -> Void
 
 public actor LiveAudioStreamTranscriber {

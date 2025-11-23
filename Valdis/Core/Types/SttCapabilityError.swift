@@ -15,13 +15,19 @@ struct SttCapabilityError: Swift.Error, Equatable, Sendable {
 
     var code: Code
     var details: [String: String]
+    var customMessage: String?
 
-    init(code: Code, details: [String: String] = [:]) {
+    init(code: Code = .unknown, message: String? = nil, details: [String: String] = [:]) {
         self.code = code
+        self.customMessage = message
         self.details = details
     }
 
     var message: String {
+        if let customMessage {
+            return customMessage
+        }
+
         switch code {
         case .microphonePermissionDenied:
             return "Microphone access is required for transcription."
