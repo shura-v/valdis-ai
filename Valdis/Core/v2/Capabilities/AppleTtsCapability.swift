@@ -111,8 +111,9 @@ private extension AppleTtsCapability {
         continuationToken = token
         self.continuation = continuation
         continuation.onTermination = { [weak self, token] _ in
-            Task<Void, Never> { [weak self] in
-                await self?.handleTermination(for: token)
+            guard let self else { return }
+            Task {
+                await handleTermination(for: token)
             }
         }
         

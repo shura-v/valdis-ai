@@ -72,10 +72,19 @@ final actor OllamaLlmCapability: LlmCapability {
         }
     }
 
+    private struct ChatOptions: Encodable, Sendable {
+        let num_ctx: Int
+
+        private enum CodingKeys: String, CodingKey {
+            case num_ctx = "num_ctx"
+        }
+    }
+
     private struct ChatRequest: Encodable, Sendable {
         let model: String
         let messages: [OllamaPromptBuilder.Message]
         let stream: Bool
+        let options: ChatOptions?
     }
 
     private enum InferenceComputationOutcome: Sendable {
@@ -189,13 +198,19 @@ private extension OllamaLlmCapability {
             throw ProviderError.operationFailed("Response already in flight for \(request.responseID)")
         }
 
+        let contextTokens = request.params?.contextWindowTokens
+
+        var startMetadata: Logger.Metadata = [
+            "model": MetadataValue.string(request.modelID),
+            "promptLength": MetadataValue.stringConvertible(request.prompt.count),
+            "historyCount": MetadataValue.stringConvertible(request.history.count)
+        ]
+        if let contextTokens {
+            startMetadata["contextTokens"] = MetadataValue.stringConvertible(contextTokens)
+        }
         logger.info(
             "Starting completion",
-            metadata: requestContext.metadata([
-                "model": MetadataValue.string(request.modelID),
-                "promptLength": MetadataValue.stringConvertible(request.prompt.count),
-                "historyCount": MetadataValue.stringConvertible(request.history.count)
-            ])
+            metadata: requestContext.metadata(startMetadata)
         )
 
         let task = Task<InferenceComputationOutcome, Never> {
@@ -208,10 +223,12 @@ private extension OllamaLlmCapability {
                     throw ProviderError.operationFailed("Empty chat payload")
                 }
 
+                let chatOptions = contextTokens.map { ChatOptions(num_ctx: $0) }
                 let chatPayload = ChatRequest(
                     model: request.modelID,
                     messages: messages,
-                    stream: false
+                    stream: false,
+                    options: chatOptions
                 )
 
                 let encoder = JSONEncoder()

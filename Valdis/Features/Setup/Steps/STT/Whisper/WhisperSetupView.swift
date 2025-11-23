@@ -99,13 +99,13 @@ struct WhisperSetupView: View {
 
     private var modelSelection: some View {
         let selectedModel = store.selectedModel ?? ""
-        return VStack(alignment: .leading, spacing: 12) {
+        return Group {
             HStack(alignment: .center) {
                 let selectionBinding = Binding(
                     get: { store.selectedModel ?? "" },
                     set: { store.send(.selectModel($0.isEmpty ? nil : $0)) }
                 )
-                
+
                 Picker("Model", selection: selectionBinding) {
                     if store.invalidSelection {
                         Text("\(selectedModel.whisperDisplayName) (Unavailable)").tag(selectedModel)
@@ -147,8 +147,6 @@ struct WhisperSetupView: View {
             if store.installedSize == 0 {
                 modelDownloader
             }
-            Divider()
-                .padding(.vertical, 4)
             languageSelector
         }
     }
@@ -172,7 +170,7 @@ struct WhisperSetupView: View {
                 .foregroundStyle(.secondary)
         }
     }
-    
+
     private var modelDownloader: some View {
         return VStack {
             if store.isDownloading {
@@ -195,21 +193,6 @@ struct WhisperSetupView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .center)
-    }
-
-    var footerContent: some View {
-        return SetupFooterView {
-            SetupFooterText(
-                "Explore the official guide with models, their memory needs, speed trade-offs, and language support — so you can pick the perfect fit."
-            )
-            SetupFooterLink(
-                title: "OpenAI Whisper – models & languages",
-                url: URL(
-                    string:
-                        "https://github.com/openai/whisper#available-models-and-languages"
-                )!
-            )
-        }
     }
 
     private func formatBytes(_ bytes: Int64) -> String {

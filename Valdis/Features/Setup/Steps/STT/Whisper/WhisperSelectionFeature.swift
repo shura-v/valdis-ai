@@ -401,15 +401,14 @@ struct WhisperSelectionFeature {
                 ]
             )
             let sttParams = STTParams(languageCode: languageCode?.nonEmpty)
-            let selectionParams: StorageSelectionParams = sttParams.languageCode == nil ? .none : .stt(sttParams)
             await storageClient.selections.apply(
                 StorageSelectionWrite(
                     capability: .stt,
                     providerKind: providerKind,
                     instanceId: instanceId,
                     resourceID: modelId,
-                    params: selectionParams,
-                    clearParams: sttParams.languageCode == nil
+                    params: .stt(sttParams),
+                    clearParams: false
                 )
             )
             logger.info(

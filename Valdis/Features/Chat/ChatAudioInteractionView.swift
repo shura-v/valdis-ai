@@ -22,6 +22,7 @@ struct ChatAudioInteractionView: View {
 
                 ChatAudioInteractionControls(
                     isRecording: isRecording,
+                    isBusy: isPreparing,
                     onToggleRecording: onToggleRecording,
                     onCancelTap: onCancelTap
                 )
@@ -72,6 +73,7 @@ struct ChatAudioInteractionView: View {
 
 private struct ChatAudioInteractionControls: View {
     var isRecording: Bool
+    var isBusy: Bool
     var onToggleRecording: () -> Void
     var onCancelTap: () -> Void
 
@@ -85,15 +87,16 @@ private struct ChatAudioInteractionControls: View {
     var micButton: some View {
         Button(action: onToggleRecording) {
             Image(systemName: isRecording ? "microphone.slash.fill" : "microphone.fill")
-                .accessibilityHidden(true)
+                    .accessibilityHidden(true)
         }
         .buttonStyle(
             CircleButtonStyle(
-                color: isRecording ? .red : .blue,
+                color: isBusy ? .gray.opacity(0.5) : (isRecording ? .red : .blue),
                 size: 48,
                 fontSize: 20
             )
         )
+        .disabled(isBusy)
         .accessibilityLabel(isRecording ? "Stop voice input" : "Start voice input")
     }
 

@@ -39,6 +39,7 @@ struct ChatAudioFeature {
         case sttSessionUpdated(SessionState)
         case recordButtonTapped
         case stopTapped
+        case stopCompleted
         case transcriptionEvent(TranscriptionEvent)
         case delegate(DelegateAction)
         case activeConversationChanged(UUID?)
@@ -142,12 +143,16 @@ struct ChatAudioFeature {
                     metadata: ["transcriptionId": .string(state.activeTranscriptionID?.uuidString ?? "nil")]
                 )
                 state.error = nil
-                state.isPreparing = false
+                state.isPreparing = true
                 let transcriptionID = state.activeTranscriptionID
                 state.activeTranscriptionID = nil
                 clearRecordingIntent(&state)
                 state.previewText = ""
                 return endTranscription(transcriptionID)
+
+            case .stopCompleted:
+                state.isPreparing = false
+                return .none
 
             case .transcriptionEvent(.started):
                 logger.debug("Transcription started")
@@ -181,16 +186,16 @@ struct ChatAudioFeature {
                 clearRecordingIntent(&state)
                 return .none
 
-            case let .transcriptionEvent(.error(message)):
+            case let .transcriptionEvent(.error(error)):
                 logger.warning(
                     "Transcription error event",
                     metadata: [
                         "transcriptionId": .string(state.activeTranscriptionID?.uuidString ?? "nil"),
-                        "reason": .string(message)
+                        "reason": .string(error.message)
                     ]
                 )
                 state.recording.intentID = nil
-                state.error = message
+                state.error = error.message
                 state.isPreparing = false
                 state.activeTranscriptionID = nil
                 state.previewText = ""
@@ -298,22 +303,25 @@ private extension ChatAudioFeature {
     }
 
     func endTranscription(_ transcriptionID: UUID?) -> Effect<Action> {
-        guard let transcriptionID else { return .none }
-        return .run { [capabilitySessions, logger] _ in
-            do {
-                try await capabilitySessions.withSttSession { session, _ in
-                    try await session.endTranscribe(transcriptionID: transcriptionID)
-                }
-            } catch {
+        guard let transcriptionID else { return .send(.stopCompleted) }
+        return .concatenate(
+            .run { [capabilitySessions, logger] _ in
+                do {
+                    try await capabilitySessions.withSttSession { session, _ in
+                        try await session.endTranscribe(transcriptionID: transcriptionID)
+                    }
+                } catch {
                 logger.debug(
                     "Failed to end transcription",
                     metadata: [
                         "transcriptionId": .string(transcriptionID.uuidString),
                         "error": .string(String(describing: error))
                     ]
-                )
-            }
-        }
+                    )
+                }
+            },
+            .send(.stopCompleted)
+        )
     }
 
     func startRecording(
@@ -382,16 +390,21 @@ private extension ChatAudioFeature {
                 }
             } catch is CancellationError {
                 logger.info("Cancelled audio recording")
+            } catch let error as CapabilityError {
+                logger.error("Transcription failed", metadata: ["error": "\(error)"])
+                await send(.transcriptionEvent(.error(error)))
             } catch let error as ProviderError {
                 logger.error("Transcription failed", metadata: ["error": "\(error)"])
-                await send(
-                    .transcriptionEvent(
-                        .error(error.localizedDescription.nonEmpty ?? "Unable to start recording.")
-                    )
-                )
+                let capabilityError = CapabilityError(providerError: error)
+                await send(.transcriptionEvent(.error(capabilityError)))
             } catch {
                 logger.error("Failed to start audio recording", metadata: ["error": "\(error)"])
-                await send(.transcriptionEvent(.error("Unable to start recording.")))
+                let capabilityError = CapabilityError(
+                    code: .unknown,
+                    message: "Unable to start recording.",
+                    details: ["reason": String(describing: error)]
+                )
+                await send(.transcriptionEvent(.error(capabilityError)))
             }
         }
         .cancellable(id: CancelID.transcription, cancelInFlight: true)

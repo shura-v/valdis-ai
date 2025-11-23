@@ -33,7 +33,6 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             policy: policy,
             providerInstances: .test(store: providerStore),
             storageSelections: .noop,
-            observeStorage: false
         )
 
         let llmSelection = makeSnapshot(capability: .llm, kind: .ollama, baseURL: "http://ollama.local")
@@ -73,7 +72,6 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             policy: policy,
             providerInstances: .test(store: providerStore),
             storageSelections: .noop,
-            observeStorage: false
         )
 
         let snapshot = makeSnapshot(capability: .llm, kind: .ollama, baseURL: "http://ollama.local")
@@ -110,7 +108,6 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             policy: policy,
             providerInstances: .test(store: providerStore),
             storageSelections: .noop,
-            observeStorage: false
         )
 
         let firstSnapshot = makeSnapshot(capability: .llm, kind: .ollama, baseURL: "http://ollama.local")
@@ -143,7 +140,6 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             policy: policy,
             providerInstances: .test(store: providerStore),
             storageSelections: .noop,
-            observeStorage: false
         )
 
         let snapshot = makeSnapshot(capability: .llm, kind: .ollama, baseURL: "http://ollama.local")
@@ -179,7 +175,6 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             policy: policy,
             providerInstances: .test(store: providerStore),
             storageSelections: .noop,
-            observeStorage: false
         )
 
         let snapshot = makeSnapshot(capability: .llm, kind: .ollama, baseURL: "http://ollama.local")
@@ -229,6 +224,7 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             providerInstances: storageClient.providerInstances,
             storageSelections: storageClient.selections
         )
+        await registry.bootstrapObservers()
         await registry._testAwaitBootstrap()
 
         let initialSnapshot = makeSnapshot(
@@ -294,7 +290,6 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             policy: SessionPolicy(),
             providerInstances: providerInstances,
             storageSelections: .noop,
-            observeStorage: false
         )
 
         let record = RoleSelectionRecord(
@@ -326,7 +321,6 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             policy: SessionPolicy(),
             providerInstances: .test(store: providerStore),
             storageSelections: .noop,
-            observeStorage: false
         )
 
         let snapshot = makeSnapshot(
@@ -374,7 +368,6 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             policy: SessionPolicy(),
             providerInstances: .test(store: providerStore),
             storageSelections: .noop,
-            observeStorage: false
         )
 
         let snapshot = makeSnapshot(
@@ -412,7 +405,6 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             policy: SessionPolicy(),
             providerInstances: .test(store: providerStore),
             storageSelections: .noop,
-            observeStorage: false
         )
 
         let snapshot = makeSnapshot(
@@ -447,7 +439,6 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             policy: policy,
             providerInstances: .test(store: providerStore),
             storageSelections: .noop,
-            observeStorage: false
         )
 
         let snapshot = makeSnapshot(capability: .llm, kind: .ollama, baseURL: "http://ollama.local")
@@ -476,7 +467,6 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             policy: policy,
             providerInstances: .test(store: providerStore),
             storageSelections: .noop,
-            observeStorage: false
         )
 
         let snapshot = makeSnapshot(capability: .llm, kind: .ollama, baseURL: "http://ollama.local")
@@ -507,7 +497,6 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             policy: policy,
             providerInstances: .test(store: providerStore),
             storageSelections: .noop,
-            observeStorage: false
         )
 
         let snapshot = makeSnapshot(capability: .llm, kind: .ollama, baseURL: "http://ollama.local")
@@ -533,7 +522,6 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             policy: SessionPolicy(),
             providerInstances: .test(store: providerStore),
             storageSelections: .noop,
-            observeStorage: false
         )
 
         let snapshot = makeSnapshot(
@@ -721,7 +709,6 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             policy: SessionPolicy(),
             providerInstances: .test(store: providerStore),
             storageSelections: .noop,
-            observeStorage: false
         )
 
         let snapshot = makeSnapshot(
@@ -752,7 +739,6 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             policy: SessionPolicy(),
             providerInstances: .noop,
             storageSelections: .noop,
-            observeStorage: false
         )
 
         let snapshot = makeSnapshot(
@@ -806,7 +792,6 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             policy: SessionPolicy(),
             providerInstances: .test(store: providerStore),
             storageSelections: .noop,
-            observeStorage: false
         )
 
         let snapshot = makeSnapshot(
@@ -845,7 +830,6 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             policy: SessionPolicy(),
             providerInstances: .test(store: providerStore),
             storageSelections: .noop,
-            observeStorage: false
         )
 
         let snapshot = makeSnapshot(
@@ -881,7 +865,6 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             policy: SessionPolicy(),
             providerInstances: .test(store: providerStore),
             storageSelections: .noop,
-            observeStorage: false
         )
 
         let snapshot = makeSnapshot(
@@ -950,7 +933,6 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             policy: SessionPolicy(),
             providerInstances: .test(store: providerStore),
             storageSelections: .noop,
-            observeStorage: false
         )
 
         try await applySelection(firstSnapshot, capability: .llm, registry: registry, store: providerStore)
@@ -1006,7 +988,6 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             policy: policy,
             providerInstances: .test(store: providerStore),
             storageSelections: .noop,
-            observeStorage: false
         )
 
         let snapshot = makeSnapshot(

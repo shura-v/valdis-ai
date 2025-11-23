@@ -179,8 +179,8 @@ extension CapabilitySetupView {
         guard capability == .llm else { return nil }
         guard appSettingsStore.isLocalRealtimeServerEnabled else { return nil }
         guard let selectedId = selectedProviderId,
-              let snapshot = providerSnapshots.first(where: { $0.id == selectedId }),
-              snapshot.kind == .serverBacked
+            let snapshot = providerSnapshots.first(where: { $0.id == selectedId }),
+            snapshot.kind == .serverBacked
         else {
             return nil
         }
