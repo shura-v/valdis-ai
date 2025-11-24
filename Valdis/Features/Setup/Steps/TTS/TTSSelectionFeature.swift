@@ -235,6 +235,7 @@ struct TTSSelectionFeature {
                 let snapshot = RoleSelectionSnapshot(
                     instanceId: selection.instanceId,
                     resourceID: selection.resourceID,
+                    languageCode: selection.languageCode,
                     params: TTSParams.from(data: selection.paramsJSON),
                     updatedAt: selection.updatedAt
                 )
