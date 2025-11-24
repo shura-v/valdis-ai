@@ -1,0 +1,55 @@
+% TTS integration plan
+
+# TTS integration for Chat responses
+
+## Контекст
+- Whisper (STT) уже встроен в `ChatAudioFeature`, автокоммит + автозапуск работают.
+- TTS используется только на Setup экранах; чат пока не умеет автоматически зачитывать пользовательские голосовые/LLM ответы.
+- Провайдеры TTS уже присутствуют в `CapabilitySessionRegistry` (`.tts` capability), список голосов хранится в `SessionState.inventory`.
+
+## Цели
+- Давать пользователю возможность сразу слушать сообщения (как свои распознанные голосовые заметки, так и ответы LLM) через единый TTS pipeline.
+- Не дублировать state-management: TTS должен быть сервисом/клиентом, а orchestration сосредоточен в `ChatRootFeature`.
+- Поддерживать macOS/iOS (AVAudioSession/AVSpeechSynthesizer или аналог) и держать API тестопригодным (как у Whisper).
+
+## План
+
+### 1. TextToSpeechClient dependency
+- Добавить новый dependency (`TextToSpeechClient`) в `Valdis/Core/Dependencies` с операциями:
+  - `prepare(providerID:voiceID:)` — подгоняет выбранный голос/модель (берём из `.tts` Selection + `CapabilityStore`).
+  - `speak(text:)` — возвращает `AsyncStream<TtsEvent>` (старт/partial/progress/finished) или просто fire-and-forget (если TTS API стримит внутри).
+  - `stop()` и `reset()` — останавливают текущую озвучку / полностью перезапускают движок.
+- Live-реализация:
+  - На macOS: AVSpeechSynthesizer (AVFoundation) + `AVAudioSession`.
+  - На iOS: AVSpeechSynthesizer/AVAudioSession, соблюдая `AVAudioSession.Category.playback`.
+  - Хранить состояние в акторе (аналог Whisper runtime), соблюдать Sendable/async правила.
+- Test-реализация: детерминированные события или noop, чтобы ChatSpeechFeature можно было тестировать.
+
+### 2. ChatSpeechFeature (TCA)
+- Новый редьюсер (например, `ChatSpeechFeature`), живущий рядом с `ChatAudioFeature`.
+  - `State`: текущий TTS статус (`idle`/`preparing`/`speaking`), выбранный голос, очередь сообщений (если нужно), ошибки.
+  - `Action`: `.playUserTranscript(String)`, `.playResponse(String)`, `.stop`, `.ttsEvent(TtsEvent)`, `.setVoice(...)`.
+- Эффекты:
+  - Subscribe на `CapabilitySessionsClient.observe(.tts)` / `SetupAggregator` — аналогично Whisper, чтобы знать, готов ли TTS канал.
+  - При `.play...` — подготовить `TextToSpeechClient`, позвать `speak(text:)`, реагировать на событии `.finished` / `.error`.
+  - `.stop` — дергать `textToSpeech.stop()`, сбрасывать state.
+- Разместить редьюсер в `ChatRootFeature` (как child), action пробрасывать через `.speech(...)`.
+
+### 3. Wiring из ChatAudio/ChatConversation
+- В `ChatAudioFeature` после `commitTranscript` (когда user voice отправлен) посылать `.speech(.playUserTranscript(trimmed))`, чтобы пользователь мог тут же прослушать, что отправил (опционально — по настройке).
+- В `ChatConversationFeature` после финального ответа `.responseCompleted` — посылать `.speech(.playResponse(text))`, чтобы LLM ответы автоматически зачитывались.
+- Добавить конфиг (например, `ChatSettings`) «Автопроизведение TTS» со значением по умолчанию.
+
+### 4. UI hooks (опционально для MVP)
+- В `ChatInterfaceView` добавить контрол на включение/выключение TTS авто‑произведения.
+- Отображать статус TTS (например, иконку «говорит», кнопку «остановить») рядом с сообщением или в toolbar.
+
+### 5. Тесты
+- Юнит-тесты для `ChatSpeechFeature`: happy path (prepare + speak + finished), ошибки микрофона (если нужны), одновременно несколько play/stop.
+- Интеграционные тесты: `ChatAudioFeatureTests`/`ChatConversationFeatureTests` убеждаются, что `.delegate(.sendMessage)` -> `.speech(.playUserTranscript)`/`.speech(.playResponse)` отправляется.
+- Snapshot/behavior tests для больших цепочек: отправил голос → отправил текст → получил TTS.
+
+## Дальнейшие идеи (после MVP)
+- Очередь TTS для нескольких сообщений (если пользователь быстро отправляет голосовые).
+- Настройки скорости/тона/голоса в Setup.
+- Синхронизация с LLM streaming (озвучивать ответ по мере генерации).
