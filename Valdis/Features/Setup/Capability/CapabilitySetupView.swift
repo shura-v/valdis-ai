@@ -27,10 +27,14 @@ struct CapabilitySetupView: View {
 
         return SetupContainerView(title: title(for: store.capability, providerKind: store.providerKind)) {
             Form {
+                if store.capability == .llm {
+                    languageSelection
+                }
+
                 Section {
                     providerSelectionSection(providerSnapshots: capabilityEntry.providers)
                 }
-
+                
                 Section(header: Text("Configuration")) {
                     providerSetupSection(sessionState: sessionState)
                 }
@@ -53,6 +57,15 @@ struct CapabilitySetupView: View {
         }
         .onDisappear {
         }
+    }
+}
+
+// MARK: - Language selection
+extension CapabilitySetupView {
+    fileprivate var languageSelection: some View {
+        EmptyView() // Сюда пикер
+        
+        
     }
 }
 

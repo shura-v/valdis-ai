@@ -16,6 +16,7 @@ import Foundation
 /// Поля:
 /// - instanceId — ссылочный идентификатор на ProviderInstance.id (UUID)
 /// - resourceID — стабильный ID ресурса у провайдера (модель/язык TTS), а не локальный путь
+/// - languageCode — предпочтительный язык для текущей роли (LLM/STT/TTS)
 /// - paramsJSON — сериализованные параметры под выбранный ресурс (temperature, language, pitch и т.п.)
 /// - updatedAt — таймстемп для LWW/сортировок; обновляется через touch()
 /// Принцип работы:
@@ -26,6 +27,7 @@ import Foundation
     var capabilityRaw: String = Capability.llm.rawValue   // одна запись на роль
     var instanceId: UUID = IdGenerator.null                      // ProviderInstance.id
     var resourceID: String = ""                           // модель/язык TTS
+    var languageCode: String = ""                         // выбор языка для роли
     var paramsJSON: Data = Data.init()                    // длина контекста/текущий голос итд.
     var updatedAt: Date = Date.init()
 
