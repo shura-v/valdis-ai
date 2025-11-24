@@ -186,6 +186,7 @@ struct OllamaModelSetupView: View {
             Text(store.contextLengthDisplay)
                 .font(.callout)
                 .foregroundStyle(.secondary)
+                .frame(minWidth: 40)
         }
     }
 

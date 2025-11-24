@@ -1,4 +1,4 @@
-import AVFoundation
+@preconcurrency import AVFoundation
 import Dependencies
 import Logging
 import WhisperKit
@@ -79,6 +79,7 @@ private final actor WhisperTranscriberRuntime {
 
     init(logger: Logger) {
         self.logger = logger
+
         Task.detached { [weak self] in
             let center = NotificationCenter.default
             for await _ in center.notifications(named: .AVAudioEngineConfigurationChange) {
@@ -87,7 +88,9 @@ private final actor WhisperTranscriberRuntime {
             }
         }
         #if os(iOS)
-            subscribeToRouteChanges()
+            Task {
+                await subscribeToRouteChanges()
+            }
         #endif
     }
 
@@ -204,24 +207,31 @@ private final actor WhisperTranscriberRuntime {
     }
 
     #if os(iOS)
-        private func subscribeToRouteChanges() {
+        private func subscribeToRouteChanges() async {
             routeChangeObserver = NotificationCenter.default.addObserver(
                 forName: AVAudioSession.routeChangeNotification,
                 object: nil,
                 queue: nil
-            ) { [weak self] notification in
-                guard let self else { return }
-                Task {
-                    await self.handleRouteChange(notification: notification)
+            ) { notification in
+                // Локально достаём всё, что нужно, пока мы ещё на том же потоке
+                let reasonValue = notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt
+                let reason = reasonValue.flatMap { AVAudioSession.RouteChangeReason(rawValue: $0) }
+                let hasInput = AVAudioSession.sharedInstance().currentRoute.inputs.isEmpty == false
+
+                // В актор прыгаем уже с безопасными Sendable-значениями
+                Task { [weak self] in
+                    guard let self else { return }
+                    await self.handleRouteChange(reason: reason, hasInput: hasInput)
                 }
             }
         }
 
-        private func handleRouteChange(notification: Notification) async {
-            let reasonValue = notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt
-            let reason = reasonValue.flatMap { AVAudioSession.RouteChangeReason(rawValue: $0) }
-            let hasInput = AVAudioSession.sharedInstance().currentRoute.inputs?.isEmpty == false
-            if reason == .oldDeviceUnavailable || reason == .categoryChange || hasInput == false {
+        private func handleRouteChange(
+            reason: AVAudioSession.RouteChangeReason?,
+            hasInput: Bool
+        ) async {
+            let hasInputNow = hasInput
+            if reason == .oldDeviceUnavailable || hasInputNow == false {
                 guard let context = activeContext else { return }
                 logger.warning(
                     "Audio route changed, stopping transcription",
@@ -332,8 +342,8 @@ extension DependencyValues {
     }
 }
 
-private extension CapabilityError {
-    init(liveTranscriberError error: LiveAudioStreamTranscriberError) {
+extension CapabilityError {
+    fileprivate init(liveTranscriberError error: LiveAudioStreamTranscriberError) {
         let code: CapabilityError.Code
         switch error.code {
         case .unknown:

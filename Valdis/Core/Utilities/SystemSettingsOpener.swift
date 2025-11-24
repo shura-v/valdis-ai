@@ -10,7 +10,7 @@ enum SystemSettingsOpener {
     static func openMicrophonePrivacySettings() async {
 #if os(iOS)
         guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
-        UIApplication.shared.open(url)
+        await UIApplication.shared.open(url)
 #elseif os(macOS)
         guard let settingsURL = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone") else {
             return
