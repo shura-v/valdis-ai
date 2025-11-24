@@ -15,8 +15,10 @@ Move language choice to the capability setup flow (LLM step) so STT/TTS share a 
 
 3. **Propagate language to other capabilities**
    - Update `CapabilityStore` / `CapabilitySelectionFeature` to expose `languageCode` in the STT/TTS states.
-   - In `TTSSelectionFeature`, treat `selection.resourceID` strictly as the voice ID and read the default language from `selection.languageCode`. Language stays UI state for filtering; selecting a voice only updates `resourceID`. (If we allow changing language here, write back through the shared field.)
+   - In `TTSSelectionFeature`, treat `selection.resourceID` strictly as the voice ID and read the default language from `selection.languageCode`. 
+   - Remove Language from `TTSSelectionFeature` and TTS setup view.
    - Mirror the same language consumption in STT so speech recognition picks the shared language unless explicitly overridden.
+   - Add languageCode to RecordingKey (STT)
 
 4. **Validation + docs**
    - Ensure setup validity / health logic reads the new field instead of inferring language from voice IDs.
