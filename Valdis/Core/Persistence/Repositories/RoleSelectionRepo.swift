@@ -138,6 +138,22 @@ struct RoleSelectionRecord: Equatable, Sendable {
     let languageCode: String
     let paramsJSON: Data
     let updatedAt: Date
+
+    init(
+        capability: Capability,
+        instanceId: UUID,
+        resourceID: String,
+        languageCode: String = "",
+        paramsJSON: Data,
+        updatedAt: Date
+    ) {
+        self.capability = capability
+        self.instanceId = instanceId
+        self.resourceID = resourceID
+        self.languageCode = languageCode
+        self.paramsJSON = paramsJSON
+        self.updatedAt = updatedAt
+    }
 }
 
 struct RoleSelectionSnapshot<P: Codable & Sendable & Equatable>: Sendable, Equatable {
@@ -146,4 +162,18 @@ struct RoleSelectionSnapshot<P: Codable & Sendable & Equatable>: Sendable, Equat
     let languageCode: String
     let params: P?
     let updatedAt: Date
+
+    init(
+        instanceId: UUID,
+        resourceID: String,
+        languageCode: String = "",
+        params: P?,
+        updatedAt: Date
+    ) {
+        self.instanceId = instanceId
+        self.resourceID = resourceID
+        self.languageCode = languageCode
+        self.params = params
+        self.updatedAt = updatedAt
+    }
 }

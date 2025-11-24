@@ -1,3 +1,8 @@
+## 2025-11-25 01:17 – Global language selection (LLM setup)
+- `CapabilitySetupView` now shows a language picker for the LLM setup, loading supported codes via `AppleTTSVoiceCatalog.shared.load` and keeping the choice independent of capability sessions.
+- `CapabilitySetupFeature` threads `RoleSelection.languageCode` through provider selection writes and persists user changes directly via storage, resolving a default when none was set.
+- Added coverage for language persistence in `CapabilitySetupFeatureTests` to verify both auto-defaulting and manual selection writes.
+
 ## 2025-11-23 19:38 – Keep Ollama context tweaks on poke
 - `OllamaSetupFeature` now pokes the stored selection without rewriting its resource/params payload, so the Ollama context slider no longer resets after “Poke”.
 - Added an `OllamaSetupFeatureTests` scenario that covers the missing-selection bootstrap and verifies we persist without writing dummy params.

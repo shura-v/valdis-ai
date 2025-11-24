@@ -6,6 +6,7 @@
 //
 
 import ComposableArchitecture
+import Foundation
 import SwiftUI
 
 struct CapabilitySetupView: View {
@@ -63,9 +64,55 @@ struct CapabilitySetupView: View {
 // MARK: - Language selection
 extension CapabilitySetupView {
     fileprivate var languageSelection: some View {
-        EmptyView() // Сюда пикер
-        
-        
+        Section {
+            if store.isLoadingLanguages && store.availableLanguages.isEmpty {
+                HStack(spacing: 8) {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text("Loading languages…")
+                        .foregroundStyle(.secondary)
+                }
+            } else if store.availableLanguages.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("No system voices found yet.")
+                        .foregroundStyle(.secondary)
+                    Button("Reload") {
+                        store.send(.loadLanguages)
+                    }
+                    .disabled(store.isLoadingLanguages)
+                }
+            } else {
+                Picker("Preferred language", selection: languageBinding()) {
+                    ForEach(languageOptions()) { option in
+                        Text(option.label).tag(option.code)
+                    }
+                }
+                .pickerStyle(.menu)
+
+                Text("Applied across chat, speech input, and voice responses.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func languageBinding() -> Binding<String> {
+        Binding(
+            get: { store.selectedLanguageCode },
+            set: { code in
+                store.send(.selectLanguage(code))
+            }
+        )
+    }
+
+    private func languageOptions() -> [LanguageOption] {
+        store.availableLanguages
+            .map { LanguageOption(code: $0, label: localizedLanguageName(for: $0)) }
+            .sorted { $0.label.localizedCaseInsensitiveCompare($1.label) == .orderedAscending }
+    }
+
+    private func localizedLanguageName(for code: String) -> String {
+        Locale.current.localizedString(forLanguageCode: code) ?? code
     }
 }
 
@@ -347,4 +394,11 @@ private struct WhisperProviderSection: View {
                 .foregroundStyle(.secondary)
         }
     }
+}
+
+private struct LanguageOption: Identifiable, Equatable {
+    var code: String
+    var label: String
+
+    var id: String { code }
 }
