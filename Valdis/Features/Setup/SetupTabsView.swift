@@ -76,24 +76,56 @@ extension SetupTabsView {
         switch step {
         case .server:
             ServerSetupView(settingsStore: appSettingsStore)
-                .tabItem { Label("Server", systemImage: "macmini.fill") }
+                .tabItem { tabLabel(for: .server, title: "Server", systemImage: "macmini.fill") }
                 .setupTitle()
         case .llm:
             CapabilitySetupView(store: capabilitySetupStores.llm)
                 .environmentObject(appSettingsStore)
-                .tabItem { Label("LLM", systemImage: "brain") }
+                .tabItem { tabLabel(for: .llm, title: "LLM", systemImage: "brain") }
                 .setupTitle()
         case .stt:
             CapabilitySetupView(store: capabilitySetupStores.stt)
                 .environmentObject(appSettingsStore)
-                .tabItem { Label("STT", systemImage: "waveform") }
+                .tabItem { tabLabel(for: .stt, title: "STT", systemImage: "waveform") }
                 .setupTitle()
         case .tts:
             CapabilitySetupView(store: capabilitySetupStores.tts)
                 .environmentObject(appSettingsStore)
-                .tabItem { Label("TTS", systemImage: "mouth.fill") }
+                .tabItem { tabLabel(for: .tts, title: "TTS", systemImage: "mouth.fill") }
                 .setupTitle()
         }
+    }
+
+    @ViewBuilder
+    private func tabLabel(for step: SetupStep, title: String, systemImage: String) -> some View {
+        Label {
+            HStack(spacing: 4) {
+                Text(title)
+                if hasIssue(for: step) {
+                    Image(systemName: "exclamationmark.circle.fill")
+                        .foregroundStyle(.red)
+                }
+            }
+        } icon: {
+            Image(systemName: systemImage)
+                .symbolRenderingMode(.hierarchical)
+                .foregroundStyle(hasIssue(for: step) ? .red : .primary)
+        }
+        .accessibilityLabel(accessibilityLabel(for: step, title: title))
+    }
+
+    private func hasIssue(for step: SetupStep) -> Bool {
+        guard let capability = step.capability else { return false }
+        guard let status = store.channelStatuses[capability] else { return false }
+        return status.hasIssue
+    }
+
+    private func accessibilityLabel(for step: SetupStep, title: String) -> String {
+        guard let capability = step.capability else { return title }
+        guard let status = store.channelStatuses[capability] else {
+            return "\(title) – checking"
+        }
+        return status.accessibilityDescription(fallbackTitle: title)
     }
 }
 
@@ -101,5 +133,22 @@ extension View {
     func setupTitle() -> some View {
         self
             .navigationTitle("Assemble the squad")
+    }
+}
+
+private extension SetupAggregator.ChannelStatus {
+    var hasIssue: Bool {
+        issueMessage != nil
+    }
+
+    func accessibilityDescription(fallbackTitle title: String) -> String {
+        switch self {
+        case .ok, .notApplicable:
+            return title
+        case let .missing(message),
+             let .unavailable(message),
+             let .languageMismatch(message):
+            return "\(title) – \(message)"
+        }
     }
 }

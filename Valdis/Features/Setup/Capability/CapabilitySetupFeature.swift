@@ -198,14 +198,10 @@ struct CapabilitySetupFeature {
                 switch response {
                 case let .loaded(codes):
                     state.availableLanguages = codes
-                    let resolvedLanguage = Self.resolveLanguageSelection(
-                        preferred: state.selectedLanguageCode,
-                        available: codes
-                    )
-                    state.selectedLanguageCode = resolvedLanguage
-                    return .run { [appSettingsClient, resolvedLanguage] _ in
-                        await appSettingsClient.setLanguageCode(resolvedLanguage)
+                    if state.selectedLanguageCode.isEmpty, let first = codes.first {
+                        state.selectedLanguageCode = first
                     }
+                    return .none
                 }
 
             case let .selectLanguage(code):
@@ -217,9 +213,7 @@ struct CapabilitySetupFeature {
 
             case let .setLanguageFromSettings(code):
                 guard state.capability == .llm else { return .none }
-                if state.selectedLanguageCode.isEmpty {
-                    state.selectedLanguageCode = code
-                }
+                state.selectedLanguageCode = code
                 return .none
             }
         }
@@ -361,38 +355,6 @@ private extension CapabilitySetupFeature {
         return lowercased
     }
 
-    static func resolveLanguageSelection(
-        preferred: String,
-        available: [String]
-    ) -> String {
-        guard available.isEmpty == false else { return preferred }
-        if preferred.isEmpty == false, available.contains(preferred) {
-            return preferred
-        }
-        return defaultLanguage(from: available) ?? preferred
-    }
-
-    static func defaultLanguage(from available: [String]) -> String? {
-        guard available.isEmpty == false else { return nil }
-        let supported = Set(available)
-        let candidates = Locale.preferredLanguages + [Locale.current.identifier]
-        for identifier in candidates {
-            if let code = normalizedLanguageIdentifier(identifier), supported.contains(code) {
-                return code
-            }
-        }
-        return available.first
-    }
-
-    static func normalizedLanguageIdentifier(_ identifier: String) -> String? {
-        let lowered = identifier.lowercased()
-        guard lowered.isEmpty == false else { return nil }
-        let separators: CharacterSet = ["-", "_"]
-        if let range = lowered.rangeOfCharacter(from: separators) {
-            return String(lowered[..<range.lowerBound])
-        }
-        return lowered
-    }
 }
 
 @Reducer

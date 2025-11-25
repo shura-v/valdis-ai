@@ -168,7 +168,10 @@ struct MainView: View {
                     action: { store.send(.setHealthCheckPresented(true)) },
                     showsReconnectBadge: shouldShowHealthSpinner
                 )
-                SettingsButton(action: openSettings)
+                SettingsButton(
+                    action: openSettings,
+                    showsIssueBadge: hasSetupIssues
+                )
             }
         }
     }
@@ -191,6 +194,14 @@ struct MainView: View {
 
     private var shouldShowHealthSpinner: Bool {
         llmSessionState?.phase != .connected
+    }
+
+    private var hasSetupIssues: Bool {
+        healthCheckStore.withState { state in
+            state.visibleItems.contains { item in
+                if case .error = item.status { true } else { false }
+            }
+        }
     }
 
     private var llmSessionState: SessionState? {

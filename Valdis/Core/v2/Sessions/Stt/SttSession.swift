@@ -17,6 +17,7 @@ actor SttSession {
     private var outcome: TerminationOutcome?
     private var eventTask: Task<Void, Never>?
     private var currentTranscriptionID: UUID?
+    private let supportedLanguagesValue: [String]?
 
     init(
         snapshot: ProviderSnapshot,
@@ -26,6 +27,7 @@ actor SttSession {
         self.snapshot = snapshot
         self.capability = capability
         self.policy = policy
+        self.supportedLanguagesValue = capability.supportedLanguages
     }
 
     deinit {
@@ -34,6 +36,10 @@ actor SttSession {
 
     func modelProvisioning() -> ModelProvisioning? {
         capability.modelProvisioning
+    }
+
+    nonisolated func supportedLanguages() -> [String]? {
+        supportedLanguagesValue
     }
 
     func listModels(_ request: SttModelListRequest) async throws {

@@ -44,15 +44,25 @@ struct InitialSetupFeature {
 
     @CasePathable
     enum Action: Equatable {
+        case task
         case configureSteps(isLocalRealtimeServerEnabled: Bool)
         case goNext
         case goPrevious
-        case setStepValidity(step: SetupStep, isValid: Bool)
+        case _snapshotUpdated(SetupAggregator.Snapshot)
+    }
+
+    @Dependency(\.setupAggregator) private var setupAggregator
+
+    enum CancelID: Hashable {
+        case snapshotObservation
     }
 
     var body: some ReducerOf<Self> {
         Reduce { state, action in
             switch action {
+            case .task:
+                return observeSetupSnapshots()
+
             case .configureSteps:
                 let previousStep = state.currentStep
                 let previousIndex = state.safeIndex
@@ -94,11 +104,36 @@ struct InitialSetupFeature {
                 state.currentIndex = max(state.safeIndex - 1, 0)
                 return .none
 
-            case let .setStepValidity(step, isValid):
-                if state.stepValidity[step] != isValid {
-                    state.stepValidity[step] = isValid
-                }
+            case let ._snapshotUpdated(snapshot):
+                updateStepValidity(state: &state, snapshot: snapshot)
                 return .none
+            }
+        }
+    }
+}
+
+private extension InitialSetupFeature {
+    func observeSetupSnapshots() -> Effect<Action> {
+        .run { [setupAggregator] send in
+            await setupAggregator.start()
+            defer { Task { await setupAggregator.stop() } }
+            let stream = await setupAggregator.subscribe()
+            for await snapshot in stream {
+                guard Task.isCancelled == false else { break }
+                await send(._snapshotUpdated(snapshot))
+            }
+        }
+        .cancellable(id: CancelID.snapshotObservation, cancelInFlight: true)
+    }
+
+    func updateStepValidity(state: inout State, snapshot: SetupAggregator.Snapshot) {
+        for step in state.steps {
+            guard let capability = step.capability else { continue }
+            let kind = SetupHealthCheckKind(capability: capability)
+            let channel = snapshot.channels[kind]
+            let isValid = channel.map { $0.issueMessage == nil } ?? false
+            if state.stepValidity[step] != isValid {
+                state.stepValidity[step] = isValid
             }
         }
     }

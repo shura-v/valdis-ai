@@ -54,6 +54,7 @@ actor CapabilitySessionStateRegistry {
         mutation(&state)
         if previous.provider?.id != state.provider?.id {
             state.inventory = []
+            state.supportedLanguages = nil
         }
         states[capability] = state
         if capability == .tts {
@@ -137,7 +138,8 @@ private extension CapabilitySessionStateRegistry {
             provider: nil,
             phase: .idle,
             failure: nil,
-            inventory: []
+            inventory: [],
+            supportedLanguages: nil
         )
     }
 }

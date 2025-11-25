@@ -124,8 +124,6 @@ private actor TextToSpeechRuntime {
 
         let synthesisID = UUID()
         activeSynthesisID = synthesisID
-        let capabilitySessions = self.capabilitySessions
-        let logger = self.logger
 
         return AsyncStream { continuation in
             continuation.onTermination = { [weak self] _ in
@@ -133,7 +131,6 @@ private actor TextToSpeechRuntime {
                     await self?.cancelIfMatches(id: synthesisID)
                 }
             }
-            continuation.yield(.started(synthesisID))
 
             Task { [weak self] in
                 guard let self else { return }
@@ -142,8 +139,6 @@ private actor TextToSpeechRuntime {
                     text: text,
                     voiceID: preparedSelection.voiceID,
                     expectedProviderID: preparedSelection.providerID,
-                    capabilitySessions: capabilitySessions,
-                    logger: logger,
                     continuation: continuation
                 )
             }
@@ -193,8 +188,6 @@ private extension TextToSpeechRuntime {
         text: String,
         voiceID: String,
         expectedProviderID: UUID,
-        capabilitySessions: CapabilitySessionsClient,
-        logger: Logger,
         continuation: AsyncStream<TextToSpeechEvent>.Continuation
     ) async {
         do {
@@ -208,7 +201,15 @@ private extension TextToSpeechRuntime {
                     modelID: voiceID,
                     params: params
                 )
+                let stream = await session.events()
                 try await session.startSynthesis(request)
+                if let capabilityError = await forwardPlaybackEvents(
+                    stream: stream,
+                    synthesisID: synthesisID,
+                    continuation: continuation
+                ) {
+                    continuation.yield(.failed(synthesisID, capabilityError))
+                }
             }
         } catch {
             let capabilityError = mapToCapabilityError(error)
@@ -224,6 +225,40 @@ private extension TextToSpeechRuntime {
 
         continuation.finish()
         await finishIfMatches(id: synthesisID)
+    }
+
+    func forwardPlaybackEvents(
+        stream: AsyncStream<TtsSessionEvent>,
+        synthesisID: UUID,
+        continuation: AsyncStream<TextToSpeechEvent>.Continuation
+    ) async -> CapabilityError? {
+        var iterator = stream.makeAsyncIterator()
+        while let event = await iterator.next() {
+            if Task.isCancelled {
+                return nil
+            }
+            switch event {
+            case let .playback(playback):
+                guard playback.synthesisID == synthesisID else { continue }
+                switch playback.event {
+                case .started:
+                    continuation.yield(.started(synthesisID))
+                case .finished, .cancelled:
+                    return nil
+                }
+            case let .error(error):
+                return CapabilityError(code: .unknown, message: error.message)
+            case let .disconnected(disconnection):
+                let message = disconnection.reason ?? "TTS capability disconnected."
+                return CapabilityError(code: .capabilityUnavailable, message: message)
+            case .connected, .voiceListResponse:
+                continue
+            }
+        }
+        return CapabilityError(
+            code: .capabilityUnavailable,
+            message: "TTS playback stream ended unexpectedly."
+        )
     }
 
     nonisolated func validate(sessionState: SessionState, expectedProviderID: UUID) throws {

@@ -1,3 +1,4 @@
+import Combine
 import ComposableArchitecture
 import Foundation
 import XCTestDynamicOverlay
@@ -11,14 +12,46 @@ struct SetupAggregatorClient: Sendable {
 
 extension SetupAggregatorClient {
     static func live(
-        setupSessions: SetupSessionsClient,
+        capabilitySessions: CapabilitySessionsClient,
         capabilityStore: StoreOf<CapabilityStore>,
-        capabilityEvents: CapabilityEvents
+        capabilityEvents: CapabilityEvents,
+        installables: StorageInstallablesClient,
+        appSettings: AppSettingsDependency
     ) -> Self {
+        let languageSource = SetupAggregator.LanguageSource(
+            current: {
+                await MainActor.run {
+                    let store = appSettings()
+                    return store.withState { $0.languageCode }
+                }
+            },
+            updates: {
+                AsyncStream { continuation in
+                    let task = Task { @MainActor in
+                        let store = appSettings()
+                        var previous = store.withState { $0.languageCode }
+                        for await state in AsyncPublisher(store.publisher) {
+                            guard Task.isCancelled == false else { break }
+                            let next = state.languageCode
+                            if next != previous {
+                                previous = next
+                                continuation.yield(next)
+                            }
+                        }
+                        continuation.finish()
+                    }
+                    continuation.onTermination = { _ in
+                        task.cancel()
+                    }
+                }
+            }
+        )
         let aggregator = SetupAggregator(
-            setupSessions: setupSessions,
+            capabilitySessions: capabilitySessions,
             capabilityStore: capabilityStore,
-            capabilityEvents: capabilityEvents
+            capabilityEvents: capabilityEvents,
+            installables: installables,
+            languageSource: languageSource
         )
         return Self(
             start: {

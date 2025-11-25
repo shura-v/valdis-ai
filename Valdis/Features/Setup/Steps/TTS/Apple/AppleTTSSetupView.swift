@@ -141,7 +141,6 @@ private struct ApplePickerVoice: Identifiable {
 
 extension AppleTTSSetupView {
     private func makePickerVoices(from voices: [TTSVoice]) -> [ApplePickerVoice] {
-        TTSSelectionFeature.State.normalizedVoices(voices)
-            .map { voice in ApplePickerVoice(voice: voice) }
+        voices.map { voice in ApplePickerVoice(voice: voice) }
     }
 }

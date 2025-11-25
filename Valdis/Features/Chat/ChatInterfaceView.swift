@@ -16,6 +16,12 @@ struct ChatInterfaceView: View {
             interaction: $interaction,
             store: chatRootStore
         )
+        .onAppear {
+            chatRootStore.send(.setInteraction(interaction))
+        }
+        .onChange(of: interaction) { _, newValue in
+            chatRootStore.send(.setInteraction(newValue))
+        }
     }
 
 }
@@ -62,6 +68,7 @@ private struct ChatInterfaceTCARenderer: View {
                     }
                     return state.provider != nil
                 }
+                let speechStore = store.scope(state: \.speech, action: \.speech)
                 GeometryReader { geometry in
                     ChatConversationTCARenderer(
                         conversationId: conversationId,
@@ -70,7 +77,8 @@ private struct ChatInterfaceTCARenderer: View {
                         availableWidth: geometry.size.width,
                         availableHeight: geometry.size.height,
                         allowRetryAction: allowRetryAction,
-                        onRetry: { conversationStore.send(.retryActiveInference) }
+                        onRetry: { conversationStore.send(.retryActiveInference) },
+                        speechStore: speechStore
                     )
                 }
             }
@@ -177,6 +185,7 @@ private struct ChatConversationTCARenderer: View {
     let availableHeight: CGFloat
     let allowRetryAction: Bool
     let onRetry: () -> Void
+    let speechStore: StoreOf<ChatSpeechFeature>
 
     @Query private var conversation: [Conversation]
     @Query private var messages: [Message]
@@ -189,7 +198,8 @@ private struct ChatConversationTCARenderer: View {
         availableWidth: CGFloat,
         availableHeight: CGFloat,
         allowRetryAction: Bool,
-        onRetry: @escaping () -> Void
+        onRetry: @escaping () -> Void,
+        speechStore: StoreOf<ChatSpeechFeature>
     ) {
         self.conversationId = conversationId
         self.errorMessage = errorMessage
@@ -198,6 +208,7 @@ private struct ChatConversationTCARenderer: View {
         self.availableHeight = availableHeight
         self.allowRetryAction = allowRetryAction
         self.onRetry = onRetry
+        self.speechStore = speechStore
         _conversation = Query(filter: #Predicate { $0.id == conversationId && $0.isDeleted == false })
         _messages = Query(
             filter: #Predicate { $0.conversationId == conversationId },
@@ -239,8 +250,26 @@ private struct ChatConversationTCARenderer: View {
             availableWidth: availableWidth,
             availableHeight: availableHeight,
             canRetry: canRetry,
-            onRetry: onRetry
+            onRetry: onRetry,
+            isSpeaking: isSpeaking(_:),
+            onSpeechToggle: toggleSpeech(_:)
         )
+    }
+
+    private func isSpeaking(_ messageID: UUID) -> Bool {
+        speechStore.withState { state in
+            state.activeMessageID == messageID && state.status != .idle
+        }
+    }
+
+    private func toggleSpeech(_ message: MessageSnapshot) {
+        guard message.role == .assistant else { return }
+        let speaking = isSpeaking(message.id)
+        if speaking {
+            speechStore.send(.stop)
+        } else {
+            speechStore.send(.playMessage(message.id, message.text))
+        }
     }
 
     private static func merge(

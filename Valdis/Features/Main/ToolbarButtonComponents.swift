@@ -127,10 +127,20 @@ struct ChatAudioInteractionToggleButton: View {
 
 struct SettingsButton: View {
     let action: () -> Void
+    var showsIssueBadge: Bool = false
 
     var body: some View {
         Button(action: action) {
-            Label("Settings", systemImage: "gear")
+            ZStack(alignment: .topTrailing) {
+                Label("Settings", systemImage: "gear")
+                if showsIssueBadge {
+                    Image(systemName: "exclamationmark.circle.fill")
+                        .font(.caption2)
+                        .foregroundStyle(.red)
+                        .offset(x: 6, y: -6)
+                        .accessibilityHidden(true)
+                }
+            }
         }
         .accessibilityLabel("Settings")
         .help("Settings")

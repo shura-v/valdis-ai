@@ -6,9 +6,9 @@ final class SetupTabsViewTests: XCTestCase {
     func testPreferredStepPrefersLLMWhenInvalid() {
         let steps: [SetupStep] = [.server, .llm, .stt, .tts]
         let statuses = self.statuses(
-            llm: .invalid(.selectionMissing),
-            stt: .pending,
-            tts: .pending
+            llm: .missing("selection"),
+            stt: .missing("pending"),
+            tts: .missing("pending")
         )
 
         let result = SetupTabsFeature.preferredStep(steps: steps, statuses: statuses, fallback: .server)
@@ -18,9 +18,9 @@ final class SetupTabsViewTests: XCTestCase {
     func testPreferredStepPrefersSTTWhenLLMValid() {
         let steps: [SetupStep] = [.server, .llm, .stt, .tts]
         let statuses = self.statuses(
-            llm: .valid,
-            stt: .pending,
-            tts: .pending
+            llm: .ok,
+            stt: .missing("pending"),
+            tts: .missing("pending")
         )
 
         let result = SetupTabsFeature.preferredStep(steps: steps, statuses: statuses, fallback: .server)
@@ -30,9 +30,9 @@ final class SetupTabsViewTests: XCTestCase {
     func testPreferredStepPrefersTTSWhenOthersValid() {
         let steps: [SetupStep] = [.server, .llm, .stt, .tts]
         let statuses = self.statuses(
-            llm: .valid,
-            stt: .valid,
-            tts: .pending
+            llm: .ok,
+            stt: .ok,
+            tts: .missing("pending")
         )
 
         let result = SetupTabsFeature.preferredStep(steps: steps, statuses: statuses, fallback: .server)
@@ -42,9 +42,9 @@ final class SetupTabsViewTests: XCTestCase {
     func testPreferredStepFallsBackWhenAllValid() {
         let steps: [SetupStep] = [.server, .llm, .stt, .tts]
         let statuses = self.statuses(
-            llm: .valid,
-            stt: .valid,
-            tts: .valid
+            llm: .ok,
+            stt: .ok,
+            tts: .ok
         )
 
         let result = SetupTabsFeature.preferredStep(steps: steps, statuses: statuses, fallback: .stt)
@@ -54,9 +54,9 @@ final class SetupTabsViewTests: XCTestCase {
     func testPreferredStepUsesFirstWhenFallbackMissing() {
         let steps: [SetupStep] = [.llm, .stt]
         let statuses = self.statuses(
-            llm: .valid,
-            stt: .valid,
-            tts: .valid
+            llm: .ok,
+            stt: .ok,
+            tts: .ok
         )
 
         let result = SetupTabsFeature.preferredStep(steps: steps, statuses: statuses, fallback: .server)
@@ -66,10 +66,10 @@ final class SetupTabsViewTests: XCTestCase {
 
 private extension SetupTabsViewTests {
     func statuses(
-        llm: CapabilityValidity.Status,
-        stt: CapabilityValidity.Status,
-        tts: CapabilityValidity.Status
-    ) -> [Capability: CapabilityValidity.Status] {
+        llm: SetupAggregator.ChannelStatus,
+        stt: SetupAggregator.ChannelStatus,
+        tts: SetupAggregator.ChannelStatus
+    ) -> [Capability: SetupAggregator.ChannelStatus] {
         [
             .llm: llm,
             .stt: stt,

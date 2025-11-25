@@ -68,7 +68,6 @@ struct WhisperSelectionFeature {
         case response(Response)
     }
 
-    @Dependency(\.setupSessions) var setupSessions
     @Dependency(\.capabilitySessions) var capabilitySessions
     @Dependency(\.storageClient) var storageClient
     internal let logger = Logger(label: "Setup.WhisperSelectionFeature")
@@ -203,8 +202,7 @@ struct WhisperSelectionFeature {
                 runApplySelection(
                     instanceId: instanceId,
                     providerKind: provider.kind,
-                    modelId: model,
-                    languageCode: state.selectedLanguageCode
+                    modelId: model
                 ),
                 .send(.validateSelection)
             )
@@ -237,8 +235,7 @@ struct WhisperSelectionFeature {
                 runApplySelection(
                     instanceId: instanceId,
                     providerKind: provider.kind,
-                    modelId: model,
-                    languageCode: state.selectedLanguageCode
+                    modelId: model
                 ),
                 .send(.validateSelection)
             )
@@ -249,8 +246,7 @@ struct WhisperSelectionFeature {
             return runApplySelection(
                 instanceId: instanceId,
                 providerKind: provider.kind,
-                modelId: model,
-                languageCode: state.selectedLanguageCode
+                modelId: model
             )
 
         case .validateSelection:
