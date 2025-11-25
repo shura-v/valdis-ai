@@ -19,6 +19,7 @@ struct AppleTTSSetupView: View {
     private var store: StoreOf<TTSSelectionFeature>
     @EnvironmentObject private var capabilityStore: StoreOf<CapabilityStore>
     @EnvironmentObject private var sessionStateStore: StoreOf<SessionStateFeature>
+    @EnvironmentObject private var appSettingsStore: StoreOf<AppSettingsFeature>
 
     init(store: StoreOf<TTSSelectionFeature>) {
         self.store = store
@@ -27,6 +28,7 @@ struct AppleTTSSetupView: View {
     var body: some View {
         let capabilityEntry = capabilityStore.withState { $0.entry(for: .tts) }
         let sessionState = sessionStateStore.withState { $0.sessionState(for: .tts) }
+        let sharedLanguage = appSettingsStore.withState { $0.languageCode }
         let sessionTaskID = SessionTaskKey(
             providerID: sessionState?.provider?.id,
             phase: sessionState?.phase ?? .idle
@@ -43,39 +45,24 @@ struct AppleTTSSetupView: View {
                 guard let sessionState else { return }
                 await store.send(.sessionStateUpdated(sessionState)).finish()
             }
+            .task(id: sharedLanguage) {
+                await store.send(.sharedLanguageUpdated(sharedLanguage)).finish()
+            }
     }
 
     @ViewBuilder
     private var content: some View {
         Group {
-            if !store.voicesForSelectedLanguage.isEmpty {
-                languageSelection
-            }
             voiceSelection
+            if let languageError = store.unsupportedLanguageError {
+                Label(languageError, systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.red)
+            }
             if let error = store.error {
                 Text(error)
                     .foregroundStyle(.red)
             }
         }
-    }
-
-    private var languageSelection: some View {
-        let langs: [String] = store.localizedLanguages
-
-        let selectionBinding: Binding<String> = .init(
-            get: { store.selectedLanguage ?? "" },
-            set: { newValue in
-                store.send(.selectLanguage(newValue.isEmpty ? nil : newValue))
-            }
-        )
-
-        return Picker("Language", selection: selectionBinding) {
-            ForEach(langs, id: \.self) { code in
-                Text(store.state.languageLabel(for: code)).tag(code)
-            }
-        }
-        .pickerStyle(.menu)
-        .disabled(store.provider == nil)
     }
 
     @ViewBuilder
@@ -146,52 +133,15 @@ struct AppleTTSSetupView: View {
 
 private struct ApplePickerVoice: Identifiable {
     let voice: TTSVoice
-    let quality: AppleVoiceQuality
 
     var id: String { voice.id }
 
     var displayName: String { voice.name }
 }
 
-private enum AppleVoiceQuality: Int, Comparable {
-    case premium = 0
-    case enhanced = 1
-    case standard = 2
-
-    init(identifier: String) {
-        guard
-            let avVoice = AVSpeechSynthesisVoice(identifier: identifier)
-        else {
-            self = .standard
-            return
-        }
-
-        switch avVoice.quality {
-        case .premium:
-            self = .premium
-        case .enhanced:
-            self = .enhanced
-        default:
-            self = .standard
-        }
-    }
-
-    static func < (lhs: AppleVoiceQuality, rhs: AppleVoiceQuality) -> Bool {
-        lhs.rawValue < rhs.rawValue
-    }
-}
-
 extension AppleTTSSetupView {
     private func makePickerVoices(from voices: [TTSVoice]) -> [ApplePickerVoice] {
-        voices
-            .map { voice in
-                ApplePickerVoice(voice: voice, quality: AppleVoiceQuality(identifier: voice.id))
-            }
-            .sorted { lhs, rhs in
-                if lhs.quality != rhs.quality {
-                    return lhs.quality < rhs.quality
-                }
-                return lhs.voice.name < rhs.voice.name
-            }
+        TTSSelectionFeature.State.normalizedVoices(voices)
+            .map { voice in ApplePickerVoice(voice: voice) }
     }
 }
