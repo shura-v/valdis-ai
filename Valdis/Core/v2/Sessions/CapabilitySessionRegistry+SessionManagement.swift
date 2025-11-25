@@ -1,0 +1,157 @@
+import Foundation
+import Logging
+
+extension CapabilitySessionRegistry {
+    internal func selectedProvider(for capability: Capability) -> ProviderSnapshot? {
+        switch capability {
+        case .llm:
+            return selectedLlmProvider
+        case .stt:
+            return selectedSttProvider
+        case .tts:
+            return selectedTtsProvider
+        }
+    }
+
+    internal func setSelectedProvider(_ provider: ProviderSnapshot?, capability: Capability) {
+        switch capability {
+        case .llm:
+            selectedLlmProvider = provider
+        case .stt:
+            selectedSttProvider = provider
+        case .tts:
+            selectedTtsProvider = provider
+        }
+    }
+
+    func applySelectionRecord(_ record: RoleSelectionRecord?, capability: Capability) async throws {
+        selectionRecords[capability] = record
+        logger.info(
+            "registry_selection_received",
+            metadata: [
+                "capability": .string(capability.rawValue),
+                "instanceId": .string(record?.instanceId.uuidString ?? "nil"),
+                "resourceId": .string(record?.resourceID ?? "nil")
+            ]
+        )
+        let provider = await resolveProvider(from: record)
+        setSelectedProvider(provider, capability: capability)
+
+        try await ensureSession(for: capability)
+
+        let snapshots = providerInventories[capability] ?? []
+        await refreshSelectionFromInventory(
+            capability: capability,
+            snapshots: snapshots,
+            forceNilOnMissing: false
+        )
+    }
+
+    func reset(capability: Capability) async {
+        switch capability {
+        case .llm:
+            await teardownLlmConnection(reason: .explicitReset)
+        case .stt:
+            await teardownSttConnection(reason: .explicitReset)
+        case .tts:
+            await teardownTtsConnection(reason: .explicitReset)
+        }
+    }
+
+    func withLlmSession<R>(
+        _ body: @Sendable (LlmSession, SessionState) async throws -> R
+    ) async throws -> R {
+        guard let entry = llmConnection else {
+            throw CapabilitySessionRegistryError.capabilityNotConfigured(.llm)
+        }
+        guard let session = await resolveSession(from: entry) else {
+            throw CapabilitySessionRegistryError.capabilityNotConfigured(.llm)
+        }
+        let state = await sessionStateRegistry.currentState(for: .llm)
+        return try await body(session, state)
+    }
+
+    func withSttSession<R>(
+        _ body: @Sendable (SttSession, SessionState) async throws -> R
+    ) async throws -> R {
+        guard let entry = sttConnection else {
+            throw CapabilitySessionRegistryError.capabilityNotConfigured(.stt)
+        }
+        guard let session = await resolveSession(from: entry) else {
+            throw CapabilitySessionRegistryError.capabilityNotConfigured(.stt)
+        }
+        let state = await sessionStateRegistry.currentState(for: .stt)
+        return try await body(session, state)
+    }
+
+    func withTtsSession<R>(
+        _ body: @Sendable (TtsSession, SessionState) async throws -> R
+    ) async throws -> R {
+        guard let entry = ttsConnection else {
+            throw CapabilitySessionRegistryError.capabilityNotConfigured(.tts)
+        }
+        guard let session = await resolveSession(from: entry) else {
+            throw CapabilitySessionRegistryError.capabilityNotConfigured(.tts)
+        }
+        let state = await sessionStateRegistry.currentState(for: .tts)
+        return try await body(session, state)
+    }
+
+    func withHistorySession(_ body: @Sendable (HistorySession) async -> Void) async {
+        guard let session = await sessionForHistory() else { return }
+        await body(session)
+    }
+
+    internal func ensureSession(for capability: Capability) async throws {
+        switch capability {
+        case .llm:
+            try await ensureLlmConnection(snapshot: selectedLlmProvider)
+        case .stt:
+            try await ensureSttConnection(snapshot: selectedSttProvider)
+        case .tts:
+            try await ensureTtsConnection(snapshot: selectedTtsProvider)
+        }
+    }
+
+    internal func resolveProvider(from record: RoleSelectionRecord?) async -> ProviderSnapshot? {
+        guard
+            let record,
+            record.instanceId != IdGenerator.null
+        else {
+            return nil
+        }
+        return await providerInstances.snapshot(record.instanceId)
+    }
+
+    internal func resolveSession<Session>(from entry: ConnectionEntry<Session>) async -> Session? {
+        if let session = entry.session {
+            return session
+        }
+        return try? await entry.sessionTask.value
+    }
+
+    @discardableResult
+    internal func updateState(
+        for capability: Capability,
+        _ mutation: @Sendable (inout SessionState) -> Void
+    ) async -> SessionState {
+        await sessionStateRegistry.updateState(
+            for: capability,
+            mutation: mutation
+        )
+    }
+
+    internal func isCurrentEntry<Session>(
+        _ entry: ConnectionEntry<Session>?,
+        matching session: Session,
+        snapshot: ProviderSnapshot
+    ) -> Bool where Session: AnyObject & Sendable {
+        guard let entry,
+              let currentSession = entry.session
+        else { return false }
+        guard ObjectIdentifier(currentSession) == ObjectIdentifier(session) else {
+            return false
+        }
+        return entry.snapshot == snapshot
+    }
+}
