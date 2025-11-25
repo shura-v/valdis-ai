@@ -17,6 +17,7 @@ struct ChatSpeechFeature {
         var preparedProviderID: UUID?
         var preparedVoiceID: String?
         var activeSynthesisID: UUID?
+        var activeMessageID: UUID?
         var errorMessage: String?
         var isObservingSession = false
 
@@ -26,6 +27,7 @@ struct ChatSpeechFeature {
             preparedProviderID: UUID? = nil,
             preparedVoiceID: String? = nil,
             activeSynthesisID: UUID? = nil,
+            activeMessageID: UUID? = nil,
             errorMessage: String? = nil,
             isObservingSession: Bool = false
         ) {
@@ -34,6 +36,7 @@ struct ChatSpeechFeature {
             self.preparedProviderID = preparedProviderID
             self.preparedVoiceID = preparedVoiceID
             self.activeSynthesisID = activeSynthesisID
+            self.activeMessageID = activeMessageID
             self.errorMessage = errorMessage
             self.isObservingSession = isObservingSession
         }
@@ -45,6 +48,7 @@ struct ChatSpeechFeature {
         case onDisappear
         case sessionStateUpdated(SessionState)
         case playResponse(String)
+        case playMessage(UUID, String)
         case stop
         case ttsEvent(TextToSpeechEvent)
         case playbackFinished(UUID?)
@@ -74,6 +78,7 @@ struct ChatSpeechFeature {
                 state.isObservingSession = false
                 state.status = .idle
                 state.activeSynthesisID = nil
+                state.activeMessageID = nil
                 state.errorMessage = nil
                 return .merge(
                     .cancel(id: CancelID.session),
@@ -86,11 +91,13 @@ struct ChatSpeechFeature {
                 if sessionState.phase != .connected {
                     state.status = .idle
                     state.activeSynthesisID = nil
+                    state.activeMessageID = nil
                 }
                 if let preparedProviderID = state.preparedProviderID,
                    sessionState.provider?.id != preparedProviderID {
                     state.status = .idle
                     state.activeSynthesisID = nil
+                    state.activeMessageID = nil
                 }
                 return .none
 
@@ -99,11 +106,21 @@ struct ChatSpeechFeature {
                 guard trimmed.isEmpty == false else { return .none }
                 state.status = .preparing
                 state.errorMessage = nil
-                return playResponse(trimmed)
+                state.activeMessageID = nil
+                return play(text: trimmed, messageID: nil)
+
+            case let .playMessage(messageID, text):
+                let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard trimmed.isEmpty == false else { return .none }
+                state.status = .preparing
+                state.errorMessage = nil
+                state.activeMessageID = messageID
+                return play(text: trimmed, messageID: messageID)
 
             case .stop:
                 state.status = .idle
                 state.activeSynthesisID = nil
+                state.activeMessageID = nil
                 return .merge(
                     .cancel(id: CancelID.playback),
                     stopPlayback()
@@ -119,6 +136,7 @@ struct ChatSpeechFeature {
                 if state.activeSynthesisID == synthesisID {
                     state.activeSynthesisID = nil
                 }
+                state.activeMessageID = nil
                 state.status = .idle
                 state.errorMessage = error.message
                 return .none
@@ -133,11 +151,13 @@ struct ChatSpeechFeature {
                     state.activeSynthesisID = nil
                     state.status = .idle
                 }
+                state.activeMessageID = nil
                 return .none
 
             case let .playbackFailed(error):
                 state.status = .idle
                 state.activeSynthesisID = nil
+                state.activeMessageID = nil
                 state.errorMessage = error.message
                 return .none
             }
@@ -163,7 +183,7 @@ private extension ChatSpeechFeature {
         }
     }
 
-    func playResponse(_ text: String) -> Effect<Action> {
+    func play(text: String, messageID: UUID?) -> Effect<Action> {
         .run { [capabilityStore, textToSpeech, logger] send in
             do {
                 let selection = await MainActor.run {
@@ -193,7 +213,9 @@ private extension ChatSpeechFeature {
                         await send(.ttsEvent(.failed(id, error)))
                     }
                 }
-                await send(.playbackFinished(lastSynthesisID))
+                if Task.isCancelled == false {
+                    await send(.playbackFinished(lastSynthesisID))
+                }
             } catch is CancellationError {
                 logger.debug("TTS playback cancelled")
             } catch let error as CapabilityError {

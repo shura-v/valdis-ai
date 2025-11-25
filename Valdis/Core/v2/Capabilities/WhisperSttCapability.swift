@@ -129,6 +129,17 @@ final actor WhisperSttCapability: SttCapability {
     private let provisioning: WhisperModelProvisioning
     private let transcriber: WhisperTranscriberClient
     private let installables: StorageInstallablesClient
+    private static let supportedLanguageCodes: [String] = {
+        var seen = Set<String>()
+        var list: [String] = []
+        for (_, code) in Constants.languages {
+            let normalized = WhisperSttCapability.baseLanguage(code)
+            if seen.insert(normalized).inserted {
+                list.append(normalized)
+            }
+        }
+        return list
+    }()
 
     private var continuation: AsyncStream<SttSessionEvent>.Continuation?
     private var continuationToken: UUID?
@@ -158,6 +169,7 @@ final actor WhisperSttCapability: SttCapability {
     }
 
     nonisolated var modelProvisioning: ModelProvisioning? { provisioning }
+    nonisolated var supportedLanguages: [String]? { Self.supportedLanguageCodes }
 
     nonisolated func listModels(_ request: SttModelListRequest) async throws {
         try await performListModels(request)
@@ -183,6 +195,14 @@ final actor WhisperSttCapability: SttCapability {
 }
 
 extension WhisperSttCapability {
+    private static func baseLanguage(_ code: String) -> String {
+        let lowered = code.lowercased()
+        if let dash = lowered.firstIndex(of: "-") {
+            return String(lowered[..<dash])
+        }
+        return lowered
+    }
+
     fileprivate func performListModels(_ request: SttModelListRequest) async throws {
         try Task.checkCancellation()
         do {
@@ -343,7 +363,7 @@ extension WhisperSttCapability {
     fileprivate func configuration(for request: SttTranscriptionRequest) throws -> StartConfiguration {
         return StartConfiguration(
             modelID: request.modelID,
-            languageCode: request.params.languageCode?.nonEmpty
+            languageCode: request.languageCode.nonEmpty
         )
     }
 

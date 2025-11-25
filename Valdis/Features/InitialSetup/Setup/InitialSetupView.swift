@@ -1,4 +1,3 @@
-import Combine
 import ComposableArchitecture
 import SwiftUI
 
@@ -6,7 +5,6 @@ struct InitialSetupView: View {
     @EnvironmentObject private var rootStore: StoreOf<RootFeature>
     @EnvironmentObject private var capabilitySetupStores: CapabilitySetupStores
     @EnvironmentObject private var initialSetupStore: StoreOf<InitialSetupFeature>
-    @EnvironmentObject private var setupValidityStore: StoreOf<SetupValidityFeature>
     @ObservedObject private var appSettingsStore: StoreOf<AppSettingsFeature>
 
     private var stepTransition: AnyTransition {
@@ -58,13 +56,12 @@ struct InitialSetupView: View {
                     isLocalRealtimeServerEnabled: appSettingsStore.isLocalRealtimeServerEnabled
                 )
             )
-            syncCapabilityValidity(with: setupValidityStore.withState(\.statuses))
         }
         .onChange(of: appSettingsStore.isLocalRealtimeServerEnabled) { _, newValue in
             initialSetupStore.send(.configureSteps(isLocalRealtimeServerEnabled: newValue))
         }
-        .onReceive(setupValidityStore.publisher.map(\.statuses).removeDuplicates(by: ==)) { statuses in
-            syncCapabilityValidity(with: statuses)
+        .task {
+            await initialSetupStore.send(.task).finish()
         }
     }
 
@@ -103,19 +100,6 @@ struct InitialSetupView: View {
             _ = withAnimation(.easeInOut(duration: 0.28)) {
                 initialSetupStore.send(.goPrevious)
             }
-        }
-    }
-
-    private func syncCapabilityValidity(with statuses: [Capability: CapabilityValidity]) {
-        let mappings: [(Capability, SetupStep)] = [
-            (.llm, .llm),
-            (.stt, .stt),
-            (.tts, .tts)
-        ]
-        for (capability, step) in mappings {
-            guard initialSetupStore.steps.contains(step) else { continue }
-            let isValid = statuses[capability]?.isValid ?? false
-            initialSetupStore.send(.setStepValidity(step: step, isValid: isValid))
         }
     }
 }

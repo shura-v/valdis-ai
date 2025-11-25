@@ -94,6 +94,7 @@ extension CapabilitySessionRegistry {
             }
             await sessionStateRegistry.updateState(for: .stt) { state in
                 state.inventory = inventory
+                state.supportedLanguages = session.supportedLanguages()
             }
             await markConnectionReady(capability: .stt)
         } catch {

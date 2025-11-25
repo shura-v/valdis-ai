@@ -13,8 +13,7 @@ extension WhisperSelectionFeature {
     func runApplySelection(
         instanceId: UUID,
         providerKind: ProviderKind,
-        modelId: String,
-        languageCode: String?
+        modelId: String
     ) -> Effect<Action> {
         .run { [logger, storageClient] _ in
             logger.info(
@@ -31,7 +30,7 @@ extension WhisperSelectionFeature {
                     providerKind: providerKind,
                     instanceId: instanceId,
                     resourceID: modelId,
-                    params: .none,
+                    params: .stt(STTParams()),
                     clearParams: false
                 )
             )
@@ -94,48 +93,81 @@ extension WhisperSelectionFeature {
     }
 
     internal func runDownload(instanceId: UUID, provider: ProviderSnapshot, modelId: String) -> Effect<Action> {
-        .run { [instanceId, provider, setupSessions, storageClient] send in
+        .run { [instanceId, provider, capabilitySessions, storageClient, logger] send in
             await send(.response(.downloadStarted(instanceId, .init())))
             do {
-                let localURL = try await setupSessions.runDownloadModel(
-                    modelId,
-                    false,
-                    { fraction in
-                        Task {
-                            await send(
-                                .response(
-                                    .downloadProgress(
-                                        instanceId,
-                                        .init(fraction: fraction)
+                try await capabilitySessions.withSttSession { session, _ in
+                    guard let provisioning = await session.modelProvisioning() else {
+                        throw CapabilityError(
+                            code: .capabilityUnavailable,
+                            message: "STT capability does not support provisioning"
+                        )
+                    }
+
+                    var metadata: [String: JSONValue] = [:]
+                    metadata["useBackgroundSession"] = .bool(false)
+                    let request = ModelProvisioningRequest(modelID: modelId, metadata: metadata)
+                    let router = ModelProvisioningRouter(capability: provisioning)
+                    let stream = try router.route(
+                        request,
+                        storageKind: provider.storageKind,
+                        connectionType: provider.connectionType
+                    )
+
+                    var logMetadata: Logger.Metadata = [
+                        "providerId": .string(provider.id.uuidString),
+                        "modelID": .string(modelId)
+                    ]
+                    logger.debug("STT download started", metadata: logMetadata)
+
+                    do {
+                        let localURL = try await Self.consumeProvisioningStream(
+                            stream,
+                            onProgress: { fraction in
+                                Task {
+                                    await send(
+                                        .response(
+                                            .downloadProgress(
+                                                instanceId,
+                                                .init(fraction: fraction)
+                                            )
+                                        )
+                                    )
+                                }
+                            }
+                        )
+
+                        await storageClient.installables.edit(
+                            StorageInstallableEdit(
+                                capability: .stt,
+                                kind: provider.kind,
+                                resourceID: modelId,
+                                localPath: localURL
+                            )
+                        )
+
+                        let size = localURL.size()
+
+                        logger.debug("STT download completed", metadata: logMetadata)
+
+                        await send(.response(.downloadFinished(instanceId, .init(installedSize: size))))
+                        await send(
+                            .response(
+                                .selectionEvaluated(
+                                    instanceId,
+                                    .init(
+                                        installedSize: size,
+                                        isValid: size > 0
                                     )
                                 )
                             )
-                        }
-                    }
-                )
-
-                await storageClient.installables.edit(
-                    StorageInstallableEdit(
-                        capability: .stt,
-                        kind: provider.kind,
-                        resourceID: modelId,
-                        localPath: localURL
-                    )
-                )
-
-                let size = localURL.size()
-                await send(.response(.downloadFinished(instanceId, .init(installedSize: size))))
-                await send(
-                    .response(
-                        .selectionEvaluated(
-                            instanceId,
-                            .init(
-                                installedSize: size,
-                                isValid: size > 0
-                            )
                         )
-                    )
-                )
+                    } catch {
+                        logMetadata["error"] = .string(String(describing: error))
+                        logger.warning("STT download failed", metadata: logMetadata)
+                        throw error
+                    }
+                }
             } catch is CancellationError {
                 await send(.response(.downloadCancelled(instanceId, .init())))
             } catch {
@@ -172,5 +204,39 @@ extension WhisperSelectionFeature {
                 )
             )
         }
+    }
+
+    private static func consumeProvisioningStream(
+        _ stream: AsyncStream<ProvisionEvent>,
+        onProgress: @escaping @Sendable (Double) -> Void
+    ) async throws -> URL {
+        var iterator = stream.makeAsyncIterator()
+        while let event = await iterator.next() {
+            try Task.checkCancellation()
+            switch event {
+            case .started:
+                continue
+            case .progress(let progress):
+                if let fraction = progress.fractionCompleted {
+                    onProgress(fraction)
+                }
+            case .completed(let model):
+                guard let location = model.location else {
+                    throw CapabilityError(
+                        code: .unknown,
+                        message: "Provisioning completed without location"
+                    )
+                }
+                return location
+            case .failed(let error):
+                throw CapabilityError(providerError: error)
+            case .cancelled:
+                throw CancellationError()
+            }
+        }
+        throw CapabilityError(
+            code: .unknown,
+            message: "Provisioning finished without completion"
+        )
     }
 }

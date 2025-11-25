@@ -21,11 +21,7 @@ extension STTModelSupport {
 }
 
 struct STTParams: Codable, Equatable, Sendable {
-    var languageCode: String?
-
-    init(languageCode: String? = nil) {
-        self.languageCode = languageCode
-    }
+    init() {}
 }
 
 extension STTParams {

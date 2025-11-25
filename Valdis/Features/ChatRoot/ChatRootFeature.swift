@@ -13,6 +13,7 @@ struct ChatRootFeature {
         var sessionState: SessionState?
         var audio = ChatAudioFeature.State()
         var speech = ChatSpeechFeature.State()
+        var interaction: ChatAudioInteraction = .text
         init(
             list: ChatListFeature.State = .init(),
             conversation: ChatConversationFeature.State = .init(),
@@ -20,7 +21,8 @@ struct ChatRootFeature {
             realtimeObserver: RealtimeObserverFeature.State = .init(),
             sessionState: SessionState? = nil,
             audio: ChatAudioFeature.State = .init(),
-            speech: ChatSpeechFeature.State = .init()
+            speech: ChatSpeechFeature.State = .init(),
+            interaction: ChatAudioInteraction = .text
         ) {
             self.list = list
             self.conversation = conversation
@@ -29,6 +31,7 @@ struct ChatRootFeature {
             self.sessionState = sessionState
             self.audio = audio
             self.speech = speech
+            self.interaction = interaction
         }
     }
 
@@ -44,11 +47,13 @@ struct ChatRootFeature {
         case sessionStateUpdated(SessionState)
         case audio(ChatAudioFeature.Action)
         case speech(ChatSpeechFeature.Action)
+        case setInteraction(ChatAudioInteraction)
     }
 
     @Dependency(\.chatSettings) internal var chatSettings
     @Dependency(\.historyPipeline) internal var historyPipeline
     @Dependency(\.capabilitySessions) internal var capabilitySessions
+    @Dependency(\.messages) internal var messages
 
 
     var body: some ReducerOf<Self> {
@@ -101,6 +106,11 @@ struct ChatRootFeature {
             case .conversation(.sessionEvent(.error)):
                 return .none
 
+            case let .conversation(.sessionEvent(.responseCompleted(response))):
+                guard state.interaction == .audio else { return .none }
+                guard state.conversation.activeConversationId == response.conversationID else { return .none }
+                return autoPlayLatestAssistantResponse(conversationID: response.conversationID)
+
             case let .conversation(.setActiveConversation(conversationID)):
                 return .send(.session(.conversationChanged(conversationID)))
 
@@ -144,6 +154,10 @@ struct ChatRootFeature {
 
             case .audio, .speech:
                 return .none
+
+            case let .setInteraction(interaction):
+                state.interaction = interaction
+                return .none
             }
         }
 
@@ -161,6 +175,30 @@ struct ChatRootFeature {
         }
         Scope(state: \.realtimeObserver, action: \.realtimeObserver) {
             RealtimeObserverFeature()
+        }
+    }
+}
+
+private extension ChatRootFeature {
+    static let logger = Logger(label: "Chat.RootFeature")
+
+    func autoPlayLatestAssistantResponse(conversationID: UUID) -> Effect<Action> {
+        .run { [messages] send in
+            do {
+                let snapshots = try await messages.latestMessages(conversationID, 5)
+                guard let message = snapshots.last(where: { $0.role == .assistant }) else { return }
+                let trimmed = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard trimmed.isEmpty == false else { return }
+                await send(.speech(.playResponse(trimmed)))
+            } catch {
+                Self.logger.warning(
+                    "Failed to auto play assistant response",
+                    metadata: [
+                        "conversationId": .string(conversationID.uuidString),
+                        "error": .string(String(describing: error))
+                    ]
+                )
+            }
         }
     }
 }

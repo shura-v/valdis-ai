@@ -1,3 +1,4 @@
+import ComposableArchitecture
 import SwiftUI
 
 struct ChatConversationView: View {
@@ -9,9 +10,35 @@ struct ChatConversationView: View {
     let availableHeight: CGFloat
     let canRetry: Bool
     let onRetry: () -> Void
+    let isSpeaking: (UUID) -> Bool
+    let onSpeechToggle: (MessageSnapshot) -> Void
     private static let bottomAnchor = "chat-conversation-bottom-anchor"
     @State private var proxy: ScrollViewProxy?
     @State private var lastRenderedMessageID: UUID?
+
+    init(
+        messages: [MessageSnapshot],
+        errorMessage: String?,
+        conversationState: ConversationState,
+        isAwaitingResponse: Bool,
+        availableWidth: CGFloat,
+        availableHeight: CGFloat,
+        canRetry: Bool,
+        onRetry: @escaping () -> Void,
+        isSpeaking: @escaping (UUID) -> Bool,
+        onSpeechToggle: @escaping (MessageSnapshot) -> Void
+    ) {
+        self.messages = messages
+        self.errorMessage = errorMessage
+        self.conversationState = conversationState
+        self.isAwaitingResponse = isAwaitingResponse
+        self.availableWidth = availableWidth
+        self.availableHeight = availableHeight
+        self.canRetry = canRetry
+        self.onRetry = onRetry
+        self.isSpeaking = isSpeaking
+        self.onSpeechToggle = onSpeechToggle
+    }
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -64,6 +91,10 @@ struct ChatConversationView: View {
                 ChatMessageRowView(
                     message: message,
                     containerWidth: availableWidth,
+                    isSpeaking: isSpeaking(message.id),
+                    onToggleSpeech: {
+                        onSpeechToggle(message)
+                    }
                 )
                 .id(message.id)
             }

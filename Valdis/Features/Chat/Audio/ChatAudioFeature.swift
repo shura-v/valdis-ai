@@ -365,9 +365,7 @@ private extension ChatAudioFeature {
                     throw RecordingPreparationError.missingModelSelection
                 }
 
-                let params = STTParams(
-                    languageCode: languageCode
-                )
+                let params = STTParams()
 
                 logger.debug(
                     "Starting STT transcription",
@@ -396,7 +394,8 @@ private extension ChatAudioFeature {
                         SttTranscriptionRequest(
                             transcriptionID: transcriptionID,
                             modelID: resolvedModelID,
-                            params: params
+                            params: params,
+                            languageCode: languageCode.nonEmpty
                         )
                     )
                     let events = await session.events()

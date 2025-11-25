@@ -103,8 +103,10 @@ extension CapabilitySessionRegistry {
                 return
             }
             let inventory = voices.map { CapabilityInventoryItem.ttsVoice($0) }
+            let supportedLanguages = Self.makeSupportedLanguages(from: voices)
             await sessionStateRegistry.updateState(for: .tts) { state in
                 state.inventory = inventory
+                state.supportedLanguages = supportedLanguages
             }
             logger.debug("TTS handshake succeeded", metadata: [
                 "provider": .string(snapshot.id.uuidString)
@@ -278,6 +280,24 @@ extension CapabilitySessionRegistry {
 }
 
 private extension CapabilitySessionRegistry {
+    static func makeSupportedLanguages(from voices: [TTSVoice]) -> [String]? {
+        let codes = voices.reduce(into: Set<String>()) { result, voice in
+            result.insert(baseLanguage(voice.language))
+        }
+        guard codes.isEmpty == false else { return [] }
+        return Array(codes)
+    }
+
+    static func baseLanguage(_ code: String) -> String {
+        let lowered = code.lowercased()
+        if let dash = lowered.firstIndex(of: "-") {
+            return String(lowered[..<dash])
+        }
+        return lowered
+    }
+}
+
+private extension CapabilitySessionRegistry {
     func waitForTtsVoiceList(
         stream: AsyncStream<TtsSessionEvent>,
         requestID: UUID
@@ -299,7 +319,7 @@ private extension CapabilitySessionRegistry {
                     disconnection.reason ?? "TTS capability disconnected"
                 )
 
-            case .connected:
+            case .connected, .playback:
                 continue
             }
         }

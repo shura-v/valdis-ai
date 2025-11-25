@@ -181,7 +181,7 @@ final class WhisperSttCapabilityTests: XCTestCase {
             SttTranscriptionRequest(
                 transcriptionID: transcriptionID,
                 modelID: "preferred",
-                params: STTParams(languageCode: "ru")
+                params: STTParams()
             )
         )
 
@@ -247,7 +247,7 @@ final class WhisperSttCapabilityTests: XCTestCase {
             SttTranscriptionRequest(
                 transcriptionID: transcriptionID,
                 modelID: "preferred",
-                params: STTParams(languageCode: nil)
+                params: STTParams()
             )
         )
 
@@ -310,7 +310,7 @@ final class WhisperSttCapabilityTests: XCTestCase {
                 SttTranscriptionRequest(
                     transcriptionID: UUID(),
                     modelID: "preferred",
-                    params: STTParams(languageCode: nil)
+                    params: STTParams()
                 )
             )
         )
@@ -351,7 +351,7 @@ final class WhisperSttCapabilityTests: XCTestCase {
             SttTranscriptionRequest(
                 transcriptionID: transcriptionID,
                 modelID: "preferred",
-                params: STTParams(languageCode: nil)
+                params: STTParams()
             )
         )
         try await capability.endTranscribe(transcriptionID: transcriptionID)
@@ -390,12 +390,12 @@ final class WhisperSttCapabilityTests: XCTestCase {
         let firstRequest = SttTranscriptionRequest(
             transcriptionID: UUID(),
             modelID: "preferred",
-            params: STTParams(languageCode: nil)
+            params: STTParams()
         )
         let secondRequest = SttTranscriptionRequest(
             transcriptionID: UUID(),
             modelID: "preferred",
-            params: STTParams(languageCode: nil)
+            params: STTParams()
         )
 
         async let firstStart: Void = capability.startTranscribe(firstRequest)
