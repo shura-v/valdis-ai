@@ -29,7 +29,7 @@ struct StorageInstallableDelete: Equatable, Sendable {
     var resourceID: String
 }
 
-private extension StorageInstallablesClient {
+extension StorageInstallablesClient {
     static func live(storage: Storage) -> Self {
         Self(
             edit: { edit in

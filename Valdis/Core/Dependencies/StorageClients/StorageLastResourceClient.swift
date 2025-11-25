@@ -13,7 +13,7 @@ struct StorageLastResourceClient: Sendable {
     var snapshot: @Sendable (_ instanceId: UUID) async -> LastResourceSnapshot?
 }
 
-private extension StorageLastResourceClient {
+extension StorageLastResourceClient {
     static func live(storage: Storage) -> Self {
         Self(
             snapshot: { instanceId in

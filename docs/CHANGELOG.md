@@ -1,3 +1,7 @@
+## 2025-11-25 03:53 – TTS selection feature split
+- Broke `TTSSelectionFeature` into a folder with reducer, effects, responses, and definitions separated for readability, loosening access control to allow cross-file helpers.
+- Kept existing behavior intact while isolating voice refresh/apply helpers and response payloads into their own files.
+
 ## 2025-11-25 02:35 – Chat conversation feature split
 - Split `ChatConversationFeature` into a folder with the core type/dependency definitions and pushed the reducer + helpers into dedicated files to shrink the monolith.
 - Kept the existing surface intact while relaxing access where needed so helpers can live outside the former single file.

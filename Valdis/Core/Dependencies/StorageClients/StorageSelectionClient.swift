@@ -35,7 +35,7 @@ enum StorageSelectionParams: Equatable, Sendable {
     case stt(STTParams?)
 }
 
-private extension StorageSelectionClient {
+extension StorageSelectionClient {
     static func live(storage: Storage) -> Self {
         Self(
             apply: { write in

@@ -21,7 +21,7 @@ struct StorageTempHistoryClient: Sendable {
     var deleteMessage: @Sendable (UUID) async throws -> Void
 }
 
-private extension StorageTempHistoryClient {
+extension StorageTempHistoryClient {
     static func live(storage: Storage) -> Self {
         Self(
             createConversation: { snapshot in
