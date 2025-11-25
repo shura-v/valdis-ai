@@ -25,13 +25,13 @@ actor ChatCoordinator {
         case sessionNotConnected(conversationID: UUID)
     }
 
-    private let logger = Logger(label: "ChatClientCoordinator")
-    private let capabilitySessions: CapabilitySessionsClient
-    private let inferenceSessions: InferenceSessionsClient
+    internal let logger = Logger(label: "ChatClientCoordinator")
+    internal let capabilitySessions: CapabilitySessionsClient
+    internal let inferenceSessions: InferenceSessionsClient
 
-    private var contexts: [UUID: ConversationContext] = [:]
-    private var activeResponses: [UUID: UUID] = [:]
-    private var responses: [UUID: ActiveResponse] = [:]
+    internal var contexts: [UUID: ConversationContext] = [:]
+    internal var activeResponses: [UUID: UUID] = [:]
+    internal var responses: [UUID: ActiveResponse] = [:]
 
     init(
         capabilitySessions: CapabilitySessionsClient,

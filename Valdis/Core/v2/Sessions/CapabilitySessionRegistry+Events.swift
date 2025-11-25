@@ -11,7 +11,7 @@ extension CapabilitySessionRegistry {
     func events() -> AsyncStream<CapabilitySessionRegistryEvent> {
         AsyncStream { continuation in
             let id = UUID()
-            Task { await self.addObserver(id: id, continuation: continuation) }
+            Task { self.addObserver(id: id, continuation: continuation) }
         }
     }
 
