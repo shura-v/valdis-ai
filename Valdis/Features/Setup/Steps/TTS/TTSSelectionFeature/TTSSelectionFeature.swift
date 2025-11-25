@@ -1,3 +1,4 @@
+import AVFoundation
 import ComposableArchitecture
 import Foundation
 import Logging
@@ -10,86 +11,52 @@ struct TTSSelectionFeature {
         var provider: ProviderSnapshot?
         var sessionState: SessionState?
         var voices: [TTSVoice] = []
-        var languages: [String] = []
-        var selectedLanguage: String?
+        var languageCode: String?
         var selectedVoiceID: String?
         var isBusy: Bool = false
         var error: String?
         var isSelectionValid: Bool = false
+        var unsupportedLanguageError: String? {
+            guard let languageCode else { return nil }
+            let hasMatch = voices.contains { State.baseLanguageCode($0.language) == State.baseLanguageCode(languageCode) }
+            return hasMatch ? nil : "Language \"\(languageCode)\" has no installed voices."
+        }
 
         var voicesForSelectedLanguage: [TTSVoice] {
-            guard let language = selectedLanguage else { return [] }
-            return
-                voices
-                .filter { State.baseLanguageCode($0.language) == language }
-                .sorted { $0.name < $1.name }
+            guard let language = languageCode?.nonEmpty else {
+                return Self.normalizedVoices(voices)
+            }
+            let filtered = voices
+                .filter { State.baseLanguageCode($0.language) == State.baseLanguageCode(language) }
+            return Self.normalizedVoices(filtered)
         }
 
         var hasValidSelection: Bool {
-            guard let selectedLanguage, !selectedLanguage.isEmpty else { return false }
             guard let selectedVoiceID, !selectedVoiceID.isEmpty else { return false }
-            return true
-        }
-
-        var localizedLanguages: [String] {
-            languages
-                .sorted { localizedName(for: $0) < localizedName(for: $1) }
-        }
-
-        func languageLabel(for languageCode: String) -> String {
-            localizedName(for: languageCode)
+            return voices.contains(where: { $0.id == selectedVoiceID })
         }
 
         mutating func updateSelection(from snapshot: RoleSelectionSnapshot<TTSParams>?) {
-            selectedLanguage = snapshot?.resourceID
-            selectedVoiceID = snapshot?.params?.voiceID
-        }
-
-        mutating func applyLanguages(_ languages: [String]) {
-            self.languages = languages
+            if let paramsVoice = snapshot?.params?.voiceID?.nonEmpty {
+                selectedVoiceID = paramsVoice
+            } else {
+                selectedVoiceID = snapshot?.resourceID.nonEmpty
+            }
         }
 
         @discardableResult
         mutating func coerceSelections() -> Bool {
             var didMutate = false
-            let sortedLanguages = localizedLanguages
-            if sortedLanguages.isEmpty {
-                if selectedLanguage != nil || selectedVoiceID != nil {
-                    selectedLanguage = nil
-                    selectedVoiceID = nil
-                    didMutate = true
-                }
-                return didMutate
-            }
+            guard voices.isEmpty == false else { return didMutate }
 
-            if let selectedLanguage, sortedLanguages.contains(selectedLanguage) == false {
-                self.selectedLanguage = sortedLanguages.first
-                didMutate = true
-            } else if selectedLanguage == nil {
-                selectedLanguage = sortedLanguages.first
-                didMutate = true
-            }
-
-            guard let currentLanguage = selectedLanguage else {
-                if selectedVoiceID != nil {
-                    selectedVoiceID = nil
-                    didMutate = true
-                }
-                return didMutate
-            }
-
-            let voicesForLanguage =
-                voices
-                .filter { State.baseLanguageCode($0.language) == currentLanguage }
-                .sorted { $0.name < $1.name }
-
+            let availableVoices = voicesForSelectedLanguage
             if let selectedVoiceID,
-                voicesForLanguage.contains(where: { $0.id == selectedVoiceID }) == false
+                availableVoices.contains(where: { $0.id == selectedVoiceID }) == false
             {
-                self.selectedVoiceID = voicesForLanguage.first?.id
+                self.selectedVoiceID = availableVoices.first?.id ?? Self.normalizedVoices(voices).first?.id
                 didMutate = true
             } else if selectedVoiceID == nil {
-                selectedVoiceID = voicesForLanguage.first?.id
+                selectedVoiceID = availableVoices.first?.id ?? Self.normalizedVoices(voices).first?.id
                 didMutate = true
             }
 
@@ -105,15 +72,30 @@ struct TTSSelectionFeature {
         func localizedName(for languageCode: String) -> String {
             Locale.current.localizedString(forLanguageCode: languageCode) ?? languageCode
         }
+
+        static func normalizedVoices(_ voices: [TTSVoice]) -> [TTSVoice] {
+            sortVoices(voices).reduce(into: ([TTSVoice](), Set<String>())) { acc, voice in
+                let key = voice.name.lowercased()
+                if acc.1.insert(key).inserted {
+                    acc.0.append(voice)
+                }
+            }.0
+        }
+
+        static func sortVoices(_ voices: [TTSVoice]) -> [TTSVoice] {
+            voices.sorted { lhs, rhs in
+                if lhs.quality != rhs.quality { return lhs.quality < rhs.quality }
+                return lhs.name < rhs.name
+            }
+        }
     }
 
     enum Action: Equatable {
         case task
         case sessionStateUpdated(SessionState)
         case capabilityEntryUpdated(CapabilityStore.State.Entry)
-        case refreshLanguages
+        case sharedLanguageUpdated(String?)
         case refreshVoices
-        case selectLanguage(String?)
         case selectVoice(String?)
         case validateSelection
         case applySelection

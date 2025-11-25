@@ -64,7 +64,6 @@ extension ChatSelectionClient {
                 RoleSelectionSnapshot(
                     instanceId: record.instanceId,
                     resourceID: record.resourceID,
-                    languageCode: record.languageCode,
                     params: LLMParams.from(data: record.paramsJSON),
                     updatedAt: record.updatedAt
                 )

@@ -20,7 +20,6 @@ struct WhisperSelectionFeature {
     }
 
     static let languageOptions: [LanguageOption] = Self.makeLanguageOptions()
-    static let defaultLanguageCode: String = Self.resolveDefaultLanguageCode()
     @ObservableState
     struct State: Equatable {
         var instanceId: UUID?
@@ -38,7 +37,8 @@ struct WhisperSelectionFeature {
         var showDeleteConfirmation: Bool = false
         var pendingAutoApplyDefault: Bool = false
         var languageOptions: [LanguageOption] = WhisperSelectionFeature.languageOptions
-        var selectedLanguageCode: String = WhisperSelectionFeature.defaultLanguageCode
+        var selectedLanguageCode: String = ""
+        var sharedLanguageCode: String?
 
         var supportedModels: [String] { modelSupport.supportedModels }
         var defaultModel: String { modelSupport.defaultModel }
@@ -57,9 +57,9 @@ struct WhisperSelectionFeature {
         case task
         case sessionStateUpdated(SessionState)
         case capabilityEntryUpdated(CapabilityStore.State.Entry)
+        case sharedLanguageUpdated(String?)
         case refreshModelSupport
         case selectModel(String?)
-        case selectLanguage(String)
         case applySelection
         case validateSelection
         case downloadModel
@@ -146,10 +146,14 @@ struct WhisperSelectionFeature {
             state.isDownloading = false
             state.showDeleteConfirmation = false
             state.pendingAutoApplyDefault = (selection?.resourceID.nonEmpty == nil)
-            if let params = STTParams.from(data: selection?.paramsJSON), let code = params.languageCode?.nonEmpty {
-                state.selectedLanguageCode = code
-            } else if selection == nil {
-                state.selectedLanguageCode = Self.defaultLanguageCode
+            if let sharedLanguage = state.sharedLanguageCode?.nonEmpty {
+                state.selectedLanguageCode = sharedLanguage
+            }
+            let isSupported = state.languageOptions.contains(where: { $0.code == state.selectedLanguageCode })
+            state.errorMessage = isSupported ? nil : "Language \"\(state.selectedLanguageCode)\" is not supported for Whisper."
+            if isSupported == false {
+                state.isSelectionValid = false
+                return .none
             }
 
             if previousInstance != nextInstance {
@@ -174,6 +178,36 @@ struct WhisperSelectionFeature {
             }
 
             return effect
+
+        case let .sharedLanguageUpdated(languageCode):
+            state.sharedLanguageCode = languageCode?.nonEmpty
+            guard let sharedLanguage = state.sharedLanguageCode else { return .none }
+            let resolvedLanguage: String
+            if state.languageOptions.contains(where: { $0.code == sharedLanguage }) {
+                resolvedLanguage = sharedLanguage
+            } else {
+                state.errorMessage = "Language \"\(sharedLanguage)\" is not supported for Whisper."
+                state.isSelectionValid = false
+                return .none
+            }
+            guard state.selectedLanguageCode != resolvedLanguage else { return .none }
+            state.selectedLanguageCode = resolvedLanguage
+            state.errorMessage = nil
+            guard let instanceId = state.instanceId, let provider = state.provider else {
+                return .send(.validateSelection)
+            }
+            guard let model = state.selectedModel, model.isEmpty == false else {
+                return .send(.validateSelection)
+            }
+            return .merge(
+                runApplySelection(
+                    instanceId: instanceId,
+                    providerKind: provider.kind,
+                    modelId: model,
+                    languageCode: state.selectedLanguageCode
+                ),
+                .send(.validateSelection)
+            )
 
         case .refreshModelSupport:
             guard let instanceId = state.instanceId else { return .none }
@@ -207,21 +241,6 @@ struct WhisperSelectionFeature {
                     languageCode: state.selectedLanguageCode
                 ),
                 .send(.validateSelection)
-            )
-
-        case let .selectLanguage(code):
-            state.selectedLanguageCode = code
-            guard let instanceId = state.instanceId, let provider = state.provider else {
-                return .none
-            }
-            guard let model = state.selectedModel, model.isEmpty == false else {
-                return .none
-            }
-            return runApplySelection(
-                instanceId: instanceId,
-                providerKind: provider.kind,
-                modelId: model,
-                languageCode: state.selectedLanguageCode
             )
 
         case .applySelection:

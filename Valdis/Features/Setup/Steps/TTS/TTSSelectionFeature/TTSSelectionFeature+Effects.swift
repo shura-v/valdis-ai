@@ -11,6 +11,10 @@ extension TTSSelectionFeature {
                 metadata: ["instanceId": .string(instanceId.uuidString)]
             )
             await send(.response(.progress(.init(instanceId: instanceId, isActive: true))))
+            logger.info(
+                "tts_voice_refresh_inflight",
+                metadata: ["instanceId": .string(instanceId.uuidString)]
+            )
             await capabilitySessions.refreshInventory(.tts)
             await send(.response(.progress(.init(instanceId: instanceId, isActive: false))))
         }
@@ -31,50 +35,19 @@ extension TTSSelectionFeature {
         let voices = sessionState.inventory.compactMap(\.voice)
         guard voices.isEmpty == false else { return nil }
 
-        let languages = Self.extractLanguages(from: voices)
         if voices == state.voices {
             return nil
         }
 
-        return .concatenate(
-            .send(
-                .response(
-                    .languagesUpdated(
-                        .init(instanceId: instanceId, codes: languages)
-                    )
-                )
-            ),
-            .send(
+        return .run { [logger] send in
+            logger.info(
+                "tts_voice_refresh_replayed",
+                metadata: ["instanceId": .string(instanceId.uuidString), "voiceCount": .string("\(voices.count)")]
+            )
+            await send(
                 .response(
                     .voicesUpdated(
                         .init(instanceId: instanceId, items: voices)
-                    )
-                )
-            )
-        )
-    }
-
-    func runSelectLanguage(
-        instanceId: UUID,
-        providerKind: ProviderKind,
-        languageCode: String?
-    ) -> Effect<Action> {
-        .run { [storageClient] send in
-            await storageClient.selections.apply(
-                StorageSelectionWrite(
-                    capability: .tts,
-                    providerKind: providerKind,
-                    instanceId: instanceId,
-                    resourceID: languageCode,
-                    params: .ttsVoice(TTSParams(voiceID: nil)),
-                    clearParams: false
-                )
-            )
-
-            await send(
-                .response(
-                    .languagePersisted(
-                        .init(instanceId: instanceId, code: languageCode)
                     )
                 )
             )
@@ -100,7 +73,7 @@ extension TTSSelectionFeature {
                 capability: .tts,
                 providerKind: providerKind,
                 instanceId: instanceId,
-                resourceID: nil,
+                resourceID: voiceID,
                 params: .ttsVoice(TTSParams(voiceID: voiceID)),
                 clearParams: false
             )
@@ -129,7 +102,6 @@ extension TTSSelectionFeature {
     func runApplySelection(
         instanceId: UUID,
         providerKind: ProviderKind,
-        languageCode: String?,
         voiceID: String?
     ) -> Effect<Action> {
         .run { [logger, storageClient] send in
@@ -138,9 +110,9 @@ extension TTSSelectionFeature {
                 metadata: [
                     "capability": .string("tts"),
                     "instanceId": .string(instanceId.uuidString),
-                    "resourceId": .string(languageCode ?? "nil"),
+                    "resourceId": .string(voiceID ?? "nil"),
                     "voiceId": .string(voiceID ?? "nil"),
-                    "scope": .string("language")
+                    "scope": .string("voice")
                 ]
             )
             await storageClient.selections.apply(
@@ -148,7 +120,7 @@ extension TTSSelectionFeature {
                     capability: .tts,
                     providerKind: providerKind,
                     instanceId: instanceId,
-                    resourceID: languageCode,
+                    resourceID: voiceID,
                     params: .ttsVoice(TTSParams(voiceID: voiceID)),
                     clearParams: false
                 )
@@ -158,19 +130,12 @@ extension TTSSelectionFeature {
                 metadata: [
                     "capability": .string("tts"),
                     "instanceId": .string(instanceId.uuidString),
-                    "resourceId": .string(languageCode ?? "nil"),
+                    "resourceId": .string(voiceID ?? "nil"),
                     "voiceId": .string(voiceID ?? "nil"),
-                    "scope": .string("language")
+                    "scope": .string("voice")
                 ]
             )
 
-            await send(
-                .response(
-                    .languagePersisted(
-                        .init(instanceId: instanceId, code: languageCode)
-                    )
-                )
-            )
             await send(
                 .response(
                     .voicePersisted(
@@ -181,17 +146,8 @@ extension TTSSelectionFeature {
         }
     }
 
-    static func validate(language: String?, voiceID: String?) -> Bool {
-        guard let language, language.isEmpty == false else { return false }
+    static func validate(voiceID: String?) -> Bool {
         guard let voiceID, voiceID.isEmpty == false else { return false }
         return true
-    }
-
-    static func extractLanguages(from voices: [TTSVoice]) -> [String] {
-        var baseCodes: Set<String> = []
-        for voice in voices {
-            baseCodes.insert(State.baseLanguageCode(voice.language))
-        }
-        return baseCodes.sorted()
     }
 }

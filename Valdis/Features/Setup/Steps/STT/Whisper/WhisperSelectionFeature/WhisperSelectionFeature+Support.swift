@@ -72,24 +72,4 @@ extension WhisperSelectionFeature {
         return options.filter { seen.insert($0.code).inserted }
     }
 
-    static func resolveDefaultLanguageCode() -> String {
-        let supported = Set(languageOptions.map(\.code))
-        let candidates = Locale.preferredLanguages + [Locale.current.identifier]
-        for identifier in candidates {
-            if let code = normalizedLanguageIdentifier(identifier), supported.contains(code) {
-                return code
-            }
-        }
-        return Constants.defaultLanguageCode
-    }
-
-    static func normalizedLanguageIdentifier(_ identifier: String) -> String? {
-        let lowered = identifier.lowercased()
-        if lowered.isEmpty { return nil }
-        let separators: CharacterSet = ["-", "_"]
-        if let range = lowered.rangeOfCharacter(from: separators) {
-            return String(lowered[..<range.lowerBound])
-        }
-        return lowered
-    }
 }

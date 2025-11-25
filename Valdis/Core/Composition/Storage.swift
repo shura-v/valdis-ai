@@ -52,7 +52,6 @@ final class Storage: ObservableObject, @unchecked Sendable {
     ///   - providerKind: Hint to resolve LastInstance if no active selection exists yet.
     ///   - instanceId: If provided, use this instance; otherwise use active RoleSelection or LastInstance for the given `providerKind`.
     ///   - resourceID: If `nil` — do not change the resource; if an empty string `""` — clear the resource.
-    ///   - languageCode: If `nil` — do not change language; otherwise overwrite preferred language for the capability.
     ///   - params: If `nil` — do not change parameters; otherwise repositories will JSON-encode them.
     ///   - clearParams: If `true` — clear parameters (empty JSON), regardless of `params`.
     func applySelection(
@@ -60,7 +59,6 @@ final class Storage: ObservableObject, @unchecked Sendable {
         providerKind: ProviderKind,
         instanceId: UUID,
         resourceID: String? = nil,
-        languageCode: String? = nil,
         params: (any Encodable & Sendable)? = nil,
         clearParams: Bool = false
     ) async {
@@ -68,7 +66,6 @@ final class Storage: ObservableObject, @unchecked Sendable {
             capability: capability,
             instanceId: instanceId,
             resourceID: resourceID,
-            languageCode: languageCode,
             params: params,
             clearParams: clearParams
         )

@@ -23,7 +23,6 @@ struct StorageSelectionWrite: Equatable, Sendable {
     var providerKind: ProviderKind
     var instanceId: UUID
     var resourceID: String?
-    var languageCode: String? = nil
     var params: StorageSelectionParams
     var clearParams: Bool
 }
@@ -53,20 +52,18 @@ extension StorageSelectionClient {
                 storageSelectionLogger.info(
                     "selection_write_apply",
                     metadata: [
-                        "capability": .string(write.capability.rawValue),
-                        "instanceId": .string(write.instanceId.uuidString),
-                        "resourceId": .string(write.resourceID ?? "nil"),
-                        "languageCode": .string(write.languageCode ?? "nil"),
-                        "providerKind": .string(write.providerKind.rawValue)
-                    ]
-                )
+                    "capability": .string(write.capability.rawValue),
+                    "instanceId": .string(write.instanceId.uuidString),
+                    "resourceId": .string(write.resourceID ?? "nil"),
+                    "providerKind": .string(write.providerKind.rawValue)
+                ]
+            )
 
                 await storage.applySelection(
                     capability: write.capability,
                     providerKind: write.providerKind,
                     instanceId: write.instanceId,
                     resourceID: write.resourceID,
-                    languageCode: write.languageCode,
                     params: params,
                     clearParams: write.clearParams
                 )

@@ -22,17 +22,16 @@ extension WhisperSelectionFeature {
                 metadata: [
                     "capability": .string("stt"),
                     "instanceId": .string(instanceId.uuidString),
-                    "resourceId": .string(modelId),
+                    "resourceId": .string(modelId)
                 ]
             )
-            let sttParams = STTParams(languageCode: languageCode?.nonEmpty)
             await storageClient.selections.apply(
                 StorageSelectionWrite(
                     capability: .stt,
                     providerKind: providerKind,
                     instanceId: instanceId,
                     resourceID: modelId,
-                    params: .stt(sttParams),
+                    params: .none,
                     clearParams: false
                 )
             )
@@ -41,7 +40,7 @@ extension WhisperSelectionFeature {
                 metadata: [
                     "capability": .string("stt"),
                     "instanceId": .string(instanceId.uuidString),
-                    "resourceId": .string(modelId),
+                    "resourceId": .string(modelId)
                 ]
             )
         }
