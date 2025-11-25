@@ -25,7 +25,7 @@ struct StorageProviderInstanceEdit: Equatable, Sendable {
     var secretSynchronizable: Bool?
 }
 
-private extension StorageProviderInstancesClient {
+extension StorageProviderInstancesClient {
     static func live(storage: Storage) -> Self {
         Self(
             list: { capability in

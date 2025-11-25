@@ -25,7 +25,7 @@ struct StorageConversationsClient: Sendable {
     var listOrderedByActivity: @Sendable () async throws -> [ConversationSnapshot]
 }
 
-private extension StorageConversationsClient {
+extension StorageConversationsClient {
     static func live(storage: Storage) -> Self {
         Self(
             importConversation: { dto in try await storage.conversations.importConversation(dto) },
