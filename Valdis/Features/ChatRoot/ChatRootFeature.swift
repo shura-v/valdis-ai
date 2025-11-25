@@ -12,13 +12,15 @@ struct ChatRootFeature {
         var realtimeObserver = RealtimeObserverFeature.State()
         var sessionState: SessionState?
         var audio = ChatAudioFeature.State()
+        var speech = ChatSpeechFeature.State()
         init(
             list: ChatListFeature.State = .init(),
             conversation: ChatConversationFeature.State = .init(),
             session: SessionCoordinator.State = .init(),
             realtimeObserver: RealtimeObserverFeature.State = .init(),
             sessionState: SessionState? = nil,
-            audio: ChatAudioFeature.State = .init()
+            audio: ChatAudioFeature.State = .init(),
+            speech: ChatSpeechFeature.State = .init()
         ) {
             self.list = list
             self.conversation = conversation
@@ -26,6 +28,7 @@ struct ChatRootFeature {
             self.realtimeObserver = realtimeObserver
             self.sessionState = sessionState
             self.audio = audio
+            self.speech = speech
         }
     }
 
@@ -40,6 +43,7 @@ struct ChatRootFeature {
         case _historyPipelineEvent(HistoryPipelineEvent)
         case sessionStateUpdated(SessionState)
         case audio(ChatAudioFeature.Action)
+        case speech(ChatSpeechFeature.Action)
     }
 
     @Dependency(\.chatSettings) internal var chatSettings
@@ -64,6 +68,7 @@ struct ChatRootFeature {
                     },
                     .send(.session(.bootstrap(conversationID: nil))),
                     .send(.realtimeObserver(.start)),
+                    .send(.speech(.onAppear)),
                     historyPipelineEffect(),
                     sessionStateObservationEffect()
                 )
@@ -72,6 +77,7 @@ struct ChatRootFeature {
                 return .merge(
                     .send(.session(.detach)),
                     .send(.realtimeObserver(.stop)),
+                    .send(.speech(.onDisappear)),
                     .cancel(id: CancelID.historyPipeline),
                     .cancel(id: CancelID.sessionState)
                 )
@@ -136,7 +142,7 @@ struct ChatRootFeature {
             case let .audio(.delegate(.sendMessage(message))):
                 return .send(.conversation(.sendText(message)))
 
-            case .audio:
+            case .audio, .speech:
                 return .none
             }
         }
@@ -149,6 +155,9 @@ struct ChatRootFeature {
         }
         Scope(state: \.session, action: \.session) {
             SessionCoordinator()
+        }
+        Scope(state: \.speech, action: \.speech) {
+            ChatSpeechFeature()
         }
         Scope(state: \.realtimeObserver, action: \.realtimeObserver) {
             RealtimeObserverFeature()

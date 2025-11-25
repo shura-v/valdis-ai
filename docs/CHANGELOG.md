@@ -1,3 +1,13 @@
+## 2025-11-25 13:40 – TTS playback cancellation handled
+- Treated TTS playback cancellation as benign in `ChatSpeechFeature` to avoid surfacing errors when stopping or leaving the chat.
+
+## 2025-11-25 13:32 – TTS UI toggle removed
+- Clarified the TTS task: no separate auto-play toggle in `ChatInterfaceView`; audio mode always auto-plays, text mode relies on per-message manual play.
+
+## 2025-11-25 13:28 – ChatSpeechFeature skeleton
+- Added `ChatSpeechFeature` reducer with session observation, TTS prepare/speak/stop handling, and error propagation via `CapabilityError`.
+- Wired the speech feature into `ChatRootFeature` lifecycle (`onAppear`/`onDisappear`) so TTS state tracks the `.tts` session.
+
 ## 2025-11-25 13:15 – TextToSpeechClient access cleanup
 - Made helper methods in `TextToSpeechRuntime` private to avoid private-type return leaks after scoping `PreparedSelection` privately.
 
