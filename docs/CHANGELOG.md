@@ -1,3 +1,16 @@
+## 2025-11-25 12:33 – Chat TTS stop semantics clarified
+- Clarified that when `RecordingKey` changes we stop TTS and do not resume on the current message; playback resumes only on the next assistant reply or manual play on a message.
+
+## 2025-11-25 12:31 – Chat TTS stops on recording key change
+- Added a guard in the TTS task: when `RecordingKey` changes (channel/conversation/language), stop any ongoing playback so audio doesn’t leak across contexts.
+
+## 2025-11-25 12:28 – Chat TTS assistant-only playback
+- Updated the TTS task to skip user transcript playback entirely and keep controls/responses scoped to assistant messages.
+
+## 2025-11-25 12:27 – Chat TTS audio-only scope
+- Clarified the TTS task to auto-play only in the chat’s audio mode, keeping text mode silent by default.
+- Added a per-message play/stop control (next to copy) so any message can be read on demand.
+
 ## 2025-11-25 05:04 – Shared language flows for STT/TTS
 - Moved language to AppSettings and drive it from the LLM picker; Whisper/Apple TTS setup stores now listen to AppSettings instead of role selections.
 - TTS setup now treats the voice ID as the selection resource and removes its language picker while still filtering by the shared language.

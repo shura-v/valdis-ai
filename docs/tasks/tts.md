@@ -6,6 +6,8 @@
 - Whisper (STT) уже встроен в `ChatAudioFeature`, автокоммит + автозапуск работают.
 - TTS используется только на Setup экранах; чат пока не умеет автоматически зачитывать пользовательские голосовые/LLM ответы.
 - Провайдеры TTS уже присутствуют в `CapabilitySessionRegistry` (`.tts` capability), список голосов хранится в `SessionState.inventory`.
+- Автовоспроизведение TTS ограничиваем аудио-режимом чата; в текстовом режиме озвучивание не стартует само.
+- Пользовательские транскрипты/сообщения не озвучиваем (ни автоматически, ни в фоне).
 
 ## Цели
 - Давать пользователю возможность сразу слушать сообщения (как свои распознанные голосовые заметки, так и ответы LLM) через единый TTS pipeline.
@@ -28,7 +30,7 @@
 ### 2. ChatSpeechFeature (TCA)
 - Новый редьюсер (например, `ChatSpeechFeature`), живущий рядом с `ChatAudioFeature`.
   - `State`: текущий TTS статус (`idle`/`preparing`/`speaking`), выбранный голос, очередь сообщений (если нужно), ошибки.
-  - `Action`: `.playUserTranscript(String)`, `.playResponse(String)`, `.stop`, `.ttsEvent(TtsEvent)`, `.setVoice(...)`.
+  - `Action`: `.playResponse(String)`, `.stop`, `.ttsEvent(TtsEvent)`, `.setVoice(...)`.
 - Эффекты:
   - Subscribe на `CapabilitySessionsClient.observe(.tts)` / `SetupAggregator` — аналогично Whisper, чтобы знать, готов ли TTS канал.
   - При `.play...` — подготовить `TextToSpeechClient`, позвать `speak(text:)`, реагировать на событии `.finished` / `.error`.
@@ -36,12 +38,14 @@
 - Разместить редьюсер в `ChatRootFeature` (как child), action пробрасывать через `.speech(...)`.
 
 ### 3. Wiring из ChatAudio/ChatConversation
-- В `ChatAudioFeature` после `commitTranscript` (когда user voice отправлен) посылать `.speech(.playUserTranscript(trimmed))`, чтобы пользователь мог тут же прослушать, что отправил (опционально — по настройке).
-- В `ChatConversationFeature` после финального ответа `.responseCompleted` — посылать `.speech(.playResponse(text))`, чтобы LLM ответы автоматически зачитывались.
+- Пользовательские сообщения не озвучиваем.
+- В `ChatConversationFeature` после финального ответа `.responseCompleted` — посылать `.speech(.playResponse(text))` **только в аудио-режиме**, чтобы LLM ответы автоматически зачитывались.
+- При смене `RecordingKey` (смена канала/конверсии/языка) гасим текущее TTS воспроизведение, чтобы не тащить голос между контекстами; **не перезапускаем на текущем сообщении**, ждём следующего ответа ассистента или ручного запуска кнопкой у нужного сообщения.
 - Добавить конфиг (например, `ChatSettings`) «Автопроизведение TTS» со значением по умолчанию.
 
 ### 4. UI hooks (опционально для MVP)
 - В `ChatInterfaceView` добавить контрол на включение/выключение TTS авто‑произведения.
+- В каждом сообщении ассистента добавить кнопку рядом с copy-to-clipboard: запуск/остановка озвучки конкретного ответа.
 - Отображать статус TTS (например, иконку «говорит», кнопку «остановить») рядом с сообщением или в toolbar.
 
 ### 5. Тесты
