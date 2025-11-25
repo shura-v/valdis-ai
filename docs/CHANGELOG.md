@@ -1,3 +1,24 @@
+## 2025-11-25 13:15 – TextToSpeechClient access cleanup
+- Made helper methods in `TextToSpeechRuntime` private to avoid private-type return leaks after scoping `PreparedSelection` privately.
+
+## 2025-11-25 13:11 – TextToSpeechClient isolation fix
+- Marked `validate` as `nonisolated` in `TextToSpeechRuntime` so session/provider checks compile when used inside the TTS session closure.
+
+## 2025-11-25 13:09 – TextToSpeechClient actor hop fix
+- Ensured `startSynthesis` runs on the `TextToSpeechRuntime` actor (weak self hop) to satisfy actor isolation and avoid compile errors.
+
+## 2025-11-25 13:07 – TextToSpeechClient error cleanup
+- Finished migrating `TextToSpeechClient` validation to `CapabilityError` by removing leftover references to the old client error type in session/provider guards.
+
+## 2025-11-25 13:01 – TextToSpeechClient uses CapabilityError
+- Swapped custom TextToSpeechClient errors for the shared `CapabilityError`, keeping provider/voice/session validation while avoiding a parallel error type.
+
+## 2025-11-25 12:58 – TextToSpeechClient dependency
+- Added `TextToSpeechClient` dependency wired through the `.tts` capability/session with prepare/speak/stop/reset APIs and runtime safety (provider/voice checks, cancellation, reset).
+
+## 2025-11-25 12:35 – Chat TTS client calls capability
+- Updated the TTS task to route `TextToSpeechClient` through the `.tts` capability/session and leave AVFoundation usage inside the provider only.
+
 ## 2025-11-25 12:33 – Chat TTS stop semantics clarified
 - Clarified that when `RecordingKey` changes we stop TTS and do not resume on the current message; playback resumes only on the next assistant reply or manual play on a message.
 
