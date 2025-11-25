@@ -22,8 +22,7 @@
   - `speak(text:)` — возвращает `AsyncStream<TtsEvent>` (старт/partial/progress/finished) или просто fire-and-forget (если TTS API стримит внутри).
   - `stop()` и `reset()` — останавливают текущую озвучку / полностью перезапускают движок.
 - Live-реализация:
-  - На macOS: AVSpeechSynthesizer (AVFoundation) + `AVAudioSession`.
-  - На iOS: AVSpeechSynthesizer/AVAudioSession, соблюдая `AVAudioSession.Category.playback`.
+  - Работает через `.tts` capability/session (`CapabilitySessionsClient` → `TtsSession`), без прямого AVSpeechSynthesizer на клиенте; провайдер под капотом (AppleTtsCapability) уже использует AVFoundation.
   - Хранить состояние в акторе (аналог Whisper runtime), соблюдать Sendable/async правила.
 - Test-реализация: детерминированные события или noop, чтобы ChatSpeechFeature можно было тестировать.
 
