@@ -231,6 +231,105 @@ final class CapabilitySetupFeatureTests: XCTestCase {
         XCTAssertFalse(state.isProviderConfigured(sessionState: nil))
     }
 
+    @MainActor
+    func testLanguagesResponsePersistsDefaultWhenMissingSelection() async throws {
+        let provider = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .ollama,
+            label: "Ollama",
+            baseURL: "http://localhost"
+        )
+        let selection = RoleSelectionRecord(
+            capability: .llm,
+            instanceId: provider.id,
+            resourceID: "",
+            paramsJSON: Data(),
+            updatedAt: Date()
+        )
+        let entry = CapabilityStore.State.Entry(
+            selection: selection,
+            provider: provider,
+            providers: [provider]
+        )
+        let storage = StorageDependencySpy()
+
+        let store = TestStore(
+            initialState: CapabilitySetupFeature.State(
+                capability: .llm,
+                capabilityEntry: entry,
+                selectedProviderId: provider.id
+            )
+        ) {
+            CapabilitySetupFeature()
+        }
+
+        store.dependencies.storageClient = storage.client()
+        store.exhaustivity = .off
+
+        await store.send(.languagesResponse(.loaded(["zz"]))) { state in
+            state.availableLanguages = ["zz"]
+            state.selectedLanguageCode = "zz"
+        }
+
+        await store.finish()
+
+        let writes = await storage.selectionWrites()
+        XCTAssertEqual(writes.count, 1)
+        XCTAssertEqual(writes.first?.languageCode, "zz")
+        XCTAssertEqual(writes.first?.capability, .llm)
+        XCTAssertEqual(writes.first?.instanceId, provider.id)
+    }
+
+    @MainActor
+    func testSelectLanguagePersistsWithSelectedProvider() async throws {
+        let provider = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .ollama,
+            label: "Ollama",
+            baseURL: "http://localhost"
+        )
+        let selection = RoleSelectionRecord(
+            capability: .llm,
+            instanceId: provider.id,
+            resourceID: "",
+            paramsJSON: Data(),
+            updatedAt: Date()
+        )
+        let entry = CapabilityStore.State.Entry(
+            selection: selection,
+            provider: provider,
+            providers: [provider]
+        )
+        let storage = StorageDependencySpy()
+
+        let store = TestStore(
+            initialState: CapabilitySetupFeature.State(
+                capability: .llm,
+                capabilityEntry: entry,
+                selectedProviderId: provider.id
+            )
+        ) {
+            CapabilitySetupFeature()
+        }
+
+        store.dependencies.storageClient = storage.client()
+        store.exhaustivity = .off
+
+        await store.send(.selectLanguage("es")) { state in
+            state.selectedLanguageCode = "es"
+        }
+
+        await store.finish()
+
+        let writes = await storage.selectionWrites()
+        XCTAssertEqual(writes.count, 1)
+        XCTAssertEqual(writes.first?.languageCode, "es")
+        XCTAssertEqual(writes.first?.capability, .llm)
+        XCTAssertEqual(writes.first?.instanceId, provider.id)
+    }
+
 }
 
 private final class StorageDependencySpy: @unchecked Sendable {

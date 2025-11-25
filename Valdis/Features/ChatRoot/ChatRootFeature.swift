@@ -42,9 +42,9 @@ struct ChatRootFeature {
         case audio(ChatAudioFeature.Action)
     }
 
-    @Dependency(\.chatSettings) var chatSettings
-    @Dependency(\.historyPipeline) var historyPipeline
-    @Dependency(\.capabilitySessions) var capabilitySessions
+    @Dependency(\.chatSettings) internal var chatSettings
+    @Dependency(\.historyPipeline) internal var historyPipeline
+    @Dependency(\.capabilitySessions) internal var capabilitySessions
 
 
     var body: some ReducerOf<Self> {
@@ -156,59 +156,6 @@ struct ChatRootFeature {
     }
 }
 
-private extension ChatRootFeature {
-    enum CancelID: Hashable {
-        case historyPipeline
-        case sessionState
-    }
-
-    func historyPipelineEffect() -> Effect<Action> {
-        .run { [historyPipeline] send in
-            let stream = historyPipeline.events()
-            for await event in stream {
-                guard Task.isCancelled == false else { break }
-                await send(._historyPipelineEvent(event))
-            }
-        }
-        .cancellable(id: CancelID.historyPipeline, cancelInFlight: true)
-    }
-
-    func sessionStateObservationEffect() -> Effect<Action> {
-        .run { [capabilitySessions] send in
-            let stream = capabilitySessions.observe(.llm)
-            for await sessionState in stream {
-                guard Task.isCancelled == false else { break }
-                await send(.sessionStateUpdated(sessionState))
-            }
-        }
-        .cancellable(id: CancelID.sessionState, cancelInFlight: true)
-    }
-
-    func handleRealtimeEvent(_ envelope: RealtimeEventEnvelope) -> Effect<Action> {
-        let sessionEvent = RealtimeSessionEvent.message(envelope)
-        let llmEvent = LlmSessionEvent(sessionEvent: sessionEvent)
-        switch llmEvent {
-        case .conversationCreated,
-             .conversationUpdated,
-             .conversationDeleted,
-             .conversationItemAdded,
-             .conversationItemUpdated,
-             .responseCreated,
-             .responseCompleted,
-             .responseFailed,
-             .responseCancelled:
-            return .send(.conversation(.sessionEvent(llmEvent)))
-
-        case .connected,
-             .disconnected,
-             .error,
-             .providerTagsResponse,
-             .unknown:
-            return .none
-        }
-    }
-}
-
 extension ChatRootFeature {
     @Reducer
     struct SessionCoordinator {
@@ -260,16 +207,16 @@ extension ChatRootFeature {
             var message: String
         }
 
-        private enum CancelID: Hashable {
+        internal enum CancelID: Hashable {
             case lifecycle
         }
 
-        @Dependency(\.chatSettings) private var settings
-        @Dependency(\.chatSelection) private var chatSelection
-        @Dependency(\.capabilitySessions) private var capabilitySessions
-        @Dependency(\.chat) private var chatClient
+        @Dependency(\.chatSettings) internal var settings
+        @Dependency(\.chatSelection) internal var chatSelection
+        @Dependency(\.capabilitySessions) internal var capabilitySessions
+        @Dependency(\.chat) internal var chatClient
 
-        private let logger = Logger(label: "ChatRoot.SessionCoordinator")
+        internal let logger = Logger(label: "ChatRoot.SessionCoordinator")
 
         var body: some ReducerOf<Self> {
             Reduce { state, action in
@@ -352,7 +299,7 @@ extension ChatRootFeature {
             }
         }
 
-        private func bootstrapEffect(conversationID overrideConversationID: UUID?) -> Effect<Action> {
+        internal func bootstrapEffect(conversationID overrideConversationID: UUID?) -> Effect<Action> {
             .run { [capabilitySessions, settings, chatSelection] send in
                 async let sessionStateTask = capabilitySessions.current(.llm)
                 async let llmContextTask = chatSelection.llmContext()
@@ -395,7 +342,7 @@ extension ChatRootFeature {
             }
         }
 
-        private func lifecycleEffect(
+        internal func lifecycleEffect(
             conversationID: UUID,
             provider: ProviderSnapshot,
             authority: ConversationAuthority

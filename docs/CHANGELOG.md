@@ -1,3 +1,21 @@
+## 2025-11-25 05:04 – Shared language flows for STT/TTS
+- Moved language to AppSettings and drive it from the LLM picker; Whisper/Apple TTS setup stores now listen to AppSettings instead of role selections.
+- TTS setup now treats the voice ID as the selection resource and removes its language picker while still filtering by the shared language.
+- STT uses the shared language only (picker removed), and chat recording keys include language so active transcriptions restart when it changes.
+
+## 2025-11-25 03:53 – TTS selection feature split
+- Broke `TTSSelectionFeature` into a folder with reducer, effects, responses, and definitions separated for readability, loosening access control to allow cross-file helpers.
+- Kept existing behavior intact while isolating voice refresh/apply helpers and response payloads into their own files.
+
+## 2025-11-25 02:35 – Chat conversation feature split
+- Split `ChatConversationFeature` into a folder with the core type/dependency definitions and pushed the reducer + helpers into dedicated files to shrink the monolith.
+- Kept the existing surface intact while relaxing access where needed so helpers can live outside the former single file.
+
+## 2025-11-25 01:17 – Global language selection (LLM setup)
+- `CapabilitySetupView` now shows a language picker for the LLM setup, loading supported codes via `AppleTTSVoiceCatalog.shared.load` and keeping the choice independent of capability sessions.
+- `CapabilitySetupFeature` threads `RoleSelection.languageCode` through provider selection writes and persists user changes directly via storage, resolving a default when none was set.
+- Added coverage for language persistence in `CapabilitySetupFeatureTests` to verify both auto-defaulting and manual selection writes.
+
 ## 2025-11-23 19:38 – Keep Ollama context tweaks on poke
 - `OllamaSetupFeature` now pokes the stored selection without rewriting its resource/params payload, so the Ollama context slider no longer resets after “Poke”.
 - Added an `OllamaSetupFeatureTests` scenario that covers the missing-selection bootstrap and verifies we persist without writing dummy params.

@@ -25,7 +25,14 @@ actor AppleTTSVoiceCatalog {
             await MainActor.run {
                 AVSpeechSynthesisVoice
                     .speechVoices()
-                    .map { TTSVoice(id: $0.identifier, name: $0.name, language: $0.language) }
+                    .map {
+                        TTSVoice(
+                            id: $0.identifier,
+                            name: $0.name,
+                            language: $0.language,
+                            quality: Self.qualityRank($0.quality)
+                        )
+                    }
             }
         }
         ongoingTask = task
@@ -43,5 +50,16 @@ actor AppleTTSVoiceCatalog {
         cachedVoices = nil
         ongoingTask?.cancel()
         ongoingTask = nil
+    }
+
+    private static func qualityRank(_ quality: AVSpeechSynthesisVoiceQuality) -> Int {
+        switch quality {
+        case .premium:
+            return 0
+        case .enhanced:
+            return 1
+        default:
+            return 2
+        }
     }
 }

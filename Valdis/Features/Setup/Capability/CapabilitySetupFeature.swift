@@ -7,6 +7,7 @@
 
 import ComposableArchitecture
 import Foundation
+import Logging
 
 @Reducer
 struct CapabilitySetupFeature {
@@ -19,6 +20,9 @@ struct CapabilitySetupFeature {
         var selectedProviderId: UUID?
         var pendingProviderId: UUID?
         var lastHydration: ProviderHydration?
+        var availableLanguages: [String] = []
+        var selectedLanguageCode: String = ""
+        var isLoadingLanguages: Bool = false
 
         static let serverBackedConflictMessage = "Disable the local realtime server to use this provider."
 
@@ -74,6 +78,10 @@ struct CapabilitySetupFeature {
         case whisper(UUID?)
     }
 
+    enum LanguagesResponse: Equatable {
+        case loaded([String])
+    }
+
     @CasePathable
     enum Action: Equatable {
         case task
@@ -81,15 +89,34 @@ struct CapabilitySetupFeature {
         case selectProvider(UUID?)
         case hydrate(ProviderHydration)
         case mode(ModeReducer.Action)
+        case loadLanguages
+        case languagesResponse(LanguagesResponse)
+        case selectLanguage(String)
+        case setLanguageFromSettings(String)
     }
 
     @Dependency(\.storageClient) private var storageClient
+    @Dependency(\.appSettings) private var appSettings
+    @Dependency(\.appSettingsClient) private var appSettingsClient
+
+    private enum CancelID: Hashable {
+        case languages
+    }
+    private let logger = Logger(label: "Setup.CapabilitySetupFeature")
 
     var body: some ReducerOf<Self> {
         Reduce { state, action in
             switch action {
             case .task:
-                return .none
+                guard state.capability == .llm else { return .none }
+                let hydrateLanguage: Effect<Action> = .run { [appSettings] send in
+                    let code = await MainActor.run {
+                        appSettings().withState { $0.languageCode }
+                    }
+                    await send(.setLanguageFromSettings(code))
+                }
+                let loadLanguages = state.availableLanguages.isEmpty ? Effect<Action>.send(.loadLanguages) : .none
+                return .merge(hydrateLanguage, loadLanguages)
 
             case let .capabilityEntryUpdated(entry):
                 state.capabilityEntry = entry
@@ -152,6 +179,47 @@ struct CapabilitySetupFeature {
                 }
 
             case .mode:
+                return .none
+
+            case .loadLanguages:
+                guard state.capability == .llm else { return .none }
+                state.isLoadingLanguages = true
+                return .run { [logger] send in
+                    logger.info("tts_languages_load_requested")
+                    let voices = await AppleTTSVoiceCatalog.shared.load(forceRefresh: false)
+                    let languages = Self.extractLanguages(from: voices)
+                    await send(.languagesResponse(.loaded(languages)))
+                }
+                .cancellable(id: CancelID.languages, cancelInFlight: true)
+
+            case let .languagesResponse(response):
+                guard state.capability == .llm else { return .none }
+                state.isLoadingLanguages = false
+                switch response {
+                case let .loaded(codes):
+                    state.availableLanguages = codes
+                    let resolvedLanguage = Self.resolveLanguageSelection(
+                        preferred: state.selectedLanguageCode,
+                        available: codes
+                    )
+                    state.selectedLanguageCode = resolvedLanguage
+                    return .run { [appSettingsClient, resolvedLanguage] _ in
+                        await appSettingsClient.setLanguageCode(resolvedLanguage)
+                    }
+                }
+
+            case let .selectLanguage(code):
+                guard state.capability == .llm else { return .none }
+                state.selectedLanguageCode = code
+                return .run { [appSettingsClient, code] _ in
+                    await appSettingsClient.setLanguageCode(code)
+                }
+
+            case let .setLanguageFromSettings(code):
+                guard state.capability == .llm else { return .none }
+                if state.selectedLanguageCode.isEmpty {
+                    state.selectedLanguageCode = code
+                }
                 return .none
             }
         }
@@ -260,18 +328,70 @@ private extension CapabilitySetupFeature {
             )
 
         case .tts:
-            let language = remembered?.resourceID.nonEmpty
+            let rememberedParams = remembered?.decodeParams(TTSParams.self)
+            let voiceId = rememberedParams?.voiceID?.nonEmpty ?? remembered?.resourceID.nonEmpty ?? ""
             let voiceParams = remembered?.decodeParams(TTSParams.self)
             let params: StorageSelectionParams = .ttsVoice(voiceParams ?? TTSParams())
             return StorageSelectionWrite(
                 capability: capability,
                 providerKind: providerKind,
                 instanceId: instanceId,
-                resourceID: language ?? "",
+                resourceID: voiceId,
                 params: params,
                 clearParams: false
             )
         }
+    }
+
+    static func extractLanguages(from voices: [TTSVoice]) -> [String] {
+        var baseCodes: Set<String> = []
+        for voice in voices {
+            baseCodes.insert(baseLanguageCode(voice.language))
+        }
+        return baseCodes.sorted {
+            $0.localizedCaseInsensitiveCompare($1) == .orderedAscending
+        }
+    }
+
+    static func baseLanguageCode(_ code: String) -> String {
+        let lowercased = code.lowercased()
+        if let dash = lowercased.firstIndex(of: "-") {
+            return String(lowercased[..<dash])
+        }
+        return lowercased
+    }
+
+    static func resolveLanguageSelection(
+        preferred: String,
+        available: [String]
+    ) -> String {
+        guard available.isEmpty == false else { return preferred }
+        if preferred.isEmpty == false, available.contains(preferred) {
+            return preferred
+        }
+        return defaultLanguage(from: available) ?? preferred
+    }
+
+    static func defaultLanguage(from available: [String]) -> String? {
+        guard available.isEmpty == false else { return nil }
+        let supported = Set(available)
+        let candidates = Locale.preferredLanguages + [Locale.current.identifier]
+        for identifier in candidates {
+            if let code = normalizedLanguageIdentifier(identifier), supported.contains(code) {
+                return code
+            }
+        }
+        return available.first
+    }
+
+    static func normalizedLanguageIdentifier(_ identifier: String) -> String? {
+        let lowered = identifier.lowercased()
+        guard lowered.isEmpty == false else { return nil }
+        let separators: CharacterSet = ["-", "_"]
+        if let range = lowered.rangeOfCharacter(from: separators) {
+            return String(lowered[..<range.lowerBound])
+        }
+        return lowered
     }
 }
 

@@ -31,6 +31,10 @@ extension DefaultsKey where Value == UUID {
     public static let activeConversationId = DefaultsKey<UUID>("activeConversationId")
 }
 
+extension DefaultsKey where Value == String {
+    public static let languageCode = DefaultsKey<String>("languageCode")
+}
+
 // Sugar for RawRepresentable enums with String rawValue
 extension DefaultsService {
     public func get<E: RawRepresentable>(_ key: DefaultsKey<String>, as type: E.Type) -> E?

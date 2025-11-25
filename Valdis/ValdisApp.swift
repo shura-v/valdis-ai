@@ -466,6 +466,8 @@ struct RealValdisApp: App {
                 CapabilitySetupFeature()
             } withDependencies: {
                 resolvedDependencies.apply(to: &$0)
+                $0.appSettings = .live(store: appSettingsStore)
+                $0.appSettingsClient = .live(store: appSettingsStore)
             }
             _llmSetupStore = StateObject(wrappedValue: llmSetupStore)
 
@@ -475,6 +477,8 @@ struct RealValdisApp: App {
                 CapabilitySetupFeature()
             } withDependencies: {
                 resolvedDependencies.apply(to: &$0)
+                $0.appSettings = .live(store: appSettingsStore)
+                $0.appSettingsClient = .live(store: appSettingsStore)
             }
             _sttSetupStore = StateObject(wrappedValue: sttSetupStore)
 
@@ -484,6 +488,8 @@ struct RealValdisApp: App {
                 CapabilitySetupFeature()
             } withDependencies: {
                 resolvedDependencies.apply(to: &$0)
+                $0.appSettings = .live(store: appSettingsStore)
+                $0.appSettingsClient = .live(store: appSettingsStore)
             }
             _ttsSetupStore = StateObject(wrappedValue: ttsSetupStore)
             _capabilitySetupStores = StateObject(
@@ -545,7 +551,7 @@ struct RealValdisApp: App {
                 applyAppEnvironment {
                     SetupTabsView(store: setupTabsStore, appSettingsStore: appSettingsStore)
                 }
-                .frame(minWidth: 600, minHeight: 520)
+                .frame(minWidth: 600, minHeight: 620)
             }
         #else
             WindowGroup(appName, id: appIdentifier) {
