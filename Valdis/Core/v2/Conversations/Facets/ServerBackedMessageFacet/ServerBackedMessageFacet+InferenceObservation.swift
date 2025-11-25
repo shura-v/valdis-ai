@@ -1,0 +1,149 @@
+import Foundation
+import Logging
+
+extension ServerBackedMessageFacet {
+    internal func startSessionObservation() async {
+        guard sessionObservationTask == nil else { return }
+        await self.observeSessionStateChanges()
+    }
+
+    internal func observeInferenceResult(
+        task: Task<LlmResponseResult, Error>,
+        request: ServerBackedMessageSubmitRequest
+    ) {
+        observersByResponse[request.responseID]?.cancel()
+        let observer = Task<Void, Never> { [weak self] in
+            guard let self else { return }
+            do {
+                let result = try await task.value
+                await self.handleInferenceResult(result, request: request)
+            } catch is CancellationError {
+                await self.handleSubmissionCancellation(conversationId: request.conversationID)
+            } catch {
+                await self.handleSubmissionFailure(
+                    conversationId: request.conversationID,
+                    error: error
+                )
+            }
+            await self.removeObserver(responseID: request.responseID)
+        }
+        observersByResponse[request.responseID] = observer
+    }
+
+    internal func removeObserver(responseID: UUID) {
+        observersByResponse.removeValue(forKey: responseID)
+    }
+
+    internal func handleInferenceResult(
+        _ result: LlmResponseResult,
+        request: ServerBackedMessageSubmitRequest
+    ) async {
+        switch result {
+        case let .completed(message, completion):
+            guard completion.conversationID == request.conversationID else { return }
+            logger.info(
+                "Inference completed",
+                metadata: conversationMetadata(
+                    completion.conversationID,
+                    extra: [
+                        "messageId": uuidMetadata(message.messageID),
+                        "responseId": uuidMetadata(request.responseID)
+                    ]
+                )
+            )
+            await handleMessageCreated(message)
+            do {
+                try await eventEmitter.sendMessageCreated(
+                    message.message,
+                    conversationId: message.conversationID
+                )
+            } catch {
+                logger.error(
+                    "Failed to emit conversation.item.added after inference completion",
+                    metadata: [
+                        "conversationId": .string(message.conversationID.uuidString),
+                        "messageId": .string(message.messageID.uuidString),
+                        "error": .string(String(describing: error))
+                    ]
+                )
+            }
+            await handleCompletion(
+                conversationId: completion.conversationID
+            )
+
+        case let .failed(payload):
+            logger.error(
+                "Inference failed",
+                metadata: conversationMetadata(
+                    payload.conversationID,
+                    extra: [
+                        "responseId": uuidMetadata(request.responseID),
+                        "error": .string(payload.error.message)
+                    ]
+                )
+            )
+            await handleSubmissionFailure(
+                conversationId: payload.conversationID,
+                error: RemoteInferenceError(message: payload.error.message)
+            )
+
+        case let .cancelled(payload):
+            guard payload.conversationID == request.conversationID else { return }
+            logger.info(
+                "Inference cancelled",
+                metadata: conversationMetadata(
+                    payload.conversationID,
+                    extra: [
+                        "responseId": uuidMetadata(request.responseID)
+                    ]
+                )
+            )
+            await handleSubmissionCancellation(conversationId: payload.conversationID)
+        }
+    }
+
+    internal func sessionState(for provider: ProviderSnapshot) async -> SessionState? {
+        do {
+            return try await inferenceSessions.withActiveSession(
+                capability: .llm
+            ) { state -> SessionState? in
+                guard let linkedProvider = state.provider, linkedProvider.id == provider.id else {
+                    return nil
+                }
+                return state
+            }
+        } catch {
+            return nil
+        }
+    }
+
+    internal func observeSessionStateChanges() async {
+        let stream = capabilitySessions.observe(.llm)
+        for await state in stream {
+            await handleSessionStateChanged(state)
+        }
+    }
+
+    internal func handleSessionStateChanged(_ state: SessionState) async {
+        let previousState = latestSessionState
+        latestSessionState = state
+
+        guard let previousState else { return }
+
+        let providerChanged = previousState.provider?.id != state.provider?.id
+        let lostConnection = previousState.isConnected && state.isConnected == false
+        guard providerChanged || lostConnection else { return }
+
+        if providerChanged {
+            logger.info(
+                "Provider changed; clearing tracked submissions",
+                metadata: ["reason": .string("provider_changed")]
+            )
+        } else if lostConnection {
+            logger.info(
+                "Session transitioned away from connected; clearing tracked submissions",
+                metadata: ["reason": .string("session_transition")]
+            )
+        }
+    }
+}
