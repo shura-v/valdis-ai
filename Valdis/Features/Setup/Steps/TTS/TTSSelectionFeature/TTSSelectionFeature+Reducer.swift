@@ -60,24 +60,9 @@ extension TTSSelectionFeature {
                     )
                     return effects.isEmpty ? .none : .merge(effects)
                 }
-                guard voices != state.voices else {
-                    logger.debug(
-                        "tts_inventory_skipped_duplicate",
-                        metadata: ["instanceId": .string(instanceId.uuidString)]
-                    )
-                    return effects.isEmpty ? .none : .merge(effects)
-                }
     
-                let languages = Self.extractLanguages(from: voices)
-                effects.append(
-                    .concatenate(
-                        .send(
-                            .response(
-                                .languagesUpdated(
-                                    .init(instanceId: instanceId, codes: languages)
-                                )
-                            )
-                        ),
+                if voices != state.voices {
+                    effects.append(
                         .send(
                             .response(
                                 .voicesUpdated(
@@ -86,7 +71,7 @@ extension TTSSelectionFeature {
                             )
                         )
                     )
-                )
+                }
             }
     
             return effects.isEmpty ? .none : .merge(effects)
@@ -103,16 +88,14 @@ extension TTSSelectionFeature {
                 let snapshot = RoleSelectionSnapshot(
                     instanceId: selection.instanceId,
                     resourceID: selection.resourceID,
-                    languageCode: selection.languageCode,
                     params: TTSParams.from(data: selection.paramsJSON),
                     updatedAt: selection.updatedAt
                 )
                 state.updateSelection(from: snapshot)
             } else {
-                state.selectedLanguage = nil
                 state.selectedVoiceID = nil
             }
-    
+
             if state.voices.isEmpty == false {
                 let didMutate = state.coerceSelections()
                 if didMutate {
@@ -123,7 +106,6 @@ extension TTSSelectionFeature {
             state.error = nil
             if previousInstanceId != nextInstanceId {
                 state.voices = []
-                state.languages = []
             }
     
             if let nextInstanceId {
@@ -145,7 +127,6 @@ extension TTSSelectionFeature {
     
             guard nextInstanceId != nil else {
                 state.voices = []
-                state.languages = []
                 state.isBusy = false
                 state.isSelectionValid = false
     
@@ -156,7 +137,6 @@ extension TTSSelectionFeature {
                 return .merge(effects)
             }
     
-            state.isSelectionValid = state.hasValidSelection
             state.isBusy = state.voices.isEmpty
     
             var effects: [Effect<Action>] = [
@@ -166,15 +146,52 @@ extension TTSSelectionFeature {
             if let replayEffect = replayVoicesIfAvailable(state: &state) {
                 effects.append(replayEffect)
             }
-    
+
             if let previousInstanceId, previousInstanceId != nextInstanceId {
                 effects.append(.cancel(id: CancelID.ttsVoices(previousInstanceId)))
             }
-    
+
+            if let unsupported = state.unsupportedLanguageError {
+                state.error = unsupported
+                state.isSelectionValid = false
+            }
+
             return .merge(effects)
-    
-        case .refreshLanguages:
-            return .send(.refreshVoices)
+
+        case let .sharedLanguageUpdated(languageCode):
+            let normalized = languageCode?.nonEmpty ?? AppSettingsFeature.defaultLanguageCode()
+            let didChange = state.languageCode != normalized
+            state.languageCode = normalized
+            var effects: [Effect<Action>] = []
+            if state.voices.isEmpty == false {
+                let didMutate = state.coerceSelections()
+                if didMutate {
+                    effects.append(.send(.applySelection))
+                }
+            }
+            effects.append(.send(.validateSelection))
+            if let unsupported = state.unsupportedLanguageError {
+                state.error = unsupported
+                state.isSelectionValid = false
+            }
+
+            guard
+                didChange,
+                let instanceId = state.instanceId,
+                let provider = state.provider,
+                let voiceId = state.selectedVoiceID
+            else {
+                return .merge(effects)
+            }
+
+            effects.append(
+                runApplySelection(
+                    instanceId: instanceId,
+                    providerKind: provider.kind,
+                    voiceID: voiceId
+                )
+            )
+            return .merge(effects)
     
         case .refreshVoices:
             guard let instanceId = state.instanceId else { return .none }
@@ -182,34 +199,13 @@ extension TTSSelectionFeature {
             state.isBusy = true
             return requestVoiceRefresh(instanceId: instanceId)
     
-        case .selectLanguage(let language):
-            state.selectedLanguage = language?.nonEmpty
-            let didMutate = state.coerceSelections()
-            state.isSelectionValid = state.hasValidSelection
-    
-            guard let instanceId = state.instanceId, let provider = state.provider else { return .none }
-            let selectedLanguage = state.selectedLanguage
-    
-            var effects: [Effect<Action>] = [
-                runSelectLanguage(
-                    instanceId: instanceId,
-                    providerKind: provider.kind,
-                    languageCode: selectedLanguage
-                ),
-                .send(.validateSelection)
-            ]
-    
-            guard didMutate else { return .merge(effects) }
-            effects.append(.send(.applySelection))
-            return .merge(effects)
-    
         case .selectVoice(let voiceID):
             state.selectedVoiceID = voiceID?.nonEmpty
             state.isSelectionValid = state.hasValidSelection
-    
+
             guard let instanceId = state.instanceId, let provider = state.provider else { return .none }
             let selectedVoiceID = state.selectedVoiceID
-    
+
             return .merge(
                 runSelectVoice(
                     instanceId: instanceId,
@@ -229,10 +225,7 @@ extension TTSSelectionFeature {
                     .validationUpdated(
                         .init(
                             instanceId: instanceId,
-                            isValid: Self.validate(
-                                language: state.selectedLanguage,
-                                voiceID: state.selectedVoiceID
-                            )
+                            isValid: Self.validate(voiceID: state.selectedVoiceID)
                         )
                     )
                 )
@@ -240,13 +233,11 @@ extension TTSSelectionFeature {
     
         case .applySelection:
             guard let instanceId = state.instanceId, let provider = state.provider else { return .none }
-            let selectedLanguage = state.selectedLanguage
             let selectedVoiceID = state.selectedVoiceID
-    
+
             return runApplySelection(
                 instanceId: instanceId,
                 providerKind: provider.kind,
-                languageCode: selectedLanguage,
                 voiceID: selectedVoiceID
             )
     
@@ -288,11 +279,6 @@ extension TTSSelectionFeature {
                 state.isBusy = false
                 return .none
     
-            case let .languagesUpdated(languages):
-                guard state.instanceId == languages.instanceId else { return .none }
-                state.applyLanguages(languages.codes)
-                return .none
-    
             case let .voicesUpdated(voices):
                 guard state.instanceId == voices.instanceId else { return .none }
                 state.voices = voices.items
@@ -309,12 +295,6 @@ extension TTSSelectionFeature {
                 var effects: [Effect<Action>] = [.send(.validateSelection)]
                 if didMutate { effects.append(.send(.applySelection)) }
                 return .merge(effects)
-    
-            case let .languagePersisted(language):
-                guard state.instanceId == language.instanceId else { return .none }
-                state.selectedLanguage = language.code
-                state.isSelectionValid = state.hasValidSelection
-                return .none
     
             case let .voicePersisted(voice):
                 guard state.instanceId == voice.instanceId else { return .none }

@@ -1,3 +1,8 @@
+## 2025-11-25 05:04 – Shared language flows for STT/TTS
+- Moved language to AppSettings and drive it from the LLM picker; Whisper/Apple TTS setup stores now listen to AppSettings instead of role selections.
+- TTS setup now treats the voice ID as the selection resource and removes its language picker while still filtering by the shared language.
+- STT uses the shared language only (picker removed), and chat recording keys include language so active transcriptions restart when it changes.
+
 ## 2025-11-25 03:53 – TTS selection feature split
 - Broke `TTSSelectionFeature` into a folder with reducer, effects, responses, and definitions separated for readability, loosening access control to allow cross-file helpers.
 - Kept existing behavior intact while isolating voice refresh/apply helpers and response payloads into their own files.

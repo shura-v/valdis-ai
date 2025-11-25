@@ -11,19 +11,22 @@ struct AppSettingsFeature {
         var isLocalRealtimeServerEnabled: Bool
         var realtimeLocalServerPort: Int
         var activeConversationId: UUID?
+        var languageCode: String
 
         init(
             isFirstLaunch: Bool = true,
             isInitialSetupComplete: Bool = false,
             isLocalRealtimeServerEnabled: Bool = false,
             realtimeLocalServerPort: Int = ProviderDefaults.LLM.ServerBacked.defaultPort,
-            activeConversationId: UUID? = nil
+            activeConversationId: UUID? = nil,
+            languageCode: String = AppSettingsFeature.defaultLanguageCode()
         ) {
             self.isFirstLaunch = isFirstLaunch
             self.isInitialSetupComplete = isInitialSetupComplete
             self.isLocalRealtimeServerEnabled = isLocalRealtimeServerEnabled
             self.realtimeLocalServerPort = realtimeLocalServerPort
             self.activeConversationId = activeConversationId
+            self.languageCode = languageCode
         }
 
         static func defaultsSnapshot(from defaults: any DefaultsService) -> Self {
@@ -33,7 +36,8 @@ struct AppSettingsFeature {
                 isLocalRealtimeServerEnabled: defaults.get(Bool.self, forKey: .isLocalRealtimeServerEnabled) ?? false,
                 realtimeLocalServerPort: defaults.get(Int.self, forKey: .realtimeLocalServerPort)
                     ?? ProviderDefaults.LLM.ServerBacked.defaultPort,
-                activeConversationId: defaults.get(UUID.self, forKey: .activeConversationId)
+                activeConversationId: defaults.get(UUID.self, forKey: .activeConversationId),
+                languageCode: defaults.get(String.self, forKey: .languageCode) ?? AppSettingsFeature.defaultLanguageCode()
             )
         }
     }
@@ -47,11 +51,13 @@ struct AppSettingsFeature {
         case setLocalRealtimeServerEnabled(Bool)
         case setRealtimeLocalServerPort(Int)
         case setActiveConversationId(UUID?)
+        case setLanguageCode(String)
         case defaultsFirstLaunchChanged(Bool?)
         case defaultsInitialSetupChanged(Bool?)
         case defaultsLocalRealtimeServerEnabledChanged(Bool?)
         case defaultsRealtimeLocalServerPortChanged(Int?)
         case defaultsActiveConversationChanged(UUID?)
+        case defaultsLanguageChanged(String?)
     }
 
     private let logger = Logger(label: "Valdis.AppSettingsFeature")
@@ -75,7 +81,8 @@ struct AppSettingsFeature {
                         realtimeLocalServerPort: defaults
                             .getInt(.realtimeLocalServerPort)
                             ?? ProviderDefaults.LLM.ServerBacked.defaultPort,
-                        activeConversationId: defaults.getUUID(.activeConversationId)
+                        activeConversationId: defaults.getUUID(.activeConversationId),
+                        languageCode: defaults.getString(.languageCode) ?? AppSettingsFeature.defaultLanguageCode()
                     )
                     await send(.didLoad(snapshot))
                 },
@@ -121,6 +128,13 @@ struct AppSettingsFeature {
                     defaults.setUUID(id, .activeConversationId)
                 }
 
+            case let .setLanguageCode(code):
+                guard state.languageCode != code else { return .none }
+                state.languageCode = code
+                return .run { [defaults] _ in
+                    defaults.setString(code, .languageCode)
+                }
+
             case let .defaultsFirstLaunchChanged(value):
                 let resolved = value ?? true
                 if state.isFirstLaunch != resolved {
@@ -154,6 +168,13 @@ struct AppSettingsFeature {
                     state.activeConversationId = value
                 }
                 return .none
+
+            case let .defaultsLanguageChanged(value):
+                let resolved = value ?? AppSettingsFeature.defaultLanguageCode()
+                if state.languageCode != resolved {
+                    state.languageCode = resolved
+                }
+                return .none
             }
         }
     }
@@ -166,6 +187,27 @@ extension AppSettingsFeature {
         defaults.remove(.isLocalRealtimeServerEnabled)
         defaults.remove(.realtimeLocalServerPort)
         defaults.remove(.activeConversationId)
+        defaults.remove(.languageCode)
+    }
+
+    static func defaultLanguageCode() -> String {
+        let candidates = Locale.preferredLanguages + [Locale.current.identifier]
+        for identifier in candidates {
+            if let code = normalizedLanguageIdentifier(identifier) {
+                return code
+            }
+        }
+        return "en"
+    }
+
+    static func normalizedLanguageIdentifier(_ identifier: String) -> String? {
+        let lowered = identifier.lowercased()
+        if lowered.isEmpty { return nil }
+        let separators: CharacterSet = ["-", "_"]
+        if let range = lowered.rangeOfCharacter(from: separators) {
+            return String(lowered[..<range.lowerBound])
+        }
+        return lowered
     }
 }
 
@@ -195,6 +237,11 @@ private extension AppSettingsFeature {
             .run { [defaults] send in
                 for await value in defaults.observeUUID(.activeConversationId) {
                     await send(.defaultsActiveConversationChanged(value))
+                }
+            },
+            .run { [defaults] send in
+                for await value in defaults.observeString(.languageCode) {
+                    await send(.defaultsLanguageChanged(value))
                 }
             }
         )

@@ -7,6 +7,7 @@
 
 import ComposableArchitecture
 import Foundation
+import Logging
 
 @Reducer
 struct CapabilitySetupFeature {
@@ -91,28 +92,34 @@ struct CapabilitySetupFeature {
         case loadLanguages
         case languagesResponse(LanguagesResponse)
         case selectLanguage(String)
+        case setLanguageFromSettings(String)
     }
 
     @Dependency(\.storageClient) private var storageClient
+    @Dependency(\.appSettings) private var appSettings
+    @Dependency(\.appSettingsClient) private var appSettingsClient
 
     private enum CancelID: Hashable {
         case languages
     }
+    private let logger = Logger(label: "Setup.CapabilitySetupFeature")
 
     var body: some ReducerOf<Self> {
         Reduce { state, action in
             switch action {
             case .task:
-                guard state.capability == .llm, state.availableLanguages.isEmpty else {
-                    return .none
+                guard state.capability == .llm else { return .none }
+                let hydrateLanguage: Effect<Action> = .run { [appSettings] send in
+                    let code = await MainActor.run {
+                        appSettings().withState { $0.languageCode }
+                    }
+                    await send(.setLanguageFromSettings(code))
                 }
-                return .send(.loadLanguages)
+                let loadLanguages = state.availableLanguages.isEmpty ? Effect<Action>.send(.loadLanguages) : .none
+                return .merge(hydrateLanguage, loadLanguages)
 
             case let .capabilityEntryUpdated(entry):
                 state.capabilityEntry = entry
-                if state.capability == .llm, let selection = entry.selection {
-                    state.selectedLanguageCode = selection.languageCode
-                }
                 if state.pendingProviderId == entry.selection?.instanceId {
                     state.pendingProviderId = nil
                 }
@@ -131,15 +138,13 @@ struct CapabilitySetupFeature {
 
                 let capability = state.capability
                 let storage = storageClient
-                let languageCode = state.selectedLanguageCode
-                let applyEffect: Effect<Action> = .run { [capability, storage, snapshot, instanceId, languageCode] _ in
+                let applyEffect: Effect<Action> = .run { [capability, storage, snapshot, instanceId] _ in
                     let remembered = await storage.lastResource.snapshot(instanceId)
                     let write = selectionWrite(
                         capability: capability,
                         providerKind: snapshot.kind,
                         instanceId: instanceId,
-                        remembered: remembered,
-                        languageCode: languageCode
+                        remembered: remembered
                     )
                     await storage.selections.apply(write)
                 }
@@ -179,7 +184,8 @@ struct CapabilitySetupFeature {
             case .loadLanguages:
                 guard state.capability == .llm else { return .none }
                 state.isLoadingLanguages = true
-                return .run { send in
+                return .run { [logger] send in
+                    logger.info("tts_languages_load_requested")
                     let voices = await AppleTTSVoiceCatalog.shared.load(forceRefresh: false)
                     let languages = Self.extractLanguages(from: voices)
                     await send(.languagesResponse(.loaded(languages)))
@@ -196,38 +202,25 @@ struct CapabilitySetupFeature {
                         preferred: state.selectedLanguageCode,
                         available: codes
                     )
-                    let shouldPersist = resolvedLanguage != state.selectedLanguageCode
                     state.selectedLanguageCode = resolvedLanguage
-                    guard
-                        shouldPersist,
-                        let selectedId = state.selectedProviderId,
-                        let provider = state.capabilityEntry.providers.first(where: { $0.id == selectedId })
-                    else {
-                        return .none
+                    return .run { [appSettingsClient, resolvedLanguage] _ in
+                        await appSettingsClient.setLanguageCode(resolvedLanguage)
                     }
-                    return persistLanguageSelection(
-                        capability: state.capability,
-                        providerKind: provider.kind,
-                        instanceId: selectedId,
-                        languageCode: resolvedLanguage
-                    )
                 }
 
             case let .selectLanguage(code):
                 guard state.capability == .llm else { return .none }
                 state.selectedLanguageCode = code
-                guard
-                    let selectedId = state.selectedProviderId,
-                    let provider = state.capabilityEntry.providers.first(where: { $0.id == selectedId })
-                else {
-                    return .none
+                return .run { [appSettingsClient, code] _ in
+                    await appSettingsClient.setLanguageCode(code)
                 }
-                return persistLanguageSelection(
-                    capability: state.capability,
-                    providerKind: provider.kind,
-                    instanceId: selectedId,
-                    languageCode: code
-                )
+
+            case let .setLanguageFromSettings(code):
+                guard state.capability == .llm else { return .none }
+                if state.selectedLanguageCode.isEmpty {
+                    state.selectedLanguageCode = code
+                }
+                return .none
             }
         }
         Scope(state: \State.mode, action: \.mode) {
@@ -305,8 +298,7 @@ private extension CapabilitySetupFeature {
         capability: Capability,
         providerKind: ProviderKind,
         instanceId: UUID,
-        remembered: LastResourceSnapshot?,
-        languageCode: String
+        remembered: LastResourceSnapshot?
     ) -> StorageSelectionWrite {
         switch capability {
         case .llm:
@@ -318,7 +310,6 @@ private extension CapabilitySetupFeature {
                 providerKind: providerKind,
                 instanceId: instanceId,
                 resourceID: rememberedId ?? "",
-                languageCode: languageCode,
                 params: params,
                 clearParams: false
             )
@@ -337,37 +328,17 @@ private extension CapabilitySetupFeature {
             )
 
         case .tts:
-            let language = remembered?.resourceID.nonEmpty
+            let rememberedParams = remembered?.decodeParams(TTSParams.self)
+            let voiceId = rememberedParams?.voiceID?.nonEmpty ?? remembered?.resourceID.nonEmpty ?? ""
             let voiceParams = remembered?.decodeParams(TTSParams.self)
             let params: StorageSelectionParams = .ttsVoice(voiceParams ?? TTSParams())
             return StorageSelectionWrite(
                 capability: capability,
                 providerKind: providerKind,
                 instanceId: instanceId,
-                resourceID: language ?? "",
+                resourceID: voiceId,
                 params: params,
                 clearParams: false
-            )
-        }
-    }
-
-    func persistLanguageSelection(
-        capability: Capability,
-        providerKind: ProviderKind,
-        instanceId: UUID,
-        languageCode: String
-    ) -> Effect<Action> {
-        .run { [storageClient] _ in
-            await storageClient.selections.apply(
-                StorageSelectionWrite(
-                    capability: capability,
-                    providerKind: providerKind,
-                    instanceId: instanceId,
-                    resourceID: nil,
-                    languageCode: languageCode,
-                    params: .none,
-                    clearParams: false
-                )
             )
         }
     }

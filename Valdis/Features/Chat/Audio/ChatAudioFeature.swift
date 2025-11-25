@@ -16,6 +16,7 @@ struct ChatAudioFeature {
         var isPreparing = false
         var activeTranscriptionID: UUID?
         var activeConversationId: UUID?
+        var languageCode: String? = AppSettingsFeature.defaultLanguageCode()
 
         struct RecordingContext: Equatable, Sendable {
             var intentID: UUID?
@@ -37,6 +38,7 @@ struct ChatAudioFeature {
         case onDisappear
         case setupSnapshotUpdated(SetupAggregator.Snapshot)
         case sttSessionUpdated(SessionState)
+        case languageUpdated(String?)
         case recordButtonTapped
         case stopTapped
         case stopCompleted
@@ -48,12 +50,14 @@ struct ChatAudioFeature {
     struct RecordingKey: Equatable, Sendable {
         var intentID: UUID
         var sttChannel: SetupAggregator.CapabilityChannels?
+        var languageCode: String?
         var conversationID: UUID?
     }
 
     @Dependency(\.setupAggregator) private var setupAggregator
     @Dependency(\.capabilitySessions) private var capabilitySessions
     @Dependency(\.capabilityStoreDependency) private var capabilityStore
+    @Dependency(\.defaults) private var defaults
     @Dependency(\.uuid) private var uuid
     private let logger = Logger(label: "Chat.AudioFeature")
 
@@ -61,6 +65,7 @@ struct ChatAudioFeature {
         case setupSnapshot
         case session
         case transcription
+        case language
     }
 
     var body: some ReducerOf<Self> {
@@ -73,7 +78,8 @@ struct ChatAudioFeature {
                 state.isObserving = true
                 return .merge(
                     observeSetupSnapshot(),
-                    observeSessionState()
+                    observeSessionState(),
+                    observeLanguage()
                 )
 
             case .onDisappear:
@@ -89,6 +95,7 @@ struct ChatAudioFeature {
                 return .merge(
                     .cancel(id: CancelID.setupSnapshot),
                     .cancel(id: CancelID.session),
+                    .cancel(id: CancelID.language),
                     .cancel(id: CancelID.transcription),
                     teardownTranscriptionOnDisappear(transcriptionID: transcriptionID)
                 )
@@ -102,6 +109,10 @@ struct ChatAudioFeature {
 
             case let .sttSessionUpdated(sessionState):
                 state.sessionState = sessionState
+                return updateRecordingKeyIfNeeded(&state)
+
+        case let .languageUpdated(language):
+                state.languageCode = (language?.nonEmpty) ?? AppSettingsFeature.defaultLanguageCode()
                 return updateRecordingKeyIfNeeded(&state)
 
             case .recordButtonTapped:
@@ -130,9 +141,11 @@ struct ChatAudioFeature {
                 state.recording.key = Self.makeRecordingKey(for: state)
                 let transcriptionID = uuid.next()
                 state.activeTranscriptionID = transcriptionID
+                let language = state.languageCode?.nonEmpty
                 return startRecording(
                     sessionState: sessionState,
-                    transcriptionID: transcriptionID
+                    transcriptionID: transcriptionID,
+                    languageCode: language
                 )
 
             case .stopTapped:
@@ -241,6 +254,17 @@ private extension ChatAudioFeature {
         .cancellable(id: CancelID.session, cancelInFlight: true)
     }
 
+    func observeLanguage() -> Effect<Action> {
+        .run { [defaults] send in
+            let stream = defaults.observeString(.languageCode)
+            for await value in stream {
+                guard Task.isCancelled == false else { break }
+                await send(.languageUpdated(value))
+            }
+        }
+        .cancellable(id: CancelID.language, cancelInFlight: true)
+    }
+
     func updateRecordingKeyIfNeeded(
         _ state: inout State,
         allowRestart: Bool = true
@@ -280,7 +304,8 @@ private extension ChatAudioFeature {
             startRecording(
                 sessionState: sessionState,
                 transcriptionID: newTranscriptionID,
-                previousTranscriptionID: currentTranscriptionID
+                previousTranscriptionID: currentTranscriptionID,
+                languageCode: state.languageCode?.nonEmpty
             )
         )
     }
@@ -327,9 +352,10 @@ private extension ChatAudioFeature {
     func startRecording(
         sessionState: SessionState,
         transcriptionID: UUID,
-        previousTranscriptionID: UUID? = nil
+        previousTranscriptionID: UUID? = nil,
+        languageCode: String?
     ) -> Effect<Action> {
-        return .run { [capabilityStore, capabilitySessions, logger] send in
+        return .run { [capabilityStore, capabilitySessions, logger, languageCode] send in
             do {
                 let sttEntry = await MainActor.run {
                     capabilityStore().withState { $0.entry(for: .stt) }
@@ -339,7 +365,6 @@ private extension ChatAudioFeature {
                     throw RecordingPreparationError.missingModelSelection
                 }
 
-                let languageCode = Self.languageCode(from: sttEntry)
                 let params = STTParams(
                     languageCode: languageCode
                 )
@@ -439,6 +464,7 @@ private extension ChatAudioFeature {
         return RecordingKey(
             intentID: intentID,
             sttChannel: state.sttChannel,
+            languageCode: state.languageCode?.nonEmpty,
             conversationID: state.activeConversationId
         )
     }
@@ -469,10 +495,6 @@ private extension ChatAudioFeature.State {
 private extension ChatAudioFeature {
     enum RecordingPreparationError: Error {
         case missingModelSelection
-    }
-
-    static func languageCode(from entry: CapabilityStore.State.Entry) -> String? {
-        STTParams.from(data: entry.selection?.paramsJSON)?.languageCode?.nonEmpty
     }
 
 }

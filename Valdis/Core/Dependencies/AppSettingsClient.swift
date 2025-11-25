@@ -8,6 +8,7 @@ struct AppSettingsClient: Sendable {
     var setLocalRealtimeServerEnabled: @Sendable (Bool) async -> Void
     var setRealtimeLocalServerPort: @Sendable (Int) async -> Void
     var setActiveConversationId: @Sendable (UUID?) async -> Void
+    var setLanguageCode: @Sendable (String) async -> Void
 }
 
 extension AppSettingsClient {
@@ -16,7 +17,8 @@ extension AppSettingsClient {
         setInitialSetupComplete: { _ in XCTFail("AppSettingsClient.setInitialSetupComplete is unimplemented") },
         setLocalRealtimeServerEnabled: { _ in XCTFail("AppSettingsClient.setLocalRealtimeServerEnabled is unimplemented") },
         setRealtimeLocalServerPort: { _ in XCTFail("AppSettingsClient.setRealtimeLocalServerPort is unimplemented") },
-        setActiveConversationId: { _ in XCTFail("AppSettingsClient.setActiveConversationId is unimplemented") }
+        setActiveConversationId: { _ in XCTFail("AppSettingsClient.setActiveConversationId is unimplemented") },
+        setLanguageCode: { _ in XCTFail("AppSettingsClient.setLanguageCode is unimplemented") }
     )
 
     static func live(store: StoreOf<AppSettingsFeature>) -> Self {
@@ -35,9 +37,21 @@ extension AppSettingsClient {
             },
             setActiveConversationId: { id in
                 await store.send(.setActiveConversationId(id))
+            },
+            setLanguageCode: { code in
+                await store.send(.setLanguageCode(code))
             }
         )
     }
+
+    static let testValue = Self(
+        setFirstLaunch: { _ in },
+        setInitialSetupComplete: { _ in },
+        setLocalRealtimeServerEnabled: { _ in },
+        setRealtimeLocalServerPort: { _ in },
+        setActiveConversationId: { _ in },
+        setLanguageCode: { _ in }
+    )
 }
 
 struct AppSettingsDependency: Sendable {
@@ -64,8 +78,8 @@ extension AppSettingsDependency: DependencyKey {
 }
 
 extension AppSettingsDependency: TestDependencyKey {
-    static let previewValue = AppSettingsDependency.unimplemented
-    static let testValue = AppSettingsDependency.unimplemented
+    static let previewValue = AppSettingsDependency.testStore
+    static let testValue = AppSettingsDependency.testStore
 }
 
 extension AppSettingsDependency {
@@ -74,6 +88,10 @@ extension AppSettingsDependency {
         XCTFail("AppSettingsDependency.unimplemented is not configured")
         return Store(initialState: .init()) { AppSettingsFeature() }
     })
+
+    static let testStore = AppSettingsDependency(resolve: {
+        @MainActor in Store(initialState: .init()) { AppSettingsFeature() }
+    })
 }
 
 private enum AppSettingsClientKey: DependencyKey {
@@ -81,8 +99,8 @@ private enum AppSettingsClientKey: DependencyKey {
 }
 
 extension AppSettingsClientKey: TestDependencyKey {
-    static let previewValue = AppSettingsClient.unimplemented
-    static let testValue = AppSettingsClient.unimplemented
+    static let previewValue = AppSettingsClient.testValue
+    static let testValue = AppSettingsClient.testValue
 }
 
 extension DependencyValues {

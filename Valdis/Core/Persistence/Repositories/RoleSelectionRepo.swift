@@ -85,7 +85,6 @@ actor RoleSelectionRepo {
             capability: model.capability,
             instanceId: model.instanceId,
             resourceID: model.resourceID,
-            languageCode: model.languageCode,
             paramsJSON: model.paramsJSON,
             updatedAt: model.updatedAt
         )
@@ -95,14 +94,12 @@ actor RoleSelectionRepo {
         capability: Capability,
         instanceId: UUID,
         resourceID: String? = nil,
-        languageCode: String? = nil,
         params: (any Encodable)? = nil,
         clearParams: Bool = false
     ) {
         if let rs = get(capability: capability) {
             rs.instanceId = instanceId
             if let r = resourceID { rs.resourceID = r }
-            if let code = languageCode { rs.languageCode = code }
             if clearParams {
                 rs.paramsJSON = Data()
             } else if let p = params {
@@ -115,7 +112,6 @@ actor RoleSelectionRepo {
             rs.capability = capability
             rs.instanceId = instanceId
             if let r = resourceID { rs.resourceID = r }
-            if let code = languageCode { rs.languageCode = code }
             if clearParams {
                 rs.paramsJSON = Data()
             } else if let p = params {
@@ -135,7 +131,6 @@ struct RoleSelectionRecord: Equatable, Sendable {
     let capability: Capability
     let instanceId: UUID
     let resourceID: String
-    let languageCode: String
     let paramsJSON: Data
     let updatedAt: Date
 
@@ -143,14 +138,12 @@ struct RoleSelectionRecord: Equatable, Sendable {
         capability: Capability,
         instanceId: UUID,
         resourceID: String,
-        languageCode: String = "",
         paramsJSON: Data,
         updatedAt: Date
     ) {
         self.capability = capability
         self.instanceId = instanceId
         self.resourceID = resourceID
-        self.languageCode = languageCode
         self.paramsJSON = paramsJSON
         self.updatedAt = updatedAt
     }
@@ -159,20 +152,17 @@ struct RoleSelectionRecord: Equatable, Sendable {
 struct RoleSelectionSnapshot<P: Codable & Sendable & Equatable>: Sendable, Equatable {
     let instanceId: UUID
     let resourceID: String
-    let languageCode: String
     let params: P?
     let updatedAt: Date
 
     init(
         instanceId: UUID,
         resourceID: String,
-        languageCode: String = "",
         params: P?,
         updatedAt: Date
     ) {
         self.instanceId = instanceId
         self.resourceID = resourceID
-        self.languageCode = languageCode
         self.params = params
         self.updatedAt = updatedAt
     }

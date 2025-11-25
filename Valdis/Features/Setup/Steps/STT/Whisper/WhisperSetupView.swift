@@ -29,6 +29,7 @@ struct WhisperSetupView: View {
     private var store: StoreOf<WhisperSelectionFeature>
     @EnvironmentObject private var capabilityStore: StoreOf<CapabilityStore>
     @EnvironmentObject private var sessionStateStore: StoreOf<SessionStateFeature>
+    @EnvironmentObject private var appSettingsStore: StoreOf<AppSettingsFeature>
 
     init(store: StoreOf<WhisperSelectionFeature>) {
         self.store = store
@@ -37,6 +38,7 @@ struct WhisperSetupView: View {
     var body: some View {
         let capabilityEntry = capabilityStore.withState { $0.entry(for: .stt) }
         let sessionState = sessionStateStore.withState { $0.sessionState(for: .stt) }
+        let sharedLanguage = appSettingsStore.withState { $0.languageCode }
         let sessionTaskID = SessionTaskKey(
             providerID: sessionState?.provider?.id,
             phase: sessionState?.phase ?? .idle
@@ -48,6 +50,9 @@ struct WhisperSetupView: View {
             }
             .task(id: capabilityEntry) {
                 await store.send(.capabilityEntryUpdated(capabilityEntry)).finish()
+            }
+            .task(id: sharedLanguage) {
+                await store.send(.sharedLanguageUpdated(sharedLanguage)).finish()
             }
             .task(id: sessionTaskID) {
                 guard let sessionState else { return }
@@ -147,27 +152,6 @@ struct WhisperSetupView: View {
             if store.installedSize == 0 {
                 modelDownloader
             }
-            languageSelector
-        }
-    }
-
-    private var languageSelector: some View {
-        let binding = Binding(
-            get: { store.selectedLanguageCode },
-            set: { store.send(.selectLanguage($0)) }
-        )
-
-        return VStack(alignment: .leading, spacing: 8) {
-            Picker("Language", selection: binding) {
-                ForEach(store.languageOptions) { option in
-                    Text(option.label).tag(option.code)
-                }
-            }
-            .pickerStyle(.menu)
-            .disabled(store.isDownloading || store.provider == nil)
-            Text("Defaults to your system language. You can change it anytime.")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
         }
     }
 
