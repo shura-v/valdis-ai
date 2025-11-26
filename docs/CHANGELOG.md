@@ -1,3 +1,14 @@
+## 2025-11-27 01:15 – TTS stops on context changes
+
+- Switching between text/audio chat modes now clears the playback key via `.speech(.stop)`, so audio replies halt as soon as the user leaves audio mode.
+- Changing the active conversation likewise stops any ongoing TTS playback, preventing a previous thread’s response from continuing in the background.
+
+## 2025-11-26 20:48 – Chat audio autoplay follows conversation state
+
+- Removed the `.responseCompleted` trigger so chat speech no longer depends on realtime transport availability.
+- `ChatAudioInteractionRenderer` now watches the active conversation’s state and asks `ChatRootFeature` to auto-play when `.streaming` returns to `.idle`, covering both local and server-backed replies in audio mode.
+- Introduced a shared `PlaybackKey` so both auto- and manual TTS playback run through the same path; the UI now tracks the active message via that key instead of a bespoke flag.
+
 ## 2025-11-26 00:51 – Setup test suite alignment
 
 - Updated setup-related tests to mirror the current AppSettings-driven language flow, covering TTS selection, Whisper selection, and tabs logic from SetupAggregator snapshots.

@@ -48,6 +48,7 @@ struct ChatRootFeature {
         case audio(ChatAudioFeature.Action)
         case speech(ChatSpeechFeature.Action)
         case setInteraction(ChatAudioInteraction)
+        case autoPlayLatestAssistant(UUID)
     }
 
     @Dependency(\.chatSettings) internal var chatSettings
@@ -106,13 +107,13 @@ struct ChatRootFeature {
             case .conversation(.sessionEvent(.error)):
                 return .none
 
-            case let .conversation(.sessionEvent(.responseCompleted(response))):
-                guard state.interaction == .audio else { return .none }
-                guard state.conversation.activeConversationId == response.conversationID else { return .none }
-                return autoPlayLatestAssistantResponse(conversationID: response.conversationID)
-
             case let .conversation(.setActiveConversation(conversationID)):
-                return .send(.session(.conversationChanged(conversationID)))
+                let previousConversationID = state.conversation.activeConversationId
+                let stopEffect: Effect<Action> = previousConversationID == conversationID ? .none : .send(.speech(.stop))
+                return .merge(
+                    .send(.session(.conversationChanged(conversationID))),
+                    stopEffect
+                )
 
             case .list, .conversation:
                 return .none
@@ -156,8 +157,15 @@ struct ChatRootFeature {
                 return .none
 
             case let .setInteraction(interaction):
+                let previousInteraction = state.interaction
                 state.interaction = interaction
-                return .none
+                guard previousInteraction != interaction else { return .none }
+                return .send(.speech(.stop))
+
+            case let .autoPlayLatestAssistant(conversationID):
+                guard state.interaction == .audio else { return .none }
+                guard state.conversation.activeConversationId == conversationID else { return .none }
+                return autoPlayLatestAssistantResponse(conversationID: conversationID, interaction: state.interaction)
             }
         }
 
@@ -182,14 +190,20 @@ struct ChatRootFeature {
 private extension ChatRootFeature {
     static let logger = Logger(label: "Chat.RootFeature")
 
-    func autoPlayLatestAssistantResponse(conversationID: UUID) -> Effect<Action> {
+    func autoPlayLatestAssistantResponse(conversationID: UUID, interaction: ChatAudioInteraction) -> Effect<Action> {
         .run { [messages] send in
             do {
                 let snapshots = try await messages.latestMessages(conversationID, 5)
                 guard let message = snapshots.last(where: { $0.role == .assistant }) else { return }
                 let trimmed = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard trimmed.isEmpty == false else { return }
-                await send(.speech(.playResponse(trimmed)))
+                let key = PlaybackKey(
+                    conversationID: conversationID,
+                    interaction: interaction,
+                    messageID: message.id,
+                    text: trimmed
+                )
+                await send(.speech(.setPlaybackKey(key)))
             } catch {
                 Self.logger.warning(
                     "Failed to auto play assistant response",

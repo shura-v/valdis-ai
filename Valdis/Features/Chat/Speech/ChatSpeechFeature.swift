@@ -14,29 +14,29 @@ struct ChatSpeechFeature {
 
         var status: Status = .idle
         var sessionState: SessionState?
+        var playbackKey = PlaybackKey()
+        var activeSynthesisID: UUID?
         var preparedProviderID: UUID?
         var preparedVoiceID: String?
-        var activeSynthesisID: UUID?
-        var activeMessageID: UUID?
         var errorMessage: String?
         var isObservingSession = false
 
         init(
             status: Status = .idle,
             sessionState: SessionState? = nil,
+            playbackKey: PlaybackKey = .init(),
+            activeSynthesisID: UUID? = nil,
             preparedProviderID: UUID? = nil,
             preparedVoiceID: String? = nil,
-            activeSynthesisID: UUID? = nil,
-            activeMessageID: UUID? = nil,
             errorMessage: String? = nil,
             isObservingSession: Bool = false
         ) {
             self.status = status
             self.sessionState = sessionState
+            self.playbackKey = playbackKey
+            self.activeSynthesisID = activeSynthesisID
             self.preparedProviderID = preparedProviderID
             self.preparedVoiceID = preparedVoiceID
-            self.activeSynthesisID = activeSynthesisID
-            self.activeMessageID = activeMessageID
             self.errorMessage = errorMessage
             self.isObservingSession = isObservingSession
         }
@@ -47,8 +47,7 @@ struct ChatSpeechFeature {
         case onAppear
         case onDisappear
         case sessionStateUpdated(SessionState)
-        case playResponse(String)
-        case playMessage(UUID, String)
+        case setPlaybackKey(PlaybackKey)
         case stop
         case ttsEvent(TextToSpeechEvent)
         case playbackFinished(UUID?)
@@ -78,7 +77,7 @@ struct ChatSpeechFeature {
                 state.isObservingSession = false
                 state.status = .idle
                 state.activeSynthesisID = nil
-                state.activeMessageID = nil
+                state.playbackKey = PlaybackKey()
                 state.errorMessage = nil
                 return .merge(
                     .cancel(id: CancelID.session),
@@ -91,36 +90,39 @@ struct ChatSpeechFeature {
                 if sessionState.phase != .connected {
                     state.status = .idle
                     state.activeSynthesisID = nil
-                    state.activeMessageID = nil
-                }
-                if let preparedProviderID = state.preparedProviderID,
-                   sessionState.provider?.id != preparedProviderID {
-                    state.status = .idle
-                    state.activeSynthesisID = nil
-                    state.activeMessageID = nil
+                    state.playbackKey = PlaybackKey()
+                    return .merge(
+                        .cancel(id: CancelID.playback),
+                        stopPlayback()
+                    )
                 }
                 return .none
 
-            case let .playResponse(text):
-                let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard trimmed.isEmpty == false else { return .none }
+            case let .setPlaybackKey(key):
+                if key == state.playbackKey {
+                    return .none
+                }
+                let trimmed = key.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                let shouldStop = trimmed.isEmpty
+                state.playbackKey = key
+                guard shouldStop == false else {
+                    state.status = .idle
+                    state.activeSynthesisID = nil
+                    state.playbackKey = PlaybackKey()
+                    return .merge(
+                        .cancel(id: CancelID.playback),
+                        stopPlayback()
+                    )
+                }
+                guard let conversationID = key.conversationID else { return .none }
                 state.status = .preparing
                 state.errorMessage = nil
-                state.activeMessageID = nil
-                return play(text: trimmed, messageID: nil)
-
-            case let .playMessage(messageID, text):
-                let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard trimmed.isEmpty == false else { return .none }
-                state.status = .preparing
-                state.errorMessage = nil
-                state.activeMessageID = messageID
-                return play(text: trimmed, messageID: messageID)
+                return play(text: trimmed, conversationID: conversationID, messageID: key.messageID)
 
             case .stop:
                 state.status = .idle
                 state.activeSynthesisID = nil
-                state.activeMessageID = nil
+                state.playbackKey = PlaybackKey()
                 return .merge(
                     .cancel(id: CancelID.playback),
                     stopPlayback()
@@ -136,7 +138,7 @@ struct ChatSpeechFeature {
                 if state.activeSynthesisID == synthesisID {
                     state.activeSynthesisID = nil
                 }
-                state.activeMessageID = nil
+                state.playbackKey = PlaybackKey()
                 state.status = .idle
                 state.errorMessage = error.message
                 return .none
@@ -151,13 +153,13 @@ struct ChatSpeechFeature {
                     state.activeSynthesisID = nil
                     state.status = .idle
                 }
-                state.activeMessageID = nil
+                state.playbackKey = PlaybackKey()
                 return .none
 
             case let .playbackFailed(error):
                 state.status = .idle
                 state.activeSynthesisID = nil
-                state.activeMessageID = nil
+                state.playbackKey = PlaybackKey()
                 state.errorMessage = error.message
                 return .none
             }
@@ -183,7 +185,7 @@ private extension ChatSpeechFeature {
         }
     }
 
-    func play(text: String, messageID: UUID?) -> Effect<Action> {
+    func play(text: String, conversationID _: UUID, messageID _: UUID?) -> Effect<Action> {
         .run { [capabilityStore, textToSpeech, logger] send in
             do {
                 let selection = await MainActor.run {
