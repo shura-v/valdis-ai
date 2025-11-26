@@ -78,7 +78,8 @@ private struct ChatInterfaceTCARenderer: View {
                         availableHeight: geometry.size.height,
                         allowRetryAction: allowRetryAction,
                         onRetry: { conversationStore.send(.retryActiveInference) },
-                        speechStore: speechStore
+                        speechStore: speechStore,
+                        interaction: .text
                     )
                 }
             }
@@ -95,9 +96,11 @@ private struct ChatInterfaceTCARenderer: View {
     }
 
     private var audioInteractionView: some View {
-        ChatAudioInteractionRenderer(
+        let conversationId = store.withState { $0.conversation.activeConversationId }
+        return ChatAudioInteractionRenderer(
             store: audioStore,
-            interaction: $interaction
+            interaction: $interaction,
+            conversationId: conversationId
         )
     }
 }
@@ -148,6 +151,31 @@ private struct ChatComposerTCARenderer: View {
 private struct ChatAudioInteractionRenderer: View {
     let store: StoreOf<ChatAudioFeature>
     @Binding var interaction: ChatAudioInteraction
+    let conversationId: UUID?
+
+    @EnvironmentObject private var chatRootStore: StoreOf<ChatRootFeature>
+
+    @Query private var conversation: [Conversation]
+
+    init(
+        store: StoreOf<ChatAudioFeature>,
+        interaction: Binding<ChatAudioInteraction>,
+        conversationId: UUID?
+    ) {
+        self.store = store
+        self._interaction = interaction
+        self.conversationId = conversationId
+
+        if let conversationId {
+            _conversation = Query(
+                filter: #Predicate { $0.id == conversationId && $0.isDeleted == false }
+            )
+        } else {
+            _conversation = Query(
+                filter: #Predicate { _ in false }
+            )
+        }
+    }
 
     var body: some View {
         ChatAudioInteractionView(
@@ -174,6 +202,23 @@ private struct ChatAudioInteractionRenderer: View {
         .onDisappear {
             store.send(.onDisappear)
         }
+        .onChange(of: currentConversationState) { oldState, newState in
+            handleConversationStateChange(oldState: oldState, newState: newState)
+        }
+    }
+
+    private var currentConversationState: ConversationState {
+        conversation.first?.state ?? .idle
+    }
+
+    private func handleConversationStateChange(
+        oldState: ConversationState?,
+        newState: ConversationState
+    ) {
+        guard let conversationId else { return }
+        guard oldState == .streaming else { return }
+        guard newState == .idle else { return }
+        chatRootStore.send(.autoPlayLatestAssistant(conversationId))
     }
 }
 
@@ -186,6 +231,7 @@ private struct ChatConversationTCARenderer: View {
     let allowRetryAction: Bool
     let onRetry: () -> Void
     let speechStore: StoreOf<ChatSpeechFeature>
+    let interaction: ChatAudioInteraction
 
     @Query private var conversation: [Conversation]
     @Query private var messages: [Message]
@@ -199,7 +245,8 @@ private struct ChatConversationTCARenderer: View {
         availableHeight: CGFloat,
         allowRetryAction: Bool,
         onRetry: @escaping () -> Void,
-        speechStore: StoreOf<ChatSpeechFeature>
+        speechStore: StoreOf<ChatSpeechFeature>,
+        interaction: ChatAudioInteraction
     ) {
         self.conversationId = conversationId
         self.errorMessage = errorMessage
@@ -209,6 +256,7 @@ private struct ChatConversationTCARenderer: View {
         self.allowRetryAction = allowRetryAction
         self.onRetry = onRetry
         self.speechStore = speechStore
+        self.interaction = interaction
         _conversation = Query(filter: #Predicate { $0.id == conversationId && $0.isDeleted == false })
         _messages = Query(
             filter: #Predicate { $0.conversationId == conversationId },
@@ -258,7 +306,7 @@ private struct ChatConversationTCARenderer: View {
 
     private func isSpeaking(_ messageID: UUID) -> Bool {
         speechStore.withState { state in
-            state.activeMessageID == messageID && state.status != .idle
+            state.playbackKey.messageID == messageID && state.status != .idle
         }
     }
 
@@ -268,7 +316,15 @@ private struct ChatConversationTCARenderer: View {
         if speaking {
             speechStore.send(.stop)
         } else {
-            speechStore.send(.playMessage(message.id, message.text))
+            let trimmed = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard trimmed.isEmpty == false else { return }
+            let key = PlaybackKey(
+                conversationID: conversationId,
+                interaction: interaction,
+                messageID: message.id,
+                text: trimmed
+            )
+            speechStore.send(.setPlaybackKey(key))
         }
     }
 
