@@ -10,7 +10,7 @@ This captures how WhisperKit behaves on its own, without app-specific plumbing.
 - **Reset** is just recreating the runtime/stream; there is no extra “flush” API. Starting a new stream gives you a clean buffer automatically.
 
 ### Stream completion flow
-- **What WhisperKit emits:** Our local transcriber no longer relays every state snapshot. Instead it buffers audio while the user is speaking, waits for ~1.5 s of silence, runs a single `transcribeAudioSamples` call for that chunk, and emits exactly one transcript text event per utterance.
+- **What WhisperKit emits:** Our local transcriber no longer relays every state snapshot. Instead it buffers audio while the user is speaking, waits for ~1.2 s of silence, runs a single `transcribeAudioSamples` call for that chunk, and emits exactly one transcript text event per utterance.
 - **What we add:** After each chunk we immediately emit a `.finished` transcription event when the transcriber tears down so callers can drop resources; there are no `.partial/.final` distinctions anymore.
 - **When stop is called:** Calling `stopStreamTranscription()` does **not** flush pending audio. Any speech that has not yet satisfied the silence delay is discarded by design so that manual stops behave as a hard cancel instead of emitting truncated half-words.
 - **When reset is called:** `reset()` проходит через тот же teardown-путь: мы добиваем текущий chunk, отправляем `.snapshot` + `.finished` если он уже прошёл silence gate, и только потом пересоздаём runtime; если chunk ещё не подтверждён, он игнорируется.

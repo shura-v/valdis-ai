@@ -56,7 +56,7 @@
 - Зафиксировать manual test checklist для аудио в `docs/tests.md` (микрофон разрешён, snapshot ok, transcript уходит в диалог).
 
 ### 6. Follow-up: silence auto-commit & special tokens (WIP)
-- [x] **WhisperKit streaming behaviour.** Теперь мы буферим аудио, ждём ~1.5 с тишины и только после этого транскрайбим весь накопленный кусок. Таймер молчания сидит внутри `LiveAudioStreamTranscriber`, поэтому `ChatAudioFeature` просто получает готовые `.snapshot` события и отправляет их в чат.
+- [x] **WhisperKit streaming behaviour.** Теперь мы буферим аудио, ждём ~1.2 с тишины и только после этого транскрайбим весь накопленный кусок. Таймер молчания сидит внутри `LiveAudioStreamTranscriber`, поэтому `ChatAudioFeature` просто получает готовые `.snapshot` события и отправляет их в чат.
   3. Таймер по истечении отправляет `.autoCommitFired` → `.commitTranscript`, затем слушаем следующую фразу.
 - [x] **Special tokens.** WhisperKit возвращает строки с `<|startoftranscript|>`, `<|0.00|>` и т.д. Нужно фильтровать их аналогично `skipSpecialTokens` в CLI: перед формированием `TranscriptionEvent.Snapshot` отбрасываем токены ≥ `tokenizer.specialTokens.specialTokenBegin` (можно добавив флаг в `WhisperTranscriberRuntime.handleTranscriberEvent`). Тогда в чат уйдёт только чистый текст.
 

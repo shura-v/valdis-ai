@@ -1,3 +1,8 @@
+## 2025-11-27 21:52 – Whisper silence gate lengthened
+
+- `LiveAudioStreamTranscriber` now waits ~1.2 s of silence before auto-flushing a chunk (was 0.5 s), so auto-submit doesn’t fire mid-thought.
+- Updated Whisper architecture notes and the whisper-kit docset to reflect the longer pause window.
+
 ## 2025-11-27 18:31 – ChatRootFeature speech pause/resume guards
 
 - ChatRootFeature now checks the audio pause flag before routing TTS events to ChatAudioFeature, and the new split ChatRootFeature test suite covers pause/resume wiring between speech and audio reducers.
