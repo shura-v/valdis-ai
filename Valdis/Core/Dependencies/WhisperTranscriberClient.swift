@@ -7,6 +7,8 @@ import XCTestDynamicOverlay
 struct WhisperTranscriberClient: Sendable {
     var startRecording: @Sendable (_ configuration: Configuration) async throws -> AsyncStream<TranscriptionEvent>
     var stopRecording: @Sendable () async -> Void
+    var pauseRecording: @Sendable () async -> Void
+    var resumeRecording: @Sendable () async throws -> Void
 }
 
 extension WhisperTranscriberClient {
@@ -28,6 +30,12 @@ extension WhisperTranscriberClient {
             },
             stopRecording: {
                 await runtime.stopRecording()
+            },
+            pauseRecording: {
+                await runtime.pauseRecording()
+            },
+            resumeRecording: {
+                try await runtime.resumeRecording()
             }
         )
     }
@@ -40,11 +48,15 @@ extension WhisperTranscriberClient {
                     continuation.finish()
                 }
             },
-        stopRecording: @escaping @Sendable () async -> Void = {}
+        stopRecording: @escaping @Sendable () async -> Void = {},
+        pauseRecording: @escaping @Sendable () async -> Void = {},
+        resumeRecording: @escaping @Sendable () async throws -> Void = {}
     ) -> Self {
         Self(
             startRecording: startRecording,
-            stopRecording: stopRecording
+            stopRecording: stopRecording,
+            pauseRecording: pauseRecording,
+            resumeRecording: resumeRecording
         )
     }
 
@@ -56,6 +68,12 @@ extension WhisperTranscriberClient {
         stopRecording: {
             XCTFail("WhisperTranscriberClient.stopRecording is unimplemented")
         },
+        pauseRecording: {
+            XCTFail("WhisperTranscriberClient.pauseRecording is unimplemented")
+        },
+        resumeRecording: {
+            XCTFail("WhisperTranscriberClient.resumeRecording is unimplemented")
+        }
     )
 }
 
@@ -188,6 +206,16 @@ private final actor WhisperTranscriberRuntime {
         }
 
         languageCode = nil
+    }
+
+    func pauseRecording() async {
+        guard let transcriber = activeTranscriber else { return }
+        await transcriber.pauseStreamTranscription()
+    }
+
+    func resumeRecording() async throws {
+        guard let transcriber = activeTranscriber else { return }
+        try await transcriber.resumeStreamTranscription()
     }
 
     private func ensureAudioInputAvailable() throws {

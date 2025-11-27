@@ -17,6 +17,7 @@ struct ChatAudioFeature {
         var activeTranscriptionID: UUID?
         var activeConversationId: UUID?
         var languageCode: String? = AppSettingsFeature.defaultLanguageCode()
+        var isPausedForPlayback = false
 
         struct RecordingContext: Equatable, Sendable {
             var intentID: UUID?
@@ -45,6 +46,8 @@ struct ChatAudioFeature {
         case transcriptionEvent(TranscriptionEvent)
         case delegate(DelegateAction)
         case activeConversationChanged(UUID?)
+        case pauseForPlayback
+        case resumeForPlayback
     }
 
     struct RecordingKey: Equatable, Sendable {
@@ -89,6 +92,7 @@ struct ChatAudioFeature {
                 state.previewText = ""
                 state.error = nil
                 state.isPreparing = false
+                state.isPausedForPlayback = false
                 clearRecordingIntent(&state)
                 let transcriptionID = state.activeTranscriptionID
                 state.activeTranscriptionID = nil
@@ -212,6 +216,7 @@ struct ChatAudioFeature {
                 state.isPreparing = false
                 state.activeTranscriptionID = nil
                 state.previewText = ""
+                state.isPausedForPlayback = false
                 return .none
 
             case .transcriptionEvent:
@@ -224,6 +229,26 @@ struct ChatAudioFeature {
             case let .activeConversationChanged(conversationID):
                 state.activeConversationId = conversationID
                 return updateRecordingKeyIfNeeded(&state)
+
+            case .pauseForPlayback:
+                guard state.isPausedForPlayback == false else { return .none }
+                state.isPausedForPlayback = true
+                guard state.recording.isRecording,
+                      let transcriptionID = state.activeTranscriptionID
+                else {
+                    return .none
+                }
+                return pauseTranscription(transcriptionID)
+
+            case .resumeForPlayback:
+                guard state.isPausedForPlayback else { return .none }
+                state.isPausedForPlayback = false
+                guard state.recording.isRecording,
+                      let transcriptionID = state.activeTranscriptionID
+                else {
+                    return .none
+                }
+                return resumeTranscription(transcriptionID)
 
             }
         }
@@ -298,6 +323,7 @@ private extension ChatAudioFeature {
         state.previewText = ""
         state.error = nil
         state.isPreparing = true
+        state.isPausedForPlayback = false
 
         return .merge(
             .cancel(id: CancelID.transcription),
@@ -349,6 +375,42 @@ private extension ChatAudioFeature {
         )
     }
 
+    func pauseTranscription(_ transcriptionID: UUID) -> Effect<Action> {
+        .run { [capabilitySessions, logger] _ in
+            do {
+                try await capabilitySessions.withSttSession { session, _ in
+                    try await session.pauseTranscribe(transcriptionID: transcriptionID)
+                }
+            } catch {
+                logger.debug(
+                    "Failed to pause transcription",
+                    metadata: [
+                        "transcriptionId": .string(transcriptionID.uuidString),
+                        "error": .string(String(describing: error))
+                    ]
+                )
+            }
+        }
+    }
+
+    func resumeTranscription(_ transcriptionID: UUID) -> Effect<Action> {
+        .run { [capabilitySessions, logger] _ in
+            do {
+                try await capabilitySessions.withSttSession { session, _ in
+                    try await session.resumeTranscribe(transcriptionID: transcriptionID)
+                }
+            } catch {
+                logger.debug(
+                    "Failed to resume transcription",
+                    metadata: [
+                        "transcriptionId": .string(transcriptionID.uuidString),
+                        "error": .string(String(describing: error))
+                    ]
+                )
+            }
+        }
+    }
+
     func startRecording(
         sessionState: SessionState,
         transcriptionID: UUID,
@@ -365,9 +427,7 @@ private extension ChatAudioFeature {
                     throw RecordingPreparationError.missingModelSelection
                 }
 
-                let params = STTParams(
-                    languageCode: languageCode
-                )
+                let params = STTParams()
 
                 logger.debug(
                     "Starting STT transcription",
@@ -396,7 +456,8 @@ private extension ChatAudioFeature {
                         SttTranscriptionRequest(
                             transcriptionID: transcriptionID,
                             modelID: resolvedModelID,
-                            params: params
+                            params: params,
+                            languageCode: languageCode.nonEmpty
                         )
                     )
                     let events = await session.events()
@@ -472,6 +533,7 @@ private extension ChatAudioFeature {
     func clearRecordingIntent(_ state: inout State) {
         state.recording.intentID = nil
         state.recording.key = nil
+        state.isPausedForPlayback = false
     }
 
 }

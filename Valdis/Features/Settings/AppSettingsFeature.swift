@@ -72,20 +72,25 @@ struct AppSettingsFeature {
             case .task:
                 return .merge(
                     .run { [defaults, logger] send in
-                    logger.debug("Loading settings from defaults")
-                    let snapshot = State(
-                        isFirstLaunch: defaults.getBool(.isFirstLaunch) ?? true,
-                        isInitialSetupComplete: defaults.getBool(.isInitialSetupComplete) ?? false,
-                        isLocalRealtimeServerEnabled: defaults
-                            .getBool(.isLocalRealtimeServerEnabled) ?? false,
-                        realtimeLocalServerPort: defaults
-                            .getInt(.realtimeLocalServerPort)
-                            ?? ProviderDefaults.LLM.ServerBacked.defaultPort,
-                        activeConversationId: defaults.getUUID(.activeConversationId),
-                        languageCode: defaults.getString(.languageCode) ?? AppSettingsFeature.defaultLanguageCode()
-                    )
-                    await send(.didLoad(snapshot))
-                },
+                        logger.debug("Loading settings from defaults")
+                        let storedLanguage = defaults.getString(.languageCode)
+                        let resolvedLanguage = storedLanguage ?? AppSettingsFeature.defaultLanguageCode()
+                        if storedLanguage == nil {
+                            defaults.setString(resolvedLanguage, .languageCode)
+                        }
+                        let snapshot = State(
+                            isFirstLaunch: defaults.getBool(.isFirstLaunch) ?? true,
+                            isInitialSetupComplete: defaults.getBool(.isInitialSetupComplete) ?? false,
+                            isLocalRealtimeServerEnabled: defaults
+                                .getBool(.isLocalRealtimeServerEnabled) ?? false,
+                            realtimeLocalServerPort: defaults
+                                .getInt(.realtimeLocalServerPort)
+                                ?? ProviderDefaults.LLM.ServerBacked.defaultPort,
+                            activeConversationId: defaults.getUUID(.activeConversationId),
+                            languageCode: resolvedLanguage
+                        )
+                        await send(.didLoad(snapshot))
+                    },
                     observeDefaults()
                 )
 

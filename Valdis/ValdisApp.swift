@@ -39,7 +39,6 @@ struct RealValdisApp: App {
     @StateObject private var setupTabsStore: StoreOf<SetupTabsFeature>
     @StateObject private var sessionStateFeatureStore: StoreOf<SessionStateFeature>
     @StateObject private var capabilityStore: StoreOf<CapabilityStore>
-    @StateObject private var setupValidityStore: StoreOf<SetupValidityFeature>
 
     private let selectionBootstrapper: SelectionBootstrapper
     private let appDependencies: AppDependencies
@@ -50,7 +49,6 @@ struct RealValdisApp: App {
     private let inferenceSessionsClient: InferenceSessionsClient
     private let historySyncStateClient: HistorySyncStateClient
     private let historyClient: HistoryClient
-    private let setupSessionsClient: SetupSessionsClient
     private let setupSelectionClient: SetupSelectionClient
     @MainActor init() {
         if CommandLine.arguments.contains("--trace-log") {
@@ -190,13 +188,6 @@ struct RealValdisApp: App {
                 storageSelections: storageClient.selections,
                 providerInstances: storageClient.providerInstances
             )
-            let setupSessionsClient = SetupSessionsClient.live(
-                capabilitySessions: capabilitySessionsClient,
-                sessionPolicy: sessionPolicy,
-                appleVoices: appleTTSVoicesClient,
-                logger: Logger(label: "App.SetupSessionsClient")
-            )
-            self.setupSessionsClient = setupSessionsClient
             self.setupSelectionClient = setupSelectionClient
             let composerStore = ChatComposerDraftStore()
             _composerStore = StateObject(wrappedValue: composerStore)
@@ -256,6 +247,10 @@ struct RealValdisApp: App {
             let conversationCommands = ConversationCommandsClient.live(
                 capabilitySessions: capabilitySessionsClient
             )
+            let textToSpeechClient = TextToSpeechClient.live(
+                capabilitySessions: capabilitySessionsClient,
+                logger: Logger(label: "App.TextToSpeechClient")
+            )
 
             let historyClient = withDependencies {
                 $0.capabilitySessions = capabilitySessionsClient
@@ -307,7 +302,6 @@ struct RealValdisApp: App {
                 inferenceSessions: inferenceSessionsClient,
                 historySyncStateClient: historySyncStateClient,
                 history: historyClient,
-                setupSessions: setupSessionsClient,
                 setupSelection: setupSelectionClient,
                 selectionBootstrapper: selectionBootstrapperClient,
                 storageClient: storageClient,
@@ -317,6 +311,7 @@ struct RealValdisApp: App {
                 conversations: conversationsClient,
                 chat: chatClient,
                 conversationCommands: conversationCommands,
+                textToSpeech: textToSpeechClient,
                 localMessageFacet: localMessageFacetClient,
                 serverBackedMessageFacet: serverBackedMessageFacetClient,
                 sessionPolicy: sessionPolicy,
@@ -358,26 +353,13 @@ struct RealValdisApp: App {
             )
 
             let healthAggregatorClient = SetupAggregatorClient.live(
-                setupSessions: setupSessionsClient,
+                capabilitySessions: capabilitySessionsClient,
                 capabilityStore: capabilityStore,
-                capabilityEvents: capabilityEvents
+                capabilityEvents: capabilityEvents,
+                installables: storageClient.installables,
+                appSettings: .live(store: appSettingsStore)
             )
             baseAppDependencies = baseAppDependencies.withSetupAggregator(healthAggregatorClient)
-
-            let dependenciesForSetupValidity = baseAppDependencies
-            let setupValidityStore = Store(initialState: SetupValidityFeature.State()) {
-                SetupValidityFeature()
-            } withDependencies: {
-                dependenciesForSetupValidity.apply(to: &$0)
-            }
-            _setupValidityStore = StateObject(wrappedValue: setupValidityStore)
-            Task {
-                await setupValidityStore.send(.task).finish()
-            }
-
-            baseAppDependencies = baseAppDependencies.withSetupValidityStoreDependencies(
-                setupValidityStore: setupValidityStore
-            )
 
             self.appDependencies = baseAppDependencies
             let resolvedDependencies = baseAppDependencies
@@ -610,7 +592,6 @@ struct RealValdisApp: App {
         .environmentObject(featureFlags)
         .environmentObject(sessionStateFeatureStore)
         .environmentObject(capabilityStore)
-        .environmentObject(setupValidityStore)
     }
 }
 
@@ -619,7 +600,6 @@ private struct AppDependencies {
     let inferenceSessions: InferenceSessionsClient
     let historySyncStateClient: HistorySyncStateClient
     let history: HistoryClient
-    let setupSessions: SetupSessionsClient
     let setupSelection: SetupSelectionClient
     let selectionBootstrapper: SelectionBootstrapperClient
     let storageClient: StorageClient
@@ -629,6 +609,7 @@ private struct AppDependencies {
     let conversations: ConversationsClient
     let chat: ChatClient
     let conversationCommands: ConversationCommandsClient
+    let textToSpeech: TextToSpeechClient
     let localMessageFacet: LocalMessageFacetClient
     let serverBackedMessageFacet: ServerBackedMessageFacetClient
     let sessionPolicy: SessionPolicy
@@ -637,14 +618,12 @@ private struct AppDependencies {
     let appSettingsOpener: AppSettingsOpener
     var sessionStateStoreDependency: SessionStateStoreDependency?
     var capabilityStoreDependency: CapabilityStoreDependency?
-    var setupValidityStoreDependency: SetupValidityStoreDependency?
 
     func apply(to values: inout DependencyValues) {
         values.capabilitySessions = capabilitySessions
         values.inferenceSessions = inferenceSessions
         values.historySyncStateClient = historySyncStateClient
         values.history = history
-        values.setupSessions = setupSessions
         values.setupSelection = setupSelection
         values.selectionBootstrapper = selectionBootstrapper
         values.storageClient = storageClient
@@ -654,6 +633,7 @@ private struct AppDependencies {
         values.conversations = conversations
         values.chat = chat
         values.conversationCommands = conversationCommands
+        values.textToSpeech = textToSpeech
         values.localMessageFacet = localMessageFacet
         values.serverBackedMessageFacet = serverBackedMessageFacet
         values.sessionPolicy = sessionPolicy
@@ -666,9 +646,6 @@ private struct AppDependencies {
         if let capabilityStoreDependency {
             values.capabilityStoreDependency = capabilityStoreDependency
         }
-        if let setupValidityStoreDependency {
-            values.setupValidityStore = setupValidityStoreDependency
-        }
     }
 
     func withStoreDependencies(
@@ -678,14 +655,6 @@ private struct AppDependencies {
         var copy = self
         copy.sessionStateStoreDependency = .live(store: sessionStateStore)
         copy.capabilityStoreDependency = .live(store: capabilityStore)
-        return copy
-    }
-
-    func withSetupValidityStoreDependencies(
-        setupValidityStore: StoreOf<SetupValidityFeature>
-    ) -> AppDependencies {
-        var copy = self
-        copy.setupValidityStoreDependency = .live(store: setupValidityStore)
         return copy
     }
 

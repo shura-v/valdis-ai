@@ -252,7 +252,6 @@ final class CapabilitySetupFeatureTests: XCTestCase {
             provider: provider,
             providers: [provider]
         )
-        let storage = StorageDependencySpy()
 
         let store = TestStore(
             initialState: CapabilitySetupFeature.State(
@@ -264,8 +263,12 @@ final class CapabilitySetupFeatureTests: XCTestCase {
             CapabilitySetupFeature()
         }
 
-        store.dependencies.storageClient = storage.client()
         store.exhaustivity = .off
+
+        let languageUpdates = LockIsolated<[String]>([])
+        store.dependencies.appSettingsClient.setLanguageCode = { code in
+            languageUpdates.withValue { $0.append(code) }
+        }
 
         await store.send(.languagesResponse(.loaded(["zz"]))) { state in
             state.availableLanguages = ["zz"]
@@ -273,12 +276,7 @@ final class CapabilitySetupFeatureTests: XCTestCase {
         }
 
         await store.finish()
-
-        let writes = await storage.selectionWrites()
-        XCTAssertEqual(writes.count, 1)
-        XCTAssertEqual(writes.first?.languageCode, "zz")
-        XCTAssertEqual(writes.first?.capability, .llm)
-        XCTAssertEqual(writes.first?.instanceId, provider.id)
+        XCTAssertTrue(languageUpdates.value.isEmpty)
     }
 
     @MainActor
@@ -302,7 +300,6 @@ final class CapabilitySetupFeatureTests: XCTestCase {
             provider: provider,
             providers: [provider]
         )
-        let storage = StorageDependencySpy()
 
         let store = TestStore(
             initialState: CapabilitySetupFeature.State(
@@ -314,20 +311,19 @@ final class CapabilitySetupFeatureTests: XCTestCase {
             CapabilitySetupFeature()
         }
 
-        store.dependencies.storageClient = storage.client()
         store.exhaustivity = .off
+
+        let languageUpdates = LockIsolated<[String]>([])
+        store.dependencies.appSettingsClient.setLanguageCode = { code in
+            languageUpdates.withValue { $0.append(code) }
+        }
 
         await store.send(.selectLanguage("es")) { state in
             state.selectedLanguageCode = "es"
         }
 
         await store.finish()
-
-        let writes = await storage.selectionWrites()
-        XCTAssertEqual(writes.count, 1)
-        XCTAssertEqual(writes.first?.languageCode, "es")
-        XCTAssertEqual(writes.first?.capability, .llm)
-        XCTAssertEqual(writes.first?.instanceId, provider.id)
+        XCTAssertEqual(languageUpdates.value, ["es"])
     }
 
 }

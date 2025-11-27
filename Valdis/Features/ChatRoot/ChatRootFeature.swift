@@ -12,13 +12,17 @@ struct ChatRootFeature {
         var realtimeObserver = RealtimeObserverFeature.State()
         var sessionState: SessionState?
         var audio = ChatAudioFeature.State()
+        var speech = ChatSpeechFeature.State()
+        var interaction: ChatAudioInteraction = .text
         init(
             list: ChatListFeature.State = .init(),
             conversation: ChatConversationFeature.State = .init(),
             session: SessionCoordinator.State = .init(),
             realtimeObserver: RealtimeObserverFeature.State = .init(),
             sessionState: SessionState? = nil,
-            audio: ChatAudioFeature.State = .init()
+            audio: ChatAudioFeature.State = .init(),
+            speech: ChatSpeechFeature.State = .init(),
+            interaction: ChatAudioInteraction = .text
         ) {
             self.list = list
             self.conversation = conversation
@@ -26,6 +30,8 @@ struct ChatRootFeature {
             self.realtimeObserver = realtimeObserver
             self.sessionState = sessionState
             self.audio = audio
+            self.speech = speech
+            self.interaction = interaction
         }
     }
 
@@ -40,11 +46,15 @@ struct ChatRootFeature {
         case _historyPipelineEvent(HistoryPipelineEvent)
         case sessionStateUpdated(SessionState)
         case audio(ChatAudioFeature.Action)
+        case speech(ChatSpeechFeature.Action)
+        case setInteraction(ChatAudioInteraction)
+        case autoPlayLatestAssistant(UUID)
     }
 
     @Dependency(\.chatSettings) internal var chatSettings
     @Dependency(\.historyPipeline) internal var historyPipeline
     @Dependency(\.capabilitySessions) internal var capabilitySessions
+    @Dependency(\.messages) internal var messages
 
 
     var body: some ReducerOf<Self> {
@@ -64,6 +74,7 @@ struct ChatRootFeature {
                     },
                     .send(.session(.bootstrap(conversationID: nil))),
                     .send(.realtimeObserver(.start)),
+                    .send(.speech(.onAppear)),
                     historyPipelineEffect(),
                     sessionStateObservationEffect()
                 )
@@ -72,6 +83,7 @@ struct ChatRootFeature {
                 return .merge(
                     .send(.session(.detach)),
                     .send(.realtimeObserver(.stop)),
+                    .send(.speech(.onDisappear)),
                     .cancel(id: CancelID.historyPipeline),
                     .cancel(id: CancelID.sessionState)
                 )
@@ -96,7 +108,12 @@ struct ChatRootFeature {
                 return .none
 
             case let .conversation(.setActiveConversation(conversationID)):
-                return .send(.session(.conversationChanged(conversationID)))
+                let previousConversationID = state.conversation.activeConversationId
+                let stopEffect: Effect<Action> = previousConversationID == conversationID ? .none : .send(.speech(.stop))
+                return .merge(
+                    .send(.session(.conversationChanged(conversationID))),
+                    stopEffect
+                )
 
             case .list, .conversation:
                 return .none
@@ -138,6 +155,28 @@ struct ChatRootFeature {
 
             case .audio:
                 return .none
+
+            case let .speech(speechAction):
+                switch speechAction {
+                case .ttsEvent(.started):
+                    guard state.interaction == .audio else { return .none }
+                    return .send(.audio(.pauseForPlayback))
+                case .ttsEvent(.failed), .playbackFinished, .playbackFailed, .stop:
+                    return .send(.audio(.resumeForPlayback))
+                default:
+                    return .none
+                }
+
+            case let .setInteraction(interaction):
+                let previousInteraction = state.interaction
+                state.interaction = interaction
+                guard previousInteraction != interaction else { return .none }
+                return .send(.speech(.stop))
+
+            case let .autoPlayLatestAssistant(conversationID):
+                guard state.interaction == .audio else { return .none }
+                guard state.conversation.activeConversationId == conversationID else { return .none }
+                return autoPlayLatestAssistantResponse(conversationID: conversationID, interaction: state.interaction)
             }
         }
 
@@ -150,8 +189,41 @@ struct ChatRootFeature {
         Scope(state: \.session, action: \.session) {
             SessionCoordinator()
         }
+        Scope(state: \.speech, action: \.speech) {
+            ChatSpeechFeature()
+        }
         Scope(state: \.realtimeObserver, action: \.realtimeObserver) {
             RealtimeObserverFeature()
+        }
+    }
+}
+
+private extension ChatRootFeature {
+    static let logger = Logger(label: "Chat.RootFeature")
+
+    func autoPlayLatestAssistantResponse(conversationID: UUID, interaction: ChatAudioInteraction) -> Effect<Action> {
+        .run { [messages] send in
+            do {
+                let snapshots = try await messages.latestMessages(conversationID, 5)
+                guard let message = snapshots.last(where: { $0.role == .assistant }) else { return }
+                let trimmed = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard trimmed.isEmpty == false else { return }
+                let key = PlaybackKey(
+                    conversationID: conversationID,
+                    interaction: interaction,
+                    messageID: message.id,
+                    text: trimmed
+                )
+                await send(.speech(.setPlaybackKey(key)))
+            } catch {
+                Self.logger.warning(
+                    "Failed to auto play assistant response",
+                    metadata: [
+                        "conversationId": .string(conversationID.uuidString),
+                        "error": .string(String(describing: error))
+                    ]
+                )
+            }
         }
     }
 }

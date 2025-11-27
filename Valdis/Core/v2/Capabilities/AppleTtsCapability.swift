@@ -5,8 +5,30 @@ import Logging
 final actor AppleTtsCapability: TtsCapability {
     struct SpeechService: Sendable {
         var listVoices: @Sendable () async throws -> [TTSVoice]
-        var startSynthesis: @Sendable (_ request: TtsSynthesisRequest) async throws -> Void
-        var cancelSynthesis: @Sendable (_ id: UUID) async -> Void
+        var startSynthesis: @Sendable (
+            _ request: TtsSynthesisRequest,
+            _ onEvent: @escaping @Sendable (TtsPlaybackStreamEvent) -> Void
+        ) async throws -> Void
+        var cancelSynthesis: @Sendable (
+            _ id: UUID,
+            _ onEvent: @escaping @Sendable (TtsPlaybackStreamEvent) -> Void
+        ) async -> Void
+
+        init(
+            listVoices: @escaping @Sendable () async throws -> [TTSVoice],
+            startSynthesis: @escaping @Sendable (
+                _ request: TtsSynthesisRequest,
+                _ onEvent: @escaping @Sendable (TtsPlaybackStreamEvent) -> Void
+            ) async throws -> Void,
+            cancelSynthesis: @escaping @Sendable (
+                _ id: UUID,
+                _ onEvent: @escaping @Sendable (TtsPlaybackStreamEvent) -> Void
+            ) async -> Void
+        ) {
+            self.listVoices = listVoices
+            self.startSynthesis = startSynthesis
+            self.cancelSynthesis = cancelSynthesis
+        }
 
         init(
             listVoices: @escaping @Sendable () async throws -> [TTSVoice],
@@ -14,8 +36,12 @@ final actor AppleTtsCapability: TtsCapability {
             cancelSynthesis: @escaping @Sendable (_ id: UUID) async -> Void
         ) {
             self.listVoices = listVoices
-            self.startSynthesis = startSynthesis
-            self.cancelSynthesis = cancelSynthesis
+            self.startSynthesis = { request, _ in
+                try await startSynthesis(request)
+            }
+            self.cancelSynthesis = { id, _ in
+                await cancelSynthesis(id)
+            }
         }
     }
 
@@ -86,8 +112,9 @@ private extension AppleTtsCapability {
     func performStartSynthesis(_ request: TtsSynthesisRequest) async throws {
         try Task.checkCancellation()
         let resolvedRequest = resolveRequestForSynthesis(request)
+        let eventHandler = makePlaybackEventHandler()
         do {
-            try await service.startSynthesis(resolvedRequest)
+            try await service.startSynthesis(resolvedRequest, eventHandler)
         } catch {
             logger.error(
                 "Failed to start synthesis",
@@ -103,7 +130,8 @@ private extension AppleTtsCapability {
 
     func performCancelSynthesis(_ cancellation: TtsSynthesisCancellation) async throws {
         try Task.checkCancellation()
-        await service.cancelSynthesis(cancellation.synthesisID)
+        let eventHandler = makePlaybackEventHandler()
+        await service.cancelSynthesis(cancellation.synthesisID, eventHandler)
     }
 
     func install(continuation: AsyncStream<TtsSessionEvent>.Continuation) {
@@ -177,6 +205,18 @@ private extension AppleTtsCapability {
             params: normalizedParams
         )
     }
+
+    func makePlaybackEventHandler() -> @Sendable (TtsPlaybackStreamEvent) -> Void {
+        { [weak self] event in
+            Task { [weak self] in
+                await self?.emitPlaybackEvent(event)
+            }
+        }
+    }
+
+    func emitPlaybackEvent(_ event: TtsPlaybackStreamEvent) {
+        emit(.playback(event))
+    }
 }
 
 extension AppleTtsCapability.SpeechService {
@@ -185,15 +225,19 @@ extension AppleTtsCapability.SpeechService {
             listVoices: {
                 await AppleTTSVoiceCatalog.shared.load(forceRefresh: false)
             },
-            startSynthesis: { request in
+            startSynthesis: { request, onEvent in
                 try await AppleTtsPlaybackRegistry.shared.start(
                     id: request.synthesisID,
                     text: request.text,
-                    params: request.params
+                    params: request.params,
+                    onEvent: onEvent
                 )
             },
-            cancelSynthesis: { synthesisID in
-                await AppleTtsPlaybackRegistry.shared.cancel(id: synthesisID)
+            cancelSynthesis: { synthesisID, onEvent in
+                await AppleTtsPlaybackRegistry.shared.cancel(
+                    id: synthesisID,
+                    onEvent: onEvent
+                )
             }
         )
     }
@@ -203,17 +247,21 @@ private actor AppleTtsPlaybackRegistry {
     static let shared = AppleTtsPlaybackRegistry()
 
     private struct PlaybackEntry: @unchecked Sendable {
+        let id: UUID
         let playback: AppleSynthPlayback
+        let eventsTask: Task<Void, Never>
+        let onEvent: @Sendable (TtsPlaybackStreamEvent) -> Void
     }
 
-    private var playbacks: [UUID: PlaybackEntry] = [:]
+    private var activePlayback: PlaybackEntry?
 
-    func start(id: UUID, text: String, params: TTSParams?) async throws {
-        if let existing = playbacks.removeValue(forKey: id) {
-            await MainActor.run {
-                existing.playback.stop()
-            }
-        }
+    func start(
+        id: UUID,
+        text: String,
+        params: TTSParams?,
+        onEvent: @escaping @Sendable (TtsPlaybackStreamEvent) -> Void
+    ) async throws {
+        await stopActivePlaybackIfNeeded()
 
         let playback = try await MainActor.run { () throws -> AppleSynthPlayback in
             let utterance = AVSpeechUtterance(string: text)
@@ -238,13 +286,81 @@ private actor AppleTtsPlaybackRegistry {
             return playback
         }
 
-        playbacks[id] = PlaybackEntry(playback: playback)
+        let events = await MainActor.run { playback.events() }
+        let task = Task { [weak self] in
+            for await playbackEvent in events {
+                guard let self else { return }
+                await self.handlePlaybackEvent(
+                    playbackEvent,
+                    synthesisID: id,
+                    onEvent: onEvent
+                )
+            }
+            await self?.finishActivePlayback(id: id)
+        }
+
+        activePlayback = PlaybackEntry(
+            id: id,
+            playback: playback,
+            eventsTask: task,
+            onEvent: onEvent
+        )
     }
 
-    func cancel(id: UUID) async {
-        guard let entry = playbacks.removeValue(forKey: id) else { return }
+    func cancel(
+        id: UUID,
+        onEvent: @escaping @Sendable (TtsPlaybackStreamEvent) -> Void
+    ) async {
+        _ = onEvent
+        guard let entry = activePlayback,
+              entry.id == id
+        else { return }
+        await stopActivePlaybackIfNeeded()
+    }
+
+    private func handlePlaybackEvent(
+        _ playbackEvent: AppleSynthPlayback.Event,
+        synthesisID: UUID,
+        onEvent: @escaping @Sendable (TtsPlaybackStreamEvent) -> Void
+    ) async {
+        switch playbackEvent {
+        case .started:
+            emit(
+                TtsPlaybackStreamEvent(synthesisID: synthesisID, event: .started),
+                onEvent: onEvent
+            )
+        case .finished:
+            emit(
+                TtsPlaybackStreamEvent(synthesisID: synthesisID, event: .finished),
+                onEvent: onEvent
+            )
+        case .cancelled:
+            emit(
+                TtsPlaybackStreamEvent(synthesisID: synthesisID, event: .cancelled),
+                onEvent: onEvent
+            )
+        }
+    }
+
+    private func stopActivePlaybackIfNeeded() async {
+        guard let entry = activePlayback else { return }
         await MainActor.run {
             entry.playback.stop()
         }
+        await entry.eventsTask.value
+    }
+
+    private func finishActivePlayback(id: UUID) async {
+        guard let entry = activePlayback,
+              entry.id == id
+        else { return }
+        activePlayback = nil
+    }
+
+    private func emit(
+        _ event: TtsPlaybackStreamEvent,
+        onEvent: @escaping @Sendable (TtsPlaybackStreamEvent) -> Void
+    ) {
+        onEvent(event)
     }
 }

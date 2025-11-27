@@ -1454,6 +1454,16 @@ private final actor InventoryReportingSttCapability: SttCapability, @unchecked S
         throw ProviderError.capabilityUnavailable("not supported")
     }
 
+    nonisolated func pauseTranscribe(transcriptionID: UUID) async throws {
+        _ = transcriptionID
+        throw ProviderError.capabilityUnavailable("not supported")
+    }
+
+    nonisolated func resumeTranscribe(transcriptionID: UUID) async throws {
+        _ = transcriptionID
+        throw ProviderError.capabilityUnavailable("not supported")
+    }
+
     nonisolated func events() -> AsyncStream<SttSessionEvent> {
         AsyncStream(bufferingPolicy: .bufferingOldest(bufferLimit)) { continuation in
             Task { await self.install(continuation: continuation) }
@@ -1585,6 +1595,8 @@ private struct TestSttCapability: SttCapability {
     func listModels(_ request: SttModelListRequest) async throws {}
     func startTranscribe(_ request: SttTranscriptionRequest) async throws {}
     func endTranscribe(transcriptionID: UUID) async throws {}
+    func pauseTranscribe(transcriptionID: UUID) async throws {}
+    func resumeTranscribe(transcriptionID: UUID) async throws {}
     func events() -> AsyncStream<SttSessionEvent> {
         AsyncStream { continuation in
             continuation.finish()

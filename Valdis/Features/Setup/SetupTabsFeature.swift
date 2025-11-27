@@ -1,4 +1,3 @@
-import Combine
 import ComposableArchitecture
 import Foundation
 
@@ -7,27 +6,27 @@ struct SetupTabsFeature {
     @ObservableState
     struct State: Equatable {
         var selectedStep: SetupStep = .server
-        var capabilityStatuses: [Capability: CapabilityValidity.Status] = [:]
+        var channelStatuses: [Capability: SetupAggregator.ChannelStatus] = [:]
     }
 
     enum Action: Equatable {
         case task
         case setSelected(SetupStep)
         case refreshPreferredStep
-        case validityStatusesChanged([Capability: CapabilityValidity])
+        case snapshotUpdated(SetupAggregator.Snapshot)
     }
 
-    @Dependency(\.setupValidityStore) var setupValidityStore
+    @Dependency(\.setupAggregator) var setupAggregator
 
     enum CancelID: Hashable {
-        case setupValidity
+        case snapshotObservation
     }
 
     var body: some ReducerOf<Self> {
         Reduce { state, action in
             switch action {
             case .task:
-                return observeSetupValidity()
+                return observeSetupSnapshots()
 
             case let .setSelected(step):
                 state.selectedStep = step
@@ -37,10 +36,10 @@ struct SetupTabsFeature {
                 enforcePreferredStep(for: &state)
                 return .none
 
-            case let .validityStatusesChanged(entries):
-                let statuses = entries.mapValues(\.status)
-                guard state.capabilityStatuses != statuses else { return .none }
-                state.capabilityStatuses = statuses
+            case let .snapshotUpdated(snapshot):
+                let statuses = Self.statuses(from: snapshot)
+                guard state.channelStatuses != statuses else { return .none }
+                state.channelStatuses = statuses
                 enforcePreferredStep(for: &state)
                 return .none
             }
@@ -49,31 +48,34 @@ struct SetupTabsFeature {
 }
 
 extension SetupTabsFeature {
-    func observeSetupValidity() -> Effect<Action> {
-        .run { @MainActor [setupValidityStore] send in
-            let store = setupValidityStore()
-            var previous = store.withState(\.statuses)
-            send(.validityStatusesChanged(previous))
-            for await state in AsyncPublisher(store.publisher) {
+    func observeSetupSnapshots() -> Effect<Action> {
+        .run { [setupAggregator] send in
+            await setupAggregator.start()
+            defer { Task { await setupAggregator.stop() } }
+            let stream = await setupAggregator.subscribe()
+            for await snapshot in stream {
                 guard Task.isCancelled == false else { break }
-                if state.statuses != previous {
-                    previous = state.statuses
-                    send(.validityStatusesChanged(state.statuses))
-                }
+                await send(.snapshotUpdated(snapshot))
             }
         }
-        .cancellable(id: CancelID.setupValidity, cancelInFlight: true)
+        .cancellable(id: CancelID.snapshotObservation, cancelInFlight: true)
+    }
+
+    static func statuses(from snapshot: SetupAggregator.Snapshot) -> [Capability: SetupAggregator.ChannelStatus] {
+        snapshot.channels.reduce(into: [:]) { result, entry in
+            result[entry.key.capability] = entry.value.resource
+        }
     }
 
     static func preferredStep(
         steps: [SetupStep],
-        statuses: [Capability: CapabilityValidity.Status],
+        statuses: [Capability: SetupAggregator.ChannelStatus],
         fallback: SetupStep
     ) -> SetupStep {
         for step in steps {
             guard let capability = step.capability else { continue }
             let status = statuses[capability]
-            if status?.isValidStatus != true {
+            if status?.isHealthyStatus != true {
                 return step
             }
         }
@@ -89,12 +91,12 @@ extension SetupTabsFeature {
         let steps = SetupStep.ordered()
         guard let first = steps.first else { return }
         let fallback = steps.contains(state.selectedStep) ? state.selectedStep : first
-        let preferred = Self.preferredStep(steps: steps, statuses: state.capabilityStatuses, fallback: fallback)
+        let preferred = Self.preferredStep(steps: steps, statuses: state.channelStatuses, fallback: fallback)
         state.selectedStep = preferred
     }
 }
 
-private extension SetupStep {
+extension SetupStep {
     var capability: Capability? {
         switch self {
         case .server:
@@ -109,9 +111,13 @@ private extension SetupStep {
     }
 }
 
-private extension CapabilityValidity.Status {
-    var isValidStatus: Bool {
-        if case .valid = self { return true }
-        return false
+private extension SetupAggregator.ChannelStatus {
+    var isHealthyStatus: Bool {
+        switch self {
+        case .ok, .notApplicable:
+            return true
+        case .missing, .unavailable, .languageMismatch:
+            return false
+        }
     }
 }

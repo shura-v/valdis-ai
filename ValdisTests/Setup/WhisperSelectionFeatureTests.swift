@@ -26,7 +26,6 @@ final class WhisperSelectionFeatureTests: XCTestCase {
         let store = TestStore(initialState: WhisperSelectionFeature.State()) {
             WhisperSelectionFeature()
         }
-        store.dependencies.setupSessions = .unimplemented
         store.dependencies.capabilitySessions = .noop
         store.dependencies.storageClient = StorageClient(
             selections: StorageSelectionClient(
@@ -149,7 +148,7 @@ final class WhisperSelectionFeatureTests: XCTestCase {
         XCTAssertEqual(write.instanceId, instanceId)
         XCTAssertEqual(write.resourceID, support.defaultModel)
         if case let .stt(params) = write.params {
-            XCTAssertEqual(params?.languageCode, store.state.selectedLanguageCode)
+            XCTAssertEqual(params, STTParams())
         } else {
             XCTFail("Expected STT params in selection write")
         }
@@ -182,7 +181,6 @@ final class WhisperSelectionFeatureTests: XCTestCase {
             WhisperSelectionFeature()
         }
         store.exhaustivity = .off
-        store.dependencies.setupSessions = .unimplemented
         store.dependencies.capabilitySessions = .noop
         store.dependencies.storageClient = .testNoop
 
@@ -252,7 +250,6 @@ final class WhisperSelectionFeatureTests: XCTestCase {
             WhisperSelectionFeature()
         }
         store.exhaustivity = .off
-        store.dependencies.setupSessions = .unimplemented
         store.dependencies.capabilitySessions = .noop
         store.dependencies.storageClient = .testNoop
 
@@ -332,7 +329,6 @@ final class WhisperSelectionFeatureTests: XCTestCase {
 
         store.exhaustivity = .off
         store.dependencies.storageClient = .testNoop
-        store.dependencies.setupSessions = .unimplemented
         store.dependencies.capabilitySessions = .noop
 
         let record = RoleSelectionRecord(
@@ -394,7 +390,6 @@ final class WhisperSelectionFeatureTests: XCTestCase {
         store.exhaustivity = .off
         store.dependencies.storageClient = .testNoop
         store.dependencies.capabilitySessions = .noop
-        store.dependencies.setupSessions = .unimplemented
 
         let failure = SessionFailure(
             reason: .networkLost,
@@ -452,7 +447,6 @@ final class WhisperSelectionFeatureTests: XCTestCase {
             WhisperSelectionFeature()
         }
         store.exhaustivity = .off
-        store.dependencies.setupSessions = .unimplemented
         let refreshCalls = LockIsolated<[Capability]>([])
         var capabilityClient = CapabilitySessionsClient.noop
         capabilityClient.refreshInventory = { capability in
@@ -527,7 +521,6 @@ final class WhisperSelectionFeatureTests: XCTestCase {
             WhisperSelectionFeature()
         }
         store.exhaustivity = .off
-        store.dependencies.setupSessions = .unimplemented
         store.dependencies.storageClient = .testNoop
         let refreshCalls = LockIsolated<[Capability]>([])
         var capabilityClient = CapabilitySessionsClient.noop

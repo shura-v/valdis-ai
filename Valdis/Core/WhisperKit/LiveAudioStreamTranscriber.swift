@@ -68,6 +68,7 @@ public actor LiveAudioStreamTranscriber {
     private let clock = ContinuousClock()
 
     private var isRecording = false
+    private var isPaused = false
     private var hasPendingSpeech = false
     private var lastSampleOffset = 0
     private var lastVadSampleOffset = 0
@@ -118,6 +119,7 @@ public actor LiveAudioStreamTranscriber {
             return
         }
         isRecording = true
+        isPaused = false
         didEmitStarted = false
         try audioProcessor.startRecordingLive { _ in }
         await realtimeLoop()
@@ -129,8 +131,24 @@ public actor LiveAudioStreamTranscriber {
         eventHandler?(.finished)
     }
 
+    public func pauseStreamTranscription() {
+        guard isRecording, isPaused == false else { return }
+        audioProcessor.pauseRecording()
+        isPaused = true
+    }
+
+    public func resumeStreamTranscription() async throws {
+        guard isRecording, isPaused else { return }
+        try audioProcessor.resumeRecordingLive(inputDeviceID: nil, callback: nil)
+        isPaused = false
+    }
+
     private func realtimeLoop() async {
         while isRecording {
+            guard isPaused == false else {
+                try? await Task.sleep(nanoseconds: pollIntervalNanoseconds)
+                continue
+            }
             do {
                 try await monitorBuffer()
             } catch is CancellationError {
@@ -209,6 +227,7 @@ public actor LiveAudioStreamTranscriber {
 
     private func stopRecordingInternal() {
         isRecording = false
+        isPaused = false
         // Manual stop represents a hard cancel per spec, so we do not flush `hasPendingSpeech`;
         // only silence-based flushes emit text (see docs/whisper-kit-library.md).
         audioProcessor.stopRecording()

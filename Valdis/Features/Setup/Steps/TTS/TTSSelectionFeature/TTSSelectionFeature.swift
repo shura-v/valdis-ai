@@ -24,11 +24,9 @@ struct TTSSelectionFeature {
 
         var voicesForSelectedLanguage: [TTSVoice] {
             guard let language = languageCode?.nonEmpty else {
-                return Self.normalizedVoices(voices)
+                return voices
             }
-            let filtered = voices
-                .filter { State.baseLanguageCode($0.language) == State.baseLanguageCode(language) }
-            return Self.normalizedVoices(filtered)
+            return voices.filter { State.baseLanguageCode($0.language) == State.baseLanguageCode(language) }
         }
 
         var hasValidSelection: Bool {
@@ -46,21 +44,23 @@ struct TTSSelectionFeature {
 
         @discardableResult
         mutating func coerceSelections() -> Bool {
-            var didMutate = false
-            guard voices.isEmpty == false else { return didMutate }
+            guard voices.isEmpty == false else { return false }
 
             let availableVoices = voicesForSelectedLanguage
+            let fallbackVoice = availableVoices.first ?? voices.first
             if let selectedVoiceID,
-                availableVoices.contains(where: { $0.id == selectedVoiceID }) == false
+               availableVoices.contains(where: { $0.id == selectedVoiceID }) == false
             {
-                self.selectedVoiceID = availableVoices.first?.id ?? Self.normalizedVoices(voices).first?.id
-                didMutate = true
-            } else if selectedVoiceID == nil {
-                selectedVoiceID = availableVoices.first?.id ?? Self.normalizedVoices(voices).first?.id
-                didMutate = true
+                self.selectedVoiceID = fallbackVoice?.id
+                return true
             }
 
-            return didMutate
+            if selectedVoiceID == nil, let fallbackVoice {
+                selectedVoiceID = fallbackVoice.id
+                return true
+            }
+
+            return false
         }
 
         static func baseLanguageCode(_ code: String) -> String {
@@ -73,21 +73,7 @@ struct TTSSelectionFeature {
             Locale.current.localizedString(forLanguageCode: languageCode) ?? languageCode
         }
 
-        static func normalizedVoices(_ voices: [TTSVoice]) -> [TTSVoice] {
-            sortVoices(voices).reduce(into: ([TTSVoice](), Set<String>())) { acc, voice in
-                let key = voice.name.lowercased()
-                if acc.1.insert(key).inserted {
-                    acc.0.append(voice)
-                }
-            }.0
-        }
-
-        static func sortVoices(_ voices: [TTSVoice]) -> [TTSVoice] {
-            voices.sorted { lhs, rhs in
-                if lhs.quality != rhs.quality { return lhs.quality < rhs.quality }
-                return lhs.name < rhs.name
-            }
-        }
+        // Sorting and normalization now happens inside the capability.
     }
 
     enum Action: Equatable {

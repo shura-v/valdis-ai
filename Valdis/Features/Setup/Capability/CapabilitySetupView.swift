@@ -25,6 +25,7 @@ struct CapabilitySetupView: View {
         let capabilityEntry = capabilityStore.withState { $0.entry(for: store.capability) }
         let sessionState = activeSessionState()
         let providerConfigured = store.withState { $0.isProviderConfigured(sessionState: sessionState) }
+        let sharedLanguage = appSettingsStore.withState { $0.languageCode }
 
         return SetupContainerView(title: title(for: store.capability, providerKind: store.providerKind)) {
             Form {
@@ -55,6 +56,10 @@ struct CapabilitySetupView: View {
         }
         .task(id: capabilityEntry) {
             await store.send(.capabilityEntryUpdated(capabilityEntry)).finish()
+        }
+        .task(id: sharedLanguage) {
+            guard store.capability == .llm else { return }
+            await store.send(.setLanguageFromSettings(sharedLanguage)).finish()
         }
         .onDisappear {
         }
