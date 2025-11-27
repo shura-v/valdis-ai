@@ -134,24 +134,8 @@ struct ChatConversationView: View {
         return errorMessage
     }
 
-    private func errorBanner(_ message: String) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: "xmark.octagon.fill")
-            Text(message)
-            Spacer()
-        }
-        .padding(.vertical, 12)
-        .padding(.horizontal, 12)
-        .foregroundStyle(.red)
-        .font(.system(size: 15))
-        .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(.thinMaterial)
-        )
-    }
-
     private func errorOverlay(_ message: String) -> some View {
-        errorBanner(message)
+        ChatBannerView(message: message)
             .appConversationPaddingHorizontal()
             .appConversationMaxWidth()
             .padding(.bottom, 16)

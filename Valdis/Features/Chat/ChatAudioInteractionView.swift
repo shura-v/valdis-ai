@@ -1,73 +1,65 @@
 import SwiftUI
 
 struct ChatAudioInteractionView: View {
-    var transcript: String
-    var isTranscriptFinal: Bool
     var isRecording: Bool
     var isPreparing: Bool
     var errorMessage: String?
+    var conversationState: ConversationState
+    var isAssistantSpeaking: Bool
     var onToggleRecording: () -> Void
     var onCancelTap: () -> Void
 
     var body: some View {
-        ZStack {
-            VStack(alignment: .leading, spacing: 16) {
-                Text(displayedTranscript)
-                    .font(.body.weight(.medium))
-                    .foregroundStyle(transcriptColor)
-                    .multilineTextAlignment(.leading)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+        VStack(spacing: 24) {
+            Spacer(minLength: 0)
 
-                Spacer(minLength: 32)
-
-                ChatAudioInteractionControls(
-                    isRecording: isRecording,
-                    isBusy: isPreparing,
-                    onToggleRecording: onToggleRecording,
-                    onCancelTap: onCancelTap
-                )
-                .frame(maxWidth: .infinity, alignment: .center)
-            }
-            .frame(maxHeight: .infinity)
-            .padding(.vertical, 24)
-            .padding(.horizontal, 24)
-
-            if let errorMessage {
-                VStack(spacing: 8) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .font(.title2)
-                        .foregroundStyle(.red)
-                    Text(errorMessage)
-                        .font(.body.weight(.semibold))
-                        .multilineTextAlignment(.center)
-                        .foregroundStyle(.primary)
+            if let status = statusContent {
+                HStack {
+                    Spacer()
+                    ChatBannerView(message: status.message, style: status.style)
+                    Spacer()
                 }
-                .padding(20)
-                .frame(maxWidth: 360)
-                .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 16))
-            } else if isPreparing {
-                VStack(spacing: 8) {
-                    ProgressView()
-                        .progressViewStyle(.circular)
-                    Text("Preparing speech…")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-                .padding(24)
-                .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 16))
             }
+
+            ChatAudioInteractionControls(
+                isRecording: isRecording,
+                isBusy: isPreparing,
+                onToggleRecording: onToggleRecording,
+                onCancelTap: onCancelTap
+            )
+            .frame(maxWidth: .infinity, alignment: .center)
         }
+        .frame(maxHeight: .infinity, alignment: .bottom)
+        .padding(.vertical, 24)
+        .padding(.horizontal, 24)
     }
 
-    private var displayedTranscript: String {
-        transcript.isEmpty ? "Start speaking…" : transcript
+    private var trimmedError: String? {
+        errorMessage?.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty
     }
 
-    private var transcriptColor: Color {
-        if transcript.isEmpty {
-            return .secondary
+    private var statusContent: (message: String, style: ChatBannerView.Style)? {
+        if let error = trimmedError {
+            return (error, .status(color: .red))
         }
-        return isTranscriptFinal ? .green : .primary
+
+        if isPreparing {
+            return ("Initializing…", .status(color: .secondary))
+        }
+
+        if isAssistantSpeaking {
+            return nil
+        }
+
+        switch conversationState {
+        case .idle:
+            return ("Waiting for speech…", .status(color: .secondary))
+        case .streaming:
+            return ("Valdis is thinking…", .status(color: .primary))
+        case .error(let message):
+            let text = message.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty ?? "Something went wrong."
+            return (text, .status(color: .red))
+        }
     }
 }
 
