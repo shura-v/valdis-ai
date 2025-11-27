@@ -4,6 +4,8 @@ import SwiftUI
 struct ChatMessageRowView: View {
     let message: MessageSnapshot
     let containerWidth: CGFloat
+    let isSpeaking: Bool
+    let onToggleSpeech: (() -> Void)?
 
     @State private var showToolbar: Bool = {
         #if os(iOS)
@@ -17,9 +19,13 @@ struct ChatMessageRowView: View {
     init(
         message: MessageSnapshot,
         containerWidth: CGFloat,
+        isSpeaking: Bool,
+        onToggleSpeech: (() -> Void)? = nil
     ) {
         self.message = message
         self.containerWidth = containerWidth
+        self.isSpeaking = isSpeaking
+        self.onToggleSpeech = onToggleSpeech
     }
 
     var body: some View {
@@ -79,9 +85,10 @@ struct ChatMessageRowView: View {
     // Мини-тулбар с кнопками
     @ViewBuilder
     private var messageToolbar: some View {
-        HStack(spacing: 12) {
+        HStack {
             if message.role == .assistant {
                 copyButton
+                speechButton
                 Spacer()
             } else {
                 Spacer()
@@ -119,16 +126,23 @@ extension ChatMessageRowView {
 
 extension ChatMessageRowView {
     @ViewBuilder
+    fileprivate var speechButton: some View {
+        if let onToggleSpeech {
+            toolbarButton(
+                systemName: isSpeaking ? "stop.fill" : "speaker.wave.2.fill",
+                help: isSpeaking ? "Stop playback" : "Play with TTS",
+                action: onToggleSpeech
+            )
+        } else { EmptyView() }
+    }
+
+    @ViewBuilder
     fileprivate var copyButton: some View {
-        Button(action: copyToClipboard) {
-            Image(systemName: "list.clipboard")
-                .font(.system(size: 12))
-                .foregroundStyle(.secondary)
-                .padding(6)
-        }
-        .buttonStyle(.plain)
-        .help("Copy to clipboard")
-        .contentShape(Rectangle())
+        toolbarButton(
+            systemName: "list.clipboard",
+            help: "Copy to clipboard",
+            action: copyToClipboard
+        )
         .overlay {
             if showCopyToast {
                 Image(systemName: "checkmark.circle.fill")
@@ -153,5 +167,22 @@ extension ChatMessageRowView {
                 withAnimation { showCopyToast = false }
             }
         #endif
+    }
+
+    @ViewBuilder
+    fileprivate func toolbarButton(
+        systemName: String,
+        help: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Image(systemName: systemName)
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
+                .frame(width: 20, height: 20)
+        }
+        .buttonStyle(.plain)
+        .contentShape(Rectangle())
+        .help(help)
     }
 }

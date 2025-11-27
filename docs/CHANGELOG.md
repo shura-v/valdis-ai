@@ -1,3 +1,157 @@
+## 2025-11-27 04:13 – STT pauses during TTS playback
+
+- `LiveAudioStreamTranscriber`/`WhisperTranscriberClient` gained pause/resume hooks, which `WhisperSttCapability` now exposes via `pauseTranscribe`/`resumeTranscribe`.
+- `ChatSpeechFeature` actions trigger ChatAudioFeature to pause STT whenever TTS starts speaking and resume once playback stops/fails, keeping Whisper from transcribing the assistant’s voice; the audio UI reuses the speech status to hide the “thinking” banner while TTS is active.
+
+## 2025-11-27 02:51 – Chat audio status banner
+
+- Replaced the transcript/error mini-feed in ChatAudioInteractionView with a single centered status banner (ultra-thin material) that shows “Waiting for speech…”, “Valdis is thinking…”, preparation progress, or TTS/LLM errors depending on the current audio/conversation state.
+- The audio renderer now hides the banner while Valdis is speaking, feeds the conversation state instead of message snapshots, and keeps STT errors + initialization inside the same banner.
+
+## 2025-11-27 02:31 – Chat audio stacked banners
+
+- ChatAudioInteractionRenderer now pulls the active conversation’s durable + temp messages so the audio UI can mirror the latest assistant replies alongside the user transcript.
+- ChatAudioInteractionView renders up to two stacked banners (user, assistant, or error) near the mic controls, automatically pushing older entries up and keeping the placeholder when nothing has been said yet.
+
+## 2025-11-27 02:21 – Chat audio banners unified
+
+- Extracted the conversation error banner into `ChatBannerView` and kept ChatConversationView rendering errors through the shared component.
+- ChatAudioInteractionView now surfaces both transcription text (ultra-thin material banner) and errors (red banner) right above the controls instead of a centered overlay.
+
+## 2025-11-27 01:15 – TTS stops on context changes
+
+- Switching between text/audio chat modes now clears the playback key via `.speech(.stop)`, so audio replies halt as soon as the user leaves audio mode.
+- Changing the active conversation likewise stops any ongoing TTS playback, preventing a previous thread’s response from continuing in the background.
+
+## 2025-11-26 20:48 – Chat audio autoplay follows conversation state
+
+- Removed the `.responseCompleted` trigger so chat speech no longer depends on realtime transport availability.
+- `ChatAudioInteractionRenderer` now watches the active conversation’s state and asks `ChatRootFeature` to auto-play when `.streaming` returns to `.idle`, covering both local and server-backed replies in audio mode.
+- Introduced a shared `PlaybackKey` so both auto- and manual TTS playback run through the same path; the UI now tracks the active message via that key instead of a bespoke flag.
+
+## 2025-11-26 00:51 – Setup test suite alignment
+
+- Updated setup-related tests to mirror the current AppSettings-driven language flow, covering TTS selection, Whisper selection, and tabs logic from SetupAggregator snapshots.
+- Dropped the obsolete `SetupSessionsClientTests` file and refreshed Whisper STT capability tests so they no longer assume `STTParams.languageCode`.
+- `xcodebuild -scheme ValdisTests test` now runs clean locally, confirming the fixes.
+
+## 2025-11-26 00:23 – CapabilitySetupFeature language test fix
+
+- Capability setup language tests now assert the state mirrors loaded languages and spy on the AppSettings client instead of nonexistent storage writes.
+- Selecting a language in the test suite verifies we issue an AppSettings update, matching the reducer’s behavior and fixing the failing test.
+
+## 2025-11-25 20:43 – Retire SetupSessionsClient
+
+- Setup aggregator and Whisper setup flows now read session snapshots and run STT downloads directly via `CapabilitySessionsClient`, eliminating the proxy client.
+- Removed `SetupSessionsClient` and its DI wiring from the app, wiring `SetupAggregatorClient` to `CapabilitySessionsClient` and folding the provisioning stream handling into the Whisper selection reducer.
+
+## 2025-11-25 20:11 – Move setup UI onto SetupAggregator
+
+- Setup tabs now subscribe to `SetupAggregator` snapshots for badge state and preferred-step selection, replacing the old setup validity wiring.
+- Initial setup wizard and related flows read the same snapshots to gate navigation, making the standalone `SetupValidityFeature` redundant and removing it entirely.
+
+## 2025-11-25 22:04 – SetupAggregator validation parity
+
+- Moved the STT/TTS resource + language validation into `SetupAggregator`, including installable checks and supported-language gating so every snapshot now mirrors the rules from `SetupValidity`.
+- Wired the aggregator to observe `AppSettings.languageCode` and refresh STT/TTS channels whenever it changes, keeping chat audio and health overlays in sync with the user’s language.
+- Threaded storage installables and the live `AppSettings` store into `SetupAggregatorClient.live`, then updated `ValdisApp` to pass those dependencies through the client.
+
+## 2025-11-25 20:50 – STT/TTS language validation
+
+- Removed `languageCode` from `STTParams`, keeping the type as an empty payload while passing AppSettings’ language directly when starting Whisper transcriptions so the capability no longer depends on persisted params.
+- STT/TTS session state now exposes `supportedLanguages` (normalized to base language codes from the providers), letting SetupValidity flag `languageMismatch` using only canonical session data while still verifying the selected models/voices.
+
+## 2025-11-25 20:29 – Capability inventory validation
+
+- Setup validity now enforces that every connected capability selection references a resource present in the session inventory, surfacing `resourceMissing` as soon as models/voices disappear.
+- LLM drops the server-backed shortcut and TTS reuses the inventory voice snapshot for language checks, keeping all capability gating aligned on the same inventory source.
+
+## 2025-11-25 18:53 – Language selection cleanup
+
+- Removed the background language controller; `AppSettingsFeature` now seeds the default language once (writing it to defaults when missing).
+- Capability setup simply mirrors `AppSettings.languageCode`, while the Apple TTS setup remains the only place that applies a default voice when the user opens it.
+- Setup validity now listens to language changes and marks STT/TTS invalid with a language mismatch reason until the user reapplies those selections.
+
+## 2025-11-25 18:11 – TTS voice follows language
+
+- Added a TTS language controller that observes AppSettings, fetches the provider voice list, and applies the first option via storage so chat playback switches voices automatically.
+- Setup’s voice picker now renders capability-provided ordering directly instead of re-sorting locally.
+
+## 2025-11-25 17:02 – Audio chat auto TTS
+
+- `ChatInterfaceView` now reports the current interaction mode to `ChatRootFeature`, and audio mode automatically triggers TTS playback of the latest assistant message once a response completes.
+
+## 2025-11-25 16:36 – TTS stream forwarding in-session
+
+- Consumed TTS playback events inside `withTtsSession` to avoid captured stream mutation warnings while forwarding playback lifecycle to the client.
+
+## 2025-11-25 16:16 — TTS playback stream events
+
+- Enforced a single active Apple TTS playback and emit lifecycle events from the capability.
+- Text-to-speech client now drives state from the capability playback stream instead of local flags.
+
+## 2025-11-25 16:23 – AppleSynthPlayback isolation fix
+- Removed `@MainActor` isolation from `AppleSynthPlayback` to satisfy `AVSpeechSynthesizerDelegate` conformance without cross-actor warnings while keeping playback control on the main thread.
+
+## 2025-11-25 16:26 – AppleSynthPlayback Sendable guard
+- Declared `AppleSynthPlayback` as `@MainActor` with `@preconcurrency AVSpeechSynthesizerDelegate` and `@unchecked Sendable` to avoid Sendable diagnostics while still confining work to the main thread.
+
+## 2025-11-25 15:27 – TTS single-stream spec added
+- Updated the TTS task doc to require a single active playback stream (stop previous on new start, `activeId` only for initiator UI/logs) and to add session events for synthesis start/finish/fail.
+
+## 2025-11-25 15:19 – Unified chat toolbar buttons
+- Extracted a reusable chat message toolbar button to share styling between copy and TTS play/stop controls.
+
+## 2025-11-25 15:08 – TextToSpeechClient wired live
+- Injected the live `TextToSpeechClient` into app dependencies (`ValdisApp.swift`) so TTS prepare/speak/stop use the real capability-backed client instead of unimplemented stubs.
+
+## 2025-11-25 14:00 – Per-message TTS controls
+- Added per-assistant-message play/stop control next to copy in the chat view, wiring it to `ChatSpeechFeature` for manual TTS playback.
+
+## 2025-11-25 13:40 – TTS playback cancellation handled
+- Treated TTS playback cancellation as benign in `ChatSpeechFeature` to avoid surfacing errors when stopping or leaving the chat.
+
+## 2025-11-25 13:32 – TTS UI toggle removed
+- Clarified the TTS task: no separate auto-play toggle in `ChatInterfaceView`; audio mode always auto-plays, text mode relies on per-message manual play.
+
+## 2025-11-25 13:28 – ChatSpeechFeature skeleton
+- Added `ChatSpeechFeature` reducer with session observation, TTS prepare/speak/stop handling, and error propagation via `CapabilityError`.
+- Wired the speech feature into `ChatRootFeature` lifecycle (`onAppear`/`onDisappear`) so TTS state tracks the `.tts` session.
+
+## 2025-11-25 13:15 – TextToSpeechClient access cleanup
+- Made helper methods in `TextToSpeechRuntime` private to avoid private-type return leaks after scoping `PreparedSelection` privately.
+
+## 2025-11-25 13:11 – TextToSpeechClient isolation fix
+- Marked `validate` as `nonisolated` in `TextToSpeechRuntime` so session/provider checks compile when used inside the TTS session closure.
+
+## 2025-11-25 13:09 – TextToSpeechClient actor hop fix
+- Ensured `startSynthesis` runs on the `TextToSpeechRuntime` actor (weak self hop) to satisfy actor isolation and avoid compile errors.
+
+## 2025-11-25 13:07 – TextToSpeechClient error cleanup
+- Finished migrating `TextToSpeechClient` validation to `CapabilityError` by removing leftover references to the old client error type in session/provider guards.
+
+## 2025-11-25 13:01 – TextToSpeechClient uses CapabilityError
+- Swapped custom TextToSpeechClient errors for the shared `CapabilityError`, keeping provider/voice/session validation while avoiding a parallel error type.
+
+## 2025-11-25 12:58 – TextToSpeechClient dependency
+- Added `TextToSpeechClient` dependency wired through the `.tts` capability/session with prepare/speak/stop/reset APIs and runtime safety (provider/voice checks, cancellation, reset).
+
+## 2025-11-25 12:35 – Chat TTS client calls capability
+- Updated the TTS task to route `TextToSpeechClient` through the `.tts` capability/session and leave AVFoundation usage inside the provider only.
+
+## 2025-11-25 12:33 – Chat TTS stop semantics clarified
+- Clarified that when `RecordingKey` changes we stop TTS and do not resume on the current message; playback resumes only on the next assistant reply or manual play on a message.
+
+## 2025-11-25 12:31 – Chat TTS stops on recording key change
+- Added a guard in the TTS task: when `RecordingKey` changes (channel/conversation/language), stop any ongoing playback so audio doesn’t leak across contexts.
+
+## 2025-11-25 12:28 – Chat TTS assistant-only playback
+- Updated the TTS task to skip user transcript playback entirely and keep controls/responses scoped to assistant messages.
+
+## 2025-11-25 12:27 – Chat TTS audio-only scope
+- Clarified the TTS task to auto-play only in the chat’s audio mode, keeping text mode silent by default.
+- Added a per-message play/stop control (next to copy) so any message can be read on demand.
+
 ## 2025-11-25 05:04 – Shared language flows for STT/TTS
 - Moved language to AppSettings and drive it from the LLM picker; Whisper/Apple TTS setup stores now listen to AppSettings instead of role selections.
 - TTS setup now treats the voice ID as the selection resource and removes its language picker while still filtering by the shared language.

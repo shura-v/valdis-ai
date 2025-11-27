@@ -76,44 +76,6 @@ extension CapabilityStoreDependencyKey: TestDependencyKey {
     static let testValue = CapabilityStoreDependency.unimplemented
 }
 
-struct SetupValidityStoreDependency: Sendable {
-    private let resolve: @Sendable @MainActor () -> StoreOf<SetupValidityFeature>
-
-    init(resolve: @escaping @Sendable @MainActor () -> StoreOf<SetupValidityFeature>) {
-        self.resolve = resolve
-    }
-
-    @MainActor
-    func callAsFunction() -> StoreOf<SetupValidityFeature> {
-        resolve()
-    }
-}
-
-extension SetupValidityStoreDependency {
-    static func live(store: StoreOf<SetupValidityFeature>) -> Self {
-        Self(resolve: { @MainActor in store })
-    }
-
-    static let unimplemented = SetupValidityStoreDependency(
-        resolve: {
-            @MainActor in
-            XCTFail("SetupValidityStoreDependency is not configured")
-            return Store(initialState: SetupValidityFeature.State()) {
-                SetupValidityFeature()
-            }
-        }
-    )
-}
-
-private enum SetupValidityStoreDependencyKey: DependencyKey {
-    static let liveValue = SetupValidityStoreDependency.unimplemented
-}
-
-extension SetupValidityStoreDependencyKey: TestDependencyKey {
-    static let previewValue = SetupValidityStoreDependency.unimplemented
-    static let testValue = SetupValidityStoreDependency.unimplemented
-}
-
 extension DependencyValues {
     var sessionStateStore: SessionStateStoreDependency {
         get { self[SessionStateStoreDependencyKey.self] }
@@ -123,10 +85,5 @@ extension DependencyValues {
     var capabilityStoreDependency: CapabilityStoreDependency {
         get { self[CapabilityStoreDependencyKey.self] }
         set { self[CapabilityStoreDependencyKey.self] = newValue }
-    }
-
-    var setupValidityStore: SetupValidityStoreDependency {
-        get { self[SetupValidityStoreDependencyKey.self] }
-        set { self[SetupValidityStoreDependencyKey.self] = newValue }
     }
 }

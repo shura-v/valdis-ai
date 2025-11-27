@@ -27,7 +27,6 @@ final class TTSSelectionFeatureTests: XCTestCase {
         }
         store.exhaustivity = .off
         store.dependencies.capabilitySessions = .noop
-        store.dependencies.setupSessions = .unimplemented
         store.dependencies.storageClient = StorageClient(
             selections: StorageSelectionClient(
                 apply: { write in
@@ -47,7 +46,7 @@ final class TTSSelectionFeatureTests: XCTestCase {
         let record = RoleSelectionRecord(
             capability: .tts,
             instanceId: instanceId,
-            resourceID: "en",
+            resourceID: "ava",
             paramsJSON: paramsData,
             updatedAt: Date()
         )
@@ -61,11 +60,9 @@ final class TTSSelectionFeatureTests: XCTestCase {
             state.instanceId = instanceId
             state.provider = provider
             state.voices = []
-            state.languages = []
-            state.selectedLanguage = "en"
             state.selectedVoiceID = "ava"
             state.isBusy = true
-            state.isSelectionValid = true
+            state.isSelectionValid = false
             state.error = nil
         }
 
@@ -93,16 +90,6 @@ final class TTSSelectionFeatureTests: XCTestCase {
 
         await store.receive(
             .response(
-                .languagesUpdated(
-                    .init(instanceId: instanceId, codes: ["en", "fr"])
-                )
-            )
-        ) { state in
-            state.languages = ["en", "fr"]
-        }
-
-        await store.receive(
-            .response(
                 .voicesUpdated(
                     .init(instanceId: instanceId, items: voices)
                 )
@@ -124,9 +111,7 @@ final class TTSSelectionFeatureTests: XCTestCase {
         XCTAssertFalse(store.state.isBusy)
 
         await store.finish()
-        XCTAssertEqual(store.state.languages.sorted(), ["en", "fr"])
         XCTAssertEqual(store.state.voices, voices)
-        XCTAssertEqual(store.state.selectedLanguage, "en")
         XCTAssertEqual(store.state.selectedVoiceID, "ava")
         XCTAssertTrue(store.state.isSelectionValid)
         XCTAssertFalse(store.state.isBusy)
@@ -154,18 +139,16 @@ final class TTSSelectionFeatureTests: XCTestCase {
         var initialState = TTSSelectionFeature.State(
             instanceId: instanceId,
             provider: provider,
-            selectedLanguage: "en",
+            languageCode: "en",
             selectedVoiceID: "ava",
             isSelectionValid: true
         )
         initialState.voices = []
-        initialState.languages = []
 
         let store = TestStore(initialState: initialState) {
             TTSSelectionFeature()
         }
         store.exhaustivity = .off
-        store.dependencies.setupSessions = .unimplemented
         store.dependencies.capabilitySessions = .noop
         store.dependencies.storageClient = .testNoop
 
@@ -173,7 +156,7 @@ final class TTSSelectionFeatureTests: XCTestCase {
         let record = RoleSelectionRecord(
             capability: .tts,
             instanceId: instanceId,
-            resourceID: "en",
+            resourceID: "ava",
             paramsJSON: paramsData,
             updatedAt: Date()
         )
@@ -185,10 +168,10 @@ final class TTSSelectionFeatureTests: XCTestCase {
         await store.send(.capabilityEntryUpdated(entry)) { state in
             state.instanceId = instanceId
             state.provider = provider
-            state.selectedLanguage = "en"
             state.selectedVoiceID = "ava"
-            state.isSelectionValid = true
+            state.isSelectionValid = false
             state.isBusy = true
+            state.error = #"Language "en" has no installed voices."#
         }
 
         let sessionState = SessionState(
@@ -201,16 +184,6 @@ final class TTSSelectionFeatureTests: XCTestCase {
 
         await store.send(.sessionStateUpdated(sessionState)) { state in
             state.sessionState = sessionState
-        }
-
-        await store.receive(
-            .response(
-                .languagesUpdated(
-                    .init(instanceId: instanceId, codes: ["en"])
-                )
-            )
-        ) { state in
-            state.languages = ["en"]
         }
 
         await store.receive(
@@ -249,7 +222,6 @@ final class TTSSelectionFeatureTests: XCTestCase {
             TTSSelectionFeature()
         }
         store.exhaustivity = .off
-        store.dependencies.setupSessions = .unimplemented
         store.dependencies.capabilitySessions = .noop
         store.dependencies.storageClient = .testNoop
 
@@ -269,7 +241,7 @@ final class TTSSelectionFeatureTests: XCTestCase {
         let record = RoleSelectionRecord(
             capability: .tts,
             instanceId: instanceId,
-            resourceID: "en",
+            resourceID: "ava",
             paramsJSON: paramsData,
             updatedAt: Date()
         )
@@ -283,25 +255,13 @@ final class TTSSelectionFeatureTests: XCTestCase {
             state.instanceId = instanceId
             state.provider = provider
             state.voices = []
-            state.languages = []
-            state.selectedLanguage = "en"
             state.selectedVoiceID = "ava"
             state.isBusy = true
-            state.isSelectionValid = true
+            state.isSelectionValid = false
             state.error = nil
         }
 
         await store.receive(.validateSelection)
-
-        await store.receive(
-            .response(
-                .languagesUpdated(
-                    .init(instanceId: instanceId, codes: ["en"])
-                )
-            )
-        ) { state in
-            state.languages = ["en"]
-        }
 
         await store.receive(
             .response(
@@ -333,8 +293,7 @@ final class TTSSelectionFeatureTests: XCTestCase {
         var initialState = TTSSelectionFeature.State()
         initialState.instanceId = instanceId
         initialState.voices = [existingVoice]
-        initialState.languages = ["en"]
-        initialState.selectedLanguage = "en"
+        initialState.languageCode = "en"
         initialState.selectedVoiceID = existingVoice.id
         initialState.isSelectionValid = true
 
@@ -344,7 +303,6 @@ final class TTSSelectionFeatureTests: XCTestCase {
 
         store.exhaustivity = .off
         store.dependencies.storageClient = .testNoop
-        store.dependencies.setupSessions = .unimplemented
         store.dependencies.capabilitySessions = .noop
 
         let params = TTSParams(voiceID: existingVoice.id)
@@ -352,7 +310,7 @@ final class TTSSelectionFeatureTests: XCTestCase {
         let record = RoleSelectionRecord(
             capability: .tts,
             instanceId: instanceId,
-            resourceID: "en",
+            resourceID: existingVoice.id,
             paramsJSON: paramsData,
             updatedAt: Date(timeIntervalSince1970: 3_000)
         )
@@ -375,7 +333,6 @@ final class TTSSelectionFeatureTests: XCTestCase {
         await store.send(.capabilityEntryUpdated(entry)) { state in
             state.instanceId = instanceId
             state.provider = provider
-            state.selectedLanguage = record.resourceID
             state.selectedVoiceID = params.voiceID
             state.isSelectionValid = true
             state.error = nil
@@ -406,7 +363,6 @@ final class TTSSelectionFeatureTests: XCTestCase {
         }
         store.exhaustivity = .off
         store.dependencies.storageClient = .testNoop
-        store.dependencies.setupSessions = .unimplemented
         store.dependencies.capabilitySessions = .noop
 
         let failure = SessionFailure(
@@ -451,7 +407,7 @@ final class TTSSelectionFeatureTests: XCTestCase {
             selection: RoleSelectionRecord(
                 capability: .tts,
                 instanceId: instanceId,
-                resourceID: "en",
+                resourceID: "",
                 paramsJSON: Data(),
                 updatedAt: Date()
             ),
@@ -463,7 +419,6 @@ final class TTSSelectionFeatureTests: XCTestCase {
             TTSSelectionFeature()
         }
         store.exhaustivity = .off
-        store.dependencies.setupSessions = .unimplemented
         store.dependencies.storageClient = .testNoop
         let refreshCalls = LockIsolated<[Capability]>([])
         var capabilityClient = CapabilitySessionsClient.noop
@@ -476,8 +431,6 @@ final class TTSSelectionFeatureTests: XCTestCase {
             state.instanceId = instanceId
             state.provider = provider
             state.voices = []
-            state.languages = []
-            state.selectedLanguage = "en"
             state.selectedVoiceID = nil
             state.isSelectionValid = false
             state.isBusy = true
@@ -523,7 +476,7 @@ final class TTSSelectionFeatureTests: XCTestCase {
             selection: RoleSelectionRecord(
                 capability: .tts,
                 instanceId: instanceId,
-                resourceID: "en",
+                resourceID: "",
                 paramsJSON: Data(),
                 updatedAt: Date()
             ),
@@ -535,7 +488,6 @@ final class TTSSelectionFeatureTests: XCTestCase {
             TTSSelectionFeature()
         }
         store.exhaustivity = .off
-        store.dependencies.setupSessions = .unimplemented
         store.dependencies.storageClient = .testNoop
         let refreshCalls = LockIsolated<[Capability]>([])
         var capabilityClient = CapabilitySessionsClient.noop
@@ -548,8 +500,6 @@ final class TTSSelectionFeatureTests: XCTestCase {
             state.instanceId = instanceId
             state.provider = provider
             state.voices = []
-            state.languages = []
-            state.selectedLanguage = "en"
             state.selectedVoiceID = nil
             state.isSelectionValid = false
             state.isBusy = true
@@ -596,7 +546,6 @@ final class TTSSelectionFeatureTests: XCTestCase {
                 )
             )
         ) { state in
-            state.languages = ["en"]
             state.voices = voices
             state.isBusy = false
         }

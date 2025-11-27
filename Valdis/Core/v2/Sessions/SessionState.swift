@@ -6,6 +6,7 @@ struct SessionState: Equatable, Sendable {
     var phase: SessionPhase
     var failure: SessionFailure?
     var inventory: [CapabilityInventoryItem] = []
+    var supportedLanguages: [String]?
 
     var requiresConnection: Bool { provider?.requiresConnection ?? false }
     var requiresRealtime: Bool { provider?.requiresRealtime ?? false }

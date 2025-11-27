@@ -10,9 +10,26 @@ struct TtsVoiceListResponseEvent: Equatable, Sendable {
     }
 }
 
+struct TtsPlaybackStreamEvent: Equatable, Sendable {
+    enum Event: Equatable, Sendable {
+        case started
+        case finished
+        case cancelled
+    }
+
+    var synthesisID: UUID
+    var event: Event
+
+    init(synthesisID: UUID, event: Event) {
+        self.synthesisID = synthesisID
+        self.event = event
+    }
+}
+
 enum TtsSessionEvent: Equatable, Sendable {
     case connected
     case disconnected(RealtimeSessionDisconnection)
     case error(RealtimeErrorPayload)
     case voiceListResponse(TtsVoiceListResponseEvent)
+    case playback(TtsPlaybackStreamEvent)
 }
