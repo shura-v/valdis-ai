@@ -1,3 +1,7 @@
+## 2025-11-27 18:31 – ChatRootFeature speech pause/resume guards
+
+- ChatRootFeature now checks the audio pause flag before routing TTS events to ChatAudioFeature, and the new split ChatRootFeature test suite covers pause/resume wiring between speech and audio reducers.
+
 ## 2025-11-27 04:13 – STT pauses during TTS playback
 
 - `LiveAudioStreamTranscriber`/`WhisperTranscriberClient` gained pause/resume hooks, which `WhisperSttCapability` now exposes via `pauseTranscribe`/`resumeTranscribe`.
