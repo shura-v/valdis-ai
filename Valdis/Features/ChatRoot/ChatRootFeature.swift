@@ -153,8 +153,19 @@ struct ChatRootFeature {
             case let .audio(.delegate(.sendMessage(message))):
                 return .send(.conversation(.sendText(message)))
 
-            case .audio, .speech:
+            case .audio:
                 return .none
+
+            case let .speech(speechAction):
+                switch speechAction {
+                case .ttsEvent(.started):
+                    guard state.interaction == .audio else { return .none }
+                    return .send(.audio(.pauseForPlayback))
+                case .ttsEvent(.failed), .playbackFinished, .playbackFailed, .stop:
+                    return .send(.audio(.resumeForPlayback))
+                default:
+                    return .none
+                }
 
             case let .setInteraction(interaction):
                 let previousInteraction = state.interaction

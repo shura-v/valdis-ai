@@ -1,3 +1,23 @@
+## 2025-11-27 04:13 – STT pauses during TTS playback
+
+- `LiveAudioStreamTranscriber`/`WhisperTranscriberClient` gained pause/resume hooks, which `WhisperSttCapability` now exposes via `pauseTranscribe`/`resumeTranscribe`.
+- `ChatSpeechFeature` actions trigger ChatAudioFeature to pause STT whenever TTS starts speaking and resume once playback stops/fails, keeping Whisper from transcribing the assistant’s voice; the audio UI reuses the speech status to hide the “thinking” banner while TTS is active.
+
+## 2025-11-27 02:51 – Chat audio status banner
+
+- Replaced the transcript/error mini-feed in ChatAudioInteractionView with a single centered status banner (ultra-thin material) that shows “Waiting for speech…”, “Valdis is thinking…”, preparation progress, or TTS/LLM errors depending on the current audio/conversation state.
+- The audio renderer now hides the banner while Valdis is speaking, feeds the conversation state instead of message snapshots, and keeps STT errors + initialization inside the same banner.
+
+## 2025-11-27 02:31 – Chat audio stacked banners
+
+- ChatAudioInteractionRenderer now pulls the active conversation’s durable + temp messages so the audio UI can mirror the latest assistant replies alongside the user transcript.
+- ChatAudioInteractionView renders up to two stacked banners (user, assistant, or error) near the mic controls, automatically pushing older entries up and keeping the placeholder when nothing has been said yet.
+
+## 2025-11-27 02:21 – Chat audio banners unified
+
+- Extracted the conversation error banner into `ChatBannerView` and kept ChatConversationView rendering errors through the shared component.
+- ChatAudioInteractionView now surfaces both transcription text (ultra-thin material banner) and errors (red banner) right above the controls instead of a centered overlay.
+
 ## 2025-11-27 01:15 – TTS stops on context changes
 
 - Switching between text/audio chat modes now clears the playback key via `.speech(.stop)`, so audio replies halt as soon as the user leaves audio mode.

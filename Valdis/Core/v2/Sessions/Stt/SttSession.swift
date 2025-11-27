@@ -73,6 +73,28 @@ actor SttSession {
         try await capability.endTranscribe(transcriptionID: transcriptionID)
     }
 
+    func pauseTranscribe(transcriptionID: UUID) async throws {
+        try Task.checkCancellation()
+        guard currentTranscriptionID == transcriptionID else {
+            throw CapabilityError(
+                code: .transcriptionNotFound,
+                message: "No active transcription with id \(transcriptionID)."
+            )
+        }
+        try await capability.pauseTranscribe(transcriptionID: transcriptionID)
+    }
+
+    func resumeTranscribe(transcriptionID: UUID) async throws {
+        try Task.checkCancellation()
+        guard currentTranscriptionID == transcriptionID else {
+            throw CapabilityError(
+                code: .transcriptionNotFound,
+                message: "No active transcription with id \(transcriptionID)."
+            )
+        }
+        try await capability.resumeTranscribe(transcriptionID: transcriptionID)
+    }
+
     func events() -> AsyncStream<SttSessionEvent> {
         let identifier = UUID()
         let (stream, continuation) = AsyncStream.makeStream(

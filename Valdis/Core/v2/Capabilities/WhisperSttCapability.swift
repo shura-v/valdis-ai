@@ -183,6 +183,14 @@ final actor WhisperSttCapability: SttCapability {
         try await performEndTranscribe(transcriptionID: transcriptionID)
     }
 
+    nonisolated func pauseTranscribe(transcriptionID: UUID) async throws {
+        try await performPauseTranscribe(transcriptionID: transcriptionID)
+    }
+
+    nonisolated func resumeTranscribe(transcriptionID: UUID) async throws {
+        try await performResumeTranscribe(transcriptionID: transcriptionID)
+    }
+
     nonisolated func events() -> AsyncStream<SttSessionEvent> {
         AsyncStream(
             bufferingPolicy: .bufferingOldest(eventBufferLimit)
@@ -353,6 +361,26 @@ extension WhisperSttCapability {
             metadata: ["transcriptionId": .string(transcriptionID.uuidString)]
         )
         await transcriber.stopRecording()
+    }
+
+    fileprivate func performPauseTranscribe(transcriptionID: UUID) async throws {
+        try Task.checkCancellation()
+        guard let activeTranscriptionID, activeTranscriptionID == transcriptionID else { return }
+        logger.info(
+            "Pausing Whisper transcription",
+            metadata: ["transcriptionId": .string(transcriptionID.uuidString)]
+        )
+        await transcriber.pauseRecording()
+    }
+
+    fileprivate func performResumeTranscribe(transcriptionID: UUID) async throws {
+        try Task.checkCancellation()
+        guard let activeTranscriptionID, activeTranscriptionID == transcriptionID else { return }
+        logger.info(
+            "Resuming Whisper transcription",
+            metadata: ["transcriptionId": .string(transcriptionID.uuidString)]
+        )
+        try await transcriber.resumeRecording()
     }
 
     fileprivate struct StartConfiguration: Equatable, Sendable {

@@ -34,9 +34,13 @@ protocol SttCapability: Sendable {
     func listModels(_ request: SttModelListRequest) async throws
     func startTranscribe(_ request: SttTranscriptionRequest) async throws
     func endTranscribe(transcriptionID: UUID) async throws
+    func pauseTranscribe(transcriptionID: UUID) async throws
+    func resumeTranscribe(transcriptionID: UUID) async throws
     func events() -> AsyncStream<SttSessionEvent>
 }
 
 extension SttCapability {
     var supportedLanguages: [String]? { nil }
+    func pauseTranscribe(transcriptionID _: UUID) async throws {}
+    func resumeTranscribe(transcriptionID _: UUID) async throws {}
 }
