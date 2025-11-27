@@ -86,7 +86,7 @@ public actor LiveAudioStreamTranscriber {
         decodingOptions: DecodingOptions,
         silenceThreshold: Float = 0.3,
         compressionCheckWindow: Int = 60,
-        silenceDelay: Duration = .milliseconds(500),
+        silenceDelay: Duration = .milliseconds(1_200),
         pollIntervalNanoseconds: UInt64 = 100_000_000,
         eventHandler: LiveAudioStreamTranscriberCallback?
     ) {
