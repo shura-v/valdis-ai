@@ -160,8 +160,10 @@ struct ChatRootFeature {
                 switch speechAction {
                 case .ttsEvent(.started):
                     guard state.interaction == .audio else { return .none }
+                    guard state.audio.isPausedForPlayback == false else { return .none }
                     return .send(.audio(.pauseForPlayback))
                 case .ttsEvent(.failed), .playbackFinished, .playbackFailed, .stop:
+                    guard state.audio.isPausedForPlayback else { return .none }
                     return .send(.audio(.resumeForPlayback))
                 default:
                     return .none
