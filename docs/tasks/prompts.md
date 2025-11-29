@@ -45,6 +45,7 @@ func computeNumKeep(
 ## Prompts
 
 Для всех обычных ответов (когда ты вызываешь /api/chat "поговорить с ассистентом") схема такая:
+Язык `\(language)` достаем из AppSettings.
 
 ```
 "messages": [

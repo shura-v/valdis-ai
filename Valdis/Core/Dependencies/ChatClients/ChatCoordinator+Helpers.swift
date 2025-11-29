@@ -2,13 +2,6 @@ import Foundation
 import Logging
 
 extension ChatCoordinator {
-    internal func composePrompt(from items: [ConversationItemsCreateEvent.Item]) -> String {
-        items
-            .map { $0.text.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { $0.isEmpty == false }
-            .joined(separator: "\n\n")
-    }
-
     internal func clear(conversationID: UUID, responseID: UUID) {
         guard responses.removeValue(forKey: responseID) != nil else {
             if let stored = activeResponses[conversationID], stored == responseID {
