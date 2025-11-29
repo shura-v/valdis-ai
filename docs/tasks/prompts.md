@@ -4,8 +4,8 @@
 
 ```
 "options": {
-  "num_ctx": 8192,
-  "num_keep": ... // use TiktokenSwift
+  "num_ctx": 8192,
+  "num_keep": ... // use TiktokenSwift
 }
 ```
 
@@ -48,15 +48,23 @@ func computeNumKeep(
 
 ```
 "messages": [
-  { "role": "system", "content": GLOBAL_PROMPT },
-  { "role": "system", "content": TEXT_OR_VOICE_PROMPT },   // в зависимости от режима
-  { "role": "system", "content": USER_CUSTOM_PROMPT },      // если пользователь задал свои инструкции, пока этого нет, но нужно заложить аргумент в класс, чтобы это было пока пустой строкой. Не добавляем, если пустая строка (на данном этапе третий промпт не шлем, но закладываем в архитектуру)
-  // дальше история:
-  { "role": "user", "content": "..." },
-  { "role": "assistant", "content": "..." },
-  ...
+  { "role": "system", "content": GLOBAL_PROMPT },
+  // + mode prompt (если режим его требует, см. ниже)
+  // + USER_CUSTOM_PROMPT   // добавляем только если не пустой
+  // дальше история:
+  { "role": "user", "content": "..." },
+  { "role": "assistant", "content": "..." },
+  ...
 ]
 ```
+
+### Комбинации промптов
+
+- Title: `GLOBAL_PROMPT` + `TITLE_PROMPT` (без `USER_CUSTOM_PROMPT`).
+- Text: `GLOBAL_PROMPT` (+ `USER_CUSTOM_PROMPT`, когда появится).
+- Voice: `GLOBAL_PROMPT` + `VOICE_PROMPT` (+ `USER_CUSTOM_PROMPT`, когда появится).
+
+`USER_CUSTOM_PROMPT` лежит в `LLMParams`, сейчас он будет пустой строкой или `nil` и нигде не задаётся — просто держим аргумент про запас.
 
 ### Global prompt (not only Ollama)
 
@@ -81,7 +89,7 @@ Output rules:
 - Respond only with the title text.
 - No quotes, no emojis, no formatting.
 - Write the title in the \(language) language.
-- Do not mention "user" or "assistant" in the title.```
+- Do not mention "user" or "assistant" in the title.
 ```
 
 ### Mode prompt: Voice
@@ -102,25 +110,3 @@ Core rules:
 - Do not add meta-comments about the format of your answer. Just speak naturally and go straight to the point.
 ```
 
-## Model loading/unloading
-
-### Load model
-
-If an empty prompt is provided, the model will be loaded into memory.
-
-```shell
-curl http://localhost:11434/api/generate -d '{
-  "model": "llama3.2"
-}'
-```
-
-### Unload model
-
-If an empty prompt is provided and the `keep_alive` parameter is set to `0`, a model will be unloaded from memory.
-
-```shell
-curl http://localhost:11434/api/generate -d '{
-  "model": "llama3.2",
-  "keep_alive": 0
-}'
-```
