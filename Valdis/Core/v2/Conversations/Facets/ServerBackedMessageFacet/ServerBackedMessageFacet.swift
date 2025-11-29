@@ -4,7 +4,6 @@ import Logging
 actor ServerBackedMessageFacet {
     internal let conversations: ConversationsClient
     internal let tempHistory: StorageTempHistoryClient
-    internal let chatClient: ChatClient
     internal let dateProvider: DateProvider
     internal let eventEmitter: any RealtimeEventEmitting
     internal let logger: Logger
@@ -17,7 +16,6 @@ actor ServerBackedMessageFacet {
     init(
         conversations: ConversationsClient,
         tempHistory: StorageTempHistoryClient,
-        chatClient: ChatClient,
         eventEmitter: any RealtimeEventEmitting,
         dateProvider: DateProvider = .live,
         logger: Logger = Logger(label: "Conversations.ServerBackedMessageFacet"),
@@ -26,7 +24,6 @@ actor ServerBackedMessageFacet {
     ) {
         self.conversations = conversations
         self.tempHistory = tempHistory
-        self.chatClient = chatClient
         self.eventEmitter = eventEmitter
         self.dateProvider = dateProvider
         self.logger = logger

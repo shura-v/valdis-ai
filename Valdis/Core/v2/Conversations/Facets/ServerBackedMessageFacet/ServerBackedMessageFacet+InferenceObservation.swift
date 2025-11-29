@@ -102,21 +102,6 @@ extension ServerBackedMessageFacet {
         }
     }
 
-    internal func sessionState(for provider: ProviderSnapshot) async -> SessionState? {
-        do {
-            return try await inferenceSessions.withActiveSession(
-                capability: .llm
-            ) { state -> SessionState? in
-                guard let linkedProvider = state.provider, linkedProvider.id == provider.id else {
-                    return nil
-                }
-                return state
-            }
-        } catch {
-            return nil
-        }
-    }
-
     internal func observeSessionStateChanges() async {
         let stream = capabilitySessions.observe(.llm)
         for await state in stream {
@@ -144,6 +129,46 @@ extension ServerBackedMessageFacet {
                 "Session transitioned away from connected; clearing tracked submissions",
                 metadata: ["reason": .string("session_transition")]
             )
+        }
+    }
+
+    internal func resolveSessionState(
+        for provider: ProviderSnapshot,
+        conversationId: UUID
+    ) async throws -> SessionState {
+        guard let state = await inferenceSessions.current(.llm) else {
+            throw InferenceSessionsError.sessionUnavailable(.llm)
+        }
+
+        guard let sessionProvider = state.provider else {
+            throw InferenceSessionsError.providerUnavailable(.llm)
+        }
+
+        guard sessionProvider.id == provider.id else {
+            throw InferenceSessionsError.providerUnavailable(.llm)
+        }
+
+        guard state.phase == .connected else {
+            throw InferenceSessionsError.sessionNotConnected(.llm)
+        }
+
+        return state
+    }
+
+    internal func handleSessionResolutionError(
+        conversationId: UUID,
+        error: Error
+    ) async {
+        guard let inferenceError = error as? InferenceSessionsError else {
+            await handleSubmissionFailure(conversationId: conversationId, error: error)
+            return
+        }
+
+        switch inferenceError {
+        case .sessionUnavailable, .sessionNotConnected:
+            await handleSessionUnavailable(conversationId: conversationId)
+        case .providerUnavailable, .unsupportedCapability:
+            await handleSubmissionFailure(conversationId: conversationId, error: inferenceError)
         }
     }
 }
