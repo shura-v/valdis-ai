@@ -268,7 +268,6 @@ struct RealValdisApp: App {
             let serverBackedMessageFacetActor = ServerBackedMessageFacet(
                 conversations: conversationsClient,
                 tempHistory: storageClient.tempHistory,
-                chatClient: chatClient,
                 eventEmitter: eventEmitter,
                 dateProvider: .live,
                 capabilitySessions: capabilitySessionsClient,

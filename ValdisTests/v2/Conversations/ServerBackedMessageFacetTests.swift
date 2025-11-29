@@ -8,12 +8,9 @@ final class ServerBackedMessageFacetTests: XCTestCase {
         let storage = try Storage.makeInMemoryTestStorage()
         let storageClient = StorageClient.live(storage: storage)
         let conversationsClient = ConversationsClient.live(storageClient: storageClient)
-        let recorder = ChatClientRecorder()
-        let chatClient = recorder.makeClient()
         let facet = ServerBackedMessageFacet(
             conversations: conversationsClient,
             tempHistory: storageClient.tempHistory,
-            chatClient: chatClient,
             eventEmitter: NoopEventEmitter(),
             dateProvider: .init(now: { Date(timeIntervalSince1970: 1_700_000_000) })
         )
@@ -64,22 +61,23 @@ final class ServerBackedMessageFacetTests: XCTestCase {
         XCTAssertEqual(updated?.state, .streaming)
     }
 
-    func testSubmitDispatchesThroughChatClient() async throws {
+    func testSubmitDispatchesInferenceCommand() async throws {
         let storage = try Storage.makeInMemoryTestStorage()
         let storageClient = StorageClient.live(storage: storage)
         let conversationsClient = ConversationsClient.live(storageClient: storageClient)
-        let recorder = ChatClientRecorder()
-        let chatClient = recorder.makeClient()
+        let provider = makeServerBackedSnapshot()
+        let sessionState = makeSessionState(provider: provider)
+        let inferenceRecorder = InferenceSessionsRecorder(states: [sessionState])
+        let inferenceSessions = inferenceRecorder.makeClient()
         let facet = ServerBackedMessageFacet(
             conversations: conversationsClient,
             tempHistory: storageClient.tempHistory,
-            chatClient: chatClient,
             eventEmitter: NoopEventEmitter(),
-            dateProvider: .init(now: { Date(timeIntervalSince1970: 1_700_000_000) })
+            dateProvider: .init(now: { Date(timeIntervalSince1970: 1_700_000_000) }),
+            inferenceSessions: inferenceSessions
         )
 
         let conversationID = UUID()
-        let provider = makeServerBackedSnapshot()
         let createdAt = Date(timeIntervalSince1970: 1_700_000_100)
 
         try await facet.stage(
@@ -107,38 +105,34 @@ final class ServerBackedMessageFacetTests: XCTestCase {
             )
         )
 
-        let recorded = await recorder.recorded
-        XCTAssertEqual(recorded.count, 1)
-        XCTAssertEqual(recorded.first?.itemsEvent.conversation_id, conversationID)
-        XCTAssertEqual(recorded.first?.itemsEvent.items.first?.id, messageID)
-        XCTAssertEqual(recorded.first?.itemsEvent.request_id, messageID)
-        XCTAssertNil(recorded.first?.responseEnvelope?.reply_to)
-        XCTAssertEqual(recorded.first?.responseEnvelope?.response_id, responseID)
-        XCTAssertEqual(recorded.first?.responseEnvelope?.model, "gpt")
-
-        let recordedProviders = await recorder.recordedProviders
-        XCTAssertEqual(recordedProviders[conversationID]?.id, provider.id)
+        let commands = await inferenceRecorder.commands
+        XCTAssertEqual(commands.count, 1)
+        XCTAssertEqual(commands.first?.request.conversationID, conversationID)
+        XCTAssertEqual(commands.first?.request.items.first?.id, messageID)
+        XCTAssertEqual(commands.first?.request.modelID, "gpt")
+        XCTAssertEqual(commands.first?.request.responseID, responseID)
+        XCTAssertEqual(commands.first?.sessionState.provider?.id, provider.id)
 
         let snapshot = try await storage.conversations.snapshot(conversationID)
         XCTAssertEqual(snapshot?.state, .idle)
     }
 
-    func testResumeResponseDispatchesThroughChatClient() async throws {
+    func testResumeResponseDispatchesInferenceCommand() async throws {
         let storage = try Storage.makeInMemoryTestStorage()
         let storageClient = StorageClient.live(storage: storage)
         let conversationsClient = ConversationsClient.live(storageClient: storageClient)
-        let recorder = ChatClientRecorder()
-        let chatClient = recorder.makeClient()
+        let provider = makeServerBackedSnapshot()
+        let sessionState = makeSessionState(provider: provider)
+        let inferenceRecorder = InferenceSessionsRecorder(states: [sessionState])
         let facet = ServerBackedMessageFacet(
             conversations: conversationsClient,
             tempHistory: storageClient.tempHistory,
-            chatClient: chatClient,
             eventEmitter: NoopEventEmitter(),
-            dateProvider: .init(now: { Date(timeIntervalSince1970: 1_700_000_200) })
+            dateProvider: .init(now: { Date(timeIntervalSince1970: 1_700_000_200) }),
+            inferenceSessions: inferenceRecorder.makeClient()
         )
 
         let conversationID = UUID()
-        let provider = makeServerBackedSnapshot()
 
         let resumeRequest = ServerBackedResponseResumeRequest(
             provider: provider,
@@ -151,29 +145,30 @@ final class ServerBackedMessageFacetTests: XCTestCase {
         )
 
         try await facet.resumeResponse(resumeRequest)
-        let recorded = await recorder.recordedResumes
-        XCTAssertEqual(recorded.count, 1)
-        XCTAssertEqual(recorded.first?.conversation_id, conversationID)
-        XCTAssertEqual(recorded.first?.request_id, resumeRequest.requestID)
-        XCTAssertEqual(recorded.first?.response_id, resumeRequest.responseID)
+        try await Task.sleep(nanoseconds: 20_000_000)
+        let resumeCommands = await inferenceRecorder.resumeCommands
+        XCTAssertEqual(resumeCommands.count, 1)
+        XCTAssertEqual(resumeCommands.first?.request.conversationID, conversationID)
+        XCTAssertEqual(resumeCommands.first?.request.requestID, resumeRequest.requestID)
+        XCTAssertEqual(resumeCommands.first?.request.responseID, resumeRequest.responseID)
     }
 
     func testSubmitAnchorsResponseToNewestBufferedMessage() async throws {
         let storage = try Storage.makeInMemoryTestStorage()
         let storageClient = StorageClient.live(storage: storage)
         let conversationsClient = ConversationsClient.live(storageClient: storageClient)
-        let recorder = ChatClientRecorder()
-        let chatClient = recorder.makeClient()
+        let provider = makeServerBackedSnapshot()
+        let sessionState = makeSessionState(provider: provider)
+        let inferenceRecorder = InferenceSessionsRecorder(states: [sessionState])
         let facet = ServerBackedMessageFacet(
             conversations: conversationsClient,
             tempHistory: storageClient.tempHistory,
-            chatClient: chatClient,
             eventEmitter: NoopEventEmitter(),
-            dateProvider: .init(now: { Date(timeIntervalSince1970: 1_700_000_500) })
+            dateProvider: .init(now: { Date(timeIntervalSince1970: 1_700_000_500) }),
+            inferenceSessions: inferenceRecorder.makeClient()
         )
 
         let conversationID = UUID()
-        let provider = makeServerBackedSnapshot()
         let firstMessageID = UUID()
         let secondMessageID = UUID()
         let createdAt = Date(timeIntervalSince1970: 1_700_000_500)
@@ -217,146 +212,98 @@ final class ServerBackedMessageFacetTests: XCTestCase {
             )
         )
 
-        let recorded = await recorder.recorded
-        XCTAssertEqual(recorded.count, 1)
-        XCTAssertNil(recorded.first?.responseEnvelope?.reply_to)
-        XCTAssertEqual(recorded.first?.itemsEvent.items.map(\.id), [firstMessageID, secondMessageID])
+        let commands = await inferenceRecorder.commands
+        XCTAssertEqual(commands.count, 1)
+        XCTAssertEqual(commands.first?.request.items.map(\.id), [firstMessageID, secondMessageID])
+        XCTAssertEqual(commands.first?.request.replyToMessageID, secondMessageID)
     }
 
-    func testSubmitReacquiresSessionAfterReconnect() async throws {
+    func testSubmitFetchesSessionForEachRequest() async throws {
         let storage = try Storage.makeInMemoryTestStorage()
         let storageClient = StorageClient.live(storage: storage)
         let conversationsClient = ConversationsClient.live(storageClient: storageClient)
         let provider = makeServerBackedSnapshot()
 
-        let firstSession = makeSessionState(provider: provider)
-        let secondSession = makeSessionState(provider: provider)
-        let leaseQueue = SessionLeaseQueue(states: [firstSession, secondSession])
-        let contextRecorder = SessionContextRecorder()
-
-        let chatClient = ChatClient(
-            setConversationContext: { conversationID, provider, session in
-                await contextRecorder.record(
-                    conversationID: conversationID,
-                    provider: provider,
-                    session: session
-                )
-            },
-            submit: { itemsEvent in
-                _ = itemsEvent
-                let responseID = itemsEvent.create_response?.response_id ?? UUID()
-                return Task {
-                    .cancelled(
-                        ConversationResponseCancelledEvent(
-                            conversationID: itemsEvent.conversation_id,
-                            responseID: responseID,
-                            updatedAt: Date()
-                        )
-                    )
-                }
-            },
-            resume: { responseEvent in
-                Task {
-                    .cancelled(
-                        ConversationResponseCancelledEvent(
-                            conversationID: responseEvent.conversation_id,
-                            responseID: responseEvent.response_id,
-                            updatedAt: Date()
-                        )
-                    )
-                }
-            },
-            cancelActive: { _ in },
-            requiresConnection: { _ in false },
-            reset: {}
-        )
-
-        let inferenceSessions = InferenceSessionsClient(
-            current: { _ in nil },
-            observeStream: { _, _ in AsyncStream { $0.finish() } },
-            withSession: { capability, body in
-                guard capability == .llm else { return }
-                let (session, state) = try await leaseQueue.nextSession()
-                try await body(session, state)
-            },
-        runInference: { command in
-            .cancelled(
-                ConversationResponseCancelledEvent(
-                    conversationID: command.request.conversationID,
-                    responseID: command.request.responseID,
-                    updatedAt: Date()
-                )
-            )
-        },
-        resumeInference: { command in
-            .cancelled(
-                ConversationResponseCancelledEvent(
-                    conversationID: command.request.conversationID,
-                    responseID: command.request.responseID,
-                    updatedAt: Date()
-                )
-            )
-        },
-        cancelInference: { _ in }
-    )
+        var firstSession = makeSessionState(provider: provider)
+        firstSession.inventory = [.llmModel(id: "first")]
+        var secondSession = makeSessionState(provider: provider)
+        secondSession.inventory = [.llmModel(id: "second")]
+        let inferenceRecorder = InferenceSessionsRecorder(states: [firstSession, secondSession])
 
         let facet = ServerBackedMessageFacet(
             conversations: conversationsClient,
             tempHistory: storageClient.tempHistory,
-            chatClient: chatClient,
             eventEmitter: NoopEventEmitter(),
             dateProvider: .init(now: { Date(timeIntervalSince1970: 1_700_001_200) }),
-            inferenceSessions: inferenceSessions
+            inferenceSessions: inferenceRecorder.makeClient()
         )
 
         let conversationID = UUID()
         let createdAt = Date(timeIntervalSince1970: 1_700_001_300)
-        let stagedMessageID = UUID()
 
         try await facet.stage(
             ServerBackedMessageStageRequest(
                 provider: provider,
                 conversationID: conversationID,
-                messageID: stagedMessageID,
+                messageID: UUID(),
                 text: "Hello",
                 createdAt: createdAt,
                 isNewConversation: true
             )
         )
 
-        let stagedSessions = await contextRecorder.sessions(for: conversationID)
-        XCTAssertEqual(stagedSessions.count, 1)
-        XCTAssertEqual(stagedSessions.first??.provider?.id, firstSession.provider?.id)
-
-        let requestID = UUID()
-        let responseID = UUID()
+        let firstRequestID = UUID()
+        let firstResponseID = UUID()
         _ = try await facet.submit(
             ServerBackedMessageSubmitRequest(
                 provider: provider,
                 conversationID: conversationID,
-                requestID: requestID,
-                responseID: responseID,
-                items: [.init(text: "Hi again", id: requestID)],
+                requestID: firstRequestID,
+                responseID: firstResponseID,
+                items: [.init(text: "Hi again", id: firstRequestID)],
                 model: "gpt",
                 params: nil
             )
         )
 
-        let recordedSessions = await contextRecorder.sessions(for: conversationID)
-        XCTAssertEqual(recordedSessions.count, 2)
-        XCTAssertEqual(recordedSessions.last??.provider?.id, secondSession.provider?.id)
+        try await facet.stage(
+            ServerBackedMessageStageRequest(
+                provider: provider,
+                conversationID: conversationID,
+                messageID: UUID(),
+                text: "Second",
+                createdAt: createdAt.addingTimeInterval(1),
+                isNewConversation: false
+            )
+        )
+
+        let secondRequestID = UUID()
+        let secondResponseID = UUID()
+        _ = try await facet.submit(
+            ServerBackedMessageSubmitRequest(
+                provider: provider,
+                conversationID: conversationID,
+                requestID: secondRequestID,
+                responseID: secondResponseID,
+                items: [.init(text: "Another", id: secondRequestID)],
+                model: "gpt",
+                params: nil
+            )
+        )
+
+        let commands = await inferenceRecorder.commands
+        XCTAssertEqual(commands.count, 2)
+        XCTAssertEqual(commands.first?.sessionState.inventory.first?.id, "first")
+        XCTAssertEqual(commands.last?.sessionState.inventory.first?.id, "second")
     }
 
     func testHandleMessageCreatedPromotesRecords() async throws {
         let storage = try Storage.makeInMemoryTestStorage()
         let storageClient = StorageClient.live(storage: storage)
         let conversationsClient = ConversationsClient.live(storageClient: storageClient)
-        let recorder = ChatClientRecorder()
-        let chatClient = recorder.makeClient()
         let facet = ServerBackedMessageFacet(
             conversations: conversationsClient,
             tempHistory: storageClient.tempHistory,
-            chatClient: chatClient,
             eventEmitter: NoopEventEmitter(),
             dateProvider: .init(now: { Date(timeIntervalSince1970: 1_700_000_000) })
         )
@@ -396,12 +343,9 @@ final class ServerBackedMessageFacetTests: XCTestCase {
         let storage = try Storage.makeInMemoryTestStorage()
         let storageClient = StorageClient.live(storage: storage)
         let conversationsClient = ConversationsClient.live(storageClient: storageClient)
-        let recorder = ChatClientRecorder()
-        let chatClient = recorder.makeClient()
         let facet = ServerBackedMessageFacet(
             conversations: conversationsClient,
             tempHistory: storageClient.tempHistory,
-            chatClient: chatClient,
             eventEmitter: NoopEventEmitter(),
             dateProvider: .init(now: { Date(timeIntervalSince1970: 1_700_000_000) })
         )
@@ -458,7 +402,6 @@ final class ServerBackedMessageFacetTests: XCTestCase {
         let facet = ServerBackedMessageFacet(
             conversations: conversationsClient,
             tempHistory: storageClient.tempHistory,
-            chatClient: .testValue,
             eventEmitter: NoopEventEmitter(),
             dateProvider: .init(now: { Date(timeIntervalSince1970: 1_700_000_000) })
         )
@@ -505,52 +448,48 @@ final class ServerBackedMessageFacetTests: XCTestCase {
         let provider = makeServerBackedSnapshot()
         let eventEmitter = RecordingEventEmitter()
 
-        let chatClient = ChatClient(
-            setConversationContext: { _, _, _ in },
-            submit: { itemsEvent in
-                Task {
-                    let now = Date(timeIntervalSince1970: 1_700_005_000)
-                    let responseID = itemsEvent.create_response?.response_id ?? UUID()
-                    return .completed(
-                        message: ConversationItemAddedEvent(
-                            conversationID: itemsEvent.conversation_id,
-                            messageID: UUID(),
-                            seq: 1,
-                            role: .assistant,
-                            text: "Server response",
-                            createdAt: now,
-                            updatedAt: now
-                        ),
-                        completion: ConversationResponseCompletedEvent(
-                            conversationID: itemsEvent.conversation_id,
-                            responseID: responseID,
-                            updatedAt: now
-                        )
+        let sessionState = makeSessionState(provider: provider)
+        let inferenceSessions = InferenceSessionsClient(
+            current: { _ in sessionState },
+            observeStream: { _, _ in AsyncStream { $0.finish() } },
+            withSession: { _, _ in },
+            runInference: { command in
+                let now = Date(timeIntervalSince1970: 1_700_005_000)
+                return .completed(
+                    message: ConversationItemAddedEvent(
+                        conversationID: command.request.conversationID,
+                        messageID: UUID(),
+                        seq: 1,
+                        role: .assistant,
+                        text: "Server response",
+                        createdAt: now,
+                        updatedAt: now
+                    ),
+                    completion: ConversationResponseCompletedEvent(
+                        conversationID: command.request.conversationID,
+                        responseID: command.request.responseID,
+                        updatedAt: now
                     )
-                }
+                )
             },
-            resume: { _ in
-                Task {
-                    .cancelled(
-                        ConversationResponseCancelledEvent(
-                            conversationID: UUID(),
-                            responseID: UUID(),
-                            updatedAt: Date()
-                        )
+            resumeInference: { _ in
+                .cancelled(
+                    ConversationResponseCancelledEvent(
+                        conversationID: UUID(),
+                        responseID: UUID(),
+                        updatedAt: Date()
                     )
-                }
+                )
             },
-            cancelActive: { _ in },
-            requiresConnection: { _ in false },
-            reset: {}
+            cancelInference: { _ in }
         )
 
         let facet = ServerBackedMessageFacet(
             conversations: conversationsClient,
             tempHistory: storageClient.tempHistory,
-            chatClient: chatClient,
             eventEmitter: eventEmitter,
-            dateProvider: .init(now: { Date(timeIntervalSince1970: 1_700_005_000) })
+            dateProvider: .init(now: { Date(timeIntervalSince1970: 1_700_005_000) }),
+            inferenceSessions: inferenceSessions
         )
 
         let conversationID = UUID()
@@ -600,32 +539,30 @@ final class ServerBackedMessageFacetTests: XCTestCase {
         let storageClient = StorageClient.live(storage: storage)
         let conversationsClient = ConversationsClient.live(storageClient: storageClient)
         let provider = makeServerBackedSnapshot()
-
-        let chatClient = ChatClient(
-            setConversationContext: { _, _, _ in },
-            submit: { _ in throw CancellationError() },
-            resume: { _ in
-                Task {
-                    .cancelled(
-                        ConversationResponseCancelledEvent(
-                            conversationID: UUID(),
-                            responseID: UUID(),
-                            updatedAt: Date()
-                        )
+        let sessionState = makeSessionState(provider: provider)
+        let inferenceSessions = InferenceSessionsClient(
+            current: { _ in sessionState },
+            observeStream: { _, _ in AsyncStream { $0.finish() } },
+            withSession: { _, _ in },
+            runInference: { _ in throw CancellationError() },
+            resumeInference: { _ in
+                .cancelled(
+                    ConversationResponseCancelledEvent(
+                        conversationID: UUID(),
+                        responseID: UUID(),
+                        updatedAt: Date()
                     )
-                }
+                )
             },
-            cancelActive: { _ in },
-            requiresConnection: { _ in false },
-            reset: {}
+            cancelInference: { _ in }
         )
 
         let facet = ServerBackedMessageFacet(
             conversations: conversationsClient,
             tempHistory: storageClient.tempHistory,
-            chatClient: chatClient,
             eventEmitter: NoopEventEmitter(),
-            dateProvider: .init(now: { Date(timeIntervalSince1970: 1_700_000_300) })
+            dateProvider: .init(now: { Date(timeIntervalSince1970: 1_700_000_300) }),
+            inferenceSessions: inferenceSessions
         )
 
         let conversationID = UUID()
@@ -643,24 +580,18 @@ final class ServerBackedMessageFacetTests: XCTestCase {
             )
         )
 
-        do {
-            _ = try await facet.submit(
-                ServerBackedMessageSubmitRequest(
-                    provider: provider,
-                    conversationID: conversationID,
-                    requestID: UUID(),
-                    responseID: UUID(),
-                    items: [.init(text: "Hello", id: messageID)],
-                    model: "gpt",
-                    params: nil
-                )
+        _ = try await facet.submit(
+            ServerBackedMessageSubmitRequest(
+                provider: provider,
+                conversationID: conversationID,
+                requestID: UUID(),
+                responseID: UUID(),
+                items: [.init(text: "Hello", id: messageID)],
+                model: "gpt",
+                params: nil
             )
-            XCTFail("Expected cancellation")
-        } catch is CancellationError {
-            // expected
-        } catch {
-            XCTFail("Unexpected error: \(error)")
-        }
+        )
+        try await Task.sleep(nanoseconds: 20_000_000)
 
         let snapshot = try await storage.conversations.snapshot(conversationID)
         XCTAssertEqual(snapshot?.state, .idle)
@@ -671,33 +602,36 @@ final class ServerBackedMessageFacetTests: XCTestCase {
         let storageClient = StorageClient.live(storage: storage)
         let conversationsClient = ConversationsClient.live(storageClient: storageClient)
         let provider = makeServerBackedSnapshot()
-
-        let chatClient = ChatClient(
-            setConversationContext: { _, _, _ in },
-            submit: { itemsEvent in
-                throw ChatClientError.sessionUnavailable(conversationID: itemsEvent.conversation_id)
-            },
-            resume: { _ in
-                Task {
-                    .cancelled(
-                        ConversationResponseCancelledEvent(
-                            conversationID: UUID(),
-                            responseID: UUID(),
-                            updatedAt: Date()
-                        )
+        let inferenceSessions = InferenceSessionsClient(
+            current: { _ in nil },
+            observeStream: { _, _ in AsyncStream { $0.finish() } },
+            withSession: { _, _ in },
+            runInference: { _ in
+                .cancelled(
+                    ConversationResponseCancelledEvent(
+                        conversationID: UUID(),
+                        responseID: UUID(),
+                        updatedAt: Date()
                     )
-                }
+                )
             },
-            cancelActive: { _ in },
-            requiresConnection: { _ in true },
-            reset: {}
+            resumeInference: { _ in
+                .cancelled(
+                    ConversationResponseCancelledEvent(
+                        conversationID: UUID(),
+                        responseID: UUID(),
+                        updatedAt: Date()
+                    )
+                )
+            },
+            cancelInference: { _ in }
         )
 
         let facet = ServerBackedMessageFacet(
             conversations: conversationsClient,
             tempHistory: storageClient.tempHistory,
-            chatClient: chatClient,
-            eventEmitter: NoopEventEmitter()
+            eventEmitter: NoopEventEmitter(),
+            inferenceSessions: inferenceSessions
         )
 
         let conversationID = UUID()
@@ -728,7 +662,7 @@ final class ServerBackedMessageFacetTests: XCTestCase {
                 )
             )
             XCTFail("Expected session unavailable error")
-        } catch ChatClientError.sessionUnavailable {
+        } catch InferenceSessionsError.sessionUnavailable {
             // Expected
         } catch {
             XCTFail("Unexpected error: \(error)")
@@ -743,33 +677,39 @@ final class ServerBackedMessageFacetTests: XCTestCase {
         let storageClient = StorageClient.live(storage: storage)
         let conversationsClient = ConversationsClient.live(storageClient: storageClient)
         let provider = makeServerBackedSnapshot()
-
-        let chatClient = ChatClient(
-            setConversationContext: { _, _, _ in },
-            submit: { itemsEvent in
-                throw ChatClientError.sessionNotConnected(conversationID: itemsEvent.conversation_id)
-            },
-            resume: { _ in
-                Task {
-                    .cancelled(
-                        ConversationResponseCancelledEvent(
-                            conversationID: UUID(),
-                            responseID: UUID(),
-                            updatedAt: Date()
-                        )
+        var connectingSession = makeSessionState(provider: provider)
+        connectingSession.phase = .connecting
+        let pendingSession = connectingSession
+        let inferenceSessions = InferenceSessionsClient(
+            current: { _ in pendingSession },
+            observeStream: { _, _ in AsyncStream { $0.finish() } },
+            withSession: { _, _ in },
+            runInference: { _ in
+                .cancelled(
+                    ConversationResponseCancelledEvent(
+                        conversationID: UUID(),
+                        responseID: UUID(),
+                        updatedAt: Date()
                     )
-                }
+                )
             },
-            cancelActive: { _ in },
-            requiresConnection: { _ in true },
-            reset: {}
+            resumeInference: { _ in
+                .cancelled(
+                    ConversationResponseCancelledEvent(
+                        conversationID: UUID(),
+                        responseID: UUID(),
+                        updatedAt: Date()
+                    )
+                )
+            },
+            cancelInference: { _ in }
         )
 
         let facet = ServerBackedMessageFacet(
             conversations: conversationsClient,
             tempHistory: storageClient.tempHistory,
-            chatClient: chatClient,
-            eventEmitter: NoopEventEmitter()
+            eventEmitter: NoopEventEmitter(),
+            inferenceSessions: inferenceSessions
         )
 
         let conversationID = UUID()
@@ -800,7 +740,7 @@ final class ServerBackedMessageFacetTests: XCTestCase {
                 )
             )
             XCTFail("Expected session not connected error")
-        } catch ChatClientError.sessionNotConnected {
+        } catch InferenceSessionsError.sessionNotConnected {
             // expected
         } catch {
             XCTFail("Unexpected error: \(error)")
@@ -844,71 +784,6 @@ private func makeSessionState(
         failure: nil
     )
 }
-
-private func makeTestLlmSession(for state: SessionState) -> LlmSession {
-    let provider = state.provider ?? makeServerBackedSnapshot()
-    return LlmSession(
-        snapshot: provider,
-        capability: TestServerFacetLlmCapability(),
-        policy: SessionPolicy()
-    )
-}
-
-private actor SessionLeaseQueue {
-    private var states: [SessionState]
-
-    init(states: [SessionState]) {
-        self.states = states
-    }
-
-    func nextSession() throws -> (LlmSession, SessionState) {
-        guard states.isEmpty == false else {
-            throw InferenceSessionsError.sessionUnavailable(.llm)
-        }
-
-        let state = states.removeFirst()
-        return (makeTestLlmSession(for: state), state)
-    }
-}
-
-private actor SessionContextRecorder {
-    private var sessions: [UUID: [SessionState?]] = [:]
-
-    func record(
-        conversationID: UUID,
-        provider: ProviderSnapshot,
-        session: SessionState?
-    ) {
-        _ = provider
-        sessions[conversationID, default: []].append(session)
-    }
-
-    func sessions(for conversationID: UUID) -> [SessionState?] {
-        sessions[conversationID] ?? []
-    }
-}
-
-private struct TestServerFacetLlmCapability: LlmCapability {
-    var modelProvisioning: ModelProvisioning? { nil }
-    var conversationsFacet: LlmConversationsFacet? { nil }
-
-    func listModels(_ request: LlmModelListRequest) async throws -> [String] {
-        _ = request
-        return []
-    }
-
-    func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
-        _ = request
-        throw CancellationError()
-    }
-
-    func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {
-        _ = cancellation
-    }
-}
-
-
-
 
 private actor RecordingEventEmitter: RealtimeEventEmitting {
     struct MessageRecord: Equatable, Sendable {
@@ -1004,79 +879,74 @@ private struct NoopEventEmitter: RealtimeEventEmitting {
     ) async {}
 }
 
-private actor ChatClientRecorder {
-    struct Submission {
-        var itemsEvent: ConversationItemsCreateEvent
-        var responseEnvelope: ConversationItemsCreateEvent.ResponseEnvelope?
+private actor InferenceSessionsRecorder {
+    private var pendingStates: [SessionState]
+    private let fallbackState: SessionState?
+    private var recordedCommands: [InferenceCommand] = []
+    private var recordedResumeCommands: [InferenceResumeCommand] = []
+
+    init(states: [SessionState]) {
+        self.pendingStates = states
+        self.fallbackState = states.last
     }
 
-    private var submissions: [Submission] = []
-    private var resumeEvents: [ConversationResponseCreateEvent] = []
-    private var providers: [UUID: ProviderSnapshot] = [:]
-
-    nonisolated func makeClient() -> ChatClient {
+    nonisolated func makeClient() -> InferenceSessionsClient {
         let recorder = self
-        return ChatClient(
-            setConversationContext: { conversationID, provider, _ in
-                await recorder.store(provider: provider, for: conversationID)
+        return InferenceSessionsClient(
+            current: { capability in
+                guard capability == .llm else { return nil }
+                return await recorder.nextState()
             },
-            submit: { itemsEvent in
-                await recorder.record(itemsEvent: itemsEvent)
-                let responseID = itemsEvent.create_response?.response_id ?? UUID()
-                return Task {
-                    .cancelled(
-                        ConversationResponseCancelledEvent(
-                            conversationID: itemsEvent.conversation_id,
-                            responseID: responseID,
-                            updatedAt: Date()
-                        )
-                    )
-                }
+            observeStream: { _, _ in AsyncStream { $0.finish() } },
+            withSession: { _, _ in },
+            runInference: { command in
+                await recorder.record(command: command)
+                return recorder.makeCancelledResult(
+                    conversationID: command.request.conversationID,
+                    responseID: command.request.responseID
+                )
             },
-            resume: { responseEvent in
-                await recorder.record(resume: responseEvent)
-                return Task {
-                    .cancelled(
-                        ConversationResponseCancelledEvent(
-                            conversationID: responseEvent.conversation_id,
-                            responseID: responseEvent.response_id,
-                            updatedAt: Date()
-                        )
-                    )
-                }
+            resumeInference: { command in
+                await recorder.record(resume: command)
+                return recorder.makeCancelledResult(
+                    conversationID: command.request.conversationID,
+                    responseID: command.request.responseID
+                )
             },
-            cancelActive: { _ in },
-            requiresConnection: { _ in false },
-            reset: {}
+            cancelInference: { _ in }
         )
     }
 
-    func store(provider: ProviderSnapshot, for conversationID: UUID) {
-        providers[conversationID] = provider
+    private func nextState() -> SessionState? {
+        if pendingStates.isEmpty {
+            return fallbackState
+        }
+        return pendingStates.removeFirst()
     }
 
-    func record(itemsEvent: ConversationItemsCreateEvent) {
-        submissions.append(
-            Submission(
-                itemsEvent: itemsEvent,
-                responseEnvelope: itemsEvent.create_response
+    private func record(command: InferenceCommand) {
+        recordedCommands.append(command)
+    }
+
+    private func record(resume command: InferenceResumeCommand) {
+        recordedResumeCommands.append(command)
+    }
+
+    nonisolated func makeCancelledResult(conversationID: UUID, responseID: UUID) -> LlmResponseResult {
+        .cancelled(
+            ConversationResponseCancelledEvent(
+                conversationID: conversationID,
+                responseID: responseID,
+                updatedAt: Date()
             )
         )
     }
 
-    func record(resume event: ConversationResponseCreateEvent) {
-        resumeEvents.append(event)
+    var commands: [InferenceCommand] {
+        get async { recordedCommands }
     }
 
-    var recorded: [Submission] {
-        get async { submissions }
-    }
-
-    var recordedResumes: [ConversationResponseCreateEvent] {
-        get async { resumeEvents }
-    }
-
-    var recordedProviders: [UUID: ProviderSnapshot] {
-        get async { providers }
+    var resumeCommands: [InferenceResumeCommand] {
+        get async { recordedResumeCommands }
     }
 }
