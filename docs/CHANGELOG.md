@@ -1,3 +1,7 @@
+## 2025-11-30 00:09 – Prompt mode combos documented
+
+- `docs/tasks/prompts.md` теперь описывает точные комбинации системных сообщений для текстового, голосового и title режимов и фиксирует, что будущий `USER_CUSTOM_PROMPT` хранится в `LLMParams`, но пока пуст.
+
 ## 2025-11-27 21:52 – Whisper silence gate lengthened
 
 - `LiveAudioStreamTranscriber` now waits ~1.2 s of silence before auto-flushing a chunk (was 0.5 s), so auto-submit doesn’t fire mid-thought.
