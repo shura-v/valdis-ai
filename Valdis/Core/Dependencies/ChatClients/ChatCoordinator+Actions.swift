@@ -34,18 +34,7 @@ extension ChatCoordinator {
             }
         }
 
-        let prompt = composePrompt(from: itemsEvent.items)
-        guard prompt.isEmpty == false else {
-            return Task {
-                .cancelled(
-                    ConversationResponseCancelledEvent(
-                        conversationID: itemsEvent.conversation_id,
-                        responseID: responseEnvelope.response_id,
-                        updatedAt: date()
-                    )
-                )
-            }
-        }
+        let prompt = itemsEvent.items.last?.text ?? ""
 
         guard let context = contexts[itemsEvent.conversation_id] else {
             throw ChatCoordinatorError.missingDescriptor(conversationID: itemsEvent.conversation_id)

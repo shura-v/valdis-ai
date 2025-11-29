@@ -1,3 +1,15 @@
+## 2025-11-30 01:37 – Remove ChatCoordinator plan captured
+
+- Added `docs/tasks/remove-chat-coordinator.md` documenting why `ChatCoordinator`/`ChatClient` are now redundant (loopback guard ensures server-backed providers run only when the local realtime server is off) and outlining the steps to route server-backed inference directly through the existing facets.
+
+## 2025-11-30 00:25 – Prompt guard removed from ChatCoordinator
+
+- Dropped the unused `composePrompt` helper and empty-prompt cancellation guard; `ChatCoordinator` now forwards the latest user text directly since the UI already trims/filters empty messages.
+
+## 2025-11-30 00:19 – Prompt orchestrator task drafted
+
+- Added `docs/tasks/prompt-orchestrator.md` outlining the unified PromptOrchestrator plan with references to `docs/tasks/prompts.md` and concrete integration steps for Ollama/local inference.
+
 ## 2025-11-30 00:09 – Prompt mode combos documented
 
 - `docs/tasks/prompts.md` теперь описывает точные комбинации системных сообщений для текстового, голосового и title режимов и фиксирует, что будущий `USER_CUSTOM_PROMPT` хранится в `LLMParams`, но пока пуст.
