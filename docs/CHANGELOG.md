@@ -1,3 +1,7 @@
+## 2025-12-01 01:19 – Title generation plan
+
+- Added `docs/tasks/title-generation.md`, outlining the auto-title requirements (idle chats with both roles, prompt orchestration in `.title` mode, rename via conversation commands) and the proposed `ConversationTitleGenerator` actor plus integration points.
+
 ## 2025-12-01 01:15 – Ollama unload lifecycle
 
 - `CapabilitySessionRegistry` now schedules Ollama model unloads whenever the `.llm` selection switches models/providers, logging success/failure, emitting `provider.model.lifecycle` realtime events, and forwarding the hook through `LlmCapability` / `LlmSession`.
