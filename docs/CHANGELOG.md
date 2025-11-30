@@ -1,7 +1,12 @@
+## 2025-11-30 23:07 – Prompt orchestrator task archived
+
+- Relocated the completed prompt orchestrator checklist into `docs/tasks/done/prompt-orchestrator.md` so the active tasks folder only lists pending work.
+- Updated earlier changelog entries to reference the new done-path, keeping historical links accurate.
+
 ## 2025-11-30 21:39 – PromptEnvelope contract documented
 
 - Documented the PromptOrchestrator → PromptEnvelope hand-off in `docs/architecture/inference.md`, spelling out that every inference path (local UI + server-backed) assembles the envelope once in `InferenceRunner` and that capability adapters never rebuild prompts on their own.
-- Marked the corresponding migration checkbox in `docs/tasks/prompt-orchestrator.md` and updated the earlier changelog entry to reflect that `OllamaPromptBuilder` no longer provides a legacy history fallback.
+- Marked the corresponding migration checkbox in `docs/tasks/done/prompt-orchestrator.md` and updated the earlier changelog entry to reflect that `OllamaPromptBuilder` no longer provides a legacy history fallback.
 
 ## 2025-11-30 21:05 – PromptMode flows through inference requests
 
@@ -30,7 +35,7 @@
 
 ## 2025-11-30 07:32 – Prompt orchestrator checklist updated
 
-- Converted sections 1–4 of `docs/tasks/prompt-orchestrator.md` into checkbox tasks, marking the existing base-contract types as complete and leaving the orchestrator/integration/test work unchecked for visibility.
+- Converted sections 1–4 of `docs/tasks/done/prompt-orchestrator.md` into checkbox tasks, marking the existing base-contract types as complete and leaving the orchestrator/integration/test work unchecked for visibility.
 
 ## 2025-11-30 05:05 – Setup docs refreshed
 
@@ -58,7 +63,7 @@
 
 ## 2025-11-30 00:19 – Prompt orchestrator task drafted
 
-- Added `docs/tasks/prompt-orchestrator.md` outlining the unified PromptOrchestrator plan with references to `docs/tasks/prompts.md` and concrete integration steps for Ollama/local inference.
+- Added `docs/tasks/done/prompt-orchestrator.md` outlining the unified PromptOrchestrator plan with references to `docs/tasks/prompts.md` and concrete integration steps for Ollama/local inference.
 
 ## 2025-11-30 00:09 – Prompt mode combos documented
 
