@@ -10,6 +10,13 @@ This document summarizes the current history pipeline after the Stage B migrat
 - The history pipeline must survive reconnects, provider switches, and offline resume without duplicating messages or losing cursor progress.
 - UI code should treat the history layer as passive: it triggers sync and displays storage contents, but temp replay and durability guarantees live inside the history clients.
 
+## Server-Backed Context
+
+- The primary consumer of this pipeline is the iPhone client operating in server-backed mode. The phone connects (typically via Tailscale) to the user’s Mac, which runs `RealtimeServerRunner`.
+- All history sync travels over that websocket connection. `RealtimeRoutes` deserialize `history.syncConversation` commands and call straight into the Mac’s `HistoryPipeline`; responses flow back over the same channel.
+- Because the Mac is still the single writer, remote devices never manipulate storage directly. They rely on the realtime channel both for inference (see `inference.md`) and for history sync; temp promotion/durable writes all happen locally on the Mac before results are streamed back.
+- While the server is running the local Mac UI still uses `LocalMessageFacet` directly, but the loopback guard prevents selecting the server-backed provider locally to avoid conflicting sessions.
+
 ## Key Components
 
 - **HistoryClient / HistoryPipeline** – orchestrates sync, persistent cursor management, and temp replay. It communicates with the server via command events (`history.syncConversation`) and handles durable storage writes.
