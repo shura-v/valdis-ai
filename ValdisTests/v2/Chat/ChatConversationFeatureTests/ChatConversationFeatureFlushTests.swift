@@ -43,35 +43,6 @@ final class ChatConversationFeatureFlushTests: XCTestCase {
             }
         )
 
-        let chatClient = ChatClient(
-            setConversationContext: { _, _, _ in },
-            submit: { _ in
-                Task {
-                    .cancelled(
-                        ConversationResponseCancelledEvent(
-                            conversationID: conversationID,
-                            responseID: UUID(),
-                            updatedAt: Date()
-                        )
-                    )
-                }
-            },
-            resume: { _ in
-                Task {
-                    .cancelled(
-                        ConversationResponseCancelledEvent(
-                            conversationID: conversationID,
-                            responseID: UUID(),
-                            updatedAt: Date()
-                        )
-                    )
-                }
-            },
-            cancelActive: { _ in },
-            requiresConnection: { _ in false },
-            reset: {}
-        )
-
         let localFacet = LocalMessageFacetClient(
             ingest: { _ in },
             startResponse: { _ in },
@@ -105,7 +76,6 @@ final class ChatConversationFeatureFlushTests: XCTestCase {
             $0.history = .noop
             $0.chatSettings = .testValue
             $0.chatSelection = selectionClient
-            $0.chat = chatClient
             $0.localMessageFacet = localFacet
             $0.serverBackedMessageFacet = .testValue
             $0.messages = messagesClient
@@ -209,7 +179,6 @@ final class ChatConversationFeatureFlushTests: XCTestCase {
             ChatConversationFeature()
         } withDependencies: {
             $0.chatSelection = selectionClient
-            $0.chat = .testValue
             $0.history = .noop
             $0.serverBackedMessageFacet = .testValue
             $0.localMessageFacet = localFacet
@@ -305,31 +274,10 @@ final class ChatConversationFeatureFlushTests: XCTestCase {
             }
         )
 
-        let chatClient = ChatClient(
-            setConversationContext: { _, _, _ in },
-            submit: { itemsEvent in
-                cancelledInferenceTask(itemsEvent: itemsEvent)
-            },
-            resume: { _ in
-                Task {
-                    .cancelled(
-                        ConversationResponseCancelledEvent(
-                            conversationID: conversationID,
-                            responseID: UUID(),
-                            updatedAt: Date()
-                        )
-                    )
-                }
-            },
-            cancelActive: { _ in },
-            requiresConnection: { _ in true },
-            reset: {}
-        )
-
         let facetClient = ServerBackedMessageFacetClient(
             stage: { _ in },
             submit: { _ in
-                throw ChatClientError.sessionNotConnected(conversationID: conversationID)
+                throw InferenceSessionsError.sessionNotConnected(.llm)
             },
             resumeResponse: { _ in },
             handleMessageCreated: { _ in },
@@ -352,7 +300,6 @@ final class ChatConversationFeatureFlushTests: XCTestCase {
             ChatConversationFeature()
         } withDependencies: {
             $0.chatSelection = selectionClient
-            $0.chat = chatClient
             $0.serverBackedMessageFacet = facetClient
             $0.localMessageFacet = .testValue
             $0.messages = .testValue
@@ -416,27 +363,6 @@ final class ChatConversationFeatureFlushTests: XCTestCase {
             }
         )
 
-        let chatClient = ChatClient(
-            setConversationContext: { _, _, _ in },
-            submit: { itemsEvent in
-                cancelledInferenceTask(itemsEvent: itemsEvent)
-            },
-            resume: { _ in
-                Task {
-                    .cancelled(
-                        ConversationResponseCancelledEvent(
-                            conversationID: conversationID,
-                            responseID: UUID(),
-                            updatedAt: Date()
-                        )
-                    )
-                }
-            },
-            cancelActive: { _ in },
-            requiresConnection: { _ in true },
-            reset: {}
-        )
-
         let submissions = LockIsolated<[ServerBackedMessageSubmitRequest]>([])
         let facetClient = ServerBackedMessageFacetClient(
             stage: { _ in },
@@ -474,7 +400,6 @@ final class ChatConversationFeatureFlushTests: XCTestCase {
             ChatConversationFeature()
         } withDependencies: {
             $0.chatSelection = selectionClient
-            $0.chat = chatClient
             $0.serverBackedMessageFacet = facetClient
             $0.localMessageFacet = .testValue
             $0.messages = .testValue
@@ -541,29 +466,6 @@ final class ChatConversationFeatureFlushTests: XCTestCase {
             }
         )
 
-        let submitCalled = LockIsolated(false)
-        let chatClient = ChatClient(
-            setConversationContext: { _, _, _ in },
-            submit: { itemsEvent in
-                submitCalled.setValue(true)
-                return cancelledInferenceTask(itemsEvent: itemsEvent)
-            },
-            resume: { _ in
-                Task {
-                    .cancelled(
-                        ConversationResponseCancelledEvent(
-                            conversationID: conversationID,
-                            responseID: UUID(),
-                            updatedAt: Date()
-                        )
-                    )
-                }
-            },
-            cancelActive: { _ in },
-            requiresConnection: { _ in true },
-            reset: {}
-        )
-
         let submissions = LockIsolated<[ServerBackedMessageSubmitRequest]>([])
         let facetClient = ServerBackedMessageFacetClient(
             stage: { _ in },
@@ -592,7 +494,6 @@ final class ChatConversationFeatureFlushTests: XCTestCase {
             ChatConversationFeature()
         } withDependencies: {
             $0.chatSelection = selectionClient
-            $0.chat = chatClient
             $0.serverBackedMessageFacet = facetClient
             $0.localMessageFacet = .testValue
             $0.messages = .testValue
@@ -670,27 +571,6 @@ final class ChatConversationFeatureFlushTests: XCTestCase {
             handleConversationDeleted: { _ in }
         )
 
-        let chatClient = ChatClient(
-            setConversationContext: { _, _, _ in },
-            submit: { itemsEvent in
-                cancelledInferenceTask(itemsEvent: itemsEvent)
-            },
-            resume: { _ in
-                Task {
-                    .cancelled(
-                        ConversationResponseCancelledEvent(
-                            conversationID: conversationID,
-                            responseID: UUID(),
-                            updatedAt: Date()
-                        )
-                    )
-                }
-            },
-            cancelActive: { _ in },
-            requiresConnection: { _ in true },
-            reset: {}
-        )
-
         let historyClient = HistoryClient(
             syncConversation: { _ in .success },
             state: { _ in .initial }
@@ -711,7 +591,6 @@ final class ChatConversationFeatureFlushTests: XCTestCase {
         } withDependencies: {
             $0.chatSettings = .testValue
             $0.chatSelection = selectionClient
-            $0.chat = chatClient
             $0.localMessageFacet = .testValue
             $0.serverBackedMessageFacet = serverFacet
             $0.conversations = .testValue
@@ -849,29 +728,6 @@ final class ChatConversationFeatureFlushTests: XCTestCase {
             }
         )
 
-        let submitCalled = LockIsolated(false)
-        let chatClient = ChatClient(
-            setConversationContext: { _, _, _ in },
-            submit: { itemsEvent in
-                submitCalled.setValue(true)
-                return cancelledInferenceTask(itemsEvent: itemsEvent)
-            },
-            resume: { _ in
-                Task {
-                    .cancelled(
-                        ConversationResponseCancelledEvent(
-                            conversationID: conversationID,
-                            responseID: UUID(),
-                            updatedAt: Date()
-                        )
-                    )
-                }
-            },
-            cancelActive: { _ in },
-            requiresConnection: { _ in true },
-            reset: {}
-        )
-
         let facetClient = ServerBackedMessageFacetClient(
             stage: { _ in },
             submit: { _ in
@@ -899,7 +755,6 @@ final class ChatConversationFeatureFlushTests: XCTestCase {
             ChatConversationFeature()
         } withDependencies: {
             $0.chatSelection = selectionClient
-            $0.chat = chatClient
             $0.serverBackedMessageFacet = facetClient
             $0.localMessageFacet = .testValue
             $0.messages = messagesClient
@@ -921,7 +776,6 @@ final class ChatConversationFeatureFlushTests: XCTestCase {
             state.presentedError = nil
         }
 
-        XCTAssertFalse(submitCalled.value)
         await store.finish()
     }
 
@@ -976,27 +830,6 @@ final class ChatConversationFeatureFlushTests: XCTestCase {
             state: { _ in .initial }
         )
 
-        let chatClient = ChatClient(
-            setConversationContext: { _, _, _ in },
-            submit: { itemsEvent in
-                cancelledInferenceTask(itemsEvent: itemsEvent)
-            },
-            resume: { _ in
-                Task {
-                    .cancelled(
-                        ConversationResponseCancelledEvent(
-                            conversationID: conversationID,
-                            responseID: UUID(),
-                            updatedAt: Date()
-                        )
-                    )
-                }
-            },
-            cancelActive: { _ in },
-            requiresConnection: { _ in true },
-            reset: {}
-        )
-
         var initialState = ChatConversationFeature.State()
         initialState.activeConversationId = conversationID
         initialState.historyPhase = .idle
@@ -1012,7 +845,6 @@ final class ChatConversationFeatureFlushTests: XCTestCase {
             ChatConversationFeature()
         } withDependencies: {
             $0.chatSelection = selectionClient
-            $0.chat = chatClient
             $0.history = historyClient
             $0.serverBackedMessageFacet = serverFacet
             $0.localMessageFacet = .testValue

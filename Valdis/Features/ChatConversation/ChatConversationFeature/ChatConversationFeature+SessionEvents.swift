@@ -190,7 +190,9 @@ extension ChatConversationFeature {
             }
             return effects.isEmpty ? .none : .merge(effects)
 
-        case .providerTagsResponse, .unknown:
+        case .conversationListResponse,
+             .providerTagsResponse,
+             .unknown:
             return .none
         }
     }

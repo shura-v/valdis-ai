@@ -19,7 +19,6 @@ final class ChatConversationFeatureHistoryTests: XCTestCase {
             $0.history = .noop
             $0.chatSettings = .testValue
             $0.chatSelection = .testValue
-            $0.chat = .testValue
             $0.localMessageFacet = .testValue
             $0.serverBackedMessageFacet = .testValue
         }
@@ -45,7 +44,6 @@ final class ChatConversationFeatureHistoryTests: XCTestCase {
             $0.history = .noop
             $0.chatSettings = .testValue
             $0.chatSelection = .testValue
-            $0.chat = .testValue
             $0.localMessageFacet = .testValue
             $0.serverBackedMessageFacet = .testValue
         }
@@ -78,7 +76,6 @@ final class ChatConversationFeatureHistoryTests: XCTestCase {
         } withDependencies: {
             $0.chatSettings = .testValue
             $0.chatSelection = .testValue
-            $0.chat = .testValue
             $0.serverBackedMessageFacet = .testValue
             $0.localMessageFacet = .testValue
             $0.messages = .testValue

@@ -29,6 +29,7 @@ final class ChatListFeatureTests: XCTestCase {
         let store = TestStore(initialState: ChatListFeature.State()) {
             ChatListFeature()
         }
+        let imported = LockIsolated<[ConversationDTO]?>(nil)
 
         store.dependencies.conversationCommands = .init(
             rename: { _, _ in },
@@ -41,6 +42,9 @@ final class ChatListFeatureTests: XCTestCase {
                     await listContinuation.store(continuation)
                 }
             }
+        }
+        store.dependencies.conversations.importConversations = { dtos in
+            await imported.withValue { $0 = dtos }
         }
         store.dependencies.uuid = IdGenerator { expectedRequestId }
 
@@ -61,24 +65,16 @@ final class ChatListFeatureTests: XCTestCase {
             conversations: snapshots.map(ConversationDTO.init)
         )
 
-        let expectedSummaries = snapshots
-            .sorted { lhs, rhs in
-                if lhs.lastActivityAt != rhs.lastActivityAt {
-                    return lhs.lastActivityAt > rhs.lastActivityAt
-                }
-                if lhs.createdAt != rhs.createdAt {
-                    return lhs.createdAt > rhs.createdAt
-                }
-                return lhs.id.uuidString.lowercased() < rhs.id.uuidString.lowercased()
-            }
-            .map { ChatListFeature.ConversationSummary($0.toDTO()) }
-
         await store.receive(.listResponse(expectedResponse)) { state in
             state.pendingRequestId = nil
             state.hasLoadedConversationList = true
-            state.conversations = IdentifiedArray(uniqueElements: expectedSummaries)
             state.status = .idle
         }
+
+        await store.finish()
+
+        let recorded = await imported.withValue { $0 }
+        XCTAssertEqual(recorded, expectedResponse.conversations)
     }
 
     func testLoadConversationsFailure() async {
@@ -160,6 +156,10 @@ final class ChatListFeatureTests: XCTestCase {
         store.dependencies.conversations.listOrderedByActivity = {
             []
         }
+        let imported = LockIsolated<[ConversationDTO]?>(nil)
+        store.dependencies.conversations.importConversations = { dtos in
+            await imported.withValue { $0 = dtos }
+        }
         store.dependencies.uuid = IdGenerator { expectedRequestId }
 
         await store.send(.sessionConnectivityChanged(connectedState)) {
@@ -179,11 +179,14 @@ final class ChatListFeatureTests: XCTestCase {
         await store.receive(.listResponse(expectedResponse)) { state in
             state.pendingRequestId = nil
             state.hasLoadedConversationList = true
-            state.conversations = []
             state.status = .idle
         }
 
+        await store.finish()
+
         XCTAssertEqual(capturedRequest.get(), expectedRequestId)
+        let recorded = await imported.withValue { $0 }
+        XCTAssertEqual(recorded?.count, 0)
     }
 
     func testRenameConfirmedUsesConversationCommands() async {

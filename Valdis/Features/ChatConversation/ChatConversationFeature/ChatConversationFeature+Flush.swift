@@ -11,7 +11,6 @@ extension ChatConversationFeature {
     ) -> Effect<Action> {
         guard items.isEmpty == false else { return .none }
         return .run { [
-            chatClient,
             chatSelection,
             localMessageFacet,
             serverBackedMessageFacet,
@@ -133,8 +132,7 @@ extension ChatConversationFeature {
                 return
             }
 
-            let requiresConnection = await chatClient.requiresConnection(conversationId)
-            if requiresConnection && isConnected == false {
+            if provider.requiresConnection && isConnected == false {
                 sendLogger.debug(
                     "flush_deferred_waiting_connection",
                     metadata: sendMetadata(
@@ -182,7 +180,7 @@ extension ChatConversationFeature {
                         result.messageIDs
                     )
                 )
-            } catch let error as ChatClientError {
+            } catch let error as InferenceSessionsError {
                 switch error {
                 case .sessionUnavailable, .sessionNotConnected:
                     sendLogger.debug(

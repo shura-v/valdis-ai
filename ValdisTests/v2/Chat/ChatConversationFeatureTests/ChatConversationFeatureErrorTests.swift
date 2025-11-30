@@ -48,27 +48,6 @@ final class ChatConversationFeatureErrorTests: XCTestCase {
             llmContext: { LlmSelectionContext(selection: nil, provider: provider) }
         )
 
-        let chatClient = ChatClient(
-            setConversationContext: { _, _, _ in },
-            submit: { itemsEvent in
-                cancelledInferenceTask(itemsEvent: itemsEvent)
-            },
-            resume: { _ in
-                Task {
-                    .cancelled(
-                        ConversationResponseCancelledEvent(
-                            conversationID: UUID(),
-                            responseID: UUID(),
-                            updatedAt: Date()
-                        )
-                    )
-                }
-            },
-            cancelActive: { _ in },
-            requiresConnection: { _ in true },
-            reset: {}
-        )
-
         let initialState = ChatConversationFeature.State(
 
             activeConversationId: conversationID,
@@ -85,7 +64,6 @@ final class ChatConversationFeatureErrorTests: XCTestCase {
             $0.conversations = .testValue
             $0.chatSettings = .testValue
             $0.chatSelection = selectionClient
-            $0.chat = chatClient
             $0.serverBackedMessageFacet = serverFacet
             $0.localMessageFacet = .testValue
         }
