@@ -35,7 +35,6 @@ final class ChatConversationFeatureGeneralTests: XCTestCase {
             ChatConversationFeature()
         } withDependencies: {
             $0.chatSelection = selectionClient
-            $0.chat = .testValue
             $0.serverBackedMessageFacet = .testValue
             $0.localMessageFacet = .testValue
             $0.chatSettings = .testValue
@@ -111,7 +110,6 @@ final class ChatConversationFeatureGeneralTests: XCTestCase {
             )
             $0.chatSelection = .testValue
             $0.chatSettings = .testValue
-            $0.chat = .testValue
             $0.serverBackedMessageFacet = .testValue
             $0.localMessageFacet = .testValue
             $0.messages = .testValue
@@ -170,7 +168,6 @@ final class ChatConversationFeatureGeneralTests: XCTestCase {
             $0.history = .noop
             $0.chatSelection = .testValue
             $0.chatSettings = .testValue
-            $0.chat = .testValue
             $0.serverBackedMessageFacet = .testValue
             $0.localMessageFacet = .testValue
             $0.messages = .testValue
@@ -214,7 +211,6 @@ final class ChatConversationFeatureGeneralTests: XCTestCase {
             $0.conversations = .testValue
             $0.chatSettings = .testValue
             $0.chatSelection = .testValue
-            $0.chat = .testValue
             $0.serverBackedMessageFacet = .testValue
         }
 

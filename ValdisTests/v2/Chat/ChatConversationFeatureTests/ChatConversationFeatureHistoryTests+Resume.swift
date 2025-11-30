@@ -75,7 +75,6 @@ extension ChatConversationFeatureHistoryTests {
         } withDependencies: {
             $0.chatSelection = selectionClient
             $0.chatSettings = .testValue
-            $0.chat = .testValue
             $0.serverBackedMessageFacet = .testValue
             $0.messages = messagesClient
             $0.localMessageFacet = LocalMessageFacetClient(
@@ -221,27 +220,6 @@ extension ChatConversationFeatureHistoryTests {
             handleConversationDeleted: { _ in }
         )
 
-        let chatClient = ChatClient(
-            setConversationContext: { _, _, _ in },
-            submit: { itemsEvent in
-                cancelledInferenceTask(itemsEvent: itemsEvent)
-            },
-            resume: { _ in
-                Task {
-                    .cancelled(
-                        ConversationResponseCancelledEvent(
-                            conversationID: UUID(),
-                            responseID: UUID(),
-                            updatedAt: Date()
-                        )
-                    )
-                }
-            },
-            cancelActive: { _ in },
-            requiresConnection: { _ in true },
-            reset: {}
-        )
-
         let sessionState = SessionState(
             capability: .llm,
             provider: provider,
@@ -263,7 +241,6 @@ extension ChatConversationFeatureHistoryTests {
         } withDependencies: {
             $0.chatSettings = .testValue
             $0.chatSelection = selectionClient
-            $0.chat = chatClient
             $0.localMessageFacet = .testValue
             $0.serverBackedMessageFacet = serverFacet
             $0.messages = messagesClient
@@ -368,31 +345,10 @@ extension ChatConversationFeatureHistoryTests {
             listOrderedByActivity: { [] }
         )
 
-        let chatClient = ChatClient(
-            setConversationContext: { _, _, _ in },
-            submit: { _ in
-                throw ChatClientError.sessionUnavailable(conversationID: conversationID)
-            },
-            resume: { _ in
-                Task {
-                    .cancelled(
-                        ConversationResponseCancelledEvent(
-                            conversationID: conversationID,
-                            responseID: UUID(),
-                            updatedAt: Date()
-                        )
-                    )
-                }
-            },
-            cancelActive: { _ in },
-            requiresConnection: { _ in true },
-            reset: {}
-        )
-
         let facetClient = ServerBackedMessageFacetClient(
             stage: { _ in },
             submit: { _ in
-                throw ChatClientError.sessionUnavailable(conversationID: conversationID)
+                throw InferenceSessionsError.sessionUnavailable(.llm)
             },
             resumeResponse: { _ in },
             handleMessageCreated: { _ in },
@@ -415,7 +371,6 @@ extension ChatConversationFeatureHistoryTests {
         } withDependencies: {
             $0.messages = messagesClient
             $0.chatSelection = selectionClient
-            $0.chat = chatClient
             $0.conversations = conversationsClient
             $0.serverBackedMessageFacet = facetClient
             $0.chatSettings = .testValue
@@ -477,31 +432,10 @@ extension ChatConversationFeatureHistoryTests {
             }
         )
 
-        let chatClient = ChatClient(
-            setConversationContext: { _, _, _ in },
-            submit: { _ in
-                throw ChatClientError.sessionNotConnected(conversationID: conversationID)
-            },
-            resume: { _ in
-                Task {
-                    .cancelled(
-                        ConversationResponseCancelledEvent(
-                            conversationID: conversationID,
-                            responseID: UUID(),
-                            updatedAt: Date()
-                        )
-                    )
-                }
-            },
-            cancelActive: { _ in },
-            requiresConnection: { _ in true },
-            reset: {}
-        )
-
         let facetClient = ServerBackedMessageFacetClient(
             stage: { _ in },
             submit: { _ in
-                throw ChatClientError.sessionNotConnected(conversationID: conversationID)
+                throw InferenceSessionsError.sessionNotConnected(.llm)
             },
             resumeResponse: { _ in },
             handleMessageCreated: { _ in },
@@ -524,7 +458,6 @@ extension ChatConversationFeatureHistoryTests {
         } withDependencies: {
             $0.messages = messagesClient
             $0.chatSelection = selectionClient
-            $0.chat = chatClient
             $0.conversations = .testValue
             $0.serverBackedMessageFacet = facetClient
             $0.chatSettings = .testValue
@@ -635,27 +568,6 @@ extension ChatConversationFeatureHistoryTests {
             handleConversationDeleted: { _ in }
         )
 
-        let chatClient = ChatClient(
-            setConversationContext: { _, _, _ in },
-            submit: { itemsEvent in
-                cancelledInferenceTask(itemsEvent: itemsEvent)
-            },
-            resume: { _ in
-                Task {
-                    .cancelled(
-                        ConversationResponseCancelledEvent(
-                            conversationID: conversationID,
-                            responseID: UUID(),
-                            updatedAt: Date()
-                        )
-                    )
-                }
-            },
-            cancelActive: { _ in },
-            requiresConnection: { _ in true },
-            reset: {}
-        )
-
         let store = TestStore(
             initialState: ChatConversationFeature.State(
 
@@ -668,7 +580,6 @@ extension ChatConversationFeatureHistoryTests {
         } withDependencies: {
             $0.chatSettings = .testValue
             $0.chatSelection = selectionClient
-            $0.chat = chatClient
             $0.localMessageFacet = .testValue
             $0.serverBackedMessageFacet = serverFacet
             $0.messages = messagesClient
@@ -772,27 +683,6 @@ extension ChatConversationFeatureHistoryTests {
             handleConversationDeleted: { _ in }
         )
 
-        let chatClient = ChatClient(
-            setConversationContext: { _, _, _ in },
-            submit: { itemsEvent in
-                cancelledInferenceTask(itemsEvent: itemsEvent)
-            },
-            resume: { _ in
-                Task {
-                    .cancelled(
-                        ConversationResponseCancelledEvent(
-                            conversationID: conversationID,
-                            responseID: UUID(),
-                            updatedAt: Date()
-                        )
-                    )
-                }
-            },
-            cancelActive: { _ in },
-            requiresConnection: { _ in true },
-            reset: {}
-        )
-
         let store = TestStore(
             initialState: ChatConversationFeature.State(
 
@@ -805,7 +695,6 @@ extension ChatConversationFeatureHistoryTests {
         } withDependencies: {
             $0.chatSettings = .testValue
             $0.chatSelection = selectionClient
-            $0.chat = chatClient
             $0.localMessageFacet = .testValue
             $0.serverBackedMessageFacet = serverFacet
             $0.messages = messagesClient
@@ -910,27 +799,6 @@ extension ChatConversationFeatureHistoryTests {
             handleConversationDeleted: { _ in }
         )
 
-        let chatClient = ChatClient(
-            setConversationContext: { _, _, _ in },
-            submit: { itemsEvent in
-                cancelledInferenceTask(itemsEvent: itemsEvent)
-            },
-            resume: { _ in
-                Task {
-                    .cancelled(
-                        ConversationResponseCancelledEvent(
-                            conversationID: conversationID,
-                            responseID: UUID(),
-                            updatedAt: Date()
-                        )
-                    )
-                }
-            },
-            cancelActive: { _ in },
-            requiresConnection: { _ in true },
-            reset: {}
-        )
-
         let store = TestStore(
             initialState: ChatConversationFeature.State(
 
@@ -943,7 +811,6 @@ extension ChatConversationFeatureHistoryTests {
         } withDependencies: {
             $0.chatSettings = .testValue
             $0.chatSelection = selectionClient
-            $0.chat = chatClient
             $0.localMessageFacet = .testValue
             $0.serverBackedMessageFacet = serverFacet
             $0.messages = messagesClient
