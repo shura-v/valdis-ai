@@ -13,20 +13,17 @@ struct ChatListFeature {
         }
 
         var status: Status
-        var conversations: IdentifiedArrayOf<ConversationSummary>
         var pendingRequestId: UUID?
         var hasLoadedConversationList: Bool
         var sessionState: SessionState?
 
         init(
             status: Status = .idle,
-            conversations: IdentifiedArrayOf<ConversationSummary> = [],
             pendingRequestId: UUID? = nil,
             hasLoadedConversationList: Bool = false,
             sessionState: SessionState? = nil
         ) {
             self.status = status
-            self.conversations = conversations
             self.pendingRequestId = pendingRequestId
             self.hasLoadedConversationList = hasLoadedConversationList
             self.sessionState = sessionState
@@ -34,38 +31,6 @@ struct ChatListFeature {
 
         var isConnected: Bool {
             sessionState?.isConnected ?? false
-        }
-    }
-
-    struct ConversationSummary: Equatable, Identifiable, Sendable {
-        var id: UUID
-        var title: String?
-        var createdAt: Date
-        var lastActivityAt: Date
-        var state: ConversationState
-
-        init(
-            id: UUID,
-            title: String?,
-            createdAt: Date,
-            lastActivityAt: Date,
-            state: ConversationState
-        ) {
-            self.id = id
-            self.title = title
-            self.createdAt = createdAt
-            self.lastActivityAt = lastActivityAt
-            self.state = state
-        }
-
-        init(_ dto: ConversationDTO) {
-            self.init(
-                id: dto.id,
-                title: dto.title,
-                createdAt: dto.created_at,
-                lastActivityAt: dto.last_activity_at,
-                state: dto.state
-            )
         }
     }
 
@@ -80,12 +45,6 @@ struct ChatListFeature {
         var type: String
     }
 
-    enum ConversationEvent: Equatable {
-        case created(ConversationSummary?)
-        case updated(ConversationSummary)
-        case deleted(UUID)
-    }
-
     @CasePathable
     enum Action: Equatable {
         case onAppear
@@ -94,7 +53,6 @@ struct ChatListFeature {
         case sessionConnectivityChanged(SessionState)
         case listResponse(ConversationListResponse)
         case listError(ConversationListError)
-        case conversationEvent(ConversationEvent)
         case renameConfirmed(id: UUID, title: String?)
         case deleteConfirmed(id: UUID)
         case _startListRequest(forceLoadingState: Bool)
@@ -160,11 +118,21 @@ struct ChatListFeature {
                 state.pendingRequestId = nil
                 state.hasLoadedConversationList = true
                 state.status = .idle
-                let summaries = response.conversations
-                    .map(ConversationSummary.init)
-                    .sorted(by: self.conversationSort)
-                state.conversations = IdentifiedArray(uniqueElements: summaries)
-                return .none
+                let conversations = self.conversations
+                let logger = self.logger
+                return .run { _ in
+                    do {
+                        try await conversations.importConversations(response.conversations)
+                    } catch {
+                        logger.error(
+                            "conversation_list_import_failed",
+                            metadata: [
+                                "requestId": .string(response.requestId.uuidString),
+                                "error": .string(String(describing: error))
+                            ]
+                        )
+                    }
+                }
 
             case let .listError(error):
                 guard error.requestId == state.pendingRequestId
@@ -175,37 +143,6 @@ struct ChatListFeature {
                 state.hasLoadedConversationList = false
                 state.status = .error(error.message)
                 return .cancel(id: CancelID.listRequest)
-
-            case let .conversationEvent(event):
-                switch event {
-                case let .created(summary):
-                    guard state.hasLoadedConversationList else {
-                        return .none
-                    }
-                    guard let summary else {
-                        state.hasLoadedConversationList = false
-                        return requestConversationList(
-                            state: &state,
-                            forceLoadingState: true
-                        )
-                    }
-                    upsertConversation(summary, into: &state.conversations)
-                    return .none
-
-                case let .updated(summary):
-                    guard state.hasLoadedConversationList else {
-                        return .none
-                    }
-                    upsertConversation(summary, into: &state.conversations)
-                    return .none
-
-                case let .deleted(id):
-                    guard state.hasLoadedConversationList else {
-                        return .none
-                    }
-                    state.conversations.remove(id: id)
-                    return .none
-                }
 
             case let .renameConfirmed(id, title):
                 let normalized: String?
@@ -292,27 +229,5 @@ struct ChatListFeature {
         forceLoadingState: Bool
     ) -> Effect<Action> {
         .send(._startListRequest(forceLoadingState: forceLoadingState))
-    }
-
-    private func upsertConversation(
-        _ summary: ConversationSummary,
-        into conversations: inout IdentifiedArrayOf<ConversationSummary>
-    ) {
-        if let index = conversations.index(id: summary.id) {
-            conversations[index] = summary
-        } else {
-            conversations.append(summary)
-        }
-        conversations.sort(by: self.conversationSort)
-    }
-
-    private func conversationSort(
-        _ lhs: ConversationSummary,
-        _ rhs: ConversationSummary
-    ) -> Bool {
-        if lhs.lastActivityAt == rhs.lastActivityAt {
-            return lhs.createdAt > rhs.createdAt
-        }
-        return lhs.lastActivityAt > rhs.lastActivityAt
     }
 }

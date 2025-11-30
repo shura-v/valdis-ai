@@ -11,8 +11,7 @@ This document captures the current shape of Valdis’s inference pipeline after 
 - **InferenceContextStore** – tracks active local inferences by `conversationId`. Connection identifiers are gone; session lifecycle decisions hinge on explicit provider/phase transitions.
 - **LocalMessageFacet** – entry point for local inference submissions. It normalises messages, updates conversation state to `.streaming`, and delegates execution to `InferenceRunner`.
 - **InferenceRunner** – orchestrates the local LLM pipeline. It leases the active session via `CapabilitySessionsClient.withLlmSession`, issues requests through `InferenceSessionsClient.runInference`, and retries whenever the active LLM session rolls over mid-flight.
-- **ServerBackedMessageFacet** – queues, deduplicates, and submits messages to the server-backed providers. It now works on `ProviderSnapshot`/`SessionState`, keeps per-connection temp history, and relies on `ChatClient` for transport.
-- **ChatClient** – unified client for server-backed inferences. After the Stage D5 rewrite it caches conversation context, uses `CapabilitySessionsClient.withLlmSession`, and translates coordinator/inference errors into `ChatClientError` so features can decide whether to retry, keep their buffered flags active, or surface failures.
+- **ServerBackedMessageFacet** – queues, deduplicates, and submits messages to the server-backed providers. It now works on `ProviderSnapshot`/`SessionState`, keeps per-connection temp history, and calls `InferenceSessionsClient.runInference`/`resumeInference` directly, handling retries and cancellation itself.
 - **Realtime layer (`RealtimeRoutes`, chat facets, transports)** – observes session state plus websocket disconnects and simply surfaces transport errors back to the UI. Cleanup happens when `.llm` transitions through `.disconnecting`, so there is no separate hook registry or cancellation fan-out anymore.
 
 ## Local Inference Flow (current state)
@@ -36,10 +35,10 @@ new lease before surfacing an error.
 
 1. `ChatConversationFeature` asks `ServerBackedMessageFacet` to `submit`. The facet already keeps conversation context (provider snapshot, last known session, connection id) and temp history keyed by `(conversation, connection)`.
 2. Before queueing a new request the facet checks for active responses and cancels the previous stream only in that scenario (the latest user message always wins).
-3. The facet uses the new `ChatClient.setConversationContext` API to cache `ProviderSnapshot` + `SessionState` for the conversation. Missing context defaults `requiresConnection` to `true`, preventing offline submits.
-4. `ChatClient.submit` leases the active session via `InferenceSessionsClient.withActiveSession`, validates provider/connection metadata, cancels previous active responses if needed, and calls `session.createResponse`.
-5. Active responses are tracked per conversation and per connection so we can drop bookkeeping when the provider session changes, but cancellation RPCs only run when a new user request supersedes the in-flight one.
-6. `ChatClient` now normalises coordinator and inference session failures into `ChatClientError`. Transient session states (`sessionUnavailable`, `sessionNotConnected`) keep the reducer’s buffered flags (`historyPhase`, `isFlushInFlight`, `bufferedMessages`) active so the feature can retry once the connection recovers; fatal errors still surface through `.error`.
+3. The facet resolves the active session via `InferenceSessionsClient.current(.llm)`, validates that the leased provider matches the selected snapshot, and builds an `LlmInferenceRequest`/`LlmResponseResumeRequest` on the spot (no intermediate envelope).
+4. Requests run through `InferenceSessionsClient.runInference` / `resumeInference`. Observation tasks live inside the facet (`observersByResponse`) so we can clean them up whenever the provider changes or the lease drops.
+5. Active responses remain tracked per conversation so that a brand-new user message cancels the previous stream via `InferenceSessionsClient.cancelInference`. That is still the only implicit cancel path; disconnects merely clear bookkeeping.
+6. Errors come back as `InferenceSessionsError`. Transient cases (`sessionUnavailable`, `sessionNotConnected`) keep the reducer’s buffered flags (`historyPhase`, `isFlushInFlight`, `bufferedMessages`) active so the feature can retry once the connection recovers; fatal errors surface through `handleSubmissionFailure` and flip the conversation to `.error`.
 7. Conversation state is now treated as server-authoritative: the facet no longer mutates `Conversation.state` directly and instead watches `conversation.updated` events to reflect streaming/error/idle transitions in storage.
 
 ### Server-Backed Disconnect & Recovery
@@ -53,14 +52,14 @@ new lease before surfacing an error.
 - Once `historyPhase` flips back to `.idle`, the reducer must flush regardless of the current `ConversationSnapshot.state`. Storage may still say `.streaming`, but pending/“sending” semantics now live entirely in reducer state.
 - The only valid reasons to defer flushing are:
   1. History is still syncing (we need the durable snapshot before auto-restarting inference).
-  2. The selected provider requires an active transport and `CapabilitySessionsClient` reports it as unavailable (`ChatClientError.sessionUnavailable` / `.sessionNotConnected`).
+  2. The selected provider requires an active transport and `InferenceSessionsClient` reports it as unavailable (`InferenceSessionsError.sessionUnavailable` / `.sessionNotConnected`).
 - Server-backed providers already deduplicate by `message_id`. Never add extra “safety” logic that prevents a user send: correctness lives in the upstream contract, UX wins even if the local server does extra work.
 - Conversation state transitions are now strictly server-authored (`.idle`/`.streaming`/`.error`). Reducers derive any “sending” indicator from `historyPhase`, `isFlushInFlight`, and `bufferedMessages`. Limiting flushes “just in case” is forbidden per `AGENTS.md`.
 
 ## Error Handling Snapshot
 
 - **Local pipeline** – Exceptions inside `InferenceRunner` propagate back to `LocalMessageFacet`, which logs the failure and flips the conversation to `.error` via `applyErrorState`. This matches legacy behaviour; once leases/barriers are in place we may replace it with a retry similar to the server-backed flow.
-- **Server-backed pipeline** – `ChatClientError.sessionUnavailable` / `.sessionNotConnected` are treated as recoverable by both the facet and `ChatConversationFeature`. Other errors bubble up to `handleSubmissionFailure`, which transitions the conversation to `.error` and notifies observers.
+- **Server-backed pipeline** – `InferenceSessionsError.sessionUnavailable` / `.sessionNotConnected` are treated as recoverable by both the facet and `ChatConversationFeature`. Other errors bubble up to `handleSubmissionFailure`, which transitions the conversation to `.error` and notifies observers.
 
 ## Outstanding Migration Work
 

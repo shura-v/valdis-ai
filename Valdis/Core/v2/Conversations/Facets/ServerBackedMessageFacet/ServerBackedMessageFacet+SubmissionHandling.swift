@@ -8,13 +8,6 @@ extension ServerBackedMessageFacet {
             throw ServerBackedMessageFacetError.unsupportedAuthority(provider.conversationAuthority)
         }
 
-        let session = await sessionState(for: provider)
-        await chatClient.setConversationContext(
-            request.conversationID,
-            provider,
-            session
-        )
-
         let trimmedText = request.text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmedText.isEmpty == false else {
             logger.debug(
@@ -145,71 +138,60 @@ extension ServerBackedMessageFacet {
             )
         )
 
-        let session = await sessionState(for: request.provider)
-        await chatClient.setConversationContext(
-            request.conversationID,
-            request.provider,
-            session
-        )
-
-        let responseEnvelope = ConversationItemsCreateEvent.ResponseEnvelope(
-            response_id: request.responseID,
-            reply_to: nil,
-            model: request.model,
-            params: request.params
-        )
-
-        let itemsEvent = ConversationItemsCreateEvent(
-            request_id: request.requestID,
-            conversation_id: request.conversationID,
-            items: request.items,
-            create_response: responseEnvelope
-        )
-
-        let inferenceTask: Task<LlmResponseResult, Error>
+        let sessionState: SessionState
         do {
-            logger.info(
-                "Dispatching submit request to chat client",
-                metadata: conversationMetadata(
-                    request.conversationID,
-                    extra: [
-                        "requestId": uuidMetadata(request.requestID),
-                        "responseId": uuidMetadata(request.responseID)
-                    ]
-                )
+            sessionState = try await resolveSessionState(
+                for: request.provider,
+                conversationId: request.conversationID
             )
-            inferenceTask = try await chatClient.submit(itemsEvent)
-            logger.info(
-                "Submit request enqueued",
-                metadata: conversationMetadata(
-                    request.conversationID,
-                    extra: [
-                        "requestId": uuidMetadata(request.requestID),
-                        "responseId": uuidMetadata(request.responseID)
-                    ]
-                )
-            )
-        } catch let error as CancellationError {
-            await handleSubmissionCancellation(conversationId: request.conversationID)
-            throw error
-        } catch let error as ChatClientError {
-            switch error {
-            case .sessionUnavailable, .sessionNotConnected:
-                await handleSessionUnavailable(conversationId: request.conversationID)
-            default:
-                await handleSubmissionFailure(
-                    conversationId: request.conversationID,
-                    error: error
-                )
-            }
-            throw error
         } catch {
-            await handleSubmissionFailure(
+            await handleSessionResolutionError(
                 conversationId: request.conversationID,
                 error: error
             )
             throw error
         }
+
+        let replyTarget = request.items.last?.id ?? request.requestID
+        let inferenceRequest = LlmInferenceRequest(
+            conversationID: request.conversationID,
+            responseID: request.responseID,
+            requestID: request.requestID,
+            replyToMessageID: replyTarget,
+            items: request.items,
+            prompt: "",
+            modelID: request.model,
+            params: request.params
+        )
+
+        let inferenceTask: Task<LlmResponseResult, Error>
+        logger.info(
+            "Dispatching submit request to inference session",
+            metadata: conversationMetadata(
+                request.conversationID,
+                extra: [
+                    "requestId": uuidMetadata(request.requestID),
+                    "responseId": uuidMetadata(request.responseID)
+                ]
+            )
+        )
+        inferenceTask = Task<LlmResponseResult, Error> { [inferenceSessions] in
+            let command = InferenceCommand(
+                sessionState: sessionState,
+                request: inferenceRequest
+            )
+            return try await inferenceSessions.runInference(command)
+        }
+        logger.info(
+            "Submit request enqueued",
+            metadata: conversationMetadata(
+                request.conversationID,
+                extra: [
+                    "requestId": uuidMetadata(request.requestID),
+                    "responseId": uuidMetadata(request.responseID)
+                ]
+            )
+        )
 
         logger.info(
             "Awaiting conversation.updated for streaming state",
@@ -247,46 +229,45 @@ extension ServerBackedMessageFacet {
             throw ServerBackedMessageFacetError.unsupportedAuthority(request.provider.conversationAuthority)
         }
 
-        let session = await sessionState(for: request.provider)
-        await chatClient.setConversationContext(
-            request.conversationID,
-            request.provider,
-            session
-        )
+        let sessionState: SessionState
+        do {
+            sessionState = try await resolveSessionState(
+                for: request.provider,
+                conversationId: request.conversationID
+            )
+        } catch {
+            await handleSessionResolutionError(
+                conversationId: request.conversationID,
+                error: error
+            )
+            throw error
+        }
 
-        let responseEvent = ConversationResponseCreateEvent(
-            request_id: request.requestID,
-            conversation_id: request.conversationID,
-            reply_to: request.replyTo,
-            response_id: request.responseID,
-            model: request.model,
+        let resumeRequest = LlmResponseResumeRequest(
+            conversationID: request.conversationID,
+            responseID: request.responseID,
+            requestID: request.requestID,
+            replyToMessageID: request.replyTo,
+            modelID: request.model,
             params: request.params
         )
 
-        let inferenceTask: Task<LlmResponseResult, Error>
-        do {
-            logger.info(
-                "Dispatching resume response",
-                metadata: conversationMetadata(
-                    request.conversationID,
-                    extra: [
-                        "requestId": uuidMetadata(request.requestID),
-                        "responseId": uuidMetadata(request.responseID)
-                    ]
-                )
+        logger.info(
+            "Dispatching resume response",
+            metadata: conversationMetadata(
+                request.conversationID,
+                extra: [
+                    "requestId": uuidMetadata(request.requestID),
+                    "responseId": uuidMetadata(request.responseID)
+                ]
             )
-            inferenceTask = try await chatClient.resume(responseEvent)
-        } catch let error as ChatClientError {
-            switch error {
-            case .sessionUnavailable, .sessionNotConnected:
-                await handleSessionUnavailable(conversationId: request.conversationID)
-            default:
-                await handleSubmissionFailure(conversationId: request.conversationID, error: error)
-            }
-            throw error
-        } catch {
-            await handleSubmissionFailure(conversationId: request.conversationID, error: error)
-            throw error
+        )
+        let inferenceTask: Task<LlmResponseResult, Error> = Task { [inferenceSessions] in
+            let command = InferenceResumeCommand(
+                sessionState: sessionState,
+                request: resumeRequest
+            )
+            return try await inferenceSessions.resumeInference(command)
         }
 
         let trackingRequest = ServerBackedMessageSubmitRequest(

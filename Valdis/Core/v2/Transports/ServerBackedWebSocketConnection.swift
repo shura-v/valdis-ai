@@ -110,6 +110,49 @@ actor ServerBackedWebSocketConnection: WebSocketConnection {
         eventContinuation?.finish()
         provisioningContinuation?.finish()
     }
+
+    func metadataForOutbound(_ envelope: RealtimeEventEnvelope) -> Logger.Metadata {
+        switch envelope.type {
+        case .historySyncRequest:
+            if let payload = envelope.decode(HistorySyncRequestEvent.self) {
+                return [
+                    "eventKind": .string("history.sync.request"),
+                    "requestId": .string(payload.request_id.uuidString),
+                    "conversationId": .string(payload.conversation_id.uuidString),
+                    "outboundMessageCount": .string(String(payload.messages.count)),
+                    "includesConversationSnapshot": .stringConvertible(payload.conversation != nil)
+                ]
+            }
+
+        case .conversationListRequest:
+            if let payload = envelope.decode(ConversationListRequestEvent.self) {
+                return [
+                    "eventKind": .string("conversation.list.request"),
+                    "requestId": .string(payload.request_id.uuidString)
+                ]
+            }
+
+        case .conversationHistoryRequest:
+            if let payload = envelope.decode(ConversationHistoryRequestEvent.self) {
+                var metadata: Logger.Metadata = [
+                    "eventKind": .string("conversation.history.request"),
+                    "requestId": .string(payload.request_id.uuidString),
+                    "conversationId": .string(payload.conversation_id.uuidString)
+                ]
+                if let sinceSeq = payload.since_seq {
+                    metadata["sinceSeq"] = .stringConvertible(sinceSeq)
+                }
+                return metadata
+            }
+
+        default:
+            break
+        }
+
+        return [
+            "eventKind": .string(envelope.type.rawValue)
+        ]
+    }
 }
 
 private extension ServerBackedWebSocketConnection {
@@ -352,6 +395,14 @@ private extension ServerBackedWebSocketConnection {
     }
 
     func logOutbound(_ envelope: RealtimeEventEnvelope) {
+        if shouldRedactPayload(for: envelope.type) {
+            logger.info(
+                "WebSocket outbound [\(envelope.type.rawValue)] (payload redacted)",
+                metadata: metadataForOutbound(envelope)
+            )
+            return
+        }
+
         if let string = String(data: envelope.payload, encoding: .utf8) {
             logger.info("WebSocket outbound [\(envelope.type.rawValue)]: \(string)")
         } else {
@@ -366,6 +417,14 @@ private extension ServerBackedWebSocketConnection {
     }
 
     func logInbound(_ envelope: RealtimeEventEnvelope) {
+        if shouldRedactPayload(for: envelope.type) {
+            logger.info(
+                "WebSocket inbound [\(envelope.type.rawValue)] \(redactedDescription(for: envelope))",
+                metadata: metadataForInbound(envelope)
+            )
+            return
+        }
+
         if let string = String(data: envelope.payload, encoding: .utf8) {
             logger.info("WebSocket inbound [\(envelope.type.rawValue)]: \(string)")
         } else {
@@ -379,6 +438,42 @@ private extension ServerBackedWebSocketConnection {
         }
 
         logger.info("Received websocket event", metadata: metadataForInbound(envelope))
+    }
+
+    func shouldRedactPayload(for type: RealtimeEventType) -> Bool {
+        switch type {
+        case .conversationListResponse,
+             .conversationHistoryResponse,
+             .historySyncRequest,
+             .historySyncResponse:
+            return true
+        default:
+            return false
+        }
+    }
+
+    func redactedDescription(for envelope: RealtimeEventEnvelope) -> String {
+        switch envelope.type {
+        case .conversationListResponse:
+            if let payload = envelope.decode(ConversationListResponseEvent.self) {
+                return "(payload redacted, conversationCount=\(payload.conversations.count))"
+            }
+        case .conversationHistoryResponse:
+            if let payload = envelope.decode(ConversationHistoryResponseEvent.self) {
+                return "(payload redacted, messageCount=\(payload.messages.count))"
+            }
+        case .historySyncRequest:
+            if let payload = envelope.decode(HistorySyncRequestEvent.self) {
+                return "(payload redacted, outboundMessageCount=\(payload.messages.count))"
+            }
+        case .historySyncResponse:
+            if let payload = envelope.decode(HistorySyncResponseEvent.self) {
+                return "(payload redacted, messageCount=\(payload.messages.count))"
+            }
+        default:
+            break
+        }
+        return "(payload redacted)"
     }
 
     func metadataForInbound(_ envelope: RealtimeEventEnvelope) -> Logger.Metadata {
@@ -428,6 +523,16 @@ private extension ServerBackedWebSocketConnection {
             if let payload = envelope.decode(ConversationHistoryResponseEvent.self) {
                 return [
                     "eventKind": .string("conversation.history.response"),
+                    "requestId": .string(payload.request_id.uuidString),
+                    "conversationId": .string(payload.conversation_id.uuidString),
+                    "messageCount": .string(String(payload.messages.count))
+                ]
+            }
+
+        case .historySyncResponse:
+            if let payload = envelope.decode(HistorySyncResponseEvent.self) {
+                return [
+                    "eventKind": .string("history.sync.response"),
                     "requestId": .string(payload.request_id.uuidString),
                     "conversationId": .string(payload.conversation_id.uuidString),
                     "messageCount": .string(String(payload.messages.count))

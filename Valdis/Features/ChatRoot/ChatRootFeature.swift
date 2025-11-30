@@ -55,6 +55,7 @@ struct ChatRootFeature {
     @Dependency(\.historyPipeline) internal var historyPipeline
     @Dependency(\.capabilitySessions) internal var capabilitySessions
     @Dependency(\.messages) internal var messages
+    @Dependency(\.conversations) internal var conversations
 
 
     var body: some ReducerOf<Self> {
@@ -92,9 +93,6 @@ struct ChatRootFeature {
                 switch delegateAction {
                 case .requestPrimarySync:
                     return .send(.list(.load))
-
-                case let .conversationEvent(event):
-                    return .send(.list(.conversationEvent(event)))
                 }
 
             case .conversation(.requestHistory(shouldFlush: _)):
@@ -200,7 +198,7 @@ struct ChatRootFeature {
     }
 }
 
-private extension ChatRootFeature {
+extension ChatRootFeature {
     static let logger = Logger(label: "Chat.RootFeature")
 
     func autoPlayLatestAssistantResponse(conversationID: UUID, interaction: ChatAudioInteraction) -> Effect<Action> {
@@ -288,7 +286,6 @@ extension ChatRootFeature {
         @Dependency(\.chatSettings) internal var settings
         @Dependency(\.chatSelection) internal var chatSelection
         @Dependency(\.capabilitySessions) internal var capabilitySessions
-        @Dependency(\.chat) internal var chatClient
 
         internal let logger = Logger(label: "ChatRoot.SessionCoordinator")
 

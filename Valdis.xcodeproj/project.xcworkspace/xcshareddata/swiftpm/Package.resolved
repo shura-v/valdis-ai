@@ -1,5 +1,5 @@
 {
-  "originHash" : "099935bd2eb83074a74dd2594603ffcb5b8b0636633e862512b53be6db32add0",
+  "originHash" : "e16b8a89eee96e50d9ee18d98b0406e9709738fc4c93874de3a282a1911d7438",
   "pins" : [
     {
       "identity" : "async-http-client",
@@ -395,6 +395,15 @@
       "state" : {
         "revision" : "d363e83a77bafe144808a3d01556139fe67cd8bc",
         "version" : "1.1.2"
+      }
+    },
+    {
+      "identity" : "tiktokenswift",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/lawallet/TikTokenSwift",
+      "state" : {
+        "branch" : "main",
+        "revision" : "2ac8b89a687c64af940900e5f2c53ea39fdcabcd"
       }
     },
     {

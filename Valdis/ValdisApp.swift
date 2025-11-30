@@ -240,10 +240,6 @@ struct RealValdisApp: App {
 
             let messagesClient = MessagesClient.live(repo: storage.messages)
             let conversationsClient = ConversationsClient.live(storageClient: storageClient)
-            let chatClient = ChatClient.live(
-                capabilitySessions: capabilitySessionsClient,
-                inferenceSessions: inferenceSessionsClient
-            )
             let conversationCommands = ConversationCommandsClient.live(
                 capabilitySessions: capabilitySessionsClient
             )
@@ -268,7 +264,6 @@ struct RealValdisApp: App {
             let serverBackedMessageFacetActor = ServerBackedMessageFacet(
                 conversations: conversationsClient,
                 tempHistory: storageClient.tempHistory,
-                chatClient: chatClient,
                 eventEmitter: eventEmitter,
                 dateProvider: .live,
                 capabilitySessions: capabilitySessionsClient,
@@ -309,7 +304,6 @@ struct RealValdisApp: App {
                 secretsClient: secretsClient,
                 messages: messagesClient,
                 conversations: conversationsClient,
-                chat: chatClient,
                 conversationCommands: conversationCommands,
                 textToSpeech: textToSpeechClient,
                 localMessageFacet: localMessageFacetClient,
@@ -607,7 +601,6 @@ private struct AppDependencies {
     let secretsClient: SecretsClient
     let messages: MessagesClient
     let conversations: ConversationsClient
-    let chat: ChatClient
     let conversationCommands: ConversationCommandsClient
     let textToSpeech: TextToSpeechClient
     let localMessageFacet: LocalMessageFacetClient
@@ -631,7 +624,6 @@ private struct AppDependencies {
         values.secretsClient = secretsClient
         values.messages = messages
         values.conversations = conversations
-        values.chat = chat
         values.conversationCommands = conversationCommands
         values.textToSpeech = textToSpeech
         values.localMessageFacet = localMessageFacet

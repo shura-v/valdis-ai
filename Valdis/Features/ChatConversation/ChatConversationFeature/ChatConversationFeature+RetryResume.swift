@@ -108,11 +108,10 @@ extension ChatConversationFeature {
             serverBackedMessageFacet,
             uuid,
             providerSnapshot,
-            chatClient,
             isSessionConnected,
             conversationId
         ] send in
-            if await chatClient.requiresConnection(conversationId), isSessionConnected == false {
+            if providerSnapshot.requiresConnection && isSessionConnected == false {
                 return
             }
 
@@ -167,7 +166,7 @@ extension ChatConversationFeature {
                 )
 
                 try await serverBackedMessageFacet.resumeResponse(resumeRequest)
-            } catch let error as ChatClientError {
+            } catch let error as InferenceSessionsError {
                 switch error {
                 case .sessionUnavailable, .sessionNotConnected:
                     resumeLogger.debug(

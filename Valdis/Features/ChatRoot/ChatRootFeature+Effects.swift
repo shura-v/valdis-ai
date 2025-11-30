@@ -45,12 +45,33 @@ internal extension ChatRootFeature {
              .responseCancelled:
             return .send(.conversation(.sessionEvent(llmEvent)))
 
+        case .conversationListResponse(let response):
+            return importConversationsEffect(response)
+
         case .connected,
              .disconnected,
              .error,
              .providerTagsResponse,
              .unknown:
             return .none
+        }
+    }
+}
+
+extension ChatRootFeature {
+    func importConversationsEffect(_ response: ConversationListResponseEvent) -> Effect<Action> {
+        .run { [conversations] _ in
+            do {
+                try await conversations.importConversations(response.conversations)
+            } catch {
+                Self.logger.error(
+                    "conversation_list_import_failed",
+                    metadata: [
+                        "requestId": .string(response.request_id.uuidString),
+                        "error": .string(String(describing: error))
+                    ]
+                )
+            }
         }
     }
 }
