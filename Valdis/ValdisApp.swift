@@ -218,6 +218,7 @@ struct RealValdisApp: App {
 
             let promptTemplates = PromptTemplateClient.live(appName: appName)
             let promptOrchestrator = PromptOrchestrator(promptTemplates: promptTemplates)
+            let promptTokenizer = PromptTokenizer()
             let languageResolver: @Sendable () async -> String = {
                 await MainActor.run {
                     appSettingsStore.state.languageCode
@@ -229,7 +230,9 @@ struct RealValdisApp: App {
                     historyLimit: 40,
                     contextWindowTokens: params?.contextWindowTokens ?? 0,
                     numKeepPaddingTokens: 64,
-                    tokenizer: .noOp
+                    tokenizer: .init { value in
+                        await promptTokenizer.countTokens(in: value)
+                    }
                 )
             }
 
