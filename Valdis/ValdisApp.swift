@@ -216,6 +216,23 @@ struct RealValdisApp: App {
                 context: realtimeContext
             )
 
+            let promptTemplates = PromptTemplateClient.live(appName: appName)
+            let promptOrchestrator = PromptOrchestrator(promptTemplates: promptTemplates)
+            let languageResolver: @Sendable () async -> String = {
+                await MainActor.run {
+                    appSettingsStore.state.languageCode
+                }
+            }
+            let promptConfigResolver: @Sendable (_ provider: ProviderSnapshot?, _ params: LLMParams?) -> PromptOrchestratorConfig? = { provider, params in
+                guard let provider, provider.kind == .ollama else { return nil }
+                return PromptOrchestratorConfig(
+                    historyLimit: 40,
+                    contextWindowTokens: params?.contextWindowTokens ?? 0,
+                    numKeepPaddingTokens: 64,
+                    tokenizer: .noOp
+                )
+            }
+
             let inferenceRunner = InferenceRunner(
                 conversationRepo: storage.conversations,
                 messageRepo: storage.messages,
@@ -224,7 +241,10 @@ struct RealValdisApp: App {
                 dateProvider: .live,
                 idGenerator: .live,
                 capabilitySessions: capabilitySessionsClient,
-                inferenceSessions: inferenceSessionsClient
+                inferenceSessions: inferenceSessionsClient,
+                promptOrchestrator: promptOrchestrator,
+                promptConfigResolver: promptConfigResolver,
+                languageResolver: languageResolver
             )
 
             let localMessageFacetActor = LocalMessageFacet(
@@ -306,7 +326,7 @@ struct RealValdisApp: App {
                 conversations: conversationsClient,
                 conversationCommands: conversationCommands,
                 textToSpeech: textToSpeechClient,
-                promptTemplates: .live(appName: appName),
+                promptTemplates: promptTemplates,
                 localMessageFacet: localMessageFacetClient,
                 serverBackedMessageFacet: serverBackedMessageFacetClient,
                 sessionPolicy: sessionPolicy,

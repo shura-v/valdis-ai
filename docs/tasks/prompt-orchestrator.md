@@ -25,14 +25,14 @@
 ### 2. PromptOrchestrator
 - [x] Новый тип (actor или struct с `Sendable`), принимающий `AppEnvironment`/`Language`, `PromptMode`, `LLMParams`, историю и helper для токенайзера (см. пример TikTokenSwift в `docs/tasks/prompts.md`).
 - [x] Методы:
-  - [x] `func makeEnvelope(mode: PromptMode, language: String, history: [MessageSnapshot], params: LLMParams?, transport: PromptTransport) -> PromptEnvelope`
+  - [x] `func makeEnvelope(mode: PromptMode, language: String, history: [MessageSnapshot], params: LLMParams?, config: PromptOrchestratorConfig) -> PromptEnvelope`
   - [x] внутри: добавляет `GLOBAL_PROMPT` → mode prompt (title/text/voice) → optional user prompt → history (user/assistant) с нужным лимитом.
 - [x] Счётчик токенов: вычисляет `num_keep` как описано в доке (количество токенов глобального/модового текста + запас + clamp к половине `num_ctx`). Orchestrator возвращает готовое значение, чтобы Ollama клиент просто подставлял его в `options`.
 
 ### 3. Provider-специфичный маппинг
-- [ ] `OllamaPromptBuilder` переезжает на вход `PromptEnvelope` (использует `envelope.history` и `envelope.systemPrompts`).
-- [ ] `OllamaLlmCapability` вызывает orchestrator → получает envelope → формирует `messages` (`system` chunk превращается в `{role: "system"}`) → `options.num_keep` берёт из envelope.
-- [ ] Локальный inference (`LocalMessageFacet`/`InferenceRunner`) перед отправкой в capability также создаёт envelope, чтобы логи/diagnostics были консистентными.
+- [x] `OllamaPromptBuilder` переезжает на вход `PromptEnvelope` (использует `envelope.history` и `envelope.systemPrompts`); временный fallback для `MessageSnapshot` удаляем сразу после завершения шага 5 (когда все вызовы будут собирать envelope).
+- [x] `OllamaLlmCapability` принимает уже собранный `PromptEnvelope` (его готовит `InferenceRunner`), передаёт envelope в `OllamaPromptBuilder`, проверяет, что builder вернул непустой payload, и только после этого шлёт JSON (`options.num_keep` = `envelope.numKeepTokens`).
+- [x] `InferenceRunner` (общий для современного локального/серверного пути) собирает envelope ровно один раз перед вызовом capability, пишет его в diagnose/логи и передаёт в соответствующий prompt builder; Facet’ы ничего не знают о системных промптах.
 
 ### 4. Тесты
 - [ ] Unit-тесты для orchestrator: проверяют комбинации Title/Text/Voice (набор системных сообщений соответствует `docs/tasks/prompts.md`), отбрасывание пустого `userCustomPrompt`, правильно считаемый `num_keep`. В тестах используем реальные строки глобального/модовых промптов, а не плейсхолдеры.
@@ -42,6 +42,7 @@
 ### 5. Миграция/интеграция
 - [ ] `LocalMessageFacet`/`ServerBackedMessageFacet` и `InferenceRunner` прокидывают `PromptMode` (например, текстовый чат по умолчанию `text`, аудио — `voice`, генератор тайтлов — `title`).
 - [ ] Стоит задокументировать в README/архитектуре, что все capability клиенты получат уже собранный `PromptEnvelope` и не должны выдумывать глобальные промпты локально.
+- [ ] После того как `PromptMode` прокинут и все вызовы проходят через orchestrator, удалить fallback-метод `OllamaPromptBuilder.makeMessages(history:params:)`, оставив единственный путь через `PromptEnvelope`.
 
 ## Невходящие задачи
 - Реализация пользовательских кастомных инструкций (UI/хранение) — только готовим поле.
