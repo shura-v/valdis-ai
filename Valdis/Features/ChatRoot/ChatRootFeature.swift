@@ -288,7 +288,6 @@ extension ChatRootFeature {
         @Dependency(\.chatSettings) internal var settings
         @Dependency(\.chatSelection) internal var chatSelection
         @Dependency(\.capabilitySessions) internal var capabilitySessions
-        @Dependency(\.chat) internal var chatClient
 
         internal let logger = Logger(label: "ChatRoot.SessionCoordinator")
 

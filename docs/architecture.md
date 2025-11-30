@@ -485,15 +485,15 @@ Phase 1 of the chat migration introduces dedicated dependency clients that wrap
 v1 services' collaborators so reducers can adopt them without depending on
 concrete storage or bespoke realtime adapters. `ChatClockClient`,
 `ConversationsClient`, `ConversationCommandsClient`, `MessagesClient`,
-`ChatSettingsClient`, `ChatSelectionClient`, and `ChatClient` expose the exact
+`ChatSettingsClient`, and `ChatSelectionClient` expose the exact
 behaviours required by the existing services while conforming to TCA's dependency
 model. The live implementations bridge to `CapabilitySessionsClient`, SwiftData repositories,
 the `AppSettingsFeature` store, the selection pipeline (`SelectionClient`), and
 `CapabilitySessionStateRegistry` so future reducers can share the same transport and
-persistence logic via `DependencyValues`. `ChatClient`
-now orchestrates inference directly through `SessionPolicy`, ensuring cancellation
-discipline and stream hand-off without a workflow manager from the v1 stack in the middle.
-【F:Valdis/Core/v2/Conversations/ConversationCommandsClient.swift†L1-L78】【F:Valdis/Core/Dependencies/ConversationsClient.swift†L1-L104】【F:Valdis/Core/Dependencies/ChatClient.swift†L1-L55】
+persistence logic via `DependencyValues`. Server-backed submissions now run
+entirely through `ServerBackedMessageFacet` + `InferenceSessionsClient`, so there
+is no standalone chat coordinator sitting between reducers and capability sessions.
+【F:Valdis/Core/v2/Conversations/ConversationCommandsClient.swift†L1-L78】【F:Valdis/Core/Dependencies/ConversationsClient.swift†L1-L104】
 
 Stage E finished migrating the chat shell to these clients:
 - `RealtimeObserverFeature` observes `CapabilitySessionsClient` state, attaches to the shared transport's event stream, and emits open/close + realtime envelopes without any direct agent surface in SwiftUI.【F:Valdis/Features/ChatRoot/RealtimeObserverFeature.swift†L1-L115】
@@ -506,18 +506,20 @@ Stage E finished migrating the chat shell to these clients:
 
 Integration coverage keeps this contract honest. `ValdisTests/v2/Root/ChatRootSessionCoordinatorTests.swift` assert that ChatRoot reacts to session transitions by replaying history/flush lifecycles on the shared connection, while `ValdisTests/RealtimeRoutesTests.swift` exercises the transport registry and command routing over capability-session leases.
 
-Selection changes now flow through `SelectionClient`, an actor that observes `StorageSelectionClient`, resolves provider snapshots, and applies them to `CapabilitySessionsClient` while coordinating the required resets (`capabilitySessions.reset(.llm)`, `ChatClient.reset()`). `SelectionFeature` boots this client as part of the app shell, which means chat/history reducers always consume registry-backed state rather than SwiftUI shims. 【F:Valdis/Core/Dependencies/SelectionClient.swift†L1-L188】【F:Valdis/Features/Selection/SelectionFeature.swift†L1-L94】
+Selection changes now flow through `SelectionClient`, an actor that observes `StorageSelectionClient`, resolves provider snapshots, and applies them to `CapabilitySessionsClient` while coordinating the required resets (`capabilitySessions.reset(.llm)`). `SelectionFeature` boots this client as part of the app shell, which means chat/history reducers always consume registry-backed state rather than SwiftUI shims. 【F:Valdis/Core/Dependencies/SelectionClient.swift†L1-L188】【F:Valdis/Features/Selection/SelectionFeature.swift†L1-L94】
 
 ### Session-coordinated inference reuse
 
 `ChatRootFeature` resolves the active provider through `ChatSelectionClient` and
-initialises runtime sessions via `CapabilitySessionStateRegistry`. `ChatClient` uses the
-same registry to coordinate inference requests, guaranteeing that a new
-submission cancels any in-flight response and waits for the terminal
-`response.cancelled` event before launching the next stream. Both
-`ChatListFeature` and `ChatConversationFeature` depend on this client so they
-share cancellation, buffering, and session lifecycle semantics without managing
-transport details directly. When reconnections occur, the registry rehydrates
+initialises runtime sessions via `CapabilitySessionStateRegistry`. Server-backed
+requests are now launched by `ServerBackedMessageFacet`, which leases the active
+`SessionState` from `InferenceSessionsClient`, issues the request, and tracks
+observation tasks per response. Local requests take the same path through
+`LocalMessageFacet` + `InferenceRunner`. Both chat reducers share cancellation,
+buffering, and lifecycle semantics because the facets sit directly on top of the
+capability session registry — a new submission cancels the prior stream via
+`InferenceSessionsClient.cancelInference`, and reconnects simply replay the same
+flush/history flow once `.llm` reports `.connected`.
 providers according to `SessionPolicy`, keeping history and runtime streams in
 sync without leaking v1 cancel identifiers or workflow managers.
 
