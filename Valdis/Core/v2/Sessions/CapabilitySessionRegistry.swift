@@ -13,6 +13,26 @@ enum CapabilitySessionRegistryEvent: Equatable, Sendable {
         provider: ProviderSnapshot,
         reason: SessionDisconnectReason
     )
+    case modelLifecycle(ModelLifecycleEvent)
+}
+
+struct ModelLifecycleEvent: Equatable, Sendable {
+    var capability: Capability
+    var provider: ProviderSnapshot
+    var modelID: String
+    var action: ModelLifecycleAction
+    var status: ModelLifecycleStatus
+    var message: String?
+}
+
+enum ModelLifecycleAction: String, Equatable, Sendable {
+    case unload
+}
+
+enum ModelLifecycleStatus: String, Equatable, Sendable {
+    case started
+    case succeeded
+    case failed
 }
 
 struct CapabilitySessionRegistryClient: Sendable {

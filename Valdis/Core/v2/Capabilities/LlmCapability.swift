@@ -102,6 +102,7 @@ protocol LlmCapability: Sendable {
     func resumeResponse(_ request: LlmResponseResumeRequest) async throws -> LlmResponseResult
     func cancelResponse(_ cancellation: LlmResponseCancellation) async throws
     func modelListError(for requestID: UUID) async -> String?
+    func unloadModel(_ modelID: String) async throws
 }
 
 extension LlmCapability {
@@ -109,5 +110,8 @@ extension LlmCapability {
     func modelListError(for requestID: UUID) async -> String? { nil }
     func resumeResponse(_ request: LlmResponseResumeRequest) async throws -> LlmResponseResult {
         throw ProviderError.operationFailed("Response resume not supported")
+    }
+    func unloadModel(_ modelID: String) async throws {
+        _ = modelID
     }
 }

@@ -12,9 +12,13 @@ final class RealtimeRoutes: @unchecked Sendable {
     private var clientHub: ClientHub { realtime.clientHub }
     private var socketStore: SocketStore { realtime.socketStore }
     private var capabilitySessions: CapabilitySessionsClient { realtime.context.capabilitySessions }
+    private var capabilitySessionRegistry: CapabilitySessionRegistryClient {
+        realtime.context.capabilitySessionRegistry
+    }
     private let logger = Logger(label: "RealtimeRoutes")
     @MainActor private var processedItemRequestIDs: [UUID: Set<UUID>] = [:]
     @MainActor private var processedResponseRequestIDs: [UUID: Set<UUID>] = [:]
+    private var registryEventsTask: Task<Void, Never>?
 
 
     init(
@@ -25,7 +29,13 @@ final class RealtimeRoutes: @unchecked Sendable {
         self.storage = storage
         self.realtime = realtimeDeps
         self.localMessageFacet = localMessageFacet
+        registryEventsTask = Task { [weak self] in
+            await self?.observeCapabilityRegistryEvents()
+        }
+    }
 
+    deinit {
+        registryEventsTask?.cancel()
     }
 
     @MainActor
@@ -974,6 +984,38 @@ final class RealtimeRoutes: @unchecked Sendable {
             return nil
         }
         return state
+    }
+
+    private func observeCapabilityRegistryEvents() async {
+        let stream = await capabilitySessionRegistry.events()
+        for await event in stream {
+            guard Task.isCancelled == false else { break }
+            await handleCapabilityRegistryEvent(event)
+        }
+    }
+
+    private func handleCapabilityRegistryEvent(_ event: CapabilitySessionRegistryEvent) async {
+        guard case let .modelLifecycle(payload) = event else { return }
+        await broadcastModelLifecycle(payload)
+    }
+
+    private func broadcastModelLifecycle(_ payload: ModelLifecycleEvent) async {
+        guard
+            let action = ProviderModelLifecycleAction(payload.action),
+            let status = ProviderModelLifecycleStatus(payload.status)
+        else { return }
+
+        let event = ProviderModelLifecycleEvent(
+            capability: payload.capability,
+            provider_id: payload.provider.id,
+            provider_kind: payload.provider.kind,
+            model_id: payload.modelID,
+            action: action,
+            status: status,
+            message: payload.message
+        )
+
+        await eventEmitter.broadcastToAllConnections(event)
     }
 }
 
