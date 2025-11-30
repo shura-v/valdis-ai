@@ -1,7 +1,17 @@
+## 2025-11-30 21:39 – PromptEnvelope contract documented
+
+- Documented the PromptOrchestrator → PromptEnvelope hand-off in `docs/architecture/inference.md`, spelling out that every inference path (local UI + server-backed) assembles the envelope once in `InferenceRunner` and that capability adapters never rebuild prompts on their own.
+- Marked the corresponding migration checkbox in `docs/tasks/prompt-orchestrator.md` and updated the earlier changelog entry to reflect that `OllamaPromptBuilder` no longer provides a legacy history fallback.
+
+## 2025-11-30 21:05 – PromptMode flows through inference requests
+
+- Threaded `PromptMode` through `LocalMessageRequest` → `InferenceRequest` → `LlmInferenceRequest` (and the server-backed submissions/resume path) so both local and realtime flows tell `PromptOrchestrator` which template to use; added a regression test that verifies `.voice` requests stay tagged all the way to `InferenceRunner`.
+- `InferenceRunner` dropped the ad-hoc mode resolver, uses the request’s `promptMode`, and still logs the assembled prompt metadata (system chunks + user/assistant count) for every inference.
+
 ## 2025-11-30 19:55 – Prompt orchestrator drives Ollama payloads
 
 - `InferenceRunner` now resolves the current app language, builds a `PromptEnvelope` via `PromptOrchestrator`, stores it on `LlmInferenceRequest`, and logs the resulting system/history counts before dispatching the command.
-- `OllamaPromptBuilder` accepts `PromptEnvelope`s directly (with a legacy history fallback), and `OllamaLlmCapability` consumes the envelope to send proper `{role, content}` pairs plus `options.num_keep`, falling back to the older history trimming only when envelopes are missing.
+- `OllamaPromptBuilder` accepts `PromptEnvelope`s directly, and `OllamaLlmCapability` consumes the envelope to send proper `{role, content}` pairs plus `options.num_keep`.
 - `ValdisApp` wires the live `PromptTemplateClient` into a shared `PromptOrchestrator`, providing the config/language closures that `InferenceRunner` uses for Ollama requests.
 
 ## 2025-11-30 18:40 – Prompt orchestrator scaffolding

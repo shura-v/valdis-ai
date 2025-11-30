@@ -23,6 +23,7 @@ Everything else in this file builds on that topology: “server-backed” refers
 - **LocalMessageFacet** – entry point for local inference submissions. It normalises messages, updates conversation state to `.streaming`, and delegates execution to `InferenceRunner`.
 - **InferenceRunner** – orchestrates the local LLM pipeline. It leases the active session via `CapabilitySessionsClient.withLlmSession`, issues requests through `InferenceSessionsClient.runInference`, and retries whenever the active LLM session rolls over mid-flight.
 - **ServerBackedMessageFacet** – queues, deduplicates, and submits messages to the server-backed providers. It now works on `ProviderSnapshot`/`SessionState`, keeps per-connection temp history, and calls `InferenceSessionsClient.runInference`/`resumeInference` directly, handling retries and cancellation itself.
+- **PromptOrchestrator** – composes every `PromptEnvelope` (global prompt + mode prompt + optional user custom instructions + trimmed history) before capability clients ever see the request. `InferenceRunner` calls it exactly once per inference, logs the resolved system prompts/history counts, and writes the resulting envelope onto `LlmInferenceRequest`. Provider adapters (`OllamaPromptBuilder`, future clients) then perform a mechanical mapping from envelope chunks to the provider’s wire format and must never inject or recompute prompts on their own.
 - **Realtime layer (`RealtimeRoutes`, chat facets, transports)** – runs on the Mac host. It terminates websocket commands from remote devices, forwards conversation/history requests straight into `LocalMessageFacet`/`HistoryPipeline`, and mirrors session state back down the pipe. Cleanup happens when `.llm` transitions through `.disconnecting`, so there is no separate hook registry or cancellation fan-out anymore.
 
 ## Local Inference Flow (current state)
@@ -42,6 +43,13 @@ the websocket drops; reconnecting clients fetch the final response during the
 next history sync. Provider switches triggered by selection changes surface
 through `SessionState.phase = .disconnecting`, and the runner retries with the
 new lease before surfacing an error.
+
+### PromptEnvelope Contract
+
+- `PromptOrchestrator` is the only place that assembles system prompts and prunes history. It resolves the preferred language, templates (`GLOBAL_PROMPT`, mode title/text/voice prompts), optional user instructions from `LLMParams`, and applies tokenizer-driven `num_keep` padding.
+- Every inference path (local UI, remote/server-backed submissions, capability resumptions) calls the orchestrator via `InferenceRunner` before hitting a capability adapter. The resulting `PromptEnvelope` is stored on `LlmInferenceRequest` so the request/response pipeline, diagnostics, and provider adapters all observe the same prompt snapshot.
+- Capability adapters (Ollama today, future providers later) remain “dumb”: they receive an envelope, log the supplied system chunks, map `PromptChunk`s into the provider’s payload structure, and pass `envelope.numKeepTokens` through untouched. They must not rebuild prompts, look up templates, or infer language/mode on their own—even in server-backed scenarios where the remote client submitted the original message over websocket.
+- Because `PromptEnvelope` exists before transport selection, server-backed facets never duplicate prompt assembly. Incoming realtime messages still route through `LocalMessageFacet` → `InferenceRunner`, and that shared runner ensures that local vs server-backed inference produce identical envelopes and logs for parity/debuggability.
 ## Server-Backed Inference Flow (current state)
 
 1. `ChatConversationFeature` asks `ServerBackedMessageFacet` to `submit`. The facet already keeps conversation context (provider snapshot, last known session, connection id) and temp history keyed by `(conversation, connection)`.

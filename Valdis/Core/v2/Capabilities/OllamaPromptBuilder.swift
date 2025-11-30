@@ -59,39 +59,4 @@ struct OllamaPromptBuilder: LlmPromptBuilder {
         return messages
     }
 
-    /// Temporary fallback until every capability request is backed by a `PromptEnvelope`.
-    func makeMessages(
-        history: [MessageSnapshot],
-        params: LLMParams?
-    ) -> [Message] {
-        let limit = params?.maxContextMessages ?? historyLimit
-        let effectiveLimit = limit > 0 ? min(historyLimit, limit) : historyLimit
-        let constrainedHistory: [MessageSnapshot]
-        if effectiveLimit > 0, history.count > effectiveLimit {
-            constrainedHistory = Array(history.suffix(effectiveLimit))
-        } else {
-            constrainedHistory = history
-        }
-
-        var chunks: [PromptChunk] = []
-        chunks.reserveCapacity(constrainedHistory.count)
-
-        for snapshot in constrainedHistory {
-            let trimmed = snapshot.text.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard trimmed.isEmpty == false else { continue }
-            switch snapshot.role {
-            case .user:
-                chunks.append(PromptChunk(role: .user, content: trimmed))
-            case .assistant:
-                chunks.append(PromptChunk(role: .assistant, content: trimmed))
-            }
-        }
-
-        let fallbackEnvelope = PromptEnvelope(
-            mode: .text,
-            language: .appPreferred,
-            history: chunks
-        )
-        return makeMessages(envelope: fallbackEnvelope)
-    }
 }

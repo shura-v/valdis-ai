@@ -26,29 +26,4 @@ final class OllamaPromptBuilderTests: XCTestCase {
         XCTAssertEqual(messages[2].content, "Hello there")
     }
 
-    func testFallbackAppliesContextLimitFromParams() {
-        let builder = OllamaPromptBuilder(historyLimit: 8)
-        let conversationID = UUID()
-        let history = (0..<5).map { index in
-            MessageSnapshot(
-                id: UUID(),
-                conversationId: conversationID,
-                seq: index,
-                isDeleted: false,
-                role: index % 2 == 0 ? .user : .assistant,
-                text: "Message \(index)",
-                createdAt: Date(),
-                updatedAt: Date()
-            )
-        }
-
-        let messages = builder.makeMessages(
-            history: history,
-            params: LLMParams(maxContextMessages: 2)
-        )
-
-        XCTAssertEqual(messages.count, 2)
-        XCTAssertEqual(messages.first?.content, "Message 3")
-        XCTAssertEqual(messages.last?.content, "Message 4")
-    }
 }

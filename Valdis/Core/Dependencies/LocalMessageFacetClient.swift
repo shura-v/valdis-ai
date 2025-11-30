@@ -12,6 +12,7 @@ struct LocalMessageRequest: Sendable, Equatable {
     var replyTo: UUID?
     var requestID: UUID?
     var responseID: UUID?
+    var promptMode: PromptMode
 
     init(
         session: SessionState? = nil,
@@ -22,7 +23,8 @@ struct LocalMessageRequest: Sendable, Equatable {
         source: LocalMessageSource,
         replyTo: UUID? = nil,
         requestID: UUID? = nil,
-        responseID: UUID? = nil
+        responseID: UUID? = nil,
+        promptMode: PromptMode = .text
     ) {
         self.session = session
         self.conversationID = conversationID
@@ -33,6 +35,7 @@ struct LocalMessageRequest: Sendable, Equatable {
         self.replyTo = replyTo
         self.requestID = requestID
         self.responseID = responseID
+        self.promptMode = promptMode
     }
 }
 
