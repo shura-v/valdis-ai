@@ -1,3 +1,8 @@
+## 2025-12-01 01:15 – Ollama unload lifecycle
+
+- `CapabilitySessionRegistry` now schedules Ollama model unloads whenever the `.llm` selection switches models/providers, logging success/failure, emitting `provider.model.lifecycle` realtime events, and forwarding the hook through `LlmCapability` / `LlmSession`.
+- Added realtime + registry tests to prove the unload request fires in the background and clients see the lifecycle notifications.
+
 ## 2025-11-30 23:07 – Prompt orchestrator task archived
 
 - Relocated the completed prompt orchestrator checklist into `docs/tasks/done/prompt-orchestrator.md` so the active tasks folder only lists pending work.

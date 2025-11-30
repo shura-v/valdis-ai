@@ -89,6 +89,18 @@ final actor OllamaLlmCapability: LlmCapability {
         let options: ChatOptions?
     }
 
+    private struct UnloadRequest: Encodable, Sendable {
+        let model: String
+        let prompt: String
+        let keepAlive: Int
+
+        private enum CodingKeys: String, CodingKey {
+            case model
+            case prompt
+            case keepAlive = "keep_alive"
+        }
+    }
+
     private enum InferenceComputationOutcome: Sendable {
         case completed(text: String, tokenCount: Int)
         case cancelled
@@ -137,6 +149,10 @@ final actor OllamaLlmCapability: LlmCapability {
     nonisolated func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {
         await cancel(taskFor: cancellation.responseID)
     }
+
+    nonisolated func unloadModel(_ modelID: String) async throws {
+        try await performUnloadModel(modelID)
+    }
 }
 
 private extension OllamaLlmCapability {
@@ -169,6 +185,35 @@ private extension OllamaLlmCapability {
             ])
         )
         return models
+    }
+
+    func performUnloadModel(_ modelID: String) async throws {
+        try Task.checkCancellation()
+        let context = LogMetadataContext(snapshot: snapshot)
+        let metadata = context.metadata(["modelId": .string(modelID)])
+        logger.info("Requesting model unload", metadata: metadata)
+
+        let payload = UnloadRequest(model: modelID, prompt: "", keepAlive: 0)
+        let payloadData = try JSONEncoder().encode(payload)
+
+        guard let urlRequest = Self.makeRequest(
+            baseURL: snapshot.baseURL,
+            path: "/api/generate",
+            method: "POST",
+            body: payloadData,
+            authKind: snapshot.authKind,
+            credentials: snapshot.authCredentials,
+            keychain: keychain
+        ) else {
+            throw URLError(.badURL)
+        }
+
+        let (_, response) = try await networkClient.data(urlRequest)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            throw URLError(.badServerResponse)
+        }
+
+        logger.info("Model unload completed", metadata: metadata)
     }
 
     func performCreateResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {

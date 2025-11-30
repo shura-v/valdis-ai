@@ -25,6 +25,14 @@ extension CapabilitySessionRegistry {
     }
 
     func applySelectionRecord(_ record: RoleSelectionRecord?, capability: Capability) async throws {
+        let previousRecord = selectionRecords[capability] ?? nil
+        let previousProvider = selectedProvider(for: capability)
+        let previousLlmEntry: ConnectionEntry<LlmSession>?
+        if capability == .llm {
+            previousLlmEntry = llmConnection
+        } else {
+            previousLlmEntry = nil
+        }
         selectionRecords[capability] = record
         logger.info(
             "registry_selection_received",
@@ -35,6 +43,14 @@ extension CapabilitySessionRegistry {
             ]
         )
         let provider = await resolveProvider(from: record)
+        scheduleModelUnloadIfNeeded(
+            capability: capability,
+            previousProvider: previousProvider,
+            previousRecord: previousRecord,
+            nextProvider: provider,
+            nextRecord: record,
+            previousEntry: previousLlmEntry
+        )
         setSelectedProvider(provider, capability: capability)
 
         try await ensureSession(for: capability)

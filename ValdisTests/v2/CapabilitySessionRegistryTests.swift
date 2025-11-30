@@ -198,6 +198,73 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         XCTAssertTrue(snapshots.allSatisfy { $0 == snapshot })
     }
 
+    func testModelUnloadRunsWhenSelectionChangesModel() async throws {
+        let policy = SessionPolicy()
+        let sessionRegistry = CapabilitySessionStateRegistry()
+        let providerStore = ProviderSnapshotStore()
+        let recordingCapability = RecordingUnloadLlmCapability()
+
+        let registry = CapabilitySessionRegistry(
+            sessionRegistry: sessionRegistry,
+            llmFactory: LlmCapabilityFactory { _ in
+                (recordingCapability, nil)
+            },
+            sttFactory: .unsupported,
+            ttsFactory: .unsupported,
+            policy: policy,
+            providerInstances: .test(store: providerStore),
+            storageSelections: .noop
+        )
+
+        let provider = makeSnapshot(capability: .llm, kind: .ollama, baseURL: "http://ollama.local")
+        await providerStore.upsert(provider)
+
+        let initialRecord = RoleSelectionRecord(
+            capability: .llm,
+            instanceId: provider.id,
+            resourceID: "model-a",
+            paramsJSON: Data(),
+            updatedAt: .now
+        )
+
+        try await registry.applySelectionRecord(initialRecord, capability: .llm)
+        try await registry.withLlmSession { _, _ in }
+
+        let eventStream = await registry.events()
+        let lifecycleEventsTask = Task<[ModelLifecycleEvent], Never> {
+            var iterator = eventStream.makeAsyncIterator()
+            var collected: [ModelLifecycleEvent] = []
+            while let event = await iterator.next() {
+                if case let .modelLifecycle(payload) = event {
+                    collected.append(payload)
+                    if payload.status == .succeeded {
+                        break
+                    }
+                }
+            }
+            return collected
+        }
+
+        let updatedRecord = RoleSelectionRecord(
+            capability: .llm,
+            instanceId: provider.id,
+            resourceID: "model-b",
+            paramsJSON: Data(),
+            updatedAt: .now
+        )
+
+        try await registry.applySelectionRecord(updatedRecord, capability: .llm)
+
+        let didUnload = await recordingCapability.waitForUnloadCount(1)
+        XCTAssertTrue(didUnload)
+        let unloaded = await recordingCapability.recordedUnloads()
+        XCTAssertEqual(unloaded, ["model-a"])
+
+        let lifecycleEvents = await lifecycleEventsTask.value
+        XCTAssertEqual(lifecycleEvents.map(\.status), [.started, .succeeded])
+        XCTAssertTrue(lifecycleEvents.allSatisfy { $0.modelID == "model-a" })
+    }
+
     func testStorageSnapshotEditsReconnectSession() async throws {
         let storage = try Storage.makeInMemoryTestStorage()
         let storageClient = StorageClient.live(storage: storage)
@@ -1189,6 +1256,51 @@ extension CapabilitySessionRegistry {
             sessionTask: Task { session },
             session: session
         )
+    }
+}
+
+private final actor RecordingUnloadLlmCapability: LlmCapability, @unchecked Sendable {
+    nonisolated var modelProvisioning: ModelProvisioning? { nil }
+    nonisolated var conversationsFacet: LlmConversationsFacet? { nil }
+
+    private var unloadedModels: [String] = []
+
+    func listModels(_ request: LlmModelListRequest) async throws -> [String] {
+        _ = request
+        return []
+    }
+
+    func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
+        .cancelled(
+            ConversationResponseCancelledEvent(
+                conversationID: request.conversationID,
+                responseID: request.responseID,
+                updatedAt: Date()
+            )
+        )
+    }
+
+    func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {
+        _ = cancellation
+    }
+
+    func unloadModel(_ modelID: String) async throws {
+        unloadedModels.append(modelID)
+    }
+
+    func waitForUnloadCount(_ target: Int, timeout: Duration = .seconds(1)) async -> Bool {
+        let deadline = ContinuousClock().now + timeout
+        while unloadedModels.count < target {
+            if ContinuousClock().now >= deadline {
+                return false
+            }
+            try? await Task.sleep(nanoseconds: 10_000_000)
+        }
+        return true
+    }
+
+    func recordedUnloads() -> [String] {
+        unloadedModels
     }
 }
 
