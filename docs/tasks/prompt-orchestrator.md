@@ -23,11 +23,11 @@
 - [x] Тексты глобальных/модовых промптов держим в отдельной документации (шаговая доступность, без дублирования в коде); оркестратор только подтягивает строки из неё или из общего ресурса.
 
 ### 2. PromptOrchestrator
-- [ ] Новый тип (actor или struct с `Sendable`), принимающий `AppEnvironment`/`Language`, `PromptMode`, `LLMParams`, историю и helper для токенайзера (см. пример TikTokenSwift в `docs/tasks/prompts.md`).
-- [ ] Методы:
-  - [ ] `func makeEnvelope(mode: PromptMode, language: String, history: [MessageSnapshot], params: LLMParams?, transport: PromptTransport) -> PromptEnvelope`
-  - [ ] внутри: добавляет `GLOBAL_PROMPT` → mode prompt (title/text/voice) → optional user prompt → history (user/assistant) с нужным лимитом.
-- [ ] Счётчик токенов: вычисляет `num_keep` как описано в доке (количество токенов глобального/модового текста + запас + clamp к половине `num_ctx`). Orchestrator возвращает готовое значение, чтобы Ollama клиент просто подставлял его в `options`.
+- [x] Новый тип (actor или struct с `Sendable`), принимающий `AppEnvironment`/`Language`, `PromptMode`, `LLMParams`, историю и helper для токенайзера (см. пример TikTokenSwift в `docs/tasks/prompts.md`).
+- [x] Методы:
+  - [x] `func makeEnvelope(mode: PromptMode, language: String, history: [MessageSnapshot], params: LLMParams?, transport: PromptTransport) -> PromptEnvelope`
+  - [x] внутри: добавляет `GLOBAL_PROMPT` → mode prompt (title/text/voice) → optional user prompt → history (user/assistant) с нужным лимитом.
+- [x] Счётчик токенов: вычисляет `num_keep` как описано в доке (количество токенов глобального/модового текста + запас + clamp к половине `num_ctx`). Orchestrator возвращает готовое значение, чтобы Ollama клиент просто подставлял его в `options`.
 
 ### 3. Provider-специфичный маппинг
 - [ ] `OllamaPromptBuilder` переезжает на вход `PromptEnvelope` (использует `envelope.history` и `envelope.systemPrompts`).

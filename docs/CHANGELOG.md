@@ -1,3 +1,7 @@
+## 2025-11-30 18:40 – Prompt orchestrator scaffolding
+
+- Introduced `PromptOrchestratorConfig` and `PromptOrchestrator` (with dependency plumbing) so we can assemble `PromptEnvelope`s with system prompts, trimmed history, and precalculated `num_keep` tokens before capability-specific mapping.
+
 ## 2025-11-30 18:30 – Setup deep dive doc renamed
 
 - Renamed `docs/architecture/new-setup.md` to `docs/architecture/setup-deep-dive.md`, updating its heading so the filename reflects that it is a deep dive companion to `setup.md`.
