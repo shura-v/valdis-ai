@@ -40,9 +40,9 @@
 - [x] Тесты для `OllamaPromptBuilderTests`: ожидать системный chunk + история, убедиться, что лимиты по `maxContextMessages` сохраняются.
 
 ### 5. Миграция/интеграция
-- [ ] `LocalMessageFacet`/`ServerBackedMessageFacet` и `InferenceRunner` прокидывают `PromptMode` (например, текстовый чат по умолчанию `text`, аудио — `voice`, генератор тайтлов — `title`).
-- [ ] Стоит задокументировать в README/архитектуре, что все capability клиенты получат уже собранный `PromptEnvelope` и не должны выдумывать глобальные промпты локально.
-- [ ] После того как `PromptMode` прокинут и все вызовы проходят через orchestrator, удалить fallback-метод `OllamaPromptBuilder.makeMessages(history:params:)`, оставив единственный путь через `PromptEnvelope`.
+- [x] `LocalMessageFacet`/`ServerBackedMessageFacet` и `InferenceRunner` прокидывают `PromptMode` (например, текстовый чат по умолчанию `text`, аудио — `voice`, генератор тайтлов — `title`).
+- [x] Стоит задокументировать в README/архитектуре, что все capability клиенты получат уже собранный `PromptEnvelope` и не должны выдумывать глобальные промпты локально.
+- [x] После того как `PromptMode` прокинут и все вызовы проходят через orchestrator, удалить fallback-метод `OllamaPromptBuilder.makeMessages(history:params:)`, оставив единственный путь через `PromptEnvelope`.
 
 ## Невходящие задачи
 - Реализация пользовательских кастомных инструкций (UI/хранение) — только готовим поле.

@@ -225,26 +225,17 @@ private extension OllamaLlmCapability {
 
         let task = Task<InferenceComputationOutcome, Never> {
             do {
-                let messages: [OllamaPromptBuilder.Message]
-                if let promptEnvelope {
-                    messages = promptBuilder.makeMessages(envelope: promptEnvelope)
-                } else {
-                    logger.warning(
-                        "Prompt envelope missing; falling back to legacy history mapping",
-                        metadata: requestContext.metadata()
-                    )
-                    messages = promptBuilder.makeMessages(
-                        history: request.history,
-                        params: request.params
-                    )
+                guard let promptEnvelope else {
+                    throw ProviderError.operationFailed("Prompt envelope missing")
                 }
+                let messages = promptBuilder.makeMessages(envelope: promptEnvelope)
                 guard messages.isEmpty == false else {
                     throw ProviderError.operationFailed("Empty chat payload")
                 }
 
                 let chatOptions = makeChatOptions(
                     contextTokens: contextTokens,
-                    numKeepTokens: promptEnvelope?.numKeepTokens
+                    numKeepTokens: promptEnvelope.numKeepTokens
                 )
                 let chatPayload = ChatRequest(
                     model: request.modelID,
