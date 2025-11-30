@@ -1,3 +1,8 @@
+## 2025-11-30 18:30 – Setup deep dive doc renamed
+
+- Renamed `docs/architecture/new-setup.md` to `docs/architecture/setup-deep-dive.md`, updating its heading so the filename reflects that it is a deep dive companion to `setup.md`.
+- Updated every internal link (architecture topic map plus prior changelog references) to the new filename so existing breadcrumbs stay valid.
+
 ## 2025-11-30 07:42 – Prompt template client added
 
 - Added `PromptTemplateClient` with the documented global/text/voice/title prompts, exposed it via `DependencyValues`, and wired it through `AppDependencies` so future orchestrator work can resolve the templates by language.
@@ -10,7 +15,7 @@
 ## 2025-11-30 05:05 – Setup docs refreshed
 
 - Confirmed the `docs/tasks/setup.md` plan is complete (SetupAggregator drives readiness, SetupValidity/SetupSessions are gone) and left it in place as the historical record.
-- Turned `docs/architecture.md` into a short topic map that just links to the scoped notes, then rewrote `docs/architecture/setup.md` / `docs/architecture/new-setup.md` to house the actual SetupAggregator pipeline details.
+- Turned `docs/architecture.md` into a short topic map that just links to the scoped notes, then rewrote `docs/architecture/setup.md` / `docs/architecture/setup-deep-dive.md` to house the actual SetupAggregator pipeline details.
 - Expanded `docs/architecture/inference.md` and `docs/architecture/history.md` with a “server-backed” primer so the remote iPhone → Mac realtime path (inference and history sync through `RealtimeRoutes` → `LocalMessageFacet`/`HistoryPipeline`) is the headline scenario.
 
 ## 2025-11-30 05:01 – Remove ChatCoordinator task archived
@@ -575,7 +580,7 @@
 ## 2025-11-12 14:49 – Registry owns selection streams
 - Rewrote `CapabilitySessionRegistryTests`, realtime route helpers, and history session tests to drive the actor via `RoleSelectionRecord`/storage observers, dropping the `CapabilitySessionSelection` helper struct entirely.
 - Removed the unused `CapabilitySessionsClient.updateSelection` surface plus the registry’s legacy `updateSelection(_:)` entry point; the actor now keeps per-capability provider snapshots internally and resolves every change directly from storage.
-- Updated architecture docs (`docs/architecture.md`, `docs/architecture/setup.md`, `docs/architecture/new-setup.md`) and the selection refactor task to describe the per-capability flow and mark the migration complete.
+- Updated architecture docs (`docs/architecture.md`, `docs/architecture/setup.md`, `docs/architecture/setup-deep-dive.md`) and the selection refactor task to describe the per-capability flow and mark the migration complete.
 
 ## 2025-11-12 14:13 – Realtime response envelope
 - `conversation.items.create` now accepts an optional `create_response` envelope carrying the response id, reply target, model and params; the server starts inference as soon as the items event lands and logs whenever a client omits the envelope.
@@ -683,7 +688,7 @@
 
 ## 2025-11-11 07:05 – Setup tabs trust shared validity
 - `SetupTabsFeature` now consumes the shared `SetupValidityFeature` store instead of the legacy `SelectionStatus` heuristic, wiring the store through `ValdisApp` and updating the tests plus provider-role checklist to reflect the new dependency.
-- Documented the new launch-to-validity flow in `docs/architecture/new-setup.md`, covering how selections hit the registry, how `SessionStateFeature` feeds validity, and which updates re-trigger session refreshes.
+- Documented the new launch-to-validity flow in `docs/architecture/setup-deep-dive.md`, covering how selections hit the registry, how `SessionStateFeature` feeds validity, and which updates re-trigger session refreshes.
 - Tightened TTS setup: the reducer always reloads voices when a provider is selected, clears busy state as soon as voices arrive, and the Apple view refreshes automatically on shared store updates so “Refresh voices” is only needed as an explicit retry.
 - `SetupSessionsClient` changelog/tests capture the 10 s periodic probe cadence and the new handshake retry logic; `CapabilitySessionRegistry` tests ensure local providers reconnect after handshake failures.
 - Added a global “no implicit caches” rule to `AGENTS.md` so future reducers re-run flows unless explicitly told otherwise.
