@@ -205,6 +205,17 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             )
         )
 
+        let envelope = PromptEnvelope(
+            mode: .text,
+            language: .appPreferred,
+            systemPrompts: [
+                PromptChunk(role: .system, content: "GLOBAL_PROMPT")
+            ],
+            history: [
+                PromptChunk(role: .user, content: "Cancel")
+            ],
+            numKeepTokens: 64
+        )
         let conversationID = UUID()
         let responseID = UUID()
         let messageID = UUID()
@@ -227,7 +238,8 @@ final class OllamaLlmCapabilityTests: XCTestCase {
                     createdAt: Date(),
                     updatedAt: Date()
                 )
-            ]
+            ],
+            promptEnvelope: envelope
         )
 
         async let result = capability.createResponse(request)
@@ -290,6 +302,17 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             )
         )
 
+        let envelope = PromptEnvelope(
+            mode: .text,
+            language: .appPreferred,
+            systemPrompts: [
+                PromptChunk(role: .system, content: "GLOBAL_PROMPT")
+            ],
+            history: [
+                PromptChunk(role: .user, content: "Cancel")
+            ],
+            numKeepTokens: 64
+        )
         let conversationID = UUID()
         let responseID = UUID()
         let messageID = UUID()
@@ -312,7 +335,8 @@ final class OllamaLlmCapabilityTests: XCTestCase {
                     createdAt: Date(),
                     updatedAt: Date()
                 )
-            ]
+            ],
+            promptEnvelope: envelope
         )
 
         let resultTask = Task {
