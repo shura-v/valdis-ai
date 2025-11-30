@@ -306,6 +306,7 @@ struct RealValdisApp: App {
                 conversations: conversationsClient,
                 conversationCommands: conversationCommands,
                 textToSpeech: textToSpeechClient,
+                promptTemplates: .live(appName: appName),
                 localMessageFacet: localMessageFacetClient,
                 serverBackedMessageFacet: serverBackedMessageFacetClient,
                 sessionPolicy: sessionPolicy,
@@ -603,6 +604,7 @@ private struct AppDependencies {
     let conversations: ConversationsClient
     let conversationCommands: ConversationCommandsClient
     let textToSpeech: TextToSpeechClient
+    let promptTemplates: PromptTemplateClient
     let localMessageFacet: LocalMessageFacetClient
     let serverBackedMessageFacet: ServerBackedMessageFacetClient
     let sessionPolicy: SessionPolicy
@@ -626,6 +628,7 @@ private struct AppDependencies {
         values.conversations = conversations
         values.conversationCommands = conversationCommands
         values.textToSpeech = textToSpeech
+        values.promptTemplates = promptTemplates
         values.localMessageFacet = localMessageFacet
         values.serverBackedMessageFacet = serverBackedMessageFacet
         values.sessionPolicy = sessionPolicy

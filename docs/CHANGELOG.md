@@ -1,3 +1,8 @@
+## 2025-11-30 07:42 – Prompt template client added
+
+- Added `PromptTemplateClient` with the documented global/text/voice/title prompts, exposed it via `DependencyValues`, and wired it through `AppDependencies` so future orchestrator work can resolve the templates by language.
+- Split the client API into dedicated `textPrompt` / `voicePrompt` / `titlePrompt` accessors so future reducers don’t have to switch on `PromptMode` themselves.
+
 ## 2025-11-30 07:32 – Prompt orchestrator checklist updated
 
 - Converted sections 1–4 of `docs/tasks/prompt-orchestrator.md` into checkbox tasks, marking the existing base-contract types as complete and leaving the orchestrator/integration/test work unchecked for visibility.
