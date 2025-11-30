@@ -10,6 +10,7 @@ This file stays intentionally small. Each subsystem has its own note inside `doc
 - [`setup.md`](architecture/setup.md) & [`new-setup.md`](architecture/new-setup.md) – provider onboarding, `SetupAggregator`, readiness snapshots, and how setup tabs/onboarding consume them.
 - [`cancel-active.md`](architecture/cancel-active.md) – cancellation + resume semantics, including chat supersede rules.
 - [`whisper.md`](architecture/whisper.md) – audio/STT pipeline, Whisper capability wiring, and auto-send invariants.
+- [`glossary.md`](glossary.md) – shared terminology (server-backed vs host runtime, single-writer storage, realtime server naming).
 
 These files replace the old monolithic “workflow” doc; keep them updated when behaviour changes.
 

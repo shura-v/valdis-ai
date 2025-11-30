@@ -1,6 +1,6 @@
 # AGENTS (Role-based, condensed)
 
-> This file is for agents. It condenses our style guide. The canonical source remains `docs/codestyle.md`.
+> This file is for agents. It condenses our style guide. The canonical source remains `docs/codestyle.md`. Terminology (server-backed/host runtime, single-writer storage, etc.) lives in `docs/glossary.md`; skim it when in doubt.
 
 ---
 
