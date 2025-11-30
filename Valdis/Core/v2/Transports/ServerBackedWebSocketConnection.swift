@@ -419,7 +419,7 @@ private extension ServerBackedWebSocketConnection {
     func logInbound(_ envelope: RealtimeEventEnvelope) {
         if shouldRedactPayload(for: envelope.type) {
             logger.info(
-                "WebSocket inbound [\(envelope.type.rawValue)] (payload redacted)",
+                "WebSocket inbound [\(envelope.type.rawValue)] \(redactedDescription(for: envelope))",
                 metadata: metadataForInbound(envelope)
             )
             return
@@ -450,6 +450,30 @@ private extension ServerBackedWebSocketConnection {
         default:
             return false
         }
+    }
+
+    func redactedDescription(for envelope: RealtimeEventEnvelope) -> String {
+        switch envelope.type {
+        case .conversationListResponse:
+            if let payload = envelope.decode(ConversationListResponseEvent.self) {
+                return "(payload redacted, conversationCount=\(payload.conversations.count))"
+            }
+        case .conversationHistoryResponse:
+            if let payload = envelope.decode(ConversationHistoryResponseEvent.self) {
+                return "(payload redacted, messageCount=\(payload.messages.count))"
+            }
+        case .historySyncRequest:
+            if let payload = envelope.decode(HistorySyncRequestEvent.self) {
+                return "(payload redacted, outboundMessageCount=\(payload.messages.count))"
+            }
+        case .historySyncResponse:
+            if let payload = envelope.decode(HistorySyncResponseEvent.self) {
+                return "(payload redacted, messageCount=\(payload.messages.count))"
+            }
+        default:
+            break
+        }
+        return "(payload redacted)"
     }
 
     func metadataForInbound(_ envelope: RealtimeEventEnvelope) -> Logger.Metadata {

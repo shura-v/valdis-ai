@@ -7,6 +7,7 @@ enum LlmSessionEvent: Equatable, Sendable {
     case conversationCreated(ConversationCreatedEvent)
     case conversationUpdated(ConversationUpdatedEvent)
     case conversationDeleted(ConversationDeletedEvent)
+    case conversationListResponse(ConversationListResponseEvent)
     case providerTagsResponse(ProviderTagsResponseEvent)
     case conversationItemAdded(ConversationItemAddedEvent)
     case conversationItemUpdated(ConversationItemUpdatedEvent)
@@ -63,6 +64,12 @@ extension LlmSessionEvent {
         case .providerTagsResponse:
             if let event = envelope.decode(ProviderTagsResponseEvent.self) {
                 self = .providerTagsResponse(event)
+                return
+            }
+
+        case .conversationListResponse:
+            if let event = envelope.decode(ConversationListResponseEvent.self) {
+                self = .conversationListResponse(event)
                 return
             }
 

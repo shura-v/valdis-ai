@@ -77,7 +77,6 @@ struct ChatConversationFeature {
 
     enum DelegateAction: Equatable {
         case requestPrimarySync
-        case conversationEvent(ChatListFeature.ConversationEvent)
     }
 
     @CasePathable
