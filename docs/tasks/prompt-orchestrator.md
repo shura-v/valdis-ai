@@ -20,6 +20,7 @@
 - Расширить `LLMParams` полем `userCustomPrompt: String?` (по умолчанию `nil`/`""`, совпадает с описанием в `docs/tasks/prompts.md`).
 - Завести перечисление режимов (`PromptMode.text/voice/title`) и перечисление языков/локалей (можно использовать уже выбранный язык приложения).
 - Определить `PromptChunk` (роль + текст) и `PromptEnvelope` (глобальные/system chunk’и + история + вычисленные параметры вроде `numKeepTokens`).
+- Тексты глобальных/модовых промптов держим в отдельной документации (шаговая доступность, без дублирования в коде); оркестратор только подтягивает строки из неё или из общего ресурса.
 
 ### 2. PromptOrchestrator
 - Новый тип (actor или struct с `Sendable`), принимающий `AppEnvironment`/`Language`, `PromptMode`, `LLMParams`, историю и helper для токенайзера (см. пример TikTokenSwift в `docs/tasks/prompts.md`).
