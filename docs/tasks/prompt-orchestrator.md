@@ -35,7 +35,8 @@
 - Локальный inference (`LocalMessageFacet`/`InferenceRunner`) перед отправкой в capability также создаёт envelope, чтобы логи/diagnostics были консистентными.
 
 ### 4. Тесты
-- Unit-тесты для orchestrator: проверяют комбинации Title/Text/Voice (набор системных сообщений соответствует `docs/tasks/prompts.md`), отбрасывание пустого `userCustomPrompt`, правильно считаемый `num_keep`.
+- Unit-тесты для orchestrator: проверяют комбинации Title/Text/Voice (набор системных сообщений соответствует `docs/tasks/prompts.md`), отбрасывание пустого `userCustomPrompt`, правильно считаемый `num_keep`. В тестах используем реальные строки глобального/модовых промптов, а не плейсхолдеры.
+- Для `num_keep` тестируем обе ветки `min(count + запас, num_ctx / 2)` на разных `num_ctx`, чтобы гарантировать, что системные промпты никогда не ужимаются при стандартных 4k+ контекстах.
 - Тесты для `OllamaPromptBuilderTests`: ожидать системный chunk + история, убедиться, что лимиты по `maxContextMessages` сохраняются.
 
 ### 5. Миграция/интеграция
