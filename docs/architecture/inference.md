@@ -2,14 +2,15 @@
 
 This document captures the current shape of Valdis’s inference pipeline after the Stage D5 refactors (November 2025). It complements the forward-looking checklist in `../tasks/migration.md` and the design notes in `../tasks/inference-pipeline.md` by describing what already works today, how the moving parts interact, and which gaps remain before Stage D is complete.
 
-> **Scope.** Covers both local (on-device) and server-backed inference flows, session/context management, realtime lifecycle, and recovery behaviour. Anything called out as “TODO” is still open on the migration checklist.
+> **Scope.** Covers both local (on-device) and server-backed inference flows, session/context management, realtime lifecycle, and recovery behaviour. See `../glossary.md` for the “server-backed” (aka host runtime) terminology. Anything called out as “TODO” is still open on the migration checklist.
 
 ## Server-Backed Topology (primary scenario)
 
 - **Client/host split.** Server-backed mode exists for iPhone. The phone cannot run inference locally, so it connects (usually via Tailscale) to the user’s Mac.
 - **Mac-hosted realtime server.** The Mac runs `RealtimeServerRunner`, which exposes websocket routes to remote clients. Every inbound chat command, including history sync, travels through those routes.
 - **Local execution only.** Even in server-backed mode the Mac executes inference exclusively via `LocalMessageFacet` → `InferenceRunner`. `RealtimeRoutes` immediately forward `conversation.items.create` / `conversation.response.*` events into the local facet; no server-side “remote provider” exists.
-- **History on the same channel.** `HistoryPipeline` traffic (sync requests/responses) also rides on the realtime websocket. Remote clients never touch storage directly; the Mac remains the single writer.
+- **History on the same channel.** `HistoryPipeline` traffic (sync requests/responses) also rides on the realtime websocket. Remote clients never touch the Mac’s SwiftData store directly; the host remains the only writer for its storage, and there is no iCloud/CloudKit replication of chat data. Remote devices keep their own caches/cursors locally.
+- **Shared durable state.** Local chat on the Mac writes into that same SwiftData store (single writer per device). When the realtime server is running, every local mutation (`conversation.items.*`, `conversation.response.*`, history sync) is mirrored back to connected clients over websocket so their caches stay aligned even though the writes originated on the host.
 - **Loopback guard.** When the realtime server is running, loopback validation keeps the UI from selecting a server-backed provider on the same Mac. That guarantees there is exactly one server-backed session (serving remote clients) while local UI continues to talk to the local facet directly.
 
 Everything else in this file builds on that topology: “server-backed” refers to remote clients traversing the websocket bridge, not an alternate inference stack.

@@ -1,3 +1,7 @@
+## 2025-11-30 07:32 – Prompt orchestrator checklist updated
+
+- Converted sections 1–4 of `docs/tasks/prompt-orchestrator.md` into checkbox tasks, marking the existing base-contract types as complete and leaving the orchestrator/integration/test work unchecked for visibility.
+
 ## 2025-11-30 05:05 – Setup docs refreshed
 
 - Confirmed the `docs/tasks/setup.md` plan is complete (SetupAggregator drives readiness, SetupValidity/SetupSessions are gone) and left it in place as the historical record.
