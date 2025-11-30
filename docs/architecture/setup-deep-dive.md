@@ -1,4 +1,4 @@
-# New Setup Runtime Flow (November 2025)
+# Setup Runtime Deep Dive (November 2025)
 
 This note captures how the setup stack behaves today, starting from the moment the user launches the app and ending with readiness badges in `SetupTabs`. It complements `docs/architecture/setup.md` by focusing on the shared stores (`CapabilityStore`, `SetupAggregator`, `SessionStateFeature`) and the path settings take on their way to the capability session registry.
 

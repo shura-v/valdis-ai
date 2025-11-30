@@ -44,7 +44,7 @@ final class ChatListFeatureTests: XCTestCase {
             }
         }
         store.dependencies.conversations.importConversations = { dtos in
-            await imported.withValue { $0 = dtos }
+            imported.withValue { $0 = dtos }
         }
         store.dependencies.uuid = IdGenerator { expectedRequestId }
 
@@ -73,7 +73,7 @@ final class ChatListFeatureTests: XCTestCase {
 
         await store.finish()
 
-        let recorded = await imported.withValue { $0 }
+        let recorded = imported.withValue { $0 }
         XCTAssertEqual(recorded, expectedResponse.conversations)
     }
 
@@ -158,7 +158,7 @@ final class ChatListFeatureTests: XCTestCase {
         }
         let imported = LockIsolated<[ConversationDTO]?>(nil)
         store.dependencies.conversations.importConversations = { dtos in
-            await imported.withValue { $0 = dtos }
+            imported.withValue { $0 = dtos }
         }
         store.dependencies.uuid = IdGenerator { expectedRequestId }
 
@@ -185,7 +185,7 @@ final class ChatListFeatureTests: XCTestCase {
         await store.finish()
 
         XCTAssertEqual(capturedRequest.get(), expectedRequestId)
-        let recorded = await imported.withValue { $0 }
+        let recorded = imported.withValue { $0 }
         XCTAssertEqual(recorded?.count, 0)
     }
 

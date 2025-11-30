@@ -81,6 +81,18 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             )
         ]
 
+        let envelope = PromptEnvelope(
+            mode: .text,
+            language: .appPreferred,
+            systemPrompts: [
+                PromptChunk(role: .system, content: "GLOBAL_PROMPT")
+            ],
+            history: [
+                PromptChunk(role: .user, content: "Hi"),
+                PromptChunk(role: .assistant, content: "Hello!")
+            ],
+            numKeepTokens: 128
+        )
         let capability = OllamaLlmCapability(
             snapshot: snapshot,
             networkClient: .init(
@@ -90,10 +102,12 @@ final class OllamaLlmCapabilityTests: XCTestCase {
                     let body = try XCTUnwrap(request.httpBody)
                     let payload = try JSONDecoder().decode(TestChatRequest.self, from: body)
                     XCTAssertEqual(payload.model, "llama")
-                    XCTAssertEqual(payload.messages.count, history.count)
-                    XCTAssertEqual(payload.messages.first?.content, "Hi")
+                    XCTAssertEqual(payload.messages.count, envelope.systemPrompts.count + envelope.history.count)
+                    XCTAssertEqual(payload.messages.first?.role, "system")
+                    XCTAssertEqual(payload.messages.first?.content, "GLOBAL_PROMPT")
                     XCTAssertFalse(payload.stream)
                     XCTAssertEqual(payload.options?.num_ctx, 32_768)
+                    XCTAssertEqual(payload.options?.num_keep, 128)
                     let response = HTTPURLResponse(
                         url: request.url!,
                         statusCode: 200,
@@ -131,7 +145,8 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             prompt: "Hi",
             modelID: "llama",
             params: LLMParams(contextWindowTokens: 32_768),
-            history: history
+            history: history,
+            promptEnvelope: envelope
         )
 
         let result = try await capability.createResponse(request)
@@ -141,7 +156,7 @@ final class OllamaLlmCapabilityTests: XCTestCase {
         }
 
         XCTAssertEqual(message.conversationID, conversationID)
-        XCTAssertEqual(message.role, .assistant)
+        XCTAssertEqual(message.role, MessageRole.assistant)
         XCTAssertEqual(message.text, "Hello world")
         XCTAssertEqual(completion.conversationID, conversationID)
         XCTAssertEqual(completion.responseID, responseID)
@@ -190,6 +205,17 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             )
         )
 
+        let envelope = PromptEnvelope(
+            mode: .text,
+            language: .appPreferred,
+            systemPrompts: [
+                PromptChunk(role: .system, content: "GLOBAL_PROMPT")
+            ],
+            history: [
+                PromptChunk(role: .user, content: "Cancel")
+            ],
+            numKeepTokens: 64
+        )
         let conversationID = UUID()
         let responseID = UUID()
         let messageID = UUID()
@@ -212,7 +238,8 @@ final class OllamaLlmCapabilityTests: XCTestCase {
                     createdAt: Date(),
                     updatedAt: Date()
                 )
-            ]
+            ],
+            promptEnvelope: envelope
         )
 
         async let result = capability.createResponse(request)
@@ -275,6 +302,17 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             )
         )
 
+        let envelope = PromptEnvelope(
+            mode: .text,
+            language: .appPreferred,
+            systemPrompts: [
+                PromptChunk(role: .system, content: "GLOBAL_PROMPT")
+            ],
+            history: [
+                PromptChunk(role: .user, content: "Cancel")
+            ],
+            numKeepTokens: 64
+        )
         let conversationID = UUID()
         let responseID = UUID()
         let messageID = UUID()
@@ -297,7 +335,8 @@ final class OllamaLlmCapabilityTests: XCTestCase {
                     createdAt: Date(),
                     updatedAt: Date()
                 )
-            ]
+            ],
+            promptEnvelope: envelope
         )
 
         let resultTask = Task {
@@ -391,7 +430,8 @@ private struct TestChatRequest: Decodable {
     }
 
     struct Options: Decodable {
-        let num_ctx: Int
+        let num_ctx: Int?
+        let num_keep: Int?
     }
 
     let model: String
