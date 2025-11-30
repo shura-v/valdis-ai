@@ -1,3 +1,9 @@
+## 2025-11-30 19:55 – Prompt orchestrator drives Ollama payloads
+
+- `InferenceRunner` now resolves the current app language, builds a `PromptEnvelope` via `PromptOrchestrator`, stores it on `LlmInferenceRequest`, and logs the resulting system/history counts before dispatching the command.
+- `OllamaPromptBuilder` accepts `PromptEnvelope`s directly (with a legacy history fallback), and `OllamaLlmCapability` consumes the envelope to send proper `{role, content}` pairs plus `options.num_keep`, falling back to the older history trimming only when envelopes are missing.
+- `ValdisApp` wires the live `PromptTemplateClient` into a shared `PromptOrchestrator`, providing the config/language closures that `InferenceRunner` uses for Ollama requests.
+
 ## 2025-11-30 18:40 – Prompt orchestrator scaffolding
 
 - Introduced `PromptOrchestratorConfig` and `PromptOrchestrator` (with dependency plumbing) so we can assemble `PromptEnvelope`s with system prompts, trimmed history, and precalculated `num_keep` tokens before capability-specific mapping.
