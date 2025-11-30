@@ -43,8 +43,15 @@ struct RealtimeServer: Sendable {
                         }
                     }
 
-                    ws.onClose.whenComplete { _ in
-                        req.logger.info("WS disconnected")
+                    ws.onClose.whenComplete { result in
+                        var metadata: Logger.Metadata = [:]
+                        if let closeCode = ws.closeCode {
+                            metadata["closeCode"] = .string(String(describing: closeCode))
+                        }
+                        if case let .failure(error) = result {
+                            metadata["error"] = .string(String(describing: error))
+                        }
+                        req.logger.info("WS disconnected", metadata: metadata)
                         Task {
                             await routes.unregisterConnection(clientId: clientId)
                         }

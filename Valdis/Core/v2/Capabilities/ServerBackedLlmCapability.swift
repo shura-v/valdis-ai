@@ -378,6 +378,9 @@ private extension ServerBackedLlmCapability {
                 continuation.resume(returning: response.models.map(\.id))
             }
 
+        case .conversationListResponse:
+            break
+
         case let .conversationItemAdded(event):
             guard event.role == .assistant else { return }
             guard let responseID = responseByConversation[event.conversationID],
