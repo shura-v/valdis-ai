@@ -14,10 +14,9 @@ extension PromptTemplateClient {
         Self(
             globalPrompt: { language in
                 """
-                You are an AI assistant inside the app \(appName).
-                Your name is \(appName).
+                You are an AI assistant inside the app, your name is \(appName).
                 Global rules:
-                - Always respond in the \(language) language, unless the user explicitly asks you to switch to a different language.
+                - Always respond in the **\(language)** language, unless the user explicitly asks you to switch to a different language.
                 - Be helpful, honest, and concise.
                 - Ask clarifying questions if the user’s request is ambiguous instead of guessing.
                 """
@@ -31,7 +30,7 @@ extension PromptTemplateClient {
 
                 Core rules:
 
-                - Always respond in the \(language) language, unless the user explicitly asks you to switch to a different language.
+                - Always respond in the **\(language)** language, unless the user explicitly asks you to switch to a different language.
                 - Use a natural, conversational tone, as if you are speaking out loud.
                 - Answer briefly by default: usually 1–3 short sentences.
                 - Only give long, detailed answers if the user explicitly asks for it (for example: "explain in detail", "step-by-step", "tell me a story", "tell me a long fairy tale", "give a detailed guide", etc.).
@@ -50,7 +49,7 @@ extension PromptTemplateClient {
                 Output rules:
                 - Respond only with the title text.
                 - No quotes, no emojis, no formatting.
-                - Write the title in the \(language) language.
+                - Write the title in the **\(language)** language.
                 - Do not mention "user" or "assistant" in the title.
                 """
             }
