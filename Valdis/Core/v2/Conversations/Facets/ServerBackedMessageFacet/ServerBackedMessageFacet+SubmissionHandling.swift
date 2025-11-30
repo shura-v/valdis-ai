@@ -152,7 +152,6 @@ extension ServerBackedMessageFacet {
             throw error
         }
 
-        let prompt = request.items.last?.text ?? ""
         let replyTarget = request.items.last?.id ?? request.requestID
         let inferenceRequest = LlmInferenceRequest(
             conversationID: request.conversationID,
@@ -160,7 +159,7 @@ extension ServerBackedMessageFacet {
             requestID: request.requestID,
             replyToMessageID: replyTarget,
             items: request.items,
-            prompt: prompt,
+            prompt: "",
             modelID: request.model,
             params: request.params
         )
