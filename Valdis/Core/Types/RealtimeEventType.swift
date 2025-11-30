@@ -37,6 +37,7 @@ enum RealtimeEventType: String, Codable {
     case conversationResponseCancelled = "conversation.response.cancelled"
     case providerProbeResponse = "provider.probe.response"
     case providerTagsResponse = "provider.tags.response"
+    case providerModelLifecycle = "provider.model.lifecycle"
 }
 
 struct RealtimeErrorPayload: Codable, Equatable, Sendable {
@@ -364,6 +365,46 @@ struct ProviderTagsResponseEvent: RealtimeEvent {
     let request_id: String
     let data: [TagInfo]
     let error: String?
+}
+
+struct ProviderModelLifecycleEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.providerModelLifecycle
+
+    let capability: Capability
+    let provider_id: UUID
+    let provider_kind: ProviderKind
+    let model_id: String
+    let action: ProviderModelLifecycleAction
+    let status: ProviderModelLifecycleStatus
+    let message: String?
+}
+
+enum ProviderModelLifecycleAction: String, Codable, Equatable, Sendable {
+    case unload
+
+    init?(_ source: ModelLifecycleAction) {
+        switch source {
+        case .unload:
+            self = .unload
+        }
+    }
+}
+
+enum ProviderModelLifecycleStatus: String, Codable, Equatable, Sendable {
+    case started
+    case succeeded
+    case failed
+
+    init?(_ source: ModelLifecycleStatus) {
+        switch source {
+        case .started:
+            self = .started
+        case .succeeded:
+            self = .succeeded
+        case .failed:
+            self = .failed
+        }
+    }
 }
 
 struct TagInfo: Codable, Equatable {

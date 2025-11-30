@@ -3,8 +3,8 @@ import SwiftUI
 
 struct ChatMessageRowView: View {
     let message: MessageSnapshot
-    let containerWidth: CGFloat
     let isSpeaking: Bool
+    let availableWidth: CGFloat
     let onToggleSpeech: (() -> Void)?
 
     @State private var showToolbar: Bool = {
@@ -18,13 +18,13 @@ struct ChatMessageRowView: View {
 
     init(
         message: MessageSnapshot,
-        containerWidth: CGFloat,
         isSpeaking: Bool,
+        availableWidth: CGFloat,
         onToggleSpeech: (() -> Void)? = nil
     ) {
         self.message = message
-        self.containerWidth = containerWidth
         self.isSpeaking = isSpeaking
+        self.availableWidth = availableWidth
         self.onToggleSpeech = onToggleSpeech
     }
 
@@ -71,12 +71,12 @@ struct ChatMessageRowView: View {
                     .padding(.horizontal, 12)
                     .background(.gray.opacity(0.2))
                     .cornerRadius(12)
-                    .frame(maxWidth: containerWidth * 2 / 3, alignment: .trailing)
+                    .frame(maxWidth: min(960.0, availableWidth) * 2 / 3, alignment: .trailing)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
-    
+
     // Определяем, нужно ли показывать тулбар
     private var shouldShowToolbar: Bool {
         return !message.text.isEmpty
@@ -104,21 +104,21 @@ extension ChatMessageRowView {
             .markdownTheme(.docC)
             .markdownTextStyle { FontSize(AppFonts.conversation) }
 
-//            .markdownBlockStyle(\.blockquote) { configuration in
-//                configuration.label
-//                    .padding()
-//                    .markdownTextStyle {
-//                        FontCapsVariant(.lowercaseSmallCaps)
-//                        FontWeight(.semibold)
-//                        BackgroundColor(nil)
-//                    }
-//                    .overlay(alignment: .leading) {
-//                        Rectangle()
-//                            .fill(Color.teal)
-//                            .frame(width: 4)
-//                    }
-//                    .background(Color.teal.opacity(0.5))
-//            }
+            //            .markdownBlockStyle(\.blockquote) { configuration in
+            //                configuration.label
+            //                    .padding()
+            //                    .markdownTextStyle {
+            //                        FontCapsVariant(.lowercaseSmallCaps)
+            //                        FontWeight(.semibold)
+            //                        BackgroundColor(nil)
+            //                    }
+            //                    .overlay(alignment: .leading) {
+            //                        Rectangle()
+            //                            .fill(Color.teal)
+            //                            .frame(width: 4)
+            //                    }
+            //                    .background(Color.teal.opacity(0.5))
+            //            }
 
             .textSelection(.enabled)
     }
@@ -133,7 +133,9 @@ extension ChatMessageRowView {
                 help: isSpeaking ? "Stop playback" : "Play with TTS",
                 action: onToggleSpeech
             )
-        } else { EmptyView() }
+        } else {
+            EmptyView()
+        }
     }
 
     @ViewBuilder

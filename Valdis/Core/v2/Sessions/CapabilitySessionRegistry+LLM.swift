@@ -343,4 +343,101 @@ extension CapabilitySessionRegistry {
         }
     }
 
+    func scheduleModelUnloadIfNeeded(
+        capability: Capability,
+        previousProvider: ProviderSnapshot?,
+        previousRecord: RoleSelectionRecord?,
+        nextProvider: ProviderSnapshot?,
+        nextRecord: RoleSelectionRecord?,
+        previousEntry: ConnectionEntry<LlmSession>?
+    ) {
+        guard capability == .llm else { return }
+        guard
+            let previousProvider,
+            previousProvider.kind == .ollama,
+            let previousRecord,
+            let previousModelID = previousRecord.resourceID.nonEmpty
+        else { return }
+
+        let providerChanged = previousProvider != nextProvider
+        let modelChanged = nextRecord?.resourceID != previousRecord.resourceID
+        guard providerChanged || modelChanged else { return }
+
+        Task { [weak self] in
+            await self?.performLlmModelUnload(
+                provider: previousProvider,
+                modelID: previousModelID,
+                entry: previousEntry
+            )
+        }
+    }
+
+    private func performLlmModelUnload(
+        provider: ProviderSnapshot,
+        modelID: String,
+        entry previousEntry: ConnectionEntry<LlmSession>?
+    ) async {
+        let metadata: Logger.Metadata = [
+            "providerId": .string(provider.id.uuidString),
+            "modelId": .string(modelID)
+        ]
+        emitModelLifecycleEvent(
+            capability: .llm,
+            provider: provider,
+            modelID: modelID,
+            action: .unload,
+            status: .started
+        )
+        logger.info("LLM model unload scheduled", metadata: metadata)
+        do {
+            guard
+                let entry = previousEntry ?? llmConnection,
+                entry.snapshot.id == provider.id,
+                let session = await resolveSession(from: entry)
+            else {
+                logger.info("Skipping LLM model unload: no active session", metadata: metadata)
+                emitModelLifecycleEvent(
+                    capability: .llm,
+                    provider: provider,
+                    modelID: modelID,
+                    action: .unload,
+                    status: .failed,
+                    message: "Session unavailable"
+                )
+                return
+            }
+
+            try await session.unloadModel(modelID)
+            logger.info("LLM model unload succeeded", metadata: metadata)
+            emitModelLifecycleEvent(
+                capability: .llm,
+                provider: provider,
+                modelID: modelID,
+                action: .unload,
+                status: .succeeded
+            )
+        } catch is CancellationError {
+            logger.warning("LLM model unload cancelled", metadata: metadata)
+            emitModelLifecycleEvent(
+                capability: .llm,
+                provider: provider,
+                modelID: modelID,
+                action: .unload,
+                status: .failed,
+                message: "Cancelled"
+            )
+        } catch {
+            var failureMetadata = metadata
+            failureMetadata["error"] = .string(String(describing: error))
+            logger.warning("LLM model unload failed", metadata: failureMetadata)
+            emitModelLifecycleEvent(
+                capability: .llm,
+                provider: provider,
+                modelID: modelID,
+                action: .unload,
+                status: .failed,
+                message: error.localizedDescription
+            )
+        }
+    }
 }

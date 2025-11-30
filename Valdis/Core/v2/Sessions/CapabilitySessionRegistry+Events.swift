@@ -8,6 +8,25 @@ extension CapabilitySessionRegistry {
         }
     }
 
+    func emitModelLifecycleEvent(
+        capability: Capability,
+        provider: ProviderSnapshot,
+        modelID: String,
+        action: ModelLifecycleAction,
+        status: ModelLifecycleStatus,
+        message: String? = nil
+    ) {
+        let payload = ModelLifecycleEvent(
+            capability: capability,
+            provider: provider,
+            modelID: modelID,
+            action: action,
+            status: status,
+            message: message
+        )
+        emitEvent(.modelLifecycle(payload))
+    }
+
     func events() -> AsyncStream<CapabilitySessionRegistryEvent> {
         AsyncStream { continuation in
             let id = UUID()
