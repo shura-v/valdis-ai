@@ -1,3 +1,13 @@
+## 2025-11-30 05:05 – Setup docs refreshed
+
+- Confirmed the `docs/tasks/setup.md` plan is complete (SetupAggregator drives readiness, SetupValidity/SetupSessions are gone) and left it in place as the historical record.
+- Turned `docs/architecture.md` into a short topic map that just links to the scoped notes, then rewrote `docs/architecture/setup.md` / `docs/architecture/new-setup.md` to house the actual SetupAggregator pipeline details.
+- Expanded `docs/architecture/inference.md` and `docs/architecture/history.md` with a “server-backed” primer so the remote iPhone → Mac realtime path (inference and history sync through `RealtimeRoutes` → `LocalMessageFacet`/`HistoryPipeline`) is the headline scenario.
+
+## 2025-11-30 05:01 – Remove ChatCoordinator task archived
+
+- Verified `docs/tasks/remove-chat-coordinator.md` captured the finished plan and relocated it into `docs/tasks/done` to mark the migration instructions as complete.
+
 ## 2025-11-30 02:15 – ChatClient retired; server facet drives inference
 
 - Deleted `ChatClient`/`ChatCoordinator` and rewired `ServerBackedMessageFacet` to resolve `SessionState` via `InferenceSessionsClient` before calling `runInference`/`resumeInference`, so server-backed flows now mirror the local facet.

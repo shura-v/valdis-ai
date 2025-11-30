@@ -1,97 +1,89 @@
 # New Setup Runtime Flow (November 2025)
 
-This note captures how the setup stack behaves today, starting from the moment the user launches the app and ending with readiness badges in `SetupTabs`. It complements `docs/architecture/setup.md` by focusing on the shared stores (`SessionStateFeature`, `CapabilityStore`, `SetupValidityFeature`) and the path settings take on their way to the capability session registry.
+This note captures how the setup stack behaves today, starting from the moment the user launches the app and ending with readiness badges in `SetupTabs`. It complements `docs/architecture/setup.md` by focusing on the shared stores (`CapabilityStore`, `SetupAggregator`, `SessionStateFeature`) and the path settings take on their way to the capability session registry.
 
 ## 1. App Launch → Shared Stores
 
 1. `ValdisApp` bootstraps storage (`Storage` + SwiftData `ModelContainer`) and wires global dependencies (`Valdis/ValdisApp.swift:286`).
 2. `SelectionFeature` gates the SwiftUI scene. It runs `SelectionBootstrapper` exactly once so every capability has a persisted selection before UI appears (`Valdis/Features/Selection/SelectionFeature.swift` + `Valdis/Core/Composition/SelectionBootstrapper.swift`).
-3. The app creates three long-lived stores and calls `.task` on each right away:
+3. The app creates two long-lived stores and calls `.task` on each right away:
    - `SessionStateFeature` observes live `SessionState` objects from `CapabilitySessionsClient`.
-   - `CapabilityStore` watches SwiftData (`RoleSelectionRepo`, `ProviderInstanceRepo`, `InstallableResourceRepo`) and caches the latest selection/provider/installable tuple per capability.
-   - `SetupValidityFeature` consumes the two stores above plus installable lookups to derive `CapabilityValidity` statuses.
-4. The stores are injected via `@EnvironmentObject` so every view (Initial setup, settings tabs, health) can consume the same source of truth.
+   - `CapabilityStore` watches SwiftData (`RoleSelectionRepo`, `ProviderInstanceRepo`, `InstallableResourceRepo`) and caches the latest selection/provider/installable tuple per capability, emitting `CapabilityEvents.roleSelectionUpdated` / `.installableUpdated` whenever records change.
+4. `SetupAggregatorClient.live` spins up a dedicated actor with those dependencies plus `StorageInstallablesClient` and the live `AppSettings` store. `ValdisApp` stores the client in `AppDependencies` so any reducer can start/stop or subscribe to readiness snapshots.
 
-At this point the UI renders only after selections are hydrated and all observers are running, so subsequent updates travel through a single, predictable pipeline.
+At this point the UI renders only after selections are hydrated and all observers (stores + aggregator) are running, so subsequent updates travel through a single, predictable pipeline.
 
-## 2. Settings → Capability Session Registry
+## 2. Storage → Capability Session Registry
 
 1. Setup reducers (`CapabilitySetupFeature`, `LLMSelectionFeature`, etc.) never touch the registry. They only mutate SwiftData through `StorageSelectionClient` / `StorageProviderInstancesClient`. Every “Save” ends up as either:
    - A new/updated `ProviderInstance`.
    - A new/updated `RoleSelection` row with `instanceId`, `resourceID`, and serialized params.
 2. `CapabilityStore` subscribes to those repos with `replayCurrent: true`, so it receives the initial snapshot and every subsequent change.
-3. `CapabilitySessionRegistry` attaches to `StorageSelectionClient.observe(capability, replayCurrent: true)` for every capability. Each incoming `RoleSelectionRecord` is resolved through `StorageProviderInstancesClient` and fed straight into `ensureSession(for:)`, so storage remains the only authority and no aggregation/dedupe layer sits between setup and the registry. Provider edits continue to flow through `StorageProviderInstancesClient.observe(capability:)`, which triggers the same reconnect path automatically.
-4. Manual refresh buttons (LLM/Whisper/TTS “Refresh” actions) call `CapabilitySessionsClient.refreshInventory` to re-run the handshake without rebuilding the transport. The “Poke” button itself no longer invokes refresh—it relies solely on the storage writes above to trigger a reconnect when needed.
-5. As soon as the registry publishes the new session, `CapabilitySessionStateRegistry` pushes an updated `SessionState` into the `capabilitySessions.observe` stream, which `SessionStateFeature` forwards to every consumer.
+3. `CapabilitySessionRegistry` attaches to `StorageSelectionClient.observe(capability, replayCurrent: true)` for every capability. Each incoming `RoleSelectionRecord` is resolved through `StorageProviderInstancesClient` and fed into `ensureSession(for:)`, so storage remains the only authority and no extra dedupe layer sits between setup and the registry. Provider edits flow through the same observer and trigger reconnects automatically.
+4. Manual refresh buttons (LLM/Whisper/TTS “Refresh” actions) call `CapabilitySessionsClient.refreshInventory` to re-run the handshake without rebuilding the transport. All other reconnects happen because storage changed.
+5. As soon as the registry publishes the new session, `CapabilitySessionsClient.observe(.capability)` streams the updated `SessionState` to `SessionStateFeature` and to `SetupAggregator`.
 
 Because storage is the single writer, “settings → registry” is monotonic: no view talks to the registry directly, and every session change can be traced back to a SwiftData mutation.
 
-## 3. CapabilityStore Responsibilities
+## 3. SetupAggregator Responsibilities
 
-`CapabilityStore.State.Entry` holds everything the UI needs for a capability:
+`SetupAggregator` lives in `Valdis/Features/Setup/Health/SetupAggregator.swift`. It keeps a cached `Snapshot` of `CapabilityChannels` keyed by `SetupHealthCheckKind` (`.llm`, `.stt`, `.tts`) and exposes:
 
-| Field | Source | Purpose |
-| --- | --- | --- |
-| `selection` | `RoleSelectionRepo.observe` | Active provider reference + resource params. |
-| `providers` | `ProviderInstanceRepo.observe` | Picker contents and provider snapshot resolution. |
-| `provider` | Derived by matching `selection.instanceId` inside `providers`. |
-| `installables` | `InstallableResourceRepo.observe` | Downloaded bundles, sizes, provider kind. |
+- `start()` / `stop()` – reference-counted lifecycle hooks so multiple clients can reuse the same actor without double-starting observers.
+- `subscribe()` – `AsyncStream<Snapshot>` emitter that immediately yields the cached snapshot, then pushes diffs whenever any channel changes.
+- `currentSnapshot()` – synchronous access for reducers that just need to read the last computed state.
 
-Whenever `selection` or `installables` change the store emits a `CapabilityEvents.roleSelectionUpdated` / `.installableUpdated` notification. `SetupValidityFeature` subscribes to that bus instead of polling each reducer.
+Internally the actor:
 
-## 4. SessionStateFeature Responsibilities
+1. Subscribes to `CapabilitySessionsClient.observe(.capability)` for every capability and caches the most recent `SessionState`.
+2. Listens to `CapabilityEvents` so it refreshes channels whenever selections or installables change.
+3. Pulls installable sizes/paths via `StorageInstallablesClient` to verify Whisper downloads.
+4. Watches the live `AppSettings` store to detect language changes and recompute STT/TTS mismatches immediately.
 
-- Subscribes to `CapabilitySessionsClient.observe(capability)` for `.llm`, `.stt`, `.tts`.
-- Stores the last `SessionState` per capability (phase, provider snapshot, failure, inventory) and exposes selectors (`sessionState(for:)`).
-- Acts as the bridge between the registry and UI. Any session rebuild, reconnect, or failure automatically surfaces through this store.
+Whenever any of those inputs change, `SetupAggregator.refresh(kind:)` rebuilds the `CapabilityChannels` and updates `cachedSnapshot` before fanning out the new value to every subscriber.
 
-## 5. SetupValidityFeature Pipeline
+## 4. Channel Computation Rules
 
-When `.task` runs, the reducer:
-
-1. Subscribes to the `SessionStateFeature` store. Every phase/provider change is forwarded via `.sessionStateChanged`.
-2. Listens to `CapabilityEvents` so it re-fetches `CapabilityStore.State.entry(for:)` as soon as selections or installables change.
-3. For each capability it recomputes `CapabilityValidity.Status`:
-   - Require a `RoleSelectionRecord` and matching `ProviderSnapshot`.
-   - Require a non-nil `SessionState` whose `provider.id` matches the selection’s `instanceId`.
-   - Require `sessionState.phase == .connected`.
-   - Then run capability-specific resource checks (see below).
-4. Each result is cached in `state.statuses[capability]` and published through the `StoreOf<SetupValidityFeature>`.
-
-Because the reducer always reads the latest `CapabilityStore` entry inside a `@MainActor` block, no extra caching is necessary and every observer sees the same derived value.
-
-## 6. Resource & Installable Validation
-
-Capability-specific rules live in `SetupValidityFeature.deriveStatusAsync`:
+`SetupAggregator.makeChannels` runs capability-specific logic that mirrors the old `SetupValidityFeature` without requiring each reducer to duplicate it:
 
 - **LLM**  
-  - Server-backed instances are considered valid once the session is connected (the Mac server decides the active model).  
-  - Local (Ollama) instances require a non-empty `selection.resourceID`. The reducer trusts the registry’s inventory cache to detect missing models later.
+  - Requires a `RoleSelection` record with a `resourceID`.  
+  - Ensures the observed `SessionState.provider.id` matches the selected `instanceId`.  
+  - Requires `session.phase == .connected`.  
+  - Verifies the selected model exists in `session.inventory`.  
+  - Returns `.ok` only when all checks pass; otherwise emits `.missing`/`.unavailable` messages pointing to the exact cause.
 
 - **STT (Whisper)**  
-  - Requires a selected resource ID.  
-  - Calls `StorageInstallablesClient.localURL(.stt, providerKind, resourceID)` and checks that the file exists and `url.size() > 0`. If the model is missing or truncated the capability is marked `.invalid(.resourceMissing(.sttModel))`.
+  - Ensures a resource is selected and the session/provider match.  
+  - Requires the session to be connected and the resource to exist in `session.inventory`.  
+  - Verifies the downloaded file exists via `StorageInstallablesClient.localURL` and `url.size() > 0`.  
+  - Enforces AppSettings language support by comparing the normalized language to `session.supportedLanguages`.
 
 - **TTS (Apple)**  
-  - Requires a selected installable bundle plus a `voiceID` embedded in the serialized params.  
-  - If either value is empty the reducer returns `.invalid(.resourceMissing(.voice))`.
+  - Extracts the chosen voice ID (`TTSParams.voiceID` or `selection.resourceID`).  
+  - Requires a connected session whose provider matches the selection.  
+  - Validates the voice exists in `session.inventory`.  
+  - Enforces AppSettings language compatibility as well as voice-language vs global-language parity; mismatches emit `.languageMismatch`.
 
-These checks run every time the session reconnects, the selection changes, or new installables arrive, so validity toggles immediately when a user downloads or deletes assets.
+Every channel stores the raw `SessionState` alongside the computed `resource` status so downstream consumers can access phase/failure metadata without re-subscribing to capability sessions.
 
-## 7. Event Triggers & Propagation
+## 5. Event Triggers & Propagation
 
-| User / system action | Storage change | Registry reaction | Store updates | UI impact |
+| User / system action | Storage change | Registry reaction | Aggregator inputs | Channel impact |
 | --- | --- | --- | --- | --- |
-| Pick different provider instance | `RoleSelection` row updated with new `instanceId` | `CapabilitySessionRegistry` observes the new record and reconnects that capability | `CapabilityStore.selection`, `SessionStateFeature` | `SetupValidityFeature` recomputes status; `SetupTabs` jumps to the invalid capability until the new session reports `.connected`. |
-| Edit provider credentials / base URL | `ProviderInstance` row mutated | `CapabilitySessionRegistry` observes the diff via `StorageProviderInstancesClient.observe` and reconnects automatically | `CapabilityStore.providers`, `SessionStateFeature` | Same as above; validity flips back to pending until the session reconnects. |
-| Change resource/model/voice | `RoleSelection.resourceID` / params updated | No direct registry call (session already connected); capability client reloads inventory once the session reports `.connected` with matching provider. | `CapabilityStore.selection`, `SetupValidityFeature` | LLM local + STT + TTS validity reflect the new selection immediately; STT additionally checks the downloaded file. |
-| Download / delete installable | `InstallableResource` snapshot stored/removed | Registry unaffected. | `CapabilityStore.installables` emits `.installableUpdated` | `SetupValidityFeature` rereads installables and re-runs the resource checks. |
-| Session reconnect / failure | Registry publishes new `SessionState` phase or failure | — | `SessionStateFeature` → `SetupValidityFeature` | Validity flips to `.pending`/`.invalid(.sessionNotConnected)` until the connection stabilizes. |
+| Pick different provider instance | `RoleSelection` row updated with new `instanceId` | `CapabilitySessionRegistry` reconnects that capability | `CapabilityStore.selection`, `capabilitySessions.observe` | Channel resets to `.unavailable` until the session reports `.connected`, then revalidates inventory. |
+| Edit provider credentials / base URL | `ProviderInstance` row mutated | Registry observes the diff via `StorageProviderInstancesClient.observe` and reconnects automatically | `CapabilityStore.providers`, `capabilitySessions.observe` | Same as above; session mismatch errors surface until the new connection stabilizes. |
+| Change resource/model/voice | `RoleSelection.resourceID` / params updated | Registry keeps the existing connection (selection changed only within the provider) | `CapabilityStore.selection` | Aggregator reruns inventory/installable checks and flips to `.ok` or `.missing` accordingly. |
+| Download / delete installable | `InstallableResource` snapshot stored/removed | Registry unaffected. | `CapabilityEvents.installableUpdated`, installable lookups | STT channel toggles between `.missing("Model not installed")` and `.ok` instantly. |
+| App language change | `AppSettings.languageCode` updated | Registry unaffected. | `SetupAggregator` language observer | STT/TTS channels emit `.languageMismatch` with descriptive copy until the user picks a compatible language or voice. |
+| Session reconnect / failure | Registry publishes new `SessionState` phase or failure | — | `capabilitySessions.observe` | Channel flips to `.unavailable("Session not connected …")` or surfaces `SessionState.failure` inline. |
 
-## 8. Downstream Consumers
+## 6. Downstream Consumers
 
-- **InitialSetupView** listens to `setupValidityStore.publisher.map(\.statuses)` and propagates readiness into `InitialSetupFeature`, unlocking navigation only after each capability is valid.
-- **SetupTabsFeature** now scopes directly to `SetupValidityFeature`: it selects the first step whose status is not `.valid`, removing the legacy `SelectionStatus` heuristics.
-- **SetupHealthCheckFeature** uses `SessionStateFeature` for live phases and can reference `CapabilityStore` / `SetupValidityFeature` for deeper diagnostics.
+- **InitialSetupFeature** receives `SetupAggregator.Snapshot` updates via `.setupSnapshotUpdated` and calls `updateStepValidity` to gate onboarding steps on `ChannelStatus`.
+- **SetupTabsFeature** subscribes to the same stream to derive tab badges, preferred-step selection, and “Continue” gating without touching `CapabilityStore` directly.
+- **SetupHealthCheckFeature** simply renders the aggregator snapshot, so diagnostics never drift from what the tabs/onboarding see.
+- **ChatAudioFeature** listens for `.setupSnapshotUpdated` events scoped to `.stt` and disables recording (or shows “Open Setup”) whenever STT readiness is not `.ok`.
+- **Future surfaces** (e.g. toolbar banners, diagnostics overlays) can reuse the client without inventing new validity reducers—`SetupAggregator` already performs every check we care about.
 
-With this shared pipeline every setup surface reacts to the same chain of events: storage mutation → capability store / selection client → registry → session state → validity → UI.
+With this shared pipeline every setup surface reacts to the same chain of events: storage mutation → capability store / session registry → `SetupAggregator` → UI snapshot. The removal of `SetupSessionsClient` and `SetupValidityFeature` eliminated duplicate observers and kept readiness logic behind a single dependency.

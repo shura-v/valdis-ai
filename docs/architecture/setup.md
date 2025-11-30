@@ -1,59 +1,48 @@
 # Setup & Selection Overview
 
-This document captures the current state of the setup flow (November 2025) after the Stage C migration. It focuses on how provider selection interacts with the session stack, including the contract “change provider → reflect the new `SessionState`”. Historical notes live in `docs/tasks/done/v2-phase5.md` and `session-migration-plan.md`; the goal here is to document the stable behaviour we rely on today.
+This document captures the current state of the setup flow (November 2025) after the Stage C/D migrations. It focuses on how provider selection interacts with the session stack and how readiness now flows through `SetupAggregator`. Historical notes live in `docs/tasks/done/v2-phase5.md` and `session-migration-plan.md`; the goal here is to document the stable behaviour we rely on today.
 
 ## Goals & Constraints
 
 - Provide a single setup experience reused across onboarding, settings, and health check surfaces.
 - Keep provider selection authoritative: once a user picks a provider, storage updates immediately and session bootstrap follows.
-- Surface live session status (`SessionState.phase`, `failure`, connectivity requirements) inside setup without exposing transport details.
-- Avoid legacy workflow dependencies—everything routes through v2 clients (`ModelProvisioningRouter`, `SetupSessionsClient`, `StorageSelectionClient`).
+- Surface live session status (`SessionState.phase`, `failure`, inventory, language support) everywhere without exposing transport details.
+- Avoid legacy workflow dependencies—everything routes through v2 clients (`CapabilitySessionsClient`, `ModelProvisioningRouter`, `SetupAggregatorClient`, `StorageSelectionClient`). `SetupSessionsClient`/`SetupValidityFeature` have been removed.
 
 ## Core Building Blocks
 
-- **CapabilitySetupFeature** – per-capability reducer that lists provider instances, handles selection, hydrates provider-specific steps (Ollama, server-backed, Apple, Whisper), and observes `SessionState` for the chosen instance.
-- **SetupSessionsClient** – thin façade over `CapabilitySessionsClient` plus setup-only operations (model listing, probes, voice enumerations). It delivers `AsyncStream<SessionState>` for setup UIs and exposes command helpers (`runProbeLLM`, `runDownloadModel`, etc.).
+- **CapabilitySetupFeature** – per-capability reducer that lists provider instances, handles selection, hydrates provider-specific steps (Ollama, server-backed, Apple, Whisper), and observes `CapabilityStore.State.Entry` updates pushed in from the shared store.
+- **SetupAggregator** – actor that fuses `CapabilitySessionsClient`, `CapabilityStore`, `CapabilityEvents`, `StorageInstallablesClient`, and the live `AppSettings` store into a single readiness snapshot. Each `CapabilityChannels` entry reports `session`, `resource`, and `params` statuses (`ok/missing/unavailable/languageMismatch`), so every consumer sees identical diagnostics.
+- **SetupAggregatorClient** – dependency wrapper that starts/stops the aggregator and exposes `subscribe`/`current` helpers to reducers (`InitialSetupFeature`, `SetupTabsFeature`, `SetupHealthCheckFeature`, `ChatAudioFeature`) that need readiness snapshots.
 - **ModelProvisioningRouter** – orchestrates install/provision tasks and progress events used by the per-provider sub-features. Selection flows never talk directly to capability factories.
-- **SelectionFeature / StorageSelectionClient / CapabilitySessionRegistry** – `StorageSelectionClient` remains the single writer for SwiftData selections, but the registry now observes each capability’s stream directly (bootstrapped by `SelectionFeature`) and resolves provider snapshots via `StorageProviderInstancesClient`. All resets/reconnects happen inside the registry—no aggregation layer or extra dedupe logic sits between storage and capability sessions.
-- **SetupHealthCheckFeature** – read-only dashboard that observes `SessionState` for all capabilities and summarizes health (connected, connecting, failed) for quick diagnostics.
-- **InitialSetupFeature** – top-level coordinator used during onboarding. It composes multiple `CapabilitySetupFeature` stores and gates navigation on their validity.
+- **SelectionFeature / StorageSelectionClient / CapabilitySessionsClient** – `StorageSelectionClient` remains the single writer for SwiftData selections, and `CapabilitySessionsClient` observes those writes to (re)connect capability sessions with the right provider snapshot. No aggregation layer sits between storage and the registry; `SetupAggregator` listens to the same feeds to derive readiness.
+- **InitialSetupFeature / SetupTabsFeature** – subscribe to the `SetupAggregator` stream and gate navigation/badges off the reported channel statuses instead of keeping bespoke validity reducers.
 
 ## Provider Selection Flow
 
-1. **Hydration** – When a setup screen appears it sends `CapabilitySetupFeature.Action.task`, which now starts an observation on `SetupSessionsClient.observe(capability)`. Every `SessionState` update feeds back into the reducer, which derives the `ProviderHydration` payload (based on the provider embedded in the session), stores `currentProviderId`, clears pending selections, and then kicks off:
-   - Loading provider snapshots from storage (`StorageProviderInstancesClient.list`) and sorting them for display.
-   - Triggering provider-specific hydration (`.hydrate`), which instantiates the appropriate nested reducer (`OllamaSetupFeature`, `ServerBackedSetupFeature`, etc.) with session-derived configuration instead of SwiftUI-managed payloads.
-
+1. **Hydration** – When a setup screen appears it sends `CapabilitySetupFeature.Action.task`, which hydrates the reducer from the latest `CapabilityStore.State.Entry`. Provider snapshots come from `CapabilityStore`, so SwiftUI never fetches storage directly. Mode reducers (`OllamaSetupFeature`, `ServerBackedSetupFeature`, etc.) receive payloads built from that entry rather than view-managed state.
 2. **Selection** – Choosing a provider updates `pendingProviderId` and immediately writes the selection via `StorageSelectionClient.apply`. `CapabilitySessionRegistry` observes that write per capability, resolves the new provider snapshot, and resets only the affected capability (LLM/STT/TTS) before reopening the session state streams.
+3. **Provisioning** – The nested provider reducer drives any additional configuration (e.g. entering a base URL, downloading models). All long-running actions operate through `ModelProvisioningRouter` and storage clients, keeping IO outside SwiftUI.
+4. **Readiness & validation** – Once the registry publishes the new session, `SetupAggregator` recomputes the channels for that capability: it validates provider/session alignment, checks inventory for the selected resource, validates Whisper installables, and enforces AppSettings language requirements for STT/TTS. `InitialSetupFeature` and `SetupTabsFeature` observe the resulting snapshot to mark steps complete and highlight blockers.
 
-3. **Provisioning** – The nested provider reducer drives any additional configuration (e.g. entering a base URL, downloading models). All long-running actions operate through `ModelProvisioningRouter` or `SetupSessionsClient` helpers, keeping IO outside SwiftUI.
+## SessionState & Readiness Presentation
 
-4. **Session observation** – Each provider reducer subscribes to `SetupSessionsClient.observe(.capability)` and filters events to the selected instance. For example, `ServerBackedSetupFeature` listens for `SessionState` where `provider.id == instanceId` and maps `phase` into UI status:
-   - `.connecting` / `.disconnecting` → “checking” spinner.
-   - `.connected` → success state, validation passes.
-   - `.failed` → error message sourced from `SessionState.failure?.displayMessage`.
-   - `.idle` / `.noop` → neutral state (no active connection).
-
-   Ollama and Whisper follow the same pattern, using session observation to invalidate stale credentials automatically.
-
-5. **Completion** – Once the session reports `.connected` and the reducer confirms no pending changes, `isValid` flips to `true`. `InitialSetupFeature` aggregates those flags to let the user advance, while settings screens show the connected status inline.
-
-## SessionState Presentation
-
-- The setup UI never constructs status strings manually; it relies on mapped values from `SessionState` (phase, failure). `SetupHealthCheckFeature.deriveStatus` centralizes the conversion into human-readable labels (`Connected`, `Connecting`, `Failed: …`).
-- When a provider loses connectivity (e.g. websocket drops), the observed `SessionState.phase` transitions away from `.connected`, instantly reflecting the degraded state in both the setup view and the health check dashboard. No explicit polling is required.
-- Setup flows rely solely on the streamed `SessionState`. When a provider or selection changes, the registry emits `.disconnecting` followed by `.idle`, and the UI reflects the change without registering additional cleanup callbacks.
+- The setup UI no longer touches `SessionStateFeature` directly for readiness. Instead, `SetupAggregator` watches `capabilitySessions.observe(.capability)` itself and feeds the latest session plus store entry into `makeChannels`. This keeps the readiness derivation in one place and ensures every consumer sees the same error strings.
+- When a provider loses connectivity (e.g. websocket drops), the observed `SessionState.phase` transitions away from `.connected`, `SetupAggregator` recomputes the capability channels, and tabs/health overlays reflect the degraded state instantly. No explicit polling is required.
+- STT/TTS language mismatches are enforced in the aggregator: it listens to the live `AppSettings` store, normalizes the selected language, and emits `.languageMismatch` statuses the moment the user switches to an unsupported locale or picks a TTS voice that does not match the global language.
 
 ## Provider-Specific Notes
 
-- **Server-backed LLM** – Normalizes host/port input (via `ServerBackedEndpoint`), saves configuration, and resets history artifacts when the endpoint changes. Displays live session phase so users know when the remote backend is reachable.
-- **Ollama / Apple / Whisper** – Watch the same session stream; Ollama also handles bearer token storage, Apple & Whisper reflect the availability of local system resources.
-- **History provider** – Selection is automatic based on the LLM choice (see Stage B docs). Setup UI doesn’t expose a separate picker, but `SetupHealthCheckFeature` still shows the history capability’s session state.
+- **Server-backed LLM** – Normalizes host/port input (via `ServerBackedEndpoint`), saves configuration, and relies on `SetupAggregator` to surface transport errors and loopback warnings.
+- **Ollama / Apple / Whisper** – Continue to hydrate credentials and installables via their reducers, but readiness toggles only through the aggregator: missing models, installables, or session mismatches surface via its channel statuses.
+- **History provider** – Selection is automatic based on the LLM choice (see Stage B docs). Setup UI doesn’t expose a separate picker, but `SetupAggregator` still computes health for history so diagnostics stay aligned.
 
-## Health Check Integration
+## Health & Downstream Consumers
 
-- `SetupHealthCheckFeature` subscribes to `SetupSessionsClient.observe` for all capabilities (`.llm`, `.tts`, `.stt`) concurrently. Each stream feeds into `deriveStatus(from:)`, yielding a tuple of status + optional message.
-- The health screen is intentionally read-only: it surfaces errors (e.g. session failure, missing provider secrets) and links back to the relevant setup page so the user can reconfigure.
+- `SetupHealthCheckFeature` subscribes to the shared `SetupAggregator` snapshot stream. It no longer opens its own capability session observers; all diagnostics come from the aggregator’s `CapabilityChannels`.
+- `InitialSetupFeature` updates its step validity from the snapshot inside `updateStepValidity(state:snapshot:)`, so onboarding gates match the setup tabs and audio guards.
+- `SetupTabsFeature` watches the same snapshots to derive badge counts, preferred-step navigation, and “Open Setup” deep links from `SetupAggregator.ChannelStatus`.
+- `ChatAudioFeature` monitors the STT channel (`setupSnapshotUpdated`) so audio recording stays disabled until Whisper is configured and connected; the same snapshot drives “configure in setup” banners throughout chat.
 
 ## Outstanding Work / TODOs
 
@@ -66,5 +55,5 @@ This document captures the current state of the setup flow (November 2025) aft
 - `docs/tasks/done/v2-phase5.md` – Selection → Root → List → Conversation migration summary.
 - `docs/tasks/done/session-migration-plan.md` – Session stack principles and setup integration checkpoints.
 - `Valdis/Features/Setup/Capability/CapabilitySetupFeature.swift`
-- `Valdis/Core/Dependencies/SetupSessionsClient.swift`
-- `Valdis/Features/Setup/Health/SetupHealthCheckFeature.swift`
+- `Valdis/Features/Setup/Health/SetupAggregator.swift`
+- `Valdis/Core/Dependencies/SetupClients/SetupAggregatorClient.swift`

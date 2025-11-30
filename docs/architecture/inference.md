@@ -4,6 +4,16 @@ This document captures the current shape of Valdis’s inference pipeline after 
 
 > **Scope.** Covers both local (on-device) and server-backed inference flows, session/context management, realtime lifecycle, and recovery behaviour. Anything called out as “TODO” is still open on the migration checklist.
 
+## Server-Backed Topology (primary scenario)
+
+- **Client/host split.** Server-backed mode exists for iPhone. The phone cannot run inference locally, so it connects (usually via Tailscale) to the user’s Mac.
+- **Mac-hosted realtime server.** The Mac runs `RealtimeServerRunner`, which exposes websocket routes to remote clients. Every inbound chat command, including history sync, travels through those routes.
+- **Local execution only.** Even in server-backed mode the Mac executes inference exclusively via `LocalMessageFacet` → `InferenceRunner`. `RealtimeRoutes` immediately forward `conversation.items.create` / `conversation.response.*` events into the local facet; no server-side “remote provider” exists.
+- **History on the same channel.** `HistoryPipeline` traffic (sync requests/responses) also rides on the realtime websocket. Remote clients never touch storage directly; the Mac remains the single writer.
+- **Loopback guard.** When the realtime server is running, loopback validation keeps the UI from selecting a server-backed provider on the same Mac. That guarantees there is exactly one server-backed session (serving remote clients) while local UI continues to talk to the local facet directly.
+
+Everything else in this file builds on that topology: “server-backed” refers to remote clients traversing the websocket bridge, not an alternate inference stack.
+
 ## Top-Level Components
 
 - **CapabilitySessionsClient** – the authoritative façade over `CapabilitySessionRegistry`. It exposes `current`, `observe`, and `withLlmSession` and is now injected into every consumer that needs live LLM handles.
@@ -12,7 +22,7 @@ This document captures the current shape of Valdis’s inference pipeline after 
 - **LocalMessageFacet** – entry point for local inference submissions. It normalises messages, updates conversation state to `.streaming`, and delegates execution to `InferenceRunner`.
 - **InferenceRunner** – orchestrates the local LLM pipeline. It leases the active session via `CapabilitySessionsClient.withLlmSession`, issues requests through `InferenceSessionsClient.runInference`, and retries whenever the active LLM session rolls over mid-flight.
 - **ServerBackedMessageFacet** – queues, deduplicates, and submits messages to the server-backed providers. It now works on `ProviderSnapshot`/`SessionState`, keeps per-connection temp history, and calls `InferenceSessionsClient.runInference`/`resumeInference` directly, handling retries and cancellation itself.
-- **Realtime layer (`RealtimeRoutes`, chat facets, transports)** – observes session state plus websocket disconnects and simply surfaces transport errors back to the UI. Cleanup happens when `.llm` transitions through `.disconnecting`, so there is no separate hook registry or cancellation fan-out anymore.
+- **Realtime layer (`RealtimeRoutes`, chat facets, transports)** – runs on the Mac host. It terminates websocket commands from remote devices, forwards conversation/history requests straight into `LocalMessageFacet`/`HistoryPipeline`, and mirrors session state back down the pipe. Cleanup happens when `.llm` transitions through `.disconnecting`, so there is no separate hook registry or cancellation fan-out anymore.
 
 ## Local Inference Flow (current state)
 
