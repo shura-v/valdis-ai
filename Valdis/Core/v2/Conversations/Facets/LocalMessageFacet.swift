@@ -342,7 +342,8 @@ private extension LocalMessageFacet {
                     requestID: enrichedRequest.requestID,
                     responseID: enrichedRequest.responseID,
                     replyToMessageID: enrichedRequest.replyTo ?? enrichedRequest.items.last?.id ?? enrichedRequest.requestID,
-                    history: history
+                    history: history,
+                    promptMode: enrichedRequest.promptMode
                 )
             )
         } catch {

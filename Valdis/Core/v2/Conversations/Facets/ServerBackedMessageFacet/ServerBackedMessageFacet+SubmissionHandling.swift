@@ -161,7 +161,8 @@ extension ServerBackedMessageFacet {
             items: request.items,
             prompt: "",
             modelID: request.model,
-            params: request.params
+            params: request.params,
+            promptMode: request.promptMode
         )
 
         let inferenceTask: Task<LlmResponseResult, Error>
@@ -277,7 +278,8 @@ extension ServerBackedMessageFacet {
             responseID: request.responseID,
             items: [],
             model: request.model,
-            params: request.params
+            params: request.params,
+            promptMode: request.promptMode
         )
         observeInferenceResult(task: inferenceTask, request: trackingRequest)
     }

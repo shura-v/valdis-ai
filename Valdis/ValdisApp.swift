@@ -216,6 +216,26 @@ struct RealValdisApp: App {
                 context: realtimeContext
             )
 
+            let promptTemplates = PromptTemplateClient.live(appName: appName)
+            let promptOrchestrator = PromptOrchestrator(promptTemplates: promptTemplates)
+            let promptTokenizer = PromptTokenizer()
+            let languageResolver: @Sendable () async -> String = {
+                await MainActor.run {
+                    appSettingsStore.state.languageCode
+                }
+            }
+            let promptConfigResolver: @Sendable (_ provider: ProviderSnapshot?, _ params: LLMParams?) -> PromptOrchestratorConfig? = { provider, params in
+                guard let provider, provider.kind == .ollama else { return nil }
+                return PromptOrchestratorConfig(
+                    historyLimit: 40,
+                    contextWindowTokens: params?.contextWindowTokens ?? 0,
+                    numKeepPaddingTokens: 64,
+                    tokenizer: .init { value in
+                        await promptTokenizer.countTokens(in: value)
+                    }
+                )
+            }
+
             let inferenceRunner = InferenceRunner(
                 conversationRepo: storage.conversations,
                 messageRepo: storage.messages,
@@ -224,7 +244,10 @@ struct RealValdisApp: App {
                 dateProvider: .live,
                 idGenerator: .live,
                 capabilitySessions: capabilitySessionsClient,
-                inferenceSessions: inferenceSessionsClient
+                inferenceSessions: inferenceSessionsClient,
+                promptOrchestrator: promptOrchestrator,
+                promptConfigResolver: promptConfigResolver,
+                languageResolver: languageResolver
             )
 
             let localMessageFacetActor = LocalMessageFacet(
@@ -306,6 +329,7 @@ struct RealValdisApp: App {
                 conversations: conversationsClient,
                 conversationCommands: conversationCommands,
                 textToSpeech: textToSpeechClient,
+                promptTemplates: promptTemplates,
                 localMessageFacet: localMessageFacetClient,
                 serverBackedMessageFacet: serverBackedMessageFacetClient,
                 sessionPolicy: sessionPolicy,
@@ -603,6 +627,7 @@ private struct AppDependencies {
     let conversations: ConversationsClient
     let conversationCommands: ConversationCommandsClient
     let textToSpeech: TextToSpeechClient
+    let promptTemplates: PromptTemplateClient
     let localMessageFacet: LocalMessageFacetClient
     let serverBackedMessageFacet: ServerBackedMessageFacetClient
     let sessionPolicy: SessionPolicy
@@ -626,6 +651,7 @@ private struct AppDependencies {
         values.conversations = conversations
         values.conversationCommands = conversationCommands
         values.textToSpeech = textToSpeech
+        values.promptTemplates = promptTemplates
         values.localMessageFacet = localMessageFacet
         values.serverBackedMessageFacet = serverBackedMessageFacet
         values.sessionPolicy = sessionPolicy

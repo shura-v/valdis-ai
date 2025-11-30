@@ -15,6 +15,7 @@ struct InferenceRequest: Equatable, Sendable {
     var responseID: UUID?
     var replyToMessageID: UUID?
     var history: [MessageSnapshot]
+    var promptMode: PromptMode
 
     init(
         session: SessionState,
@@ -25,7 +26,8 @@ struct InferenceRequest: Equatable, Sendable {
         requestID: UUID? = nil,
         responseID: UUID? = nil,
         replyToMessageID: UUID? = nil,
-        history: [MessageSnapshot] = []
+        history: [MessageSnapshot] = [],
+        promptMode: PromptMode = .text
     ) {
         self.session = session
         self.conversationId = conversationId
@@ -36,6 +38,7 @@ struct InferenceRequest: Equatable, Sendable {
         self.responseID = responseID
         self.replyToMessageID = replyToMessageID
         self.history = history
+        self.promptMode = promptMode
     }
 }
 
@@ -53,6 +56,9 @@ actor InferenceRunner: InferenceRunning {
     private let logger: Logger
     private let capabilitySessions: CapabilitySessionsClient
     private let inferenceSessions: InferenceSessionsClient
+    private let promptOrchestrator: PromptOrchestrator?
+    private let promptConfigResolver: @Sendable (_ provider: ProviderSnapshot?, _ params: LLMParams?) -> PromptOrchestratorConfig?
+    private let languageResolver: @Sendable () async -> String
 
     init(
         conversationRepo: ConversationRepo,
@@ -63,7 +69,10 @@ actor InferenceRunner: InferenceRunning {
         idGenerator: IdGenerator,
         logger: Logger = Logger(label: "Inference.Runner"),
         capabilitySessions: CapabilitySessionsClient = .noop,
-        inferenceSessions: InferenceSessionsClient = .noop
+        inferenceSessions: InferenceSessionsClient = .noop,
+        promptOrchestrator: PromptOrchestrator? = nil,
+        promptConfigResolver: @escaping @Sendable (_ provider: ProviderSnapshot?, _ params: LLMParams?) -> PromptOrchestratorConfig? = { _, _ in nil },
+        languageResolver: @escaping @Sendable () async -> String = { "en" }
     ) {
         self.conversationRepo = conversationRepo
         self.messageRepo = messageRepo
@@ -74,6 +83,9 @@ actor InferenceRunner: InferenceRunning {
         self.logger = logger
         self.capabilitySessions = capabilitySessions
         self.inferenceSessions = inferenceSessions
+        self.promptOrchestrator = promptOrchestrator
+        self.promptConfigResolver = promptConfigResolver
+        self.languageResolver = languageResolver
     }
 
     func run(_ request: InferenceRequest) async throws {
@@ -99,6 +111,11 @@ actor InferenceRunner: InferenceRunning {
         let responseId = request.responseID ?? idGenerator.next()
         let requestId = request.requestID ?? responseId
         let replyToMessageID = request.replyToMessageID ?? requestId
+        let promptMode = request.promptMode
+        let promptEnvelope = await makePromptEnvelope(
+            for: request,
+            mode: promptMode
+        )
 
         await inferenceStore.cancel(conversationId: request.conversationId)
         await inferenceStore.setActive(
@@ -117,11 +134,13 @@ actor InferenceRunner: InferenceRunning {
             requestID: requestId,
             replyToMessageID: replyToMessageID,
             items: [inferenceItem],
-            prompt: trimmedPrompt,
-            modelID: request.model,
-            params: request.params,
-            history: request.history
-        )
+                prompt: trimmedPrompt,
+                modelID: request.model,
+                params: request.params,
+                history: request.history,
+                promptEnvelope: promptEnvelope,
+                promptMode: promptMode
+            )
 
         let maxAttempts = 3
         var attempt = 0
@@ -149,10 +168,29 @@ actor InferenceRunner: InferenceRunning {
                     "responseId": .string(responseId.uuidString),
                     "model": .string(request.model),
                     "attempt": .stringConvertible(attempt),
-                    "hasParams": .stringConvertible(request.params != nil)
+                    "hasParams": .stringConvertible(request.params != nil),
+                    "promptMode": .string(promptMode.rawValue)
                 ]
                 if let params = request.params {
                     startMetadata.merge(loggerMetadata(for: params)) { current, _ in current }
+                }
+                if let promptEnvelope {
+                    startMetadata["systemPromptCount"] = .stringConvertible(promptEnvelope.systemPrompts.count)
+                    startMetadata["historyCount"] = .stringConvertible(promptEnvelope.history.count)
+                    startMetadata["promptMessageCount"] = .stringConvertible(promptEnvelope.history.count)
+                    if promptEnvelope.systemPrompts.isEmpty == false {
+                        let systemSummary = promptEnvelope.systemPrompts.enumerated().map { index, chunk in
+                            "[\(index)] \(chunk.content)"
+                        }
+                        startMetadata["systemPrompts"] = .string(systemSummary.joined(separator: " | "))
+                    }
+                    if let numKeep = promptEnvelope.numKeepTokens {
+                        startMetadata["numKeepTokens"] = .stringConvertible(numKeep)
+                    }
+                } else {
+                    let historyCount = request.history.count
+                    startMetadata["historyCount"] = .stringConvertible(historyCount)
+                    startMetadata["promptMessageCount"] = .stringConvertible(historyCount)
                 }
                 logger.debug(
                     "Starting inference",
@@ -219,6 +257,24 @@ actor InferenceRunner: InferenceRunning {
 }
 
 private extension InferenceRunner {
+    func makePromptEnvelope(
+        for request: InferenceRequest,
+        mode: PromptMode
+    ) async -> PromptEnvelope? {
+        guard let promptOrchestrator,
+              let config = promptConfigResolver(request.session.provider, request.params) else {
+            return nil
+        }
+        let language = await languageResolver()
+        return await promptOrchestrator.makeEnvelope(
+            mode: mode,
+            language: language,
+            history: request.history,
+            params: request.params,
+            config: config
+        )
+    }
+
     func recoverState(
         after error: InferenceSessionsError,
         attemptedState: SessionState,

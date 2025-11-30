@@ -35,6 +35,7 @@ struct ServerBackedMessageSubmitRequest: Sendable, Equatable {
     var items: [ConversationItemsCreateEvent.Item]
     var model: String
     var params: LLMParams?
+    var promptMode: PromptMode
 
     init(
         provider: ProviderSnapshot,
@@ -43,7 +44,8 @@ struct ServerBackedMessageSubmitRequest: Sendable, Equatable {
         responseID: UUID,
         items: [ConversationItemsCreateEvent.Item],
         model: String,
-        params: LLMParams?
+        params: LLMParams?,
+        promptMode: PromptMode = .text
     ) {
         self.provider = provider
         self.conversationID = conversationID
@@ -52,6 +54,7 @@ struct ServerBackedMessageSubmitRequest: Sendable, Equatable {
         self.items = items
         self.model = model
         self.params = params
+        self.promptMode = promptMode
     }
 }
 
@@ -71,6 +74,7 @@ struct ServerBackedResponseResumeRequest: Sendable, Equatable {
     var model: String
     var params: LLMParams?
     var replyTo: UUID?
+    var promptMode: PromptMode
 
     init(
         provider: ProviderSnapshot,
@@ -79,7 +83,8 @@ struct ServerBackedResponseResumeRequest: Sendable, Equatable {
         responseID: UUID,
         model: String,
         params: LLMParams?,
-        replyTo: UUID?
+        replyTo: UUID?,
+        promptMode: PromptMode = .text
     ) {
         self.provider = provider
         self.conversationID = conversationID
@@ -88,6 +93,7 @@ struct ServerBackedResponseResumeRequest: Sendable, Equatable {
         self.model = model
         self.params = params
         self.replyTo = replyTo
+        self.promptMode = promptMode
     }
 }
 

@@ -2,14 +2,15 @@
 
 This document captures the current shape of Valdis’s inference pipeline after the Stage D5 refactors (November 2025). It complements the forward-looking checklist in `../tasks/migration.md` and the design notes in `../tasks/inference-pipeline.md` by describing what already works today, how the moving parts interact, and which gaps remain before Stage D is complete.
 
-> **Scope.** Covers both local (on-device) and server-backed inference flows, session/context management, realtime lifecycle, and recovery behaviour. Anything called out as “TODO” is still open on the migration checklist.
+> **Scope.** Covers both local (on-device) and server-backed inference flows, session/context management, realtime lifecycle, and recovery behaviour. See `../glossary.md` for the “server-backed” (aka host runtime) terminology. Anything called out as “TODO” is still open on the migration checklist.
 
 ## Server-Backed Topology (primary scenario)
 
 - **Client/host split.** Server-backed mode exists for iPhone. The phone cannot run inference locally, so it connects (usually via Tailscale) to the user’s Mac.
 - **Mac-hosted realtime server.** The Mac runs `RealtimeServerRunner`, which exposes websocket routes to remote clients. Every inbound chat command, including history sync, travels through those routes.
 - **Local execution only.** Even in server-backed mode the Mac executes inference exclusively via `LocalMessageFacet` → `InferenceRunner`. `RealtimeRoutes` immediately forward `conversation.items.create` / `conversation.response.*` events into the local facet; no server-side “remote provider” exists.
-- **History on the same channel.** `HistoryPipeline` traffic (sync requests/responses) also rides on the realtime websocket. Remote clients never touch storage directly; the Mac remains the single writer.
+- **History on the same channel.** `HistoryPipeline` traffic (sync requests/responses) also rides on the realtime websocket. Remote clients never touch the Mac’s SwiftData store directly; the host remains the only writer for its storage, and there is no iCloud/CloudKit replication of chat data. Remote devices keep their own caches/cursors locally.
+- **Shared durable state.** Local chat on the Mac writes into that same SwiftData store (single writer per device). When the realtime server is running, every local mutation (`conversation.items.*`, `conversation.response.*`, history sync) is mirrored back to connected clients over websocket so their caches stay aligned even though the writes originated on the host.
 - **Loopback guard.** When the realtime server is running, loopback validation keeps the UI from selecting a server-backed provider on the same Mac. That guarantees there is exactly one server-backed session (serving remote clients) while local UI continues to talk to the local facet directly.
 
 Everything else in this file builds on that topology: “server-backed” refers to remote clients traversing the websocket bridge, not an alternate inference stack.
@@ -22,6 +23,7 @@ Everything else in this file builds on that topology: “server-backed” refers
 - **LocalMessageFacet** – entry point for local inference submissions. It normalises messages, updates conversation state to `.streaming`, and delegates execution to `InferenceRunner`.
 - **InferenceRunner** – orchestrates the local LLM pipeline. It leases the active session via `CapabilitySessionsClient.withLlmSession`, issues requests through `InferenceSessionsClient.runInference`, and retries whenever the active LLM session rolls over mid-flight.
 - **ServerBackedMessageFacet** – queues, deduplicates, and submits messages to the server-backed providers. It now works on `ProviderSnapshot`/`SessionState`, keeps per-connection temp history, and calls `InferenceSessionsClient.runInference`/`resumeInference` directly, handling retries and cancellation itself.
+- **PromptOrchestrator** – composes every `PromptEnvelope` (global prompt + mode prompt + optional user custom instructions + trimmed history) before capability clients ever see the request. `InferenceRunner` calls it exactly once per inference, logs the resolved system prompts/history counts, and writes the resulting envelope onto `LlmInferenceRequest`. Provider adapters (`OllamaPromptBuilder`, future clients) then perform a mechanical mapping from envelope chunks to the provider’s wire format and must never inject or recompute prompts on their own.
 - **Realtime layer (`RealtimeRoutes`, chat facets, transports)** – runs on the Mac host. It terminates websocket commands from remote devices, forwards conversation/history requests straight into `LocalMessageFacet`/`HistoryPipeline`, and mirrors session state back down the pipe. Cleanup happens when `.llm` transitions through `.disconnecting`, so there is no separate hook registry or cancellation fan-out anymore.
 
 ## Local Inference Flow (current state)
@@ -41,6 +43,13 @@ the websocket drops; reconnecting clients fetch the final response during the
 next history sync. Provider switches triggered by selection changes surface
 through `SessionState.phase = .disconnecting`, and the runner retries with the
 new lease before surfacing an error.
+
+### PromptEnvelope Contract
+
+- `PromptOrchestrator` is the only place that assembles system prompts and prunes history. It resolves the preferred language, templates (`GLOBAL_PROMPT`, mode title/text/voice prompts), optional user instructions from `LLMParams`, and applies tokenizer-driven `num_keep` padding.
+- Every inference path (local UI, remote/server-backed submissions, capability resumptions) calls the orchestrator via `InferenceRunner` before hitting a capability adapter. The resulting `PromptEnvelope` is stored on `LlmInferenceRequest` so the request/response pipeline, diagnostics, and provider adapters all observe the same prompt snapshot.
+- Capability adapters (Ollama today, future providers later) remain “dumb”: they receive an envelope, log the supplied system chunks, map `PromptChunk`s into the provider’s payload structure, and pass `envelope.numKeepTokens` through untouched. They must not rebuild prompts, look up templates, or infer language/mode on their own—even in server-backed scenarios where the remote client submitted the original message over websocket.
+- Because `PromptEnvelope` exists before transport selection, server-backed facets never duplicate prompt assembly. Incoming realtime messages still route through `LocalMessageFacet` → `InferenceRunner`, and that shared runner ensures that local vs server-backed inference produce identical envelopes and logs for parity/debuggability.
 ## Server-Backed Inference Flow (current state)
 
 1. `ChatConversationFeature` asks `ServerBackedMessageFacet` to `submit`. The facet already keeps conversation context (provider snapshot, last known session, connection id) and temp history keyed by `(conversation, connection)`.

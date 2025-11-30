@@ -73,10 +73,12 @@ final actor OllamaLlmCapability: LlmCapability {
     }
 
     private struct ChatOptions: Encodable, Sendable {
-        let num_ctx: Int
+        let num_ctx: Int?
+        let num_keep: Int?
 
         private enum CodingKeys: String, CodingKey {
             case num_ctx = "num_ctx"
+            case num_keep = "num_keep"
         }
     }
 
@@ -199,6 +201,7 @@ private extension OllamaLlmCapability {
         }
 
         let contextTokens = request.params?.contextWindowTokens
+        let promptEnvelope = request.promptEnvelope
 
         var startMetadata: Logger.Metadata = [
             "model": MetadataValue.string(request.modelID),
@@ -208,6 +211,13 @@ private extension OllamaLlmCapability {
         if let contextTokens {
             startMetadata["contextTokens"] = MetadataValue.stringConvertible(contextTokens)
         }
+        if let promptEnvelope {
+            startMetadata["systemPromptCount"] = MetadataValue.stringConvertible(promptEnvelope.systemPrompts.count)
+            startMetadata["historyCount"] = MetadataValue.stringConvertible(promptEnvelope.history.count)
+            if let numKeep = promptEnvelope.numKeepTokens {
+                startMetadata["numKeepTokens"] = MetadataValue.stringConvertible(numKeep)
+            }
+        }
         logger.info(
             "Starting completion",
             metadata: requestContext.metadata(startMetadata)
@@ -215,15 +225,18 @@ private extension OllamaLlmCapability {
 
         let task = Task<InferenceComputationOutcome, Never> {
             do {
-                let messages = promptBuilder.makeMessages(
-                    history: request.history,
-                    params: request.params
-                )
+                guard let promptEnvelope else {
+                    throw ProviderError.operationFailed("Prompt envelope missing")
+                }
+                let messages = promptBuilder.makeMessages(envelope: promptEnvelope)
                 guard messages.isEmpty == false else {
                     throw ProviderError.operationFailed("Empty chat payload")
                 }
 
-                let chatOptions = contextTokens.map { ChatOptions(num_ctx: $0) }
+                let chatOptions = makeChatOptions(
+                    contextTokens: contextTokens,
+                    numKeepTokens: promptEnvelope.numKeepTokens
+                )
                 let chatPayload = ChatRequest(
                     model: request.modelID,
                     messages: messages,
@@ -357,6 +370,19 @@ private extension OllamaLlmCapability {
             conversationID: conversationID,
             responseID: responseID,
             updatedAt: dateProvider()
+        )
+    }
+
+    private func makeChatOptions(
+        contextTokens: Int?,
+        numKeepTokens: Int?
+    ) -> ChatOptions? {
+        if contextTokens == nil && numKeepTokens == nil {
+            return nil
+        }
+        return ChatOptions(
+            num_ctx: contextTokens,
+            num_keep: numKeepTokens
         )
     }
 }

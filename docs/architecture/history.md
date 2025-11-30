@@ -1,10 +1,11 @@
 # History Pipeline Overview
 
-This document summarizes the current history pipeline after the Stage B migration (November 2025). It distils the work captured in `docs/tasks/done/history-migration.md`, `history-durable-sync.md`, and `history-replay-after-disconnect.md`, focusing on the stable contracts we rely on today.
+This document summarizes the current history pipeline after the Stage B migration (November 2025). It distils the work captured in `docs/tasks/done/history-migration.md`, `history-durable-sync.md`, and `history-replay-after-disconnect.md`, focusing on the stable contracts we rely on today. Terminology (“server-backed”, “host runtime”, etc.) matches the definitions in `../glossary.md`.
 
 ## Goals & Constraints
 
 - Durable chat history lives in app storage (SwiftData) and mirrors the provider’s source of truth.
+- Each device is the single writer for its own SwiftData store. There is no iCloud/CloudKit replication; cross-device sync happens only via realtime commands.
 - Temp messages exist only until the server acknowledges them; they never appear in sync requests.
 - The server already deduplicates by `message_id`. Never add extra “just in case” filters on the client: if the user sends the same payload 20 times with the same id, the server will coalesce it. Always pick the path that favours the user experience, even if it adds redundant work for the local server process.
 - The history pipeline must survive reconnects, provider switches, and offline resume without duplicating messages or losing cursor progress.
@@ -14,7 +15,7 @@ This document summarizes the current history pipeline after the Stage B migrat
 
 - The primary consumer of this pipeline is the iPhone client operating in server-backed mode. The phone connects (typically via Tailscale) to the user’s Mac, which runs `RealtimeServerRunner`.
 - All history sync travels over that websocket connection. `RealtimeRoutes` deserialize `history.syncConversation` commands and call straight into the Mac’s `HistoryPipeline`; responses flow back over the same channel.
-- Because the Mac is still the single writer, remote devices never manipulate storage directly. They rely on the realtime channel both for inference (see `inference.md`) and for history sync; temp promotion/durable writes all happen locally on the Mac before results are streamed back.
+- Because the Mac is still the single writer for its storage, remote devices never manipulate that store directly. They rely on the realtime channel both for inference (see `inference.md`) and for history sync; temp promotion/durable writes all happen locally on the Mac before results are streamed back. iPhone clients keep their own SwiftData history/cursors locally, but that data never propagates back into the Mac except through the realtime pipeline. When someone chats directly on the Mac while the realtime server is running, those local writes still go to the Mac’s SwiftData store first and `HistoryPipeline`/`RealtimeRoutes` stream the resulting events to every connected client.
 - While the server is running the local Mac UI still uses `LocalMessageFacet` directly, but the loopback guard prevents selecting the server-backed provider locally to avoid conflicting sessions.
 
 ## Key Components

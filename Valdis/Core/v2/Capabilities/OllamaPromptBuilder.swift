@@ -11,6 +11,20 @@ struct OllamaPromptBuilder: LlmPromptBuilder {
         let role: Role
         let content: String
 
+        init?(chunk: PromptChunk) {
+            let trimmed = chunk.content.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard trimmed.isEmpty == false else { return nil }
+            switch chunk.role {
+            case .system:
+                self.role = .system
+            case .user:
+                self.role = .user
+            case .assistant:
+                self.role = .assistant
+            }
+            self.content = trimmed
+        }
+
         init?(snapshot: MessageSnapshot, content: String) {
             switch snapshot.role {
             case .user:
@@ -28,29 +42,21 @@ struct OllamaPromptBuilder: LlmPromptBuilder {
         self.historyLimit = historyLimit
     }
 
-    func makeMessages(
-        history: [MessageSnapshot],
-        params: LLMParams?
-    ) -> [Message] {
-        let limit = params?.maxContextMessages ?? historyLimit
-        let effectiveLimit = limit > 0 ? min(historyLimit, limit) : historyLimit
-        let constrainedHistory: [MessageSnapshot]
-        if effectiveLimit > 0, history.count > effectiveLimit {
-            constrainedHistory = Array(history.suffix(effectiveLimit))
-        } else {
-            constrainedHistory = history
+    func makeMessages(envelope: PromptEnvelope) -> [Message] {
+        var messages: [Message] = []
+        messages.reserveCapacity(envelope.systemPrompts.count + envelope.history.count)
+
+        for system in envelope.systemPrompts {
+            guard let message = Message(chunk: system) else { continue }
+            messages.append(message)
         }
 
-        var messages: [Message] = []
-        messages.reserveCapacity(constrainedHistory.count)
-
-        for snapshot in constrainedHistory {
-            let trimmed = snapshot.text.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard trimmed.isEmpty == false else { continue }
-            guard let mapped = Message(snapshot: snapshot, content: trimmed) else { continue }
-            messages.append(mapped)
+        for chunk in envelope.history {
+            guard let message = Message(chunk: chunk) else { continue }
+            messages.append(message)
         }
 
         return messages
     }
+
 }
