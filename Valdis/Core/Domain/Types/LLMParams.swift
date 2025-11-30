@@ -9,10 +9,16 @@ import Foundation
 struct LLMParams: Codable, Equatable, Sendable {
     var maxContextMessages: Int?
     var contextWindowTokens: Int?
+    var userCustomPrompt: String?
 
-    init(maxContextMessages: Int? = nil, contextWindowTokens: Int? = nil) {
+    init(
+        maxContextMessages: Int? = nil,
+        contextWindowTokens: Int? = nil,
+        userCustomPrompt: String? = nil
+    ) {
         self.maxContextMessages = maxContextMessages
         self.contextWindowTokens = contextWindowTokens
+        self.userCustomPrompt = userCustomPrompt
     }
 }
 

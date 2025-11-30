@@ -4,7 +4,7 @@
 
 ## Контекст
 - `docs/tasks/prompts.md` описывает финальную схему системных сообщений: Global + (mode) + user custom инструкции.
-- Сейчас `ChatCoordinator` собирает только «prompt string» из последних user-месседжей, а `OllamaPromptBuilder` (`Valdis/Core/v2/Capabilities/OllamaPromptBuilder.swift`) превращает историю в `{role, content}` без системных инструкций.
+- Сейчас `LocalMessageFacet`/`ServerBackedMessageFacet` пробрасывают в `InferenceRunner` только «prompt string» (последний user-месседж), а `OllamaPromptBuilder` (`Valdis/Core/v2/Capabilities/OllamaPromptBuilder.swift`) превращает историю в `{role, content}` без системных инструкций.
 - Сервисы, завязанные на LLM (локальный inference, будущие серверные провайдеры), хотят получать одну и ту же структуру промпта, а адаптеры уже мапят её в свои HTTP/WebSocket форматы.
 
 ## Цели
@@ -30,7 +30,7 @@
 - Счётчик токенов: вычисляет `num_keep` как описано в доке (количество токенов глобального/модового текста + запас + clamp к половине `num_ctx`). Orchestrator возвращает готовое значение, чтобы Ollama клиент просто подставлял его в `options`.
 
 ### 3. Provider-специфичный маппинг
-- `OllamaPromptBuilder` переезжает на вход `PromptEnvelope` (использует `envelope.history` и `envelope.systemChunks`).
+- `OllamaPromptBuilder` переезжает на вход `PromptEnvelope` (использует `envelope.history` и `envelope.systemPrompts`).
 - `OllamaLlmCapability` вызывает orchestrator → получает envelope → формирует `messages` (`system` chunk превращается в `{role: "system"}`) → `options.num_keep` берёт из envelope.
 - Локальный inference (`LocalMessageFacet`/`InferenceRunner`) перед отправкой в capability также создаёт envelope, чтобы логи/diagnostics были консистентными.
 
@@ -39,7 +39,7 @@
 - Тесты для `OllamaPromptBuilderTests`: ожидать системный chunk + история, убедиться, что лимиты по `maxContextMessages` сохраняются.
 
 ### 5. Миграция/интеграция
-- `ChatCoordinator` и `InferenceRunner` прокидывают `PromptMode` (например, текстовый чат по умолчанию `text`, аудио — `voice`, генератор тайтлов — `title`).
+- `LocalMessageFacet`/`ServerBackedMessageFacet` и `InferenceRunner` прокидывают `PromptMode` (например, текстовый чат по умолчанию `text`, аудио — `voice`, генератор тайтлов — `title`).
 - Стоит задокументировать в README/архитектуре, что все capability клиенты получат уже собранный `PromptEnvelope` и не должны выдумывать глобальные промпты локально.
 
 ## Невходящие задачи
