@@ -176,11 +176,20 @@ actor InferenceRunner: InferenceRunning {
                 if let promptEnvelope {
                     startMetadata["systemPromptCount"] = .stringConvertible(promptEnvelope.systemPrompts.count)
                     startMetadata["historyCount"] = .stringConvertible(promptEnvelope.history.count)
+                    startMetadata["promptMessageCount"] = .stringConvertible(promptEnvelope.history.count)
+                    if promptEnvelope.systemPrompts.isEmpty == false {
+                        let systemSummary = promptEnvelope.systemPrompts.enumerated().map { index, chunk in
+                            "[\(index)] \(chunk.content)"
+                        }
+                        startMetadata["systemPrompts"] = .string(systemSummary.joined(separator: " | "))
+                    }
                     if let numKeep = promptEnvelope.numKeepTokens {
                         startMetadata["numKeepTokens"] = .stringConvertible(numKeep)
                     }
                 } else {
-                    startMetadata["historyCount"] = .stringConvertible(request.history.count)
+                    let historyCount = request.history.count
+                    startMetadata["historyCount"] = .stringConvertible(historyCount)
+                    startMetadata["promptMessageCount"] = .stringConvertible(historyCount)
                 }
                 logger.debug(
                     "Starting inference",
