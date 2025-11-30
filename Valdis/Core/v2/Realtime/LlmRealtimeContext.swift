@@ -9,4 +9,5 @@ struct LlmRealtimeContext: Sendable {
     let eventEmitter: any RealtimeEventEmitting
     let capabilitySessions: CapabilitySessionsClient
     let inferenceSessions: InferenceSessionsClient
+    let capabilitySessionRegistry: CapabilitySessionRegistryClient
 }

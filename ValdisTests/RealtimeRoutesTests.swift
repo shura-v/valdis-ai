@@ -238,6 +238,45 @@ final class RealtimeRoutesTests: XCTestCase {
         XCTAssertEqual(started.first?.responseID, responseId)
     }
 
+    func testModelLifecycleEventsBroadcastToRealtimeClients() async throws {
+        let registryHarness = CapabilityRegistryClientHarness()
+        let system = try await makeSystem(registryClient: registryHarness.client)
+        let provider = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .ollama,
+            label: "Ollama",
+            baseURL: "http://localhost"
+        )
+        let started = ModelLifecycleEvent(
+            capability: .llm,
+            provider: provider,
+            modelID: "llama3.2",
+            action: .unload,
+            status: .started,
+            message: "queued"
+        )
+        let succeeded = ModelLifecycleEvent(
+            capability: .llm,
+            provider: provider,
+            modelID: "llama3.2",
+            action: .unload,
+            status: .succeeded,
+            message: nil
+        )
+        registryHarness.send(.modelLifecycle(started))
+        registryHarness.send(.modelLifecycle(succeeded))
+
+        try await Task.sleep(nanoseconds: 50_000_000)
+
+        let lifecycleEvents = await system.eventEmitter.lifecycleEvents()
+        XCTAssertEqual(lifecycleEvents.count, 2)
+        XCTAssertEqual(lifecycleEvents.first?.status, .started)
+        XCTAssertEqual(lifecycleEvents.first?.message, "queued")
+        XCTAssertEqual(lifecycleEvents.last?.status, .succeeded)
+        XCTAssertEqual(lifecycleEvents.last?.provider_id, provider.id)
+    }
+
     func testHandleConversationItemsCreateAttachesSessionState() async throws {
         let system = try await makeSystem()
         let clientId = UUID()
@@ -442,7 +481,9 @@ private struct TestSystem {
 }
 
 @MainActor
-private func makeSystem() async throws -> TestSystem {
+private func makeSystem(
+    registryClient: CapabilitySessionRegistryClient? = nil
+) async throws -> TestSystem {
     let storage = try Valdis.Storage.makeInMemoryTestStorage()
     let conversationRepo = storage.conversations
     let messageRepo = storage.messages
@@ -454,6 +495,20 @@ private func makeSystem() async throws -> TestSystem {
     let selectionHarness = SelectionHarness()
     let capabilitySessions = makeCapabilitySessions(selectionHarness: selectionHarness)
 
+    let sessionRegistryClient = registryClient ?? CapabilitySessionRegistryClient(
+        events: {
+            AsyncStream { continuation in
+                continuation.finish()
+            }
+        },
+        sessionEvents: {
+            AsyncStream { continuation in
+                continuation.finish()
+            }
+        },
+        reset: { _ in }
+    )
+
     let context = LlmRealtimeContext(
         conversationRepo: conversationRepo,
         messageRepo: messageRepo,
@@ -462,7 +517,8 @@ private func makeSystem() async throws -> TestSystem {
         dateProvider: .live,
         eventEmitter: eventEmitter,
         capabilitySessions: capabilitySessions,
-        inferenceSessions: .noop
+        inferenceSessions: .noop,
+        capabilitySessionRegistry: sessionRegistryClient
     )
 
     let realtimeDeps = RealtimeDependencies(
@@ -612,6 +668,7 @@ private actor TestEventEmitter: RealtimeEventEmitting {
     private(set) var errors: [String] = []
     private(set) var createdMessages: [MessageDTO] = []
     private(set) var stateChanges: [ConversationDTO] = []
+    private var lifecycleEventsStorage: [ProviderModelLifecycleEvent] = []
 
     func sendMessageIgnored(id _: UUID) async {}
 
@@ -631,7 +688,11 @@ private actor TestEventEmitter: RealtimeEventEmitting {
         stateChanges.append(dto)
     }
 
-    func broadcastToAllConnections(_ event: any RealtimeEvent) async {}
+    func broadcastToAllConnections(_ event: any RealtimeEvent) async {
+        if let lifecycle = event as? ProviderModelLifecycleEvent {
+            lifecycleEventsStorage.append(lifecycle)
+        }
+    }
 
     func sendError(
         msg: String,
@@ -645,6 +706,10 @@ private actor TestEventEmitter: RealtimeEventEmitting {
     func messages() -> [MessageDTO] { createdMessages }
 
     func states() -> [ConversationDTO] { stateChanges }
+
+    func lifecycleEvents() -> [ProviderModelLifecycleEvent] {
+        lifecycleEventsStorage
+    }
 }
 
 @MainActor
@@ -678,6 +743,47 @@ private final class SelectionHarness {
         case .apple, .whisper:
             return "http://localhost"
         }
+    }
+}
+
+private final class CapabilityRegistryClientHarness: @unchecked Sendable {
+    lazy var client: CapabilitySessionRegistryClient = {
+        CapabilitySessionRegistryClient(
+            events: { [weak self] in
+                guard let self else {
+                    return AsyncStream { $0.finish() }
+                }
+                guard self.streamConsumed == false else {
+                    return AsyncStream { $0.finish() }
+                }
+                self.streamConsumed = true
+                return self.stream
+            },
+            sessionEvents: {
+                AsyncStream { continuation in
+                    continuation.finish()
+                }
+            },
+            reset: { _ in }
+        )
+    }()
+    private let stream: AsyncStream<CapabilitySessionRegistryEvent>
+    private let continuation: AsyncStream<CapabilitySessionRegistryEvent>.Continuation
+    private var streamConsumed = false
+
+    init() {
+        var continuation: AsyncStream<CapabilitySessionRegistryEvent>.Continuation!
+        let stream = AsyncStream<CapabilitySessionRegistryEvent> { continuation = $0 }
+        self.stream = stream
+        self.continuation = continuation
+    }
+
+    func send(_ event: CapabilitySessionRegistryEvent) {
+        continuation.yield(event)
+    }
+
+    func finish() {
+        continuation.finish()
     }
 }
 
@@ -732,6 +838,8 @@ private func makeIntegrationSystem() async throws -> RealtimeInferenceTestSystem
         inferenceSessions: inferenceSessions
     )
 
+    let registryClient = CapabilitySessionRegistryClient.live(registry: registry)
+
     let context = LlmRealtimeContext(
         conversationRepo: storage.conversations,
         messageRepo: storage.messages,
@@ -740,7 +848,8 @@ private func makeIntegrationSystem() async throws -> RealtimeInferenceTestSystem
         dateProvider: .live,
         eventEmitter: eventEmitter,
         capabilitySessions: capabilitySessions,
-        inferenceSessions: inferenceSessions
+        inferenceSessions: inferenceSessions,
+        capabilitySessionRegistry: registryClient
     )
 
     let realtimeDeps = RealtimeDependencies(

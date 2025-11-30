@@ -9,7 +9,7 @@ Goal: when a user switches away from an Ollama-backed provider/model we fire an 
    - run it on a detached task,
    - swallow errors (best effort) but log both success and failure with short metadata.
 3. Do not add new capability APIs for “load” — unloading is the only lifecycle hook for now. Future work can revisit loading explicitly if we hit real latency issues.
-4. Emit a realtime notification when an unload is scheduled/completed so the UI can display lightweight feedback (reuse the existing realtime bridge; adding a small event wrapper is fine).
+4. Emit a realtime notification (`provider.model.lifecycle`) when an unload is scheduled/completed so the UI can display lightweight feedback (reuse the existing realtime bridge; adding a small event wrapper is fine).
 5. Document the cURL pattern so developers can verify unload behavior manually (see `docs/tasks/ollama-model-load.md` for the raw HTTP payload).
 
 ## Notes

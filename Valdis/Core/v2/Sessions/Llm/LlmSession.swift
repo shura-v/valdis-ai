@@ -71,6 +71,10 @@ actor LlmSession {
         await capability.modelListError(for: requestID)
     }
 
+    func unloadModel(_ modelID: String) async throws {
+        try await capability.unloadModel(modelID)
+    }
+
     func enqueueConversationOperation(_ operation: ConversationOp) async {
         guard conversationAuthority.requiresQueueing,
               let queue = conversationQueue else { return }

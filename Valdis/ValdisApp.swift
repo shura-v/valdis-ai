@@ -208,7 +208,8 @@ struct RealValdisApp: App {
                 dateProvider: .live,
                 eventEmitter: eventEmitter,
                 capabilitySessions: capabilitySessionsClient,
-                inferenceSessions: inferenceSessionsClient
+                inferenceSessions: inferenceSessionsClient,
+                capabilitySessionRegistry: capabilitySessionRegistryClient
             )
             let realtimeDependencies = RealtimeDependencies(
                 clientHub: clientHub,

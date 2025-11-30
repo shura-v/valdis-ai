@@ -90,8 +90,8 @@ struct ChatConversationView: View {
             ForEach(messages, id: \.id) { message in
                 ChatMessageRowView(
                     message: message,
-                    containerWidth: availableWidth,
                     isSpeaking: isSpeaking(message.id),
+                    availableWidth: availableWidth,
                     onToggleSpeech: {
                         onSpeechToggle(message)
                     }
