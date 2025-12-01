@@ -230,7 +230,6 @@ struct RealValdisApp: App {
                 return PromptOrchestratorConfig(
                     historyLimit: 40,
                     contextWindowTokens: params?.contextWindowTokens ?? 0,
-                    numKeepPaddingTokens: 64,
                     tokenizer: .init { value in
                         await promptTokenizer.countTokens(in: value)
                     }
@@ -250,7 +249,6 @@ struct RealValdisApp: App {
                 inferenceSessions: inferenceSessionsClient,
                 chatSelection: chatSelectionClient,
                 promptOrchestrator: promptOrchestrator,
-                promptTemplates: promptTemplates,
                 promptConfigResolver: promptConfigResolver,
                 languageResolver: languageResolver,
                 idGenerator: .live

@@ -3,6 +3,7 @@
 - Removed the `prompt` string from `InferenceRequest`/`LlmInferenceRequest` and stopped `InferenceRunner` from synthesizing fake `conversation.items.create` payloads — prompt envelopes + DB history now drive every provider path and empty submissions are no longer blocked.
 - Local/ServerBacked facets, `ConversationTitleGenerator`, and `OllamaLlmCapability` were updated to rely solely on history/items; the websocket capability still forwards the original `items` array while local inference just sends the envelope.
 - Test harnesses echo from the envelope’s user chunks/history instead of a prompt field, so realtime + capability tests keep covering the pipeline without the deprecated property.
+- `PromptOrchestrator` now injects the `.title` template as a trailing user chunk rather than a system prompt, `ConversationTitleGenerator` no longer fabricates snapshots, and `num_keep` padding only kicks in when the tokenizer reports non-zero tokens (a dynamic +64 headroom instead of a constant offset).
 
 ## 2025-12-01 02:45 – Chat titles: manual trigger & logging
 

@@ -7,7 +7,6 @@ final class PromptOrchestratorTests: XCTestCase {
         let config = PromptOrchestratorConfig(
             historyLimit: 4,
             contextWindowTokens: 8_192,
-            numKeepPaddingTokens: 32,
             tokenizer: .init { _ in 128 }
         )
         let params = LLMParams(maxContextMessages: 2, userCustomPrompt: "  stay short ")
@@ -32,7 +31,7 @@ final class PromptOrchestratorTests: XCTestCase {
         XCTAssertEqual(envelope.history.count, 2)
         XCTAssertEqual(envelope.history[0].content, "Assistant reply")
         XCTAssertEqual(envelope.history[1].content, "Latest question")
-        XCTAssertEqual(envelope.numKeepTokens, 160)
+        XCTAssertEqual(envelope.numKeepTokens, 192)
     }
 
     func testVoiceModeAddsVoicePromptAndClampNumKeep() async {
@@ -40,7 +39,6 @@ final class PromptOrchestratorTests: XCTestCase {
         let config = PromptOrchestratorConfig(
             historyLimit: 10,
             contextWindowTokens: 400,
-            numKeepPaddingTokens: 64,
             tokenizer: .init { _ in 500 }
         )
         let history = makeHistory([
@@ -66,7 +64,6 @@ final class PromptOrchestratorTests: XCTestCase {
         let config = PromptOrchestratorConfig(
             historyLimit: 5,
             contextWindowTokens: 2_048,
-            numKeepPaddingTokens: 64,
             tokenizer: .init { _ in 256 }
         )
         let params = LLMParams(userCustomPrompt: "should be ignored")
@@ -79,8 +76,10 @@ final class PromptOrchestratorTests: XCTestCase {
             config: config
         )
 
-        XCTAssertEqual(envelope.systemPrompts.count, 2)
-        XCTAssertTrue(envelope.systemPrompts[1].content.contains("title generator"))
+        XCTAssertEqual(envelope.systemPrompts.count, 1)
+        XCTAssertEqual(envelope.history.count, 1)
+        XCTAssertEqual(envelope.history.last?.role, .user)
+        XCTAssertTrue(envelope.history.last?.content.contains("title generator") ?? false)
         XCTAssertEqual(envelope.numKeepTokens, 320)
     }
 }
