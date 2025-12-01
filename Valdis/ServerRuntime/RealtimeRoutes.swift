@@ -78,6 +78,8 @@ final class RealtimeRoutes: @unchecked Sendable {
         }
         processedResponseRequestIDs[conversationId] = responseIds
 
+        let promptMode = event.prompt_mode ?? .text
+
         let request = LocalMessageRequest(
             session: sessionState,
             conversationID: conversationId,
@@ -87,7 +89,8 @@ final class RealtimeRoutes: @unchecked Sendable {
             source: .realtime,
             replyTo: event.reply_to,
             requestID: event.request_id,
-            responseID: event.response_id
+            responseID: event.response_id,
+            promptMode: promptMode
         )
 
         do {
@@ -378,6 +381,8 @@ final class RealtimeRoutes: @unchecked Sendable {
         }
         processedResponseRequestIDs[conversationId] = responseIds
 
+        let promptMode = envelope.prompt_mode ?? .text
+
         let request = LocalMessageRequest(
             session: sessionState,
             conversationID: conversationId,
@@ -387,7 +392,8 @@ final class RealtimeRoutes: @unchecked Sendable {
             source: .realtime,
             replyTo: envelope.reply_to,
             requestID: event.request_id,
-            responseID: envelope.response_id
+            responseID: envelope.response_id,
+            promptMode: promptMode
         )
 
         do {
