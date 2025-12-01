@@ -3,13 +3,13 @@ import ComposableArchitecture
 import SwiftData
 import SwiftUI
 
-enum ChatAudioInteraction: Equatable {
+enum ChatInteractionMode: Equatable {
     case text
     case audio
 }
 
 struct ChatInterfaceView: View {
-    @Binding var interaction: ChatAudioInteraction
+    @Binding var interaction: ChatInteractionMode
     @EnvironmentObject private var chatRootStore: StoreOf<ChatRootFeature>
 
     var body: some View {
@@ -17,18 +17,12 @@ struct ChatInterfaceView: View {
             interaction: $interaction,
             store: chatRootStore
         )
-        .onAppear {
-            chatRootStore.send(.setInteraction(interaction))
-        }
-        .onChange(of: interaction) { _, newValue in
-            chatRootStore.send(.setInteraction(newValue))
-        }
     }
 
 }
 
 private struct ChatInterfaceTCARenderer: View {
-    @Binding var interaction: ChatAudioInteraction
+    @Binding var interaction: ChatInteractionMode
     let store: StoreOf<ChatRootFeature>
 
     @EnvironmentObject private var composerStore: ChatComposerDraftStore
@@ -117,7 +111,7 @@ private extension ChatInterfaceTCARenderer {
 
 private struct ChatComposerTCARenderer: View {
     let store: StoreOf<ChatConversationFeature>
-    @Binding var interaction: ChatAudioInteraction
+    @Binding var interaction: ChatInteractionMode
 
     @EnvironmentObject private var composerStore: ChatComposerDraftStore
 
@@ -154,7 +148,7 @@ private struct ChatComposerTCARenderer: View {
 private struct ChatAudioInteractionRenderer: View {
     let store: StoreOf<ChatAudioFeature>
     let speechStore: StoreOf<ChatSpeechFeature>
-    @Binding var interaction: ChatAudioInteraction
+    @Binding var interaction: ChatInteractionMode
     let conversationId: UUID?
 
     @EnvironmentObject private var chatRootStore: StoreOf<ChatRootFeature>
@@ -165,7 +159,7 @@ private struct ChatAudioInteractionRenderer: View {
     init(
         store: StoreOf<ChatAudioFeature>,
         speechStore: StoreOf<ChatSpeechFeature>,
-        interaction: Binding<ChatAudioInteraction>,
+        interaction: Binding<ChatInteractionMode>,
         conversationId: UUID?
     ) {
         self.store = store
@@ -242,7 +236,7 @@ private struct ChatConversationTCARenderer: View {
     let allowRetryAction: Bool
     let onRetry: () -> Void
     let speechStore: StoreOf<ChatSpeechFeature>
-    let interaction: ChatAudioInteraction
+    let interaction: ChatInteractionMode
 
     @Query private var conversation: [Conversation]
     @Query private var messages: [Message]
@@ -257,7 +251,7 @@ private struct ChatConversationTCARenderer: View {
         allowRetryAction: Bool,
         onRetry: @escaping () -> Void,
         speechStore: StoreOf<ChatSpeechFeature>,
-        interaction: ChatAudioInteraction
+        interaction: ChatInteractionMode
     ) {
         self.conversationId = conversationId
         self.errorMessage = errorMessage

@@ -242,7 +242,8 @@ extension ServerBackedMessageFacet {
             requestID: request.requestID,
             replyToMessageID: request.replyTo,
             modelID: request.model,
-            params: request.params
+            params: request.params,
+            promptMode: request.promptMode
         )
 
         logger.info(
