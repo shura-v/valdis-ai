@@ -23,7 +23,8 @@ extension ConversationTitleGeneratorClient {
                 await generator.requestGeneration(
                     conversationId: id,
                     request: nil,
-                    force: force
+                    force: force,
+                    waitForCompletion: true
                 )
             }
         )

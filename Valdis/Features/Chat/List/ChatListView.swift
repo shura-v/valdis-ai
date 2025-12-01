@@ -113,6 +113,7 @@ private struct ChatListTCARenderer: View {
         conversationStore: StoreOf<ChatConversationFeature>
     ) -> some View {
         List(selection: $selection) {
+            let disableAll = regeneratingTitleIds.isEmpty == false
             ForEach(conversations, id: \.id) { conversation in
                 ChatListRow(
                     conversation: conversation,
@@ -131,7 +132,7 @@ private struct ChatListTCARenderer: View {
                     onUpdateTitle: {
                         listStore.send(.regenerateTitle(id: conversation.id))
                     },
-                    isUpdatingTitle: regeneratingTitleIds.contains(conversation.id)
+                    isTitleUpdateDisabled: disableAll
                 )
                 .listRowSeparator(.hidden, edges: .all)
                 .tag(conversation.id)

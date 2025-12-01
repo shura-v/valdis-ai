@@ -89,7 +89,7 @@ actor InferenceRunner: InferenceRunning {
     }
 
     func run(_ request: InferenceRequest) async throws {
-        var currentState = request.session
+        let currentState = request.session
         guard currentState.provider != nil else {
             logger.error(
                 "Missing provider on session",

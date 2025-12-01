@@ -4,6 +4,7 @@
 - Local/ServerBacked facets, `ConversationTitleGenerator`, and `OllamaLlmCapability` were updated to rely solely on history/items; the websocket capability still forwards the original `items` array while local inference just sends the envelope.
 - Test harnesses echo from the envelope’s user chunks/history instead of a prompt field, so realtime + capability tests keep covering the pipeline without the deprecated property.
 - `PromptOrchestrator` now injects the `.title` template as a trailing user chunk rather than a system prompt, `ConversationTitleGenerator` no longer fabricates snapshots, and `num_keep` padding only kicks in when the tokenizer reports non-zero tokens (a dynamic +64 headroom instead of a constant offset).
+- Manual “Update title with AI” actions keep their disabled state until the generator actually finishes (the client now awaits task completion), and empty LLM responses simply exit without extra logs or UI churn.
 
 ## 2025-12-01 02:45 – Chat titles: manual trigger & logging
 

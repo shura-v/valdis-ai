@@ -299,6 +299,32 @@ final class ChatListFeatureTests: XCTestCase {
         XCTAssertEqual(captured.withValue { $0 }, [conversationID])
     }
 
+    func testRegenerateTitleStaysBusyUntilGeneratorCompletes() async {
+        let conversationID = UUID()
+        let gate = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
+
+        let store = TestStore(initialState: ChatListFeature.State()) {
+            ChatListFeature()
+        }
+        store.dependencies.conversationTitleGenerator = .init { _, _ in
+            var iterator = gate.stream.makeAsyncIterator()
+            _ = await iterator.next()
+        }
+
+        await store.send(.regenerateTitle(id: conversationID)) {
+            $0.regeneratingTitleIds.insert(conversationID)
+        }
+
+        try? await Task.sleep(nanoseconds: 20_000_000)
+        XCTAssertTrue(store.state.regeneratingTitleIds.contains(conversationID))
+
+        gate.continuation.yield(())
+
+        await store.receive(._titleGenerationFinished(id: conversationID)) {
+            $0.regeneratingTitleIds.remove(conversationID)
+        }
+    }
+
     func testRegenerateTitleIgnoredWhileInFlight() async {
         let conversationID = UUID()
         let store = TestStore(
@@ -311,6 +337,20 @@ final class ChatListFeatureTests: XCTestCase {
         }
 
         await store.send(.regenerateTitle(id: conversationID))
+    }
+
+    func testRegenerateTitleIgnoredWhenAnotherConversationIsBusy() async {
+        let busyConversation = UUID()
+        let store = TestStore(
+            initialState: ChatListFeature.State(regeneratingTitleIds: [busyConversation])
+        ) {
+            ChatListFeature()
+        }
+        store.dependencies.conversationTitleGenerator = .init { _, _ in
+            XCTFail("Should not start when any conversation is busy")
+        }
+
+        await store.send(.regenerateTitle(id: UUID()))
     }
 }
 

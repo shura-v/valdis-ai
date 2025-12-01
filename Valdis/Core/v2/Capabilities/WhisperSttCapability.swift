@@ -500,10 +500,6 @@ extension WhisperSttCapability.ModelService {
                 && (model.contains("-large") == false || model.contains("_turbo"))
         }
 
-        #if os(iOS)
-            filtered = filtered.filter { model in model.contains("large") == false }
-        #endif
-
         return filtered
     }
 }

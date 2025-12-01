@@ -169,7 +169,7 @@ struct ChatListFeature {
                 }
 
             case let .regenerateTitle(id):
-                guard state.regeneratingTitleIds.contains(id) == false else {
+                guard state.regeneratingTitleIds.isEmpty else {
                     return .none
                 }
                 state.regeneratingTitleIds.insert(id)
