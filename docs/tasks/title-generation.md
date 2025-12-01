@@ -13,7 +13,7 @@
 - Генератор должен работать в фоне: не блокируем `LocalMessageFacet`/`ServerBackedMessageFacet`, не трогаем UI.
 - Используем существующий `PromptOrchestrator` в режиме `.title`, язык берём из `AppSettings.languageCode`, параметры (`LLMParams`) из текущего `.llm` selection.
 - История для промпта: достаточно последних 20–30 сообщений (user/assistant), отфильтрованных от пустых строк.
-- Результат не нормализуем, пропускаем через `ConversationCommandsClient.rename` (чтобы обновление прошло через тот же фасет, что и ручные переименования) и транслируем `conversation.updated` через `RealtimeEventEmitter`.
+- Результат не нормализуем, сохраняем напрямую через `ConversationRepo.rename` и сразу шлём `conversation.updated` через `RealtimeEventEmitter`, чтобы все клиенты получили новый заголовок.
 - Логируем каждую попытку (`Logger(label: "Conversations.TitleGenerator")`) с conversationId, количеством сообщений и исходом (success/failure/skip).
 - Должна быть возможность вызвать генерацию ещё раз (будущая кнопка): API генератора принимает `force: Bool`, который игнорирует проверку на пустой title, но всё равно проверяет остальные условия (idle, обе роли, активная сессия).
 
@@ -21,7 +21,7 @@
 
 ### 1. Сервис генерации
 - Новый actor `ConversationTitleGenerator` (в Core/v2/Conversations):
-  - зависимости: `capabilitySessions`, `inferenceSessions`, `promptOrchestrator`, `chatSelection` (для языка/LLMParams), `messages`, `conversations`, `conversationCommands`, `date`, `uuid`, `eventEmitter`.
+  - зависимости: `conversationRepo`, `messageRepo`, `RealtimeEventEmitter`, `InferenceSessionsClient`, `PromptOrchestrator`, `promptConfigResolver`, `languageResolver`, `IdGenerator`.
   - публичный метод `requestGeneration(conversationId: UUID, force: Bool = false)`.
   - хранит `inflight: Set<UUID>` и `lastAttempt: [UUID: Date]`, чтобы не запускать конкурирующие задачи и не перегенерировать чаще, чем раз в N секунд (например, 30).
   - `requestGeneration` делает раннюю валидацию (title пустой, idle, обе роли, нет других задач). После проверки создаёт `Task` внутри актора и сбрасывает `inflight` в `defer`.
@@ -33,8 +33,8 @@
 
 ### 3. Подготовка промпта
 - Разрешаем язык: `appSettings.languageCode`.
-- Забираем `LLMParams` из `chatSelection.llmSelection()`.
-- Собираем `PromptEnvelope` через `promptOrchestrator.makeEnvelope(mode: .title, history: filteredHistory, params: params, config: promptConfigResolver(provider, params))`.
+- Берём `LLMParams` и `SessionState.provider` из исходного `InferenceRequest`, который уже использовался для генерации ассистентского ответа.
+- Собираем `PromptEnvelope` через `promptOrchestrator.makeEnvelope(mode: .title, history: filteredHistory, params: request.params, config: promptConfigResolver(request.session.provider, request.params))`.
 - Для совместимости с `ServerBackedLlmCapability` создаём фиктивный `ConversationItemsCreateEvent.Item` с текстом `"Generate title"` (реальный контекст уже в system/history).
 - Формируем `LlmInferenceRequest`:
   - `conversationID`: новый `UUID()` (чтобы не трогать реальную беседу).
@@ -45,8 +45,7 @@
   - `promptMode: .title`.
 
 ### 4. Запуск inference
-- Через `capabilitySessions.withLlmSession` получаем `(session, sessionState)`. Проверяем `sessionState.phase == .connected`, `sessionState.provider != nil`.
-- Отправляем `InferenceCommand(sessionState: sessionState, request: request)` напрямую через `inferenceSessions.runInference`.
+- Переиспользуем `request.session` / `request.model` и запускаем отдельный `InferenceCommand` через `InferenceSessionsClient` (с новым conversationId, чтобы не влиять на основную историю).
 - Обрабатываем `LlmResponseResult`:
   - `.completed` → берём `message.text`.
   - `.failed/.cancelled` → логируем, откладываем перезапуск (не пробрасываем в UI).
@@ -54,21 +53,20 @@
 - Если модель вернула пустую строку, логируем `empty_result` и выходим.
 
 ### 5. Применение названия
-- Через `conversationCommands.rename(id, title)` отправляем rename, чтобы весь цикл прошёл через тот же маршрут, что и ручное переименование (включая realtime нотификацию).
-- В тестовых конфигурациях можно вызывать напрямую `conversations.rename` и мокать `conversationCommands`.
+- Сохраняем заголовок через `ConversationRepo.rename` и сразу рассылаем `ConversationUpdatedEvent` по websocket, чтобы все клиенты увидели обновление.
 - После rename завершаем задачу; отдельный `Effect` в UI не нужен.
 
 ### 6. Точки входа
-- `InferenceRunner.handleMessageCreated` → после успешной записи ассистентского сообщения вызываем `titleGenerator.requestGeneration(conversationId)`.
-- `ServerBackedMessageFacet.promoteMessage` → аналогично после промоушена ассистентского сообщения.
-- Дополнительно: при загрузке списка бесед можно запустить `Task` по всем последним N беседам, чтобы догенерировать старые чаты (с проверкой `lastAttempt`).
+- **Единый серверный хук.** Независимо от того, говорит ли пользователь с Mac напрямую или через iPhone (server-backed), разговор возвращается в `.idle` только после `ConversationResponseCompleted`. Именно в этом месте (`InferenceRunner.finalizeCompletion`) Mac вызывает `titleGenerator.requestGeneration(...)`.
+- **Клиенты (iPhone/Mac UI)** ничего не делают: `ServerBackedMessageFacet` просто отправляет команды по websocket, а генерация/rename живёт на Mac (через `ConversationRepo` + `RealtimeEventEmitter`).
 
-### 7. Будущая кнопка
-- Храним `force: Bool` параметр и публичный метод `regenerate(conversationId:)`, чтобы UI мог вызвать тот же сервис, не трогая внутренний пайплайн. Достаточно прокинуть dependency в `ChatListFeature`/`ChatConversationFeature`.
+### 7. UI-триггер
+- В списке чатов добавляем пункт контекстного меню “Update title with AI”, который вызывает `ConversationTitleGenerator.requestGeneration(conversationId:force: true)` через новый `ConversationTitleGeneratorClient`.
+- Пока генерация в полёте (пер-конверсационный сет `regeneratingTitleIds` в `ChatListFeature`), кнопка дизейблится, чтобы нельзя было спамить повторные запросы.
 
 ## Тесты
 - Unit-тесты на `ConversationTitleGenerator`:
-  - с моками `messages`, `conversations`, `conversationCommands`, `inferenceSessions`.
+  - с моками `messages`, `conversations`, `RealtimeEventEmitter`, `inferenceSessions`.
   - кейсы: пропуск, когда нет ассистентских сообщений / state не idle / title уже задан.
   - успешная генерация → rename вызывается с текстом, который вернула модель.
   - сбой `runInference` → rename не вызывается, логируется ошибка, `inflight` очищается.
