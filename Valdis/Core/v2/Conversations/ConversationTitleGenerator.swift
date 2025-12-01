@@ -13,7 +13,6 @@ actor ConversationTitleGenerator {
     private let inferenceSessions: InferenceSessionsClient
     private let chatSelection: ChatSelectionClient
     private let promptOrchestrator: PromptOrchestrator?
-    private let promptTemplates: PromptTemplateClient
     private let promptConfigResolver: @Sendable (_ provider: ProviderSnapshot?, _ params: LLMParams?) -> PromptOrchestratorConfig?
     private let languageResolver: @Sendable () async -> String
     private let idGenerator: IdGenerator
@@ -27,7 +26,6 @@ actor ConversationTitleGenerator {
         inferenceSessions: InferenceSessionsClient,
         chatSelection: ChatSelectionClient,
         promptOrchestrator: PromptOrchestrator?,
-        promptTemplates: PromptTemplateClient,
         promptConfigResolver: @escaping @Sendable (_ provider: ProviderSnapshot?, _ params: LLMParams?) -> PromptOrchestratorConfig?,
         languageResolver: @escaping @Sendable () async -> String,
         idGenerator: IdGenerator
@@ -38,7 +36,6 @@ actor ConversationTitleGenerator {
         self.inferenceSessions = inferenceSessions
         self.chatSelection = chatSelection
         self.promptOrchestrator = promptOrchestrator
-        self.promptTemplates = promptTemplates
         self.promptConfigResolver = promptConfigResolver
         self.languageResolver = languageResolver
         self.idGenerator = idGenerator
@@ -137,7 +134,6 @@ private extension ConversationTitleGenerator {
             }
 
             let language = await languageResolver()
-            let userPrompt = promptTemplates.titlePrompt(language)
             let promptEnvelope = await promptOrchestrator.makeEnvelope(
                 mode: .title,
                 language: language,
@@ -149,7 +145,6 @@ private extension ConversationTitleGenerator {
             guard let generatedTitle = try await inferTitle(
                 envelope: promptEnvelope,
                 history: preparedHistory,
-                userPrompt: userPrompt,
                 baseRequest: baseRequest
             ) else {
                 logger.debug(
@@ -159,8 +154,7 @@ private extension ConversationTitleGenerator {
                 return
             }
 
-            guard let latestSnapshot = try await conversationRepo.snapshot(conversationId),
-                  isTitleMissing(latestSnapshot.title) else {
+            guard let latestSnapshot = try await conversationRepo.snapshot(conversationId) else {
                 return
             }
 
@@ -199,37 +193,21 @@ private extension ConversationTitleGenerator {
     func inferTitle(
         envelope: PromptEnvelope,
         history: [MessageSnapshot],
-        userPrompt: String,
         baseRequest: InferenceRequest
     ) async throws -> String? {
         let conversationID = idGenerator.next()
         let responseID = idGenerator.next()
         let requestID = idGenerator.next()
-        let promptMessageID = idGenerator.next()
-        var historyWithPrompt = history
-        let now = Date()
-        historyWithPrompt.append(
-            MessageSnapshot(
-                id: promptMessageID,
-                conversationId: baseRequest.conversationId,
-                seq: history.count + 1,
-                isDeleted: false,
-                role: .user,
-                text: userPrompt,
-                createdAt: now,
-                updatedAt: now
-            )
-        )
 
         let request = LlmInferenceRequest(
             conversationID: conversationID,
             responseID: responseID,
             requestID: requestID,
-            replyToMessageID: promptMessageID,
+            replyToMessageID: nil,
             items: [],
             modelID: baseRequest.model,
             params: baseRequest.params,
-            history: historyWithPrompt,
+            history: history,
             promptEnvelope: envelope,
             promptMode: .title
         )

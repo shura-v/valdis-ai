@@ -70,7 +70,10 @@ final class ConversationTitleGeneratorTests: XCTestCase {
             current: { _ in nil },
             observeStream: { _, _ in AsyncStream { $0.finish() } },
             withSession: { _, _ in },
-            runInference: { _ in
+            runInference: { command in
+                let tail = command.request.promptEnvelope?.history.last
+                XCTAssertEqual(tail?.role, .user)
+                XCTAssertEqual(tail?.content, "TITLE_PROMPT")
                 let message = ConversationItemAddedEvent(
                     conversationID: UUID(),
                     messageID: UUID(),
@@ -104,7 +107,6 @@ final class ConversationTitleGeneratorTests: XCTestCase {
             inferenceSessions: inferenceClient,
             chatSelection: .testValue,
             promptOrchestrator: promptOrchestrator,
-            promptTemplates: promptTemplates,
             promptConfigResolver: { _, _ in
                 PromptOrchestratorConfig(
                     historyLimit: 40,
