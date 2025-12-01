@@ -1,6 +1,6 @@
 # Ollama Model loading and unloading
 
-## Load model
+## Load model *just and example, not implementing, even in future*
 
 If an empty prompt is provided, the model will be loaded into memory.
 
