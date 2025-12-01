@@ -17,7 +17,7 @@ actor ConversationTitleGenerator {
     private let languageResolver: @Sendable () async -> String
     private let idGenerator: IdGenerator
     private let logger = Logger(label: "Conversations.TitleGenerator")
-    private var inflightConversations: Set<UUID> = []
+    private var inflightTasks: [UUID: Task<Void, Never>] = [:]
 
     init(
         conversationRepo: ConversationRepo,
@@ -44,16 +44,26 @@ actor ConversationTitleGenerator {
     func requestGeneration(
         conversationId: UUID,
         request: InferenceRequest? = nil,
-        force: Bool = false
-    ) {
-        guard inflightConversations.contains(conversationId) == false else { return }
-        inflightConversations.insert(conversationId)
-        Task { [weak self] in
-            await self?.generateTitle(
+        force: Bool = false,
+        waitForCompletion: Bool = false
+    ) async {
+        if let existing = inflightTasks[conversationId] {
+            if waitForCompletion {
+                await existing.value
+            }
+            return
+        }
+        let task = Task<Void, Never> { [weak self] in
+            guard let self else { return }
+            await self.generateTitle(
                 conversationId: conversationId,
                 request: request,
                 force: force
             )
+        }
+        inflightTasks[conversationId] = task
+        if waitForCompletion {
+            await task.value
         }
     }
 }
@@ -64,7 +74,7 @@ private extension ConversationTitleGenerator {
         request: InferenceRequest?,
         force: Bool
     ) async {
-        defer { inflightConversations.remove(conversationId) }
+        defer { inflightTasks.removeValue(forKey: conversationId) }
 
         do {
             guard let snapshot = try await conversationRepo.snapshot(conversationId) else {
@@ -125,13 +135,14 @@ private extension ConversationTitleGenerator {
                 )
                 return
             }
-            guard let config = promptConfigResolver(baseRequest.session.provider, baseRequest.params) else {
+            guard var config = promptConfigResolver(baseRequest.session.provider, baseRequest.params) else {
                 logger.debug(
                     "title_generation_skipped_config",
                     metadata: ["conversationId": .string(conversationId.uuidString)]
                 )
                 return
             }
+            config.contextWindowTokens = 512
 
             let language = await languageResolver()
             let promptEnvelope = await promptOrchestrator.makeEnvelope(
@@ -147,14 +158,6 @@ private extension ConversationTitleGenerator {
                 history: preparedHistory,
                 baseRequest: baseRequest
             ) else {
-                logger.debug(
-                    "title_generation_skipped_empty_result",
-                    metadata: ["conversationId": .string(conversationId.uuidString)]
-                )
-                return
-            }
-
-            guard let latestSnapshot = try await conversationRepo.snapshot(conversationId) else {
                 return
             }
 

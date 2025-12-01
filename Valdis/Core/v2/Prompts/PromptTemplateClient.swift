@@ -39,7 +39,7 @@ extension PromptTemplateClient {
                 """
                 You are a title generator for chat conversations.
                 Your task:
-                - Read the conversation below.
+                - Read the conversation above.
                 - Respond with a short title (3–5 words) that describes its main topic.
                 Output rules:
                 - Respond only with the title text: no quotes, no emojis.
