@@ -7,7 +7,8 @@ extension ChatConversationFeature {
         conversationId: UUID,
         items: [ConversationItemsCreateEvent.Item],
         isConnected: Bool,
-        isLocalProvider: Bool
+        isLocalProvider: Bool,
+        promptMode: PromptMode
     ) -> Effect<Action> {
         guard items.isEmpty == false else { return .none }
         return .run { [
@@ -79,7 +80,8 @@ extension ChatConversationFeature {
                     conversationID: conversationId,
                     items: pendingItems,
                     params: selection?.params,
-                    source: .ui
+                    source: .ui,
+                    promptMode: promptMode
                 )
 
                 do {
@@ -100,7 +102,8 @@ extension ChatConversationFeature {
                         source: .ui,
                         replyTo: pendingItems.last?.id,
                         requestID: requestID,
-                        responseID: responseID
+                        responseID: responseID,
+                        promptMode: promptMode
                     )
                     let messageIds = pendingItems.map(\.id)
                     await send(
@@ -150,7 +153,8 @@ extension ChatConversationFeature {
                 responseID: responseID,
                 items: pendingItems,
                 model: selection?.resourceID ?? "",
-                params: selection?.params
+                params: selection?.params,
+                promptMode: promptMode
             )
             do {
                 sendLogger.info(
@@ -228,12 +232,13 @@ extension ChatConversationFeature {
 
     func flushBufferedIfNeeded(state: inout State, conversationId: UUID) -> Effect<Action> {
         guard state.isFlushInFlight == false else { return .none }
-        let buffered = state.bufferedMessages
+        let bufferedMessages = state.bufferedMessages
             .values
             .filter { $0.conversationId == conversationId }
             .sorted(by: { $0.order < $1.order })
-            .map(\.payload)
-        guard buffered.isEmpty == false else { return .none }
+        guard bufferedMessages.isEmpty == false else { return .none }
+        let buffered = bufferedMessages.map(\.payload)
+        let promptMode = state.promptMode
         state.isFlushInFlight = true
         let hasConnectedSession = state.hasConnectedSession
         let isLocalProvider = state.isLocalProvider
@@ -251,7 +256,8 @@ extension ChatConversationFeature {
             conversationId: conversationId,
             items: buffered,
             isConnected: hasConnectedSession,
-            isLocalProvider: isLocalProvider
+            isLocalProvider: isLocalProvider,
+            promptMode: promptMode
         )
     }
 }

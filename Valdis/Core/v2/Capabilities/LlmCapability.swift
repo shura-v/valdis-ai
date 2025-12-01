@@ -52,6 +52,7 @@ struct LlmResponseResumeRequest: Equatable, Sendable {
     var replyToMessageID: UUID?
     var modelID: String
     var params: LLMParams?
+    var promptMode: PromptMode
 
     init(
         conversationID: UUID,
@@ -59,7 +60,8 @@ struct LlmResponseResumeRequest: Equatable, Sendable {
         requestID: UUID,
         replyToMessageID: UUID?,
         modelID: String,
-        params: LLMParams?
+        params: LLMParams?,
+        promptMode: PromptMode = .text
     ) {
         self.conversationID = conversationID
         self.responseID = responseID
@@ -67,6 +69,7 @@ struct LlmResponseResumeRequest: Equatable, Sendable {
         self.replyToMessageID = replyToMessageID
         self.modelID = modelID
         self.params = params
+        self.promptMode = promptMode
     }
 }
 

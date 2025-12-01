@@ -13,7 +13,7 @@ struct ChatRootFeature {
         var sessionState: SessionState?
         var audio = ChatAudioFeature.State()
         var speech = ChatSpeechFeature.State()
-        var interaction: ChatAudioInteraction = .text
+        var interaction: ChatInteractionMode = .text
         init(
             list: ChatListFeature.State = .init(),
             conversation: ChatConversationFeature.State = .init(),
@@ -22,7 +22,7 @@ struct ChatRootFeature {
             sessionState: SessionState? = nil,
             audio: ChatAudioFeature.State = .init(),
             speech: ChatSpeechFeature.State = .init(),
-            interaction: ChatAudioInteraction = .text
+            interaction: ChatInteractionMode = .text
         ) {
             self.list = list
             self.conversation = conversation
@@ -47,7 +47,7 @@ struct ChatRootFeature {
         case sessionStateUpdated(SessionState)
         case audio(ChatAudioFeature.Action)
         case speech(ChatSpeechFeature.Action)
-        case setInteraction(ChatAudioInteraction)
+        case setInteraction(ChatInteractionMode)
         case autoPlayLatestAssistant(UUID)
     }
 
@@ -170,8 +170,13 @@ struct ChatRootFeature {
             case let .setInteraction(interaction):
                 let previousInteraction = state.interaction
                 state.interaction = interaction
-                guard previousInteraction != interaction else { return .none }
-                return .send(.speech(.stop))
+                var effects: [Effect<Action>] = [
+                    .send(.conversation(.setPromptMode(interaction.promptMode)))
+                ]
+                if previousInteraction != interaction {
+                    effects.append(.send(.speech(.stop)))
+                }
+                return .merge(effects)
 
             case let .autoPlayLatestAssistant(conversationID):
                 guard state.interaction == .audio else { return .none }
@@ -201,7 +206,7 @@ struct ChatRootFeature {
 extension ChatRootFeature {
     static let logger = Logger(label: "Chat.RootFeature")
 
-    func autoPlayLatestAssistantResponse(conversationID: UUID, interaction: ChatAudioInteraction) -> Effect<Action> {
+    func autoPlayLatestAssistantResponse(conversationID: UUID, interaction: ChatInteractionMode) -> Effect<Action> {
         .run { [messages] send in
             do {
                 let snapshots = try await messages.latestMessages(conversationID, 5)
@@ -224,6 +229,17 @@ extension ChatRootFeature {
                     ]
                 )
             }
+        }
+    }
+}
+
+private extension ChatInteractionMode {
+    var promptMode: PromptMode {
+        switch self {
+        case .text:
+            return .text
+        case .audio:
+            return .voice
         }
     }
 }

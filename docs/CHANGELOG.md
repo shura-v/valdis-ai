@@ -1,3 +1,8 @@
+## 2025-12-01 05:47 – Voice prompts honor audio mode
+
+- Renamed `ChatAudioInteraction` → `ChatInteractionMode`, moved the binding into `ChatRootFeature`, and let `ChatConversationFeature` observe the current mode via a new `.setPromptMode` action so there’s a single source of truth.
+- Voice submissions now consult the live interaction mode when enqueueing/flush/retry/resume, and a fresh regression test proves `.voice` reaches `LocalMessageFacet` without caching per-message prompt modes.
+
 ## 2025-12-01 05:23 – Title regeneration limits clarified
 
 - Updated `docs/tasks/title-generation.md` to state that manual “Update title with AI” requests are serialized across conversations (global disable) to keep the single-host Ollama instance from handling multiple concurrent generations.
