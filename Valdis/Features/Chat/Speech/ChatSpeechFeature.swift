@@ -202,7 +202,14 @@ private extension ChatSpeechFeature {
                 try await textToSpeech.prepare(providerID, voiceID)
                 await send(.preparedSelection(providerID, voiceID))
 
-                let stream = try await textToSpeech.speak(text)
+                let sanitized = text.removingEmojis().trimmingCharacters(in: .whitespacesAndNewlines)
+                guard sanitized.isEmpty == false else {
+                    logger.info("Skipping TTS playback: sanitized text is empty")
+                    await send(.playbackFinished(nil))
+                    return
+                }
+
+                let stream = try await textToSpeech.speak(sanitized)
                 var lastSynthesisID: UUID?
                 for await event in stream {
                     guard Task.isCancelled == false else { break }
@@ -229,5 +236,29 @@ private extension ChatSpeechFeature {
             }
         }
         .cancellable(id: CancelID.playback, cancelInFlight: true)
+    }
+}
+
+private extension String {
+    func removingEmojis() -> String {
+        String(
+            unicodeScalars.compactMap { scalar in
+                // не считаем цифры эмодзи, даже если isEmoji == true
+                let isNumber = scalar.properties.generalCategory == .decimalNumber
+
+                if !isNumber &&
+                    (scalar.properties.isEmoji ||
+                     scalar.properties.isEmojiPresentation) {
+                    return nil
+                }
+
+                if scalar.properties.isVariationSelector ||
+                    scalar.properties.generalCategory == .format {
+                    return nil
+                }
+
+                return Character(scalar)
+            }
+        )
     }
 }
