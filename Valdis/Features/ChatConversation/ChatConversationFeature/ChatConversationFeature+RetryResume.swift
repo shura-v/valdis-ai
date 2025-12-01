@@ -5,7 +5,8 @@ import Logging
 extension ChatConversationFeature {
     func retryLocalResponse(
         state: State,
-        conversationId: UUID
+        conversationId: UUID,
+        promptMode: PromptMode
     ) -> Effect<Action> {
         guard state.historyPhase == .idle else { return .none }
         guard state.isFlushInFlight == false else { return .none }
@@ -68,7 +69,8 @@ extension ChatConversationFeature {
                     source: .ui,
                     replyTo: replyTo,
                     requestID: requestID,
-                    responseID: responseID
+                    responseID: responseID,
+                    promptMode: promptMode
                 )
 
                 try await localMessageFacet.startResponse(request)
@@ -88,7 +90,8 @@ extension ChatConversationFeature {
 
     func resumeResponseAfterHistoryIfNeeded(
         state: State,
-        conversationId: UUID
+        conversationId: UUID,
+        promptMode: PromptMode
     ) -> Effect<Action> {
         guard state.historyPhase == .idle else { return .none }
         guard state.isFlushInFlight == false else { return .none }
@@ -162,7 +165,8 @@ extension ChatConversationFeature {
                     responseID: responseID,
                     model: selection?.resourceID ?? "",
                     params: selection?.params,
-                    replyTo: nil
+                    replyTo: nil,
+                    promptMode: promptMode
                 )
 
                 try await serverBackedMessageFacet.resumeResponse(resumeRequest)

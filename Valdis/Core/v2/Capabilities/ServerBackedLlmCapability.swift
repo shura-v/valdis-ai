@@ -324,7 +324,8 @@ private extension ServerBackedLlmCapability {
             response_id: request.responseID,
             reply_to: request.replyToMessageID,
             model: request.modelID,
-            params: request.params
+            params: request.params,
+            prompt_mode: request.promptMode
         )
 
         let itemsEvent = ConversationItemsCreateEvent(
@@ -351,7 +352,8 @@ private extension ServerBackedLlmCapability {
             reply_to: request.replyToMessageID,
             response_id: request.responseID,
             model: request.modelID,
-            params: request.params
+            params: request.params,
+            prompt_mode: request.promptMode
         )
 
         try await sendCommand(

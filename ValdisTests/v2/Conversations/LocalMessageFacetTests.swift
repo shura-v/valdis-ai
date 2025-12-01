@@ -47,7 +47,6 @@ final class LocalMessageFacetTests: XCTestCase {
 
         let recorded = await runner.recordedRequests()
         XCTAssertEqual(recorded.count, 1)
-        XCTAssertEqual(recorded.first?.prompt, "Hello")
         XCTAssertEqual(recorded.first?.history.map(\.text).last, "Hello")
         XCTAssertEqual(recorded.first?.replyToMessageID, messageID)
         XCTAssertEqual(recorded.first?.session, session)
@@ -338,7 +337,6 @@ final class LocalMessageFacetTests: XCTestCase {
 
         let recorded = await runner.recordedRequests()
         XCTAssertEqual(recorded.count, 1)
-        XCTAssertEqual(recorded.first?.prompt, "What is my name?")
         XCTAssertEqual(recorded.first?.history.map(\.text), [
             "My name is Alice",
             "Nice to meet you, Alice!",

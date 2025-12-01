@@ -12,18 +12,15 @@ struct PromptOrchestratorConfig: Sendable {
 
     var historyLimit: Int
     var contextWindowTokens: Int
-    var numKeepPaddingTokens: Int
     var tokenizer: TokenCounter
 
     init(
         historyLimit: Int = 40,
         contextWindowTokens: Int,
-        numKeepPaddingTokens: Int = 64,
         tokenizer: TokenCounter = .noOp
     ) {
         self.historyLimit = historyLimit
         self.contextWindowTokens = contextWindowTokens
-        self.numKeepPaddingTokens = numKeepPaddingTokens
         self.tokenizer = tokenizer
     }
 }
@@ -51,11 +48,17 @@ struct PromptOrchestrator: Sendable {
             language: language,
             userCustomPrompt: params?.userCustomPrompt
         )
-        let historyChunks = makeHistoryChunks(
+        var historyChunks = makeHistoryChunks(
             history,
             historyLimit: config.historyLimit,
             params: params
         )
+        if let trailingPrompt = trailingPromptChunk(
+            mode: mode,
+            language: language
+        ) {
+            historyChunks.append(trailingPrompt)
+        }
         let numKeep = await computeNumKeepTokens(
             systemPrompts: systemPrompts,
             params: params,
@@ -116,15 +119,23 @@ private extension PromptOrchestrator {
     func modePrompt(mode: PromptMode, language: String) -> String? {
         switch mode {
         case .text:
-            if let prompt = promptTemplates.textPrompt(language) {
-                return sanitized(prompt)
-            }
-            return nil
+            return sanitized(promptTemplates.textPrompt(language))
         case .voice:
             return sanitized(promptTemplates.voicePrompt(language))
         case .title:
-            return sanitized(promptTemplates.titlePrompt(language))
+            return nil
         }
+    }
+
+    func trailingPromptChunk(
+        mode: PromptMode,
+        language: String
+    ) -> PromptChunk? {
+        guard mode == .title,
+              let content = sanitized(promptTemplates.titlePrompt(language)) else {
+            return nil
+        }
+        return PromptChunk(role: .user, content: content)
     }
 
     func shouldIncludeUserCustomPrompt(mode: PromptMode) -> Bool {
@@ -186,7 +197,7 @@ private extension PromptOrchestrator {
         }
         let text = systemPrompts.map(\.content).joined(separator: "\n\n")
         let tokenCount = await config.tokenizer.count(text) ?? 0
-        let padded = tokenCount + config.numKeepPaddingTokens
+        let padded = tokenCount > 0 ? tokenCount + 64 : tokenCount
         return min(padded, contextTokens / 2)
     }
 

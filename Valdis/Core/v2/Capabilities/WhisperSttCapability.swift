@@ -493,16 +493,12 @@ extension WhisperSttCapability.ModelService {
     }
 
     private static func filter(models: [String]) -> [String] {
-        var filtered = models.filter { model in
+        let filtered = models.filter { model in
             model.contains(".en") == false
                 && model.contains("distil") == false
                 && (model.contains("-v2") == false)
                 && (model.contains("-large") == false || model.contains("_turbo"))
         }
-
-        #if os(iOS)
-            filtered = filtered.filter { model in model.contains("large") == false }
-        #endif
 
         return filtered
     }

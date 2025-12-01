@@ -95,7 +95,7 @@ struct HealthCheckButton: View {
 }
 
 struct ChatAudioInteractionToggleButton: View {
-    @Binding var interaction: ChatAudioInteraction
+    @Binding var interaction: ChatInteractionMode
 
     var body: some View {
         Button(action: toggleInteraction) {

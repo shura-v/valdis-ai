@@ -100,6 +100,36 @@ final class RealtimeRoutesTests: XCTestCase {
         XCTAssertEqual(started.first?.model, envelope.model)
     }
 
+    func testHandleConversationItemsCreateHonorsPromptModeInEnvelope() async throws {
+        let system = try await makeSystem()
+        let clientId = UUID()
+        let conversationId = UUID()
+        let messageId = UUID()
+        let requestId = UUID()
+        let responseId = UUID()
+
+        let envelope = ConversationItemsCreateEvent.ResponseEnvelope(
+            response_id: responseId,
+            reply_to: messageId,
+            model: "llama",
+            params: nil,
+            prompt_mode: .voice
+        )
+        let event = ConversationItemsCreateEvent(
+            request_id: requestId,
+            conversation_id: conversationId,
+            items: [.init(text: "Hello", id: messageId)],
+            create_response: envelope
+        )
+
+        await system.selection.setProvider(kind: .ollama)
+        await system.routes.handleConversationItemsCreate(event, clientId: clientId)
+
+        let started = await system.facet.recordedStartRequests()
+        XCTAssertEqual(started.count, 1)
+        XCTAssertEqual(started.first?.promptMode, .voice)
+    }
+
     func testHandleConversationResponseCreateDelegatesToLocalFacetStart() async throws {
         let system = try await makeSystem()
         let clientId = UUID()
@@ -126,6 +156,31 @@ final class RealtimeRoutesTests: XCTestCase {
         XCTAssertEqual(started.first?.responseID, responseId)
         XCTAssertEqual(started.first?.source, .realtime)
         XCTAssertEqual(started.first?.replyTo, event.reply_to)
+    }
+
+    func testHandleConversationResponseCreateHonorsPromptMode() async throws {
+        let system = try await makeSystem()
+        let clientId = UUID()
+        let conversationId = UUID()
+        let requestId = UUID()
+        let responseId = UUID()
+
+        let event = ConversationResponseCreateEvent(
+            request_id: requestId,
+            conversation_id: conversationId,
+            reply_to: UUID(),
+            response_id: responseId,
+            model: "llama",
+            params: nil,
+            prompt_mode: .voice
+        )
+
+        await system.selection.setProvider(kind: .ollama)
+        await system.routes.handleConversationResponseCreate(event, clientId: clientId)
+
+        let started = await system.facet.recordedStartRequests()
+        XCTAssertEqual(started.count, 1)
+        XCTAssertEqual(started.first?.promptMode, .voice)
     }
 
     func testHandleConversationResponseCreateAttachesSessionState() async throws {
@@ -407,7 +462,7 @@ final class RealtimeRoutesIntegrationTests: XCTestCase {
 
         let recordedRequests = await system.capabilityHandler.requests()
         XCTAssertEqual(recordedRequests.count, 1)
-        XCTAssertEqual(recordedRequests.first?.prompt, "Hello from realtime")
+        XCTAssertEqual(recordedRequests.first?.history.map(\.text).last, "Hello from realtime")
         XCTAssertEqual(recordedRequests.first?.modelID, responseEnvelope.model)
 
         let conversation = try await system.storage.conversations.snapshot(conversationId)
@@ -972,12 +1027,20 @@ private struct IntegrationTestLlmCapability: LlmCapability {
     func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
         await handler.record(request: request)
         let now = Date()
+        let echoedUser = request.promptEnvelope?
+            .history
+            .reversed()
+            .first(where: { $0.role == .user })?
+            .content
+            ?? request.history.last(where: { $0.role == .user })?.text
+            ?? request.items.last?.text
+            ?? ""
         let dto = MessageDTO(
             id: UUID(),
             conversation_id: request.conversationID,
             seq: 0,
             role: .assistant,
-            text: "Echo: \(request.prompt)",
+            text: "Echo: \(echoedUser)",
             created_at: now,
             updated_at: now
         )

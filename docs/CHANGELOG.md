@@ -1,3 +1,37 @@
+## 2025-12-01 05:47 – Voice prompts honor audio mode
+
+- Renamed `ChatAudioInteraction` → `ChatInteractionMode`, moved the binding into `ChatRootFeature`, and let `ChatConversationFeature` observe the current mode via a new `.setPromptMode` action so there’s a single source of truth.
+- Voice submissions now consult the live interaction mode when enqueueing/flush/retry/resume, and a fresh regression test proves `.voice` reaches `LocalMessageFacet` without caching per-message prompt modes.
+- Realtime requests (`conversation.items.create` / `conversation.response.create`) accept an optional `prompt_mode`; `RealtimeRoutes` threads it through so iPhone audio requests no longer fall back to the Mac’s local mode.
+- Audio replies no longer forbid emojis at the prompt level; instead, the speech pipeline strips them right before invoking TTS so the transcript still shows them while playback remains clean.
+
+## 2025-12-01 05:23 – Title regeneration limits clarified
+
+- Updated `docs/tasks/title-generation.md` to state that manual “Update title with AI” requests are serialized across conversations (global disable) to keep the single-host Ollama instance from handling multiple concurrent generations.
+
+## 2025-12-01 03:53 – Drop redundant prompt field
+
+- Removed the `prompt` string from `InferenceRequest`/`LlmInferenceRequest` and stopped `InferenceRunner` from synthesizing fake `conversation.items.create` payloads — prompt envelopes + DB history now drive every provider path and empty submissions are no longer blocked.
+- Local/ServerBacked facets, `ConversationTitleGenerator`, and `OllamaLlmCapability` were updated to rely solely on history/items; the websocket capability still forwards the original `items` array while local inference just sends the envelope.
+- Test harnesses echo from the envelope’s user chunks/history instead of a prompt field, so realtime + capability tests keep covering the pipeline without the deprecated property.
+- `PromptOrchestrator` now injects the `.title` template as a trailing user chunk rather than a system prompt, `ConversationTitleGenerator` no longer fabricates snapshots, and `num_keep` padding only kicks in when the tokenizer reports non-zero tokens (a dynamic +64 headroom instead of a constant offset).
+- Manual “Update title with AI” actions keep their disabled state until the generator actually finishes (the client now awaits task completion), and empty LLM responses simply exit without extra logs or UI churn.
+
+## 2025-12-01 02:45 – Chat titles: manual trigger & logging
+
+- `ConversationTitleGenerator` now ships as a dependency: `InferenceRunner` triggers it automatically on `.idle`, `ChatListFeature` can trigger a forced run via the new context-menu action (“Update title with AI”) and keeps the button disabled while a generation is running.
+- Introduced `ConversationTitleGeneratorClient` so reducers can request forced runs without reaching into actors directly, plus new tests covering the enqueue/dequeue logic.
+- Added raw JSON logging to `OllamaLlmCapability` so every `/api/chat` call prints the outgoing request and incoming response when `Logger` is in debug mode.
+
+## 2025-12-01 01:53 – Automatic chat title generation
+
+- Added `ConversationTitleGenerator`, triggered from `InferenceRunner` after each assistant reply. It inspects idle conversations with both user/assistant messages, runs the `.title` prompt through the existing `PromptOrchestrator`, and renames the chat once the LLM responds — broadcasting the usual `conversation.updated` event.
+- `ValdisApp` now wires the generator into the shared inference stack, and a regression test (`ConversationTitleGeneratorTests`) covers the happy path so future changes don’t break the rename flow.
+
+## 2025-12-01 01:19 – Title generation plan
+
+- Added `docs/tasks/title-generation.md`, outlining the auto-title requirements (idle chats with both roles, prompt orchestration in `.title` mode, rename via conversation commands) and the proposed `ConversationTitleGenerator` actor plus integration points.
+
 ## 2025-12-01 01:15 – Ollama unload lifecycle
 
 - `CapabilitySessionRegistry` now schedules Ollama model unloads whenever the `.llm` selection switches models/providers, logging success/failure, emitting `provider.model.lifecycle` realtime events, and forwarding the hook through `LlmCapability` / `LlmSession`.

@@ -142,7 +142,6 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             requestID: UUID(),
             replyToMessageID: messageID,
             items: [ConversationItemsCreateEvent.Item(text: "Hi", id: messageID)],
-            prompt: "Hi",
             modelID: "llama",
             params: LLMParams(contextWindowTokens: 32_768),
             history: history,
@@ -225,7 +224,6 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             requestID: UUID(),
             replyToMessageID: messageID,
             items: [ConversationItemsCreateEvent.Item(text: "Cancel", id: messageID)],
-            prompt: "Cancel",
             modelID: "llama",
             history: [
                 MessageSnapshot(
@@ -322,7 +320,6 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             requestID: UUID(),
             replyToMessageID: messageID,
             items: [ConversationItemsCreateEvent.Item(text: "Cancel", id: messageID)],
-            prompt: "Cancel",
             modelID: "llama",
             history: [
                 MessageSnapshot(

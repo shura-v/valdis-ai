@@ -9,7 +9,6 @@ struct MainFeature {
         var isSidebarPresented: Bool = false
         var lastConfiguredSizeClass: UserInterfaceSizeClass?
         var isHealthCheckPresented: Bool = false
-        var chatInteraction: ChatAudioInteraction = .text
     }
 
     enum Action: Equatable {
@@ -17,7 +16,6 @@ struct MainFeature {
         case setSidebarPresented(Bool)
         case setColumnVisibility(NavigationSplitViewVisibility)
         case setHealthCheckPresented(Bool)
-        case setChatInteraction(ChatAudioInteraction)
     }
 
     var body: some ReducerOf<Self> {
@@ -39,10 +37,6 @@ struct MainFeature {
 
             case let .setHealthCheckPresented(isPresented):
                 state.isHealthCheckPresented = isPresented
-                return .none
-
-            case let .setChatInteraction(interaction):
-                state.chatInteraction = interaction
                 return .none
             }
         }

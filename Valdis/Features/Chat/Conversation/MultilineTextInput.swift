@@ -43,9 +43,6 @@ struct MultilineTextInput: View {
     }
 
     private func trySend() {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmed.isEmpty {
-            onSend()
-        }
+        onSend()
     }
 }

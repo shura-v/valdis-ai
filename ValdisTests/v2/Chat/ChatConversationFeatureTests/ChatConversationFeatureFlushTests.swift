@@ -779,6 +779,121 @@ final class ChatConversationFeatureFlushTests: XCTestCase {
         await store.finish()
     }
 
+    func testVoiceSubmissionPassesPromptModeToLocalFacet() async {
+        let conversationID = UUID()
+        let provider = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .ollama,
+            label: "Local",
+            baseURL: "http://localhost"
+        )
+        let sessionState = SessionState(
+            capability: .llm,
+            provider: provider,
+            phase: .connected,
+            failure: nil
+        )
+        let selection = RoleSelectionSnapshot<LLMParams>(
+            instanceId: provider.id,
+            resourceID: "llama3",
+            params: nil,
+            updatedAt: Date()
+        )
+        let selectionClient = ChatSelectionClient(
+            llmSelection: { selection },
+            llmProvider: { provider },
+            llmContext: {
+                LlmSelectionContext(selection: selection, provider: provider)
+            }
+        )
+        let ingests = LockIsolated<[LocalMessageRequest]>([])
+        let starts = LockIsolated<[LocalMessageRequest]>([])
+        let localFacet = LocalMessageFacetClient(
+            ingest: { request in
+                ingests.withValue { $0.append(request) }
+            },
+            startResponse: { request in
+                starts.withValue { $0.append(request) }
+            },
+            submit: { _ in }
+        )
+        let messagesClient = MessagesClient(
+            importMessage: { _ in },
+            importMessages: { _ in },
+            upsert: { _ in },
+            orderedMessages: { _ in [] },
+            latestMessages: { _, _ in [] },
+            deleteConversation: { _ in },
+            delete: { _ in }
+        )
+
+        let messageID = UUID()
+        let responseID = UUID()
+        let uuidValues = LockIsolated([messageID, responseID, UUID()])
+        let timestamp = Date(timeIntervalSince1970: 1_700_123_456)
+
+        let store = TestStore(
+            initialState: ChatConversationFeature.State(
+                activeConversationId: conversationID,
+                isSessionConnected: true,
+                historyPhase: .idle,
+                sessionState: sessionState
+            )
+        ) {
+            ChatConversationFeature()
+        } withDependencies: {
+            $0.history = .noop
+            $0.chatSettings = .testValue
+            $0.chatSelection = selectionClient
+            $0.localMessageFacet = localFacet
+            $0.serverBackedMessageFacet = .testValue
+            $0.messages = messagesClient
+            $0.uuid = IdGenerator {
+                uuidValues.withValue { $0.removeFirst() }
+            }
+            $0.date = DateGenerator { timestamp }
+        }
+
+        await store.send(.setPromptMode(.voice)) {
+            $0.promptMode = .voice
+        }
+
+        await store.send(.sendText("Voice hello")) {
+            $0.nextBufferedOrder = 1
+            $0.bufferedMessages[messageID] = .init(
+                id: messageID,
+                conversationId: conversationID,
+                payload: .init(text: "Voice hello", id: messageID),
+                order: 1,
+                createdAt: timestamp
+            )
+            $0.isSending = false
+            $0.lastSentMessageId = nil
+        }
+
+        await store.receive(.flushBufferedMessages) {
+            $0.isFlushInFlight = true
+            $0.presentedError = nil
+        }
+
+        await store.receive(._localSubmissionFinished(conversationID, [messageID])) {
+            $0.isFlushInFlight = false
+            $0.bufferedMessages = [:]
+            $0.presentedError = nil
+        }
+
+        let recordedIngests = ingests.withValue { $0 }
+        XCTAssertEqual(recordedIngests.count, 1)
+        XCTAssertEqual(recordedIngests.first?.promptMode, .voice)
+
+        let recordedStarts = starts.withValue { $0 }
+        XCTAssertEqual(recordedStarts.count, 1)
+        XCTAssertEqual(recordedStarts.first?.promptMode, .voice)
+
+        await store.finish()
+    }
+
     func testReconnectFlushesTempMessagesAndPromotesDurable() async {
         let conversationID = UUID()
         let provider = ProviderSnapshot(

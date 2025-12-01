@@ -253,12 +253,10 @@ struct MainView: View {
         )
     }
 
-    private var chatInteractionBinding: Binding<ChatAudioInteraction> {
+    private var chatInteractionBinding: Binding<ChatInteractionMode> {
         Binding(
-            get: { viewStore.chatInteraction },
-            set: {
-                store.send(.setChatInteraction($0))
-            }
+            get: { chatRootStore.withState(\.interaction) },
+            set: { chatRootStore.send(.setInteraction($0)) }
         )
     }
 }

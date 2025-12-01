@@ -30,7 +30,6 @@ final class LlmSessionTests: XCTestCase {
             requestID: responseID,
             replyToMessageID: messageID,
             items: [ConversationItemsCreateEvent.Item(text: "Hello", id: messageID)],
-            prompt: "Hello",
             modelID: "gpt-test"
         )
         _ = try await session.createResponse(inference)
