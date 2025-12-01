@@ -1,3 +1,20 @@
+## 2025-12-01 03:53 – Drop redundant prompt field
+
+- Removed the `prompt` string from `InferenceRequest`/`LlmInferenceRequest` and stopped `InferenceRunner` from synthesizing fake `conversation.items.create` payloads — prompt envelopes + DB history now drive every provider path and empty submissions are no longer blocked.
+- Local/ServerBacked facets, `ConversationTitleGenerator`, and `OllamaLlmCapability` were updated to rely solely on history/items; the websocket capability still forwards the original `items` array while local inference just sends the envelope.
+- Test harnesses echo from the envelope’s user chunks/history instead of a prompt field, so realtime + capability tests keep covering the pipeline without the deprecated property.
+
+## 2025-12-01 02:45 – Chat titles: manual trigger & logging
+
+- `ConversationTitleGenerator` now ships as a dependency: `InferenceRunner` triggers it automatically on `.idle`, `ChatListFeature` can trigger a forced run via the new context-menu action (“Update title with AI”) and keeps the button disabled while a generation is running.
+- Introduced `ConversationTitleGeneratorClient` so reducers can request forced runs without reaching into actors directly, plus new tests covering the enqueue/dequeue logic.
+- Added raw JSON logging to `OllamaLlmCapability` so every `/api/chat` call prints the outgoing request and incoming response when `Logger` is in debug mode.
+
+## 2025-12-01 01:53 – Automatic chat title generation
+
+- Added `ConversationTitleGenerator`, triggered from `InferenceRunner` after each assistant reply. It inspects idle conversations with both user/assistant messages, runs the `.title` prompt through the existing `PromptOrchestrator`, and renames the chat once the LLM responds — broadcasting the usual `conversation.updated` event.
+- `ValdisApp` now wires the generator into the shared inference stack, and a regression test (`ConversationTitleGeneratorTests`) covers the happy path so future changes don’t break the rename flow.
+
 ## 2025-12-01 01:19 – Title generation plan
 
 - Added `docs/tasks/title-generation.md`, outlining the auto-title requirements (idle chats with both roles, prompt orchestration in `.title` mode, rename via conversation commands) and the proposed `ConversationTitleGenerator` actor plus integration points.

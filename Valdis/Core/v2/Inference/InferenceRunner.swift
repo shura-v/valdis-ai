@@ -8,7 +8,6 @@ protocol InferenceRunning: Sendable {
 struct InferenceRequest: Equatable, Sendable {
     var session: SessionState
     var conversationId: UUID
-    var prompt: String
     var model: String
     var params: LLMParams?
     var requestID: UUID?
@@ -20,7 +19,6 @@ struct InferenceRequest: Equatable, Sendable {
     init(
         session: SessionState,
         conversationId: UUID,
-        prompt: String,
         model: String,
         params: LLMParams?,
         requestID: UUID? = nil,
@@ -31,7 +29,6 @@ struct InferenceRequest: Equatable, Sendable {
     ) {
         self.session = session
         self.conversationId = conversationId
-        self.prompt = prompt
         self.model = model
         self.params = params
         self.requestID = requestID
@@ -59,6 +56,7 @@ actor InferenceRunner: InferenceRunning {
     private let promptOrchestrator: PromptOrchestrator?
     private let promptConfigResolver: @Sendable (_ provider: ProviderSnapshot?, _ params: LLMParams?) -> PromptOrchestratorConfig?
     private let languageResolver: @Sendable () async -> String
+    private let titleGenerator: ConversationTitleGenerator?
 
     init(
         conversationRepo: ConversationRepo,
@@ -72,7 +70,8 @@ actor InferenceRunner: InferenceRunning {
         inferenceSessions: InferenceSessionsClient = .noop,
         promptOrchestrator: PromptOrchestrator? = nil,
         promptConfigResolver: @escaping @Sendable (_ provider: ProviderSnapshot?, _ params: LLMParams?) -> PromptOrchestratorConfig? = { _, _ in nil },
-        languageResolver: @escaping @Sendable () async -> String = { "en" }
+        languageResolver: @escaping @Sendable () async -> String = { "en" },
+        titleGenerator: ConversationTitleGenerator? = nil
     ) {
         self.conversationRepo = conversationRepo
         self.messageRepo = messageRepo
@@ -86,18 +85,10 @@ actor InferenceRunner: InferenceRunning {
         self.promptOrchestrator = promptOrchestrator
         self.promptConfigResolver = promptConfigResolver
         self.languageResolver = languageResolver
+        self.titleGenerator = titleGenerator
     }
 
     func run(_ request: InferenceRequest) async throws {
-        let trimmedPrompt = request.prompt.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmedPrompt.isEmpty == false else {
-            logger.debug(
-                "Skipping inference: prompt is empty",
-                metadata: ["conversationId": .string(request.conversationId.uuidString)]
-            )
-            return
-        }
-
         var currentState = request.session
         guard currentState.provider != nil else {
             logger.error(
@@ -118,140 +109,82 @@ actor InferenceRunner: InferenceRunning {
         )
 
         await inferenceStore.cancel(conversationId: request.conversationId)
-        await inferenceStore.setActive(
-            conversationId: request.conversationId,
-            inferenceId: inferenceId
-        )
-
-        let inferenceItem = ConversationItemsCreateEvent.Item(
-            text: trimmedPrompt,
-            id: requestId
-        )
-
         let inferenceRequest = LlmInferenceRequest(
             conversationID: request.conversationId,
             responseID: responseId,
             requestID: requestId,
             replyToMessageID: replyToMessageID,
-            items: [inferenceItem],
-                prompt: trimmedPrompt,
-                modelID: request.model,
-                params: request.params,
-                history: request.history,
-                promptEnvelope: promptEnvelope,
-                promptMode: promptMode
-            )
+            items: [],
+            modelID: request.model,
+            params: request.params,
+            history: request.history,
+            promptEnvelope: promptEnvelope,
+            promptMode: promptMode
+        )
 
-        let maxAttempts = 3
-        var attempt = 0
-        var lastError: Error?
-
-        while attempt < maxAttempts {
-            attempt += 1
-
-            guard currentState.provider != nil else {
-                logger.error(
-                    "Missing provider on session (attempt \(attempt))",
-                    metadata: ["conversationId": .string(request.conversationId.uuidString)]
-                )
-                throw InferenceRunnerError.providerUnavailable
+        do {
+            var startMetadata: Logger.Metadata = [
+                "conversationId": .string(request.conversationId.uuidString),
+                "responseId": .string(responseId.uuidString),
+                "model": .string(request.model),
+                "hasParams": .stringConvertible(request.params != nil),
+                "promptMode": .string(promptMode.rawValue)
+            ]
+            if let params = request.params {
+                startMetadata.merge(loggerMetadata(for: params)) { current, _ in current }
             }
-
-            await inferenceStore.setActive(
+            if let promptEnvelope {
+                startMetadata["systemPromptCount"] = .stringConvertible(promptEnvelope.systemPrompts.count)
+                startMetadata["historyCount"] = .stringConvertible(promptEnvelope.history.count)
+                startMetadata["promptMessageCount"] = .stringConvertible(promptEnvelope.history.count)
+                if promptEnvelope.systemPrompts.isEmpty == false {
+                    let systemSummary = promptEnvelope.systemPrompts.enumerated().map { index, chunk in
+                        "[\(index)] \(chunk.content)"
+                    }
+                    startMetadata["systemPrompts"] = .string(systemSummary.joined(separator: " | "))
+                }
+                if let numKeep = promptEnvelope.numKeepTokens {
+                    startMetadata["numKeepTokens"] = .stringConvertible(numKeep)
+                }
+            } else {
+                let historyCount = request.history.count
+                startMetadata["historyCount"] = .stringConvertible(historyCount)
+                startMetadata["promptMessageCount"] = .stringConvertible(historyCount)
+            }
+            logger.debug(
+                "Starting inference",
+                metadata: startMetadata
+            )
+            let result = try await inferenceSessions.runInference(
+                InferenceCommand(sessionState: currentState, request: inferenceRequest)
+            )
+            logger.debug(
+                "Inference completed",
+                metadata: [
+                    "conversationId": .string(request.conversationId.uuidString),
+                    "responseId": .string(responseId.uuidString)
+                ]
+            )
+            await handleResult(
+                result,
+                request: request,
+                responseId: responseId,
+                inferenceId: inferenceId
+            )
+        } catch let error as InferenceSessionsError {
+            await inferenceStore.clear(
                 conversationId: request.conversationId,
                 inferenceId: inferenceId
             )
-
-            do {
-                var startMetadata: Logger.Metadata = [
-                    "conversationId": .string(request.conversationId.uuidString),
-                    "responseId": .string(responseId.uuidString),
-                    "model": .string(request.model),
-                    "attempt": .stringConvertible(attempt),
-                    "hasParams": .stringConvertible(request.params != nil),
-                    "promptMode": .string(promptMode.rawValue)
-                ]
-                if let params = request.params {
-                    startMetadata.merge(loggerMetadata(for: params)) { current, _ in current }
-                }
-                if let promptEnvelope {
-                    startMetadata["systemPromptCount"] = .stringConvertible(promptEnvelope.systemPrompts.count)
-                    startMetadata["historyCount"] = .stringConvertible(promptEnvelope.history.count)
-                    startMetadata["promptMessageCount"] = .stringConvertible(promptEnvelope.history.count)
-                    if promptEnvelope.systemPrompts.isEmpty == false {
-                        let systemSummary = promptEnvelope.systemPrompts.enumerated().map { index, chunk in
-                            "[\(index)] \(chunk.content)"
-                        }
-                        startMetadata["systemPrompts"] = .string(systemSummary.joined(separator: " | "))
-                    }
-                    if let numKeep = promptEnvelope.numKeepTokens {
-                        startMetadata["numKeepTokens"] = .stringConvertible(numKeep)
-                    }
-                } else {
-                    let historyCount = request.history.count
-                    startMetadata["historyCount"] = .stringConvertible(historyCount)
-                    startMetadata["promptMessageCount"] = .stringConvertible(historyCount)
-                }
-                logger.debug(
-                    "Starting inference",
-                    metadata: startMetadata
-                )
-                let result = try await inferenceSessions.runInference(
-                    InferenceCommand(sessionState: currentState, request: inferenceRequest)
-                )
-                logger.debug(
-                    "Inference completed",
-                    metadata: [
-                        "conversationId": .string(request.conversationId.uuidString),
-                        "responseId": .string(responseId.uuidString),
-                        "attempt": .stringConvertible(attempt)
-                    ]
-                )
-                await handleResult(
-                    result,
-                    request: request,
-                    responseId: responseId,
-                    inferenceId: inferenceId
-                )
-                return
-            } catch let error as InferenceSessionsError {
-                lastError = error
-                await inferenceStore.clear(
-                    conversationId: request.conversationId,
-                    inferenceId: inferenceId
-                )
-                if let recovered = try await recoverState(
-                    after: error,
-                    attemptedState: currentState,
-                    conversationId: request.conversationId
-                ) {
-                    logger.debug(
-                        "Recovered session state after inference error",
-                        metadata: [
-                            "conversationId": .string(request.conversationId.uuidString),
-                            "attempt": .stringConvertible(attempt)
-                        ]
-                    )
-                    currentState = recovered
-                    continue
-                }
-                await handleImmediateFailure(error: error, request: request)
-                throw error
-            } catch {
-                lastError = error
-                await inferenceStore.clear(
-                    conversationId: request.conversationId,
-                    inferenceId: inferenceId
-                )
-                await handleImmediateFailure(error: error, request: request)
-                throw error
-            }
-        }
-
-        if let lastError {
-            throw lastError
-        } else {
-            throw InferenceSessionsError.sessionUnavailable(.llm)
+            await handleImmediateFailure(error: error, request: request)
+            throw error
+        } catch {
+            await inferenceStore.clear(
+                conversationId: request.conversationId,
+                inferenceId: inferenceId
+            )
+            await handleImmediateFailure(error: error, request: request)
+            throw error
         }
     }
 }
@@ -273,30 +206,6 @@ private extension InferenceRunner {
             params: request.params,
             config: config
         )
-    }
-
-    func recoverState(
-        after error: InferenceSessionsError,
-        attemptedState: SessionState,
-        conversationId: UUID
-    ) async throws -> SessionState? {
-        guard error.isRecoverableForLease else { return nil }
-        do {
-            let recovered = try await inferenceSessions.withActiveSession(capability: .llm) { state in
-                state
-            }
-            guard recovered != attemptedState else { return nil }
-            return recovered
-        } catch let recoveryError as InferenceSessionsError {
-            logger.debug(
-                "Failed to recover session state",
-                metadata: [
-                    "conversationId": .string(conversationId.uuidString),
-                    "error": .string(String(describing: recoveryError))
-                ]
-            )
-            return nil
-        }
     }
 
     func handleResult(
@@ -392,6 +301,7 @@ private extension InferenceRunner {
                 ]
             )
         }
+
     }
 
     func finalizeCompletion(
@@ -414,6 +324,13 @@ private extension InferenceRunner {
                 "responseId": .string(payload.responseID.uuidString)
             ]
         )
+
+        if let titleGenerator {
+            await titleGenerator.requestGeneration(
+                conversationId: payload.conversationID,
+                request: request
+            )
+        }
     }
 
     func finalizeFailure(

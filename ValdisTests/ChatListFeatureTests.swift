@@ -29,6 +29,13 @@ final class ChatListFeatureTests: XCTestCase {
         let store = TestStore(initialState: ChatListFeature.State()) {
             ChatListFeature()
         }
+        store.dependencies.conversationTitleGenerator = .testValue
+        store.dependencies.conversationTitleGenerator = .testValue
+        store.dependencies.conversationTitleGenerator = .testValue
+        store.dependencies.conversationTitleGenerator = .testValue
+        store.dependencies.conversationTitleGenerator = .testValue
+        store.dependencies.conversationTitleGenerator = .testValue
+        store.dependencies.conversationTitleGenerator = .testValue
         let imported = LockIsolated<[ConversationDTO]?>(nil)
 
         store.dependencies.conversationCommands = .init(
@@ -85,6 +92,7 @@ final class ChatListFeatureTests: XCTestCase {
         let store = TestStore(initialState: ChatListFeature.State()) {
             ChatListFeature()
         }
+        store.dependencies.conversationTitleGenerator = .testValue
 
         store.dependencies.conversationCommands = .init(
             rename: { _, _ in },
@@ -266,6 +274,43 @@ final class ChatListFeatureTests: XCTestCase {
         await store.finish()
 
         XCTAssertEqual(capture.get(), conversationID)
+    }
+
+    func testRegenerateTitleUsesGenerator() async {
+        let conversationID = UUID()
+        let captured = LockIsolated<[UUID]>([])
+
+        let store = TestStore(initialState: ChatListFeature.State()) {
+            ChatListFeature()
+        }
+        store.dependencies.conversationTitleGenerator = .init { id, force in
+            captured.withValue { $0.append(id) }
+            XCTAssertTrue(force)
+        }
+
+        await store.send(.regenerateTitle(id: conversationID)) {
+            $0.regeneratingTitleIds.insert(conversationID)
+        }
+
+        await store.receive(._titleGenerationFinished(id: conversationID)) {
+            $0.regeneratingTitleIds.remove(conversationID)
+        }
+
+        XCTAssertEqual(captured.withValue { $0 }, [conversationID])
+    }
+
+    func testRegenerateTitleIgnoredWhileInFlight() async {
+        let conversationID = UUID()
+        let store = TestStore(
+            initialState: ChatListFeature.State(regeneratingTitleIds: [conversationID])
+        ) {
+            ChatListFeature()
+        }
+        store.dependencies.conversationTitleGenerator = .init { _, _ in
+            XCTFail("Should not be called while already regenerating")
+        }
+
+        await store.send(.regenerateTitle(id: conversationID))
     }
 }
 

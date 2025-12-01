@@ -116,10 +116,7 @@ private extension PromptOrchestrator {
     func modePrompt(mode: PromptMode, language: String) -> String? {
         switch mode {
         case .text:
-            if let prompt = promptTemplates.textPrompt(language) {
-                return sanitized(prompt)
-            }
-            return nil
+            return sanitized(promptTemplates.textPrompt(language))
         case .voice:
             return sanitized(promptTemplates.voicePrompt(language))
         case .title:

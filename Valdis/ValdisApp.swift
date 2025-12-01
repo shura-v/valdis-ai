@@ -237,6 +237,28 @@ struct RealValdisApp: App {
                 )
             }
 
+            let chatSelectionClient = ChatSelectionClient.live(
+                capabilitySessions: capabilitySessionsClient,
+                snapshot: { await storageClient.selections.snapshot(.llm) },
+                providerLookup: { await storageClient.providerInstances.snapshot($0) }
+            )
+
+            let conversationTitleGeneratorActor = ConversationTitleGenerator(
+                conversationRepo: storage.conversations,
+                messageRepo: storage.messages,
+                eventEmitter: eventEmitter,
+                inferenceSessions: inferenceSessionsClient,
+                chatSelection: chatSelectionClient,
+                promptOrchestrator: promptOrchestrator,
+                promptTemplates: promptTemplates,
+                promptConfigResolver: promptConfigResolver,
+                languageResolver: languageResolver,
+                idGenerator: .live
+            )
+            let conversationTitleGeneratorClient = ConversationTitleGeneratorClient.live(
+                generator: conversationTitleGeneratorActor
+            )
+
             let inferenceRunner = InferenceRunner(
                 conversationRepo: storage.conversations,
                 messageRepo: storage.messages,
@@ -248,7 +270,8 @@ struct RealValdisApp: App {
                 inferenceSessions: inferenceSessionsClient,
                 promptOrchestrator: promptOrchestrator,
                 promptConfigResolver: promptConfigResolver,
-                languageResolver: languageResolver
+                languageResolver: languageResolver,
+                titleGenerator: conversationTitleGeneratorActor
             )
 
             let localMessageFacetActor = LocalMessageFacet(
@@ -337,6 +360,8 @@ struct RealValdisApp: App {
                 capabilityEvents: capabilityEvents,
                 setupAggregator: .unimplemented,
                 appSettingsOpener: .live,
+                chatSelection: chatSelectionClient,
+                conversationTitleGenerator: conversationTitleGeneratorClient
             )
             self.selectionBootstrapper = selectionBootstrapper
 
@@ -421,11 +446,7 @@ struct RealValdisApp: App {
                 resolvedDependencies.apply(to: &$0)
                 $0.chatSettings = .live(store: appSettingsStore)
                 $0.appSettings = .live(store: appSettingsStore)
-                $0.chatSelection = .live(
-                    capabilitySessions: capabilitySessionsClient,
-                    snapshot: { await storageClient.selections.snapshot(.llm) },
-                    providerLookup: { await storageClient.providerInstances.snapshot($0) }
-                )
+                $0.chatSelection = chatSelectionClient
             }
             _chatRootStore = StateObject(wrappedValue: chatRootStore)
 
@@ -635,6 +656,8 @@ private struct AppDependencies {
     let capabilityEvents: CapabilityEvents
     var setupAggregator: SetupAggregatorClient
     let appSettingsOpener: AppSettingsOpener
+    let chatSelection: ChatSelectionClient
+    let conversationTitleGenerator: ConversationTitleGeneratorClient
     var sessionStateStoreDependency: SessionStateStoreDependency?
     var capabilityStoreDependency: CapabilityStoreDependency?
 
@@ -659,6 +682,8 @@ private struct AppDependencies {
         values.capabilityEvents = capabilityEvents
         values.appSettingsOpener = appSettingsOpener
         values.setupAggregator = setupAggregator
+        values.chatSelection = chatSelection
+        values.conversationTitleGenerator = conversationTitleGenerator
         if let sessionStateStoreDependency {
             values.sessionStateStore = sessionStateStoreDependency
         }

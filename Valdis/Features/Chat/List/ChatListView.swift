@@ -55,6 +55,7 @@ private struct ChatListTCARenderer: View {
     @State private var renamingConversation: ConversationPresentation?
     @State private var deletingConversation: ConversationPresentation?
     @State private var selection: UUID?
+    @State private var regeneratingTitleIds: Set<UUID> = []
 
     var body: some View {
         let listStore = store.scope(state: \.list, action: \.list)
@@ -126,7 +127,11 @@ private struct ChatListTCARenderer: View {
                             id: conversation.id,
                             title: conversation.title
                         )
-                    }
+                    },
+                    onUpdateTitle: {
+                        listStore.send(.regenerateTitle(id: conversation.id))
+                    },
+                    isUpdatingTitle: regeneratingTitleIds.contains(conversation.id)
                 )
                 .listRowSeparator(.hidden, edges: .all)
                 .tag(conversation.id)
@@ -136,31 +141,36 @@ private struct ChatListTCARenderer: View {
             }
         }
         .scrollContentBackground(.hidden)
-        #if os(iOS)
-            .listStyle(.plain)
-        #endif
-            .onAppear {
-                selection = conversationStore.withState(\.activeConversationId)
-            }
-            .onChange(of: selection) { _, newValue in
-                let activeConversationId = conversationStore.withState(\.activeConversationId)
-                guard newValue != activeConversationId else { return }
-                conversationStore.send(.setActiveConversation(newValue))
-                #if os(iOS)
-                    if newValue != nil {
-                        onSidebarClose?()
-                    }
-                #endif
-            }
-            .onReceive(
-                conversationStore.publisher
-                    .map(\.activeConversationId)
-                    .removeDuplicates()
-            ) { newValue in
-                if selection != newValue {
-                    selection = newValue
+    #if os(iOS)
+        .listStyle(.plain)
+    #endif
+        .onAppear {
+            selection = conversationStore.withState(\.activeConversationId)
+        }
+        .onChange(of: selection) { _, newValue in
+            let activeConversationId = conversationStore.withState(\.activeConversationId)
+            guard newValue != activeConversationId else { return }
+            conversationStore.send(.setActiveConversation(newValue))
+            #if os(iOS)
+                if newValue != nil {
+                    onSidebarClose?()
                 }
+            #endif
+        }
+        .onReceive(
+            conversationStore.publisher
+                .map(\.activeConversationId)
+                .removeDuplicates()
+        ) { newValue in
+            if selection != newValue {
+                selection = newValue
             }
+        }
+        .onReceive(
+            listStore.publisher
+                .map(\.regeneratingTitleIds)
+                .removeDuplicates()
+        ) { regeneratingTitleIds = $0 }
     }
 
     private func emptyState(

@@ -71,7 +71,6 @@ actor LocalMessageFacet {
         }
 
         let history = try await messageRepo.orderedMessages(conversationId: enrichedRequest.conversationID)
-        guard let latestUserMessage = latestUserMessage(in: history) else { return }
 
         do {
             try await inferenceSessions.withActiveSession(
@@ -80,7 +79,6 @@ actor LocalMessageFacet {
                 guard let self else { return }
                 try await self.startResponse(
                     request: enrichedRequest,
-                    prompt: latestUserMessage,
                     model: model,
                     sessionState: state,
                     history: history
@@ -114,16 +112,6 @@ private extension LocalMessageFacet {
     func startSessionObservation() async {
         guard sessionObservationTask == nil else { return }
         await observeSessionStateChanges()
-    }
-
-    func latestUserMessage(in history: [MessageSnapshot]) -> String? {
-        for snapshot in history.reversed() where snapshot.role == .user {
-            let trimmed = snapshot.text.trimmingCharacters(in: .whitespacesAndNewlines)
-            if trimmed.isEmpty == false {
-                return trimmed
-            }
-        }
-        return nil
     }
 
     @discardableResult
@@ -243,9 +231,8 @@ private extension LocalMessageFacet {
     }
 
     private func normalize(items: [ConversationItemsCreateEvent.Item]) -> [NormalizedItem] {
-        items.compactMap { payload in
+        items.map { payload in
             let trimmed = payload.text.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard trimmed.isEmpty == false else { return nil }
             return NormalizedItem(id: payload.id, text: trimmed)
         }
     }
@@ -301,7 +288,6 @@ private extension LocalMessageFacet {
 
     func startResponse(
         request: LocalMessageRequest,
-        prompt: String,
         model: String,
         sessionState: SessionState,
         history: [MessageSnapshot]
@@ -336,7 +322,6 @@ private extension LocalMessageFacet {
                 InferenceRequest(
                     session: sessionState,
                     conversationId: conversationId,
-                    prompt: prompt,
                     model: model,
                     params: enrichedRequest.params,
                     requestID: enrichedRequest.requestID,

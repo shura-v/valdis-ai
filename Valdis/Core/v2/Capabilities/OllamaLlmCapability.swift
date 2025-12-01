@@ -250,7 +250,6 @@ private extension OllamaLlmCapability {
 
         var startMetadata: Logger.Metadata = [
             "model": MetadataValue.string(request.modelID),
-            "promptLength": MetadataValue.stringConvertible(request.prompt.count),
             "historyCount": MetadataValue.stringConvertible(request.history.count)
         ]
         if let contextTokens {
@@ -292,6 +291,16 @@ private extension OllamaLlmCapability {
                 let encoder = JSONEncoder()
                 let body = try encoder.encode(chatPayload)
 
+                if logger.logLevel <= .debug,
+                   let debugJSON = String(data: body, encoding: .utf8) {
+                    logger.debug(
+                        "Ollama request payload",
+                        metadata: requestContext.metadata([
+                            "payload": .string(debugJSON)
+                        ])
+                    )
+                }
+
                 guard let chatRequest = Self.makeRequest(
                     baseURL: snapshot.baseURL,
                     path: "/api/chat",
@@ -310,6 +319,16 @@ private extension OllamaLlmCapability {
                 let (data, response) = try await networkClient.data(chatRequest)
                 guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
                     throw URLError(.badServerResponse)
+                }
+
+                if logger.logLevel <= .debug,
+                   let responseJSON = String(data: data, encoding: .utf8) {
+                    logger.debug(
+                        "Ollama response payload",
+                        metadata: requestContext.metadata([
+                            "payload": .string(responseJSON)
+                        ])
+                    )
                 }
 
                 try Task.checkCancellation()

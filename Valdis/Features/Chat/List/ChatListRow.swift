@@ -10,6 +10,8 @@ struct ChatListRow: View {
     let conversation: Conversation
     let onRename: () -> Void
     let onDelete: () -> Void
+    let onUpdateTitle: () -> Void
+    let isUpdatingTitle: Bool
 
     var body: some View {
         HStack {
@@ -31,6 +33,10 @@ struct ChatListRow: View {
                 Button(action: onRename) {
                     Label("Rename", systemImage: "pencil")
                 }
+                Button(action: onUpdateTitle) {
+                    Label("Update title with AI", systemImage: "wand.and.stars")
+                }
+                .disabled(isUpdatingTitle)
                 Button(role: .destructive, action: onDelete) {
                     Label("Delete", systemImage: "trash")
                 }

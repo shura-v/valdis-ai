@@ -407,7 +407,7 @@ final class RealtimeRoutesIntegrationTests: XCTestCase {
 
         let recordedRequests = await system.capabilityHandler.requests()
         XCTAssertEqual(recordedRequests.count, 1)
-        XCTAssertEqual(recordedRequests.first?.prompt, "Hello from realtime")
+        XCTAssertEqual(recordedRequests.first?.history.map(\.text).last, "Hello from realtime")
         XCTAssertEqual(recordedRequests.first?.modelID, responseEnvelope.model)
 
         let conversation = try await system.storage.conversations.snapshot(conversationId)
@@ -972,12 +972,20 @@ private struct IntegrationTestLlmCapability: LlmCapability {
     func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
         await handler.record(request: request)
         let now = Date()
+        let echoedUser = request.promptEnvelope?
+            .history
+            .reversed()
+            .first(where: { $0.role == .user })?
+            .content
+            ?? request.history.last(where: { $0.role == .user })?.text
+            ?? request.items.last?.text
+            ?? ""
         let dto = MessageDTO(
             id: UUID(),
             conversation_id: request.conversationID,
             seq: 0,
             role: .assistant,
-            text: "Echo: \(request.prompt)",
+            text: "Echo: \(echoedUser)",
             created_at: now,
             updated_at: now
         )

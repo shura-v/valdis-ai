@@ -23,7 +23,6 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
             requestID: responseID,
             replyToMessageID: messageID,
             items: [ConversationItemsCreateEvent.Item(text: "Hello", id: messageID)],
-            prompt: "Hello",
             modelID: "gpt-test"
         )
 
@@ -98,7 +97,6 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
             requestID: UUID(),
             replyToMessageID: UUID(),
             items: [ConversationItemsCreateEvent.Item(text: "Hello", id: UUID())],
-            prompt: "Hello",
             modelID: "gpt-test"
         )
 
@@ -140,7 +138,6 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
             requestID: UUID(),
             replyToMessageID: UUID(),
             items: [ConversationItemsCreateEvent.Item(text: "Hello", id: UUID())],
-            prompt: "Hello",
             modelID: "gpt-test"
         )
 
@@ -180,7 +177,6 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
             requestID: UUID(),
             replyToMessageID: UUID(),
             items: [ConversationItemsCreateEvent.Item(text: "Hello", id: UUID())],
-            prompt: "Hello",
             modelID: "gpt-test"
         )
 
