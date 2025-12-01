@@ -2,6 +2,7 @@
 
 - Renamed `ChatAudioInteraction` → `ChatInteractionMode`, moved the binding into `ChatRootFeature`, and let `ChatConversationFeature` observe the current mode via a new `.setPromptMode` action so there’s a single source of truth.
 - Voice submissions now consult the live interaction mode when enqueueing/flush/retry/resume, and a fresh regression test proves `.voice` reaches `LocalMessageFacet` without caching per-message prompt modes.
+- Realtime requests (`conversation.items.create` / `conversation.response.create`) accept an optional `prompt_mode`; `RealtimeRoutes` threads it through so iPhone audio requests no longer fall back to the Mac’s local mode.
 
 ## 2025-12-01 05:23 – Title regeneration limits clarified
 

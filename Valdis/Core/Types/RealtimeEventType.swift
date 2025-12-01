@@ -161,6 +161,21 @@ struct ConversationItemsCreateEvent: RealtimeEvent {
         let reply_to: UUID?
         let model: String
         let params: LLMParams?
+        let prompt_mode: PromptMode?
+
+        init(
+            response_id: UUID,
+            reply_to: UUID?,
+            model: String,
+            params: LLMParams?,
+            prompt_mode: PromptMode? = nil
+        ) {
+            self.response_id = response_id
+            self.reply_to = reply_to
+            self.model = model
+            self.params = params
+            self.prompt_mode = prompt_mode
+        }
     }
 
     static let eventType = RealtimeEventType.conversationItemsCreate
@@ -192,6 +207,25 @@ struct ConversationResponseCreateEvent: RealtimeEvent {
     let response_id: UUID
     let model: String
     let params: LLMParams?
+    let prompt_mode: PromptMode?
+
+    init(
+        request_id: UUID,
+        conversation_id: UUID,
+        reply_to: UUID?,
+        response_id: UUID,
+        model: String,
+        params: LLMParams?,
+        prompt_mode: PromptMode? = nil
+    ) {
+        self.request_id = request_id
+        self.conversation_id = conversation_id
+        self.reply_to = reply_to
+        self.response_id = response_id
+        self.model = model
+        self.params = params
+        self.prompt_mode = prompt_mode
+    }
 }
 
 struct ConversationSubscribeEvent: RealtimeEvent {
