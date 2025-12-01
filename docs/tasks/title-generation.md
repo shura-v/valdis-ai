@@ -62,7 +62,7 @@
 
 ### 7. UI-триггер
 - В списке чатов добавляем пункт контекстного меню “Update title with AI”, который вызывает `ConversationTitleGenerator.requestGeneration(conversationId:force: true)` через новый `ConversationTitleGeneratorClient`.
-- Пока генерация в полёте (пер-конверсационный сет `regeneratingTitleIds` в `ChatListFeature`), кнопка дизейблится, чтобы нельзя было спамить повторные запросы.
+- Пока генерация в полёте, `ChatListFeature` подсвечивает только те беседы, чьи `id` лежат в `regeneratingTitleIds`, но сам пункт меню блокируется глобально (disableAll), чтобы не запускать параллельные запросы и не перегружать локальный Ollama-инстанс.
 
 ## Тесты
 - Unit-тесты на `ConversationTitleGenerator`:
