@@ -135,7 +135,9 @@ final class SessionOrchestrator {
 - **Commit policy:** не создавай коммиты по собственной инициативе. Держи изменения в рабочем дереве, пока пользователь явно не попросит “коммитим”. Перед коммитом обязательно обнови changelog и актуальные чекбоксы в задаче.
 - **Large blast-radius edits:** если изменение требует массового обновления тестов/контрактов или затрагивает общие зависимости, обязательно обсуди подход с пользователем до начала работ.
 - For full detail and rationale, see `docs/codestyle.md`.
-- Audience context: single-user deployment where realtime bridges an iPhone client to the Mac-hosted LLM; prioritize this remote-control workflow in tradeoffs.
+- Audience context: single-user deployment where realtime bridges an iPhone client to the Mac-hosted LLM; prioritize this remote-control workflow in tradeoffs. “Server-backed” almost always means “the iPhone UI remoting into the Mac host”, so assume that client/server split when making decisions.
+- `ServerBackedMessageFacet` в UI — это просто клиентский адаптер, который шлёт запросы серверу по websocket; всё выполнение (inference, history, rename) происходит на Mac (`RealtimeRoutes` + локальные фасеты).
+- Loopback guard: когда на Mac запущен realtime сервер, локальный UI не может выбрать server-backed провайдера (и наоборот) — избегаем самоподключения, идущее вразрез с контрактом “iPhone → Mac”.
 - **Session lifecycle invariant:** после `disconnecting(A) → disconnected(A)` мы полностью уничтожаем A, затем идём `connecting(B) → connected(B)`. Никогда не вводите `connectionId` (ни во внешних API, ни во внутренних структурах) — в каждый момент времени существует только одна сессия на capability. `SessionState.phase` — единственный источник правды.
 - **Realtime-only clientId:** единственный идентификатор сокета — `clientId`, который выдаёт `RealtimeRoutes.registerConnection` и хранит `ClientHub`/`SocketStore`. Он используется только для регистрации/отписки и точечных логов внутри `RealtimeRoutes`. Никакой clientId/connectionId не должен попадать в фасеты, клиентов или registry, и не участвует в cancel/promote/handshake логике.
 - UI copy ships in English only; no localized strings.

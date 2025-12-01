@@ -29,6 +29,7 @@ struct ChatConversationFeature {
         var presentedError: String?
         var activeConversationId: UUID?
         var bufferedMessages: [UUID: BufferedMessage]
+        var promptMode: PromptMode
         var nextBufferedOrder: Int
         var isSessionConnected: Bool
         var hasRequestedPrimarySync: Bool
@@ -43,6 +44,7 @@ struct ChatConversationFeature {
             presentedError: String? = nil,
             activeConversationId: UUID? = nil,
             bufferedMessages: [UUID: BufferedMessage] = [:],
+            promptMode: PromptMode = .text,
             nextBufferedOrder: Int = 0,
             isSessionConnected: Bool = false,
             hasRequestedPrimarySync: Bool = false,
@@ -56,6 +58,7 @@ struct ChatConversationFeature {
             self.presentedError = presentedError
             self.activeConversationId = activeConversationId
             self.bufferedMessages = bufferedMessages
+            self.promptMode = promptMode
             self.nextBufferedOrder = nextBufferedOrder
             self.isSessionConnected = isSessionConnected
             self.hasRequestedPrimarySync = hasRequestedPrimarySync
@@ -102,6 +105,7 @@ struct ChatConversationFeature {
         case _localSubmissionFailed(UUID)
         case _conversationCreationFailed(UUID, String)
         case sessionConnectivityChanged(SessionState)
+        case setPromptMode(PromptMode)
     }
 
     struct SessionStartup: Equatable, Sendable {

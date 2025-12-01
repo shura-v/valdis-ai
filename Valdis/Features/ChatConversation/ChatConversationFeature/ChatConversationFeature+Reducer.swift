@@ -298,12 +298,13 @@ extension ChatConversationFeature {
             }
             let hasConnectedSession = state.hasConnectedSession
             let isLocalProvider = state.isLocalProvider
+            let promptMode = state.promptMode
 
-            let buffered = state.bufferedMessages
+            let bufferedMessages = state.bufferedMessages
                 .values
                 .filter { $0.conversationId == conversationId }
                 .sorted(by: { $0.order < $1.order })
-                .map(\.payload)
+            let buffered = bufferedMessages.map(\.payload)
 
             if buffered.isEmpty == false {
                 effects.append(
@@ -311,7 +312,8 @@ extension ChatConversationFeature {
                         conversationId: conversationId,
                         items: buffered,
                         isConnected: hasConnectedSession,
-                        isLocalProvider: isLocalProvider
+                        isLocalProvider: isLocalProvider,
+                        promptMode: state.promptMode
                     )
                 )
             } else if let provider = state.provider {
@@ -319,14 +321,16 @@ extension ChatConversationFeature {
                     effects.append(
                         resumeResponseAfterHistoryIfNeeded(
                             state: state,
-                            conversationId: conversationId
+                            conversationId: conversationId,
+                            promptMode: promptMode
                         )
                     )
                 } else {
                     effects.append(
                         retryLocalResponse(
                             state: state,
-                            conversationId: conversationId
+                            conversationId: conversationId,
+                            promptMode: promptMode
                         )
                     )
                 }
@@ -377,7 +381,11 @@ extension ChatConversationFeature {
                 state.isSending = false
                 state.lastSentMessageId = nil
                 let flushEffect = flushBufferedIfNeeded(state: &state, conversationId: conversationId)
-                let resumeEffect = resumeResponseAfterHistoryIfNeeded(state: state, conversationId: conversationId)
+                let resumeEffect = resumeResponseAfterHistoryIfNeeded(
+                    state: state,
+                    conversationId: conversationId,
+                    promptMode: state.promptMode
+                )
                 return .merge(flushEffect, resumeEffect)
 
             case let .failed(error):
@@ -514,6 +522,10 @@ extension ChatConversationFeature {
                     }
                 ])
             }
+            return .none
+
+        case let .setPromptMode(mode):
+            state.promptMode = mode
             return .none
         }
     }

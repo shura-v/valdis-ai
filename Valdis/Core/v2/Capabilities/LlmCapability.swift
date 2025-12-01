@@ -12,9 +12,8 @@ struct LlmInferenceRequest: Equatable, Sendable {
     var conversationID: UUID
     var responseID: UUID
     var requestID: UUID
-    var replyToMessageID: UUID
+    var replyToMessageID: UUID?
     var items: [ConversationItemsCreateEvent.Item]
-    var prompt: String
     var modelID: String
     var params: LLMParams?
     var history: [MessageSnapshot]
@@ -25,9 +24,8 @@ struct LlmInferenceRequest: Equatable, Sendable {
         conversationID: UUID,
         responseID: UUID,
         requestID: UUID,
-        replyToMessageID: UUID,
-        items: [ConversationItemsCreateEvent.Item],
-        prompt: String,
+        replyToMessageID: UUID?,
+        items: [ConversationItemsCreateEvent.Item] = [],
         modelID: String,
         params: LLMParams? = nil,
         history: [MessageSnapshot] = [],
@@ -39,7 +37,6 @@ struct LlmInferenceRequest: Equatable, Sendable {
         self.requestID = requestID
         self.replyToMessageID = replyToMessageID
         self.items = items
-        self.prompt = prompt
         self.modelID = modelID
         self.params = params
         self.history = history
@@ -55,6 +52,7 @@ struct LlmResponseResumeRequest: Equatable, Sendable {
     var replyToMessageID: UUID?
     var modelID: String
     var params: LLMParams?
+    var promptMode: PromptMode
 
     init(
         conversationID: UUID,
@@ -62,7 +60,8 @@ struct LlmResponseResumeRequest: Equatable, Sendable {
         requestID: UUID,
         replyToMessageID: UUID?,
         modelID: String,
-        params: LLMParams?
+        params: LLMParams?,
+        promptMode: PromptMode = .text
     ) {
         self.conversationID = conversationID
         self.responseID = responseID
@@ -70,6 +69,7 @@ struct LlmResponseResumeRequest: Equatable, Sendable {
         self.replyToMessageID = replyToMessageID
         self.modelID = modelID
         self.params = params
+        self.promptMode = promptMode
     }
 }
 

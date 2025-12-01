@@ -4,7 +4,7 @@ import XCTestDynamicOverlay
 
 struct PromptTemplateClient: Sendable {
     var globalPrompt: @Sendable (_ language: String) -> String
-    var textPrompt: @Sendable (_ language: String) -> String?
+    var textPrompt: @Sendable (_ language: String) -> String
     var voicePrompt: @Sendable (_ language: String) -> String
     var titlePrompt: @Sendable (_ language: String) -> String
 }
@@ -12,24 +12,20 @@ struct PromptTemplateClient: Sendable {
 extension PromptTemplateClient {
     static func live(appName: String) -> Self {
         Self(
-            globalPrompt: { language in
+            globalPrompt: { _ in "" },
+            textPrompt: { language in
                 """
                 You are an AI assistant inside the app, your name is \(appName).
                 Global rules:
                 - Always respond in the **\(language)** language, unless the user explicitly asks you to switch to a different language.
                 - Be helpful, honest, and concise.
                 - Ask clarifying questions if the user’s request is ambiguous instead of guessing.
-                """
-            },
-            textPrompt: { _ in nil },
+                """},
             voicePrompt: { language in
                 """
-                You are in VOICE MODE.
-
+                You are an AI assistant in VOICE MODE inside the app, your name is \(appName).
                 The user will LISTEN to your answer through text-to-speech, not read it on a screen.
-
                 Core rules:
-
                 - Always respond in the **\(language)** language, unless the user explicitly asks you to switch to a different language.
                 - Use a natural, conversational tone, as if you are speaking out loud.
                 - Answer briefly by default: usually 1–3 short sentences.
@@ -43,14 +39,11 @@ extension PromptTemplateClient {
                 """
                 You are a title generator for chat conversations.
                 Your task:
-                - Read the conversation between the user and the assistant.
+                - Read the conversation above.
                 - Respond with a short title (3–5 words) that describes its main topic.
-
                 Output rules:
-                - Respond only with the title text.
-                - No quotes, no emojis, no formatting.
+                - Respond only with the title text: no quotes, no emojis.
                 - Write the title in the **\(language)** language.
-                - Do not mention "user" or "assistant" in the title.
                 """
             }
         )
@@ -63,7 +56,7 @@ extension PromptTemplateClient {
         },
         textPrompt: { _ in
             XCTFail("PromptTemplateClient.textPrompt is unimplemented")
-            return nil
+            return ""
         },
         voicePrompt: { _ in
             XCTFail("PromptTemplateClient.voicePrompt is unimplemented")
@@ -77,7 +70,7 @@ extension PromptTemplateClient {
 
     static let testValue = Self(
         globalPrompt: { _ in "GLOBAL_PROMPT" },
-        textPrompt: { _ in nil },
+        textPrompt: { _ in "TEXT_PROMPT" },
         voicePrompt: { _ in "VOICE_PROMPT" },
         titlePrompt: { _ in "TITLE_PROMPT" }
     )

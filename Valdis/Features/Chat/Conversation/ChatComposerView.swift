@@ -2,7 +2,7 @@ import SwiftUI
 
 struct ChatComposerView: View {
     @Binding var text: String
-    @Binding var interaction: ChatAudioInteraction
+    @Binding var interaction: ChatInteractionMode
     @Environment(\.colorScheme) private var colorScheme
 
     var onSend: () -> Void

@@ -9,13 +9,6 @@ extension ServerBackedMessageFacet {
         }
 
         let trimmedText = request.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmedText.isEmpty == false else {
-            logger.debug(
-                "Skipping stage: empty message",
-                metadata: ["conversationId": .string(request.conversationID.uuidString)]
-            )
-            return
-        }
 
         logger.info(
             "Stage request started",
@@ -159,7 +152,6 @@ extension ServerBackedMessageFacet {
             requestID: request.requestID,
             replyToMessageID: replyTarget,
             items: request.items,
-            prompt: "",
             modelID: request.model,
             params: request.params,
             promptMode: request.promptMode
@@ -250,7 +242,8 @@ extension ServerBackedMessageFacet {
             requestID: request.requestID,
             replyToMessageID: request.replyTo,
             modelID: request.model,
-            params: request.params
+            params: request.params,
+            promptMode: request.promptMode
         )
 
         logger.info(

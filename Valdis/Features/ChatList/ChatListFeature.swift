@@ -16,17 +16,20 @@ struct ChatListFeature {
         var pendingRequestId: UUID?
         var hasLoadedConversationList: Bool
         var sessionState: SessionState?
+        var regeneratingTitleIds: Set<UUID>
 
         init(
             status: Status = .idle,
             pendingRequestId: UUID? = nil,
             hasLoadedConversationList: Bool = false,
-            sessionState: SessionState? = nil
+            sessionState: SessionState? = nil,
+            regeneratingTitleIds: Set<UUID> = []
         ) {
             self.status = status
             self.pendingRequestId = pendingRequestId
             self.hasLoadedConversationList = hasLoadedConversationList
             self.sessionState = sessionState
+            self.regeneratingTitleIds = regeneratingTitleIds
         }
 
         var isConnected: Bool {
@@ -55,17 +58,21 @@ struct ChatListFeature {
         case listError(ConversationListError)
         case renameConfirmed(id: UUID, title: String?)
         case deleteConfirmed(id: UUID)
+        case regenerateTitle(id: UUID)
+        case _titleGenerationFinished(id: UUID)
         case _startListRequest(forceLoadingState: Bool)
     }
 
     @Dependency(\.conversationCommands) var conversationCommands
     @Dependency(\.conversations) var conversations
+    @Dependency(\.conversationTitleGenerator) var conversationTitleGenerator
     @Dependency(\.uuid) var uuid
 
     private let logger = Logger(label: "ChatListFeature")
 
     private enum CancelID: Hashable {
         case listRequest
+        case titleGeneration(UUID)
     }
 
     var body: some ReducerOf<Self> {
@@ -160,6 +167,23 @@ struct ChatListFeature {
                 return .run { _ in
                     try await conversationCommands.delete(id)
                 }
+
+            case let .regenerateTitle(id):
+                guard state.regeneratingTitleIds.isEmpty else {
+                    return .none
+                }
+                state.regeneratingTitleIds.insert(id)
+                return .run { send in
+                    await conversationTitleGenerator.generate(id, true)
+                    await send(._titleGenerationFinished(id: id))
+                } catch: { _, send in
+                    await send(._titleGenerationFinished(id: id))
+                }
+                .cancellable(id: CancelID.titleGeneration(id))
+
+            case let ._titleGenerationFinished(id):
+                state.regeneratingTitleIds.remove(id)
+                return .cancel(id: CancelID.titleGeneration(id))
 
             case let ._startListRequest(forceLoadingState):
                 let isConnected = state.isConnected
