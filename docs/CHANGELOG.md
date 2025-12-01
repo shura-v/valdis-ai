@@ -1,3 +1,7 @@
+## 2025-12-01 05:23 – Title regeneration limits clarified
+
+- Updated `docs/tasks/title-generation.md` to state that manual “Update title with AI” requests are serialized across conversations (global disable) to keep the single-host Ollama instance from handling multiple concurrent generations.
+
 ## 2025-12-01 03:53 – Drop redundant prompt field
 
 - Removed the `prompt` string from `InferenceRequest`/`LlmInferenceRequest` and stopped `InferenceRunner` from synthesizing fake `conversation.items.create` payloads — prompt envelopes + DB history now drive every provider path and empty submissions are no longer blocked.
