@@ -87,6 +87,7 @@ final actor OllamaLlmCapability: LlmCapability {
         let messages: [OllamaPromptBuilder.Message]
         let stream: Bool
         let options: ChatOptions?
+        let think: Bool
     }
 
     private struct UnloadRequest: Encodable, Sendable {
@@ -285,7 +286,8 @@ private extension OllamaLlmCapability {
                     model: request.modelID,
                     messages: messages,
                     stream: false,
-                    options: chatOptions
+                    options: chatOptions,
+                    think: false,
                 )
 
                 let encoder = JSONEncoder()

@@ -53,8 +53,8 @@ final class PromptOrchestratorTests: XCTestCase {
             config: config
         )
 
-        XCTAssertEqual(envelope.systemPrompts.count, 2)
-        XCTAssertTrue(envelope.systemPrompts[1].content.contains("VOICE MODE"))
+        XCTAssertEqual(envelope.systemPrompts.count, 1)
+        XCTAssertTrue(envelope.systemPrompts.first?.content.contains("VOICE MODE") ?? false)
         XCTAssertEqual(envelope.history.first?.content, "Tell me a story")
         XCTAssertEqual(envelope.numKeepTokens, 200) // min(count + padding, num_ctx / 2)
     }
@@ -76,7 +76,7 @@ final class PromptOrchestratorTests: XCTestCase {
             config: config
         )
 
-        XCTAssertEqual(envelope.systemPrompts.count, 1)
+        XCTAssertEqual(envelope.systemPrompts.count, 0)
         XCTAssertEqual(envelope.history.count, 1)
         XCTAssertEqual(envelope.history.last?.role, .user)
         XCTAssertTrue(envelope.history.last?.content.contains("title generator") ?? false)
