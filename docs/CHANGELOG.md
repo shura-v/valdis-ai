@@ -1,3 +1,13 @@
+## 2025-12-01 07:40 – Archive model unloading task
+
+- Moved `docs/tasks/model-unloading.md` into `docs/tasks/done/` so the active checklist now only contains unfinished work, aligning it with the already-completed Ollama lifecycle hooks.
+- Updated this changelog entry’s reference to point at `docs/tasks/done/model-unloading.md` so previous notes stay accurate.
+
+## 2025-12-01 07:37 – Archive title + Ollama load tasks
+
+- Moved `docs/tasks/title-generation.md` and `docs/tasks/ollama-model-load.md` into `docs/tasks/done/…` now that the features shipped, keeping the active tasks list limited to pending work.
+- Updated existing references (the changelog itself and `docs/tasks/done/model-unloading.md`) to point at the done-paths so links keep working.
+
 ## 2025-12-01 05:47 – Voice prompts honor audio mode
 
 - Renamed `ChatAudioInteraction` → `ChatInteractionMode`, moved the binding into `ChatRootFeature`, and let `ChatConversationFeature` observe the current mode via a new `.setPromptMode` action so there’s a single source of truth.
@@ -7,7 +17,7 @@
 
 ## 2025-12-01 05:23 – Title regeneration limits clarified
 
-- Updated `docs/tasks/title-generation.md` to state that manual “Update title with AI” requests are serialized across conversations (global disable) to keep the single-host Ollama instance from handling multiple concurrent generations.
+- Updated `docs/tasks/done/title-generation.md` to state that manual “Update title with AI” requests are serialized across conversations (global disable) to keep the single-host Ollama instance from handling multiple concurrent generations.
 
 ## 2025-12-01 03:53 – Drop redundant prompt field
 
@@ -30,7 +40,7 @@
 
 ## 2025-12-01 01:19 – Title generation plan
 
-- Added `docs/tasks/title-generation.md`, outlining the auto-title requirements (idle chats with both roles, prompt orchestration in `.title` mode, rename via conversation commands) and the proposed `ConversationTitleGenerator` actor plus integration points.
+- Added `docs/tasks/done/title-generation.md`, outlining the auto-title requirements (idle chats with both roles, prompt orchestration in `.title` mode, rename via conversation commands) and the proposed `ConversationTitleGenerator` actor plus integration points.
 
 ## 2025-12-01 01:15 – Ollama unload lifecycle
 
