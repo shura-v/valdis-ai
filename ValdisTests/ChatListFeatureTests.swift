@@ -69,7 +69,8 @@ final class ChatListFeatureTests: XCTestCase {
 
         let expectedResponse = ChatListFeature.ConversationListResponse(
             requestId: expectedRequestId,
-            conversations: snapshots.map(ConversationDTO.init)
+            conversations: snapshots.map(ConversationDTO.init),
+            hasMore: false
         )
 
         await store.receive(.listResponse(expectedResponse)) { state in
@@ -82,6 +83,43 @@ final class ChatListFeatureTests: XCTestCase {
 
         let recorded = imported.withValue { $0 }
         XCTAssertEqual(recorded, expectedResponse.conversations)
+    }
+
+    func testPartialConversationListResponsesKeepPendingUntilFinalChunk() async {
+        let requestId = UUID(uuidString: "90000000-0000-0000-0000-000000000000")!
+        var initialState = ChatListFeature.State()
+        initialState.pendingRequestId = requestId
+        initialState.status = .loading
+
+        let store = TestStore(initialState: initialState) {
+            ChatListFeature()
+        }
+        store.dependencies.conversationTitleGenerator = .testValue
+        store.dependencies.conversations.importConversations = { _ in }
+
+        let interimResponse = ChatListFeature.ConversationListResponse(
+            requestId: requestId,
+            conversations: [],
+            hasMore: true
+        )
+
+        await store.send(.listResponse(interimResponse)) {
+            $0.hasLoadedConversationList = true
+            $0.status = .loading
+            $0.pendingRequestId = requestId
+        }
+
+        let finalResponse = ChatListFeature.ConversationListResponse(
+            requestId: requestId,
+            conversations: [],
+            hasMore: false
+        )
+
+        await store.send(.listResponse(finalResponse)) {
+            $0.hasLoadedConversationList = true
+            $0.status = .idle
+            $0.pendingRequestId = nil
+        }
     }
 
     func testLoadConversationsFailure() async {
@@ -179,14 +217,26 @@ final class ChatListFeatureTests: XCTestCase {
             state.status = .loading
         }
 
-        let expectedResponse = ChatListFeature.ConversationListResponse(
+        let localResponse = ChatListFeature.ConversationListResponse(
             requestId: expectedRequestId,
-            conversations: []
+            conversations: [],
+            hasMore: true
         )
 
-        await store.receive(.listResponse(expectedResponse)) { state in
-            state.pendingRequestId = nil
+        await store.receive(.listResponse(localResponse)) { state in
+            state.pendingRequestId = expectedRequestId
             state.hasLoadedConversationList = true
+            state.status = .loading
+        }
+
+        let remoteResponse = ChatListFeature.ConversationListResponse(
+            requestId: expectedRequestId,
+            conversations: [],
+            hasMore: false
+        )
+
+        await store.send(.listResponse(remoteResponse)) { state in
+            state.pendingRequestId = nil
             state.status = .idle
         }
 

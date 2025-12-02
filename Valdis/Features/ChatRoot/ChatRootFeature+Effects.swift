@@ -46,7 +46,10 @@ internal extension ChatRootFeature {
             return .send(.conversation(.sessionEvent(llmEvent)))
 
         case .conversationListResponse(let response):
-            return importConversationsEffect(response)
+            return .merge(
+                importConversationsEffect(response),
+                handleConversationListResponse(response)
+            )
 
         case .connected,
              .disconnected,
@@ -73,5 +76,19 @@ extension ChatRootFeature {
                 )
             }
         }
+    }
+
+    func handleConversationListResponse(_ response: ConversationListResponseEvent) -> Effect<Action> {
+        .send(
+            .list(
+                .listResponse(
+                    ChatListFeature.ConversationListResponse(
+                        requestId: response.request_id,
+                        conversations: response.conversations,
+                        hasMore: response.has_more
+                    )
+                )
+            )
+        )
     }
 }
