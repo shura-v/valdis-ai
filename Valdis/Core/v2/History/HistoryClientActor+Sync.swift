@@ -409,8 +409,9 @@ extension HistoryClientActor {
         var pendingIndex = filteredMessages.startIndex
         var chunkIndex = 0
         var finalResponseID = IdGenerator.null
+        var shouldRequestAdditionalChunks = false
 
-        while pendingIndex < filteredMessages.count || chunkIndex == 0 {
+        repeat {
             let chunkConversation = chunkIndex == 0 ? conversationSnapshot : nil
             let chunk = try chunkMessages(
                 conversationID: conversationID,
@@ -442,7 +443,8 @@ extension HistoryClientActor {
             aggregatedMessages.append(contentsOf: response.messages)
             finalResponseID = response.request_id
             chunkIndex += 1
-        }
+            shouldRequestAdditionalChunks = response.messages.isEmpty == false
+        } while pendingIndex < filteredMessages.count || shouldRequestAdditionalChunks
 
         return HistorySyncResponseEvent(
             request_id: finalResponseID,
