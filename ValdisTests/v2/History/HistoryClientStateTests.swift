@@ -500,6 +500,123 @@ final class HistoryClientStateTests: XCTestCase {
         }
         XCTAssertEqual(totalMessages, durableMessages.count)
     }
+
+    func testHistorySyncRequestsAdditionalChunksWhenServerStreamsResponses() async throws {
+        let conversationID = UUID()
+        let now = Date()
+
+        try await storage.conversations.create(
+            id: conversationID,
+            title: "Remote heavy",
+            createdAt: now,
+            state: .idle
+        )
+
+        let remoteMessageOne = MessageSnapshot(
+            id: UUID(),
+            conversationId: conversationID,
+            seq: 1,
+            role: .assistant,
+            text: "First remote chunk",
+            createdAt: now.addingTimeInterval(10),
+            updatedAt: now.addingTimeInterval(10)
+        )
+        let remoteMessageTwo = MessageSnapshot(
+            id: UUID(),
+            conversationId: conversationID,
+            seq: 2,
+            role: .assistant,
+            text: "Second remote chunk",
+            createdAt: now.addingTimeInterval(20),
+            updatedAt: now.addingTimeInterval(20)
+        )
+
+        let sessionHolder = SessionStateHolder()
+        let historySessionHolder = HistorySessionHolder()
+        let stream = AsyncStream<SessionState>.makeStream()
+        let continuation = stream.continuation
+
+        let transportRecorder = HistoryTransportRecorder()
+        let chunkedTransport = ChunkedHistorySyncTransportConnection(
+            recorder: transportRecorder,
+            responseChunks: [
+                [remoteMessageOne],
+                [remoteMessageTwo],
+                []
+            ]
+        )
+
+        let provider = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .serverBacked,
+            label: "History",
+            baseURL: "wss://example.com"
+        )
+
+        let connectedState = SessionState(
+            capability: .llm,
+            provider: provider,
+            phase: .connected,
+            failure: nil
+        )
+
+        await sessionHolder.set(connectedState)
+        continuation.yield(connectedState)
+
+        let capabilitySessions = CapabilitySessionsClient(
+            current: { capability in
+                guard capability == .llm else { return nil }
+                return await sessionHolder.get()
+            },
+            observeStream: { capability, _ in
+                guard capability == .llm else {
+                    return AsyncStream { continuation in continuation.finish() }
+                }
+                return stream.stream
+            },
+            observeHistory: { _ in stream.stream },
+            withLlmSession: { _ in },
+            withSttSession: { _ in },
+            withTtsSession: { _ in },
+            withHistorySession: { body in
+                if let session = await historySessionHolder.get() {
+                    await body(session)
+                }
+            },
+            historySessionSnapshot: {
+                await historySessionHolder.get()
+            },
+            reset: { _ in },
+            updateInventory: { _, _ in },
+            refreshInventory: { _ in }
+        )
+
+        let historyClient = withDependencies {
+            $0.historySyncStateClient = historySyncStateClient
+            $0.capabilitySessions = capabilitySessions
+            $0.storageClient = .live(storage: storage)
+            $0.messages = .live(repo: storage.messages)
+        } operation: {
+            HistoryClient.live(logger: logger)
+        }
+
+        await historySessionHolder.set(HistorySession(mode: .sharedWithLlm, transport: chunkedTransport))
+
+        let status: HistorySyncStatus = await historyClient.syncConversation(conversationID)
+        XCTAssertEqual(status, .success)
+        continuation.finish()
+
+        let storedMessages = try await storage.messages.orderedMessages(conversationId: conversationID)
+        XCTAssertEqual(storedMessages.count, 2)
+        XCTAssertTrue(storedMessages.contains(where: { $0.id == remoteMessageOne.id }))
+        XCTAssertTrue(storedMessages.contains(where: { $0.id == remoteMessageTwo.id }))
+
+        let requests = await transportRecorder.historyRequests()
+        XCTAssertEqual(requests.count, 3)
+        XCTAssertEqual(requests.filter { $0.conversation != nil }.count, 1)
+        XCTAssertTrue(requests.dropFirst().allSatisfy { $0.conversation == nil })
+    }
 }
 
 private actor SessionStateHolder {
@@ -602,6 +719,76 @@ actor HistorySyncTransportConnection: TransportConnection {
             conversation_id: request.conversation_id,
             cursor: request.cursor,
             messages: []
+        )
+        let responseEnvelope = try RealtimeEventEnvelope(response)
+        eventContinuation.yield(.message(responseEnvelope))
+    }
+
+    nonisolated func events() -> AsyncStream<RealtimeSessionEvent> {
+        eventStream
+    }
+
+    nonisolated func provisioningEvents() -> AsyncStream<ProvisionEvent> {
+        AsyncStream { continuation in
+            continuation.finish()
+        }
+    }
+
+    nonisolated func cancel(id _: TransportCancellation) {}
+
+    nonisolated func shutdown() async {}
+
+    deinit {
+        eventContinuation.finish()
+    }
+}
+
+actor ChunkedHistorySyncTransportConnection: TransportConnection {
+    nonisolated let policy: SessionPolicy
+    private let recorder: HistoryTransportRecorder
+    private let eventStream: AsyncStream<RealtimeSessionEvent>
+    private let eventContinuation: AsyncStream<RealtimeSessionEvent>.Continuation
+    private var responseChunks: [[MessageSnapshot]]
+
+    init(
+        policy: SessionPolicy = SessionPolicy(),
+        recorder: HistoryTransportRecorder,
+        responseChunks: [[MessageSnapshot]]
+    ) {
+        self.policy = policy
+        self.recorder = recorder
+        let stream = AsyncStream<RealtimeSessionEvent>.makeStream()
+        self.eventStream = stream.stream
+        self.eventContinuation = stream.continuation
+        self.responseChunks = responseChunks
+    }
+
+    func send(_ command: TransportCommand) async throws {
+        await recorder.record(command)
+        guard
+            case let .realtime(envelope) = command.payload,
+            envelope.type == .historySyncRequest,
+            let request = envelope.decode(HistorySyncRequestEvent.self)
+        else {
+            return
+        }
+
+        let chunk = responseChunks.isEmpty ? [] : responseChunks.removeFirst()
+        let nextCursor: HistorySyncCursor
+        if let last = chunk.last {
+            nextCursor = HistorySyncCursor(
+                lastUpdatedAt: last.updatedAt,
+                lastMessageID: last.id
+            )
+        } else {
+            nextCursor = request.cursor
+        }
+
+        let response = HistorySyncResponseEvent(
+            request_id: request.request_id,
+            conversation_id: request.conversation_id,
+            cursor: nextCursor,
+            messages: chunk
         )
         let responseEnvelope = try RealtimeEventEnvelope(response)
         eventContinuation.yield(.message(responseEnvelope))

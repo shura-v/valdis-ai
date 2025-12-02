@@ -2,6 +2,7 @@
 
 - `HistoryClientActor.executeSync` now slices outbound `history.sync.request` payloads into byte-limited chunks (900 KiB ceiling from `SessionPolicy`), advancing the cursor per response and only attaching the `ConversationSnapshot` to the first frame so later websocket frames remain small.
 - Added `SessionPolicy.realtimePayloadLimitBytes` (default 900 KiB) and chunk-measurement helpers so tests can dial the ceiling; `HistoryClientStateTests` gained coverage proving oversized histories emit multiple requests and that only the first chunk carries the snapshot.
+- Each `history.sync.response` now triggers a follow-up request until the remote backlog is drained, keeping cursor advancement in lock-step with the chunked responses and reusing the same per-chunk timeout so multi-frame downloads complete within a single sync pass.
 
 ## 2025-12-02 03:35 – Server setup feature
 
