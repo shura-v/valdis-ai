@@ -617,6 +617,103 @@ final class HistoryClientStateTests: XCTestCase {
         XCTAssertEqual(requests.filter { $0.conversation != nil }.count, 1)
         XCTAssertTrue(requests.dropFirst().allSatisfy { $0.conversation == nil })
     }
+
+    func testConversationBlocksAfterDisconnectUntilReconnect() async throws {
+        let conversationID = UUID()
+        let now = Date()
+
+        try await storage.conversations.create(
+            id: conversationID,
+            title: "Blocking",
+            createdAt: now,
+            state: .idle
+        )
+
+        let sessionHolder = SessionStateHolder()
+        let historySessionHolder = HistorySessionHolder()
+        let stream = AsyncStream<SessionState>.makeStream()
+        let continuation = stream.continuation
+
+        let disconnectRecorder = HistoryTransportRecorder()
+        let disconnectingTransport = DisconnectingHistoryTransportConnection(recorder: disconnectRecorder)
+        await historySessionHolder.set(HistorySession(mode: .sharedWithLlm, transport: disconnectingTransport))
+
+        let provider = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .serverBacked,
+            label: "History",
+            baseURL: "wss://example.com"
+        )
+
+        let connectedState = SessionState(
+            capability: .llm,
+            provider: provider,
+            phase: .connected,
+            failure: nil
+        )
+
+        await sessionHolder.set(connectedState)
+        continuation.yield(connectedState)
+
+        let capabilitySessions = CapabilitySessionsClient(
+            current: { capability in
+                guard capability == .llm else { return nil }
+                return await sessionHolder.get()
+            },
+            observeStream: { capability, _ in
+                guard capability == .llm else {
+                    return AsyncStream { continuation in continuation.finish() }
+                }
+                return stream.stream
+            },
+            observeHistory: { _ in stream.stream },
+            withLlmSession: { _ in },
+            withSttSession: { _ in },
+            withTtsSession: { _ in },
+            withHistorySession: { body in
+                if let session = await historySessionHolder.get() {
+                    await body(session)
+                }
+            },
+            historySessionSnapshot: {
+                await historySessionHolder.get()
+            },
+            reset: { _ in },
+            updateInventory: { _, _ in },
+            refreshInventory: { _ in }
+        )
+
+        let historyClient = withDependencies {
+            $0.historySyncStateClient = historySyncStateClient
+            $0.capabilitySessions = capabilitySessions
+            $0.storageClient = .live(storage: storage)
+            $0.messages = .live(repo: storage.messages)
+        } operation: {
+            HistoryClient.live(logger: logger)
+        }
+
+        let firstStatus = await historyClient.syncConversation(conversationID)
+        XCTAssertEqual(firstStatus, .failed(HistorySyncError(message: "Connection unavailable")))
+        let blockedState = await historyClient.state(conversationID)
+        XCTAssertEqual(blockedState.phase, .blocked)
+
+        let secondStatus = await historyClient.syncConversation(conversationID)
+        XCTAssertEqual(secondStatus, .skipped)
+        let requests = await disconnectRecorder.historyRequests()
+        XCTAssertEqual(requests.count, 1)
+
+        let healthyRecorder = HistoryTransportRecorder()
+        let healthyTransport = HistorySyncTransportConnection(recorder: healthyRecorder)
+        await historySessionHolder.set(HistorySession(mode: .sharedWithLlm, transport: healthyTransport))
+        continuation.yield(connectedState)
+        try await Task.sleep(nanoseconds: 50_000_000)
+
+        let thirdStatus = await historyClient.syncConversation(conversationID)
+        XCTAssertEqual(thirdStatus, .success)
+        let finalState = await historyClient.state(conversationID)
+        XCTAssertEqual(finalState.phase, .idle)
+    }
 }
 
 private actor SessionStateHolder {
@@ -811,6 +908,41 @@ actor ChunkedHistorySyncTransportConnection: TransportConnection {
     deinit {
         eventContinuation.finish()
     }
+}
+
+actor DisconnectingHistoryTransportConnection: TransportConnection {
+    nonisolated let policy: SessionPolicy
+    private let recorder: HistoryTransportRecorder
+    private let eventStream: AsyncStream<RealtimeSessionEvent>
+    private let eventContinuation: AsyncStream<RealtimeSessionEvent>.Continuation
+
+    init(policy: SessionPolicy = SessionPolicy(), recorder: HistoryTransportRecorder) {
+        self.policy = policy
+        self.recorder = recorder
+        let stream = AsyncStream<RealtimeSessionEvent>.makeStream()
+        self.eventStream = stream.stream
+        self.eventContinuation = stream.continuation
+    }
+
+    func send(_ command: TransportCommand) async throws {
+        await recorder.record(command)
+        eventContinuation.yield(.disconnected(RealtimeSessionDisconnection(reason: "test_disconnect", willRetry: false)))
+        eventContinuation.finish()
+    }
+
+    nonisolated func events() -> AsyncStream<RealtimeSessionEvent> {
+        eventStream
+    }
+
+    nonisolated func provisioningEvents() -> AsyncStream<ProvisionEvent> {
+        AsyncStream { continuation in
+            continuation.finish()
+        }
+    }
+
+    nonisolated func cancel(id _: TransportCancellation) {}
+
+    nonisolated func shutdown() async {}
 }
 
 private actor HistorySessionHolder {

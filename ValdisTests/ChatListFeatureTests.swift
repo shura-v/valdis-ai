@@ -122,6 +122,95 @@ final class ChatListFeatureTests: XCTestCase {
         }
     }
 
+    func testAdditionalChunkAfterCompletionIsIgnored() async {
+        let requestId = UUID(uuidString: "a0000000-0000-0000-0000-000000000000")!
+        var initialState = ChatListFeature.State()
+        initialState.pendingRequestId = requestId
+        initialState.status = .loading
+
+        let store = TestStore(initialState: initialState) {
+            ChatListFeature()
+        }
+        store.dependencies.conversationTitleGenerator = .testValue
+        store.dependencies.conversations.importConversations = { _ in }
+
+        let finalResponse = ChatListFeature.ConversationListResponse(
+            requestId: requestId,
+            conversations: [],
+            hasMore: false
+        )
+
+        await store.send(.listResponse(finalResponse)) {
+            $0.hasLoadedConversationList = true
+            $0.status = .idle
+            $0.pendingRequestId = nil
+        }
+
+        let unexpectedResponse = ChatListFeature.ConversationListResponse(
+            requestId: requestId,
+            conversations: [],
+            hasMore: false
+        )
+
+        await store.send(.listResponse(unexpectedResponse))
+    }
+
+    func testTransportDisconnectedPreventsLoadRequests() async {
+        let store = TestStore(initialState: ChatListFeature.State()) {
+            ChatListFeature()
+        }
+        store.dependencies.conversationTitleGenerator = .testValue
+
+        await store.send(.transportDisconnected) {
+            $0.isTransportBlocked = true
+            $0.pendingRequestId = nil
+            $0.hasLoadedConversationList = false
+            $0.status = .idle
+        }
+
+        await store.send(.load)
+    }
+
+    func testTransportReconnectedAllowsLoadRequests() async {
+        let expectedRequestId = UUID(uuidString: "b0000000-0000-0000-0000-000000000000")!
+        let store = TestStore(initialState: ChatListFeature.State(isTransportBlocked: true)) {
+            ChatListFeature()
+        }
+        store.dependencies.conversationTitleGenerator = .testValue
+        store.dependencies.conversationCommands = .init(
+            rename: { _, _ in },
+            delete: { _ in },
+            requestList: { _ in }
+        )
+        store.dependencies.conversations.listOrderedByActivity = { [] }
+        store.dependencies.conversations.importConversations = { _ in }
+        store.dependencies.uuid = IdGenerator { expectedRequestId }
+
+        await store.send(.transportReconnected) {
+            $0.isTransportBlocked = false
+        }
+
+        await store.send(.load)
+
+        await store.receive(._startListRequest(forceLoadingState: false)) { state in
+            state.pendingRequestId = expectedRequestId
+            state.hasLoadedConversationList = false
+            state.status = .loading
+        }
+
+        let localResponse = ChatListFeature.ConversationListResponse(
+            requestId: expectedRequestId,
+            conversations: [],
+            hasMore: false
+        )
+
+        await store.receive(.listResponse(localResponse)) { state in
+            state.pendingRequestId = nil
+            state.hasLoadedConversationList = true
+            state.status = .idle
+        }
+    }
+
     func testLoadConversationsFailure() async {
         struct TestError: Error {}
 

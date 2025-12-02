@@ -17,19 +17,22 @@ struct ChatListFeature {
         var hasLoadedConversationList: Bool
         var sessionState: SessionState?
         var regeneratingTitleIds: Set<UUID>
+        var isTransportBlocked: Bool
 
         init(
             status: Status = .idle,
             pendingRequestId: UUID? = nil,
             hasLoadedConversationList: Bool = false,
             sessionState: SessionState? = nil,
-            regeneratingTitleIds: Set<UUID> = []
+            regeneratingTitleIds: Set<UUID> = [],
+            isTransportBlocked: Bool = false
         ) {
             self.status = status
             self.pendingRequestId = pendingRequestId
             self.hasLoadedConversationList = hasLoadedConversationList
             self.sessionState = sessionState
             self.regeneratingTitleIds = regeneratingTitleIds
+            self.isTransportBlocked = isTransportBlocked
         }
 
         var isConnected: Bool {
@@ -72,6 +75,8 @@ struct ChatListFeature {
         case regenerateTitle(id: UUID)
         case _titleGenerationFinished(id: UUID)
         case _startListRequest(forceLoadingState: Bool)
+        case transportDisconnected
+        case transportReconnected
     }
 
     @Dependency(\.conversationCommands) var conversationCommands
@@ -202,6 +207,10 @@ struct ChatListFeature {
                 return .cancel(id: CancelID.titleGeneration(id))
 
             case let ._startListRequest(forceLoadingState):
+                guard state.isTransportBlocked == false else {
+                    logger.debug("conversation_list_request_blocked_transport")
+                    return .none
+                }
                 let isConnected = state.isConnected
                 let requestId = uuid.next()
                 state.pendingRequestId = requestId
@@ -263,6 +272,19 @@ struct ChatListFeature {
                 )
 
                 return .merge(effects)
+
+            case .transportDisconnected:
+                guard state.isTransportBlocked == false else { return .none }
+                state.isTransportBlocked = true
+                state.pendingRequestId = nil
+                state.hasLoadedConversationList = false
+                state.status = .idle
+                return .cancel(id: CancelID.listRequest)
+
+            case .transportReconnected:
+                guard state.isTransportBlocked else { return .none }
+                state.isTransportBlocked = false
+                return .none
             }
         }
     }
@@ -271,6 +293,7 @@ struct ChatListFeature {
         state: inout State,
         forceLoadingState: Bool
     ) -> Effect<Action> {
-        .send(._startListRequest(forceLoadingState: forceLoadingState))
+        guard state.isTransportBlocked == false else { return .none }
+        return .send(._startListRequest(forceLoadingState: forceLoadingState))
     }
 }
