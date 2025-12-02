@@ -416,15 +416,15 @@ extension HistoryClientActor {
         var finalResponseID = IdGenerator.null
         var shouldRequestAdditionalChunks = false
 
+        let chunker = MessageChunker(payloadLimit: sessionPolicy.realtimePayloadLimitBytes)
         repeat {
             let chunkConversation = chunkIndex == 0 ? conversationSnapshot : nil
-            let chunk = try chunkMessages(
+            let chunk = try chunker.chunk(
                 conversationID: conversationID,
                 cursor: aggregatedCursor,
                 messages: filteredMessages,
                 startIndex: pendingIndex,
-                conversationSnapshot: chunkConversation,
-                payloadLimit: sessionPolicy.realtimePayloadLimitBytes
+                conversationSnapshot: chunkConversation
             )
             pendingIndex += chunk.consumed
 
