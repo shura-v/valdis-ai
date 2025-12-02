@@ -11,6 +11,7 @@ import SwiftUI
 
 struct SetupTabsView: View {
     private let store: StoreOf<SetupTabsFeature>
+    private let serverSetupStore: StoreOf<ServerSetupFeature>
     @EnvironmentObject private var setupPresentation: SetupPresentationController
     @EnvironmentObject private var capabilitySetupStores: CapabilitySetupStores
     @ObservedObject private var appSettingsStore: StoreOf<AppSettingsFeature>
@@ -19,9 +20,14 @@ struct SetupTabsView: View {
         SetupStep.ordered()
     }
 
-    init(store: StoreOf<SetupTabsFeature>, appSettingsStore: StoreOf<AppSettingsFeature>) {
+    init(
+        store: StoreOf<SetupTabsFeature>,
+        appSettingsStore: StoreOf<AppSettingsFeature>,
+        serverSetupStore: StoreOf<ServerSetupFeature>
+    ) {
         self.store = store
         self._appSettingsStore = ObservedObject(wrappedValue: appSettingsStore)
+        self.serverSetupStore = serverSetupStore
     }
 
     var body: some View {
@@ -75,7 +81,7 @@ extension SetupTabsView {
     private func tab(for step: SetupStep) -> some View {
         switch step {
         case .server:
-            ServerSetupView(settingsStore: appSettingsStore)
+            ServerSetupView(store: serverSetupStore)
                 .tabItem { tabLabel(for: .server, title: "Server", systemImage: "macmini.fill") }
                 .setupTitle()
         case .llm:

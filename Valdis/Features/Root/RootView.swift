@@ -5,10 +5,16 @@ struct RootView: View {
     @EnvironmentObject private var store: StoreOf<RootFeature>
     @ObservedObject private var appSettingsStore: StoreOf<AppSettingsFeature>
     private let mainStore: StoreOf<MainFeature>
+    private let serverSetupStore: StoreOf<ServerSetupFeature>
 
-    init(appSettingsStore: StoreOf<AppSettingsFeature>, mainStore: StoreOf<MainFeature>) {
+    init(
+        appSettingsStore: StoreOf<AppSettingsFeature>,
+        mainStore: StoreOf<MainFeature>,
+        serverSetupStore: StoreOf<ServerSetupFeature>
+    ) {
         self._appSettingsStore = ObservedObject(wrappedValue: appSettingsStore)
         self.mainStore = mainStore
+        self.serverSetupStore = serverSetupStore
     }
 
     var body: some View {
@@ -19,7 +25,7 @@ struct RootView: View {
             case .welcome:
                 WelcomeView()
             case .setup:
-                InitialSetupView(appSettingsStore: appSettingsStore)
+                InitialSetupView(appSettingsStore: appSettingsStore, serverSetupStore: serverSetupStore)
             }
         }
         .id(store.route)
