@@ -129,9 +129,9 @@ struct ChatRootFeature {
             case let .realtimeObserver(.delegate(delegateAction)):
                 switch delegateAction {
                 case .didOpen:
-                    return .none
+                    return .send(.list(.transportReconnected))
                 case .didClose:
-                    return .none
+                    return .send(.list(.transportDisconnected))
                 case let .didReceiveEvent(envelope):
                     return handleRealtimeEvent(envelope)
                 }

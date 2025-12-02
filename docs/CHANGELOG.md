@@ -4,6 +4,7 @@
 - Added `SessionPolicy.realtimePayloadLimitBytes` (default 900 KiB) and chunk-measurement helpers so tests can dial the ceiling; `HistoryClientStateTests` gained coverage proving oversized histories emit multiple requests and that only the first chunk carries the snapshot.
 - Each `history.sync.response` now triggers a follow-up request until the remote backlog is drained, keeping cursor advancement in lock-step with the chunked responses and reusing the same per-chunk timeout so multi-frame downloads complete within a single sync pass.
 - `RealtimeRoutes.handleConversationListRequest` streams `conversation.list.response` payloads in byte-limited chunks (defaulting to the same 900 KiB ceiling), tagging each frame with `has_more` so `ChatListFeature` keeps the pending request open until the final page; new chunker unit tests plus reducer coverage verify partial lists import immediately while subsequent frames continue loading.
+- Disconnect guardrails: when a history sync sees `RealtimeSessionEvent.disconnected` we mark that conversation as blocked until the next handshake (surfaced via the new `.blocked` pipeline phase), and chat list refreshes now block while the websocket is down so repeated loads don’t hammer the transport after DERP closes the socket.
 
 ## 2025-12-02 03:35 – Server setup feature
 

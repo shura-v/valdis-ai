@@ -122,6 +122,7 @@ actor HistoryClientActor {
     var hasObservedSessionState = false
     var hasObservationStreamCompleted = false
     var activeTransport: (any TransportConnection)?
+    var blockedConversations: Set<UUID> = []
 
     init(
         logger: Logger,
@@ -154,6 +155,15 @@ actor HistoryClientActor {
 
         let metadata = baseMetadata(conversationID: conversationID)
         logger.debug("history_sync_requested", metadata: metadata)
+
+        if blockedConversations.contains(conversationID) {
+            logger.debug(
+                "history_sync_skipped_transport_blocked",
+                metadata: metadata
+            )
+            await setConversationPhase(conversationID, .blocked)
+            return .skipped
+        }
 
         guard let state = await resolveActiveHistoryState(conversationID: conversationID) else {
             await setConversationPhase(conversationID, .waitingForSession)
@@ -214,6 +224,7 @@ extension HistoryClientActor {
             case idle
             case waitingForSession
             case syncing
+            case blocked
             case failed(HistorySyncError)
         }
 
@@ -232,6 +243,8 @@ extension HistoryClientActor.ConversationPipelineState.Phase {
             return .waitingForSession
         case .syncing:
             return .syncing
+        case .blocked:
+            return .blocked
         case let .failed(error):
             return .failed(error)
         }
