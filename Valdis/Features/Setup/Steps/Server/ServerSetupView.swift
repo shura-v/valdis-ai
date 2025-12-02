@@ -9,35 +9,14 @@ import ComposableArchitecture
 import Foundation
 import SwiftUI
 
-private enum ServerDefaults {
-    static var defaultPort: Int { ProviderDefaults.LLM.ServerBacked.defaultPort }
-
-    static func remoteHelpCommand(port: Int) -> String {
-        "tailscale serve --bg --https \(port) 127.0.0.1:\(port)"
-    }
-}
-
 struct ServerSetupView: View {
-    @ObservedObject private var settingsStore: StoreOf<AppSettingsFeature>
-    @EnvironmentObject private var realtimeConnection: RealtimeServerConnectionContext
-
-    @State private var isServerEnabled = false
-    @State private var hasBootstrapped = false
-    @State private var localPort: String = ""
+    @ObservedObject private var store: StoreOf<ServerSetupFeature>
     @State private var isShowingLocalTailscaleHelp = false
 
-    private var defaultLocalPort: Int { ServerDefaults.defaultPort }
-    private var defaultLocalPortString: String { String(defaultLocalPort) }
-    private var appliedServerPort: Int { settingsStore.realtimeLocalServerPort }
-    private var remoteHelpCommand: String { ServerDefaults.remoteHelpCommand(port: appliedServerPort) }
-
-    private var storedIsServerEnabled: Bool { settingsStore.isLocalRealtimeServerEnabled }
-    private var storedLocalServerPort: Int { settingsStore.realtimeLocalServerPort }
-
     init(
-        settingsStore: StoreOf<AppSettingsFeature>
+        store: StoreOf<ServerSetupFeature>
     ) {
-        self._settingsStore = ObservedObject(wrappedValue: settingsStore)
+        self._store = ObservedObject(wrappedValue: store)
     }
 
     var body: some View {
@@ -45,41 +24,30 @@ struct ServerSetupView: View {
             localForm
             footer
         }
-        .onAppear(perform: bootstrap)
-        .onChange(of: settingsStore.isLocalRealtimeServerEnabled) { _, newValue in
-            isServerEnabled = newValue
-        }
-        .onChange(of: settingsStore.realtimeLocalServerPort) { _, newValue in
-            guard hasBootstrapped else { return }
-            localPort = String(newValue)
-        }
-        .onChange(of: isServerEnabled) { _, newValue in
-            handleServerEnabledToggle(newValue)
+        .task {
+            await store.send(.task).finish()
         }
     }
 
     private var localForm: some View {
         Form {
             Section {
-                Toggle(isOn: $isServerEnabled) {
+                Toggle(isOn: serverEnabledBinding) {
                     Text("Run local server (optional)")
                 }
                 .toggleStyle(.switch)
 
                 LabeledContent {
                     HStack() {
-                        TextField("", text: $localPort)
+                        TextField("", text: portBinding)
                             .submitLabel(.done)
                             #if os(iOS)
                                 .keyboardType(.numberPad)
                             #endif
-                            .onChange(of: localPort) { _, new in
-                                localPort = new.filter { $0.isNumber }
-                            }
 
-                        if localPort != defaultLocalPortString {
+                        if store.localPort != store.defaultLocalPortString {
                             Button("Set default") {
-                                localPort = defaultLocalPortString
+                                store.send(.setLocalPort(store.defaultLocalPortString))
                             }
                             .font(.caption)
                             .controlSize(.small)
@@ -100,18 +68,18 @@ struct ServerSetupView: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Tailscale serve help")
-                        .help(remoteHelpCommand)
+                        .help(store.remoteHelpCommand)
                         .popover(isPresented: $isShowingLocalTailscaleHelp) {
                             VStack(alignment: .leading, spacing: 12) {
                                 Text("Expose your local \(AppEnvironment.shared.appName) server via HTTPS with Tailscale Serve.")
                                     .font(.headline)
 
-                                Text(remoteHelpCommand)
+                                Text(store.remoteHelpCommand)
                                     .font(.system(.body, design: .monospaced))
                                     .textSelection(.enabled)
 
                                 Button {
-                                    copyToPasteboard(remoteHelpCommand)
+                                    copyToPasteboard(store.remoteHelpCommand)
                                     isShowingLocalTailscaleHelp = false
                                 } label: {
                                     Label("Copy command", systemImage: "doc.on.doc")
@@ -129,12 +97,12 @@ struct ServerSetupView: View {
 
                     Spacer()
 
-                    Button("Apply") { applyChanges() }
+                    Button("Apply") { store.send(.applyChanges) }
                         .buttonStyle(.borderedProminent)
                         .keyboardShortcut(.defaultAction)
-                        .disabled(!canSubmitLocal)
+                        .disabled(!store.canSubmitLocalChanges)
                 }
-                .animation(.easeInOut(duration: 0.2), value: realtimeConnection.status)
+                .animation(.easeInOut(duration: 0.2), value: store.connectionView.status)
             } footer: {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("We recommend Tailscale to access your \(AppEnvironment.shared.appName) server from iPhone, iPad or another Mac.")
@@ -149,9 +117,27 @@ struct ServerSetupView: View {
         .styledForm()
     }
 
+    private var serverEnabledBinding: Binding<Bool> {
+        Binding(
+            get: { store.isServerEnabled },
+            set: { newValue in
+                store.send(.setServerEnabled(newValue))
+            }
+        )
+    }
+
+    private var portBinding: Binding<String> {
+        Binding(
+            get: { store.localPort },
+            set: { newValue in
+                store.send(.setLocalPort(newValue))
+            }
+        )
+    }
+
     @ViewBuilder
     private var localStatusIndicator: some View {
-        switch realtimeConnection.status {
+        switch store.connectionView.status {
         case .idle:
             Label("Server is stopped", systemImage: "pause.circle.fill")
                 .foregroundStyle(.secondary)
@@ -200,93 +186,43 @@ struct ServerSetupView: View {
         }
     }
 
-    // MARK: - Lifecycle
-    @MainActor
-    private func bootstrap() {
-        isServerEnabled = settingsStore.isLocalRealtimeServerEnabled
-        localPort = String(settingsStore.realtimeLocalServerPort)
-        hasBootstrapped = true
-    }
-
-    private var canSubmitLocal: Bool {
-        if realtimeConnection.status == .connecting || realtimeConnection.status == .disconnecting { return false }
-        return hasPendingLocalChanges || realtimeConnection.status == .error
-    }
-
-    private var localConnectionError: Error? {
-        realtimeConnection.status == .error ? realtimeConnection.lastError : nil
+    private var localConnectionError: RealtimeServerFeature.TransitionFailure? {
+        store.localConnectionError
     }
 
     private var localPrimaryErrorText: String? {
         guard let error = localConnectionError else { return nil }
-        return userFacingLocalError(error, attemptedPort: realtimeConnection.lastAttemptPort)
+        return userFacingLocalError(error, attemptedPort: store.lastAttemptPort)
     }
 
     private var localDetailedErrorText: String? {
         guard let error = localConnectionError else { return nil }
-        let nsError = error as NSError
-
-        if let localized = (error as? LocalizedError)?.errorDescription,
-            !localized.isEmpty,
-            localized != localPrimaryErrorText
-        {
-            return localized
+        guard let detail = error.detail?.trimmingCharacters(in: .whitespacesAndNewlines), detail.isEmpty == false else {
+            return nil
         }
-
-        let detailed = nsError.localizedDescription.trimmingCharacters(in: .whitespacesAndNewlines)
-        if detailed.isEmpty || detailed == localPrimaryErrorText { return nil }
-
-        return detailed
+        if detail == localPrimaryErrorText { return nil }
+        return detail
     }
 
-    private var hasPendingLocalChanges: Bool {
-        guard let port = validateLocalPort() else { return true }
-        return storedLocalServerPort != port
-    }
-
-    @MainActor
-    private func applyChanges() {
-        let portToStore = storageLocalPortValue()
-        persistLocalConfiguration(port: portToStore)
-        if isServerEnabled {
-            realtimeConnection.retry()
-        }
-    }
-
-    @MainActor
-    private func handleServerEnabledToggle(_ newValue: Bool) {
-        guard hasBootstrapped else { return }
-
-        let didChange = settingsStore.isLocalRealtimeServerEnabled != newValue
-
-        if didChange {
-            Task { @MainActor in
-                settingsStore.send(.setLocalRealtimeServerEnabled(newValue))
-            }
-            if newValue {
-                realtimeConnection.retry()
-            }
-        }
-    }
-
-    private func userFacingLocalError(_ error: Error, attemptedPort: Int?) -> String {
-        let ns = error as NSError
+    private func userFacingLocalError(
+        _ error: RealtimeServerFeature.TransitionFailure,
+        attemptedPort: Int?
+    ) -> String {
         let currentPort: Int =
             attemptedPort
-            ?? Int(localPort)
-            ?? storedLocalServerPort
+            ?? Int(store.localPort)
+            ?? store.appliedServerPort
 
-        if let desc = (error as? LocalizedError)?.errorDescription, !desc.isEmpty {
-            return desc
+        if let detail = error.detail, detail.isEmpty == false {
+            return detail
         }
 
-        if ns.domain == "NIOCore.IOError" {
-            switch ns.code {
+        if error.domain == "NIOCore.IOError" || error.domain == NSPOSIXErrorDomain {
+            switch error.code {
             case Int(EADDRINUSE):
                 return "Port \(currentPort) is already in use. Quit the other \(AppEnvironment.shared.appName) instance or change the port."
             case Int(EPERM):
-                return
-                    "Operation not permitted for port \(currentPort). Try a port above 1024 or adjust permissions/firewall."
+                return "Operation not permitted for port \(currentPort). Try a port above 1024 or adjust permissions/firewall."
             case Int(EACCES):
                 return "Permission denied for port \(currentPort). Try a port above 1024."
             case Int(ECONNREFUSED):
@@ -298,46 +234,7 @@ struct ServerSetupView: View {
             }
         }
 
-        if ns.domain == NSPOSIXErrorDomain {
-            switch ns.code {
-            case Int(EADDRINUSE):
-                return "Port \(currentPort) is already in use. Quit the other \(AppEnvironment.shared.appName) instance or change the port."
-            case Int(EACCES):
-                return "Permission denied for port \(currentPort). Try a port above 1024."
-            case Int(ECONNREFUSED):
-                return "Connection refused. The server on port \(currentPort) didn’t accept connections."
-            case Int(ETIMEDOUT):
-                return "Timed out while trying to connect to port \(currentPort)."
-            default:
-                break
-            }
-        }
-
-        return ns.localizedDescription
-    }
-
-    private func validateLocalPort() -> Int? {
-        return validateLocalPort(from: localPort)
-    }
-
-    private func validateLocalPort(from string: String) -> Int? {
-        guard let port = Int(string), (1...65535).contains(port) else { return nil }
-        return port
-    }
-
-    private func storageLocalPortValue() -> Int {
-        if let valid = validateLocalPort() {
-            return valid
-        }
-        return Int(localPort) ?? 0
-    }
-
-    @MainActor
-    private func persistLocalConfiguration(port: Int) {
-        Task { @MainActor in
-            settingsStore.send(.setLocalRealtimeServerEnabled(isServerEnabled))
-            settingsStore.send(.setRealtimeLocalServerPort(port))
-        }
+        return error.message
     }
 }
 
