@@ -15,6 +15,7 @@ struct RealtimeServerFeature {
         var taskNonce: Int
         var activeTransition: ActiveTransition?
         var lastCompletedTransitionID: UUID?
+        var connectionView: ConnectionViewState
         let serverInstanceId: UUID
 
         init(serverInstanceId: UUID = UUID()) {
@@ -26,6 +27,7 @@ struct RealtimeServerFeature {
             self.taskNonce = 0
             self.activeTransition = nil
             self.lastCompletedTransitionID = nil
+            self.connectionView = ConnectionViewState()
             self.serverInstanceId = serverInstanceId
         }
     }
@@ -36,14 +38,13 @@ struct RealtimeServerFeature {
         case onAppear
         case onDisappear
         case retry
+        case connectionStatusChanged(ConnectionStatusEvent)
         case settingsChanged(SettingsSnapshot)
         case transitionFinished(id: UUID, mode: ConnectionMode, result: TransitionResult)
     }
 
     @Dependency(\.realtimeServerClient)
     private var realtimeServerClient
-    @Dependency(\.realtimeServerConnection)
-    private var connectionContext
     @Dependency(\.appSettings)
     private var appSettings
     @Dependency(\.uuid)
@@ -54,7 +55,6 @@ struct RealtimeServerFeature {
     private enum CancelID: Hashable {
         case settings
         case transition
-        case retryHandler
     }
 
     var body: some ReducerOf<Self> {
@@ -69,27 +69,11 @@ struct RealtimeServerFeature {
                 guard state.subscriberCount == 1 else {
                     return .none
                 }
-
-                let retryEffect: Effect<Action> = .run { [connectionContext] send in
-                    try await withTaskCancellationHandler {
-                        await connectionContext.installRetryAction {
-                            await send(.retry)
-                        }
-                        try await Task.never()
-                    } onCancel: {
-                        Task { await connectionContext.clearRetryAction() }
-                    }
-                }
-                .cancellable(id: CancelID.retryHandler)
-
-                var effects: [Effect<Action>] = [retryEffect]
-
                 if let snapshot = state.lastSnapshot {
                     state.pendingSnapshot = snapshot
-                    effects.append(startPendingTransition(state: &state))
+                    return startPendingTransition(state: &state)
                 }
-
-                return .merge(effects)
+                return .none
 
             case .onDisappear:
                 if state.subscriberCount > 0 {
@@ -102,10 +86,7 @@ struct RealtimeServerFeature {
 
                 state.lastHandledTaskNonce = nil
 
-                return .merge(
-                    .cancel(id: CancelID.transition),
-                    .cancel(id: CancelID.retryHandler)
-                )
+                return .cancel(id: CancelID.transition)
 
             case .retry:
                 state.taskNonce &+= 1
@@ -118,30 +99,74 @@ struct RealtimeServerFeature {
 
                 return scheduleConnect(state: &state, cancelActive: state.isExecuting)
 
-            case let .settingsChanged(snapshot):
-                if state.subscriberCount == 0 {
-                    state.lastSnapshot = snapshot
-                    state.lastHandledTaskNonce = nil
-                    return .none
-                }
+        case let .settingsChanged(snapshot):
+            if state.subscriberCount == 0 {
+                state.lastSnapshot = snapshot
+                state.lastHandledTaskNonce = nil
+                return .none
+            }
 
-                let currentNonce = state.taskNonce
-                let hasPendingWork = state.pendingSnapshot != nil || state.isExecuting
-                let isDuplicateSnapshot = state.lastSnapshot == snapshot
-                let isDuplicateNonce = state.lastHandledTaskNonce == currentNonce
+            let desiredMode = snapshot.makeDesiredMode()
+            let pendingMode = state.pendingSnapshot?.makeDesiredMode()
 
-                guard hasPendingWork || !isDuplicateSnapshot || !isDuplicateNonce else {
-                    return .none
-                }
+            if pendingMode == desiredMode {
+                return .none
+            }
 
-                state.pendingSnapshot = snapshot
+            if let activeMode = state.activeTransition?.mode,
+                activeMode == desiredMode,
+                pendingMode == nil
+            {
+                return .none
+            }
 
-                return scheduleConnect(state: &state, cancelActive: state.isExecuting)
+            let currentNonce = state.taskNonce
+            let isDuplicateSnapshot = state.lastSnapshot == snapshot
+            let isDuplicateNonce = state.lastHandledTaskNonce == currentNonce
 
-            case let .transitionFinished(id, mode, result):
-                if state.lastCompletedTransitionID == id {
-                    return startPendingTransition(state: &state)
-                }
+            guard state.pendingSnapshot != nil || !isDuplicateSnapshot || !isDuplicateNonce else {
+                return .none
+            }
+
+            state.pendingSnapshot = snapshot
+
+            let shouldCancelActive = state.isExecuting && state.activeTransition?.mode != desiredMode
+
+            return scheduleConnect(state: &state, cancelActive: shouldCancelActive)
+
+        case let .connectionStatusChanged(event):
+            switch event {
+            case .idle:
+                state.connectionView.status = .idle
+                state.connectionView.lastAttemptPort = nil
+                state.connectionView.lastFailure = nil
+
+            case let .connecting(port):
+                state.connectionView.status = .connecting
+                state.connectionView.lastAttemptPort = port
+                state.connectionView.lastFailure = nil
+
+            case let .disconnecting(port):
+                state.connectionView.status = .disconnecting
+                state.connectionView.lastAttemptPort = port
+                state.connectionView.lastFailure = nil
+
+            case let .connected(port):
+                state.connectionView.status = .connected
+                state.connectionView.lastAttemptPort = port
+                state.connectionView.lastFailure = nil
+
+            case let .failed(failure, port):
+                state.connectionView.status = .error
+                state.connectionView.lastAttemptPort = port
+                state.connectionView.lastFailure = failure
+            }
+            return .none
+
+        case let .transitionFinished(id, mode, result):
+            if state.lastCompletedTransitionID == id {
+                return startPendingTransition(state: &state)
+            }
 
                 let isActiveTransition = state.activeTransition?.id == id
                 let hasSupersedingTransition = state.activeTransition != nil && !isActiveTransition
@@ -219,12 +244,12 @@ private extension RealtimeServerFeature {
 
         log.info("starting transition to \(desiredMode.logDescription)")
 
-        return .run { [realtimeServerClient, connectionContext] send in
+        return .run { [realtimeServerClient] send in
             await withTaskCancellationHandler {
                 let result = await Self.performTransition(
                     client: realtimeServerClient,
-                    connection: connectionContext,
-                    desiredMode: desiredMode
+                    desiredMode: desiredMode,
+                    send: send
                 )
                 await send(.transitionFinished(id: transitionID, mode: desiredMode, result: result))
             } onCancel: {
@@ -259,8 +284,8 @@ private extension RealtimeServerFeature {
 
     static func performTransition(
         client: RealtimeServerClient,
-        connection: RealtimeServerConnectionClient,
-        desiredMode: ConnectionMode
+        desiredMode: ConnectionMode,
+        send: Send<Action>
     ) async -> TransitionResult {
         guard Task.isCancelled == false else { return .cancelled }
 
@@ -271,7 +296,7 @@ private extension RealtimeServerFeature {
         if let result = await evaluate(
             event: configureEvent,
             desiredMode: desiredMode,
-            connection: connection
+            send: send
         ) {
             switch result {
             case .succeeded:
@@ -287,23 +312,23 @@ private extension RealtimeServerFeature {
 
         switch desiredMode {
         case let .enabled(port):
-            await connection.setConnecting(port)
+            await send(.connectionStatusChanged(.connecting(port)))
             let startEvent = await client.start(port)
             if Task.isCancelled { return .cancelled }
             return await resolve(
                 event: startEvent,
                 desiredMode: desiredMode,
-                connection: connection
+                send: send
             )
 
         case .disabled:
-            await connection.setDisconnecting(nil)
+            await send(.connectionStatusChanged(.disconnecting(nil)))
             let stopEvent = await client.stop()
             if Task.isCancelled { return .cancelled }
             return await resolve(
                 event: stopEvent,
                 desiredMode: desiredMode,
-                connection: connection
+                send: send
             )
         }
     }
@@ -311,16 +336,16 @@ private extension RealtimeServerFeature {
     static func evaluate(
         event: RealtimeServerEvent,
         desiredMode: ConnectionMode,
-        connection: RealtimeServerConnectionClient
+        send: Send<Action>
     ) async -> TransitionResult? {
         switch event {
         case .configured:
             return nil
         case let .started(endpoint):
-            await connection.setConnected(endpoint.port)
+            await send(.connectionStatusChanged(.connected(endpoint.port)))
             return .succeeded
         case .stopped:
-            await connection.setIdle()
+            await send(.connectionStatusChanged(.idle))
             switch desiredMode {
             case .enabled:
                 return .cancelled
@@ -328,8 +353,8 @@ private extension RealtimeServerFeature {
                 return .succeeded
             }
         case let .failed(error):
-            let (failureValue, nsError) = makeError(from: error)
-            await connection.setError(nsError, error.attemptedPort)
+            let failureValue = makeError(from: error)
+            await send(.connectionStatusChanged(.failed(failureValue, error.attemptedPort)))
             return .failed(failureValue)
         }
     }
@@ -337,12 +362,12 @@ private extension RealtimeServerFeature {
     static func resolve(
         event: RealtimeServerEvent,
         desiredMode: ConnectionMode,
-        connection: RealtimeServerConnectionClient
+        send: Send<Action>
     ) async -> TransitionResult {
         if let outcome = await evaluate(
             event: event,
             desiredMode: desiredMode,
-            connection: connection
+            send: send
         ) {
             return outcome
         }
@@ -351,21 +376,15 @@ private extension RealtimeServerFeature {
 
     static func makeError(
         from error: RealtimeServerError
-    ) -> (TransitionFailure, NSError) {
-        var userInfo: [String: Any] = [NSLocalizedDescriptionKey: error.message]
-        if let detail = error.detail, detail.isEmpty == false {
-            userInfo[NSLocalizedFailureReasonErrorKey] = detail
-        }
+    ) -> TransitionFailure {
         let domain = error.domain ?? "RealtimeServer"
         let code = error.code ?? -1
-        let nsError = NSError(domain: domain, code: code, userInfo: userInfo)
-        let failureValue = TransitionFailure(
+        return TransitionFailure(
             domain: domain,
             code: code,
             message: error.message,
             detail: error.detail
         )
-        return (failureValue, nsError)
     }
 }
 
@@ -433,5 +452,27 @@ extension RealtimeServerFeature {
     struct ActiveTransition: Equatable, Sendable {
         let id: UUID
         let mode: ConnectionMode
+    }
+
+    struct ConnectionViewState: Equatable, Sendable {
+        enum Status: Equatable, Sendable {
+            case idle
+            case connecting
+            case disconnecting
+            case connected
+            case error
+        }
+
+        var status: Status = .idle
+        var lastFailure: TransitionFailure?
+        var lastAttemptPort: Int?
+    }
+
+    enum ConnectionStatusEvent: Equatable, Sendable {
+        case idle
+        case connecting(Int?)
+        case disconnecting(Int?)
+        case connected(Int?)
+        case failed(TransitionFailure, Int?)
     }
 }

@@ -1,3 +1,14 @@
+## 2025-12-02 03:35 – Server setup feature
+
+- Introduced `ServerSetupFeature` with dedicated dependencies (`AppSettings`, realtime store) so server toggles/port edits flow through a reducer instead of the `RealtimeServerConnectionContext` observable; added focused tests for persistence, retries, and input filtering.
+- `ServerSetupView`, `SetupTabsView`, `InitialSetupView`, and `RootView` now use the shared server setup store, while `ValdisApp` wires it into both onboarding and the Settings window alongside the background `RealtimeServerFeature` store.
+- `RealtimeServerFeature` owns its connection status (`ConnectionViewState`) and emits actions directly within its effects, so the deleted `RealtimeServerConnectionClient` is no longer needed and connection UI simply scopes the store state.
+
+## 2025-12-02 03:08 – Realtime server port dedup
+
+- RealtimeServerFeature now ignores settings snapshots that match the currently executing or queued connection mode, so editing the port in ServerSetupView no longer restarts the transition stack for every persistence write.
+- Added regression tests for duplicate snapshots across active and pending transitions to lock in the quieter logging behavior.
+
 ## 2025-12-01 07:40 – Archive model unloading task
 
 - Moved `docs/tasks/model-unloading.md` into `docs/tasks/done/` so the active checklist now only contains unfinished work, aligning it with the already-completed Ollama lifecycle hooks.

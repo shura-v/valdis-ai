@@ -14,7 +14,7 @@ enum ProviderDefaults {
 
         enum ServerBacked {
             /// Общий дефолтный порт для локального или удалённого Realtime-сервера.
-            static let defaultPort: Int = 13_434
+            static let defaultPort: Int = 11_303
         }
     }
 }

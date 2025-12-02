@@ -25,7 +25,7 @@ struct RealValdisApp: App {
     @StateObject private var setupPresentation = SetupPresentationController()
     @StateObject private var composerStore: ChatComposerDraftStore
     @StateObject private var chatRootStore: StoreOf<ChatRootFeature>
-    @StateObject private var realtimeConnection: RealtimeServerConnectionContext
+    @StateObject private var serverSetupStore: StoreOf<ServerSetupFeature>
     @StateObject private var selectionFeatureStore: StoreOf<SelectionFeature>
     @StateObject private var environmentCoordinator: AppEnvironmentCoordinator
     @StateObject private var featureFlags: FeatureFlags
@@ -121,9 +121,6 @@ struct RealValdisApp: App {
                 historyStateRepo: storage.historyState
             )
             self.historySyncStateClient = historySyncStateClient
-
-            let connectionContext = RealtimeServerConnectionContext()
-            _realtimeConnection = StateObject(wrappedValue: connectionContext)
 
             let initialSettingsSnapshot = RootFeature.SettingsSnapshot.make(from: initialSettingsState)
             let initialRoute = RootFeature.Route.resolve(from: initialSettingsSnapshot)
@@ -524,10 +521,18 @@ struct RealValdisApp: App {
 
             let environmentCoordinator = AppEnvironmentCoordinator(
                 realtimeServerClient: realtimeServerClient,
-                connectionContext: connectionContext,
                 appSettingsStore: appSettingsStore
             )
             _environmentCoordinator = StateObject(wrappedValue: environmentCoordinator)
+
+            let serverSetupStore = Store(initialState: ServerSetupFeature.State()) {
+                ServerSetupFeature()
+            } withDependencies: {
+                $0.appSettings = .live(store: appSettingsStore)
+                $0.appSettingsClient = .live(store: appSettingsStore)
+                $0.realtimeServerStore = .live(store: environmentCoordinator.realtimeServerStore)
+            }
+            _serverSetupStore = StateObject(wrappedValue: serverSetupStore)
 
             _featureFlags = StateObject(wrappedValue: FeatureFlags())
         } catch {
@@ -563,24 +568,40 @@ struct RealValdisApp: App {
         #if os(macOS)
             Window(appName, id: appIdentifier) {
                 applyAppEnvironment {
-                    RootView(appSettingsStore: appSettingsStore, mainStore: mainStore)
+                    RootView(
+                        appSettingsStore: appSettingsStore,
+                        mainStore: mainStore,
+                        serverSetupStore: serverSetupStore
+                    )
                         .frame(minWidth: 600, minHeight: 400)
                 }
             }
             Settings {
                 applyAppEnvironment {
-                    SetupTabsView(store: setupTabsStore, appSettingsStore: appSettingsStore)
+                    SetupTabsView(
+                        store: setupTabsStore,
+                        appSettingsStore: appSettingsStore,
+                        serverSetupStore: serverSetupStore
+                    )
                 }
                 .frame(minWidth: 600, minHeight: 620)
             }
         #else
             WindowGroup(appName, id: appIdentifier) {
                 applyAppEnvironment {
-                    RootView(appSettingsStore: appSettingsStore, mainStore: mainStore)
+                    RootView(
+                        appSettingsStore: appSettingsStore,
+                        mainStore: mainStore,
+                        serverSetupStore: serverSetupStore
+                    )
                         .fullScreenCover(isPresented: $setupPresentation.isSheetPresented) {
                             NavigationStack {
                                 applyAppEnvironment {
-                                    SetupTabsView(store: setupTabsStore, appSettingsStore: appSettingsStore)
+                                    SetupTabsView(
+                                        store: setupTabsStore,
+                                        appSettingsStore: appSettingsStore,
+                                        serverSetupStore: serverSetupStore
+                                    )
                                         .presentationDetents([.medium, .large])
                                 }
                                 .navigationTitle("Assemble the squad")
@@ -625,7 +646,6 @@ struct RealValdisApp: App {
         .environmentObject(capabilitySetupStores)
         .environmentObject(initialSetupStore)
         .environmentObject(capabilitySelectionStore)
-        .environmentObject(realtimeConnection)
         .environmentObject(setupPresentation)
         .environmentObject(featureFlags)
         .environmentObject(sessionStateFeatureStore)

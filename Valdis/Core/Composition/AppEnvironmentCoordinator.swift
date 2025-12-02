@@ -14,14 +14,12 @@ final class AppEnvironmentCoordinator: ObservableObject {
 
     init(
         realtimeServerClient: RealtimeServerClient,
-        connectionContext: RealtimeServerConnectionContext,
         appSettingsStore: StoreOf<AppSettingsFeature>
     ) {
         let realtimeServerStore = Store(initialState: RealtimeServerFeature.State()) {
             RealtimeServerFeature()
         } withDependencies: {
             $0.realtimeServerClient = realtimeServerClient
-            $0.realtimeServerConnection = .live(context: connectionContext)
             $0.appSettings = .live(store: appSettingsStore)
         }
 
