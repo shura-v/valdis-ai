@@ -1,3 +1,8 @@
+## 2025-12-02 22:00 – History sync chunking
+
+- `HistoryClientActor.executeSync` now slices outbound `history.sync.request` payloads into byte-limited chunks (900 KiB ceiling from `SessionPolicy`), advancing the cursor per response and only attaching the `ConversationSnapshot` to the first frame so later websocket frames remain small.
+- Added `SessionPolicy.realtimePayloadLimitBytes` (default 900 KiB) and chunk-measurement helpers so tests can dial the ceiling; `HistoryClientStateTests` gained coverage proving oversized histories emit multiple requests and that only the first chunk carries the snapshot.
+
 ## 2025-12-02 03:35 – Server setup feature
 
 - Introduced `ServerSetupFeature` with dedicated dependencies (`AppSettings`, realtime store) so server toggles/port edits flow through a reducer instead of the `RealtimeServerConnectionContext` observable; added focused tests for persistence, retries, and input filtering.

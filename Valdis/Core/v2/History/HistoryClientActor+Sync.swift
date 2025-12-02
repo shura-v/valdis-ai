@@ -382,7 +382,6 @@ extension HistoryClientActor {
         uuid: IdGenerator,
         logger: Logger
     ) async throws -> HistorySyncResponseEvent {
-        let requestID = uuid.next()
         let conversationSnapshot: ConversationSnapshot?
         do {
             conversationSnapshot = try await conversations.snapshot(conversationID)
@@ -405,19 +404,51 @@ extension HistoryClientActor {
         ]
         logger.info("history_sync_outbound_messages", metadata: metadata)
 
-        let request = HistorySyncRequestEvent(
-            request_id: requestID,
-            conversation_id: conversationID,
-            cursor: cursor,
-            messages: filteredMessages,
-            conversation: conversationSnapshot
-        )
+        var aggregatedCursor = cursor
+        var aggregatedMessages: [MessageSnapshot] = []
+        var pendingIndex = filteredMessages.startIndex
+        var chunkIndex = 0
+        var finalResponseID = IdGenerator.null
 
-        return try await dispatchHistorySyncRequest(
-            request: request,
-            requestID: requestID,
-            transport: transport,
-            timeout: sessionPolicy.requestTimeout
+        while pendingIndex < filteredMessages.count || chunkIndex == 0 {
+            let chunkConversation = chunkIndex == 0 ? conversationSnapshot : nil
+            let chunk = try chunkMessages(
+                conversationID: conversationID,
+                cursor: aggregatedCursor,
+                messages: filteredMessages,
+                startIndex: pendingIndex,
+                conversationSnapshot: chunkConversation,
+                payloadLimit: sessionPolicy.realtimePayloadLimitBytes
+            )
+            pendingIndex += chunk.consumed
+
+            let requestID = uuid.next()
+            let request = HistorySyncRequestEvent(
+                request_id: requestID,
+                conversation_id: conversationID,
+                cursor: aggregatedCursor,
+                messages: chunk.chunk,
+                conversation: chunkConversation
+            )
+
+            let response = try await dispatchHistorySyncRequest(
+                request: request,
+                requestID: requestID,
+                transport: transport,
+                timeout: sessionPolicy.requestTimeout
+            )
+
+            aggregatedCursor = response.cursor
+            aggregatedMessages.append(contentsOf: response.messages)
+            finalResponseID = response.request_id
+            chunkIndex += 1
+        }
+
+        return HistorySyncResponseEvent(
+            request_id: finalResponseID,
+            conversation_id: conversationID,
+            cursor: aggregatedCursor,
+            messages: aggregatedMessages
         )
     }
 
@@ -488,6 +519,89 @@ extension HistoryClientActor {
             responseTask.cancel()
             throw error
         }
+    }
+
+    private static func chunkMessages(
+        conversationID: UUID,
+        cursor: HistorySyncCursor,
+        messages: [MessageSnapshot],
+        startIndex: Int,
+        conversationSnapshot: ConversationSnapshot?,
+        payloadLimit: Int
+    ) throws -> (chunk: [MessageSnapshot], consumed: Int) {
+        guard startIndex < messages.count else {
+            return ([], 0)
+        }
+
+        var chunk: [MessageSnapshot] = []
+        var consumed = 0
+        var index = startIndex
+
+        while index < messages.count {
+            let candidate = messages[index]
+            chunk.append(candidate)
+            if payloadLimit > 0 {
+                let fits = try chunkFitsLimit(
+                    conversationID: conversationID,
+                    cursor: cursor,
+                    messages: chunk,
+                    conversationSnapshot: conversationSnapshot,
+                    payloadLimit: payloadLimit
+                )
+                if fits {
+                    consumed += 1
+                    index += 1
+                    continue
+                }
+                chunk.removeLast()
+                if chunk.isEmpty {
+                    chunk = [candidate]
+                    consumed = 1
+                    index += 1
+                }
+                break
+            } else {
+                consumed += 1
+                index += 1
+            }
+        }
+
+        if chunk.isEmpty, startIndex < messages.count {
+            chunk = [messages[startIndex]]
+            consumed = 1
+        }
+
+        return (chunk, consumed)
+    }
+
+    private static func chunkFitsLimit(
+        conversationID: UUID,
+        cursor: HistorySyncCursor,
+        messages: [MessageSnapshot],
+        conversationSnapshot: ConversationSnapshot?,
+        payloadLimit: Int
+    ) throws -> Bool {
+        guard payloadLimit > 0 else { return true }
+        let request = HistorySyncRequestEvent(
+            request_id: IdGenerator.null,
+            conversation_id: conversationID,
+            cursor: cursor,
+            messages: messages,
+            conversation: conversationSnapshot
+        )
+        let encodedSize = try encodedSize(of: request)
+        return encodedSize <= payloadLimit
+    }
+
+    private static func encodedSize(of request: HistorySyncRequestEvent) throws -> Int {
+        let envelope = try RealtimeEventEnvelope(request)
+        let payloadObject = try JSONSerialization.jsonObject(with: envelope.payload)
+        let object: [String: Any] = [
+            "type": envelope.type.rawValue,
+            "payload": payloadObject
+        ]
+        let data = try JSONSerialization.data(withJSONObject: object)
+        return data.count
     }
 
     func setConversationPhase(_ conversationID: UUID, _ phase: ConversationPipelineState.Phase) async {
