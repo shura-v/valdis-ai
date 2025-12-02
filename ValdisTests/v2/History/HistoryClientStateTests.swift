@@ -1,4 +1,5 @@
 import Dependencies
+import Foundation
 import Logging
 import XCTest
 @testable import Valdis
@@ -347,6 +348,158 @@ final class HistoryClientStateTests: XCTestCase {
         let pipelineState = await historyClient.state(conversationID)
         XCTAssertEqual(pipelineState.phase, .waitingForSession)
     }
+
+    func testHistorySyncRequestSplitsIntoByteSizedChunks() async throws {
+        let conversationID = UUID()
+        let now = Date()
+
+        try await storage.conversations.create(
+            id: conversationID,
+            title: "Chunky",
+            createdAt: now,
+            state: .idle
+        )
+
+        let text = String(repeating: "payload", count: 512)
+        for index in 0..<3 {
+            let snapshot = MessageSnapshot(
+                id: UUID(),
+                conversationId: conversationID,
+                seq: index,
+                role: .user,
+                text: "\(text)-\(index)",
+                createdAt: now.addingTimeInterval(TimeInterval(index)),
+                updatedAt: now.addingTimeInterval(TimeInterval(index))
+            )
+            try await storage.messages.upsert(snapshot)
+        }
+
+        let sessionHolder = SessionStateHolder()
+        let historySessionHolder = HistorySessionHolder()
+        let stream = AsyncStream<SessionState>.makeStream()
+        let continuation = stream.continuation
+
+        let transportRecorder = HistoryTransportRecorder()
+        let transport = HistorySyncTransportConnection(recorder: transportRecorder)
+
+        let provider = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .serverBacked,
+            label: "History",
+            baseURL: "wss://example.com"
+        )
+
+        let connectedState = SessionState(
+            capability: .llm,
+            provider: provider,
+            phase: .connected,
+            failure: nil
+        )
+
+        await sessionHolder.set(connectedState)
+        continuation.yield(connectedState)
+
+        let capabilitySessions = CapabilitySessionsClient(
+            current: { capability in
+                guard capability == .llm else { return nil }
+                return await sessionHolder.get()
+            },
+            observeStream: { capability, _ in
+                guard capability == .llm else {
+                    return AsyncStream { continuation in continuation.finish() }
+                }
+                return stream.stream
+            },
+            observeHistory: { _ in stream.stream },
+            withLlmSession: { _ in },
+            withSttSession: { _ in },
+            withTtsSession: { _ in },
+            withHistorySession: { body in
+                if let session = await historySessionHolder.get() {
+                    await body(session)
+                }
+            },
+            historySessionSnapshot: {
+                await historySessionHolder.get()
+            },
+            reset: { _ in },
+            updateInventory: { _, _ in },
+            refreshInventory: { _ in }
+        )
+
+        guard
+            let conversationSnapshot = try await storage.conversations.snapshot(conversationID)
+        else {
+            XCTFail("Missing conversation snapshot")
+            return
+        }
+        let durableMessages = try await storage.messages.orderedMessages(conversationId: conversationID)
+        XCTAssertGreaterThanOrEqual(durableMessages.count, 2)
+
+        func encodedSize(
+            _ messages: [MessageSnapshot],
+            includeConversation: Bool
+        ) throws -> Int {
+            let request = HistorySyncRequestEvent(
+                request_id: UUID(),
+                conversation_id: conversationID,
+                cursor: HistorySyncCursor(),
+                messages: messages,
+                conversation: includeConversation ? conversationSnapshot : nil
+            )
+            let envelope = try RealtimeEventEnvelope(request)
+            let payloadObject = try JSONSerialization.jsonObject(with: envelope.payload)
+            let wrapped: [String: Any] = [
+                "type": envelope.type.rawValue,
+                "payload": payloadObject
+            ]
+            let data = try JSONSerialization.data(withJSONObject: wrapped)
+            return data.count
+        }
+
+        let firstTwo = Array(durableMessages.prefix(2))
+        let singleWithConversation = try encodedSize([firstTwo[0]], includeConversation: true)
+        let doubleWithConversation = try encodedSize(firstTwo, includeConversation: true)
+        let singleWithoutConversation = try encodedSize([firstTwo[0]], includeConversation: false)
+        let doubleWithoutConversation = try encodedSize(firstTwo, includeConversation: false)
+
+        let lowerBound = max(singleWithConversation, singleWithoutConversation)
+        let upperBound = min(doubleWithConversation, doubleWithoutConversation) - 1
+        XCTAssertGreaterThan(
+            upperBound,
+            lowerBound,
+            "Fixture must allow at least one message per chunk"
+        )
+
+        let payloadLimit = lowerBound + (upperBound - lowerBound) / 2
+
+        let historyClient = withDependencies {
+            $0.historySyncStateClient = historySyncStateClient
+            $0.capabilitySessions = capabilitySessions
+            $0.storageClient = .live(storage: storage)
+            $0.messages = .live(repo: storage.messages)
+            $0.sessionPolicy = SessionPolicy(realtimePayloadLimitBytes: payloadLimit)
+        } operation: {
+            HistoryClient.live(logger: logger)
+        }
+
+        await historySessionHolder.set(HistorySession(mode: .sharedWithLlm, transport: transport))
+
+        let status: HistorySyncStatus = await historyClient.syncConversation(conversationID)
+        XCTAssertEqual(status, .success)
+        continuation.finish()
+
+        let requests = await transportRecorder.historyRequests()
+        XCTAssertGreaterThan(requests.count, 1)
+        XCTAssertEqual(requests.filter { $0.conversation != nil }.count, 1)
+        XCTAssertTrue(requests.dropFirst().allSatisfy { $0.conversation == nil })
+
+        let totalMessages = requests.reduce(into: 0) { partialResult, request in
+            partialResult += request.messages.count
+        }
+        XCTAssertEqual(totalMessages, durableMessages.count)
+    }
 }
 
 private actor SessionStateHolder {
@@ -364,10 +517,13 @@ private actor SessionStateHolder {
 actor HistoryTransportRecorder {
     private var itemEvents: [ConversationItemsCreateEvent] = []
     private var responseEvents: [ConversationResponseCreateEvent] = []
+    private var historySyncRequests: [HistorySyncRequestEvent] = []
 
     func record(_ command: TransportCommand) {
         guard case let .realtime(envelope) = command.payload else { return }
-        if let items = envelope.decode(ConversationItemsCreateEvent.self) {
+        if let request = envelope.decode(HistorySyncRequestEvent.self) {
+            historySyncRequests.append(request)
+        } else if let items = envelope.decode(ConversationItemsCreateEvent.self) {
             itemEvents.append(items)
         } else if let response = envelope.decode(ConversationResponseCreateEvent.self) {
             responseEvents.append(response)
@@ -380,6 +536,10 @@ actor HistoryTransportRecorder {
 
     func responses() -> [ConversationResponseCreateEvent] {
         responseEvents
+    }
+
+    func historyRequests() -> [HistorySyncRequestEvent] {
+        historySyncRequests
     }
 }
 
@@ -445,7 +605,6 @@ actor HistorySyncTransportConnection: TransportConnection {
         )
         let responseEnvelope = try RealtimeEventEnvelope(response)
         eventContinuation.yield(.message(responseEnvelope))
-        eventContinuation.finish()
     }
 
     nonisolated func events() -> AsyncStream<RealtimeSessionEvent> {
@@ -461,6 +620,10 @@ actor HistorySyncTransportConnection: TransportConnection {
     nonisolated func cancel(id _: TransportCancellation) {}
 
     nonisolated func shutdown() async {}
+
+    deinit {
+        eventContinuation.finish()
+    }
 }
 
 private actor HistorySessionHolder {

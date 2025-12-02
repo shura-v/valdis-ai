@@ -6,16 +6,16 @@ The server-backed realtime channel currently ships large objects (notably `histo
 
 ### Goals
 
-1. **History chunks** — `HistoryClientActor.executeSync` should break the durable message list into byte-size-constrained chunks (single ceiling) and send multiple `HistorySyncRequestEvent`s per conversation. Include the `ConversationSnapshot` only once (first chunk) to keep later frames small.
-2. **Cursor progression** — after each `history.sync.response`, advance the cursor and emit a follow-up request if more messages remain. Ensure we still honor `SessionPolicy.requestTimeout` per chunk.
-3. **Conversation list batching** — `ConversationCommandsClient.requestList` currently forwards the entire `conversation.list.response` (all metadata + latest activity) as a single websocket frame. Introduce chunking so big inboxes don’t breach Serve’s limit. UI should show partial results while additional pages stream in.
-4. **Server compatibility** — `RealtimeRoutes.handleHistorySyncRequest` already accepts arbitrary subsets, and list handlers can accept `pageToken` or cursor metadata. Add coverage confirming multiple sequential requests append data correctly and don’t re-send duplicates.
-5. **Transport discipline** — stay on the shared websocket transport; no REST fallback. All chunk dispatching must reuse the lease from `CapabilitySessionsClient` so retries/buffers stay aligned.
-6. **Unit tests** — add coverage in `HistoryClient`/`HistoryPipeline` and `ChatListFeature`/`ConversationCommandsClient` tests that large histories or chat lists (> chunk size) result in multiple requests and that a proxy-enforced size cap no longer causes the session to drop. Include verification that `conversation` snapshots ship only once per history sync.
-7. **Disconnect guardrails** — if any sync/list refresh sees `RealtimeSessionEvent.disconnected`, mark that conversation as “blocked” until the next successful session handshake so we never hammer the transport with retries after DERP (or Tailscale Serve/Funnel) closes the socket due to payload size.
-8. **Chunk negotiation** — every outbound `history.sync.request` / `conversation.list.request` must include the client’s current byte limit; server responders (`HistoryClientActor` on Mac + realtime routes) must split their replies accordingly so uploads and downloads agree on the 900 KiB ceiling. The server never caches those numbers per client—каждый запрос передаёт актуальный потолок.
-9. **Outbound text clamp** — вынесено в `docs/tasks/text-editor-length.md`.
-10. **STT autosubmit cap** — вынесено в `docs/tasks/stt-autosubmit.md`.
+1. [x] **History chunks** — `HistoryClientActor.executeSync` should break the durable message list into byte-size-constrained chunks (single ceiling) and send multiple `HistorySyncRequestEvent`s per conversation. Include the `ConversationSnapshot` only once (first chunk) to keep later frames small.
+2. [ ] **Cursor progression** — after each `history.sync.response`, advance the cursor and emit a follow-up request if more messages remain. Ensure we still honor `SessionPolicy.requestTimeout` per chunk.
+3. [ ] **Conversation list batching** — `ConversationCommandsClient.requestList` currently forwards the entire `conversation.list.response` (all metadata + latest activity) as a single websocket frame. Introduce chunking so big inboxes don’t breach Serve’s limit. UI should show partial results while additional pages stream in.
+4. [ ] **Server compatibility** — `RealtimeRoutes.handleHistorySyncRequest` already accepts arbitrary subsets, and list handlers can accept `pageToken` or cursor metadata. Add coverage confirming multiple sequential requests append data correctly and don’t re-send duplicates.
+5. [ ] **Transport discipline** — stay on the shared websocket transport; no REST fallback. All chunk dispatching must reuse the lease from `CapabilitySessionsClient` so retries/buffers stay aligned.
+6. [ ] **Unit tests** — add coverage in `HistoryClient`/`HistoryPipeline` and `ChatListFeature`/`ConversationCommandsClient` tests that large histories or chat lists (> chunk size) result in multiple requests and that a proxy-enforced size cap no longer causes the session to drop. Include verification that `conversation` snapshots ship only once per history sync.
+7. [ ] **Disconnect guardrails** — if any sync/list refresh sees `RealtimeSessionEvent.disconnected`, mark that conversation as “blocked” until the next successful session handshake so we never hammer the transport with retries after DERP (or Tailscale Serve/Funnel) closes the socket due to payload size.
+8. [ ] **Chunk negotiation** — every outbound `history.sync.request` / `conversation.list.request` must include the client’s current byte limit; server responders (`HistoryClientActor` on Mac + realtime routes) must split their replies accordingly so uploads and downloads agree on the 900 KiB ceiling. The server never caches those numbers per client—каждый запрос передаёт актуальный потолок.
+9. [ ] **Outbound text clamp** — вынесено в `docs/tasks/text-editor-length.md`.
+10. [ ] **STT autosubmit cap** — вынесено в `docs/tasks/stt-autosubmit.md`.
 
 ### Follow-ups / considerations
 
