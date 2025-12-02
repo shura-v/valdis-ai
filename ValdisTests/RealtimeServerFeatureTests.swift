@@ -231,15 +231,8 @@ final class RealtimeServerFeatureTests: XCTestCase {
             case stop
         }
 
-        enum ConnectionCall: Equatable, Sendable {
-            case installRetry
-            case setConnecting(Int?)
-            case setConnected(Int?)
-        }
-
         let port = 9_001
         let clientCalls = LockedValue<[ClientCall]>([])
-        let connectionCalls = LockedValue<[ConnectionCall]>([])
 
         let serverClient = RealtimeServerClient(
             configure: { configuration in
@@ -265,28 +258,6 @@ final class RealtimeServerFeatureTests: XCTestCase {
             }
         )
 
-        let connectionClient = RealtimeServerConnectionClient(
-            installRetryAction: { _ in
-                connectionCalls.withValue { value in
-                    value.append(.installRetry)
-                }
-            },
-            clearRetryAction: {},
-            setIdle: {},
-            setConnecting: { port in
-                connectionCalls.withValue { value in
-                    value.append(.setConnecting(port))
-                }
-            },
-            setDisconnecting: { _ in },
-            setConnected: { port in
-                connectionCalls.withValue { value in
-                    value.append(.setConnected(port))
-                }
-            },
-            setError: { _, _ in }
-        )
-
         let initialSettings = AppSettingsFeature.State(
             isLocalRealtimeServerEnabled: true,
             realtimeLocalServerPort: port
@@ -302,7 +273,6 @@ final class RealtimeServerFeatureTests: XCTestCase {
             RealtimeServerFeature()
         } withDependencies: { dependencies in
             dependencies.realtimeServerClient = serverClient
-            dependencies.realtimeServerConnection = connectionClient
             dependencies.uuid = IdGenerator { expectedTransitionID }
         }
 
@@ -317,6 +287,18 @@ final class RealtimeServerFeatureTests: XCTestCase {
             state.pendingSnapshot = nil
             state.isExecuting = true
             state.activeTransition = expectedTransition
+        }
+
+        await store.receive(.connectionStatusChanged(.connecting(port))) { state in
+            state.connectionView.status = .connecting
+            state.connectionView.lastAttemptPort = port
+            state.connectionView.lastFailure = nil
+        }
+
+        await store.receive(.connectionStatusChanged(.connected(port))) { state in
+            state.connectionView.status = .connected
+            state.connectionView.lastAttemptPort = port
+            state.connectionView.lastFailure = nil
         }
 
         await store.receive(
@@ -341,16 +323,6 @@ final class RealtimeServerFeatureTests: XCTestCase {
             ]
         )
 
-        let recordedConnection = connectionCalls.get()
-        XCTAssertEqual(
-            recordedConnection,
-            [
-                .installRetry,
-                .setConnecting(port),
-                .setConnected(port)
-            ]
-        )
-
         let disappear = await store.send(.onDisappear) { state in
             state.subscriberCount = 0
             state.lastHandledTaskNonce = nil
@@ -367,12 +339,6 @@ final class RealtimeServerFeatureTests: XCTestCase {
             case stop
         }
 
-        enum ConnectionCall: Equatable, Sendable {
-            case installRetry
-            case setConnecting(Int?)
-            case error(domain: String, code: Int, message: String, attemptedPort: Int?)
-        }
-
         let port = 8_888
         let error = RealtimeServerError(
             message: "Bind failed",
@@ -382,7 +348,6 @@ final class RealtimeServerFeatureTests: XCTestCase {
             domain: "TestDomain"
         )
         let clientCalls = LockedValue<[ClientCall]>([])
-        let connectionCalls = LockedValue<[ConnectionCall]>([])
 
         let serverClient = RealtimeServerClient(
             configure: { configuration in
@@ -408,35 +373,6 @@ final class RealtimeServerFeatureTests: XCTestCase {
             }
         )
 
-        let connectionClient = RealtimeServerConnectionClient(
-            installRetryAction: { _ in
-                connectionCalls.withValue { value in
-                    value.append(.installRetry)
-                }
-            },
-            clearRetryAction: {},
-            setIdle: {},
-            setConnecting: { port in
-                connectionCalls.withValue { value in
-                    value.append(.setConnecting(port))
-                }
-            },
-            setDisconnecting: { _ in },
-            setConnected: { _ in },
-            setError: { nsError, attemptedPort in
-                connectionCalls.withValue { value in
-                    value.append(
-                        .error(
-                            domain: nsError.domain,
-                            code: nsError.code,
-                            message: nsError.localizedDescription,
-                            attemptedPort: attemptedPort
-                        )
-                    )
-                }
-            }
-        )
-
         let initialSettings = AppSettingsFeature.State(
             isLocalRealtimeServerEnabled: true,
             realtimeLocalServerPort: port
@@ -452,7 +388,6 @@ final class RealtimeServerFeatureTests: XCTestCase {
             RealtimeServerFeature()
         } withDependencies: { dependencies in
             dependencies.realtimeServerClient = serverClient
-            dependencies.realtimeServerConnection = connectionClient
             dependencies.uuid = IdGenerator { expectedTransitionID }
         }
 
@@ -469,12 +404,24 @@ final class RealtimeServerFeatureTests: XCTestCase {
             state.activeTransition = expectedTransition
         }
 
+        await store.receive(.connectionStatusChanged(.connecting(port))) { state in
+            state.connectionView.status = .connecting
+            state.connectionView.lastAttemptPort = port
+            state.connectionView.lastFailure = nil
+        }
+
         let expectedFailure = RealtimeServerFeature.TransitionFailure(
             domain: error.domain ?? "RealtimeServer",
             code: error.code ?? -1,
             message: error.message,
             detail: error.detail
         )
+
+        await store.receive(.connectionStatusChanged(.failed(expectedFailure, port))) { state in
+            state.connectionView.status = .error
+            state.connectionView.lastAttemptPort = port
+            state.connectionView.lastFailure = expectedFailure
+        }
 
         await store.receive(
             .transitionFinished(
@@ -498,21 +445,6 @@ final class RealtimeServerFeatureTests: XCTestCase {
             ]
         )
 
-        let recordedConnection = connectionCalls.get()
-        XCTAssertEqual(
-            recordedConnection,
-            [
-                .installRetry,
-                .setConnecting(port),
-                .error(
-                    domain: error.domain ?? "RealtimeServer",
-                    code: error.code ?? -1,
-                    message: error.message,
-                    attemptedPort: port
-                )
-            ]
-        )
-
         let disappear = await store.send(.onDisappear) { state in
             state.subscriberCount = 0
             state.lastHandledTaskNonce = nil
@@ -522,59 +454,59 @@ final class RealtimeServerFeatureTests: XCTestCase {
         await store.finish()
     }
 
-    func testRealtimeServerConnectionClientLiveUpdatesContext() async {
-        let context = RealtimeServerConnectionContext()
-        let client = RealtimeServerConnectionClient.live(context: context)
+    func testSettingsChangeMatchingActiveTransitionIsIgnored() async {
+        let settings = AppSettingsFeature.State(
+            isLocalRealtimeServerEnabled: true,
+            realtimeLocalServerPort: 9_123
+        )
+        let snapshot = RealtimeServerFeature.SettingsSnapshot(settings: settings)
+        let transitionID = UUID(uuidString: "00000000-0000-0000-0000-0000000000B1")!
+        let activeTransition = RealtimeServerFeature.ActiveTransition(
+            id: transitionID,
+            mode: snapshot.makeDesiredMode()
+        )
 
-        await client.installRetryAction {
-            XCTFail("retry should not be invoked automatically")
+        var initialState = RealtimeServerFeature.State()
+        initialState.subscriberCount = 1
+        initialState.isExecuting = true
+        initialState.activeTransition = activeTransition
+        initialState.lastSnapshot = snapshot
+
+        let store = TestStore(initialState: initialState) {
+            RealtimeServerFeature()
         }
 
-        let hasRetry = context.retryAction != nil
-        XCTAssertTrue(hasRetry)
+        await store.send(.settingsChanged(snapshot))
 
-        let connectingPort = 9_001
-        await client.setConnecting(connectingPort)
-        let statusAfterConnecting = context.status
-        let attemptAfterConnecting = context.lastAttemptPort
-        let errorAfterConnecting = context.lastError
-        XCTAssertEqual(statusAfterConnecting, .connecting)
-        XCTAssertEqual(attemptAfterConnecting, connectingPort)
-        XCTAssertNil(errorAfterConnecting)
+        XCTAssertEqual(store.state.activeTransition, activeTransition)
+        XCTAssertTrue(store.state.isExecuting)
+        XCTAssertNil(store.state.pendingSnapshot)
 
-        let currentPort = 9_002
-        await client.setDisconnecting(currentPort)
-        let statusAfterDisconnecting = context.status
-        let attemptAfterDisconnecting = context.lastAttemptPort
-        XCTAssertEqual(statusAfterDisconnecting, .disconnecting)
-        XCTAssertEqual(attemptAfterDisconnecting, currentPort)
-
-        await client.setConnected(currentPort)
-        let statusAfterConnected = context.status
-        let attemptAfterConnected = context.lastAttemptPort
-        XCTAssertEqual(statusAfterConnected, .connected)
-        XCTAssertEqual(attemptAfterConnected, currentPort)
-
-        let nsError = NSError(domain: "TestDomain", code: 7, userInfo: [NSLocalizedDescriptionKey: "Boom"])
-        await client.setError(nsError, 9_003)
-        let statusAfterError = context.status
-        let errorAfterError = context.lastError as NSError?
-        let attemptAfterError = context.lastAttemptPort
-        XCTAssertEqual(statusAfterError, .error)
-        XCTAssertEqual(errorAfterError?.domain, "TestDomain")
-        XCTAssertEqual(errorAfterError?.code, 7)
-        XCTAssertEqual(attemptAfterError, 9_003)
-
-        await client.setIdle()
-        let statusAfterIdle = context.status
-        let attemptAfterIdle = context.lastAttemptPort
-        let errorAfterIdle = context.lastError
-        XCTAssertEqual(statusAfterIdle, .idle)
-        XCTAssertNil(attemptAfterIdle)
-        XCTAssertNil(errorAfterIdle)
-
-        await client.clearRetryAction()
-        let retryAfterClear = context.retryAction
-        XCTAssertNil(retryAfterClear)
+        await store.finish()
     }
+
+    func testSettingsChangeMatchingPendingSnapshotIsIgnored() async {
+        let settings = AppSettingsFeature.State(
+            isLocalRealtimeServerEnabled: true,
+            realtimeLocalServerPort: 9_456
+        )
+        let snapshot = RealtimeServerFeature.SettingsSnapshot(settings: settings)
+
+        var initialState = RealtimeServerFeature.State()
+        initialState.subscriberCount = 1
+        initialState.isExecuting = true
+        initialState.pendingSnapshot = snapshot
+
+        let store = TestStore(initialState: initialState) {
+            RealtimeServerFeature()
+        }
+
+        await store.send(.settingsChanged(snapshot))
+
+        XCTAssertEqual(store.state.pendingSnapshot, snapshot)
+        XCTAssertTrue(store.state.isExecuting)
+
+        await store.finish()
+    }
+
 }
