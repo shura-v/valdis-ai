@@ -16,6 +16,7 @@ final class RealtimeRoutes: @unchecked Sendable {
         realtime.context.capabilitySessionRegistry
     }
     private let logger = Logger(label: "RealtimeRoutes")
+    private let realtimePayloadLimitBytes: Int
     @MainActor private var processedItemRequestIDs: [UUID: Set<UUID>] = [:]
     @MainActor private var processedResponseRequestIDs: [UUID: Set<UUID>] = [:]
     private var registryEventsTask: Task<Void, Never>?
@@ -24,11 +25,13 @@ final class RealtimeRoutes: @unchecked Sendable {
     init(
         storage: Storage,
         realtimeDeps: RealtimeDependencies,
-        localMessageFacet: LocalMessageFacetClient
+        localMessageFacet: LocalMessageFacetClient,
+        realtimePayloadLimitBytes: Int = SessionPolicy.defaultRealtimePayloadLimitBytes
     ) {
         self.storage = storage
         self.realtime = realtimeDeps
         self.localMessageFacet = localMessageFacet
+        self.realtimePayloadLimitBytes = realtimePayloadLimitBytes
         registryEventsTask = Task { [weak self] in
             await self?.observeCapabilityRegistryEvents()
         }
@@ -539,15 +542,24 @@ final class RealtimeRoutes: @unchecked Sendable {
         do {
             let snapshots = try await storage.conversations.listOrderedByActivity()
             let dto = snapshots.map(ConversationDTO.init)
-            let result = ConversationListResponseEvent(
-                request_id: event.request_id,
+            let chunker = ConversationListChunker(payloadLimit: realtimePayloadLimitBytes)
+            let responses = try chunker.chunk(
+                requestID: event.request_id,
                 conversations: dto
             )
-            try await ws.emit(
-                result,
-                logger: logger,
-                metadata: ["requestId": .string(event.request_id.uuidString)]
-            )
+            for (index, response) in responses.enumerated() {
+                let metadata: Logger.Metadata = [
+                    "requestId": .string(event.request_id.uuidString),
+                    "chunkIndex": .stringConvertible(index),
+                    "chunkSize": .stringConvertible(response.conversations.count),
+                    "hasMore": .stringConvertible(response.has_more)
+                ]
+                try await ws.emit(
+                    response,
+                    logger: logger,
+                    metadata: metadata
+                )
+            }
         } catch {
             await emitError(
                 "Failed to list conversations",

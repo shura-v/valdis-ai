@@ -40,6 +40,17 @@ struct ChatListFeature {
     struct ConversationListResponse: Equatable {
         var requestId: UUID
         var conversations: [ConversationDTO]
+        var hasMore: Bool
+
+        init(
+            requestId: UUID,
+            conversations: [ConversationDTO],
+            hasMore: Bool = false
+        ) {
+            self.requestId = requestId
+            self.conversations = conversations
+            self.hasMore = hasMore
+        }
     }
 
     struct ConversationListError: Equatable {
@@ -122,9 +133,14 @@ struct ChatListFeature {
                 guard response.requestId == state.pendingRequestId else {
                     return .none
                 }
-                state.pendingRequestId = nil
+                let isFinalChunk = response.hasMore == false
                 state.hasLoadedConversationList = true
-                state.status = .idle
+                if isFinalChunk {
+                    state.pendingRequestId = nil
+                    state.status = .idle
+                } else {
+                    state.status = .loading
+                }
                 let conversations = self.conversations
                 let logger = self.logger
                 return .run { _ in
@@ -194,9 +210,11 @@ struct ChatListFeature {
                     state.status = .loading
                 }
 
+                let shouldStreamFromRemote = isConnected
+
                 var effects: [Effect<Action>] = []
 
-                if isConnected {
+                if shouldStreamFromRemote {
                     let logger = self.logger
                     effects.append(
                         .run { _ in
@@ -222,7 +240,8 @@ struct ChatListFeature {
                                 .listResponse(
                                     ConversationListResponse(
                                         requestId: requestId,
-                                        conversations: dtos
+                                        conversations: dtos,
+                                        hasMore: shouldStreamFromRemote
                                     )
                                 )
                             )
