@@ -1,3 +1,9 @@
+## 2025-12-03 06:47 – Per-provider payload limits
+
+- Introduced `ProviderInstanceParams` so each provider stores an opaque, Codable params payload; server-backed entries now persist their realtime payload ceiling there and scope retries/chunking via the provider snapshot rather than a global setting.
+- `ServerBackedSetupFeature`/view expose the payload limit in KiB, persist edits through the new params channel, and hydrate the setup form from existing provider data; a new regression test (`ServerBackedSetupFeatureTests.testSubmitPersistsPayloadLimit`) verifies the value is saved.
+- History sync and chat list flows now resolve the payload limit from the selected provider snapshot, keeping chunking consistent per instance; guidance copy points users to the provider setup flow when retries fail.
+
 ## 2025-12-03 03:37 – Manual retry UX
 
 - `HistoryClient` now exposes a manual retry path so blocked histories can be unblocked once; `ChatConversationFeature` tracks when transport failures occur and surfaces a dedicated retry banner/error message that instructs users to lower the realtime payload limit in Settings if retries keep failing.

@@ -266,7 +266,8 @@ private extension CapabilitySetupFeature {
                     .init(
                         instanceId: provider.id,
                         baseURL: provider.baseURL,
-                        isPersisted: provider.baseURL.nonEmpty != nil
+                        isPersisted: provider.baseURL.nonEmpty != nil,
+                        payloadLimitBytes: provider.params.realtimePayloadLimitBytes
                     )
                 )
 

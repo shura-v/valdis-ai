@@ -95,7 +95,8 @@ actor ProviderInstanceRepo {
         baseURL: String? = nil,
         authKind: AuthKind? = nil,
         secret: String? = nil,
-        secretSynchronizable: Bool? = nil
+        secretSynchronizable: Bool? = nil,
+        params: ProviderInstanceParams? = nil
     ) -> UUID? {
         guard let inst = get(id: id) else { return nil }
 
@@ -118,6 +119,12 @@ actor ProviderInstanceRepo {
 
         if let kind = authKind {
             inst.authKind = kind
+        }
+
+        if let params {
+            var normalized = params
+            normalized.realtimePayloadLimitBytes = max(normalized.realtimePayloadLimitBytes, 1)
+            inst.params = normalized
         }
 
         inst.touch()

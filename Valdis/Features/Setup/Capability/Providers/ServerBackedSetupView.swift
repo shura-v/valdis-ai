@@ -24,6 +24,7 @@ struct ServerBackedSetupView: View {
             if store.showsPortField {
                 portField
             }
+            payloadLimitField
             actionRow
         }
     }
@@ -81,6 +82,33 @@ struct ServerBackedSetupView: View {
             if store.portValue != ServerBackedSetupFeature.defaultPort {
                 Button("Set default") {
                     store.send(.setPortToDefault)
+                }
+                .font(.caption)
+                .controlSize(.small)
+                .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var payloadLimitField: some View {
+        HStack(spacing: 8) {
+            TextField(
+                "Payload limit (KiB)",
+                text: Binding(
+                    get: { store.payloadLimit },
+                    set: { store.send(.setPayloadLimit($0)) }
+                )
+            )
+            .frame(maxWidth: .infinity)
+            .submitLabel(.done)
+            #if os(iOS)
+                .keyboardType(.numberPad)
+            #endif
+            .onSubmit { store.send(.submit) }
+
+            if Int(store.payloadLimit) != ServerBackedSetupFeature.defaultPayloadLimitKiB {
+                Button("Set default") {
+                    store.send(.setPayloadLimitToDefault)
                 }
                 .font(.caption)
                 .controlSize(.small)

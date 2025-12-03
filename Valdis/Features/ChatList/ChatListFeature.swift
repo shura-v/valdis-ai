@@ -4,7 +4,7 @@ import Logging
 
 enum ChatListFeatureCopy {
     static let transportRetryGuidance =
-        "Chat list sync is blocked. Lower the realtime payload limit in Settings and try again."
+        "Chat list sync is blocked. Lower the realtime payload limit in provider setup and try again."
 }
 
 @Reducer
@@ -236,6 +236,8 @@ struct ChatListFeature {
                 }
 
                 let shouldStreamFromRemote = isConnected
+                let payloadLimitBytes = state.sessionState?.provider?.resolvedRealtimePayloadLimitBytes
+                    ?? sessionPolicy.realtimePayloadLimitBytes
 
                 var effects: [Effect<Action>] = []
 
@@ -245,7 +247,7 @@ struct ChatListFeature {
                         .run { _ in
                             try await conversationCommands.requestList(
                                 requestId,
-                                sessionPolicy.realtimePayloadLimitBytes
+                                payloadLimitBytes
                             )
                         } catch: { error, _ in
                             guard (error as? CancellationError) == nil else { return }
