@@ -5,20 +5,21 @@ struct MultilineTextInput: View {
     @State var placeholderText = "Ask a question…"
     var onSend: () -> Void
     private let maxEditorHeight: CGFloat = 200
+    private let maxEditorLengthBytes: Int = 64 * 1024
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            baseEditor(textBinding: $placeholderText)
+            baseEditor(textBinding: $placeholderText, clampLength: false)
                 .opacity(text.isEmpty ? 0.5 : 0)
                 .allowsHitTesting(false)
 
-            baseEditor(textBinding: $text)
+            baseEditor(textBinding: $text, clampLength: true)
         }
     }
 
     @ViewBuilder
-    private func baseEditor(textBinding: Binding<String>) -> some View {
-        TextEditor(text: textBinding)
+    private func baseEditor(textBinding: Binding<String>, clampLength: Bool) -> some View {
+        let editor = TextEditor(text: textBinding)
             .font(.system(size: AppFonts.conversation))
             .lineSpacing(4)
             .scrollContentBackground(.hidden)
@@ -40,6 +41,41 @@ struct MultilineTextInput: View {
                 }
             #endif
             .onSubmit { trySend() }
+
+        if clampLength {
+            editor
+                .onChange(of: textBinding.wrappedValue) { newValue in
+                    let clamped = clampToEditorLimit(newValue)
+                    if clamped != newValue {
+                        textBinding.wrappedValue = clamped
+                    }
+                }
+        } else {
+            editor
+        }
+    }
+
+    private func clampToEditorLimit(_ value: String) -> String {
+        var byteCount = 0
+        var endIndex = value.unicodeScalars.startIndex
+        var index = endIndex
+
+        while index < value.unicodeScalars.endIndex {
+            let scalar = value.unicodeScalars[index]
+            let scalarBytes = scalar.utf8.count
+            if byteCount + scalarBytes > maxEditorLengthBytes {
+                break
+            }
+            byteCount += scalarBytes
+            endIndex = value.unicodeScalars.index(after: index)
+            index = endIndex
+        }
+
+        if endIndex == value.unicodeScalars.endIndex {
+            return value
+        }
+
+        return String(value.unicodeScalars[..<endIndex])
     }
 
     private func trySend() {
