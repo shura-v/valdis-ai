@@ -1,3 +1,7 @@
+## 2025-12-03 21:39 – Archive chunking tasks
+
+- Moved `docs/tasks/realtime-chunking.md` and `docs/tasks/capability-router-chunks.md` into `docs/tasks/done/` now that both are complete, and refreshed changelog links to point at the archived paths.
+
 ## 2025-12-03 21:34 – Server-backed setup tests
 
 - Aligned `ServerBackedSetupFeatureTests` with the provider payload-limit default so `loadInitial` hydrates the expected KiB value and the suite passes again.
@@ -31,13 +35,13 @@
 
 - `HistoryClient` now exposes a manual retry path so blocked histories can be unblocked once; `ChatConversationFeature` tracks when transport failures occur and surfaces a dedicated retry banner/error message that instructs users to lower the realtime payload limit in Settings if retries keep failing.
 - `ChatListFeature` gained manual retry state plus UI affordance so transport blocks can be cleared explicitly, and repeat disconnects during a manual attempt now yield the same Settings guidance instead of silently re-blocking.
-- Added reducer/UI tests covering both retry flows to lock in the new banner/button behavior, and updated `docs/tasks/realtime-chunking.md` effectively by completing the “Manual retry UX” requirement via this patch.
+- Added reducer/UI tests covering both retry flows to lock in the new banner/button behavior, and updated `docs/tasks/done/realtime-chunking.md` effectively by completing the “Manual retry UX” requirement via this patch.
 
 ## 2025-12-03 02:42 – Realtime chunk negotiation
 
 - `HistorySyncRequestEvent` and `ConversationListRequestEvent` now ship the client’s payload ceiling, and chat list refresher passes the configured limit so every realtime request reuses the same SessionPolicy cap.
 - `RealtimeRoutes.handleHistorySyncRequest` bounds outbound frames via the new `HistorySyncResponseChunker`, and conversation list handlers honor the per-request ceiling; new unit coverage exercises the chunker while history sync state tests assert the negotiated limit travels over the wire.
-- Checked off “Chunk negotiation” in `docs/tasks/realtime-chunking.md`, keeping the live checklist accurate.
+- Checked off “Chunk negotiation” in `docs/tasks/done/realtime-chunking.md`, keeping the live checklist accurate.
 
 ## 2025-12-02 22:00 – History sync chunking
 
