@@ -439,7 +439,14 @@ extension ChatConversationFeature {
                 state.presentedError = nil
                 state.isFlushInFlight = false
             }
-            return .none
+            guard let activeConversationId = state.activeConversationId else {
+                return .none
+            }
+            return resumeResponseAfterHistoryIfNeeded(
+                state: state,
+                conversationId: activeConversationId,
+                promptMode: state.promptMode
+            )
 
         case let ._flushPrepared(conversationId, items):
             let promptMode = state.promptMode

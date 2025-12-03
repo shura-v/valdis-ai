@@ -21,11 +21,17 @@ final class ChatConversationFeatureHistoryTests: XCTestCase {
             $0.chatSelection = .testValue
             $0.localMessageFacet = .testValue
             $0.serverBackedMessageFacet = .testValue
+            $0.storageClient = emptyStorageClient()
         }
 
         await store.send(._historySyncFinished(conversationID, .success)) { state in
             state.presentedError = nil
             state.historyPhase = .idle
+            state.isFlushInFlight = true
+        }
+
+        await store.receive(._flushResolved(conversationID)) { state in
+            state.isFlushInFlight = false
         }
 
         await store.finish()
@@ -46,6 +52,7 @@ final class ChatConversationFeatureHistoryTests: XCTestCase {
             $0.chatSelection = .testValue
             $0.localMessageFacet = .testValue
             $0.serverBackedMessageFacet = .testValue
+            $0.storageClient = emptyStorageClient()
         }
 
         let error = HistorySyncError(message: "history sync failed")
@@ -88,6 +95,7 @@ final class ChatConversationFeatureHistoryTests: XCTestCase {
                 state: { _ in .initial },
                 retryBlockedConversation: { _ in .success }
             )
+            $0.storageClient = emptyStorageClient()
         }
 
         await store.send(.sessionEvent(.connected)) {
@@ -99,4 +107,31 @@ final class ChatConversationFeatureHistoryTests: XCTestCase {
         XCTAssertEqual(historySyncCount.value, 0)
         await store.finish()
     }
+}
+
+private func emptyStorageClient() -> StorageClient {
+    StorageClient(
+        selections: .unimplemented,
+        providerInstances: .unimplemented,
+        installables: .unimplemented,
+        conversations: .unimplemented,
+        tempHistory: StorageTempHistoryClient(
+            createConversation: { _ in },
+            createMessage: { _ in },
+            promoteConversation: { _, _ in },
+            promoteMessage: { _, _ in
+                MessagePromotionResult(
+                    promotedMessageIDs: [],
+                    cursor: MessagePromotionCursor(),
+                    didAdvanceCursor: false
+                )
+            },
+            hasPendingMessages: { _ in false },
+            pendingMessages: { _ in [] },
+            markMessagesAcknowledged: { _ in },
+            deleteConversation: { _ in },
+            deleteMessage: { _ in }
+        ),
+        lastResource: .unimplemented
+    )
 }
