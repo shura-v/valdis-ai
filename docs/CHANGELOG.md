@@ -1,3 +1,9 @@
+## 2025-12-03 02:42 – Realtime chunk negotiation
+
+- `HistorySyncRequestEvent` and `ConversationListRequestEvent` now ship the client’s payload ceiling, and chat list refresher passes the configured limit so every realtime request reuses the same SessionPolicy cap.
+- `RealtimeRoutes.handleHistorySyncRequest` bounds outbound frames via the new `HistorySyncResponseChunker`, and conversation list handlers honor the per-request ceiling; new unit coverage exercises the chunker while history sync state tests assert the negotiated limit travels over the wire.
+- Checked off “Chunk negotiation” in `docs/tasks/realtime-chunking.md`, keeping the live checklist accurate.
+
 ## 2025-12-02 22:00 – History sync chunking
 
 - `HistoryClientActor.executeSync` now slices outbound `history.sync.request` payloads into byte-limited chunks (900 KiB ceiling from `SessionPolicy`), advancing the cursor per response and only attaching the `ConversationSnapshot` to the first frame so later websocket frames remain small.

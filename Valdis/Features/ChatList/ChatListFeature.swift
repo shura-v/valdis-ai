@@ -83,6 +83,7 @@ struct ChatListFeature {
     @Dependency(\.conversations) var conversations
     @Dependency(\.conversationTitleGenerator) var conversationTitleGenerator
     @Dependency(\.uuid) var uuid
+    @Dependency(\.sessionPolicy) var sessionPolicy: SessionPolicy
 
     private let logger = Logger(label: "ChatListFeature")
 
@@ -227,7 +228,10 @@ struct ChatListFeature {
                     let logger = self.logger
                     effects.append(
                         .run { _ in
-                            try await conversationCommands.requestList(requestId)
+                            try await conversationCommands.requestList(
+                                requestId,
+                                sessionPolicy.realtimePayloadLimitBytes
+                            )
                         } catch: { error, _ in
                             guard (error as? CancellationError) == nil else { return }
                             logger.debug(
