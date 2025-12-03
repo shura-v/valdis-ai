@@ -9,7 +9,7 @@
 - **No gold-plating.** Every edit must serve the current task directly. Do not introduce extra layers “just in case”; unnecessary patterns slow us down and hide bugs.
 - **No implicit caches.** Never add caching or reuse short-circuits (skipping work because “we already have data”) unless the user explicitly asks for it; prefer re-running the flow even if it costs extra work.
 - Never pull legacy APIs or temporary adapters into new architecture work; build against the target entities and mark legacy touchpoints for removal.
-- Do NOT create new entities if you can reuse the old ones.
+- Do NOT create new entities if you can reuse the old ones (i.e., avoid duplicating models/reducers/behaviors when an existing type can be extended; this is not a mandate to preserve stored values or “legacy” defaults).
 - **Client-first bias.** Optimize for the single end-user experience, even if it increases work on the local “server” process. Do not add extra guardrails or dedup layers “just in case” when the upstream contract already guarantees correctness; redundancy that hurts UX is forbidden.
 - **Swift 6 baseline.** Enforce strict `Sendable`, actor isolation, modern concurrency.
 - **Patch etiquette.** Make the smallest diff; no refactors/renames/new files unless requested. Treat warnings as errors (`-warn-concurrency` clean). Prefer explicit types when the compiler reports ambiguity.

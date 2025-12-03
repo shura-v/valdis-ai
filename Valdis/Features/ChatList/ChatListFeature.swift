@@ -47,6 +47,10 @@ struct ChatListFeature {
         var isConnected: Bool {
             sessionState?.isConnected ?? false
         }
+
+        var shouldSyncConversations: Bool {
+            sessionState?.conversationAuthority?.isServerBacked == true && isConnected
+        }
     }
 
     struct ConversationListResponse: Equatable {
@@ -207,6 +211,7 @@ struct ChatListFeature {
                 return .cancel(id: CancelID.titleGeneration(id))
 
             case let ._startListRequest(forceLoadingState):
+                guard state.shouldSyncConversations else { return .none }
                 let isManualRetry = state.isManualTransportRetryInFlight
                 guard state.isTransportBlocked == false || isManualRetry else {
                     logger.debug("conversation_list_request_blocked_transport")
@@ -258,15 +263,6 @@ struct ChatListFeature {
                             let dtos = snapshots.map(ConversationDTO.init)
                             if shouldStreamFromRemote {
                                 try await conversations.importConversations(dtos)
-                            } else {
-                                await send(
-                                    .listResponse(
-                                        ConversationListResponse(
-                                            requestId: requestId,
-                                            conversations: dtos
-                                        )
-                                    )
-                                )
                             }
                         } catch {
                             guard Task.isCancelled == false else { return }
@@ -329,6 +325,7 @@ struct ChatListFeature {
         state: inout State,
         forceLoadingState: Bool
     ) -> Effect<Action> {
+        guard state.shouldSyncConversations else { return .none }
         guard state.isTransportBlocked == false || state.isManualTransportRetryInFlight else { return .none }
         return .send(._startListRequest(forceLoadingState: forceLoadingState))
     }
