@@ -298,7 +298,6 @@ private final class HistoryPipelineTestHarness: @unchecked Sendable {
             withTtsSession: { _ in },
             withHistorySession: { _ in },
             historySessionSnapshot: { nil },
-        reset: { _ in },
         updateInventory: { _, _ in },
         refreshInventory: { _ in }
     )

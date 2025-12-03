@@ -45,14 +45,6 @@ final class ChatConversationFeatureGeneralTests: XCTestCase {
         }
 
         await store.send(.sendText("Hello")) {
-            $0.nextBufferedOrder = 1
-            $0.bufferedMessages[messageID] = .init(
-                id: messageID,
-                conversationId: conversationID,
-                payload: .init(text: "Hello", id: messageID),
-                order: 1,
-                createdAt: fixedDate
-            )
             $0.isSending = true
             $0.lastSentMessageId = messageID
         }
@@ -69,7 +61,6 @@ final class ChatConversationFeatureGeneralTests: XCTestCase {
         )
 
         await store.send(.sessionEvent(.conversationItemAdded(event))) {
-            $0.bufferedMessages = [:]
             $0.isSending = false
             $0.lastSentMessageId = nil
         }

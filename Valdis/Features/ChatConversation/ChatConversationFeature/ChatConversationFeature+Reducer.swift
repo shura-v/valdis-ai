@@ -118,16 +118,8 @@ extension ChatConversationFeature {
 
             guard let conversationId else { return .none }
 
-            state.nextBufferedOrder += 1
             let messageId = uuid.next()
             let now = date()
-            state.bufferedMessages[messageId] = .init(
-                id: messageId,
-                conversationId: conversationId,
-                payload: .init(text: normalized, id: messageId),
-                order: state.nextBufferedOrder,
-                createdAt: now
-            )
             let shouldTrackSending = state.shouldSyncHistory
             if shouldTrackSending {
                 state.isSending = true
@@ -141,26 +133,8 @@ extension ChatConversationFeature {
             let createdConversationID = createdConversationId
             let timestamp = now
             let shouldFlushImmediately = state.historyPhase == .idle
-            let historyPhaseDescription = state.historyPhase.logValue
 
             var effects: [Effect<Action>] = []
-
-            let bufferedCountForConversation = state.bufferedMessages
-                .values
-                .filter { $0.conversationId == conversationId }
-                .count
-            sendLogger.debug(
-                "buffer_enqueued",
-                metadata: sendMetadata(
-                    conversationId: conversationId,
-                    extra: [
-                        "message_id": .string(messageId.uuidString.lowercased()),
-                        "history_phase": .string(historyPhaseDescription),
-                        "should_flush_immediately": .bool(shouldFlushImmediately),
-                        "buffered_count": .string("\(bufferedCountForConversation)")
-                    ]
-                )
-            )
 
             effects.append(
                 .run { [
@@ -171,8 +145,7 @@ extension ChatConversationFeature {
                     resolvedConversationID,
                     messageId,
                     normalized,
-                    shouldFlushImmediately,
-                    historyPhaseDescription
+                    shouldFlushImmediately
                 ] send in
                     sendLogger.info(
                         "stage_temp_message_enqueued",
@@ -180,8 +153,7 @@ extension ChatConversationFeature {
                             conversationId: resolvedConversationID,
                             extra: [
                                 "message_id": .string(messageId.uuidString.lowercased()),
-                                "text_length": .string("\(normalized.count)"),
-                                "history_phase": .string(historyPhaseDescription)
+                                "text_length": .string("\(normalized.count)")
                             ]
                         )
                     )
@@ -218,7 +190,6 @@ extension ChatConversationFeature {
                                     conversationId: resolvedConversationID,
                                     extra: [
                                         "message_id": .string(messageId.uuidString.lowercased()),
-                                        "history_phase": .string(historyPhaseDescription),
                                         "should_flush_immediately": .bool(shouldFlushImmediately)
                                     ]
                                 )
@@ -230,7 +201,6 @@ extension ChatConversationFeature {
                                     conversationId: resolvedConversationID,
                                     extra: [
                                         "message_id": .string(messageId.uuidString.lowercased()),
-                                        "history_phase": .string(historyPhaseDescription),
                                         "error": .string(String(describing: error))
                                     ]
                                 )
@@ -266,10 +236,7 @@ extension ChatConversationFeature {
                             "stage_requesting_flush",
                             metadata: sendMetadata(
                                 conversationId: resolvedConversationID,
-                                extra: [
-                                    "message_id": .string(messageId.uuidString.lowercased()),
-                                    "history_phase": .string(historyPhaseDescription)
-                                ]
+                                extra: ["message_id": .string(messageId.uuidString.lowercased())]
                             )
                         )
                         await send(.flushBufferedMessages)
@@ -278,10 +245,7 @@ extension ChatConversationFeature {
                             "stage_waiting_for_history_phase",
                             metadata: sendMetadata(
                                 conversationId: resolvedConversationID,
-                                extra: [
-                                    "message_id": .string(messageId.uuidString.lowercased()),
-                                    "history_phase": .string(historyPhaseDescription)
-                                ]
+                                extra: ["message_id": .string(messageId.uuidString.lowercased())]
                             )
                         )
                     }
@@ -293,53 +257,21 @@ extension ChatConversationFeature {
         case .retryActiveInference:
             guard let conversationId = state.activeConversationId else { return .none }
 
-            var effects: [Effect<Action>] = []
-
             if state.presentedError != nil {
                 state.presentedError = nil
             }
-            let hasConnectedSession = state.hasConnectedSession
-            let isLocalProvider = state.isLocalProvider
-            let promptMode = state.promptMode
-
-            let bufferedMessages = state.bufferedMessages
-                .values
-                .filter { $0.conversationId == conversationId }
-                .sorted(by: { $0.order < $1.order })
-            let buffered = bufferedMessages.map(\.payload)
-
-            if buffered.isEmpty == false {
-                effects.append(
-                    flushEffect(
-                        conversationId: conversationId,
-                        items: buffered,
-                        isConnected: hasConnectedSession,
-                        isLocalProvider: isLocalProvider,
-                        promptMode: state.promptMode
-                    )
-                )
-            } else if let provider = state.provider {
-                if provider.conversationAuthority.isServerBacked {
-                    effects.append(
-                        resumeResponseAfterHistoryIfNeeded(
-                            state: state,
-                            conversationId: conversationId,
-                            promptMode: promptMode
-                        )
-                    )
-                } else {
-                    effects.append(
-                        retryLocalResponse(
-                            state: state,
-                            conversationId: conversationId,
-                            promptMode: promptMode
-                        )
-                    )
+            return .run { [storageClient, conversationId] send in
+                do {
+                    let pending = try await storageClient.tempHistory.pendingMessages(conversationId)
+                    if pending.isEmpty {
+                        await send(._retryActiveInferenceNoPending)
+                    } else {
+                        await send(.flushBufferedMessages)
+                    }
+                } catch {
+                    await send(.flushBufferedMessages)
                 }
             }
-
-            guard effects.isEmpty == false else { return .none }
-            return .merge(effects)
 
         case .retryHistorySync:
             guard let conversationId = state.activeConversationId else { return .none }
@@ -349,6 +281,24 @@ extension ChatConversationFeature {
             state.presentedError = nil
             state.historyPhase = .syncing
             return historySyncEffect(conversationId: conversationId, mode: .manualRetry)
+
+        case ._retryActiveInferenceNoPending:
+            guard let conversationId = state.activeConversationId else { return .none }
+            guard let provider = state.provider else { return .none }
+            let promptMode = state.promptMode
+            if provider.conversationAuthority.isServerBacked {
+                return resumeResponseAfterHistoryIfNeeded(
+                    state: state,
+                    conversationId: conversationId,
+                    promptMode: promptMode
+                )
+            } else {
+                return retryLocalResponse(
+                    state: state,
+                    conversationId: conversationId,
+                    promptMode: promptMode
+                )
+            }
 
         case .requestHistory(shouldFlush: _):
             return .none
@@ -371,12 +321,7 @@ extension ChatConversationFeature {
             sendLogger.debug(
                 "flush_accepted",
                 metadata: sendMetadata(
-                    conversationId: activeConversationId,
-                    extra: [
-                        "buffered_count": .string(
-                            "\(state.bufferedMessages.values.filter { $0.conversationId == activeConversationId }.count)"
-                        )
-                    ]
+                    conversationId: activeConversationId
                 )
             )
             return flushBufferedIfNeeded(state: &state, conversationId: activeConversationId)
@@ -422,7 +367,7 @@ extension ChatConversationFeature {
                 state.lastSentMessageId = nil
                 state.isHistoryManualRetryInFlight = false
                 state.isFlushInFlight = false
-            guard let provider = state.provider else {
+                guard let provider = state.provider else {
                     return flushBufferedIfNeeded(state: &state, conversationId: conversationId)
                 }
                 if provider.conversationAuthority.isServerBacked {
@@ -460,44 +405,26 @@ extension ChatConversationFeature {
             )
             return .merge(effects)
 
-    case let ._localSubmissionFinished(conversationId, messageIds):
-        state.isFlushInFlight = false
-        for messageId in messageIds {
-            state.bufferedMessages.removeValue(forKey: messageId)
-        }
-        guard state.activeConversationId == conversationId else { return .none }
-        state.presentedError = nil
-        if let lastSentMessageId = state.lastSentMessageId,
-           messageIds.contains(lastSentMessageId) {
-            state.isSending = false
-            state.lastSentMessageId = nil
-        }
-        if state.bufferedMessages
-            .values
-            .contains(where: { $0.conversationId == conversationId }),
-           state.historyPhase == .idle {
-            return .send(.flushBufferedMessages)
-        }
-        return .none
+        case let ._localSubmissionFinished(conversationId, messageIds):
+            state.isFlushInFlight = false
+            guard state.activeConversationId == conversationId else { return .none }
+            state.presentedError = nil
+            if let lastSentMessageId = state.lastSentMessageId,
+               messageIds.contains(lastSentMessageId) {
+                state.isSending = false
+                state.lastSentMessageId = nil
+            }
+            return .none
 
-    case let ._serverSubmissionFinished(conversationId, messageIds):
-        state.isFlushInFlight = false
-        for messageId in messageIds {
-            state.bufferedMessages.removeValue(forKey: messageId)
-        }
-        guard state.activeConversationId == conversationId else { return .none }
-        state.presentedError = nil
-        if let lastSentMessageId = state.lastSentMessageId,
-           messageIds.contains(lastSentMessageId) {
-            state.isSending = false
-            state.lastSentMessageId = nil
-        }
-        if state.bufferedMessages
-            .values
-            .contains(where: { $0.conversationId == conversationId }),
-           state.historyPhase == .idle {
-            return .send(.flushBufferedMessages)
-        }
+        case let ._serverSubmissionFinished(conversationId, messageIds):
+            state.isFlushInFlight = false
+            guard state.activeConversationId == conversationId else { return .none }
+            state.presentedError = nil
+            if let lastSentMessageId = state.lastSentMessageId,
+               messageIds.contains(lastSentMessageId) {
+                state.isSending = false
+                state.lastSentMessageId = nil
+            }
             return .none
 
         case let ._flushDeferred(conversationId):
@@ -514,22 +441,23 @@ extension ChatConversationFeature {
             }
             return .none
 
-        case let ._pruneBuffered(conversationId, messageIds):
-            let removable = Set(messageIds)
-            state.bufferedMessages = state.bufferedMessages.filter { id, buffered in
-                guard buffered.conversationId == conversationId else { return true }
-                return removable.contains(id) == false
-            }
-            return .none
+        case let ._flushPrepared(conversationId, items):
+            let promptMode = state.promptMode
+            let hasConnectedSession = state.hasConnectedSession
+            let isLocalProvider = state.isLocalProvider
+            return flushEffect(
+                conversationId: conversationId,
+                items: items,
+                isConnected: hasConnectedSession,
+                isLocalProvider: isLocalProvider,
+                promptMode: promptMode
+            )
 
         case ._localSubmissionFailed(_):
             state.isFlushInFlight = false
             return .none
 
         case let ._conversationCreationFailed(conversationId, message):
-            state.bufferedMessages = state.bufferedMessages.filter {
-                $0.value.conversationId != conversationId
-            }
             if state.activeConversationId == conversationId {
                 state.isSending = false
                 state.lastSentMessageId = nil
