@@ -236,8 +236,6 @@ struct ChatListFeature {
                 }
 
                 let shouldStreamFromRemote = isConnected
-                let payloadLimitBytes = state.sessionState?.provider?.resolvedRealtimePayloadLimitBytes
-                    ?? sessionPolicy.realtimePayloadLimitBytes
 
                 var effects: [Effect<Action>] = []
 
@@ -245,10 +243,7 @@ struct ChatListFeature {
                     let logger = self.logger
                     effects.append(
                         .run { _ in
-                            try await conversationCommands.requestList(
-                                requestId,
-                                payloadLimitBytes
-                            )
+                            try await conversationCommands.requestList(requestId)
                         } catch: { error, _ in
                             guard (error as? CancellationError) == nil else { return }
                             logger.debug(

@@ -106,8 +106,7 @@ final class ChatConversationFeatureGeneralTests: XCTestCase {
         } withDependencies: {
             $0.history = HistoryClient(
                 syncConversation: { _ in .success },
-                state: { _ in .initial },
-                retryBlockedConversation: { _ in .success }
+                state: { _ in .initial }
             )
             $0.chatSelection = .testValue
             $0.chatSettings = .testValue

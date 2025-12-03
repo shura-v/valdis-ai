@@ -24,11 +24,11 @@ struct ServerBackedSetupView: View {
             if store.showsPortField {
                 portField
             }
-            payloadLimitField
             actionRow
+            payloadLimitField
         }
     }
-    
+
     private var endpointBinding: Binding<String> {
         Binding(
             get: { store.host },

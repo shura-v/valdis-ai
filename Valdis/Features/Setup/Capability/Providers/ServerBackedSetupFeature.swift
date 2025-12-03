@@ -21,7 +21,7 @@ private enum ServerBackedSetupError: LocalizedError, Sendable {
 struct ServerBackedSetupFeature {
     static let defaultPort = ProviderDefaults.LLM.ServerBacked.defaultPort
     static let defaultPayloadLimitKiB = max(SessionPolicy.defaultRealtimePayloadLimitBytes / 1024, 1)
-    
+
     private enum CancelID: Hashable {
         case probe
     }

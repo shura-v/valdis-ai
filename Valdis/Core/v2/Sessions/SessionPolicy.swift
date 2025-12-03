@@ -25,9 +25,6 @@ struct SessionPolicy: Equatable, Sendable {
     var requestTimeout: Duration
     var retryPolicy: RetryPolicy
     var periodicProbeInterval: Duration?
-    var realtimePayloadLimitBytes: Int
-
-    static let defaultRealtimePayloadLimitBytes = 900 * 1024
 
     init(
         eventBufferLimit: Int = 128,
@@ -36,8 +33,7 @@ struct SessionPolicy: Equatable, Sendable {
         missedPingLimit: Int = 2,
         requestTimeout: Duration = .seconds(10),
         retryPolicy: RetryPolicy = RetryPolicy(),
-        periodicProbeInterval: Duration? = .seconds(10),
-        realtimePayloadLimitBytes: Int = SessionPolicy.defaultRealtimePayloadLimitBytes
+        periodicProbeInterval: Duration? = .seconds(10)
     ) {
         self.eventBufferLimit = eventBufferLimit
         self.reconnectDelay = reconnectDelay
@@ -46,6 +42,5 @@ struct SessionPolicy: Equatable, Sendable {
         self.requestTimeout = requestTimeout
         self.retryPolicy = retryPolicy
         self.periodicProbeInterval = periodicProbeInterval
-        self.realtimePayloadLimitBytes = realtimePayloadLimitBytes
     }
 }
