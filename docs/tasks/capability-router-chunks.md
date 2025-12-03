@@ -15,7 +15,7 @@ Goal: move chunking logic entirely into the server-backed capability router on t
 
 ### Steps
 
-1. Revert HistoryClient/ChatList/related UI code to `main` behavior if not already done.
+1. ✅ Revert HistoryClient/ChatList/related UI code to `main` behavior if not already done. - DONE
 2. Implement client capability chunker:
    - Read provider limit from params.
    - Split outbound history/list payloads into <= limit frames, adding metadata for reassembly.

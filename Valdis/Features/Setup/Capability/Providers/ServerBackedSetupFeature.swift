@@ -20,7 +20,7 @@ private enum ServerBackedSetupError: LocalizedError, Sendable {
 @Reducer
 struct ServerBackedSetupFeature {
     static let defaultPort = ProviderDefaults.LLM.ServerBacked.defaultPort
-    static let defaultPayloadLimitKiB = max(SessionPolicy.defaultRealtimePayloadLimitBytes / 1024, 1)
+    static let defaultPayloadLimitKiB = ProviderDefaults.LLM.ServerBacked.defaultRealtimePayloadLimitBytes / 1024
 
     private enum CancelID: Hashable {
         case probe
@@ -160,12 +160,12 @@ struct ServerBackedSetupFeature {
         case .reset:
             state = State()
             state.hydrate(baseURL: "")
-            state.hydratePayloadLimit(bytes: SessionPolicy.defaultRealtimePayloadLimitBytes)
+            state.hydratePayloadLimit(bytes: ProviderDefaults.LLM.ServerBacked.defaultRealtimePayloadLimitBytes)
             return .merge(
                 .cancel(id: CancelID.probe)
             )
 
-        case let .loadInitial(payload):
+        case .loadInitial(let payload):
             state = State()
             state.instanceId = payload.instanceId
             state.hydrate(baseURL: payload.baseURL)
@@ -181,14 +181,14 @@ struct ServerBackedSetupFeature {
 
             return cancelEffects
 
-        case let .setHost(rawValue):
+        case .setHost(let rawValue):
             let sanitized = ServerBackedEndpoint.sanitizeHostInput(rawValue)
             if state.host != sanitized {
                 state.host = sanitized
             }
             return .cancel(id: CancelID.probe)
 
-        case let .setPort(rawValue):
+        case .setPort(let rawValue):
             let filtered = rawValue.filter { $0.isNumber }
             if state.port != filtered {
                 state.port = filtered
@@ -202,7 +202,7 @@ struct ServerBackedSetupFeature {
             }
             return .cancel(id: CancelID.probe)
 
-        case let .setPayloadLimit(rawValue):
+        case .setPayloadLimit(let rawValue):
             let filtered = rawValue.filter { $0.isNumber }
             if state.payloadLimit != filtered {
                 state.payloadLimit = filtered
@@ -247,7 +247,7 @@ struct ServerBackedSetupFeature {
             }
 
             let configurationBaseURL = endpoint.baseURL.absoluteString
-            let payloadLimitBytes = state.payloadLimitBytesValue ?? SessionPolicy.defaultRealtimePayloadLimitBytes
+            let payloadLimitBytes = state.payloadLimitBytesValue
             let storageClient = self.storageClient
 
             return .run { [instanceId, configurationBaseURL, storageClient, payloadLimitBytes] send in
@@ -258,7 +258,10 @@ struct ServerBackedSetupFeature {
                         throw ServerBackedSetupError.missingEndpoint
                     }
 
-                    let params = ProviderInstanceParams(realtimePayloadLimitBytes: payloadLimitBytes)
+                    let params = ProviderInstanceParams(
+                        realtimePayloadLimitBytes: payloadLimitBytes
+                            ?? ProviderDefaults.LLM.ServerBacked.defaultRealtimePayloadLimitBytes
+                    )
                     _ = await storageClient.providerInstances.edit(
                         StorageProviderInstanceEdit(
                             id: instanceId,
@@ -273,11 +276,14 @@ struct ServerBackedSetupFeature {
                         throw ServerBackedSetupError.missingEndpoint
                     }
 
-                    let didChangeBaseURL = previousSnapshot.map { previous in
-                        previous.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
-                            .caseInsensitiveCompare(snapshot.baseURL.trimmingCharacters(in: .whitespacesAndNewlines))
-                            != .orderedSame
-                    } ?? false
+                    let didChangeBaseURL =
+                        previousSnapshot.map { previous in
+                            previous.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+                                .caseInsensitiveCompare(
+                                    snapshot.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+                                )
+                                != .orderedSame
+                        } ?? false
 
                     await storageClient.selections.apply(
                         StorageSelectionWrite(
@@ -327,21 +333,21 @@ struct ServerBackedSetupFeature {
             }
             .cancellable(id: CancelID.probe, cancelInFlight: true)
 
-        case let .response(response):
+        case .response(let response):
             guard state.instanceId == response.instanceId else { return .none }
 
             switch response {
             case .progress:
                 return .none
 
-            case let .failed(_, error):
+            case .failed(_, let error):
                 logger.error(
                     "server_setup_failed",
                     metadata: ["error": .string(error.message)]
                 )
                 return .none
 
-            case let .configured(_, configuration):
+            case .configured(_, let configuration):
                 state.hydrate(baseURL: configuration.baseURL)
                 return .none
             }
@@ -349,8 +355,11 @@ struct ServerBackedSetupFeature {
     }
 
     private static func shortFailureMessage(from error: Error) -> String {
-        if let localized = (error as? LocalizedError)?.errorDescription?.trimmingCharacters(in: .whitespacesAndNewlines),
-           localized.isEmpty == false {
+        if let localized = (error as? LocalizedError)?.errorDescription?.trimmingCharacters(
+            in: .whitespacesAndNewlines
+        ),
+            localized.isEmpty == false
+        {
             return firstLine(from: localized)
         }
 
@@ -372,8 +381,8 @@ struct ServerBackedSetupFeature {
     }
 }
 
-private extension ServerBackedSetupFeature {
-    func resetHistoryArtifacts() async {
+extension ServerBackedSetupFeature {
+    fileprivate func resetHistoryArtifacts() async {
         do {
             try await historySyncStateClient.resetState()
         } catch {
@@ -385,7 +394,6 @@ private extension ServerBackedSetupFeature {
 
     }
 
-
 }
 
 extension ServerBackedSetupFeature.Action {
@@ -396,11 +404,11 @@ extension ServerBackedSetupFeature.Action {
 
         var instanceId: UUID {
             switch self {
-            case let .progress(instanceId, _):
+            case .progress(let instanceId, _):
                 return instanceId
-            case let .failed(instanceId, _):
+            case .failed(let instanceId, _):
                 return instanceId
-            case let .configured(instanceId, _):
+            case .configured(let instanceId, _):
                 return instanceId
             }
         }

@@ -16,7 +16,6 @@ final class RealtimeRoutes: @unchecked Sendable {
         realtime.context.capabilitySessionRegistry
     }
     private let logger = Logger(label: "RealtimeRoutes")
-    private let realtimePayloadLimitBytes: Int
     @MainActor private var processedItemRequestIDs: [UUID: Set<UUID>] = [:]
     @MainActor private var processedResponseRequestIDs: [UUID: Set<UUID>] = [:]
     private var registryEventsTask: Task<Void, Never>?
@@ -26,12 +25,10 @@ final class RealtimeRoutes: @unchecked Sendable {
         storage: Storage,
         realtimeDeps: RealtimeDependencies,
         localMessageFacet: LocalMessageFacetClient,
-        realtimePayloadLimitBytes: Int = SessionPolicy.defaultRealtimePayloadLimitBytes
     ) {
         self.storage = storage
         self.realtime = realtimeDeps
         self.localMessageFacet = localMessageFacet
-        self.realtimePayloadLimitBytes = realtimePayloadLimitBytes
         registryEventsTask = Task { [weak self] in
             await self?.observeCapabilityRegistryEvents()
         }
@@ -500,7 +497,7 @@ final class RealtimeRoutes: @unchecked Sendable {
 
             let payloadLimit = event.payload_limit_bytes > 0
                 ? event.payload_limit_bytes
-                : realtimePayloadLimitBytes
+                : 0
             let chunker = HistorySyncResponseChunker(payloadLimit: payloadLimit)
 
             if outgoing.isEmpty {
@@ -594,7 +591,7 @@ final class RealtimeRoutes: @unchecked Sendable {
             let dto = snapshots.map(ConversationDTO.init)
             let payloadLimit = event.payload_limit_bytes > 0
                 ? event.payload_limit_bytes
-                : realtimePayloadLimitBytes
+                : 0
             let chunker = ConversationListChunker(payloadLimit: payloadLimit)
             let responses = try chunker.chunk(
                 requestID: event.request_id,
