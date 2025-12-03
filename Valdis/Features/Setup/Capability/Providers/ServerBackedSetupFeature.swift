@@ -20,7 +20,8 @@ private enum ServerBackedSetupError: LocalizedError, Sendable {
 @Reducer
 struct ServerBackedSetupFeature {
     static let defaultPort = ProviderDefaults.LLM.ServerBacked.defaultPort
-    static let defaultPayloadLimitKiB = 0
+    static let defaultPayloadLimitBytes = ProviderDefaults.LLM.ServerBacked.defaultRealtimePayloadLimitBytes
+    static let defaultPayloadLimitKiB = defaultPayloadLimitBytes / 1024
 
     private enum CancelID: Hashable {
         case probe
@@ -160,7 +161,7 @@ struct ServerBackedSetupFeature {
         case .reset:
             state = State()
             state.hydrate(baseURL: "")
-            state.hydratePayloadLimit(bytes: 0)
+            state.hydratePayloadLimit(bytes: Self.defaultPayloadLimitBytes)
             return .merge(
                 .cancel(id: CancelID.probe)
             )
