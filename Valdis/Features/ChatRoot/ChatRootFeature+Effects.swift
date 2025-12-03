@@ -84,8 +84,7 @@ extension ChatRootFeature {
                 .listResponse(
                     ChatListFeature.ConversationListResponse(
                         requestId: response.request_id,
-                        conversations: response.conversations,
-                        hasMore: response.has_more
+                        conversations: response.conversations
                     )
                 )
             )

@@ -122,14 +122,14 @@ final class ChatListFeatureTests: XCTestCase {
 
         let expectedError = ChatListFeature.ConversationListError(
             requestId: expectedRequestId,
-            message: "Failed to load chats. Please try again.",
+            message: ChatListFeatureCopy.listLoadFailure,
             type: RealtimeEventType.conversationListRequest.rawValue
         )
 
         await store.receive(.listError(expectedError)) { state in
             state.pendingRequestId = nil
             state.hasLoadedConversationList = false
-            state.status = .error("Failed to load chats. Please try again.")
+            state.status = .error(ChatListFeatureCopy.listLoadFailure)
         }
     }
 
@@ -181,23 +181,12 @@ final class ChatListFeatureTests: XCTestCase {
 
         let expectedResponse = ChatListFeature.ConversationListResponse(
             requestId: expectedRequestId,
-            conversations: [],
-            hasMore: true
+            conversations: []
         )
 
-        await store.receive(.listResponse(expectedResponse)) { state in
-            state.hasLoadedConversationList = true
-            state.status = .loading
-        }
-
-        let finalResponse = ChatListFeature.ConversationListResponse(
-            requestId: expectedRequestId,
-            conversations: [],
-            hasMore: false
-        )
-
-        await store.send(.listResponse(finalResponse)) { state in
+        await store.send(.listResponse(expectedResponse)) { state in
             state.pendingRequestId = nil
+            state.hasLoadedConversationList = true
             state.status = .idle
         }
 
@@ -206,6 +195,66 @@ final class ChatListFeatureTests: XCTestCase {
         XCTAssertEqual(capturedRequest.get(), expectedRequestId)
         let recorded = imported.withValue { $0 }
         XCTAssertEqual(recorded?.count, 0)
+    }
+
+    func testRemoteRequestFailureClearsPendingState() async {
+        enum RequestError: Error { case failed }
+
+        let expectedRequestId = UUID(uuidString: "40000000-0000-0000-0000-000000000000")!
+        let store = TestStore(initialState: ChatListFeature.State()) {
+            ChatListFeature()
+        }
+
+        let provider = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .serverBacked,
+            label: "Provider",
+            baseURL: "https://example.com"
+        )
+        let connectedState = SessionState(
+            capability: .llm,
+            provider: provider,
+            phase: .connected,
+            failure: nil
+        )
+
+        let capturedRequest = LockedValue<UUID?>(nil)
+        store.dependencies.conversationCommands = .init(
+            rename: { _, _ in },
+            delete: { _ in },
+            requestList: { requestId in
+                capturedRequest.set(requestId)
+                throw RequestError.failed
+            }
+        )
+        store.dependencies.conversations.listOrderedByActivity = { [] }
+        store.dependencies.conversations.importConversations = { _ in }
+        store.dependencies.uuid = IdGenerator { expectedRequestId }
+
+        await store.send(.sessionConnectivityChanged(connectedState)) {
+            $0.sessionState = connectedState
+        }
+
+        await store.receive(._startListRequest(forceLoadingState: true)) { state in
+            state.pendingRequestId = expectedRequestId
+            state.status = .loading
+        }
+
+        let expectedError = ChatListFeature.ConversationListError(
+            requestId: expectedRequestId,
+            message: ChatListFeatureCopy.listLoadFailure,
+            type: RealtimeEventType.conversationListRequest.rawValue
+        )
+
+        await store.receive(.listError(expectedError)) { state in
+            state.pendingRequestId = nil
+            state.hasLoadedConversationList = false
+            state.status = .error(ChatListFeatureCopy.listLoadFailure)
+            state.isManualTransportRetryInFlight = false
+        }
+
+        XCTAssertEqual(capturedRequest.get(), expectedRequestId)
     }
 
     func testRenameConfirmedUsesConversationCommands() async {

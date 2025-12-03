@@ -27,6 +27,7 @@ final class ServerBackedSetupFeatureTests: XCTestCase {
             state.port = "8080"
             state.savedHost = "localhost:8080"
             state.savedPort = 8080
+            state.payloadLimit = ServerBackedSetupFeature.defaultPayloadLimitKiB
         }
 
         await store.finish()
@@ -55,6 +56,7 @@ final class ServerBackedSetupFeatureTests: XCTestCase {
             state.port = "8080"
             state.savedHost = "localhost:8080"
             state.savedPort = 8080
+            state.payloadLimit = ServerBackedSetupFeature.defaultPayloadLimitKiB
         }
 
         await store.finish()
@@ -83,6 +85,7 @@ final class ServerBackedSetupFeatureTests: XCTestCase {
             state.port = "8080"
             state.savedHost = "localhost:8080"
             state.savedPort = 8080
+            state.payloadLimit = ServerBackedSetupFeature.defaultPayloadLimitKiB
         }
 
         await store.finish()

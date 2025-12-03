@@ -5,6 +5,7 @@ import Logging
 enum ChatListFeatureCopy {
     static let transportRetryGuidance =
         "Chat list sync is blocked. Lower the realtime payload limit in provider setup and try again."
+    static let listLoadFailure = "Failed to load chats. Please try again."
 }
 
 @Reducer
@@ -51,17 +52,6 @@ struct ChatListFeature {
     struct ConversationListResponse: Equatable {
         var requestId: UUID
         var conversations: [ConversationDTO]
-        var hasMore: Bool
-
-        init(
-            requestId: UUID,
-            conversations: [ConversationDTO],
-            hasMore: Bool = false
-        ) {
-            self.requestId = requestId
-            self.conversations = conversations
-            self.hasMore = hasMore
-        }
     }
 
     struct ConversationListError: Equatable {
@@ -148,17 +138,12 @@ struct ChatListFeature {
                 guard response.requestId == state.pendingRequestId else {
                     return .none
                 }
-                let isFinalChunk = response.hasMore == false
                 state.hasLoadedConversationList = true
-                if isFinalChunk {
-                    state.pendingRequestId = nil
-                    state.status = .idle
-                    if state.isManualTransportRetryInFlight {
-                        state.isTransportBlocked = false
-                        state.isManualTransportRetryInFlight = false
-                    }
-                } else {
-                    state.status = .loading
+                state.pendingRequestId = nil
+                state.status = .idle
+                if state.isManualTransportRetryInFlight {
+                    state.isTransportBlocked = false
+                    state.isManualTransportRetryInFlight = false
                 }
                 let conversations = self.conversations
                 let logger = self.logger
@@ -244,11 +229,21 @@ struct ChatListFeature {
                     effects.append(
                         .run { _ in
                             try await conversationCommands.requestList(requestId)
-                        } catch: { error, _ in
+                        } catch: { error, send in
                             guard (error as? CancellationError) == nil else { return }
                             logger.debug(
                                 "conversation_list_request_failed",
                                 metadata: ["error": .string(String(describing: error))]
+                            )
+                            guard Task.isCancelled == false else { return }
+                            await send(
+                                .listError(
+                                    ConversationListError(
+                                        requestId: requestId,
+                                        message: ChatListFeatureCopy.listLoadFailure,
+                                        type: RealtimeEventType.conversationListRequest.rawValue
+                                    )
+                                )
                             )
                         }
                     )
@@ -261,23 +256,25 @@ struct ChatListFeature {
                             let snapshots = try await conversations.listOrderedByActivity()
                             guard Task.isCancelled == false else { return }
                             let dtos = snapshots.map(ConversationDTO.init)
-                            await send(
-                                .listResponse(
-                                    ConversationListResponse(
-                                        requestId: requestId,
-                                        conversations: dtos,
-                                        hasMore: shouldStreamFromRemote
+                            if shouldStreamFromRemote {
+                                try await conversations.importConversations(dtos)
+                            } else {
+                                await send(
+                                    .listResponse(
+                                        ConversationListResponse(
+                                            requestId: requestId,
+                                            conversations: dtos
+                                        )
                                     )
                                 )
-                            )
+                            }
                         } catch {
                             guard Task.isCancelled == false else { return }
-                            let message = "Failed to load chats. Please try again."
                             await send(
                                 .listError(
                                     ConversationListError(
                                         requestId: requestId,
-                                        message: message,
+                                        message: ChatListFeatureCopy.listLoadFailure,
                                         type: RealtimeEventType.conversationListRequest.rawValue
                                     )
                                 )

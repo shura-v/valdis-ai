@@ -1,3 +1,12 @@
+## 2025-12-03 18:05 – Chat list streaming resets
+
+- `ChatListFeature` now treats transport list responses as finalized payloads; the reducer no longer tracks `hasMore`, local fallbacks import snapshots directly, and remote failures emit `.listError` so pending requests clear when the websocket send fails.
+- Updated `ChatRootFeature` wiring plus the chat list test suite to reflect the non-streaming reducer contract and added coverage for the remote failure path; streaming chunk aggregation stays on the transport layer only.
+
+## 2025-12-03 17:20 – Server-backed setup tests
+
+- Updated `ServerBackedSetupFeatureTests` to expect the hydrated payload limit in KiB so they align with the newly persisted payload defaults and the suite passes again after the payload limit feature shipped.
+
 ## 2025-12-03 06:47 – Per-provider payload limits
 
 - Introduced `ProviderInstanceParams` so each provider stores an opaque, Codable params payload; server-backed entries now persist their realtime payload ceiling there and scope retries/chunking via the provider snapshot rather than a global setting.
