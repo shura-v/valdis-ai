@@ -124,9 +124,7 @@ actor ProviderInstanceRepo {
         }
 
         if let params {
-            var normalized = params
-            normalized.realtimePayloadLimitBytes = max(normalized.realtimePayloadLimitBytes, 1)
-            inst.params = normalized
+            inst.params = params
         }
 
         inst.touch()

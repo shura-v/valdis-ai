@@ -214,7 +214,18 @@ extension ProviderSnapshot {
     }
 
     var realtimePayloadLimitBytes: Int {
-        params.realtimePayloadLimitBytes
+        let limit = params.realtimePayloadLimitBytes
+        if limit > 0 {
+            return limit
+        }
+        if abilityRequiresDefaultLimit {
+            return ProviderDefaults.LLM.ServerBacked.defaultRealtimePayloadLimitBytes
+        }
+        return limit
+    }
+
+    private var abilityRequiresDefaultLimit: Bool {
+        connectionType == .serverBacked
     }
 }
 
