@@ -95,7 +95,7 @@ struct ServerBackedSetupView: View {
             TextField(
                 "Payload limit (KiB)",
                 text: Binding(
-                    get: { store.payloadLimit },
+                    get: { String(store.payloadLimit) },
                     set: { store.send(.setPayloadLimit($0)) }
                 )
             )

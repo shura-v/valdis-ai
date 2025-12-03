@@ -34,8 +34,7 @@ struct ServerBackedSetupFeature {
         var port: String = String(ServerBackedSetupFeature.defaultPort)
         var savedHost: String = ""
         var savedPort: Int?
-        var payloadLimit: String = String(ServerBackedSetupFeature.defaultPayloadLimitKiB)
-        var savedPayloadLimitKiB: Int = ServerBackedSetupFeature.defaultPayloadLimitKiB
+        var payloadLimit: Int = 0
 
         var trimmedHost: String {
             host.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -47,14 +46,6 @@ struct ServerBackedSetupFeature {
 
         var portValue: Int? {
             Int(port)
-        }
-
-        var payloadLimitValue: Int? {
-            Int(payloadLimit)
-        }
-
-        var payloadLimitBytesValue: Int? {
-            payloadLimitValue.map { max($0, 1) * 1024 }
         }
 
         var showsPortField: Bool {
@@ -121,14 +112,11 @@ struct ServerBackedSetupFeature {
             port = String(ServerBackedSetupFeature.defaultPort)
             savedHost = ""
             savedPort = ServerBackedSetupFeature.defaultPort
-            payloadLimit = String(ServerBackedSetupFeature.defaultPayloadLimitKiB)
-            savedPayloadLimitKiB = ServerBackedSetupFeature.defaultPayloadLimitKiB
+            payloadLimit = ServerBackedSetupFeature.defaultPayloadLimitKiB
         }
 
         mutating func hydratePayloadLimit(bytes: Int) {
-            let kiB = max(bytes / 1024, 1)
-            payloadLimit = String(kiB)
-            savedPayloadLimitKiB = kiB
+            payloadLimit = bytes / 1024
         }
     }
 
@@ -205,13 +193,14 @@ struct ServerBackedSetupFeature {
 
         case .setPayloadLimit(let rawValue):
             let filtered = rawValue.filter { $0.isNumber }
-            if state.payloadLimit != filtered {
-                state.payloadLimit = filtered
+            let limit = Int(filtered) ?? 0
+            if state.payloadLimit != limit {
+                state.payloadLimit = limit
             }
             return .none
 
         case .setPayloadLimitToDefault:
-            let defaultValue = String(ServerBackedSetupFeature.defaultPayloadLimitKiB)
+            let defaultValue = ServerBackedSetupFeature.defaultPayloadLimitKiB
             if state.payloadLimit != defaultValue {
                 state.payloadLimit = defaultValue
             }
@@ -248,7 +237,7 @@ struct ServerBackedSetupFeature {
             }
 
             let configurationBaseURL = endpoint.baseURL.absoluteString
-            let payloadLimitBytes = state.payloadLimitBytesValue
+            let payloadLimitBytes = state.payloadLimit * 1024
             let storageClient = self.storageClient
 
             return .run { [instanceId, configurationBaseURL, storageClient, payloadLimitBytes] send in
@@ -259,9 +248,7 @@ struct ServerBackedSetupFeature {
                         throw ServerBackedSetupError.missingEndpoint
                     }
 
-                    let params = ProviderInstanceParams(
-                        realtimePayloadLimitBytes: payloadLimitBytes ?? 0
-                    )
+                    let params = ProviderInstanceParams(realtimePayloadLimitBytes: payloadLimitBytes)
                     _ = await storageClient.providerInstances.edit(
                         StorageProviderInstanceEdit(
                             id: instanceId,
