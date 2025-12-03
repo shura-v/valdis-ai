@@ -34,7 +34,6 @@ final class HistoryClientStateTests: XCTestCase {
             withTtsSession: { _ in },
             withHistorySession: { _ in },
             historySessionSnapshot: { nil },
-            reset: { _ in },
             updateInventory: { _, _ in },
             refreshInventory: { _ in }
         )
@@ -119,7 +118,6 @@ final class HistoryClientStateTests: XCTestCase {
                 await body(historySession)
             },
             historySessionSnapshot: { historySession },
-            reset: { _ in },
             updateInventory: { _, _ in },
             refreshInventory: { _ in }
         )
@@ -237,7 +235,6 @@ final class HistoryClientStateTests: XCTestCase {
             historySessionSnapshot: {
                 await historySessionHolder.get()
             },
-            reset: { _ in },
             updateInventory: { _, _ in },
             refreshInventory: { _ in }
         )
@@ -262,10 +259,10 @@ final class HistoryClientStateTests: XCTestCase {
         continuation.finish()
 
         let status = await syncTask.value
-        XCTAssertEqual(status, .success)
+        XCTAssertEqual(status, HistorySyncStatus.success)
     }
 
-    func testSyncUploadsPendingTempMessages() async throws {
+    func testSyncDoesNotIncludePendingTempMessages() async throws {
         let conversationID = UUID()
         let now = Date()
 
@@ -336,7 +333,6 @@ final class HistoryClientStateTests: XCTestCase {
             historySessionSnapshot: {
                 await historySessionHolder.get()
             },
-            reset: { _ in },
             updateInventory: { _, _ in },
             refreshInventory: { _ in }
         )
@@ -351,7 +347,7 @@ final class HistoryClientStateTests: XCTestCase {
         }
 
         let status = await historyClient.syncConversation(conversationID)
-        XCTAssertEqual(status, .success)
+        XCTAssertEqual(status, HistorySyncStatus.success)
 
         let requests = await transportRecorder.historySyncRequests()
         XCTAssertEqual(requests.count, 1)
@@ -360,9 +356,7 @@ final class HistoryClientStateTests: XCTestCase {
             return
         }
 
-        XCTAssertEqual(request.messages.count, 1)
-        XCTAssertEqual(request.messages.first?.id, pending.id)
-        XCTAssertEqual(request.messages.first?.text, pending.text)
+        XCTAssertTrue(request.messages.isEmpty)
         continuation.finish()
     }
 
@@ -423,7 +417,6 @@ final class HistoryClientStateTests: XCTestCase {
             historySessionSnapshot: {
                 await historySessionHolder.get()
             },
-            reset: { _ in },
             updateInventory: { _, _ in },
             refreshInventory: { _ in }
         )
@@ -443,10 +436,10 @@ final class HistoryClientStateTests: XCTestCase {
         syncTask.cancel()
 
         let status = await syncTask.value
-        XCTAssertEqual(status, .skipped)
+        XCTAssertEqual(status, HistorySyncStatus.skipped)
 
         let pipelineState = await historyClient.state(conversationID)
-        XCTAssertEqual(pipelineState.phase, .waitingForSession)
+        XCTAssertEqual(pipelineState.phase, HistoryConversationPipelineState.Phase.waitingForSession)
     }
 }
 

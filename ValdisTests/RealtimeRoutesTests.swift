@@ -560,8 +560,7 @@ private func makeSystem(
             AsyncStream { continuation in
                 continuation.finish()
             }
-        },
-        reset: { _ in }
+        }
     )
 
     let context = LlmRealtimeContext(
@@ -696,7 +695,6 @@ private func makeCapabilitySessions(selectionHarness: SelectionHarness) -> Capab
         withTtsSession: { _ in },
         withHistorySession: { _ in },
         historySessionSnapshot: { nil },
-        reset: { _ in },
         updateInventory: { _, _ in },
         refreshInventory: { _ in }
     )
@@ -818,8 +816,7 @@ private final class CapabilityRegistryClientHarness: @unchecked Sendable {
                 AsyncStream { continuation in
                     continuation.finish()
                 }
-            },
-            reset: { _ in }
+            }
         )
     }()
     private let stream: AsyncStream<CapabilitySessionRegistryEvent>

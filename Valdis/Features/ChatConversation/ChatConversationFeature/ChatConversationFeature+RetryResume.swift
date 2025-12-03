@@ -10,9 +10,6 @@ extension ChatConversationFeature {
     ) -> Effect<Action> {
         guard state.historyPhase == .idle else { return .none }
         guard state.isFlushInFlight == false else { return .none }
-        guard state.bufferedMessages.values.contains(where: { $0.conversationId == conversationId }) == false else {
-            return .none
-        }
         guard let providerSnapshot = state.provider,
               providerSnapshot.conversationAuthority.isServerBacked == false else {
             return .none
@@ -95,9 +92,6 @@ extension ChatConversationFeature {
     ) -> Effect<Action> {
         guard state.historyPhase == .idle else { return .none }
         guard state.isFlushInFlight == false else { return .none }
-        guard state.bufferedMessages.values.contains(where: { $0.conversationId == conversationId }) == false else {
-            return .none
-        }
         guard let providerSnapshot = state.provider,
               providerSnapshot.conversationAuthority.isServerBacked else {
             return .none
