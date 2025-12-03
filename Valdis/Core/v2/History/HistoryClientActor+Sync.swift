@@ -326,7 +326,10 @@ extension HistoryClientActor {
     func historySyncError(from error: SyncError) -> HistorySyncError {
         switch error {
         case .connectionUnavailable:
-            return HistorySyncError(message: "Connection unavailable")
+            return HistorySyncError(
+                message: "Connection unavailable",
+                details: ["reason": "connection_unavailable"]
+            )
         case let .requestFailed(message, details):
             return HistorySyncError(message: message, details: details)
         case .unexpectedAcknowledgement:

@@ -2,6 +2,11 @@ import ComposableArchitecture
 import Foundation
 
 extension ChatConversationFeature {
+    enum HistorySyncMode {
+        case automatic
+        case manualRetry
+    }
+
     func bootstrapSessionEffect(conversationId: UUID) -> Effect<Action> {
         .run { [chatSelection] send in
             guard Task.isCancelled == false else { return }
@@ -23,9 +28,18 @@ extension ChatConversationFeature {
         }
     }
 
-    func historySyncEffect(conversationId: UUID) -> Effect<Action> {
+    func historySyncEffect(
+        conversationId: UUID,
+        mode: HistorySyncMode = .automatic
+    ) -> Effect<Action> {
         .run { [history] send in
-            let status = await history.syncConversation(conversationId)
+            let status: HistorySyncStatus
+            switch mode {
+            case .automatic:
+                status = await history.syncConversation(conversationId)
+            case .manualRetry:
+                status = await history.retryBlockedConversation(conversationId)
+            }
             guard Task.isCancelled == false else { return }
             await Task.yield()
             guard Task.isCancelled == false else { return }

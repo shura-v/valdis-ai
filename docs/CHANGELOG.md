@@ -1,3 +1,9 @@
+## 2025-12-03 03:37 – Manual retry UX
+
+- `HistoryClient` now exposes a manual retry path so blocked histories can be unblocked once; `ChatConversationFeature` tracks when transport failures occur and surfaces a dedicated retry banner/error message that instructs users to lower the realtime payload limit in Settings if retries keep failing.
+- `ChatListFeature` gained manual retry state plus UI affordance so transport blocks can be cleared explicitly, and repeat disconnects during a manual attempt now yield the same Settings guidance instead of silently re-blocking.
+- Added reducer/UI tests covering both retry flows to lock in the new banner/button behavior, and updated `docs/tasks/realtime-chunking.md` effectively by completing the “Manual retry UX” requirement via this patch.
+
 ## 2025-12-03 02:42 – Realtime chunk negotiation
 
 - `HistorySyncRequestEvent` and `ConversationListRequestEvent` now ship the client’s payload ceiling, and chat list refresher passes the configured limit so every realtime request reuses the same SessionPolicy cap.
