@@ -181,12 +181,23 @@ final class ChatListFeatureTests: XCTestCase {
 
         let expectedResponse = ChatListFeature.ConversationListResponse(
             requestId: expectedRequestId,
-            conversations: []
+            conversations: [],
+            hasMore: true
         )
 
         await store.receive(.listResponse(expectedResponse)) { state in
-            state.pendingRequestId = nil
             state.hasLoadedConversationList = true
+            state.status = .loading
+        }
+
+        let finalResponse = ChatListFeature.ConversationListResponse(
+            requestId: expectedRequestId,
+            conversations: [],
+            hasMore: false
+        )
+
+        await store.send(.listResponse(finalResponse)) { state in
+            state.pendingRequestId = nil
             state.status = .idle
         }
 
