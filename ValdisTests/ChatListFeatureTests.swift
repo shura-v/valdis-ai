@@ -41,7 +41,7 @@ final class ChatListFeatureTests: XCTestCase {
         store.dependencies.conversationCommands = .init(
             rename: { _, _ in },
             delete: { _ in },
-            requestList: { _, _ in }
+            requestList: { _ in }
         )
         store.dependencies.conversations.listOrderedByActivity = {
             try await withCheckedThrowingContinuation { continuation in
@@ -69,8 +69,7 @@ final class ChatListFeatureTests: XCTestCase {
 
         let expectedResponse = ChatListFeature.ConversationListResponse(
             requestId: expectedRequestId,
-            conversations: snapshots.map(ConversationDTO.init),
-            hasMore: false
+            conversations: snapshots.map(ConversationDTO.init)
         )
 
         await store.receive(.listResponse(expectedResponse)) { state in
@@ -83,207 +82,6 @@ final class ChatListFeatureTests: XCTestCase {
 
         let recorded = imported.withValue { $0 }
         XCTAssertEqual(recorded, expectedResponse.conversations)
-    }
-
-    func testPartialConversationListResponsesKeepPendingUntilFinalChunk() async {
-        let requestId = UUID(uuidString: "90000000-0000-0000-0000-000000000000")!
-        var initialState = ChatListFeature.State()
-        initialState.pendingRequestId = requestId
-        initialState.status = .loading
-
-        let store = TestStore(initialState: initialState) {
-            ChatListFeature()
-        }
-        store.dependencies.conversationTitleGenerator = .testValue
-        store.dependencies.conversations.importConversations = { _ in }
-
-        let interimResponse = ChatListFeature.ConversationListResponse(
-            requestId: requestId,
-            conversations: [],
-            hasMore: true
-        )
-
-        await store.send(.listResponse(interimResponse)) {
-            $0.hasLoadedConversationList = true
-            $0.status = .loading
-            $0.pendingRequestId = requestId
-        }
-
-        let finalResponse = ChatListFeature.ConversationListResponse(
-            requestId: requestId,
-            conversations: [],
-            hasMore: false
-        )
-
-        await store.send(.listResponse(finalResponse)) {
-            $0.hasLoadedConversationList = true
-            $0.status = .idle
-            $0.pendingRequestId = nil
-        }
-    }
-
-    func testAdditionalChunkAfterCompletionIsIgnored() async {
-        let requestId = UUID(uuidString: "a0000000-0000-0000-0000-000000000000")!
-        var initialState = ChatListFeature.State()
-        initialState.pendingRequestId = requestId
-        initialState.status = .loading
-
-        let store = TestStore(initialState: initialState) {
-            ChatListFeature()
-        }
-        store.dependencies.conversationTitleGenerator = .testValue
-        store.dependencies.conversations.importConversations = { _ in }
-
-        let finalResponse = ChatListFeature.ConversationListResponse(
-            requestId: requestId,
-            conversations: [],
-            hasMore: false
-        )
-
-        await store.send(.listResponse(finalResponse)) {
-            $0.hasLoadedConversationList = true
-            $0.status = .idle
-            $0.pendingRequestId = nil
-        }
-
-        let unexpectedResponse = ChatListFeature.ConversationListResponse(
-            requestId: requestId,
-            conversations: [],
-            hasMore: false
-        )
-
-        await store.send(.listResponse(unexpectedResponse))
-    }
-
-    func testTransportDisconnectedPreventsLoadRequests() async {
-        let store = TestStore(initialState: ChatListFeature.State()) {
-            ChatListFeature()
-        }
-        store.dependencies.conversationTitleGenerator = .testValue
-
-        await store.send(.transportDisconnected) {
-            $0.isTransportBlocked = true
-            $0.pendingRequestId = nil
-            $0.hasLoadedConversationList = false
-            $0.status = .idle
-        }
-
-        await store.send(.load)
-    }
-
-    func testTransportReconnectedAllowsLoadRequests() async {
-        let expectedRequestId = UUID(uuidString: "b0000000-0000-0000-0000-000000000000")!
-        let store = TestStore(initialState: ChatListFeature.State(isTransportBlocked: true)) {
-            ChatListFeature()
-        }
-        store.dependencies.conversationTitleGenerator = .testValue
-        store.dependencies.conversationCommands = .init(
-            rename: { _, _ in },
-            delete: { _ in },
-            requestList: { _, _ in }
-        )
-        store.dependencies.conversations.listOrderedByActivity = { [] }
-        store.dependencies.conversations.importConversations = { _ in }
-        store.dependencies.uuid = IdGenerator { expectedRequestId }
-
-        await store.send(.transportReconnected) {
-            $0.isTransportBlocked = false
-        }
-
-        await store.send(.load)
-
-        await store.receive(._startListRequest(forceLoadingState: false)) { state in
-            state.pendingRequestId = expectedRequestId
-            state.hasLoadedConversationList = false
-            state.status = .loading
-        }
-
-        let localResponse = ChatListFeature.ConversationListResponse(
-            requestId: expectedRequestId,
-            conversations: [],
-            hasMore: false
-        )
-
-        await store.receive(.listResponse(localResponse)) { state in
-            state.pendingRequestId = nil
-            state.hasLoadedConversationList = true
-            state.status = .idle
-        }
-    }
-
-    func testRetryTransportStartsManualRefresh() async {
-        let expectedRequestId = UUID(uuidString: "b1000000-0000-0000-0000-000000000000")!
-        let store = TestStore(initialState: ChatListFeature.State(isTransportBlocked: true)) {
-            ChatListFeature()
-        }
-        store.dependencies.conversationTitleGenerator = .testValue
-        store.dependencies.conversationCommands = .init(
-            rename: { _, _ in },
-            delete: { _ in },
-            requestList: { _, _ in }
-        )
-        store.dependencies.conversations.listOrderedByActivity = { [] }
-        store.dependencies.uuid = IdGenerator { expectedRequestId }
-
-        await store.send(.retryTransport) {
-            $0.isManualTransportRetryInFlight = true
-        }
-
-        await store.receive(._startListRequest(forceLoadingState: false)) { state in
-            state.pendingRequestId = expectedRequestId
-            state.hasLoadedConversationList = false
-            state.status = .loading
-        }
-
-        let finalResponse = ChatListFeature.ConversationListResponse(
-            requestId: expectedRequestId,
-            conversations: [],
-            hasMore: false
-        )
-
-        await store.receive(.listResponse(finalResponse)) { state in
-            state.pendingRequestId = nil
-            state.hasLoadedConversationList = true
-            state.status = .idle
-            state.isManualTransportRetryInFlight = false
-            state.isTransportBlocked = false
-        }
-    }
-
-    func testTransportDisconnectedAfterManualRetrySurfacesGuidance() async {
-        let expectedRequestId = UUID(uuidString: "b2000000-0000-0000-0000-000000000000")!
-        let store = TestStore(initialState: ChatListFeature.State(isTransportBlocked: true)) {
-            ChatListFeature()
-        }
-        store.dependencies.conversationTitleGenerator = .testValue
-        store.dependencies.conversationCommands = .init(
-            rename: { _, _ in },
-            delete: { _ in },
-            requestList: { _, _ in }
-        )
-        store.dependencies.conversations.listOrderedByActivity = {
-            try await Task.never()
-        }
-        store.dependencies.uuid = IdGenerator { expectedRequestId }
-
-        await store.send(.retryTransport) {
-            $0.isManualTransportRetryInFlight = true
-        }
-
-        await store.receive(._startListRequest(forceLoadingState: false)) { state in
-            state.pendingRequestId = expectedRequestId
-            state.hasLoadedConversationList = false
-            state.status = .loading
-        }
-
-        await store.send(.transportDisconnected) { state in
-            state.isTransportBlocked = true
-            state.pendingRequestId = nil
-            state.hasLoadedConversationList = false
-            state.status = .error(ChatListFeatureCopy.transportRetryGuidance)
-            state.isManualTransportRetryInFlight = false
-        }
-
     }
 
     func testLoadConversationsFailure() async {
@@ -299,7 +97,7 @@ final class ChatListFeatureTests: XCTestCase {
         store.dependencies.conversationCommands = .init(
             rename: { _, _ in },
             delete: { _ in },
-            requestList: { _, _ in }
+            requestList: { _ in }
         )
         store.dependencies.conversations.listOrderedByActivity = {
             try await withCheckedThrowingContinuation { continuation in
@@ -337,19 +135,16 @@ final class ChatListFeatureTests: XCTestCase {
 
     func testLoadConversationsSendsRealtimeRequestWhenConnected() async {
         let expectedRequestId = UUID(uuidString: "30000000-0000-0000-0000-000000000000")!
-        let payloadLimit = 1_234_567
         let store = TestStore(initialState: ChatListFeature.State()) {
             ChatListFeature()
         }
-        store.dependencies.sessionPolicy = SessionPolicy()
 
         let provider = ProviderSnapshot(
             id: UUID(),
             capability: .llm,
             kind: .serverBacked,
             label: "Provider",
-            baseURL: "https://example.com",
-            params: ProviderInstanceParams(realtimePayloadLimitBytes: payloadLimit)
+            baseURL: "https://example.com"
         )
         let connectedState = SessionState(
             capability: .llm,
@@ -362,9 +157,8 @@ final class ChatListFeatureTests: XCTestCase {
         store.dependencies.conversationCommands = .init(
             rename: { _, _ in },
             delete: { _ in },
-            requestList: { requestId, limit in
+            requestList: { requestId in
                 capturedRequest.set(requestId)
-                XCTAssertEqual(limit, payloadLimit)
             }
         )
         store.dependencies.conversations.listOrderedByActivity = {
@@ -385,26 +179,14 @@ final class ChatListFeatureTests: XCTestCase {
             state.status = .loading
         }
 
-        let localResponse = ChatListFeature.ConversationListResponse(
+        let expectedResponse = ChatListFeature.ConversationListResponse(
             requestId: expectedRequestId,
-            conversations: [],
-            hasMore: true
+            conversations: []
         )
 
-        await store.receive(.listResponse(localResponse)) { state in
-            state.pendingRequestId = expectedRequestId
-            state.hasLoadedConversationList = true
-            state.status = .loading
-        }
-
-        let remoteResponse = ChatListFeature.ConversationListResponse(
-            requestId: expectedRequestId,
-            conversations: [],
-            hasMore: false
-        )
-
-        await store.send(.listResponse(remoteResponse)) { state in
+        await store.receive(.listResponse(expectedResponse)) { state in
             state.pendingRequestId = nil
+            state.hasLoadedConversationList = true
             state.status = .idle
         }
 
@@ -430,7 +212,7 @@ final class ChatListFeatureTests: XCTestCase {
                 expectation.fulfill()
             },
             delete: { _ in },
-            requestList: { _, _ in }
+            requestList: { _ in }
         )
 
         await store.send(.renameConfirmed(id: conversationID, title: "  Hello  "))
@@ -457,7 +239,7 @@ final class ChatListFeatureTests: XCTestCase {
                 expectation.fulfill()
             },
             delete: { _ in },
-            requestList: { _, _ in }
+            requestList: { _ in }
         )
 
         await store.send(.renameConfirmed(id: conversationID, title: "   "))
@@ -484,7 +266,7 @@ final class ChatListFeatureTests: XCTestCase {
                 capture.set(id)
                 expectation.fulfill()
             },
-            requestList: { _, _ in }
+            requestList: { _ in }
         )
 
         await store.send(.deleteConfirmed(id: conversationID))

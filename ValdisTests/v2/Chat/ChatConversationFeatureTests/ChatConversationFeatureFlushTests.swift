@@ -573,8 +573,7 @@ final class ChatConversationFeatureFlushTests: XCTestCase {
 
         let historyClient = HistoryClient(
             syncConversation: { _ in .success },
-            state: { _ in .initial },
-            retryBlockedConversation: { _ in .success }
+            state: { _ in .initial }
         )
 
         let store = TestStore(
@@ -943,8 +942,7 @@ final class ChatConversationFeatureFlushTests: XCTestCase {
                 historySyncCount.withValue { $0 += 1 }
                 return .success
             },
-            state: { _ in .initial },
-            retryBlockedConversation: { _ in .success }
+            state: { _ in .initial }
         )
 
         var initialState = ChatConversationFeature.State()

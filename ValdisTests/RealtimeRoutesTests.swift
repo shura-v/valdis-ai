@@ -537,8 +537,7 @@ private struct TestSystem {
 
 @MainActor
 private func makeSystem(
-    registryClient: CapabilitySessionRegistryClient? = nil,
-    realtimePayloadLimitBytes: Int = SessionPolicy.defaultRealtimePayloadLimitBytes
+    registryClient: CapabilitySessionRegistryClient? = nil
 ) async throws -> TestSystem {
     let storage = try Valdis.Storage.makeInMemoryTestStorage()
     let conversationRepo = storage.conversations
@@ -589,8 +588,7 @@ private func makeSystem(
     let routes = RealtimeRoutes(
         storage: storage,
         realtimeDeps: realtimeDeps,
-        localMessageFacet: client,
-        realtimePayloadLimitBytes: realtimePayloadLimitBytes
+        localMessageFacet: client
     )
 
     return TestSystem(
