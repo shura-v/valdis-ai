@@ -348,6 +348,7 @@ extension HistoryClientActor {
         let uuid = uuid
         let logger = logger
         let actor = self
+        let tempHistory = tempHistory
 
         let task = Task<HistorySyncResponseEvent, Swift.Error> {
             try await HistoryClientActor.executeSync(
@@ -356,6 +357,7 @@ extension HistoryClientActor {
                 transport: transport,
                 conversations: conversations,
                 messages: messages,
+                tempHistory: tempHistory,
                 sessionPolicy: sessionPolicy,
                 uuid: uuid,
                 logger: logger,
@@ -382,6 +384,7 @@ extension HistoryClientActor {
         transport: any TransportConnection,
         conversations: StorageConversationsClient,
         messages: MessagesClient,
+        tempHistory: StorageTempHistoryClient,
         sessionPolicy: SessionPolicy,
         uuid: IdGenerator,
         logger: Logger,
@@ -395,7 +398,12 @@ extension HistoryClientActor {
         }
 
         let durableMessages = try await messages.orderedMessages(conversationID)
-        let filteredMessages = durableMessages.filter { message in
+        let pendingMessages = try await tempHistory.pendingMessages(conversationID)
+        let mergedMessages = mergeMessages(
+            durable: durableMessages,
+            pending: pendingMessages
+        )
+        let filteredMessages = mergedMessages.filter { message in
             let messageCursor = HistorySyncCursor(
                 lastUpdatedAt: message.updatedAt,
                 lastMessageID: message.id
@@ -405,7 +413,8 @@ extension HistoryClientActor {
 
         let metadata: Logger.Metadata = [
             "conversation_id": .string(conversationID.uuidString.lowercased()),
-            "outgoing_message_count": .stringConvertible(filteredMessages.count)
+            "outgoing_message_count": .stringConvertible(filteredMessages.count),
+            "pending_message_count": .stringConvertible(pendingMessages.count)
         ]
         logger.info("history_sync_outbound_messages", metadata: metadata)
 
@@ -426,6 +435,44 @@ extension HistoryClientActor {
             timeout: sessionPolicy.requestTimeout,
             onDisconnect: onDisconnect
         )
+    }
+}
+
+extension HistoryClientActor {
+    private static func mergeMessages(
+        durable: [MessageSnapshot],
+        pending: [TempMessageSnapshot]
+    ) -> [MessageSnapshot] {
+        guard pending.isEmpty == false else {
+            return durable
+        }
+
+        var merged = durable
+        let durableIDs = Set(durable.map(\.id))
+
+        for message in pending where durableIDs.contains(message.id) == false {
+            merged.append(
+                MessageSnapshot(
+                    id: message.id,
+                    conversationId: message.conversationId,
+                    seq: message.role == .assistant ? 1 : 0,
+                    isDeleted: false,
+                    role: message.role,
+                    text: message.text,
+                    createdAt: message.createdAt,
+                    updatedAt: message.updatedAt
+                )
+            )
+        }
+
+        merged.sort { lhs, rhs in
+            if lhs.updatedAt != rhs.updatedAt {
+                return lhs.updatedAt < rhs.updatedAt
+            }
+            return lhs.id.uuidString.lowercased() < rhs.id.uuidString.lowercased()
+        }
+
+        return merged
     }
 
     private static func dispatchHistorySyncRequest(

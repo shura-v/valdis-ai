@@ -265,6 +265,107 @@ final class HistoryClientStateTests: XCTestCase {
         XCTAssertEqual(status, .success)
     }
 
+    func testSyncUploadsPendingTempMessages() async throws {
+        let conversationID = UUID()
+        let now = Date()
+
+        try await storage.conversations.create(
+            id: conversationID,
+            title: nil,
+            createdAt: now,
+            state: .idle
+        )
+
+        let pending = TempMessageSnapshot(
+            id: UUID(),
+            conversationId: conversationID,
+            role: .user,
+            text: "offline note",
+            createdAt: now,
+            updatedAt: now
+        )
+        try await storage.tempMessages.create(pending)
+
+        let sessionHolder = SessionStateHolder()
+        let historySessionHolder = HistorySessionHolder()
+        let stream = AsyncStream<SessionState>.makeStream()
+        let continuation = stream.continuation
+
+        let provider = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .serverBacked,
+            label: "History",
+            baseURL: "wss://example.com"
+        )
+
+        let connectedState = SessionState(
+            capability: .llm,
+            provider: provider,
+            phase: .connected,
+            failure: nil
+        )
+
+        await sessionHolder.set(connectedState)
+        continuation.yield(connectedState)
+
+        let transportRecorder = HistoryTransportRecorder()
+        let transport = HistorySyncTransportConnection(recorder: transportRecorder)
+        await historySessionHolder.set(HistorySession(mode: .sharedWithLlm, transport: transport))
+
+        let capabilitySessions = CapabilitySessionsClient(
+            current: { capability in
+                guard capability == .llm else { return nil }
+                return await sessionHolder.get()
+            },
+            observeStream: { capability, _ in
+                guard capability == .llm else {
+                    return AsyncStream { continuation in continuation.finish() }
+                }
+                return stream.stream
+            },
+            observeHistory: { _ in stream.stream },
+            withLlmSession: { _ in },
+            withSttSession: { _ in },
+            withTtsSession: { _ in },
+            withHistorySession: { body in
+                if let session = await historySessionHolder.get() {
+                    await body(session)
+                }
+            },
+            historySessionSnapshot: {
+                await historySessionHolder.get()
+            },
+            reset: { _ in },
+            updateInventory: { _, _ in },
+            refreshInventory: { _ in }
+        )
+
+        let historyClient = withDependencies {
+            $0.historySyncStateClient = historySyncStateClient
+            $0.capabilitySessions = capabilitySessions
+            $0.storageClient = .live(storage: storage)
+            $0.messages = .live(repo: storage.messages)
+        } operation: {
+            HistoryClient.live(logger: logger)
+        }
+
+        let status = await historyClient.syncConversation(conversationID)
+        XCTAssertEqual(status, .success)
+
+        let requests = await transportRecorder.historySyncRequests()
+        XCTAssertEqual(requests.count, 1)
+        guard let request = requests.first else {
+            XCTFail("Missing history sync request")
+            return
+        }
+
+        XCTAssertEqual(request.messages.count, 1)
+        XCTAssertEqual(request.messages.first?.id, pending.id)
+        XCTAssertEqual(request.messages.first?.text, pending.text)
+        continuation.finish()
+    }
+
     func testSyncCancellationWhileWaitingDoesNotFailConversation() async throws {
         let conversationID = UUID()
         let now = Date()
@@ -364,10 +465,13 @@ private actor SessionStateHolder {
 actor HistoryTransportRecorder {
     private var itemEvents: [ConversationItemsCreateEvent] = []
     private var responseEvents: [ConversationResponseCreateEvent] = []
+    private var historyRequests: [HistorySyncRequestEvent] = []
 
     func record(_ command: TransportCommand) {
         guard case let .realtime(envelope) = command.payload else { return }
-        if let items = envelope.decode(ConversationItemsCreateEvent.self) {
+        if let request = envelope.decode(HistorySyncRequestEvent.self) {
+            historyRequests.append(request)
+        } else if let items = envelope.decode(ConversationItemsCreateEvent.self) {
             itemEvents.append(items)
         } else if let response = envelope.decode(ConversationResponseCreateEvent.self) {
             responseEvents.append(response)
@@ -380,6 +484,10 @@ actor HistoryTransportRecorder {
 
     func responses() -> [ConversationResponseCreateEvent] {
         responseEvents
+    }
+
+    func historySyncRequests() -> [HistorySyncRequestEvent] {
+        historyRequests
     }
 }
 

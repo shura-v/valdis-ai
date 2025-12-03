@@ -63,17 +63,6 @@ extension CapabilitySessionRegistry {
         )
     }
 
-    func reset(capability: Capability) async {
-        switch capability {
-        case .llm:
-            await teardownLlmConnection(reason: .explicitReset)
-        case .stt:
-            await teardownSttConnection(reason: .explicitReset)
-        case .tts:
-            await teardownTtsConnection(reason: .explicitReset)
-        }
-    }
-
     func withLlmSession<R>(
         _ body: @Sendable (LlmSession, SessionState) async throws -> R
     ) async throws -> R {
