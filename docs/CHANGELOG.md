@@ -1,3 +1,7 @@
+## 2025-12-03 22:31 – Chat composer text length clamp
+
+- Chat composer TextEditor now trims user input to 64 KiB of UTF-8 data so prompts stay under the realtime chunk ceiling while keeping the cursor at the end, and the task doc is archived under `docs/tasks/done/`.
+
 ## 2025-12-03 22:14 – Archive STT autosubmit task
 
 - Moved `docs/tasks/stt-autosubmit.md` into `docs/tasks/done/` now that the autosubmit checklist is complete.
