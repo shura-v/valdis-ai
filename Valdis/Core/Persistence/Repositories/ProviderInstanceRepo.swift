@@ -55,7 +55,8 @@ actor ProviderInstanceRepo {
         secret: String = "",
         secretSynchronizable: Bool = false,
         isDeviceBound: Bool = false,
-        authKind: AuthKind? = nil
+        authKind: AuthKind? = nil,
+        params: ProviderInstanceParams = .default,
     ) -> UUID {
         let inst = ProviderInstance.make(
             capability: capability,
@@ -64,7 +65,8 @@ actor ProviderInstanceRepo {
             label: label,
             baseURL: baseURL,
             keychainRef: keychainRef,
-            isDeviceBound: isDeviceBound
+            isDeviceBound: isDeviceBound,
+            params: params
         )
         modelContext.insert(inst)
         try? modelContext.save()
