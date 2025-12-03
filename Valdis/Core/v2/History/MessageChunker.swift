@@ -66,7 +66,8 @@ struct MessageChunker {
             conversation_id: conversationID,
             cursor: cursor,
             messages: messages,
-            conversation: conversationSnapshot
+            conversation: conversationSnapshot,
+            payload_limit_bytes: payloadLimit
         )
         let envelope = try RealtimeEventEnvelope(request)
         let payloadObject = try JSONSerialization.jsonObject(with: envelope.payload)

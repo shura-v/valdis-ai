@@ -26,9 +26,11 @@ final class ChatListFeatureTests: XCTestCase {
 
         let listContinuation = ContinuationBox<[ConversationSnapshot]>()
         let expectedRequestId = UUID(uuidString: "10000000-0000-0000-0000-000000000000")!
+        let payloadLimit = 1_234_567
         let store = TestStore(initialState: ChatListFeature.State()) {
             ChatListFeature()
         }
+        store.dependencies.sessionPolicy = SessionPolicy(realtimePayloadLimitBytes: payloadLimit)
         store.dependencies.conversationTitleGenerator = .testValue
         store.dependencies.conversationTitleGenerator = .testValue
         store.dependencies.conversationTitleGenerator = .testValue
@@ -41,7 +43,7 @@ final class ChatListFeatureTests: XCTestCase {
         store.dependencies.conversationCommands = .init(
             rename: { _, _ in },
             delete: { _ in },
-            requestList: { _ in }
+            requestList: { _, _ in }
         )
         store.dependencies.conversations.listOrderedByActivity = {
             try await withCheckedThrowingContinuation { continuation in
@@ -180,7 +182,7 @@ final class ChatListFeatureTests: XCTestCase {
         store.dependencies.conversationCommands = .init(
             rename: { _, _ in },
             delete: { _ in },
-            requestList: { _ in }
+            requestList: { _, _ in }
         )
         store.dependencies.conversations.listOrderedByActivity = { [] }
         store.dependencies.conversations.importConversations = { _ in }
@@ -224,7 +226,7 @@ final class ChatListFeatureTests: XCTestCase {
         store.dependencies.conversationCommands = .init(
             rename: { _, _ in },
             delete: { _ in },
-            requestList: { _ in }
+            requestList: { _, _ in }
         )
         store.dependencies.conversations.listOrderedByActivity = {
             try await withCheckedThrowingContinuation { continuation in
@@ -262,9 +264,11 @@ final class ChatListFeatureTests: XCTestCase {
 
     func testLoadConversationsSendsRealtimeRequestWhenConnected() async {
         let expectedRequestId = UUID(uuidString: "30000000-0000-0000-0000-000000000000")!
+        let payloadLimit = 1_234_567
         let store = TestStore(initialState: ChatListFeature.State()) {
             ChatListFeature()
         }
+        store.dependencies.sessionPolicy = SessionPolicy(realtimePayloadLimitBytes: payloadLimit)
 
         let provider = ProviderSnapshot(
             id: UUID(),
@@ -284,8 +288,9 @@ final class ChatListFeatureTests: XCTestCase {
         store.dependencies.conversationCommands = .init(
             rename: { _, _ in },
             delete: { _ in },
-            requestList: { requestId in
+            requestList: { requestId, limit in
                 capturedRequest.set(requestId)
+                XCTAssertEqual(limit, payloadLimit)
             }
         )
         store.dependencies.conversations.listOrderedByActivity = {
@@ -351,7 +356,7 @@ final class ChatListFeatureTests: XCTestCase {
                 expectation.fulfill()
             },
             delete: { _ in },
-            requestList: { _ in }
+            requestList: { _, _ in }
         )
 
         await store.send(.renameConfirmed(id: conversationID, title: "  Hello  "))
@@ -378,7 +383,7 @@ final class ChatListFeatureTests: XCTestCase {
                 expectation.fulfill()
             },
             delete: { _ in },
-            requestList: { _ in }
+            requestList: { _, _ in }
         )
 
         await store.send(.renameConfirmed(id: conversationID, title: "   "))
@@ -405,7 +410,7 @@ final class ChatListFeatureTests: XCTestCase {
                 capture.set(id)
                 expectation.fulfill()
             },
-            requestList: { _ in }
+            requestList: { _, _ in }
         )
 
         await store.send(.deleteConfirmed(id: conversationID))

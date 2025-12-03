@@ -494,6 +494,7 @@ final class HistoryClientStateTests: XCTestCase {
         XCTAssertGreaterThan(requests.count, 1)
         XCTAssertEqual(requests.filter { $0.conversation != nil }.count, 1)
         XCTAssertTrue(requests.dropFirst().allSatisfy { $0.conversation == nil })
+        XCTAssertTrue(requests.allSatisfy { $0.payload_limit_bytes == payloadLimit })
 
         let totalMessages = requests.reduce(into: 0) { partialResult, request in
             partialResult += request.messages.count
@@ -616,6 +617,9 @@ final class HistoryClientStateTests: XCTestCase {
         XCTAssertEqual(requests.count, 3)
         XCTAssertEqual(requests.filter { $0.conversation != nil }.count, 1)
         XCTAssertTrue(requests.dropFirst().allSatisfy { $0.conversation == nil })
+        XCTAssertTrue(
+            requests.allSatisfy { $0.payload_limit_bytes == SessionPolicy.defaultRealtimePayloadLimitBytes }
+        )
     }
 
     func testConversationBlocksAfterDisconnectUntilReconnect() async throws {

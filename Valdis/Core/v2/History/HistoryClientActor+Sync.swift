@@ -434,7 +434,8 @@ extension HistoryClientActor {
                 conversation_id: conversationID,
                 cursor: aggregatedCursor,
                 messages: chunk.chunk,
-                conversation: chunkConversation
+                conversation: chunkConversation,
+                payload_limit_bytes: sessionPolicy.realtimePayloadLimitBytes
             )
 
             let response = try await dispatchHistorySyncRequest(
@@ -471,13 +472,27 @@ extension HistoryClientActor {
         let command = TransportCommand(id: requestID, payload: .realtime(envelope))
 
         let responseTask = Task<HistorySyncResponseEvent, Swift.Error> {
+            var aggregatedMessages: [MessageSnapshot] = []
+            var latestCursor = request.cursor
+            var latestConversationID = request.conversation_id
             for await event in transport.events() {
                 switch event {
                 case .message(let inbound):
                     if inbound.type == .historySyncResponse,
                        let response = inbound.decode(HistorySyncResponseEvent.self),
                        response.request_id == requestID {
-                        return response
+                        aggregatedMessages.append(contentsOf: response.messages)
+                        latestCursor = response.cursor
+                        latestConversationID = response.conversation_id
+                        if response.has_more {
+                            continue
+                        }
+                        return HistorySyncResponseEvent(
+                            request_id: response.request_id,
+                            conversation_id: latestConversationID,
+                            cursor: latestCursor,
+                            messages: aggregatedMessages
+                        )
                     }
                     if inbound.type == .error,
                        let error = inbound.decode(ErrorEvent.self) {
@@ -597,7 +612,8 @@ extension HistoryClientActor {
             conversation_id: conversationID,
             cursor: cursor,
             messages: messages,
-            conversation: conversationSnapshot
+            conversation: conversationSnapshot,
+            payload_limit_bytes: payloadLimit
         )
         let encodedSize = try encodedSize(of: request)
         return encodedSize <= payloadLimit

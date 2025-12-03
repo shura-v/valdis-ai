@@ -5,7 +5,7 @@ import XCTestDynamicOverlay
 struct ConversationCommandsClient: Sendable {
     var rename: @Sendable (_ id: UUID, _ title: String?) async throws -> Void
     var delete: @Sendable (_ id: UUID) async throws -> Void
-    var requestList: @Sendable (_ requestId: UUID) async throws -> Void
+    var requestList: @Sendable (_ requestId: UUID, _ payloadLimitBytes: Int) async throws -> Void
 }
 
 extension ConversationCommandsClient {
@@ -16,7 +16,7 @@ extension ConversationCommandsClient {
         delete: { _ in
             XCTFail("ConversationCommandsClient.delete is unimplemented")
         },
-        requestList: { _ in
+        requestList: { _, _ in
             XCTFail("ConversationCommandsClient.requestList is unimplemented")
         }
     )
@@ -24,7 +24,7 @@ extension ConversationCommandsClient {
     static let testValue = Self(
         rename: { _, _ in },
         delete: { _ in },
-        requestList: { _ in }
+        requestList: { _, _ in }
     )
 
     static func live(
@@ -43,11 +43,14 @@ extension ConversationCommandsClient {
                     try await facet.deleteConversation(id: id)
                 }
             },
-            requestList: { requestId in
+            requestList: { requestId, payloadLimitBytes in
                 try await performWithSession(capabilitySessions: capabilitySessions) { session, _ in
                     guard let transport = await session.transportConnection() else { return }
                     let envelope = try RealtimeEventEnvelope(
-                        ConversationListRequestEvent(request_id: requestId)
+                        ConversationListRequestEvent(
+                            request_id: requestId,
+                            payload_limit_bytes: payloadLimitBytes
+                        )
                     )
                     let command = TransportCommand(id: requestId, payload: .realtime(envelope))
                     try await transport.send(command)
