@@ -12,6 +12,8 @@ extension ChatConversationFeature {
             state.isSessionConnected = true
             state.connectionState = .connected
             state.presentedError = nil
+            state.isHistoryTransportBlocked = false
+            state.isHistoryManualRetryInFlight = false
             var effects: [Effect<Action>] = []
             if state.hasRequestedPrimarySync == false {
                 state.hasRequestedPrimarySync = true
@@ -37,6 +39,7 @@ extension ChatConversationFeature {
             state.presentedError = nil
             state.isFlushInFlight = false
             state.connectionState = .connecting
+            state.isHistoryManualRetryInFlight = false
             return .none
 
         case let .error(payload):

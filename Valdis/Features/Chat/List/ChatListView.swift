@@ -56,20 +56,37 @@ private struct ChatListTCARenderer: View {
     @State private var deletingConversation: ConversationPresentation?
     @State private var selection: UUID?
     @State private var regeneratingTitleIds: Set<UUID> = []
+    @State private var isTransportBlocked = false
+    @State private var listStatus: ChatListFeature.State.Status = .idle
+    @State private var isManualTransportRetryInFlight = false
 
     var body: some View {
         let listStore = store.scope(state: \.list, action: \.list)
         let conversationStore = store.scope(state: \.conversation, action: \.conversation)
 
-        Group {
-            if conversations.isEmpty {
-                loadingView(listStore: listStore)
-            } else {
-                listView(
-                    conversations: conversations,
-                    listStore: listStore,
-                    conversationStore: conversationStore
+        VStack(spacing: 12) {
+            if case let .error(message) = listStatus {
+                ChatBannerView(message: message)
+            }
+
+            if isTransportBlocked {
+                ManualRetryBanner(
+                    message: chatListTransportRetryPrompt,
+                    isRetrying: isManualTransportRetryInFlight,
+                    action: { listStore.send(.retryTransport) }
                 )
+            }
+
+            Group {
+                if conversations.isEmpty {
+                    loadingView(listStore: listStore)
+                } else {
+                    listView(
+                        conversations: conversations,
+                        listStore: listStore,
+                        conversationStore: conversationStore
+                    )
+                }
             }
         }
         .task { _ = listStore.send(.onAppear) }
@@ -172,6 +189,21 @@ private struct ChatListTCARenderer: View {
                 .map(\.regeneratingTitleIds)
                 .removeDuplicates()
         ) { regeneratingTitleIds = $0 }
+        .onReceive(
+            listStore.publisher
+                .map(\.isTransportBlocked)
+                .removeDuplicates()
+        ) { isTransportBlocked = $0 }
+        .onReceive(
+            listStore.publisher
+                .map(\.status)
+                .removeDuplicates()
+        ) { listStatus = $0 }
+        .onReceive(
+            listStore.publisher
+                .map(\.isManualTransportRetryInFlight)
+                .removeDuplicates()
+        ) { isManualTransportRetryInFlight = $0 }
     }
 
     private func emptyState(
@@ -194,3 +226,6 @@ private struct ChatListTCARenderer: View {
         }
     }
 }
+
+private let chatListTransportRetryPrompt =
+    "Chat list refresh is blocked after the last attempt. Retry once to continue."

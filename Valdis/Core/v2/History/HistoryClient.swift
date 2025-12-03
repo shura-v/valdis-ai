@@ -14,6 +14,7 @@ enum HistorySyncStatus: Equatable, Sendable {
 struct HistoryClient: Sendable {
     var syncConversation: @Sendable (_ conversationID: UUID) async -> HistorySyncStatus
     var state: @Sendable (_ conversationID: UUID) async -> HistoryConversationPipelineState
+    var retryBlockedConversation: @Sendable (_ conversationID: UUID) async -> HistorySyncStatus
 }
 
 extension HistoryClient {
@@ -24,12 +25,14 @@ extension HistoryClient {
 #endif
             return .skipped
         },
-        state: { _ in HistoryConversationPipelineState.initial }
+        state: { _ in HistoryConversationPipelineState.initial },
+        retryBlockedConversation: { _ in .skipped }
     )
 
     static let noop = Self(
         syncConversation: { _ in .skipped },
-        state: { _ in HistoryConversationPipelineState.initial }
+        state: { _ in HistoryConversationPipelineState.initial },
+        retryBlockedConversation: { _ in .skipped }
     )
 
     static func live(
@@ -52,6 +55,9 @@ extension HistoryClient {
             },
             state: { conversationID in
                 await actor.state(for: conversationID)
+            },
+            retryBlockedConversation: { conversationID in
+                await actor.retryBlockedConversation(conversationID)
             }
         )
     }
@@ -123,6 +129,7 @@ actor HistoryClientActor {
     var hasObservationStreamCompleted = false
     var activeTransport: (any TransportConnection)?
     var blockedConversations: Set<UUID> = []
+    var manualRetryOverrides: Set<UUID> = []
 
     init(
         logger: Logger,
@@ -156,13 +163,20 @@ actor HistoryClientActor {
         let metadata = baseMetadata(conversationID: conversationID)
         logger.debug("history_sync_requested", metadata: metadata)
 
-        if blockedConversations.contains(conversationID) {
+        let bypassBlockedState = manualRetryOverrides.remove(conversationID) != nil
+
+        if blockedConversations.contains(conversationID) && bypassBlockedState == false {
             logger.debug(
                 "history_sync_skipped_transport_blocked",
                 metadata: metadata
             )
             await setConversationPhase(conversationID, .blocked)
             return .skipped
+        }
+
+        if bypassBlockedState {
+            blockedConversations.remove(conversationID)
+            await setConversationPhase(conversationID, .waitingForSession)
         }
 
         guard let state = await resolveActiveHistoryState(conversationID: conversationID) else {
@@ -217,6 +231,13 @@ actor HistoryClientActor {
         return status
     }
 
+    func retryBlockedConversation(_ conversationID: UUID) async -> HistorySyncStatus {
+        guard blockedConversations.contains(conversationID) else {
+            return await syncConversation(conversationID)
+        }
+        manualRetryOverrides.insert(conversationID)
+        return await syncConversation(conversationID)
+    }
 }
 extension HistoryClientActor {
     struct ConversationPipelineState {

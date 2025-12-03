@@ -213,6 +213,81 @@ final class ChatListFeatureTests: XCTestCase {
         }
     }
 
+    func testRetryTransportStartsManualRefresh() async {
+        let expectedRequestId = UUID(uuidString: "b1000000-0000-0000-0000-000000000000")!
+        let store = TestStore(initialState: ChatListFeature.State(isTransportBlocked: true)) {
+            ChatListFeature()
+        }
+        store.dependencies.conversationTitleGenerator = .testValue
+        store.dependencies.conversationCommands = .init(
+            rename: { _, _ in },
+            delete: { _ in },
+            requestList: { _, _ in }
+        )
+        store.dependencies.conversations.listOrderedByActivity = { [] }
+        store.dependencies.uuid = IdGenerator { expectedRequestId }
+
+        await store.send(.retryTransport) {
+            $0.isManualTransportRetryInFlight = true
+        }
+
+        await store.receive(._startListRequest(forceLoadingState: false)) { state in
+            state.pendingRequestId = expectedRequestId
+            state.hasLoadedConversationList = false
+            state.status = .loading
+        }
+
+        let finalResponse = ChatListFeature.ConversationListResponse(
+            requestId: expectedRequestId,
+            conversations: [],
+            hasMore: false
+        )
+
+        await store.receive(.listResponse(finalResponse)) { state in
+            state.pendingRequestId = nil
+            state.hasLoadedConversationList = true
+            state.status = .idle
+            state.isManualTransportRetryInFlight = false
+            state.isTransportBlocked = false
+        }
+    }
+
+    func testTransportDisconnectedAfterManualRetrySurfacesGuidance() async {
+        let expectedRequestId = UUID(uuidString: "b2000000-0000-0000-0000-000000000000")!
+        let store = TestStore(initialState: ChatListFeature.State(isTransportBlocked: true)) {
+            ChatListFeature()
+        }
+        store.dependencies.conversationTitleGenerator = .testValue
+        store.dependencies.conversationCommands = .init(
+            rename: { _, _ in },
+            delete: { _ in },
+            requestList: { _, _ in }
+        )
+        store.dependencies.conversations.listOrderedByActivity = {
+            try await Task.never()
+        }
+        store.dependencies.uuid = IdGenerator { expectedRequestId }
+
+        await store.send(.retryTransport) {
+            $0.isManualTransportRetryInFlight = true
+        }
+
+        await store.receive(._startListRequest(forceLoadingState: false)) { state in
+            state.pendingRequestId = expectedRequestId
+            state.hasLoadedConversationList = false
+            state.status = .loading
+        }
+
+        await store.send(.transportDisconnected) { state in
+            state.isTransportBlocked = true
+            state.pendingRequestId = nil
+            state.hasLoadedConversationList = false
+            state.status = .error(ChatListFeatureCopy.transportRetryGuidance)
+            state.isManualTransportRetryInFlight = false
+        }
+
+    }
+
     func testLoadConversationsFailure() async {
         struct TestError: Error {}
 

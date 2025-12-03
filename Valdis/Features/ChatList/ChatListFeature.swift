@@ -2,6 +2,11 @@ import ComposableArchitecture
 import Foundation
 import Logging
 
+enum ChatListFeatureCopy {
+    static let transportRetryGuidance =
+        "Chat list sync is blocked. Lower the realtime payload limit in Settings and try again."
+}
+
 @Reducer
 struct ChatListFeature {
     @ObservableState
@@ -18,6 +23,7 @@ struct ChatListFeature {
         var sessionState: SessionState?
         var regeneratingTitleIds: Set<UUID>
         var isTransportBlocked: Bool
+        var isManualTransportRetryInFlight: Bool
 
         init(
             status: Status = .idle,
@@ -25,7 +31,8 @@ struct ChatListFeature {
             hasLoadedConversationList: Bool = false,
             sessionState: SessionState? = nil,
             regeneratingTitleIds: Set<UUID> = [],
-            isTransportBlocked: Bool = false
+            isTransportBlocked: Bool = false,
+            isManualTransportRetryInFlight: Bool = false
         ) {
             self.status = status
             self.pendingRequestId = pendingRequestId
@@ -33,6 +40,7 @@ struct ChatListFeature {
             self.sessionState = sessionState
             self.regeneratingTitleIds = regeneratingTitleIds
             self.isTransportBlocked = isTransportBlocked
+            self.isManualTransportRetryInFlight = isManualTransportRetryInFlight
         }
 
         var isConnected: Bool {
@@ -77,6 +85,7 @@ struct ChatListFeature {
         case _startListRequest(forceLoadingState: Bool)
         case transportDisconnected
         case transportReconnected
+        case retryTransport
     }
 
     @Dependency(\.conversationCommands) var conversationCommands
@@ -144,6 +153,10 @@ struct ChatListFeature {
                 if isFinalChunk {
                     state.pendingRequestId = nil
                     state.status = .idle
+                    if state.isManualTransportRetryInFlight {
+                        state.isTransportBlocked = false
+                        state.isManualTransportRetryInFlight = false
+                    }
                 } else {
                     state.status = .loading
                 }
@@ -171,6 +184,7 @@ struct ChatListFeature {
                 state.pendingRequestId = nil
                 state.hasLoadedConversationList = false
                 state.status = .error(error.message)
+                state.isManualTransportRetryInFlight = false
                 return .cancel(id: CancelID.listRequest)
 
             case let .renameConfirmed(id, title):
@@ -208,7 +222,8 @@ struct ChatListFeature {
                 return .cancel(id: CancelID.titleGeneration(id))
 
             case let ._startListRequest(forceLoadingState):
-                guard state.isTransportBlocked == false else {
+                let isManualRetry = state.isManualTransportRetryInFlight
+                guard state.isTransportBlocked == false || isManualRetry else {
                     logger.debug("conversation_list_request_blocked_transport")
                     return .none
                 }
@@ -278,17 +293,40 @@ struct ChatListFeature {
                 return .merge(effects)
 
             case .transportDisconnected:
-                guard state.isTransportBlocked == false else { return .none }
+                if state.isTransportBlocked {
+                    if state.isManualTransportRetryInFlight {
+                        state.status = .error(ChatListFeatureCopy.transportRetryGuidance)
+                        state.isManualTransportRetryInFlight = false
+                    }
+                    state.pendingRequestId = nil
+                    state.hasLoadedConversationList = false
+                    return .cancel(id: CancelID.listRequest)
+                }
                 state.isTransportBlocked = true
                 state.pendingRequestId = nil
                 state.hasLoadedConversationList = false
-                state.status = .idle
+                if state.isManualTransportRetryInFlight {
+                    state.status = .error(ChatListFeatureCopy.transportRetryGuidance)
+                } else {
+                    state.status = .idle
+                }
+                state.isManualTransportRetryInFlight = false
                 return .cancel(id: CancelID.listRequest)
 
             case .transportReconnected:
                 guard state.isTransportBlocked else { return .none }
                 state.isTransportBlocked = false
+                state.isManualTransportRetryInFlight = false
                 return .none
+
+            case .retryTransport:
+                guard state.isTransportBlocked else { return .none }
+                guard state.isManualTransportRetryInFlight == false else { return .none }
+                state.isManualTransportRetryInFlight = true
+                return requestConversationList(
+                    state: &state,
+                    forceLoadingState: false
+                )
             }
         }
     }
@@ -297,7 +335,7 @@ struct ChatListFeature {
         state: inout State,
         forceLoadingState: Bool
     ) -> Effect<Action> {
-        guard state.isTransportBlocked == false else { return .none }
+        guard state.isTransportBlocked == false || state.isManualTransportRetryInFlight else { return .none }
         return .send(._startListRequest(forceLoadingState: forceLoadingState))
     }
 }
