@@ -30,14 +30,14 @@ This document summarizes the current history pipeline after the Stage B migrat
 1. **Entry point** – `ChatConversationFeature` sets `historyPhase = .syncing` and calls `history.syncConversation(conversationID)` as soon as a conversation opens or reconnects.
 2. **Capability check** – HistoryClient waits for `CapabilitySessionsClient` to report a usable history session. If the capability is absent or in `.noop`, the sync completes with status `.skipped`.
 3. **Request build** – HistoryClient loads the durable diff since `HistorySyncState.lastSyncAt`, constructs a `HistorySyncRequest` containing only durable messages, and emits it over the command channel (`HistorySyncRequestEvent`). Temp messages are excluded.
-4. **Response handling** – On `HistorySyncResponseEvent` HistoryClient batches updates into storage, applies the new cursor, and acknowledges temp messages. Durable writes happen atomically to avoid interleaving with UI mutations.
+4. **Response handling** – On `HistorySyncResponseEvent` HistoryClient batches updates into storage, applies the new cursor, and promotes any pending temp messages that match returned durable IDs (covers reconnects where `conversation.item.added` was missed). Durable writes happen atomically to avoid interleaving with UI mutations.
 5. **Completion** – After persistence, HistoryClient marks the conversation’s initial sync flag as `true` (if this was the first successful sync) and returns `.success`. UI transitions `historyPhase` to `.idle`.
-6. **Flush** – Once the phase is idle, `ChatConversationFeature` resumes the buffered temp queue: server-backed providers call `ServerBackedMessageFacet.submit`, local providers start the local inference pipeline.
+6. **Flush** – Once the phase is idle, `ChatConversationFeature` fetches pending temps from SwiftData and flushes them through the messaging layer (server-backed submits, local inference). There is no in-memory buffer.
 
 ## Temp Messages & Replay
 
-- Temp messages accumulate while history is syncing. They are not included in sync requests; instead, they flush through the messaging layer once history reports `.success`.
-- After disconnect/reconnect, HistoryClient checks the “initial sync completed” flag. If set, it replays outstanding temp items by re-issuing `conversation.items.create`. Responses (`conversation.response.create`) remain the responsibility of the messaging layer.
+- Temp messages accumulate in SwiftData while history is syncing. They are not included in sync requests; instead, they flush through the messaging layer once history reports `.success`.
+- After disconnect/reconnect, HistoryClient checks the “initial sync completed” flag. If set, it replays outstanding temp items by re-issuing `conversation.items.create`. Responses (`conversation.response.create`) remain the responsibility of the messaging layer. Any temps already durably present in the sync response are promoted during response handling, so they don’t linger.
 - Replays are idempotent thanks to server-side handling keyed by `message_id`. HistoryClient does not add debouncing; the server guard is sufficient.
 
 ## Disconnect & Reconnect

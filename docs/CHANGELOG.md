@@ -1,3 +1,7 @@
+## 2025-12-04 02:57 – SwiftData-only flush completion
+
+- Chat conversation flow now flushes solely from SwiftData temp history (no in-memory buffer), history sync promotes temps that were durably synced without realtime events, retry/resume/cancel pathways trigger flush from storage, and tests/docs were updated to match.
+
 ## 2025-12-03 23:28 – Pending history uploads
 
 - History sync now includes unacknowledged temp messages in outgoing requests so offline user posts are pushed to the server on reconnect; added a regression test to capture the pending payload.
