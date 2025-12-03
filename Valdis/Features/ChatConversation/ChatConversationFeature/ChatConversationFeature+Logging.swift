@@ -8,7 +8,7 @@ let conversationEventLogger = Logger(label: "ChatConversationFeature.Events")
 let serverBackedConnectionErrorMessage =
     "Can't connect to the server. Make sure your Mac or VPN is online."
 let historyTransportRetryGuidance =
-    "History sync is blocked. Lower the realtime payload limit in Settings and try again."
+    "History sync is blocked. Lower the realtime payload limit in provider setup and try again."
 let historyTransportRetryPrompt =
     "History sync is blocked after a transport failure. Retry once to continue."
 

@@ -197,24 +197,6 @@ final class HistoryClientStateTests: XCTestCase {
         let transportRecorder = HistoryTransportRecorder()
         let transport = HistorySyncTransportConnection(recorder: transportRecorder)
 
-        let provider = ProviderSnapshot(
-            id: UUID(),
-            capability: .llm,
-            kind: .serverBacked,
-            label: "History",
-            baseURL: "wss://example.com"
-        )
-
-        let connectedState = SessionState(
-            capability: .llm,
-            provider: provider,
-            phase: .connected,
-            failure: nil
-        )
-
-        await sessionHolder.set(connectedState)
-        continuation.yield(connectedState)
-
         let capabilitySessions = CapabilitySessionsClient(
             current: { capability in
                 guard capability == .llm else { return nil }
@@ -258,7 +240,6 @@ final class HistoryClientStateTests: XCTestCase {
         XCTAssertFalse(syncTask.isCancelled)
 
         await historySessionHolder.set(HistorySession(mode: .sharedWithLlm, transport: transport))
-        continuation.yield(connectedState)
         try await Task.sleep(nanoseconds: 50_000_000)
         continuation.finish()
 
@@ -287,7 +268,8 @@ final class HistoryClientStateTests: XCTestCase {
             capability: .llm,
             kind: .serverBacked,
             label: "History",
-            baseURL: "wss://example.com"
+            baseURL: "wss://example.com",
+            params: .default
         )
 
         let connectedState = SessionState(
@@ -474,12 +456,31 @@ final class HistoryClientStateTests: XCTestCase {
 
         let payloadLimit = lowerBound + (upperBound - lowerBound) / 2
 
+        let payloadProvider = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .serverBacked,
+            label: "History",
+            baseURL: "wss://example.com",
+            params: ProviderInstanceParams(realtimePayloadLimitBytes: payloadLimit)
+        )
+
+        let payloadConnectedState = SessionState(
+            capability: .llm,
+            provider: payloadProvider,
+            phase: .connected,
+            failure: nil
+        )
+
+        await sessionHolder.set(payloadConnectedState)
+        continuation.yield(payloadConnectedState)
+
         let historyClient = withDependencies {
             $0.historySyncStateClient = historySyncStateClient
             $0.capabilitySessions = capabilitySessions
             $0.storageClient = .live(storage: storage)
             $0.messages = .live(repo: storage.messages)
-            $0.sessionPolicy = SessionPolicy(realtimePayloadLimitBytes: payloadLimit)
+            $0.sessionPolicy = SessionPolicy()
         } operation: {
             HistoryClient.live(logger: logger)
         }

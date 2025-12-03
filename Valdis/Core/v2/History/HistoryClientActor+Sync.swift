@@ -170,13 +170,15 @@ extension HistoryClientActor {
         guard Task.isCancelled == false else { return .skipped }
 
         let cursor = await historyState.loadCursor(for: conversationID)
+        let payloadLimitBytes = resolvedPayloadLimit(for: provider)
 
         do {
             let response = try await withTaskCancellationHandler {
                 try await self.requestSyncResponse(
                     conversationID: conversationID,
                     cursor: cursor,
-                    transport: transport
+                    transport: transport,
+                    payloadLimitBytes: payloadLimitBytes
                 )
             } onCancel: {
                 Task { await self.cancelSync(conversationID: conversationID) }
@@ -340,7 +342,8 @@ extension HistoryClientActor {
     func requestSyncResponse(
         conversationID: UUID,
         cursor: HistorySyncCursor,
-        transport: any TransportConnection
+        transport: any TransportConnection,
+        payloadLimitBytes: Int
     ) async throws -> HistorySyncResponseEvent {
         if let existing = inflightSyncTasks[conversationID] {
             return try await existing.value
@@ -359,6 +362,7 @@ extension HistoryClientActor {
                 transport: transport,
                 conversations: conversations,
                 messages: messages,
+                payloadLimitBytes: payloadLimitBytes,
                 sessionPolicy: sessionPolicy,
                 uuid: uuid,
                 logger: logger,
@@ -385,6 +389,7 @@ extension HistoryClientActor {
         transport: any TransportConnection,
         conversations: StorageConversationsClient,
         messages: MessagesClient,
+        payloadLimitBytes: Int,
         sessionPolicy: SessionPolicy,
         uuid: IdGenerator,
         logger: Logger,
@@ -419,7 +424,7 @@ extension HistoryClientActor {
         var finalResponseID = IdGenerator.null
         var shouldRequestAdditionalChunks = false
 
-        let chunker = MessageChunker(payloadLimit: sessionPolicy.realtimePayloadLimitBytes)
+        let chunker = MessageChunker(payloadLimit: payloadLimitBytes)
         repeat {
             let chunkConversation = chunkIndex == 0 ? conversationSnapshot : nil
             let chunk = try chunker.chunk(
@@ -438,7 +443,7 @@ extension HistoryClientActor {
                 cursor: aggregatedCursor,
                 messages: chunk.chunk,
                 conversation: chunkConversation,
-                payload_limit_bytes: sessionPolicy.realtimePayloadLimitBytes
+                payload_limit_bytes: payloadLimitBytes
             )
 
             let response = try await dispatchHistorySyncRequest(
@@ -734,6 +739,10 @@ extension HistoryClientActor {
             metadata["base_url"] = .string(provider.baseURL)
         }
         return metadata
+    }
+
+    func resolvedPayloadLimit(for provider: ProviderSnapshot?) -> Int {
+        provider?.resolvedRealtimePayloadLimitBytes ?? sessionPolicy.realtimePayloadLimitBytes
     }
 
 }

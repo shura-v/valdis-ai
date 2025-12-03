@@ -26,11 +26,9 @@ final class ChatListFeatureTests: XCTestCase {
 
         let listContinuation = ContinuationBox<[ConversationSnapshot]>()
         let expectedRequestId = UUID(uuidString: "10000000-0000-0000-0000-000000000000")!
-        let payloadLimit = 1_234_567
         let store = TestStore(initialState: ChatListFeature.State()) {
             ChatListFeature()
         }
-        store.dependencies.sessionPolicy = SessionPolicy(realtimePayloadLimitBytes: payloadLimit)
         store.dependencies.conversationTitleGenerator = .testValue
         store.dependencies.conversationTitleGenerator = .testValue
         store.dependencies.conversationTitleGenerator = .testValue
@@ -343,14 +341,15 @@ final class ChatListFeatureTests: XCTestCase {
         let store = TestStore(initialState: ChatListFeature.State()) {
             ChatListFeature()
         }
-        store.dependencies.sessionPolicy = SessionPolicy(realtimePayloadLimitBytes: payloadLimit)
+        store.dependencies.sessionPolicy = SessionPolicy()
 
         let provider = ProviderSnapshot(
             id: UUID(),
             capability: .llm,
             kind: .serverBacked,
             label: "Provider",
-            baseURL: "https://example.com"
+            baseURL: "https://example.com",
+            params: ProviderInstanceParams(realtimePayloadLimitBytes: payloadLimit)
         )
         let connectedState = SessionState(
             capability: .llm,

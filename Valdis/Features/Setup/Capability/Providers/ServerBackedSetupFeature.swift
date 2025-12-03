@@ -20,6 +20,7 @@ private enum ServerBackedSetupError: LocalizedError, Sendable {
 @Reducer
 struct ServerBackedSetupFeature {
     static let defaultPort = ProviderDefaults.LLM.ServerBacked.defaultPort
+    static let defaultPayloadLimitKiB = max(SessionPolicy.defaultRealtimePayloadLimitBytes / 1024, 1)
     
     private enum CancelID: Hashable {
         case probe
@@ -32,6 +33,8 @@ struct ServerBackedSetupFeature {
         var port: String = String(ServerBackedSetupFeature.defaultPort)
         var savedHost: String = ""
         var savedPort: Int?
+        var payloadLimit: String = String(ServerBackedSetupFeature.defaultPayloadLimitKiB)
+        var savedPayloadLimitKiB: Int = ServerBackedSetupFeature.defaultPayloadLimitKiB
 
         var trimmedHost: String {
             host.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -43,6 +46,14 @@ struct ServerBackedSetupFeature {
 
         var portValue: Int? {
             Int(port)
+        }
+
+        var payloadLimitValue: Int? {
+            Int(payloadLimit)
+        }
+
+        var payloadLimitBytesValue: Int? {
+            payloadLimitValue.map { max($0, 1) * 1024 }
         }
 
         var showsPortField: Bool {
@@ -109,6 +120,14 @@ struct ServerBackedSetupFeature {
             port = String(ServerBackedSetupFeature.defaultPort)
             savedHost = ""
             savedPort = ServerBackedSetupFeature.defaultPort
+            payloadLimit = String(ServerBackedSetupFeature.defaultPayloadLimitKiB)
+            savedPayloadLimitKiB = ServerBackedSetupFeature.defaultPayloadLimitKiB
+        }
+
+        mutating func hydratePayloadLimit(bytes: Int) {
+            let kiB = max(bytes / 1024, 1)
+            payloadLimit = String(kiB)
+            savedPayloadLimitKiB = kiB
         }
     }
 
@@ -118,6 +137,8 @@ struct ServerBackedSetupFeature {
         case setHost(String)
         case setPort(String)
         case setPortToDefault
+        case setPayloadLimit(String)
+        case setPayloadLimitToDefault
         case submit
         case response(Response)
     }
@@ -126,6 +147,7 @@ struct ServerBackedSetupFeature {
         var instanceId: UUID?
         var baseURL: String
         var isPersisted: Bool
+        var payloadLimitBytes: Int
     }
 
     @Dependency(\.storageClient) var storageClient
@@ -138,6 +160,7 @@ struct ServerBackedSetupFeature {
         case .reset:
             state = State()
             state.hydrate(baseURL: "")
+            state.hydratePayloadLimit(bytes: SessionPolicy.defaultRealtimePayloadLimitBytes)
             return .merge(
                 .cancel(id: CancelID.probe)
             )
@@ -146,6 +169,7 @@ struct ServerBackedSetupFeature {
             state = State()
             state.instanceId = payload.instanceId
             state.hydrate(baseURL: payload.baseURL)
+            state.hydratePayloadLimit(bytes: payload.payloadLimitBytes)
 
             let cancelEffects: Effect<Action> = .merge(
                 .cancel(id: CancelID.probe)
@@ -178,6 +202,20 @@ struct ServerBackedSetupFeature {
             }
             return .cancel(id: CancelID.probe)
 
+        case let .setPayloadLimit(rawValue):
+            let filtered = rawValue.filter { $0.isNumber }
+            if state.payloadLimit != filtered {
+                state.payloadLimit = filtered
+            }
+            return .none
+
+        case .setPayloadLimitToDefault:
+            let defaultValue = String(ServerBackedSetupFeature.defaultPayloadLimitKiB)
+            if state.payloadLimit != defaultValue {
+                state.payloadLimit = defaultValue
+            }
+            return .none
+
         case .submit:
             guard let instanceId = state.instanceId else {
                 logger.error("server_setup_missing_instance")
@@ -209,9 +247,10 @@ struct ServerBackedSetupFeature {
             }
 
             let configurationBaseURL = endpoint.baseURL.absoluteString
+            let payloadLimitBytes = state.payloadLimitBytesValue ?? SessionPolicy.defaultRealtimePayloadLimitBytes
             let storageClient = self.storageClient
 
-            return .run { [instanceId, configurationBaseURL, storageClient] send in
+            return .run { [instanceId, configurationBaseURL, storageClient, payloadLimitBytes] send in
                 let previousSnapshot = await storageClient.providerInstances.snapshot(instanceId)
 
                 do {
@@ -219,12 +258,14 @@ struct ServerBackedSetupFeature {
                         throw ServerBackedSetupError.missingEndpoint
                     }
 
+                    let params = ProviderInstanceParams(realtimePayloadLimitBytes: payloadLimitBytes)
                     _ = await storageClient.providerInstances.edit(
                         StorageProviderInstanceEdit(
                             id: instanceId,
                             baseURL: endpoint.baseURL.absoluteString,
                             secret: nil,
-                            secretSynchronizable: nil
+                            secretSynchronizable: nil,
+                            params: params
                         )
                     )
 
@@ -268,7 +309,8 @@ struct ServerBackedSetupFeature {
                                 id: previousSnapshot.id,
                                 baseURL: previousSnapshot.baseURL,
                                 secret: nil,
-                                secretSynchronizable: nil
+                                secretSynchronizable: nil,
+                                params: previousSnapshot.params
                             )
                         )
                     }
