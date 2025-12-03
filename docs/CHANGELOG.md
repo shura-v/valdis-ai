@@ -1,3 +1,7 @@
+## 2025-12-03 22:14 – Archive STT autosubmit task
+
+- Moved `docs/tasks/stt-autosubmit.md` into `docs/tasks/done/` now that the autosubmit checklist is complete.
+
 ## 2025-12-03 21:45 – STT autosubmit guardrails
 
 - Chat audio now arms a 60-second timer while recording; if a user speaks without pausing past that limit we auto-submit the current transcript, end the stream, and immediately restart listening so dictation stays chunked without extra taps.
