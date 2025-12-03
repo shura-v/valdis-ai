@@ -1,3 +1,17 @@
+## 2025-12-03 21:34 – Server-backed setup tests
+
+- Aligned `ServerBackedSetupFeatureTests` with the provider payload-limit default so `loadInitial` hydrates the expected KiB value and the suite passes again.
+
+## 2025-12-03 21:27 – Server-backed payload defaults
+
+- Server-backed setup hydrates the payload limit from the default 900 KiB ceiling and provider params now default to that limit, bringing the setup tests back to green and keeping chunking enabled for new instances.
+
+## 2025-12-03 19:31 – Offline list gating
+
+- `ChatListFeature` now short-circuits list refreshes when the active provider isn’t server-backed, so offline/local sessions stop raising pending IDs, spinners, or extra DB reads; reducer tests were updated and a new case guards the offline path.
+- Documentation now spells out that “do not create new entities if you can reuse the old ones” refers to avoiding duplicate types/behaviors, not preserving legacy data.
+- Server-backed sessions now skip the list pipeline entirely when disconnected, preventing loading spinners or pending request state while offline.
+
 ## 2025-12-03 18:05 – Chat list streaming resets
 
 - `ChatListFeature` now treats transport list responses as finalized payloads; the reducer no longer tracks `hasMore`, local fallbacks import snapshots directly, and remote failures emit `.listError` so pending requests clear when the websocket send fails.

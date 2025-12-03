@@ -30,4 +30,5 @@ final class ProviderSnapshotConversationAuthorityTests: XCTestCase {
             XCTAssertFalse(snapshot.conversationAuthority.requiresQueueing)
         }
     }
+
 }
