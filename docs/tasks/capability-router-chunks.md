@@ -12,6 +12,7 @@ Goal: move chunking logic entirely into the server-backed capability router on t
 - No changes to reducers/UI/state machines beyond reverting them to `main`. HistoryClient, ChatListFeature, etc., must not know about chunking or payload limits.
 - Only the two chunker locations (client capability, host routes) may be modified; any additional helpers must live alongside those files.
 - Continue using the single default payload limit from `ProviderDefaults`; provider params can still store overrides, but non-chunker code should not reference them.
+- We do **not** support pre-existing server-backed installs for this work; assume a clean setup with no legacy providers to migrate.
 
 ### Steps
 

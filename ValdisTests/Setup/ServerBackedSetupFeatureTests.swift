@@ -10,7 +10,8 @@ final class ServerBackedSetupFeatureTests: XCTestCase {
         let payload = ServerBackedSetupFeature.InitialPayload(
             instanceId: instanceId,
             baseURL: baseURL,
-            isPersisted: true
+            isPersisted: true,
+            payloadLimitBytes: ServerBackedSetupFeature.defaultPayloadLimitBytes
         )
 
         let store = TestStore(initialState: ServerBackedSetupFeature.State()) {
@@ -37,7 +38,8 @@ final class ServerBackedSetupFeatureTests: XCTestCase {
         let payload = ServerBackedSetupFeature.InitialPayload(
             instanceId: instanceId,
             baseURL: baseURL,
-            isPersisted: true
+            isPersisted: true,
+            payloadLimitBytes: ServerBackedSetupFeature.defaultPayloadLimitBytes
         )
 
         let store = TestStore(initialState: ServerBackedSetupFeature.State()) {
@@ -64,7 +66,8 @@ final class ServerBackedSetupFeatureTests: XCTestCase {
         let payload = ServerBackedSetupFeature.InitialPayload(
             instanceId: instanceId,
             baseURL: baseURL,
-            isPersisted: true
+            isPersisted: true,
+            payloadLimitBytes: ServerBackedSetupFeature.defaultPayloadLimitBytes
         )
 
         let store = TestStore(initialState: ServerBackedSetupFeature.State()) {
