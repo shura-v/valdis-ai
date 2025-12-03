@@ -308,6 +308,7 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
         let deletePayload = try XCTUnwrap(deleteEnvelope.decode(ConversationDeleteRequestEvent.self))
         XCTAssertEqual(deletePayload.conversation_id, conversationID)
     }
+
 }
 
 // MARK: - Helpers
@@ -316,7 +317,8 @@ private func makeServerBackedSnapshot(
     baseURL: String = "",
     authKind: AuthKind = .none,
     keychainRef: String = "",
-    credentials: String? = nil
+    credentials: String? = nil,
+    params: ProviderInstanceParams = .default
 ) -> ProviderSnapshot {
     ProviderSnapshot(
         id: UUID(),
@@ -326,7 +328,8 @@ private func makeServerBackedSnapshot(
         baseURL: baseURL,
         authKind: authKind,
         keychainRef: keychainRef,
-        credentials: credentials
+        credentials: credentials,
+        params: params
     )
 }
 

@@ -4,7 +4,7 @@ import XCTest
 
 @MainActor
 final class ChatListFeatureTests: XCTestCase {
-    func testLoadConversationsSuccess() async {
+    func testServerBackedLoadImportsSnapshotsAndRequestsRemoteList() async {
         let snapshots: [ConversationSnapshot] = [
             ConversationSnapshot(
                 id: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!,
@@ -23,25 +23,34 @@ final class ChatListFeatureTests: XCTestCase {
                 isDeleted: false
             )
         ]
-
+        let provider = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .serverBacked,
+            label: "Provider",
+            baseURL: "https://example.com"
+        )
+        let sessionState = SessionState(
+            capability: .llm,
+            provider: provider,
+            phase: .connected,
+            failure: nil
+        )
         let listContinuation = ContinuationBox<[ConversationSnapshot]>()
         let expectedRequestId = UUID(uuidString: "10000000-0000-0000-0000-000000000000")!
-        let store = TestStore(initialState: ChatListFeature.State()) {
+        let store = TestStore(initialState: ChatListFeature.State(sessionState: sessionState)) {
             ChatListFeature()
         }
         store.dependencies.conversationTitleGenerator = .testValue
-        store.dependencies.conversationTitleGenerator = .testValue
-        store.dependencies.conversationTitleGenerator = .testValue
-        store.dependencies.conversationTitleGenerator = .testValue
-        store.dependencies.conversationTitleGenerator = .testValue
-        store.dependencies.conversationTitleGenerator = .testValue
-        store.dependencies.conversationTitleGenerator = .testValue
         let imported = LockIsolated<[ConversationDTO]?>(nil)
+        let capturedRequest = LockedValue<UUID?>(nil)
 
         store.dependencies.conversationCommands = .init(
             rename: { _, _ in },
             delete: { _ in },
-            requestList: { _ in }
+            requestList: { requestId in
+                capturedRequest.set(requestId)
+            }
         )
         store.dependencies.conversations.listOrderedByActivity = {
             try await withCheckedThrowingContinuation { continuation in
@@ -67,29 +76,32 @@ final class ChatListFeatureTests: XCTestCase {
 
         await listContinuation.resume(returning: snapshots)
 
-        let expectedResponse = ChatListFeature.ConversationListResponse(
-            requestId: expectedRequestId,
-            conversations: snapshots.map(ConversationDTO.init)
-        )
-
-        await store.receive(.listResponse(expectedResponse)) { state in
-            state.pendingRequestId = nil
-            state.hasLoadedConversationList = true
-            state.status = .idle
-        }
-
         await store.finish()
 
         let recorded = imported.withValue { $0 }
-        XCTAssertEqual(recorded, expectedResponse.conversations)
+        XCTAssertEqual(recorded, snapshots.map(ConversationDTO.init))
+        XCTAssertEqual(capturedRequest.get(), expectedRequestId)
     }
 
-    func testLoadConversationsFailure() async {
+    func testServerBackedLoadFailureEmitsListError() async {
         struct TestError: Error {}
 
+        let provider = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .serverBacked,
+            label: "Provider",
+            baseURL: "https://example.com"
+        )
+        let sessionState = SessionState(
+            capability: .llm,
+            provider: provider,
+            phase: .connected,
+            failure: nil
+        )
         let listContinuation = ContinuationBox<[ConversationSnapshot]>()
         let expectedRequestId = UUID(uuidString: "20000000-0000-0000-0000-000000000000")!
-        let store = TestStore(initialState: ChatListFeature.State()) {
+        let store = TestStore(initialState: ChatListFeature.State(sessionState: sessionState)) {
             ChatListFeature()
         }
         store.dependencies.conversationTitleGenerator = .testValue
@@ -122,15 +134,90 @@ final class ChatListFeatureTests: XCTestCase {
 
         let expectedError = ChatListFeature.ConversationListError(
             requestId: expectedRequestId,
-            message: "Failed to load chats. Please try again.",
+            message: ChatListFeatureCopy.listLoadFailure,
             type: RealtimeEventType.conversationListRequest.rawValue
         )
 
         await store.receive(.listError(expectedError)) { state in
             state.pendingRequestId = nil
             state.hasLoadedConversationList = false
-            state.status = .error("Failed to load chats. Please try again.")
+            state.status = .error(ChatListFeatureCopy.listLoadFailure)
         }
+    }
+
+    func testServerBackedDisconnectedSkipsListPipeline() async {
+        let provider = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .serverBacked,
+            label: "Provider",
+            baseURL: "https://example.com"
+        )
+        let disconnectedState = SessionState(
+            capability: .llm,
+            provider: provider,
+            phase: .failed,
+            failure: nil
+        )
+        let store = TestStore(initialState: ChatListFeature.State(sessionState: disconnectedState)) {
+            ChatListFeature()
+        }
+        store.dependencies.conversationCommands = .init(
+            rename: { _, _ in },
+            delete: { _ in },
+            requestList: { _ in
+                XCTFail("Should not request list when server-backed is disconnected")
+            }
+        )
+        store.dependencies.conversations.listOrderedByActivity = {
+            XCTFail("Should not query conversations when server-backed is disconnected")
+            return []
+        }
+
+        await store.send(.onAppear)
+        XCTAssertNil(store.state.pendingRequestId)
+        XCTAssertFalse(store.state.hasLoadedConversationList)
+        XCTAssertEqual(store.state.status, .idle)
+    }
+
+    func testLocalProviderSkipsListPipeline() async {
+        let provider = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .ollama,
+            label: "Local",
+            baseURL: ""
+        )
+        let sessionState = SessionState(
+            capability: .llm,
+            provider: provider,
+            phase: .connected,
+            failure: nil
+        )
+
+        let store = TestStore(initialState: ChatListFeature.State(sessionState: sessionState)) {
+            ChatListFeature()
+        }
+        store.dependencies.conversationCommands = .init(
+            rename: { _, _ in },
+            delete: { _ in },
+            requestList: { _ in
+                XCTFail("Should not request list for local providers")
+            }
+        )
+        store.dependencies.conversations.listOrderedByActivity = {
+            XCTFail("Should not query list for local providers")
+            return []
+        }
+
+        await store.send(.onAppear)
+        XCTAssertNil(store.state.pendingRequestId)
+        XCTAssertFalse(store.state.hasLoadedConversationList)
+        XCTAssertEqual(store.state.status, .idle)
+        XCTAssertFalse(store.state.isTransportBlocked)
+        XCTAssertFalse(store.state.isManualTransportRetryInFlight)
+
+        await store.finish()
     }
 
     func testLoadConversationsSendsRealtimeRequestWhenConnected() async {
@@ -184,7 +271,7 @@ final class ChatListFeatureTests: XCTestCase {
             conversations: []
         )
 
-        await store.receive(.listResponse(expectedResponse)) { state in
+        await store.send(.listResponse(expectedResponse)) { state in
             state.pendingRequestId = nil
             state.hasLoadedConversationList = true
             state.status = .idle
@@ -195,6 +282,66 @@ final class ChatListFeatureTests: XCTestCase {
         XCTAssertEqual(capturedRequest.get(), expectedRequestId)
         let recorded = imported.withValue { $0 }
         XCTAssertEqual(recorded?.count, 0)
+    }
+
+    func testRemoteRequestFailureClearsPendingState() async {
+        enum RequestError: Error { case failed }
+
+        let expectedRequestId = UUID(uuidString: "40000000-0000-0000-0000-000000000000")!
+        let store = TestStore(initialState: ChatListFeature.State()) {
+            ChatListFeature()
+        }
+
+        let provider = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .serverBacked,
+            label: "Provider",
+            baseURL: "https://example.com"
+        )
+        let connectedState = SessionState(
+            capability: .llm,
+            provider: provider,
+            phase: .connected,
+            failure: nil
+        )
+
+        let capturedRequest = LockedValue<UUID?>(nil)
+        store.dependencies.conversationCommands = .init(
+            rename: { _, _ in },
+            delete: { _ in },
+            requestList: { requestId in
+                capturedRequest.set(requestId)
+                throw RequestError.failed
+            }
+        )
+        store.dependencies.conversations.listOrderedByActivity = { [] }
+        store.dependencies.conversations.importConversations = { _ in }
+        store.dependencies.uuid = IdGenerator { expectedRequestId }
+
+        await store.send(.sessionConnectivityChanged(connectedState)) {
+            $0.sessionState = connectedState
+        }
+
+        await store.receive(._startListRequest(forceLoadingState: true)) { state in
+            state.pendingRequestId = expectedRequestId
+            state.status = .loading
+        }
+
+        let expectedError = ChatListFeature.ConversationListError(
+            requestId: expectedRequestId,
+            message: ChatListFeatureCopy.listLoadFailure,
+            type: RealtimeEventType.conversationListRequest.rawValue
+        )
+
+        await store.receive(.listError(expectedError)) { state in
+            state.pendingRequestId = nil
+            state.hasLoadedConversationList = false
+            state.status = .error(ChatListFeatureCopy.listLoadFailure)
+            state.isManualTransportRetryInFlight = false
+        }
+
+        XCTAssertEqual(capturedRequest.get(), expectedRequestId)
     }
 
     func testRenameConfirmedUsesConversationCommands() async {

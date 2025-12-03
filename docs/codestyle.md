@@ -2,6 +2,11 @@
 
 This Markdown file is the canonical source of our style guidance. Keep `docs/codestyle.md` aligned only if automation requires it, but prefer editing this document first.
 
+## Architecture guardrails
+
+### Entity reuse (clarification)
+- “Do not create new entities if you can reuse the old ones” means **avoid duplicating types or behaviors** (reducers, models, clients) when an existing construct can be extended. It is not a requirement to preserve legacy defaults, stored values, or backwards-compatible migrations—break schema/data when the task needs it, just don’t fork the architecture out of convenience.
+
 ## Language standards
 
 ### Swift 6 as the baseline

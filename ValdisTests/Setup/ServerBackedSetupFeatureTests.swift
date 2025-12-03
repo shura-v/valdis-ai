@@ -10,7 +10,8 @@ final class ServerBackedSetupFeatureTests: XCTestCase {
         let payload = ServerBackedSetupFeature.InitialPayload(
             instanceId: instanceId,
             baseURL: baseURL,
-            isPersisted: true
+            isPersisted: true,
+            payloadLimitBytes: ProviderDefaults.LLM.ServerBacked.defaultRealtimePayloadLimitBytes
         )
 
         let store = TestStore(initialState: ServerBackedSetupFeature.State()) {
@@ -26,6 +27,7 @@ final class ServerBackedSetupFeatureTests: XCTestCase {
             state.port = "8080"
             state.savedHost = "localhost:8080"
             state.savedPort = 8080
+            state.payloadLimit = ServerBackedSetupFeature.defaultPayloadLimitKiB
         }
 
         await store.finish()
@@ -37,7 +39,8 @@ final class ServerBackedSetupFeatureTests: XCTestCase {
         let payload = ServerBackedSetupFeature.InitialPayload(
             instanceId: instanceId,
             baseURL: baseURL,
-            isPersisted: true
+            isPersisted: true,
+            payloadLimitBytes: ProviderDefaults.LLM.ServerBacked.defaultRealtimePayloadLimitBytes
         )
 
         let store = TestStore(initialState: ServerBackedSetupFeature.State()) {
@@ -53,6 +56,7 @@ final class ServerBackedSetupFeatureTests: XCTestCase {
             state.port = "8080"
             state.savedHost = "localhost:8080"
             state.savedPort = 8080
+            state.payloadLimit = ServerBackedSetupFeature.defaultPayloadLimitKiB
         }
 
         await store.finish()
@@ -64,7 +68,8 @@ final class ServerBackedSetupFeatureTests: XCTestCase {
         let payload = ServerBackedSetupFeature.InitialPayload(
             instanceId: instanceId,
             baseURL: baseURL,
-            isPersisted: true
+            isPersisted: true,
+            payloadLimitBytes: ProviderDefaults.LLM.ServerBacked.defaultRealtimePayloadLimitBytes
         )
 
         let store = TestStore(initialState: ServerBackedSetupFeature.State()) {
@@ -80,6 +85,7 @@ final class ServerBackedSetupFeatureTests: XCTestCase {
             state.port = "8080"
             state.savedHost = "localhost:8080"
             state.savedPort = 8080
+            state.payloadLimit = ServerBackedSetupFeature.defaultPayloadLimitKiB
         }
 
         await store.finish()

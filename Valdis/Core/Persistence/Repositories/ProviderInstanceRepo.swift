@@ -55,7 +55,8 @@ actor ProviderInstanceRepo {
         secret: String = "",
         secretSynchronizable: Bool = false,
         isDeviceBound: Bool = false,
-        authKind: AuthKind? = nil
+        authKind: AuthKind? = nil,
+        params: ProviderInstanceParams = .default,
     ) -> UUID {
         let inst = ProviderInstance.make(
             capability: capability,
@@ -64,7 +65,8 @@ actor ProviderInstanceRepo {
             label: label,
             baseURL: baseURL,
             keychainRef: keychainRef,
-            isDeviceBound: isDeviceBound
+            isDeviceBound: isDeviceBound,
+            params: params
         )
         modelContext.insert(inst)
         try? modelContext.save()
@@ -95,7 +97,8 @@ actor ProviderInstanceRepo {
         baseURL: String? = nil,
         authKind: AuthKind? = nil,
         secret: String? = nil,
-        secretSynchronizable: Bool? = nil
+        secretSynchronizable: Bool? = nil,
+        params: ProviderInstanceParams? = nil
     ) -> UUID? {
         guard let inst = get(id: id) else { return nil }
 
@@ -118,6 +121,10 @@ actor ProviderInstanceRepo {
 
         if let kind = authKind {
             inst.authKind = kind
+        }
+
+        if let params {
+            inst.params = params
         }
 
         inst.touch()
