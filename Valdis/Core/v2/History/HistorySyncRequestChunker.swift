@@ -14,6 +14,11 @@ struct HistorySyncRequestChunker {
             return ([], 0)
         }
 
+        if payloadLimit <= 0 {
+            let chunk = Array(messages[startIndex...])
+            return (chunk, chunk.count)
+        }
+
         var chunk: [MessageSnapshot] = []
         var consumed = 0
         var index = startIndex
@@ -21,29 +26,24 @@ struct HistorySyncRequestChunker {
         while index < messages.count {
             let candidate = messages[index]
             chunk.append(candidate)
-            if payloadLimit > 0 {
-                let fits = try fitsLimit(
-                    conversationID: conversationID,
-                    cursor: cursor,
-                    messages: chunk,
-                    conversationSnapshot: conversationSnapshot
-                )
-                if fits {
-                    consumed += 1
-                    index += 1
-                    continue
-                }
-                chunk.removeLast()
-                if chunk.isEmpty {
-                    chunk = [candidate]
-                    consumed = 1
-                    index += 1
-                }
-                break
-            } else {
+            let fits = try fitsLimit(
+                conversationID: conversationID,
+                cursor: cursor,
+                messages: chunk,
+                conversationSnapshot: conversationSnapshot
+            )
+            if fits {
                 consumed += 1
                 index += 1
+                continue
             }
+            chunk.removeLast()
+            if chunk.isEmpty {
+                chunk = [candidate]
+                consumed = 1
+                index += 1
+            }
+            break
         }
 
         if chunk.isEmpty, startIndex < messages.count {
