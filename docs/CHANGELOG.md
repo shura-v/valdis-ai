@@ -1,3 +1,56 @@
+## 2025-12-03 21:39 – Archive chunking tasks
+
+- Moved `docs/tasks/realtime-chunking.md` and `docs/tasks/capability-router-chunks.md` into `docs/tasks/done/` now that both are complete, and refreshed changelog links to point at the archived paths.
+
+## 2025-12-03 21:34 – Server-backed setup tests
+
+- Aligned `ServerBackedSetupFeatureTests` with the provider payload-limit default so `loadInitial` hydrates the expected KiB value and the suite passes again.
+
+## 2025-12-03 21:27 – Server-backed payload defaults
+
+- Server-backed setup hydrates the payload limit from the default 900 KiB ceiling and provider params now default to that limit, bringing the setup tests back to green and keeping chunking enabled for new instances.
+
+## 2025-12-03 19:31 – Offline list gating
+
+- `ChatListFeature` now short-circuits list refreshes when the active provider isn’t server-backed, so offline/local sessions stop raising pending IDs, spinners, or extra DB reads; reducer tests were updated and a new case guards the offline path.
+- Documentation now spells out that “do not create new entities if you can reuse the old ones” refers to avoiding duplicate types/behaviors, not preserving legacy data.
+- Server-backed sessions now skip the list pipeline entirely when disconnected, preventing loading spinners or pending request state while offline.
+
+## 2025-12-03 18:05 – Chat list streaming resets
+
+- `ChatListFeature` now treats transport list responses as finalized payloads; the reducer no longer tracks `hasMore`, local fallbacks import snapshots directly, and remote failures emit `.listError` so pending requests clear when the websocket send fails.
+- Updated `ChatRootFeature` wiring plus the chat list test suite to reflect the non-streaming reducer contract and added coverage for the remote failure path; streaming chunk aggregation stays on the transport layer only.
+
+## 2025-12-03 17:20 – Server-backed setup tests
+
+- Updated `ServerBackedSetupFeatureTests` to expect the hydrated payload limit in KiB so they align with the newly persisted payload defaults and the suite passes again after the payload limit feature shipped.
+
+## 2025-12-03 06:47 – Per-provider payload limits
+
+- Introduced `ProviderInstanceParams` so each provider stores an opaque, Codable params payload; server-backed entries now persist their realtime payload ceiling there and scope retries/chunking via the provider snapshot rather than a global setting.
+- `ServerBackedSetupFeature`/view expose the payload limit in KiB, persist edits through the new params channel, and hydrate the setup form from existing provider data; a new regression test (`ServerBackedSetupFeatureTests.testSubmitPersistsPayloadLimit`) verifies the value is saved.
+- History sync and chat list flows now resolve the payload limit from the selected provider snapshot, keeping chunking consistent per instance; guidance copy points users to the provider setup flow when retries fail.
+
+## 2025-12-03 03:37 – Manual retry UX
+
+- `HistoryClient` now exposes a manual retry path so blocked histories can be unblocked once; `ChatConversationFeature` tracks when transport failures occur and surfaces a dedicated retry banner/error message that instructs users to lower the realtime payload limit in Settings if retries keep failing.
+- `ChatListFeature` gained manual retry state plus UI affordance so transport blocks can be cleared explicitly, and repeat disconnects during a manual attempt now yield the same Settings guidance instead of silently re-blocking.
+- Added reducer/UI tests covering both retry flows to lock in the new banner/button behavior, and updated `docs/tasks/done/realtime-chunking.md` effectively by completing the “Manual retry UX” requirement via this patch.
+
+## 2025-12-03 02:42 – Realtime chunk negotiation
+
+- `HistorySyncRequestEvent` and `ConversationListRequestEvent` now ship the client’s payload ceiling, and chat list refresher passes the configured limit so every realtime request reuses the same SessionPolicy cap.
+- `RealtimeRoutes.handleHistorySyncRequest` bounds outbound frames via the new `HistorySyncResponseChunker`, and conversation list handlers honor the per-request ceiling; new unit coverage exercises the chunker while history sync state tests assert the negotiated limit travels over the wire.
+- Checked off “Chunk negotiation” in `docs/tasks/done/realtime-chunking.md`, keeping the live checklist accurate.
+
+## 2025-12-02 22:00 – History sync chunking
+
+- `HistoryClientActor.executeSync` now slices outbound `history.sync.request` payloads into byte-limited chunks (900 KiB ceiling from `SessionPolicy`), advancing the cursor per response and only attaching the `ConversationSnapshot` to the first frame so later websocket frames remain small.
+- Added `SessionPolicy.realtimePayloadLimitBytes` (default 900 KiB) and chunk-measurement helpers so tests can dial the ceiling; `HistoryClientStateTests` gained coverage proving oversized histories emit multiple requests and that only the first chunk carries the snapshot.
+- Each `history.sync.response` now triggers a follow-up request until the remote backlog is drained, keeping cursor advancement in lock-step with the chunked responses and reusing the same per-chunk timeout so multi-frame downloads complete within a single sync pass.
+- `RealtimeRoutes.handleConversationListRequest` streams `conversation.list.response` payloads in byte-limited chunks (defaulting to the same 900 KiB ceiling), tagging each frame with `has_more` so `ChatListFeature` keeps the pending request open until the final page; new chunker unit tests plus reducer coverage verify partial lists import immediately while subsequent frames continue loading.
+- Disconnect guardrails: when a history sync sees `RealtimeSessionEvent.disconnected` we mark that conversation as blocked until the next handshake (surfaced via the new `.blocked` pipeline phase), and chat list refreshes now block while the websocket is down so repeated loads don’t hammer the transport after DERP closes the socket.
+
 ## 2025-12-02 03:35 – Server setup feature
 
 - Introduced `ServerSetupFeature` with dedicated dependencies (`AppSettings`, realtime store) so server toggles/port edits flow through a reducer instead of the `RealtimeServerConnectionContext` observable; added focused tests for persistence, retries, and input filtering.

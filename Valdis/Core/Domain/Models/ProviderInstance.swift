@@ -31,6 +31,7 @@ final class ProviderInstance {
     var keychainRef: String = ""      // "" = нет
     var createdAt: Date = Date.init()
     var updatedAt: Date = Date.init()
+    var paramsData: Data? = nil
 
     // helpers
     var capability: Capability { get { .init(rawValue: capabilityRaw) ?? .llm } set { capabilityRaw = newValue.rawValue } }
@@ -48,6 +49,21 @@ final class ProviderInstance {
         updatedAt = .init()
     }
 
+    var params: ProviderInstanceParams {
+        get {
+            guard let paramsData else { return .default }
+            do {
+                return try JSONDecoder().decode(ProviderInstanceParams.self, from: paramsData)
+            } catch {
+                return .default
+            }
+        }
+        set {
+            paramsData = try? JSONEncoder().encode(newValue)
+            touch()
+        }
+    }
+
     init() {}
 
     static func make(
@@ -57,7 +73,8 @@ final class ProviderInstance {
         label: String = "",
         baseURL: String = "",
         keychainRef: String = "",
-        isDeviceBound: Bool = false
+        isDeviceBound: Bool = false,
+        params: ProviderInstanceParams = .default
     ) -> ProviderInstance {
         let x = ProviderInstance()
         x.id = UUID()
@@ -67,6 +84,7 @@ final class ProviderInstance {
         x.label = label
         x.baseURL = baseURL
         x.keychainRef = keychainRef.isEmpty ? Self.generateKeychainRef(for: providerKind) : keychainRef
+        x.params = params
         x.createdAt = .now
         x.touch()
         return x
@@ -95,7 +113,8 @@ final class ProviderInstance {
             authKind: authKind,
             keychainRef: keychainRef,
             credentials: nil,
-            updatedAt: updatedAt
+            updatedAt: updatedAt,
+            params: params
         )
     }
 }
@@ -111,6 +130,7 @@ struct ProviderSnapshot: Identifiable, Equatable, Sendable {
     var keychainRef: String
     var credentials: String?
     var updatedAt: Date
+    var params: ProviderInstanceParams
 
     var displayName: String { label }
 
@@ -157,7 +177,8 @@ struct ProviderSnapshot: Identifiable, Equatable, Sendable {
         authKind: AuthKind = .none,
         keychainRef: String = "",
         credentials: String? = nil,
-        updatedAt: Date = .init()
+        updatedAt: Date = .init(),
+        params: ProviderInstanceParams = .default
     ) {
         self.id = id
         self.capability = capability
@@ -168,6 +189,7 @@ struct ProviderSnapshot: Identifiable, Equatable, Sendable {
         self.keychainRef = keychainRef
         self.credentials = credentials
         self.updatedAt = updatedAt
+        self.params = params
     }
 }
 
@@ -190,4 +212,14 @@ extension ProviderSnapshot {
         guard let endpoint = ServerBackedEndpoint(rawValue: baseURL) else { return nil }
         return endpoint.appendingRealtimePath("api/v1/realtime")
     }
+
+    var realtimePayloadLimitBytes: Int {
+        params.realtimePayloadLimitBytes
+    }
+}
+
+struct ProviderInstanceParams: Codable, Equatable, Sendable {
+    var realtimePayloadLimitBytes: Int = 0
+
+    static let `default` = ProviderInstanceParams()
 }

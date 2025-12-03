@@ -7,6 +7,10 @@ let sendLogger = Logger(label: "ChatConversationFeature.Send")
 let conversationEventLogger = Logger(label: "ChatConversationFeature.Events")
 let serverBackedConnectionErrorMessage =
     "Can't connect to the server. Make sure your Mac or VPN is online."
+let historyTransportRetryGuidance =
+    "History sync is blocked. Lower the realtime payload limit in provider setup and try again."
+let historyTransportRetryPrompt =
+    "History sync is blocked after a transport failure. Retry once to continue."
 
 func sendMetadata(
     conversationId: UUID,
@@ -58,5 +62,16 @@ extension ChatConversationFeature.State.HistoryPhase {
 
     var metadataValue: Logger.MetadataValue {
         .string(logValue)
+    }
+
+    var allowsManualRetry: Bool {
+        switch self {
+        case .idle:
+            return true
+        case .syncing:
+            return false
+        case .failed:
+            return true
+        }
     }
 }

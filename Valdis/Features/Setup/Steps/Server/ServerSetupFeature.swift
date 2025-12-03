@@ -116,9 +116,9 @@ private extension ServerSetupFeature {
         store: StoreOf<AppSettingsFeature>,
         send: Send<Action>
     ) async {
-        await send(.settingsUpdated(store.state))
+        send(.settingsUpdated(store.state))
         for await state in AsyncPublisher(store.publisher) {
-            await send(.settingsUpdated(state))
+            send(.settingsUpdated(state))
         }
     }
 
@@ -127,9 +127,9 @@ private extension ServerSetupFeature {
         store: StoreOf<RealtimeServerFeature>,
         send: Send<Action>
     ) async {
-        await send(.connectionUpdated(store.state.connectionView))
+        send(.connectionUpdated(store.state.connectionView))
         for await state in AsyncPublisher(store.publisher) {
-            await send(.connectionUpdated(state.connectionView))
+            send(.connectionUpdated(state.connectionView))
         }
     }
 }

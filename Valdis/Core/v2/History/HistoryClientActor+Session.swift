@@ -35,6 +35,7 @@ extension HistoryClientActor {
         hasObservedSessionState = true
         if isConnected {
             await updateActiveTransport()
+            await unblockBlockedConversations()
         } else {
             activeTransport = nil
         }

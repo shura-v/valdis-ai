@@ -347,6 +347,7 @@ extension HistoryClientActor {
         let sessionPolicy = sessionPolicy
         let uuid = uuid
         let logger = logger
+        let actor = self
 
         let task = Task<HistorySyncResponseEvent, Swift.Error> {
             try await HistoryClientActor.executeSync(
@@ -357,7 +358,10 @@ extension HistoryClientActor {
                 messages: messages,
                 sessionPolicy: sessionPolicy,
                 uuid: uuid,
-                logger: logger
+                logger: logger,
+                onDisconnect: {
+                    await actor.blockConversation(conversationID)
+                }
             )
         }
         inflightSyncTasks[conversationID] = task
@@ -380,9 +384,9 @@ extension HistoryClientActor {
         messages: MessagesClient,
         sessionPolicy: SessionPolicy,
         uuid: IdGenerator,
-        logger: Logger
+        logger: Logger,
+        onDisconnect: @escaping @Sendable () async -> Void
     ) async throws -> HistorySyncResponseEvent {
-        let requestID = uuid.next()
         let conversationSnapshot: ConversationSnapshot?
         do {
             conversationSnapshot = try await conversations.snapshot(conversationID)
@@ -405,6 +409,8 @@ extension HistoryClientActor {
         ]
         logger.info("history_sync_outbound_messages", metadata: metadata)
 
+        let requestID = UUID()
+
         let request = HistorySyncRequestEvent(
             request_id: requestID,
             conversation_id: conversationID,
@@ -417,7 +423,8 @@ extension HistoryClientActor {
             request: request,
             requestID: requestID,
             transport: transport,
-            timeout: sessionPolicy.requestTimeout
+            timeout: sessionPolicy.requestTimeout,
+            onDisconnect: onDisconnect
         )
     }
 
@@ -425,7 +432,8 @@ extension HistoryClientActor {
         request: HistorySyncRequestEvent,
         requestID: UUID,
         transport: any TransportConnection,
-        timeout: Duration
+        timeout: Duration,
+        onDisconnect: @escaping @Sendable () async -> Void
     ) async throws -> HistorySyncResponseEvent {
         let envelope = try RealtimeEventEnvelope(request)
         let command = TransportCommand(id: requestID, payload: .realtime(envelope))
@@ -456,6 +464,7 @@ extension HistoryClientActor {
                         details: failure.error.details
                     )
                 case .disconnected:
+                    await onDisconnect()
                     throw SyncError.connectionUnavailable
                 case .connected:
                     continue
@@ -497,6 +506,11 @@ extension HistoryClientActor {
     }
 
     func finalizeSync(conversationID: UUID, status: HistorySyncStatus) async {
+        if blockedConversations.contains(conversationID) {
+            await setConversationPhase(conversationID, .blocked)
+            return
+        }
+
         switch status {
         case .success:
             await updateInitialSyncCompleted(conversationID, completed: true)
@@ -588,4 +602,26 @@ extension HistoryClientActor {
         return metadata
     }
 
+}
+
+extension HistoryClientActor {
+    func blockConversation(_ conversationID: UUID) async {
+        let (inserted, _) = blockedConversations.insert(conversationID)
+        guard inserted else { return }
+        await setConversationPhase(conversationID, .blocked)
+        logger.warning(
+            "history_sync_conversation_blocked",
+            metadata: baseMetadata(conversationID: conversationID)
+        )
+    }
+
+    func unblockBlockedConversations() async {
+        guard blockedConversations.isEmpty == false else { return }
+        let blocked = blockedConversations
+        blockedConversations.removeAll()
+        for conversationID in blocked {
+            await setConversationPhase(conversationID, .waitingForSession)
+        }
+        logger.info("history_sync_conversations_unblocked")
+    }
 }

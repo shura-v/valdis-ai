@@ -20,7 +20,10 @@ private enum ServerBackedSetupError: LocalizedError, Sendable {
 @Reducer
 struct ServerBackedSetupFeature {
     static let defaultPort = ProviderDefaults.LLM.ServerBacked.defaultPort
-    
+    static let defaultPayloadLimitBytes = 0
+    static let defaultPayloadLimitKiB =
+        ProviderDefaults.LLM.ServerBacked.defaultRealtimePayloadLimitBytes / 1024
+
     private enum CancelID: Hashable {
         case probe
     }
@@ -32,6 +35,7 @@ struct ServerBackedSetupFeature {
         var port: String = String(ServerBackedSetupFeature.defaultPort)
         var savedHost: String = ""
         var savedPort: Int?
+        var payloadLimit: Int = 0
 
         var trimmedHost: String {
             host.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -109,6 +113,11 @@ struct ServerBackedSetupFeature {
             port = String(ServerBackedSetupFeature.defaultPort)
             savedHost = ""
             savedPort = ServerBackedSetupFeature.defaultPort
+            payloadLimit = 0
+        }
+
+        mutating func hydratePayloadLimit(bytes: Int) {
+            payloadLimit = bytes / 1024
         }
     }
 
@@ -118,6 +127,8 @@ struct ServerBackedSetupFeature {
         case setHost(String)
         case setPort(String)
         case setPortToDefault
+        case setPayloadLimit(String)
+        case setPayloadLimitToDefault
         case submit
         case response(Response)
     }
@@ -126,6 +137,7 @@ struct ServerBackedSetupFeature {
         var instanceId: UUID?
         var baseURL: String
         var isPersisted: Bool
+        var payloadLimitBytes: Int
     }
 
     @Dependency(\.storageClient) var storageClient
@@ -138,14 +150,16 @@ struct ServerBackedSetupFeature {
         case .reset:
             state = State()
             state.hydrate(baseURL: "")
+            state.hydratePayloadLimit(bytes: Self.defaultPayloadLimitBytes)
             return .merge(
                 .cancel(id: CancelID.probe)
             )
 
-        case let .loadInitial(payload):
+        case .loadInitial(let payload):
             state = State()
             state.instanceId = payload.instanceId
             state.hydrate(baseURL: payload.baseURL)
+            state.hydratePayloadLimit(bytes: payload.payloadLimitBytes)
 
             let cancelEffects: Effect<Action> = .merge(
                 .cancel(id: CancelID.probe)
@@ -157,14 +171,14 @@ struct ServerBackedSetupFeature {
 
             return cancelEffects
 
-        case let .setHost(rawValue):
+        case .setHost(let rawValue):
             let sanitized = ServerBackedEndpoint.sanitizeHostInput(rawValue)
             if state.host != sanitized {
                 state.host = sanitized
             }
             return .cancel(id: CancelID.probe)
 
-        case let .setPort(rawValue):
+        case .setPort(let rawValue):
             let filtered = rawValue.filter { $0.isNumber }
             if state.port != filtered {
                 state.port = filtered
@@ -177,6 +191,21 @@ struct ServerBackedSetupFeature {
                 state.port = defaultValue
             }
             return .cancel(id: CancelID.probe)
+
+        case .setPayloadLimit(let rawValue):
+            let filtered = rawValue.filter { $0.isNumber }
+            let limit = Int(filtered) ?? 0
+            if state.payloadLimit != limit {
+                state.payloadLimit = limit
+            }
+            return .none
+
+        case .setPayloadLimitToDefault:
+            let defaultValue = ServerBackedSetupFeature.defaultPayloadLimitKiB
+            if state.payloadLimit != defaultValue {
+                state.payloadLimit = defaultValue
+            }
+            return .none
 
         case .submit:
             guard let instanceId = state.instanceId else {
@@ -209,9 +238,10 @@ struct ServerBackedSetupFeature {
             }
 
             let configurationBaseURL = endpoint.baseURL.absoluteString
+            let payloadLimitBytes = state.payloadLimit * 1024
             let storageClient = self.storageClient
 
-            return .run { [instanceId, configurationBaseURL, storageClient] send in
+            return .run { [instanceId, configurationBaseURL, storageClient, payloadLimitBytes] send in
                 let previousSnapshot = await storageClient.providerInstances.snapshot(instanceId)
 
                 do {
@@ -219,12 +249,14 @@ struct ServerBackedSetupFeature {
                         throw ServerBackedSetupError.missingEndpoint
                     }
 
+                    let params = ProviderInstanceParams(realtimePayloadLimitBytes: payloadLimitBytes)
                     _ = await storageClient.providerInstances.edit(
                         StorageProviderInstanceEdit(
                             id: instanceId,
                             baseURL: endpoint.baseURL.absoluteString,
                             secret: nil,
-                            secretSynchronizable: nil
+                            secretSynchronizable: nil,
+                            params: params
                         )
                     )
 
@@ -232,11 +264,14 @@ struct ServerBackedSetupFeature {
                         throw ServerBackedSetupError.missingEndpoint
                     }
 
-                    let didChangeBaseURL = previousSnapshot.map { previous in
-                        previous.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
-                            .caseInsensitiveCompare(snapshot.baseURL.trimmingCharacters(in: .whitespacesAndNewlines))
-                            != .orderedSame
-                    } ?? false
+                    let didChangeBaseURL =
+                        previousSnapshot.map { previous in
+                            previous.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+                                .caseInsensitiveCompare(
+                                    snapshot.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+                                )
+                                != .orderedSame
+                        } ?? false
 
                     await storageClient.selections.apply(
                         StorageSelectionWrite(
@@ -268,7 +303,8 @@ struct ServerBackedSetupFeature {
                                 id: previousSnapshot.id,
                                 baseURL: previousSnapshot.baseURL,
                                 secret: nil,
-                                secretSynchronizable: nil
+                                secretSynchronizable: nil,
+                                params: previousSnapshot.params
                             )
                         )
                     }
@@ -285,21 +321,21 @@ struct ServerBackedSetupFeature {
             }
             .cancellable(id: CancelID.probe, cancelInFlight: true)
 
-        case let .response(response):
+        case .response(let response):
             guard state.instanceId == response.instanceId else { return .none }
 
             switch response {
             case .progress:
                 return .none
 
-            case let .failed(_, error):
+            case .failed(_, let error):
                 logger.error(
                     "server_setup_failed",
                     metadata: ["error": .string(error.message)]
                 )
                 return .none
 
-            case let .configured(_, configuration):
+            case .configured(_, let configuration):
                 state.hydrate(baseURL: configuration.baseURL)
                 return .none
             }
@@ -307,8 +343,11 @@ struct ServerBackedSetupFeature {
     }
 
     private static func shortFailureMessage(from error: Error) -> String {
-        if let localized = (error as? LocalizedError)?.errorDescription?.trimmingCharacters(in: .whitespacesAndNewlines),
-           localized.isEmpty == false {
+        if let localized = (error as? LocalizedError)?.errorDescription?.trimmingCharacters(
+            in: .whitespacesAndNewlines
+        ),
+            localized.isEmpty == false
+        {
             return firstLine(from: localized)
         }
 
@@ -330,8 +369,8 @@ struct ServerBackedSetupFeature {
     }
 }
 
-private extension ServerBackedSetupFeature {
-    func resetHistoryArtifacts() async {
+extension ServerBackedSetupFeature {
+    fileprivate func resetHistoryArtifacts() async {
         do {
             try await historySyncStateClient.resetState()
         } catch {
@@ -343,7 +382,6 @@ private extension ServerBackedSetupFeature {
 
     }
 
-
 }
 
 extension ServerBackedSetupFeature.Action {
@@ -354,11 +392,11 @@ extension ServerBackedSetupFeature.Action {
 
         var instanceId: UUID {
             switch self {
-            case let .progress(instanceId, _):
+            case .progress(let instanceId, _):
                 return instanceId
-            case let .failed(instanceId, _):
+            case .failed(let instanceId, _):
                 return instanceId
-            case let .configured(instanceId, _):
+            case .configured(let instanceId, _):
                 return instanceId
             }
         }

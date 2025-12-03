@@ -24,7 +24,7 @@ final class RealtimeRoutes: @unchecked Sendable {
     init(
         storage: Storage,
         realtimeDeps: RealtimeDependencies,
-        localMessageFacet: LocalMessageFacetClient
+        localMessageFacet: LocalMessageFacetClient,
     ) {
         self.storage = storage
         self.realtime = realtimeDeps
@@ -495,22 +495,72 @@ final class RealtimeRoutes: @unchecked Sendable {
                 }
             }
 
-            let response = HistorySyncResponseEvent(
-                request_id: event.request_id,
-                conversation_id: conversationId,
-                cursor: responseCursor,
-                messages: outgoing
-            )
+            let payloadLimit = event.payload_limit_bytes > 0
+                ? event.payload_limit_bytes
+                : 0
+            let chunker = HistorySyncResponseChunker(payloadLimit: payloadLimit)
 
-            try await ws.emit(
-                response,
-                logger: logger,
-                metadata: [
-                    "requestId": .string(event.request_id.uuidString),
-                    "conversationId": .string(conversationId.uuidString),
-                    "outgoing": .stringConvertible(outgoing.count)
-                ]
-            )
+            if outgoing.isEmpty {
+                let response = HistorySyncResponseEvent(
+                    request_id: event.request_id,
+                    conversation_id: conversationId,
+                    cursor: responseCursor,
+                    messages: [],
+                    has_more: false
+                )
+                try await ws.emit(
+                    response,
+                    logger: logger,
+                    metadata: [
+                        "requestId": .string(event.request_id.uuidString),
+                        "conversationId": .string(conversationId.uuidString),
+                        "chunkIndex": .stringConvertible(0),
+                        "chunkSize": .stringConvertible(0),
+                        "hasMore": .stringConvertible(false)
+                    ]
+                )
+            } else {
+                var startIndex = outgoing.startIndex
+                var chunkIndex = 0
+                repeat {
+                    let chunk = try chunker.chunk(
+                        requestID: event.request_id,
+                        conversationID: conversationId,
+                        cursor: responseCursor,
+                        messages: outgoing,
+                        startIndex: startIndex
+                    )
+                    guard chunk.consumed > 0 else { break }
+
+                    startIndex += chunk.consumed
+                    let hasMore = startIndex < outgoing.count
+                    responseCursor = chunk.cursor
+
+                    let response = HistorySyncResponseEvent(
+                        request_id: event.request_id,
+                        conversation_id: conversationId,
+                        cursor: responseCursor,
+                        messages: chunk.chunk,
+                        has_more: hasMore
+                    )
+
+                    let metadata: Logger.Metadata = [
+                        "requestId": .string(event.request_id.uuidString),
+                        "conversationId": .string(conversationId.uuidString),
+                        "chunkIndex": .stringConvertible(chunkIndex),
+                        "chunkSize": .stringConvertible(chunk.chunk.count),
+                        "hasMore": .stringConvertible(hasMore)
+                    ]
+
+                    try await ws.emit(
+                        response,
+                        logger: logger,
+                        metadata: metadata
+                    )
+
+                    chunkIndex += 1
+                } while startIndex < outgoing.count
+            }
         } catch {
             logger.error(
                 "Failed to sync history",
@@ -539,15 +589,27 @@ final class RealtimeRoutes: @unchecked Sendable {
         do {
             let snapshots = try await storage.conversations.listOrderedByActivity()
             let dto = snapshots.map(ConversationDTO.init)
-            let result = ConversationListResponseEvent(
-                request_id: event.request_id,
+            let payloadLimit = event.payload_limit_bytes > 0
+                ? event.payload_limit_bytes
+                : 0
+            let chunker = ConversationListChunker(payloadLimit: payloadLimit)
+            let responses = try chunker.chunk(
+                requestID: event.request_id,
                 conversations: dto
             )
-            try await ws.emit(
-                result,
-                logger: logger,
-                metadata: ["requestId": .string(event.request_id.uuidString)]
-            )
+            for (index, response) in responses.enumerated() {
+                let metadata: Logger.Metadata = [
+                    "requestId": .string(event.request_id.uuidString),
+                    "chunkIndex": .stringConvertible(index),
+                    "chunkSize": .stringConvertible(response.conversations.count),
+                    "hasMore": .stringConvertible(response.has_more)
+                ]
+                try await ws.emit(
+                    response,
+                    logger: logger,
+                    metadata: metadata
+                )
+            }
         } catch {
             await emitError(
                 "Failed to list conversations",

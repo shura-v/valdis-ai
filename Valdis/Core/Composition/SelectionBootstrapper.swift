@@ -34,35 +34,35 @@ actor SelectionBootstrapper {
 
         guard hasProvider == false else { return }
 
-        var baseURL: String = ""
-        let providerKind: ProviderKind
         #if os(macOS)
-            baseURL = ProviderDefaults.LLM.Ollama.localBaseURL
-            providerKind = .ollama
+            let instanceId = await storage.providerInstances.create(
+                capability: .llm,
+                providerKind: .ollama,
+                baseURL: ProviderDefaults.LLM.Ollama.localBaseURL,
+                authKind: AuthKind.bearer
+            )
+            await storage.applySelection(
+                capability: .llm,
+                providerKind: .ollama,
+                instanceId: instanceId,
+                params: LLMParams(maxContextMessages: 20)
+            )
         #else
-            providerKind = .serverBacked
+            let instanceId = await storage.providerInstances.create(
+                capability: .llm,
+                providerKind: .serverBacked,
+                baseURL: "",
+                params: ProviderInstanceParams(
+                    realtimePayloadLimitBytes: ProviderDefaults.LLM.ServerBacked.defaultRealtimePayloadLimitBytes
+                )
+            )
+            await storage.applySelection(
+                capability: .llm,
+                providerKind: .serverBacked,
+                instanceId: instanceId,
+                params: LLMParams(maxContextMessages: 20)
+            )
         #endif
-
-
-        let authKind: AuthKind?
-        #if os(macOS)
-            authKind = providerKind == .ollama ? .bearer : nil
-        #else
-            authKind = nil
-        #endif
-
-        let llmId = await storage.providerInstances.create(
-            capability: .llm,
-            providerKind: providerKind,
-            baseURL: baseURL,
-            authKind: authKind
-        )
-        await storage.applySelection(
-            capability: .llm,
-            providerKind: providerKind,
-            instanceId: llmId,
-            params: LLMParams(maxContextMessages: 20)
-        )
     }
 
     private func ensureSTTSelection() async {
