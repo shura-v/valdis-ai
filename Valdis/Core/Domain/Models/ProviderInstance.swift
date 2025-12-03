@@ -223,7 +223,7 @@ extension ProviderSnapshot {
 }
 
 struct ProviderInstanceParams: Codable, Equatable, Sendable {
-    var realtimePayloadLimitBytes: Int = SessionPolicy.defaultRealtimePayloadLimitBytes
+    var realtimePayloadLimitBytes: Int = ProviderDefaults.LLM.ServerBacked.defaultRealtimePayloadLimitBytes
 
     static let `default` = ProviderInstanceParams()
 }

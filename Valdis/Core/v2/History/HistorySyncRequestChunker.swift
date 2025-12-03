@@ -1,6 +1,6 @@
 import Foundation
 
-struct MessageChunker {
+struct HistorySyncRequestChunker {
     var payloadLimit: Int
 
     func chunk(

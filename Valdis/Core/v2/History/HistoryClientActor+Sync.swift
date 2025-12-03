@@ -409,6 +409,8 @@ extension HistoryClientActor {
         ]
         logger.info("history_sync_outbound_messages", metadata: metadata)
 
+        let requestID = UUID()
+
         let request = HistorySyncRequestEvent(
             request_id: requestID,
             conversation_id: conversationID,
