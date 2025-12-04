@@ -1,3 +1,7 @@
+## 2025-12-04 09:38 – Archive new-flush task
+
+- Moved `docs/tasks/new-flush.md` into `docs/tasks/done/` to mark the checklist complete.
+
 ## 2025-12-04 03:26 – Local provider message path
 
 - Local chats now persist user messages to durable storage and invoke the local facet directly (skipping temp-history flush) so local providers no longer drop user sends.
