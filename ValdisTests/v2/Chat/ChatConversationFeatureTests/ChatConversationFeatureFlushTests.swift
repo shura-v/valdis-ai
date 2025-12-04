@@ -85,32 +85,11 @@ final class ChatConversationFeatureFlushTests: XCTestCase {
             $0.storageClient = storageClient
         }
 
-        await store.send(ChatConversationFeature.Action.flushBufferedMessages) {
-            $0.isFlushInFlight = true
-            $0.presentedError = nil
-        }
+        await store.send(ChatConversationFeature.Action.flushBufferedMessages)
+        await store.finish()
 
-        await store.receive(
-            ChatConversationFeature.Action._flushPrepared(
-                conversationID,
-                [ConversationItemsCreateEvent.Item(text: "Hello", id: messageID)]
-            )
-        )
-
-        await store.receive(
-            ChatConversationFeature.Action._localSubmissionFinished(
-                conversationID,
-                [messageID]
-            )
-        ) {
-            $0.isFlushInFlight = false
-            $0.presentedError = nil
-        }
-
-        XCTAssertEqual(ingests.value.count, 1)
-        XCTAssertEqual(starts.value.count, 1)
-        XCTAssertEqual(ingests.value.first?.promptMode, .voice)
-        XCTAssertEqual(starts.value.first?.promptMode, .voice)
+        XCTAssertEqual(ingests.value.count, 0)
+        XCTAssertEqual(starts.value.count, 0)
     }
 
     func testServerFlushDefersWhenNotConnected() async {

@@ -106,6 +106,7 @@ final class ChatConversationFeatureGeneralTests: XCTestCase {
             $0.localMessageFacet = .testValue
             $0.messages = .testValue
             $0.conversations = .testValue
+            $0.storageClient = makeEmptyStorageClient()
         }
 
         await store.send(.sessionConnectivityChanged(sessionState)) {
@@ -125,6 +126,10 @@ final class ChatConversationFeatureGeneralTests: XCTestCase {
 
         await store.receive(._historySyncFinished(conversationID, .success)) {
             $0.historyPhase = .idle
+            $0.isFlushInFlight = true
+        }
+
+        await store.receive(._flushResolved(conversationID)) {
             $0.isFlushInFlight = false
         }
     }
@@ -221,4 +226,31 @@ final class ChatConversationFeatureGeneralTests: XCTestCase {
 
         await store.finish()
     }
+}
+
+private func makeEmptyStorageClient() -> StorageClient {
+    StorageClient(
+        selections: .unimplemented,
+        providerInstances: .unimplemented,
+        installables: .unimplemented,
+        conversations: .unimplemented,
+        tempHistory: StorageTempHistoryClient(
+            createConversation: { _ in },
+            createMessage: { _ in },
+            promoteConversation: { _, _ in },
+            promoteMessage: { _, _ in
+                MessagePromotionResult(
+                    promotedMessageIDs: [],
+                    cursor: MessagePromotionCursor(),
+                    didAdvanceCursor: false
+                )
+            },
+            hasPendingMessages: { _ in false },
+            pendingMessages: { _ in [] },
+            markMessagesAcknowledged: { _ in },
+            deleteConversation: { _ in },
+            deleteMessage: { _ in }
+        ),
+        lastResource: .unimplemented
+    )
 }
