@@ -105,7 +105,7 @@ final class ServerBackedMessageFacetTests: XCTestCase {
             )
         )
 
-        let commands = await inferenceRecorder.commands
+        let commands = await inferenceRecorder.waitForCommands(count: 1)
         XCTAssertEqual(commands.count, 1)
         XCTAssertEqual(commands.first?.request.conversationID, conversationID)
         XCTAssertEqual(commands.first?.request.items.first?.id, messageID)
@@ -212,7 +212,7 @@ final class ServerBackedMessageFacetTests: XCTestCase {
             )
         )
 
-        let commands = await inferenceRecorder.commands
+        let commands = await inferenceRecorder.waitForCommands(count: 1)
         XCTAssertEqual(commands.count, 1)
         XCTAssertEqual(commands.first?.request.items.map(\.id), [firstMessageID, secondMessageID])
         XCTAssertEqual(commands.first?.request.replyToMessageID, secondMessageID)
@@ -291,7 +291,7 @@ final class ServerBackedMessageFacetTests: XCTestCase {
             )
         )
 
-        let commands = await inferenceRecorder.commands
+        let commands = await inferenceRecorder.waitForCommands(count: 2)
         XCTAssertEqual(commands.count, 2)
         XCTAssertEqual(commands.first?.sessionState.inventory.first?.id, "first")
         XCTAssertEqual(commands.last?.sessionState.inventory.first?.id, "second")
@@ -948,5 +948,29 @@ private actor InferenceSessionsRecorder {
 
     var resumeCommands: [InferenceResumeCommand] {
         get async { recordedResumeCommands }
+    }
+
+    func waitForCommands(
+        count: Int,
+        maxAttempts: Int = 50
+    ) async -> [InferenceCommand] {
+        var attempts = maxAttempts
+        while recordedCommands.count < count && attempts > 0 {
+            attempts -= 1
+            await Task.yield()
+        }
+        return recordedCommands
+    }
+
+    func waitForResumeCommands(
+        count: Int,
+        maxAttempts: Int = 50
+    ) async -> [InferenceResumeCommand] {
+        var attempts = maxAttempts
+        while recordedResumeCommands.count < count && attempts > 0 {
+            attempts -= 1
+            await Task.yield()
+        }
+        return recordedResumeCommands
     }
 }
