@@ -38,7 +38,6 @@ enum ModelLifecycleStatus: String, Equatable, Sendable {
 struct CapabilitySessionRegistryClient: Sendable {
     var events: @Sendable () async -> AsyncStream<CapabilitySessionRegistryEvent>
     var sessionEvents: @Sendable () async -> AsyncStream<SessionEvent>
-    var reset: @Sendable (Capability) async -> Void
 }
 
 extension CapabilitySessionRegistryClient {
@@ -55,9 +54,6 @@ extension CapabilitySessionRegistryClient {
                 continuation.finish()
             }
         },
-        reset: { _ in
-            XCTFail("CapabilitySessionRegistryClient.reset is unimplemented")
-        }
     )
 
     static func live(registry: CapabilitySessionRegistry) -> Self {
@@ -67,9 +63,6 @@ extension CapabilitySessionRegistryClient {
             },
             sessionEvents: {
                 await registry.sessionEvents()
-            },
-            reset: { capability in
-                await registry.reset(capability: capability)
             }
         )
     }

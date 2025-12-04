@@ -55,12 +55,9 @@ private struct ChatInterfaceTCARenderer: View {
                     return state.isSending
                 }
                 let allowRetryAction = conversationStore.withState { state -> Bool in
-                    guard let active = state.activeConversationId else { return false }
+                    guard state.activeConversationId != nil else { return false }
                     guard state.historyPhase == .idle else { return false }
                     guard state.isFlushInFlight == false else { return false }
-                    if state.bufferedMessages.values.contains(where: { $0.conversationId == active }) {
-                        return true
-                    }
                     return state.provider != nil
                 }
                 let isHistoryTransportBlocked = conversationStore.withState(\.isHistoryTransportBlocked)

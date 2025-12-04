@@ -282,17 +282,29 @@ extension HistoryClientActor {
 
         do {
             let pending = try await tempHistory.pendingMessages(conversationID)
-            let pendingIDs = Set(pending.map(\.id))
-            let acknowledgedIDs = response.messages.compactMap { message -> UUID? in
-                pendingIDs.contains(message.id) ? message.id : nil
+            let pendingById = Dictionary(uniqueKeysWithValues: pending.map { ($0.id, $0) })
+            var promotedCount = 0
+            for message in response.messages {
+                guard let temp = pendingById[message.id] else { continue }
+                do {
+                    _ = try await tempHistory.promoteMessage(temp, message)
+                    promotedCount += 1
+                } catch {
+                    var metadata = providerMetadata(conversationID: conversationID, provider: provider)
+                    metadata["message_id"] = .string(message.id.uuidString.lowercased())
+                    metadata["error"] = .string(String(describing: error))
+                    logger.error("history_sync_promote_failed", metadata: metadata)
+                }
             }
-            if acknowledgedIDs.isEmpty == false {
-                try await tempHistory.markMessagesAcknowledged(acknowledgedIDs)
+            if promotedCount > 0 {
+                var metadata = providerMetadata(conversationID: conversationID, provider: provider)
+                metadata["promoted_count"] = .stringConvertible(promotedCount)
+                logger.info("history_sync_promoted_temps", metadata: metadata)
             }
         } catch {
             var metadata = providerMetadata(conversationID: conversationID, provider: provider)
             metadata["error"] = .string(String(describing: error))
-            logger.error("history_sync_ack_mark_failed", metadata: metadata)
+            logger.error("history_sync_promote_pending_failed", metadata: metadata)
         }
 
         var completionMetadata = providerMetadata(conversationID: conversationID, provider: provider)
@@ -348,7 +360,6 @@ extension HistoryClientActor {
         let uuid = uuid
         let logger = logger
         let actor = self
-
         let task = Task<HistorySyncResponseEvent, Swift.Error> {
             try await HistoryClientActor.executeSync(
                 conversationID: conversationID,

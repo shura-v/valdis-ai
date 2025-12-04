@@ -43,7 +43,7 @@ final class CapabilitySessionsClientHistoryTests: XCTestCase {
             "Expected to observe a connected phase, got \(observedPhases)"
         )
 
-        await registry.reset(capability: .llm)
+        await registry.teardownLlmConnection(reason: .explicitReset)
         if let next = await iterator.next() {
             observedPhases.append(next.phase)
             XCTAssertEqual(next.provider?.id, snapshot.id)

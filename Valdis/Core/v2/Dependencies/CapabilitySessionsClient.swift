@@ -14,7 +14,6 @@ struct CapabilitySessionsClient: Sendable {
         @Sendable (_ body: @Sendable (TtsSession, SessionState) async throws -> Void) async throws -> Void
     var withHistorySession: @Sendable (_ body: @Sendable (HistorySession) async -> Void) async -> Void
     var historySessionSnapshot: @Sendable () async -> HistorySession?
-    var reset: @Sendable (Capability) async -> Void
     var updateInventory: @Sendable (_ capability: Capability, _ inventory: [CapabilityInventoryItem]) async -> Void
     var refreshInventory: @Sendable (_ capability: Capability) async -> Void
 }
@@ -35,7 +34,6 @@ extension CapabilitySessionsClient {
         withTtsSession: { _ in },
         withHistorySession: { _ in },
         historySessionSnapshot: { nil },
-        reset: { _ in },
         updateInventory: { _, _ in },
         refreshInventory: { _ in }
     )
@@ -76,9 +74,6 @@ extension CapabilitySessionsClient {
             XCTFail("CapabilitySessionsClient.historySessionSnapshot is unimplemented")
             return nil
         },
-        reset: { capability in
-            XCTFail("CapabilitySessionsClient.reset(\(capability)) is unimplemented")
-        },
         updateInventory: { capability, _ in
             XCTFail("CapabilitySessionsClient.updateInventory(\(capability)) is unimplemented")
         },
@@ -115,9 +110,6 @@ extension CapabilitySessionsClient {
             },
             historySessionSnapshot: {
                 await registry.sessionForHistory()
-            },
-            reset: { capability in
-                await registry.reset(capability: capability)
             },
             updateInventory: { capability, inventory in
                 await stateRegistry.updateState(for: capability) { state in

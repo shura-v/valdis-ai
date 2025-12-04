@@ -22,10 +22,6 @@ extension ChatConversationFeature {
             let requestedCount = items.count
             if let stored = try? await messages.orderedMessages(conversationId) {
                 let persistedIds = Set(stored.map(\.id))
-                let completed = pendingItems.filter { persistedIds.contains($0.id) }
-                if completed.isEmpty == false {
-                    await send(._pruneBuffered(conversationId, completed.map(\.id)))
-                }
                 pendingItems = pendingItems.filter { persistedIds.contains($0.id) == false }
             }
 
@@ -232,32 +228,56 @@ extension ChatConversationFeature {
 
     func flushBufferedIfNeeded(state: inout State, conversationId: UUID) -> Effect<Action> {
         guard state.isFlushInFlight == false else { return .none }
-        let bufferedMessages = state.bufferedMessages
-            .values
-            .filter { $0.conversationId == conversationId }
-            .sorted(by: { $0.order < $1.order })
-        guard bufferedMessages.isEmpty == false else { return .none }
-        let buffered = bufferedMessages.map(\.payload)
-        let promptMode = state.promptMode
         state.isFlushInFlight = true
         let hasConnectedSession = state.hasConnectedSession
-        let isLocalProvider = state.isLocalProvider
-        sendLogger.debug(
-            "flush_buffered_start",
-            metadata: sendMetadata(
-                conversationId: conversationId,
-                extra: [
-                    "buffered_count": .string("\(buffered.count)"),
-                    "is_connected": .bool(hasConnectedSession)
-                ]
-            )
-        )
-        return flushEffect(
-            conversationId: conversationId,
-            items: buffered,
-            isConnected: hasConnectedSession,
-            isLocalProvider: isLocalProvider,
-            promptMode: promptMode
-        )
+        return .run { [
+            storageClient,
+            conversationId,
+            hasConnectedSession,
+            sendLogger
+        ] send in
+            do {
+                let pending = try await storageClient.tempHistory.pendingMessages(conversationId)
+                let items = pending.map { ConversationItemsCreateEvent.Item(text: $0.text, id: $0.id) }
+                if items.isEmpty {
+                    sendLogger.debug(
+                        "flush_resolved_no_pending",
+                        metadata: sendMetadata(
+                            conversationId: conversationId,
+                            extra: ["pending_count": .string("0")]
+                        )
+                    )
+                    await send(._flushResolved(conversationId))
+                    return
+                }
+
+                sendLogger.debug(
+                    "flush_pending_ready",
+                    metadata: sendMetadata(
+                        conversationId: conversationId,
+                        extra: [
+                            "pending_count": .string("\(items.count)"),
+                            "is_connected": .bool(hasConnectedSession)
+                        ]
+                    )
+                )
+
+                await send(
+                    ._flushPrepared(
+                        conversationId,
+                        items
+                    )
+                )
+            } catch {
+                sendLogger.error(
+                    "flush_failed_pending_fetch",
+                    metadata: sendMetadata(
+                        conversationId: conversationId,
+                        extra: ["error": .string(String(describing: error))]
+                    )
+                )
+                await send(._flushDeferred(conversationId))
+            }
+        }
     }
 }
