@@ -1,3 +1,7 @@
+## 2025-12-04 11:39 – ChatAudio pause/resume tests
+
+- Added ChatAudioFeature reducer tests for pause/resume and stop flows, ensured STT pause/resume calls fire only when recording, and cleared the paused flag on stop; marked the checklist items complete.
+
 ## 2025-12-04 11:28 – CapabilitySessionRegistry STT pause/resume
 
 - Added a registry integration test ensuring `withSttSession` pause/resume keeps the STT connection alive without recreating the capability and confirmed the checklist item.
