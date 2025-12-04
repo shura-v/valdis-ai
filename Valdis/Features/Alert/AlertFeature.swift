@@ -1,4 +1,5 @@
 import ComposableArchitecture
+import Dependencies
 import Foundation
 
 @Reducer
@@ -15,8 +16,11 @@ struct AlertFeature {
 
         enum AlertPresentationAction: Equatable {
             case dismiss
+            case primary(AlertDescriptor.Intent)
         }
     }
+
+    @Dependency(\.llmSettingsNavigator) var llmSettingsNavigator
 
     var body: some ReducerOf<Self> {
         Reduce { state, action in
@@ -33,6 +37,10 @@ struct AlertFeature {
                 state.alert = nil
                 return .none
 
+            case let .alert(.presented(.primary(intent))):
+                state.alert = nil
+                return primaryEffect(for: intent)
+
             case .alert(.presented(.dismiss)):
                 state.alert = nil
                 return .none
@@ -46,11 +54,27 @@ private extension AlertDescriptor {
         AlertState {
             TextState(title)
         } actions: {
+            if let primaryAction {
+                ButtonState(action: .send(.primary(primaryAction.intent))) {
+                    TextState(primaryAction.title)
+                }
+            }
             ButtonState(role: .cancel, action: .send(.dismiss)) {
                 TextState(dismissTitle)
             }
         } message: {
             TextState(message)
+        }
+    }
+}
+
+private extension AlertFeature {
+    func primaryEffect(for intent: AlertDescriptor.Intent) -> Effect<Action> {
+        switch intent {
+        case .openLlmSettings:
+            return .run { [llmSettingsNavigator] _ in
+                await llmSettingsNavigator.open()
+            }
         }
     }
 }

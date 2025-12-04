@@ -50,9 +50,13 @@ struct SetupTabsView: View {
         }
         .onAppear {
             store.send(.refreshPreferredStep)
+            applyPendingStepIfNeeded()
         }
         .onChange(of: appSettingsStore.isLocalRealtimeServerEnabled) { _, _ in
             store.send(.refreshPreferredStep)
+        }
+        .onChange(of: setupPresentation.pendingStep) { _, _ in
+            applyPendingStepIfNeeded()
         }
         .task {
             await store.send(.task).finish()
@@ -124,6 +128,11 @@ extension SetupTabsView {
         guard let capability = step.capability else { return false }
         guard let status = store.channelStatuses[capability] else { return false }
         return status.hasIssue
+    }
+
+    private func applyPendingStepIfNeeded() {
+        guard let pending = setupPresentation.consumePendingStep() else { return }
+        store.send(.setSelected(pending))
     }
 
     private func accessibilityLabel(for step: SetupStep, title: String) -> String {

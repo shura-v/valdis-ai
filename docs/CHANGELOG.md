@@ -1,3 +1,9 @@
+## 2025-12-05 01:35 – Realtime payload alert
+
+- Server-backed websocket blocks now record payload size/limit and close-code context, triggering an alert when a message-too-big disconnect occurs.
+- The alert copy calls out the realtime payload limit and includes an “Open LLM settings” action that jumps to the payload slider.
+- Setup presentation accepts a pending step so the alert’s button can land directly on the LLM tab.
+
 ## 2025-12-05 00:54 – Server-backed payload limit fixes
 
 - Hydrating server-backed setup now treats missing/legacy payload limits as the max default instead of clamping them down to the minimum slider value.

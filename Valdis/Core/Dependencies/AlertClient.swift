@@ -7,11 +7,27 @@ struct AlertDescriptor: Equatable, Sendable {
     var title: String
     var message: String
     var dismissTitle: String
+    var primaryAction: PrimaryAction?
 
-    init(title: String, message: String, dismissTitle: String = "OK") {
+    init(
+        title: String,
+        message: String,
+        dismissTitle: String = "OK",
+        primaryAction: PrimaryAction? = nil
+    ) {
         self.title = title
         self.message = message
         self.dismissTitle = dismissTitle
+        self.primaryAction = primaryAction
+    }
+
+    struct PrimaryAction: Equatable, Sendable {
+        var title: String
+        var intent: Intent
+    }
+
+    enum Intent: Equatable, Sendable {
+        case openLlmSettings
     }
 }
 

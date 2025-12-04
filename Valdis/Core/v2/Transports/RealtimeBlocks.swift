@@ -1,6 +1,40 @@
 import Foundation
 import Logging
 
+struct RealtimeBlockContext: Equatable, Sendable {
+    var payloadBytes: Int?
+    var payloadLimitBytes: Int?
+    var closeCode: Int?
+    var closeReason: String?
+    var errorDescription: String?
+
+    init(
+        payloadBytes: Int? = nil,
+        payloadLimitBytes: Int? = nil,
+        closeCode: Int? = nil,
+        closeReason: String? = nil,
+        errorDescription: String? = nil
+    ) {
+        self.payloadBytes = payloadBytes
+        self.payloadLimitBytes = payloadLimitBytes
+        self.closeCode = closeCode
+        self.closeReason = closeReason
+        self.errorDescription = errorDescription
+    }
+}
+
+struct RealtimeBlock: Equatable, Sendable {
+    var kind: RealtimeBlockKind
+    var conversationID: UUID?
+    var providerID: UUID
+    var baseURL: String
+    var payloadBytes: Int?
+    var payloadLimitBytes: Int?
+    var closeCode: Int?
+    var closeReason: String?
+    var errorDescription: String?
+}
+
 enum RealtimeBlockKind: Hashable, Sendable {
     case historySync
     case conversationList
@@ -9,7 +43,7 @@ enum RealtimeBlockKind: Hashable, Sendable {
 
 actor RealtimeBlocksRegistry {
     private let logger: Logger
-    private struct Block: Hashable, Sendable {
+    private struct BlockKey: Hashable, Sendable {
         var kind: RealtimeBlockKind
         var conversationID: UUID?
         var snapshotFingerprint: ProviderFingerprint
@@ -33,8 +67,10 @@ actor RealtimeBlocksRegistry {
         }
     }
 
-    private var blocks: Set<Block> = []
+    private var blocks: [BlockKey: RealtimeBlock] = [:]
+    private var lastBlock: RealtimeBlock?
     private var currentSnapshot: ProviderSnapshot?
+    private var blockHandler: (@Sendable (RealtimeBlock) async -> Void)?
 
     init(logger: Logger = Logger(label: "Transports.RealtimeBlocksRegistry")) {
         self.logger = logger
@@ -43,8 +79,9 @@ actor RealtimeBlocksRegistry {
     func updateSnapshot(_ snapshot: ProviderSnapshot?) {
         guard snapshot != currentSnapshot else { return }
         currentSnapshot = snapshot
-        guard blocks.isEmpty == false else { return }
+        guard blocks.isEmpty == false || lastBlock != nil else { return }
         blocks.removeAll()
+        lastBlock = nil
         logger.warning(
             "realtime_blocks_cleared_on_snapshot_change",
             metadata: snapshotMetadata(snapshot)
@@ -54,7 +91,8 @@ actor RealtimeBlocksRegistry {
     func recordDisconnectAfterSend(
         kind: RealtimeBlockKind,
         snapshot: ProviderSnapshot,
-        conversationID: UUID?
+        conversationID: UUID?,
+        context: RealtimeBlockContext = RealtimeBlockContext()
     ) {
         if currentSnapshot == nil {
             currentSnapshot = snapshot
@@ -62,23 +100,45 @@ actor RealtimeBlocksRegistry {
             return
         }
         let fingerprint = ProviderFingerprint(snapshot: snapshot)
-        let block = Block(kind: kind, conversationID: conversationID, snapshotFingerprint: fingerprint)
-        guard blocks.contains(block) == false else { return }
-        blocks.insert(block)
+        let key = BlockKey(kind: kind, conversationID: conversationID, snapshotFingerprint: fingerprint)
+        let block = RealtimeBlock(
+            kind: kind,
+            conversationID: conversationID,
+            providerID: snapshot.id,
+            baseURL: snapshot.baseURL,
+            payloadBytes: context.payloadBytes,
+            payloadLimitBytes: context.payloadLimitBytes ?? snapshot.realtimePayloadLimitBytes,
+            closeCode: context.closeCode,
+            closeReason: normalizedReason(context.closeReason),
+            errorDescription: context.errorDescription
+        )
+        let isNew = blocks.updateValue(block, forKey: key) == nil
+        lastBlock = block
+        guard isNew else { return }
         logger.warning(
             "realtime_block_recorded",
-            metadata: metadata(kind: kind, snapshot: snapshot, conversationID: conversationID)
+            metadata: metadata(kind: kind, snapshot: snapshot, conversationID: conversationID, block: block)
         )
+        let handler = blockHandler
+        if let handler {
+            Task { await handler(block) }
+        }
     }
 
     func isBlocked(kind: RealtimeBlockKind, conversationID: UUID?) -> Bool {
         guard let snapshot = currentSnapshot else { return false }
         let fingerprint = ProviderFingerprint(snapshot: snapshot)
-        return blocks.contains { block in
-            guard block.kind == kind else { return false }
-            guard block.snapshotFingerprint == fingerprint else { return false }
-            return block.conversationID == conversationID
-        }
+        let key = BlockKey(kind: kind, conversationID: conversationID, snapshotFingerprint: fingerprint)
+        return blocks[key] != nil
+    }
+
+    func takeLastBlock() -> RealtimeBlock? {
+        defer { lastBlock = nil }
+        return lastBlock
+    }
+
+    func setBlockHandler(_ handler: (@Sendable (RealtimeBlock) async -> Void)?) {
+        blockHandler = handler
     }
 }
 
@@ -86,18 +146,45 @@ struct ServerBackedPendingBlockTracker: Sendable {
     struct PendingKind: Hashable {
         var kind: RealtimeBlockKind
         var conversationID: UUID?
+        var payloadBytes: Int?
+        var payloadLimitBytes: Int?
+
+        init(
+            kind: RealtimeBlockKind,
+            conversationID: UUID?,
+            payloadBytes: Int? = nil,
+            payloadLimitBytes: Int? = nil
+        ) {
+            self.kind = kind
+            self.conversationID = conversationID
+            self.payloadBytes = payloadBytes
+            self.payloadLimitBytes = payloadLimitBytes
+        }
     }
 
     private var pending: [RealtimeBlockKind: Set<UUID>] = [:]
     private var responseToRequest: [UUID: (UUID, UUID?)] = [:]
     private var conversationIDs: [RealtimeBlockKind: [UUID: UUID?]] = [:]
+    private var payloadBytes: [RealtimeBlockKind: [UUID: Int]] = [:]
+    private var payloadLimitBytes: [RealtimeBlockKind: [UUID: Int]] = [:]
 
-    mutating func trackSend(_ envelope: RealtimeEventEnvelope) {
+    mutating func trackSend(
+        _ envelope: RealtimeEventEnvelope,
+        payloadBytes: Int? = nil,
+        payloadLimitBytes: Int? = nil
+    ) {
         guard let info = PendingInfo(envelope) else { return }
         pending[info.kind, default: []].insert(info.requestID)
         conversationIDs[info.kind, default: [:]][info.requestID] = info.conversationID
         if let responseID = info.responseID {
             responseToRequest[responseID] = (info.requestID, info.conversationID)
+        }
+        if let payloadBytes {
+            self.payloadBytes[info.kind, default: [:]][info.requestID] = payloadBytes
+        }
+        let limit = info.payloadLimitBytes ?? payloadLimitBytes
+        if let limit {
+            self.payloadLimitBytes[info.kind, default: [:]][info.requestID] = limit
         }
     }
 
@@ -114,20 +201,36 @@ struct ServerBackedPendingBlockTracker: Sendable {
     }
 
     func pendingKinds() -> Set<PendingKind> {
-        var result: Set<PendingKind> = []
+        var aggregated: [PendingKind: PendingKind] = [:]
         for (kind, ids) in pending where ids.isEmpty == false {
             for requestID in ids {
                 let conversationID = conversationIDs[kind]?[requestID] ?? nil
-                result.insert(PendingKind(kind: kind, conversationID: conversationID))
+                let key = PendingKind(kind: kind, conversationID: conversationID)
+                let payloadBytes = payloadBytes[kind]?[requestID]
+                let payloadLimitBytes = payloadLimitBytes[kind]?[requestID]
+                var existing = aggregated[key] ?? key
+                if let payloadBytes {
+                    if let current = existing.payloadBytes {
+                        existing.payloadBytes = max(current, payloadBytes)
+                    } else {
+                        existing.payloadBytes = payloadBytes
+                    }
+                }
+                if existing.payloadLimitBytes == nil {
+                    existing.payloadLimitBytes = payloadLimitBytes
+                }
+                aggregated[key] = existing
             }
         }
-        return result
+        return Set(aggregated.values)
     }
 
     mutating func reset() {
         pending.removeAll()
         responseToRequest.removeAll()
         conversationIDs.removeAll()
+        payloadBytes.removeAll()
+        payloadLimitBytes.removeAll()
     }
 }
 
@@ -137,6 +240,7 @@ private extension ServerBackedPendingBlockTracker {
         var requestID: UUID
         var responseID: UUID?
         var conversationID: UUID?
+        var payloadLimitBytes: Int?
 
         init?(_ envelope: RealtimeEventEnvelope) {
             switch envelope.type {
@@ -146,18 +250,21 @@ private extension ServerBackedPendingBlockTracker {
                 self.requestID = request.request_id
                 self.responseID = nil
                 self.conversationID = request.conversation_id
+                self.payloadLimitBytes = request.payload_limit_bytes > 0 ? request.payload_limit_bytes : nil
             case .conversationListRequest:
                 guard let request = envelope.decode(ConversationListRequestEvent.self) else { return nil }
                 self.kind = .conversationList
                 self.requestID = request.request_id
                 self.responseID = nil
                 self.conversationID = nil
+                self.payloadLimitBytes = request.payload_limit_bytes > 0 ? request.payload_limit_bytes : nil
             case .conversationItemsCreate:
                 guard let request = envelope.decode(ConversationItemsCreateEvent.self) else { return nil }
                 self.kind = .messageCreate
                 self.requestID = request.request_id
                 self.responseID = request.create_response?.response_id
                 self.conversationID = request.conversation_id
+                self.payloadLimitBytes = nil
             default:
                 return nil
             }
@@ -242,6 +349,14 @@ private extension ServerBackedPendingBlockTracker {
         if conversationIDs[kind]?.isEmpty == true {
             conversationIDs.removeValue(forKey: kind)
         }
+        payloadBytes[kind]?.removeValue(forKey: requestID)
+        if payloadBytes[kind]?.isEmpty == true {
+            payloadBytes.removeValue(forKey: kind)
+        }
+        payloadLimitBytes[kind]?.removeValue(forKey: requestID)
+        if payloadLimitBytes[kind]?.isEmpty == true {
+            payloadLimitBytes.removeValue(forKey: kind)
+        }
     }
 }
 
@@ -249,7 +364,8 @@ private extension RealtimeBlocksRegistry {
     func metadata(
         kind: RealtimeBlockKind,
         snapshot: ProviderSnapshot,
-        conversationID: UUID?
+        conversationID: UUID?,
+        block: RealtimeBlock? = nil
     ) -> Logger.Metadata {
         var metadata: Logger.Metadata = [
             "blockKind": .string(String(describing: kind)),
@@ -260,6 +376,18 @@ private extension RealtimeBlocksRegistry {
         }
         if let conversationID {
             metadata["conversationId"] = .string(conversationID.uuidString.lowercased())
+        }
+        if let payloadBytes = block?.payloadBytes {
+            metadata["payloadBytes"] = .stringConvertible(payloadBytes)
+        }
+        if let payloadLimitBytes = block?.payloadLimitBytes {
+            metadata["payloadLimitBytes"] = .stringConvertible(payloadLimitBytes)
+        }
+        if let closeCode = block?.closeCode {
+            metadata["closeCode"] = .stringConvertible(closeCode)
+        }
+        if let closeReason = block?.closeReason, closeReason.isEmpty == false {
+            metadata["closeReason"] = .string(closeReason)
         }
         return metadata
     }
@@ -273,5 +401,13 @@ private extension RealtimeBlocksRegistry {
             metadata["baseURL"] = .string(snapshot.baseURL)
         }
         return metadata
+    }
+
+    func normalizedReason(_ reason: String?) -> String? {
+        guard let normalized = reason?.trimmingCharacters(in: .whitespacesAndNewlines),
+              normalized.isEmpty == false else {
+            return nil
+        }
+        return normalized
     }
 }
