@@ -97,6 +97,13 @@ final class ChatConversationFeatureErrorTests: XCTestCase {
         let expectedMessage = trimmed.hasSuffix(".") ? trimmed : trimmed + "."
 
         await store.receive(
+            ._flushPrepared(
+                conversationID,
+                [ConversationItemsCreateEvent.Item(text: "Hello", id: messageID)]
+            )
+        )
+
+        await store.receive(
             .sessionEvent(.error(RealtimeErrorPayload(message: rawMessage)))
         ) { state in
             state.isSessionConnected = false

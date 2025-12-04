@@ -422,7 +422,9 @@ extension ChatConversationFeature {
                 state.isHistoryTransportBlocked = false
                 state.isHistoryManualRetryInFlight = false
                 state.presentedError = nil
-                let flushEffect = flushBufferedIfNeeded(state: &state, conversationId: conversationId)
+                let flushEffect: Effect<Action> = state.isLocalProvider
+                    ? .none
+                    : flushBufferedIfNeeded(state: &state, conversationId: conversationId)
                 let resumeEffect = resumeResponseAfterHistoryIfNeeded(
                     state: state,
                     conversationId: conversationId,
@@ -450,15 +452,14 @@ extension ChatConversationFeature {
                 state.lastSentMessageId = nil
                 state.isHistoryManualRetryInFlight = false
                 state.isFlushInFlight = false
-                guard let provider = state.provider else {
-                    return flushBufferedIfNeeded(state: &state, conversationId: conversationId)
-                }
+                guard let provider = state.provider else { return .none }
                 if provider.conversationAuthority.isServerBacked {
                     resumeLogger.debug(
                         "history_sync_skipped_server_provider",
                         metadata: ["provider_id": .string(provider.id.uuidString.lowercased())]
                     )
                 }
+                guard state.isLocalProvider == false else { return .none }
                 return flushBufferedIfNeeded(state: &state, conversationId: conversationId)
         }
 
