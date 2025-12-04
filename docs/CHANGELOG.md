@@ -1,3 +1,8 @@
+## 2025-12-04 12:24 – Archive audio pause/resume test plan
+
+- Moved the end-to-end smoke item into `docs/tasks/backlog/end-to-end-tests.md` to collect the epic work.
+- Archived the completed pause/resume `docs/tasks/test-plan.md` under `docs/tasks/done/`.
+
 ## 2025-12-04 11:39 – ChatAudio pause/resume tests
 
 - Added ChatAudioFeature reducer tests for pause/resume and stop flows, ensured STT pause/resume calls fire only when recording, and cleared the paused flag on stop; marked the checklist items complete.
