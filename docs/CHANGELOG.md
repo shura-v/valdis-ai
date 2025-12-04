@@ -1,3 +1,7 @@
+## 2025-12-04 11:28 – CapabilitySessionRegistry STT pause/resume
+
+- Added a registry integration test ensuring `withSttSession` pause/resume keeps the STT connection alive without recreating the capability and confirmed the checklist item.
+
 ## 2025-12-04 11:22 – SttSession pause/resume tests
 
 - Added SttSession unit coverage to ensure pause/resume only forwards for the active transcription and mismatched IDs surface `.transcriptionNotFound`.
