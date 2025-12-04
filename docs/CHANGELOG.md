@@ -1,3 +1,15 @@
+## 2025-12-04 19:33 – Realtime payload redaction
+
+- Redacted websocket logging for conversation request/response events (`conversation.items.*`, `conversation.response.*`) while still reporting payload size and metadata, so user text never appears in logs.
+
+## 2025-12-04 19:28 – Realtime payload size logging
+
+- Client websocket outbound logs now include event type and encoded payload size for every realtime envelope, covering redacted and non-UTF8 cases.
+
+## 2025-12-04 19:21 – Realtime chunk size logging
+
+- History sync and conversation list responses now log encoded payload sizes and the payload limit used for chunking, helping trace websocket `messageTooLarge` closures back to oversized frames.
+
 ## 2025-12-04 13:31 – Unfinished LocalMessageFacet streaming
 
 - Archived the unfinished local streaming backlog task into `docs/tasks/done/unfinished-local-streaming.md` since server-backed autoresume already uses `conversation.response.create` and local streams wait for manual retry after restart.
