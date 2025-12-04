@@ -13,9 +13,9 @@
    - [x] Spin up the registry with a stub STT session, call `withSttSession` to pause/resume while the session stays connected, and assert the registry neither tears down nor recreates the connection.
 
 4. **ChatAudioFeature reducer tests**
-   - [ ] When `state.recording.isRecording == true`, `.pauseForPlayback` should set `isPausedForPlayback` and enqueue the STT pause effect (verify via `TestStore`/dependency expectations).
-   - [ ] `.resumeForPlayback` should clear the flag and call STT resume only if we are still recording; no effect when idle or when the transcription ID is missing.
-   - [ ] Stopping/cancelling recording should clear `isPausedForPlayback`.
+   - [x] When `state.recording.isRecording == true`, `.pauseForPlayback` should set `isPausedForPlayback` and enqueue the STT pause effect (verify via `TestStore`/dependency expectations).
+   - [x] `.resumeForPlayback` should clear the flag and call STT resume only if we are still recording; no effect when idle or when the transcription ID is missing.
+   - [x] Stopping/cancelling recording should clear `isPausedForPlayback`.
 
 5. **ChatRootFeature ↔ ChatSpeechFeature wiring**
    - [x] Validate that `ChatSpeechFeature.Action.ttsEvent(.started)` triggers `.audio(.pauseForPlayback)` only in audio interaction mode.
