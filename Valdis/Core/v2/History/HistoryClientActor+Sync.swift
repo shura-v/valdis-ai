@@ -359,7 +359,6 @@ extension HistoryClientActor {
         let sessionPolicy = sessionPolicy
         let uuid = uuid
         let logger = logger
-        let actor = self
         let task = Task<HistorySyncResponseEvent, Swift.Error> {
             try await HistoryClientActor.executeSync(
                 conversationID: conversationID,
@@ -370,9 +369,7 @@ extension HistoryClientActor {
                 sessionPolicy: sessionPolicy,
                 uuid: uuid,
                 logger: logger,
-                onDisconnect: {
-                    await actor.blockConversation(conversationID)
-                }
+                onDisconnect: {}
             )
         }
         inflightSyncTasks[conversationID] = task
@@ -517,11 +514,6 @@ extension HistoryClientActor {
     }
 
     func finalizeSync(conversationID: UUID, status: HistorySyncStatus) async {
-        if blockedConversations.contains(conversationID) {
-            await setConversationPhase(conversationID, .blocked)
-            return
-        }
-
         switch status {
         case .success:
             await updateInitialSyncCompleted(conversationID, completed: true)
@@ -613,26 +605,4 @@ extension HistoryClientActor {
         return metadata
     }
 
-}
-
-extension HistoryClientActor {
-    func blockConversation(_ conversationID: UUID) async {
-        let (inserted, _) = blockedConversations.insert(conversationID)
-        guard inserted else { return }
-        await setConversationPhase(conversationID, .blocked)
-        logger.warning(
-            "history_sync_conversation_blocked",
-            metadata: baseMetadata(conversationID: conversationID)
-        )
-    }
-
-    func unblockBlockedConversations() async {
-        guard blockedConversations.isEmpty == false else { return }
-        let blocked = blockedConversations
-        blockedConversations.removeAll()
-        for conversationID in blocked {
-            await setConversationPhase(conversationID, .waitingForSession)
-        }
-        logger.info("history_sync_conversations_unblocked")
-    }
 }

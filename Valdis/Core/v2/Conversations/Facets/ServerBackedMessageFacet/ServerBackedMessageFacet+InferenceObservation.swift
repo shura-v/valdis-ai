@@ -115,7 +115,7 @@ extension ServerBackedMessageFacet {
 
         guard let previousState else { return }
 
-        let providerChanged = previousState.provider?.id != state.provider?.id
+        let providerChanged = previousState.provider != state.provider
         let lostConnection = previousState.isConnected && state.isConnected == false
         guard providerChanged || lostConnection else { return }
 

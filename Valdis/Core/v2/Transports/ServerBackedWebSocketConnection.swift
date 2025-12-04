@@ -15,6 +15,9 @@ actor ServerBackedWebSocketConnection: WebSocketConnection {
     private var provisioningContinuation: AsyncStream<ProvisionEvent>.Continuation?
     private var connectionLoopTask: Task<Void, Never>?
     private var shouldReconnect = true
+    private var isConnected = false
+    private let blocks: RealtimeBlocksRegistry?
+    private var pendingBlocks = ServerBackedPendingBlockTracker()
     internal let chunker: ServerBackedRealtimeChunker
     internal let chunkAccumulator = ServerBackedRealtimeChunkAccumulator()
     internal let outgoingHistoryChunks = ServerBackedOutgoingHistoryChunks()
@@ -23,6 +26,7 @@ actor ServerBackedWebSocketConnection: WebSocketConnection {
         snapshot: ProviderSnapshot,
         policy: SessionPolicy,
         keychain: KeychainClient,
+        blocks: RealtimeBlocksRegistry? = nil,
         urlSession: URLSession = .shared,
         logger: Logger = Logger(label: "Transports.ServerBackedWebSocket")
     ) throws {
@@ -31,6 +35,7 @@ actor ServerBackedWebSocketConnection: WebSocketConnection {
         self.urlSession = urlSession
         self.snapshot = snapshot
         self.keychain = keychain
+        self.blocks = blocks
 
         let eventPair = AsyncStream.makeStream(
             of: RealtimeSessionEvent.self,
@@ -66,6 +71,7 @@ actor ServerBackedWebSocketConnection: WebSocketConnection {
         task?.cancel(with: .goingAway, reason: nil)
         eventContinuation?.finish()
         provisioningContinuation?.finish()
+        pendingBlocks.reset()
     }
 
     func send(_ command: TransportCommand) async throws {
@@ -223,6 +229,7 @@ private extension ServerBackedWebSocketConnection {
         let task = urlSession.webSocketTask(with: request)
         self.task = task
         task.resume()
+        isConnected = true
         logger.info(
             "WebSocket connection opened",
             metadata: ["baseURL": .string(snapshot.baseURL)]
@@ -248,8 +255,10 @@ private extension ServerBackedWebSocketConnection {
     func cleanupConnection() async {
         task?.cancel(with: .goingAway, reason: nil)
         task = nil
+        isConnected = false
         await chunkAccumulator.reset()
         await outgoingHistoryChunks.reset()
+        pendingBlocks.reset()
     }
 
     func handle(message: URLSessionWebSocketTask.Message) async {
@@ -269,6 +278,7 @@ private extension ServerBackedWebSocketConnection {
             let realtimeEvent = try RealtimeEventCodec.decode(payload)
             let envelope = try RealtimeEventEnvelope(realtimeEvent)
             logInbound(envelope)
+            handleAcknowledgement(for: envelope)
             if let processed = await processInboundEnvelope(envelope) {
                 eventContinuation?.yield(.message(processed))
             }
@@ -288,6 +298,11 @@ private extension ServerBackedWebSocketConnection {
     }
 
     func handleFailure(_ error: Error, willRetry: Bool) async {
+        let wasConnected = isConnected
+        isConnected = false
+        if wasConnected {
+            await recordPendingBlocksOnDisconnect()
+        }
         logger.error("WebSocket receive failed", metadata: ["error": .string(String(describing: error))])
         let disconnection = RealtimeSessionDisconnection(
             reason: error.localizedDescription,
@@ -319,6 +334,34 @@ private extension ServerBackedWebSocketConnection {
         }
 
         return request
+    }
+}
+
+extension ServerBackedWebSocketConnection {
+    func trackPendingSend(_ envelope: RealtimeEventEnvelope) {
+        guard isConnected, blocks != nil else { return }
+        pendingBlocks.trackSend(envelope)
+    }
+
+    func handleAcknowledgement(for envelope: RealtimeEventEnvelope) {
+        guard blocks != nil else { return }
+        pendingBlocks.handleAcknowledgement(envelope)
+    }
+
+    func recordPendingBlocksOnDisconnect() async {
+        guard let blocks else {
+            pendingBlocks.reset()
+            return
+        }
+        let entries = pendingBlocks.consumePendingKinds()
+        guard entries.isEmpty == false else { return }
+        for entry in entries {
+            await blocks.recordDisconnectAfterSend(
+                kind: entry.kind,
+                snapshot: snapshot,
+                conversationID: entry.conversationID
+            )
+        }
     }
 }
 

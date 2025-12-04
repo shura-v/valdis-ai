@@ -9,6 +9,7 @@ actor ServerBackedMessageFacet {
     internal let logger: Logger
     internal let capabilitySessions: CapabilitySessionsClient
     internal let inferenceSessions: InferenceSessionsClient
+    internal let realtimeBlocks: RealtimeBlocksClient
     internal var observersByResponse: [UUID: Task<Void, Never>] = [:]
     internal var latestSessionState: SessionState?
     internal var sessionObservationTask: Task<Void, Never>?
@@ -20,7 +21,8 @@ actor ServerBackedMessageFacet {
         dateProvider: DateProvider = .live,
         logger: Logger = Logger(label: "Conversations.ServerBackedMessageFacet"),
         capabilitySessions: CapabilitySessionsClient = .noop,
-        inferenceSessions: InferenceSessionsClient = .noop
+        inferenceSessions: InferenceSessionsClient = .noop,
+        realtimeBlocks: RealtimeBlocksClient = .noop
     ) {
         self.conversations = conversations
         self.tempHistory = tempHistory
@@ -29,6 +31,7 @@ actor ServerBackedMessageFacet {
         self.logger = logger
         self.capabilitySessions = capabilitySessions
         self.inferenceSessions = inferenceSessions
+        self.realtimeBlocks = realtimeBlocks
         Task { [weak self] in
             await self?.startSessionObservation()
         }
