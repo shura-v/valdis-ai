@@ -36,9 +36,13 @@ struct CapabilitySetupView: View {
                 Section {
                     providerSelectionSection(providerSnapshots: capabilityEntry.providers)
                 }
-                
-                Section(header: Text("Configuration")) {
-                    providerSetupSection(sessionState: sessionState)
+
+                if store.providerKind == .serverBacked {
+                    serverBackedSetupSections(sessionState: sessionState)
+                } else {
+                    Section(header: Text("Configuration")) {
+                        providerSetupSection(sessionState: sessionState)
+                    }
                 }
 
                 if providerConfigured {
@@ -171,6 +175,15 @@ extension CapabilitySetupView {
 
 // MARK: - Provider setup
 extension CapabilitySetupView {
+    @ViewBuilder
+    func serverBackedSetupSections(sessionState: SessionState?) -> some View {
+        let modeStore = store.scope(state: \.mode, action: \.mode)
+
+        if let providerStore = modeStore.scope(state: \.serverBacked, action: \.serverBacked) {
+            ServerBackedSetupView(store: providerStore, sessionState: sessionState)
+        }
+    }
+
     @ViewBuilder
     func providerSetupSection(sessionState: SessionState?) -> some View {
         let modeStore = store.scope(state: \.mode, action: \.mode)

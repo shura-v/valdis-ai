@@ -53,7 +53,7 @@ actor SelectionBootstrapper {
                 providerKind: .serverBacked,
                 baseURL: "",
                 params: ProviderInstanceParams(
-                    realtimePayloadLimitBytes: ProviderDefaults.LLM.ServerBacked.defaultRealtimePayloadLimitBytes
+                    realtimePayloadLimitBytes: ProviderDefaults.LLM.ServerBacked.maxPayloadSizeBytes
                 )
             )
             await storage.applySelection(

@@ -1,3 +1,14 @@
+## 2025-12-05 00:54 – Server-backed payload limit fixes
+
+- Hydrating server-backed setup now treats missing/legacy payload limits as the max default instead of clamping them down to the minimum slider value.
+- Vapor websocket `maxFrameSize` now matches the 900 KiB payload ceiling, so the raised slider headroom is actually usable.
+- Legacy payload limits are clamped into the 100–900 KiB slider range on hydrate so out-of-range configs stop persisting invalid caps.
+
+## 2025-12-05 00:23 – Server-backed payload limit slider
+
+- Introduced `maxPayloadSizeBytes`/`minPayloadSizeBytes` defaults (900 KiB / 100 KiB), applied the ceiling to the Vapor websocket upgrader, and seeded new server-backed providers with the max cap.
+- Server-backed setup now exposes a lazy payload-limit slider (100–900 KiB) that only commits on release, with tests updated to match and the task checklist marked complete.
+
 ## 2025-12-04 21:48 – Implement and test failure blocks first (at current frame limits) to validate disconnect handling.
 
 - Added a realtime block registry with pending send tracking in the server-backed websocket transport so disconnects after history/list/items requests suppress further sends until the provider snapshot changes.

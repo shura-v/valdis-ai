@@ -23,6 +23,9 @@ import Vapor
 struct RealtimeServer: Sendable {
     let app: Application
     let routes: RealtimeRoutes
+    private let maxFrameSize: WebSocketMaxFrameSize = .init(
+        integerLiteral: ProviderDefaults.LLM.ServerBacked.websocketMaxFrameSizeBytes
+    )
 
     init(app: Application, routes: RealtimeRoutes) {
         self.app = app
@@ -30,7 +33,7 @@ struct RealtimeServer: Sendable {
     }
 
     func boot() throws {
-        app.webSocket("api", "v1", "realtime") { req, ws in
+        app.webSocket("api", "v1", "realtime", maxFrameSize: maxFrameSize) { req, ws in
             req.logger.info("WS connected")
 
             Task {
