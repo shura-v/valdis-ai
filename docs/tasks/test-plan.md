@@ -6,8 +6,8 @@
    - [x] Resume after a pause and emit a transcript to ensure events continue flowing post-resume.
 
 2. **SttSession actor tests**
-   - [ ] Use a fake `SttCapability` that records pause/resume invocations; verify `SttSession` forwards calls only when the active transcription matches.
-   - [ ] Ensure duplicates or mismatched IDs surface the capability error instead of silently succeeding.
+   - [x] Use a fake `SttCapability` that records pause/resume invocations; verify `SttSession` forwards calls only when the active transcription matches.
+   - [x] Ensure duplicates or mismatched IDs surface the capability error instead of silently succeeding.
 
 3. **CapabilitySessionRegistry integration**
    - [ ] Spin up the registry with a stub STT session, call `withSttSession` to pause/resume while the session stays connected, and assert the registry neither tears down nor recreates the connection.

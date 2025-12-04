@@ -1,3 +1,7 @@
+## 2025-12-04 11:22 – SttSession pause/resume tests
+
+- Added SttSession unit coverage to ensure pause/resume only forwards for the active transcription and mismatched IDs surface `.transcriptionNotFound`.
+
 ## 2025-12-04 11:10 – Whisper pause/resume tests
 
 - Added Whisper STT pause/resume coverage (including post-resume event flow), surfaced `.transcriptionNotFound` on unknown IDs, and marked the test plan checklist as completed for that section.
