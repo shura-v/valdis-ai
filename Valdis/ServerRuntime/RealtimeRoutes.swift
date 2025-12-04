@@ -508,16 +508,21 @@ final class RealtimeRoutes: @unchecked Sendable {
                     messages: [],
                     has_more: false
                 )
+                var metadata: Logger.Metadata = [
+                    "requestId": .string(event.request_id.uuidString),
+                    "conversationId": .string(conversationId.uuidString),
+                    "chunkIndex": .stringConvertible(0),
+                    "chunkSize": .stringConvertible(0),
+                    "hasMore": .stringConvertible(false),
+                    "payloadLimitBytes": .stringConvertible(payloadLimit)
+                ]
+                if let payloadBytes = payloadSizeBytes(response) {
+                    metadata["payloadBytes"] = .stringConvertible(payloadBytes)
+                }
                 try await ws.emit(
                     response,
                     logger: logger,
-                    metadata: [
-                        "requestId": .string(event.request_id.uuidString),
-                        "conversationId": .string(conversationId.uuidString),
-                        "chunkIndex": .stringConvertible(0),
-                        "chunkSize": .stringConvertible(0),
-                        "hasMore": .stringConvertible(false)
-                    ]
+                    metadata: metadata
                 )
             } else {
                 var startIndex = outgoing.startIndex
@@ -544,13 +549,17 @@ final class RealtimeRoutes: @unchecked Sendable {
                         has_more: hasMore
                     )
 
-                    let metadata: Logger.Metadata = [
+                    var metadata: Logger.Metadata = [
                         "requestId": .string(event.request_id.uuidString),
                         "conversationId": .string(conversationId.uuidString),
                         "chunkIndex": .stringConvertible(chunkIndex),
                         "chunkSize": .stringConvertible(chunk.chunk.count),
-                        "hasMore": .stringConvertible(hasMore)
+                        "hasMore": .stringConvertible(hasMore),
+                        "payloadLimitBytes": .stringConvertible(payloadLimit)
                     ]
+                    if let payloadBytes = payloadSizeBytes(response) {
+                        metadata["payloadBytes"] = .stringConvertible(payloadBytes)
+                    }
 
                     try await ws.emit(
                         response,
@@ -598,12 +607,16 @@ final class RealtimeRoutes: @unchecked Sendable {
                 conversations: dto
             )
             for (index, response) in responses.enumerated() {
-                let metadata: Logger.Metadata = [
+                var metadata: Logger.Metadata = [
                     "requestId": .string(event.request_id.uuidString),
                     "chunkIndex": .stringConvertible(index),
                     "chunkSize": .stringConvertible(response.conversations.count),
-                    "hasMore": .stringConvertible(response.has_more)
+                    "hasMore": .stringConvertible(response.has_more),
+                    "payloadLimitBytes": .stringConvertible(payloadLimit)
                 ]
+                if let payloadBytes = payloadSizeBytes(response) {
+                    metadata["payloadBytes"] = .stringConvertible(payloadBytes)
+                }
                 try await ws.emit(
                     response,
                     logger: logger,
@@ -1052,6 +1065,32 @@ final class RealtimeRoutes: @unchecked Sendable {
             return nil
         }
         return state
+    }
+
+    private func payloadSizeBytes<E: RealtimeEvent>(_ event: E) -> Int? {
+        do {
+            return try encodedEnvelopeSize(event)
+        } catch {
+            logger.error(
+                "Failed to measure realtime payload size",
+                metadata: [
+                    "event": .string(type(of: event).eventType.rawValue),
+                    "error": .string(String(describing: error))
+                ]
+            )
+            return nil
+        }
+    }
+
+    private func encodedEnvelopeSize<E: RealtimeEvent>(_ event: E) throws -> Int {
+        let envelope = try RealtimeEventEnvelope(event)
+        let payloadObject = try JSONSerialization.jsonObject(with: envelope.payload)
+        let wrapped: [String: Any] = [
+            "type": envelope.type.rawValue,
+            "payload": payloadObject
+        ]
+        let encoded = try JSONSerialization.data(withJSONObject: wrapped)
+        return encoded.count
     }
 
     private func observeCapabilityRegistryEvents() async {
