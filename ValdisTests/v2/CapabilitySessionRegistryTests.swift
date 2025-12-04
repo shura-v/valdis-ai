@@ -807,6 +807,69 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         XCTAssertEqual(current.inventory, expectedInventory)
     }
 
+    func testWithSttSessionPauseResumeKeepsConnectionAlive() async throws {
+        let support = STTModelSupport(defaultModel: "base", supportedModels: ["base"])
+        let capability = PauseResumeTrackingSttCapability(support: support)
+        let sessionRegistry = CapabilitySessionStateRegistry()
+        let providerStore = ProviderSnapshotStore()
+        let sttRecorder = InvocationRecorder<ProviderSnapshot>()
+
+        let registry = CapabilitySessionRegistry(
+            sessionRegistry: sessionRegistry,
+            llmFactory: .unsupported,
+            sttFactory: SttCapabilityFactory { snapshot in
+                await sttRecorder.record(snapshot)
+                return capability
+            },
+            ttsFactory: .unsupported,
+            policy: SessionPolicy(),
+            providerInstances: .test(store: providerStore),
+            storageSelections: .noop
+        )
+
+        let snapshot = makeSnapshot(
+            capability: .stt,
+            kind: .whisper,
+            baseURL: "https://example.com"
+        )
+
+        try await applySelection(snapshot, capability: .stt, registry: registry, store: providerStore)
+
+        let connected = await awaitState(sessionRegistry, capability: .stt) { state in
+            state.phase == .connected
+        }
+        XCTAssertTrue(connected)
+
+        let transcriptionID = UUID()
+        let sessionIdentifier = try await registry.withSttSession { session, _ in
+            try await session.startTranscribe(
+                SttTranscriptionRequest(
+                    transcriptionID: transcriptionID,
+                    modelID: "preferred",
+                    params: STTParams()
+                )
+            )
+            try await session.pauseTranscribe(transcriptionID: transcriptionID)
+            try await session.resumeTranscribe(transcriptionID: transcriptionID)
+            return ObjectIdentifier(session)
+        }
+
+        let secondIdentifier = try await registry.withSttSession { session, _ in
+            ObjectIdentifier(session)
+        }
+        XCTAssertEqual(secondIdentifier, sessionIdentifier)
+
+        let calls = await capability.calls()
+        XCTAssertEqual(calls.startIDs, [transcriptionID])
+        XCTAssertEqual(calls.pauseIDs, [transcriptionID])
+        XCTAssertEqual(calls.resumeIDs, [transcriptionID])
+        await assertRecorderCount(sttRecorder, equals: 1)
+
+        let state = await sessionRegistry.currentState(for: .stt)
+        XCTAssertEqual(state.phase, .connected)
+        XCTAssertEqual(state.provider?.id, snapshot.id)
+    }
+
     func testTtsHandshakePopulatesInventory() async throws {
         let voices = [
             TTSVoice(id: "ava", name: "Ava", language: "en-US"),
@@ -1535,6 +1598,118 @@ private final actor InventoryReportingSttCapability: SttCapability, @unchecked S
 
     private func handleTermination() {
         continuation = nil
+    }
+}
+
+private struct PauseResumeCalls: Equatable, Sendable {
+    var startIDs: [UUID]
+    var endIDs: [UUID]
+    var pauseIDs: [UUID]
+    var resumeIDs: [UUID]
+}
+
+private final actor PauseResumeTrackingSttCapability: SttCapability, @unchecked Sendable {
+    nonisolated var modelProvisioning: ModelProvisioning? { nil }
+
+    private let support: STTModelSupport
+    private let bufferLimit: Int
+    private var continuation: AsyncStream<SttSessionEvent>.Continuation?
+    private var pending: [SttSessionEvent] = []
+
+    private var startIDs: [UUID] = []
+    private var endIDs: [UUID] = []
+    private var pauseIDs: [UUID] = []
+    private var resumeIDs: [UUID] = []
+
+    init(support: STTModelSupport, bufferLimit: Int = 8) {
+        self.support = support
+        self.bufferLimit = bufferLimit
+    }
+
+    nonisolated func listModels(_ request: SttModelListRequest) async throws {
+        await recordListModels(request)
+    }
+
+    nonisolated func startTranscribe(_ request: SttTranscriptionRequest) async throws {
+        await recordStart(id: request.transcriptionID)
+    }
+
+    nonisolated func endTranscribe(transcriptionID: UUID) async throws {
+        await recordEnd(id: transcriptionID)
+    }
+
+    nonisolated func pauseTranscribe(transcriptionID: UUID) async throws {
+        await recordPause(id: transcriptionID)
+    }
+
+    nonisolated func resumeTranscribe(transcriptionID: UUID) async throws {
+        await recordResume(id: transcriptionID)
+    }
+
+    nonisolated func events() -> AsyncStream<SttSessionEvent> {
+        AsyncStream(bufferingPolicy: .bufferingOldest(bufferLimit)) { continuation in
+            Task { await self.install(continuation: continuation) }
+        }
+    }
+
+    private func recordListModels(_ request: SttModelListRequest) async {
+        _ = request
+        let response = SttModelSupportResponseEvent(requestID: request.requestID, support: support)
+        await emit(.modelSupportResponse(response))
+    }
+
+    private func recordStart(id: UUID) {
+        startIDs.append(id)
+    }
+
+    private func recordEnd(id: UUID) {
+        endIDs.append(id)
+    }
+
+    private func recordPause(id: UUID) {
+        pauseIDs.append(id)
+    }
+
+    private func recordResume(id: UUID) {
+        resumeIDs.append(id)
+    }
+
+    private func install(continuation: AsyncStream<SttSessionEvent>.Continuation) {
+        self.continuation = continuation
+        continuation.onTermination = { [weak self] _ in
+            Task { await self?.handleTermination() }
+        }
+        if pending.isEmpty == false {
+            let buffered = pending
+            pending.removeAll(keepingCapacity: true)
+            for event in buffered {
+                continuation.yield(event)
+            }
+        }
+    }
+
+    private func emit(_ event: SttSessionEvent) async {
+        if let continuation {
+            continuation.yield(event)
+            return
+        }
+        pending.append(event)
+        if pending.count > bufferLimit {
+            pending.removeFirst(pending.count - bufferLimit)
+        }
+    }
+
+    private func handleTermination() {
+        continuation = nil
+    }
+
+    func calls() -> PauseResumeCalls {
+        PauseResumeCalls(
+            startIDs: startIDs,
+            endIDs: endIDs,
+            pauseIDs: pauseIDs,
+            resumeIDs: resumeIDs
+        )
     }
 }
 
