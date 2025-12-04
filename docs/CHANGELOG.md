@@ -1,3 +1,7 @@
+## 2025-12-04 11:10 – Whisper pause/resume tests
+
+- Added Whisper STT pause/resume coverage (including post-resume event flow), surfaced `.transcriptionNotFound` on unknown IDs, and marked the test plan checklist as completed for that section.
+
 ## 2025-12-04 09:38 – Archive new-flush task
 
 - Moved `docs/tasks/new-flush.md` into `docs/tasks/done/` to mark the checklist complete.

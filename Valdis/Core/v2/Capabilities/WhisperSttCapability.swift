@@ -365,7 +365,12 @@ extension WhisperSttCapability {
 
     fileprivate func performPauseTranscribe(transcriptionID: UUID) async throws {
         try Task.checkCancellation()
-        guard let activeTranscriptionID, activeTranscriptionID == transcriptionID else { return }
+        guard let activeTranscriptionID, activeTranscriptionID == transcriptionID else {
+            throw CapabilityError(
+                code: .transcriptionNotFound,
+                message: "No active transcription with id \(transcriptionID)."
+            )
+        }
         logger.info(
             "Pausing Whisper transcription",
             metadata: ["transcriptionId": .string(transcriptionID.uuidString)]
@@ -375,7 +380,12 @@ extension WhisperSttCapability {
 
     fileprivate func performResumeTranscribe(transcriptionID: UUID) async throws {
         try Task.checkCancellation()
-        guard let activeTranscriptionID, activeTranscriptionID == transcriptionID else { return }
+        guard let activeTranscriptionID, activeTranscriptionID == transcriptionID else {
+            throw CapabilityError(
+                code: .transcriptionNotFound,
+                message: "No active transcription with id \(transcriptionID)."
+            )
+        }
         logger.info(
             "Resuming Whisper transcription",
             metadata: ["transcriptionId": .string(transcriptionID.uuidString)]
