@@ -10,7 +10,7 @@
    - [x] Ensure duplicates or mismatched IDs surface the capability error instead of silently succeeding.
 
 3. **CapabilitySessionRegistry integration**
-   - [ ] Spin up the registry with a stub STT session, call `withSttSession` to pause/resume while the session stays connected, and assert the registry neither tears down nor recreates the connection.
+   - [x] Spin up the registry with a stub STT session, call `withSttSession` to pause/resume while the session stays connected, and assert the registry neither tears down nor recreates the connection.
 
 4. **ChatAudioFeature reducer tests**
    - [ ] When `state.recording.isRecording == true`, `.pauseForPlayback` should set `isPausedForPlayback` and enqueue the STT pause effect (verify via `TestStore`/dependency expectations).
