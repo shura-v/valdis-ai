@@ -1,3 +1,7 @@
+## 2025-12-04 03:26 – Local provider message path
+
+- Local chats now persist user messages to durable storage and invoke the local facet directly (skipping temp-history flush) so local providers no longer drop user sends.
+
 ## 2025-12-04 02:57 – SwiftData-only flush completion
 
 - Chat conversation flow now flushes solely from SwiftData temp history (no in-memory buffer), history sync promotes temps that were durably synced without realtime events, retry/resume/cancel pathways trigger flush from storage, and tests/docs were updated to match.
