@@ -2,6 +2,12 @@
 
 We hit `closeCode=messageTooLarge` when sending a ~590 KB `conversation.items.create` over tailscale. Despite DERP’s ~1 MiB allowance, Vapor’s default WebSocket server upgrader caps incoming frames at 16 KiB (`WebSocketMaxFrameSize.default` in `RoutesBuilder+WebSocket.swift`, passed to `NIOWebSocketServerUpgrader`). We currently don’t override this in `RealtimeServer`, so any client frame larger than 16 KiB is rejected before DERP comes into play.
 
+## Execution order
+- [x] Cleanup
+- [ ] Implement and test failure blocks first (at current frame limits) to validate disconnect handling.
+- [ ] Then build the unified payload-too-large flow (alert + raised `maxFrameSize`).
+- [ ] Finish with `conversation.items.create` chunking.
+
 ## Cleanup
 - [x] Remove existing per-feature “lower payload limit” hints/guards so only the new flow remains.
 
