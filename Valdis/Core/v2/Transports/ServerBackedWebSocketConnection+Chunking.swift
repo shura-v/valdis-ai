@@ -32,6 +32,7 @@ extension ServerBackedWebSocketConnection {
         } else {
             try await task.send(.data(data))
         }
+        trackPendingSend(envelope)
     }
 
     internal func processInboundEnvelope(_ envelope: RealtimeEventEnvelope) async -> RealtimeEventEnvelope? {

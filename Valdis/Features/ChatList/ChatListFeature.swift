@@ -85,6 +85,7 @@ struct ChatListFeature {
     @Dependency(\.conversationTitleGenerator) var conversationTitleGenerator
     @Dependency(\.uuid) var uuid
     @Dependency(\.sessionPolicy) var sessionPolicy: SessionPolicy
+    @Dependency(\.realtimeBlocks) var realtimeBlocks
 
     private let logger = Logger(label: "ChatListFeature")
 
@@ -124,15 +125,20 @@ struct ChatListFeature {
                 let wasConnected = state.isConnected
                 state.sessionState = sessionState
                 let isConnected = state.isConnected
-
                 if isConnected {
                     guard state.pendingRequestId == nil else { return .none }
-                    return requestConversationList(state: &state, forceLoadingState: !state.hasLoadedConversationList)
+                    let requestEffect = requestConversationList(
+                        state: &state,
+                        forceLoadingState: !state.hasLoadedConversationList
+                    )
+                    return requestEffect
                 } else if wasConnected {
                     state.pendingRequestId = nil
                     state.hasLoadedConversationList = false
                     state.status = .idle
-                    return .cancel(id: CancelID.listRequest)
+                    return .merge(
+                        .cancel(id: CancelID.listRequest)
+                    )
                 }
                 return .none
 
@@ -325,6 +331,22 @@ struct ChatListFeature {
     ) -> Effect<Action> {
         guard state.shouldSyncConversations else { return .none }
         guard state.isTransportBlocked == false || state.isManualTransportRetryInFlight else { return .none }
-        return .send(._startListRequest(forceLoadingState: forceLoadingState))
+        guard let provider = state.sessionState?.provider else { return .none }
+        let realtimeBlocks = realtimeBlocks
+        let logger = logger
+        return .run { send in
+            let isBlocked = await realtimeBlocks.isBlockedConversationList()
+            guard isBlocked == false else {
+                logger.debug(
+                    "conversation_list_request_blocked",
+                    metadata: [
+                        "providerId": .string(provider.id.uuidString.lowercased()),
+                        "baseURL": .string(provider.baseURL)
+                    ]
+                )
+                return
+            }
+            await send(._startListRequest(forceLoadingState: forceLoadingState))
+        }
     }
 }

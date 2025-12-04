@@ -1,3 +1,8 @@
+## 2025-12-04 21:48 – Implement and test failure blocks first (at current frame limits) to validate disconnect handling.
+
+- Added a realtime block registry with pending send tracking in the server-backed websocket transport so disconnects after history/list/items requests suppress further sends until the provider snapshot changes.
+- History sync, chat list refresh, and server-backed message submission now consult and clear the shared block client, with new tests covering pending tracking, block recording, and snapshot-based unblocking.
+
 ## 2025-12-04 19:33 – Realtime payload redaction
 
 - Redacted websocket logging for conversation request/response events (`conversation.items.*`, `conversation.response.*`) while still reporting payload size and metadata, so user text never appears in logs.

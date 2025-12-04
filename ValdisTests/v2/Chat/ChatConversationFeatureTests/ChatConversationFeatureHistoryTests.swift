@@ -92,8 +92,7 @@ final class ChatConversationFeatureHistoryTests: XCTestCase {
                     historySyncCount.withValue { $0 += 1 }
                     return .success
                 },
-                state: { _ in .initial },
-                retryBlockedConversation: { _ in .success }
+                state: { _ in .initial }
             )
             $0.storageClient = emptyStorageClient()
         }
