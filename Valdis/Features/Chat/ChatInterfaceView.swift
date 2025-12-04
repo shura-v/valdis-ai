@@ -60,8 +60,6 @@ private struct ChatInterfaceTCARenderer: View {
                     guard state.isFlushInFlight == false else { return false }
                     return state.provider != nil
                 }
-                let isHistoryTransportBlocked = conversationStore.withState(\.isHistoryTransportBlocked)
-                let isHistoryManualRetryInFlight = conversationStore.withState(\.isHistoryManualRetryInFlight)
                 let speechStore = store.scope(state: \.speech, action: \.speech)
                 GeometryReader { geometry in
                     ChatConversationTCARenderer(
@@ -72,9 +70,6 @@ private struct ChatInterfaceTCARenderer: View {
                         availableHeight: geometry.size.height,
                         allowRetryAction: allowRetryAction,
                         onRetry: { conversationStore.send(.retryActiveInference) },
-                        isHistoryTransportBlocked: isHistoryTransportBlocked,
-                        isHistoryManualRetryInFlight: isHistoryManualRetryInFlight,
-                        onHistoryRetry: { conversationStore.send(.retryHistorySync) },
                         speechStore: speechStore,
                         interaction: .text
                     )
@@ -237,9 +232,6 @@ private struct ChatConversationTCARenderer: View {
     let availableHeight: CGFloat
     let allowRetryAction: Bool
     let onRetry: () -> Void
-    let isHistoryTransportBlocked: Bool
-    let isHistoryManualRetryInFlight: Bool
-    let onHistoryRetry: () -> Void
     let speechStore: StoreOf<ChatSpeechFeature>
     let interaction: ChatInteractionMode
 
@@ -255,9 +247,6 @@ private struct ChatConversationTCARenderer: View {
         availableHeight: CGFloat,
         allowRetryAction: Bool,
         onRetry: @escaping () -> Void,
-        isHistoryTransportBlocked: Bool,
-        isHistoryManualRetryInFlight: Bool,
-        onHistoryRetry: @escaping () -> Void,
         speechStore: StoreOf<ChatSpeechFeature>,
         interaction: ChatInteractionMode
     ) {
@@ -268,9 +257,6 @@ private struct ChatConversationTCARenderer: View {
         self.availableHeight = availableHeight
         self.allowRetryAction = allowRetryAction
         self.onRetry = onRetry
-        self.isHistoryTransportBlocked = isHistoryTransportBlocked
-        self.isHistoryManualRetryInFlight = isHistoryManualRetryInFlight
-        self.onHistoryRetry = onHistoryRetry
         self.speechStore = speechStore
         self.interaction = interaction
         _conversation = Query(filter: #Predicate { $0.id == conversationId && $0.isDeleted == false })
@@ -304,14 +290,6 @@ private struct ChatConversationTCARenderer: View {
         let canRetry = allowRetryAction && allowsPlaceholderRetry && isLastUserMessage
 
         VStack(spacing: 12) {
-            if isHistoryTransportBlocked {
-                ManualRetryBanner(
-                    message: historyTransportRetryPrompt,
-                    isRetrying: isHistoryManualRetryInFlight,
-                    action: onHistoryRetry
-                )
-            }
-
             ChatConversationView(
                 messages: snapshots,
                 errorMessage: errorMessage,

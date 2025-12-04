@@ -29,8 +29,6 @@ struct ChatConversationFeature {
         var historyPhase: HistoryPhase
         var sessionState: SessionState?
         var lastSentMessageId: UUID?
-        var isHistoryTransportBlocked: Bool
-        var isHistoryManualRetryInFlight: Bool
 
         init(
             presentedError: String? = nil,
@@ -43,9 +41,7 @@ struct ChatConversationFeature {
             connectionState: ConnectionState? = nil,
             historyPhase: HistoryPhase = .idle,
             sessionState: SessionState? = nil,
-            lastSentMessageId: UUID? = nil,
-            isHistoryTransportBlocked: Bool = false,
-            isHistoryManualRetryInFlight: Bool = false
+            lastSentMessageId: UUID? = nil
         ) {
             self.presentedError = presentedError
             self.activeConversationId = activeConversationId
@@ -65,8 +61,6 @@ struct ChatConversationFeature {
             self.historyPhase = historyPhase
             self.sessionState = sessionState
             self.lastSentMessageId = lastSentMessageId
-            self.isHistoryTransportBlocked = isHistoryTransportBlocked
-            self.isHistoryManualRetryInFlight = isHistoryManualRetryInFlight
         }
     }
 
@@ -79,7 +73,6 @@ struct ChatConversationFeature {
         case setActiveConversation(UUID?)
         case sendText(String)
         case retryActiveInference
-        case retryHistorySync
         case requestHistory(shouldFlush: Bool)
         case flushBufferedMessages
         case delegate(DelegateAction)
