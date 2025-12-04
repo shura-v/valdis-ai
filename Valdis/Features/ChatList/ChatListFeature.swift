@@ -3,8 +3,6 @@ import Foundation
 import Logging
 
 enum ChatListFeatureCopy {
-    static let transportRetryGuidance =
-        "Chat list sync is blocked. Lower the realtime payload limit in provider setup and try again."
     static let listLoadFailure = "Failed to load chats. Please try again."
 }
 
@@ -285,7 +283,7 @@ struct ChatListFeature {
             case .transportDisconnected:
                 if state.isTransportBlocked {
                     if state.isManualTransportRetryInFlight {
-                        state.status = .error(ChatListFeatureCopy.transportRetryGuidance)
+                        state.status = .error(ChatListFeatureCopy.listLoadFailure)
                         state.isManualTransportRetryInFlight = false
                     }
                     state.pendingRequestId = nil
@@ -296,7 +294,7 @@ struct ChatListFeature {
                 state.pendingRequestId = nil
                 state.hasLoadedConversationList = false
                 if state.isManualTransportRetryInFlight {
-                    state.status = .error(ChatListFeatureCopy.transportRetryGuidance)
+                    state.status = .error(ChatListFeatureCopy.listLoadFailure)
                 } else {
                     state.status = .idle
                 }
