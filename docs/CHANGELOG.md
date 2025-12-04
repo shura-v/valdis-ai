@@ -1,3 +1,7 @@
+## 2025-12-04 13:31 – Unfinished LocalMessageFacet streaming
+
+- Archived the unfinished local streaming backlog task into `docs/tasks/done/unfinished-local-streaming.md` since server-backed autoresume already uses `conversation.response.create` and local streams wait for manual retry after restart.
+
 ## 2025-12-04 12:24 – Archive audio pause/resume test plan
 
 - Moved the end-to-end smoke item into `docs/tasks/backlog/end-to-end-tests.md` to collect the epic work.
