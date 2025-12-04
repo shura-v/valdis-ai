@@ -133,6 +133,7 @@ extension ChatConversationFeature {
             let createdConversationID = createdConversationId
             let timestamp = now
             let shouldFlushImmediately = state.historyPhase == .idle
+            let promptMode = state.promptMode
 
             var effects: [Effect<Action>] = []
 
@@ -140,12 +141,15 @@ extension ChatConversationFeature {
                 .run { [
                     chatSettings,
                     chatSelection,
+                    localMessageFacet,
                     timestamp,
                     serverBackedMessageFacet,
+                    promptMode,
                     resolvedConversationID,
                     messageId,
                     normalized,
-                    shouldFlushImmediately
+                    shouldFlushImmediately,
+                    uuid
                 ] send in
                     sendLogger.info(
                         "stage_temp_message_enqueued",
@@ -170,6 +174,7 @@ extension ChatConversationFeature {
                         return
                     }
 
+                    let selection = selectionContext.selection
                     let authority = provider.conversationAuthority
 
                     if authority.isServerBacked {
@@ -231,23 +236,94 @@ extension ChatConversationFeature {
                         )
                     }
 
-                    if shouldFlushImmediately {
-                        sendLogger.debug(
-                            "stage_requesting_flush",
+                    if authority.isServerBacked {
+                        if shouldFlushImmediately {
+                            sendLogger.debug(
+                                "stage_requesting_flush",
+                                metadata: sendMetadata(
+                                    conversationId: resolvedConversationID,
+                                    extra: ["message_id": .string(messageId.uuidString.lowercased())]
+                                )
+                            )
+                            await send(.flushBufferedMessages)
+                        } else {
+                            sendLogger.debug(
+                                "stage_waiting_for_history_phase",
+                                metadata: sendMetadata(
+                                    conversationId: resolvedConversationID,
+                                    extra: ["message_id": .string(messageId.uuidString.lowercased())]
+                                )
+                            )
+                        }
+                        return
+                    }
+
+                    let requestID = messageId
+                    let responseID = uuid.next()
+                    let ingestRequest = LocalMessageRequest(
+                        session: nil,
+                        conversationID: resolvedConversationID,
+                        items: [
+                            ConversationItemsCreateEvent.Item(
+                                text: normalized,
+                                id: messageId
+                            )
+                        ],
+                        model: selection?.resourceID,
+                        params: selection?.params,
+                        source: .ui,
+                        replyTo: messageId,
+                        requestID: requestID,
+                        responseID: responseID,
+                        promptMode: promptMode
+                    )
+
+                    do {
+                        sendLogger.info(
+                            "local_submit_started",
                             metadata: sendMetadata(
                                 conversationId: resolvedConversationID,
                                 extra: ["message_id": .string(messageId.uuidString.lowercased())]
                             )
                         )
-                        await send(.flushBufferedMessages)
-                    } else {
-                        sendLogger.debug(
-                            "stage_waiting_for_history_phase",
+                        try await localMessageFacet.ingest(ingestRequest)
+                        await send(
+                            ._localSubmissionFinished(
+                                resolvedConversationID,
+                                [messageId]
+                            )
+                        )
+                        let responseRequest = LocalMessageRequest(
+                            session: nil,
+                            conversationID: resolvedConversationID,
+                            items: [],
+                            model: selection?.resourceID,
+                            params: selection?.params,
+                            source: .ui,
+                            replyTo: messageId,
+                            requestID: requestID,
+                            responseID: responseID,
+                            promptMode: promptMode
+                        )
+                        try await localMessageFacet.startResponse(responseRequest)
+                        sendLogger.info(
+                            "local_submit_finished",
                             metadata: sendMetadata(
                                 conversationId: resolvedConversationID,
                                 extra: ["message_id": .string(messageId.uuidString.lowercased())]
                             )
                         )
+                    } catch {
+                        sendLogger.error(
+                            "local_submit_failed",
+                            metadata: sendMetadata(
+                                conversationId: resolvedConversationID,
+                                extra: ["error": .string(String(describing: error))]
+                            )
+                        )
+                        let payload = RealtimeErrorPayload(message: String(describing: error))
+                        await send(.sessionEvent(.error(payload)))
+                        await send(._localSubmissionFailed(resolvedConversationID))
                     }
                 }
             )
@@ -306,6 +382,13 @@ extension ChatConversationFeature {
         case .flushBufferedMessages:
             guard let activeConversationId = state.activeConversationId else {
                 sendLogger.debug("flush_skipped_no_active_conversation")
+                return .none
+            }
+            if state.isLocalProvider {
+                sendLogger.debug(
+                    "flush_skipped_local_provider",
+                    metadata: sendMetadata(conversationId: activeConversationId)
+                )
                 return .none
             }
             guard state.historyPhase == .idle else {
@@ -394,7 +477,6 @@ extension ChatConversationFeature {
                 state.isSending = false
                 state.lastSentMessageId = nil
                 effects.append(.cancel(id: CancelID.historySync(conversationId)))
-                effects.append(flushBufferedIfNeeded(state: &state, conversationId: conversationId))
             }
             effects.append(
                 sessionSubscriptionEffect(
