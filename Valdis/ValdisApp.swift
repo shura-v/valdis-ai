@@ -39,6 +39,7 @@ struct RealValdisApp: App {
     @StateObject private var setupTabsStore: StoreOf<SetupTabsFeature>
     @StateObject private var sessionStateFeatureStore: StoreOf<SessionStateFeature>
     @StateObject private var capabilityStore: StoreOf<CapabilityStore>
+    @StateObject private var alertStore: StoreOf<AlertFeature>
 
     private let selectionBootstrapper: SelectionBootstrapper
     private let appDependencies: AppDependencies
@@ -50,6 +51,7 @@ struct RealValdisApp: App {
     private let historySyncStateClient: HistorySyncStateClient
     private let historyClient: HistoryClient
     private let setupSelectionClient: SetupSelectionClient
+    private let alertClient: AlertClient
     @MainActor init() {
         if CommandLine.arguments.contains("--trace-log") {
             Self.initializeLogging(level: .trace)
@@ -347,6 +349,11 @@ struct RealValdisApp: App {
             )
 
             let capabilityEvents = CapabilityEvents.live()
+            let alertStore = Store(initialState: AlertFeature.State()) {
+                AlertFeature()
+            }
+            _alertStore = StateObject(wrappedValue: alertStore)
+            let alertClient = AlertClient.live(store: alertStore)
             var baseAppDependencies = AppDependencies(
                 capabilitySessions: capabilitySessionsClient,
                 inferenceSessions: inferenceSessionsClient,
@@ -370,9 +377,11 @@ struct RealValdisApp: App {
                 appSettingsOpener: .live,
                 chatSelection: chatSelectionClient,
                 conversationTitleGenerator: conversationTitleGeneratorClient,
-                realtimeBlocks: realtimeBlocksClient
+                realtimeBlocks: realtimeBlocksClient,
+                alertClient: alertClient
             )
             self.selectionBootstrapper = selectionBootstrapper
+            self.alertClient = alertClient
 
             let sessionStateFeatureStore = Store(initialState: SessionStateFeature.State()) {
                 SessionStateFeature()
@@ -585,7 +594,8 @@ struct RealValdisApp: App {
                     RootView(
                         appSettingsStore: appSettingsStore,
                         mainStore: mainStore,
-                        serverSetupStore: serverSetupStore
+                        serverSetupStore: serverSetupStore,
+                        alertStore: alertStore
                     )
                         .frame(minWidth: 600, minHeight: 400)
                 }
@@ -606,7 +616,8 @@ struct RealValdisApp: App {
                     RootView(
                         appSettingsStore: appSettingsStore,
                         mainStore: mainStore,
-                        serverSetupStore: serverSetupStore
+                        serverSetupStore: serverSetupStore,
+                        alertStore: alertStore
                     )
                         .fullScreenCover(isPresented: $setupPresentation.isSheetPresented) {
                             NavigationStack {
@@ -691,6 +702,7 @@ private struct AppDependencies {
     let chatSelection: ChatSelectionClient
     let conversationTitleGenerator: ConversationTitleGeneratorClient
     let realtimeBlocks: RealtimeBlocksClient
+    let alertClient: AlertClient
     var sessionStateStoreDependency: SessionStateStoreDependency?
     var capabilityStoreDependency: CapabilityStoreDependency?
 
@@ -718,6 +730,7 @@ private struct AppDependencies {
         values.chatSelection = chatSelection
         values.conversationTitleGenerator = conversationTitleGenerator
         values.realtimeBlocks = realtimeBlocks
+        values.alertClient = alertClient
         if let sessionStateStoreDependency {
             values.sessionStateStore = sessionStateStoreDependency
         }
