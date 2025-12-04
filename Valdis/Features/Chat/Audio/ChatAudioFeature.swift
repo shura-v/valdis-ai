@@ -165,6 +165,7 @@ struct ChatAudioFeature {
                 )
                 state.error = nil
                 state.isPreparing = true
+                state.isPausedForPlayback = false
                 let transcriptionID = state.activeTranscriptionID
                 state.activeTranscriptionID = nil
                 clearRecordingIntent(&state)
