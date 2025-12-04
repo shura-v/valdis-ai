@@ -21,5 +21,4 @@
    - [x] Validate that `ChatSpeechFeature.Action.ttsEvent(.started)` triggers `.audio(.pauseForPlayback)` only in audio interaction mode.
    - [x] `.playbackFinished`, `.playbackFailed`, and `.stop` must dispatch `.audio(.resumeForPlayback)`; repeated events should not enqueue duplicate pauses/resumes.
 
-6. **End-to-end smoke**
-   - [ ] Integration/UI test with mocked TTS and STT to confirm the pause flag flips during playback, resumes afterward, and the audio banner hides while TTS is speaking.
+End-to-end coverage for pause/resume is tracked in `docs/tasks/backlog/end-to-end-tests.md`.
