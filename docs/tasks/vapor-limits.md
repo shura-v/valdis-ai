@@ -9,6 +9,20 @@ We hit `closeCode=messageTooLarge` when sending a ~590 KB `conversation.items.
 - [ ] In that flow, surface a single alert with a button that jumps to LLM provider settings.
 - [ ] Raise `maxFrameSize` on the Vapor websocket endpoint to `ProviderDefaults.LLM.ServerBacked.defaultRealtimePayloadLimitBytes - 50_000` (≈850 KiB with current defaults) to stay under Serve/DERP ceilings.
 
+## Failure blocks (server-backed websocket only)
+- [ ] If the connection drops after we send `history.sync.request` while previously connected, block further history sync attempts for the current `ProviderSnapshot`.
+- [ ] If the connection drops after we send `conversation.list.request` while previously connected, block further list sync attempts for the current `ProviderSnapshot`.
+- [ ] If the connection drops after we send `conversation.items.create` while previously connected, block further message create attempts for the current `ProviderSnapshot`.
+- [ ] Do not block other flows; blocks clear immediately when the active `ProviderSnapshot` changes (any field change, not just id).
+- [ ] Add logging for entering/leaving each block so we can trace why retries are suppressed.
+
+### Plan
+- [ ] Build a tiny block registry actor beside the server-backed websocket transport, keyed by current `ProviderSnapshot`; it offers `recordDisconnectAfterSend(kind, snapshot)`, `isBlocked(kind, snapshot)`, and `clearOnSnapshotChange(newSnapshot)`. Clearing triggers on any snapshot change (id or config).
+- [ ] Expose the registry through a dependency client (`RealtimeBlocksClient`) consumed by the three callers: history sync, conversation list sync, and `ServerBackedMessageFacet` for `conversation.items.create`.
+- [ ] Transport hook: when a tracked event is sent while connected, mark it pending; clear pending on response; if the websocket transitions connected → disconnected with pending kinds, call `recordDisconnectAfterSend` for those kinds.
+- [ ] Callers check `isBlocked` before sending; if blocked they skip send and rely on logs (no UI surfacing).
+- [ ] Tests: pending-kind tracking (send/response), blocking on disconnect, and unblock on snapshot change.
+
 ## Chunking
 - [ ] Implement chunking for `conversation.items.create` so text bodies never exceed the negotiated payload limit.
 - [ ] Keep history/list chunking as-is; this issue affects unchunked events.
