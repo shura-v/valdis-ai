@@ -7,7 +7,6 @@ struct TextToSpeechClient: Sendable {
     var prepare: @Sendable (_ providerID: UUID?, _ voiceID: String?) async throws -> Void
     var speak: @Sendable (_ text: String) async throws -> AsyncStream<TextToSpeechEvent>
     var stop: @Sendable () async -> Void
-    var reset: @Sendable () async -> Void
 }
 
 enum TextToSpeechEvent: Equatable, Sendable {
@@ -34,9 +33,6 @@ extension TextToSpeechClient {
             },
             stop: {
                 await runtime.stop()
-            },
-            reset: {
-                await runtime.reset()
             }
         )
     }
@@ -48,22 +44,19 @@ extension TextToSpeechClient {
                 continuation.finish()
             }
         },
-        stop: @escaping @Sendable () async -> Void = {},
-        reset: @escaping @Sendable () async -> Void = {}
+        stop: @escaping @Sendable () async -> Void = {}
     ) -> Self {
         Self(
             prepare: prepare,
             speak: speak,
-            stop: stop,
-            reset: reset
+            stop: stop
         )
     }
 
     static let noop = Self(
         prepare: { _, _ in },
         speak: { _ in AsyncStream { $0.finish() } },
-        stop: {},
-        reset: {}
+        stop: {}
     )
 
     static let unimplemented = Self(
@@ -78,9 +71,6 @@ extension TextToSpeechClient {
         },
         stop: {
             XCTFail("TextToSpeechClient.stop is unimplemented")
-        },
-        reset: {
-            XCTFail("TextToSpeechClient.reset is unimplemented")
         }
     )
 }
@@ -150,12 +140,6 @@ private actor TextToSpeechRuntime {
         activeSynthesisID = nil
         guard let synthesisID else { return }
         await cancel(synthesisID: synthesisID)
-    }
-
-    func reset() async {
-        await stop()
-        await capabilitySessions.reset(.tts)
-        preparedSelection = nil
     }
 }
 

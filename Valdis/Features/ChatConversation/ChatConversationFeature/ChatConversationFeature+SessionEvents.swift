@@ -79,9 +79,6 @@ extension ChatConversationFeature {
                 state.presentedError = nil
                 state.isFlushInFlight = false
             }
-            state.bufferedMessages = state.bufferedMessages.filter { _, buffered in
-                buffered.conversationId != event.conversationID
-            }
             return .run { [serverBackedMessageFacet] _ in
                 await serverBackedMessageFacet.handleConversationDeleted(event)
             }
@@ -95,9 +92,6 @@ extension ChatConversationFeature {
                     "role": .string(item.role.rawValue)
                 ]
             )
-            state.bufferedMessages = state.bufferedMessages.filter { _, buffered in
-                buffered.conversationId != item.conversationID
-            }
             if state.activeConversationId == item.conversationID {
                 state.presentedError = nil
             }
@@ -156,9 +150,7 @@ extension ChatConversationFeature {
             var effects: [Effect<Action>] = []
             if state.activeConversationId == response.conversationID,
                state.historyPhase == .idle,
-               state.bufferedMessages
-               .values
-               .contains(where: { $0.conversationId == response.conversationID }) {
+               state.isFlushInFlight == false {
                 effects.append(.send(.flushBufferedMessages))
             }
             return effects.isEmpty ? .none : .merge(effects)
@@ -171,9 +163,7 @@ extension ChatConversationFeature {
             var effects: [Effect<Action>] = []
             if state.activeConversationId == response.conversationID,
                state.historyPhase == .idle,
-               state.bufferedMessages
-               .values
-               .contains(where: { $0.conversationId == response.conversationID }) {
+               state.isFlushInFlight == false {
                 effects.append(.send(.flushBufferedMessages))
             }
             return effects.isEmpty ? .none : .merge(effects)
@@ -186,9 +176,7 @@ extension ChatConversationFeature {
             var effects: [Effect<Action>] = []
             if state.activeConversationId == response.conversationID,
                state.historyPhase == .idle,
-               state.bufferedMessages
-               .values
-               .contains(where: { $0.conversationId == response.conversationID }) {
+               state.isFlushInFlight == false {
                 effects.append(.send(.flushBufferedMessages))
             }
             return effects.isEmpty ? .none : .merge(effects)

@@ -12,15 +12,6 @@ final class ChatConversationFeatureErrorTests: XCTestCase {
 
         let conversationID = UUID()
         let messageID = UUID()
-        let item = ConversationItemsCreateEvent.Item(text: "Hello", id: messageID)
-
-        let buffered = ChatConversationFeature.State.BufferedMessage(
-            id: messageID,
-            conversationId: conversationID,
-            payload: item,
-            order: 0,
-            createdAt: Date()
-        )
 
         let provider = ProviderSnapshot(
             id: UUID(),
@@ -48,11 +39,39 @@ final class ChatConversationFeatureErrorTests: XCTestCase {
             llmContext: { LlmSelectionContext(selection: nil, provider: provider) }
         )
 
+        let tempMessage = TempMessageSnapshot(
+            id: messageID,
+            conversationId: conversationID,
+            role: .user,
+            text: "Hello",
+            createdAt: Date(),
+            updatedAt: Date()
+        )
+
+        let tempHistory = StorageTempHistoryClient(
+            createConversation: { _ in },
+            createMessage: { _ in },
+            promoteConversation: { _, _ in },
+            promoteMessage: { _, _ in MessagePromotionResult(promotedMessageIDs: [], cursor: MessagePromotionCursor(), didAdvanceCursor: false) },
+            hasPendingMessages: { _ in true },
+            pendingMessages: { _ in [tempMessage] },
+            markMessagesAcknowledged: { _ in },
+            deleteConversation: { _ in },
+            deleteMessage: { _ in }
+        )
+
+        let storageClient = StorageClient(
+            selections: .unimplemented,
+            providerInstances: .unimplemented,
+            installables: .unimplemented,
+            conversations: .unimplemented,
+            tempHistory: tempHistory,
+            lastResource: .unimplemented
+        )
+
         let initialState = ChatConversationFeature.State(
 
             activeConversationId: conversationID,
-            bufferedMessages: [messageID: buffered],
-            nextBufferedOrder: 1,
             isSessionConnected: true,
             hasRequestedPrimarySync: true,
             isFlushInFlight: false
@@ -66,6 +85,7 @@ final class ChatConversationFeatureErrorTests: XCTestCase {
             $0.chatSelection = selectionClient
             $0.serverBackedMessageFacet = serverFacet
             $0.localMessageFacet = .testValue
+            $0.storageClient = storageClient
         }
 
         await store.send(.flushBufferedMessages) { state in

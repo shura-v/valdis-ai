@@ -1,3 +1,19 @@
+## 2025-12-04 09:38 – Archive new-flush task
+
+- Moved `docs/tasks/new-flush.md` into `docs/tasks/done/` to mark the checklist complete.
+
+## 2025-12-04 03:26 – Local provider message path
+
+- Local chats now persist user messages to durable storage and invoke the local facet directly (skipping temp-history flush) so local providers no longer drop user sends.
+
+## 2025-12-04 02:57 – SwiftData-only flush completion
+
+- Chat conversation flow now flushes solely from SwiftData temp history (no in-memory buffer), history sync promotes temps that were durably synced without realtime events, retry/resume/cancel pathways trigger flush from storage, and tests/docs were updated to match.
+
+## 2025-12-03 23:28 – Pending history uploads
+
+- History sync now includes unacknowledged temp messages in outgoing requests so offline user posts are pushed to the server on reconnect; added a regression test to capture the pending payload.
+
 ## 2025-12-03 22:31 – Chat composer text length clamp
 
 - Chat composer TextEditor now trims user input to 64 KiB of UTF-8 data so prompts stay under the realtime chunk ceiling while keeping the cursor at the end, and the task doc is archived under `docs/tasks/done/`.

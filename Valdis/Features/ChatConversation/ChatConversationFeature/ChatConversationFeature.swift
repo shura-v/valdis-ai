@@ -18,19 +18,9 @@ struct ChatConversationFeature {
             case failed(String)
         }
 
-        struct BufferedMessage: Equatable {
-            var id: UUID
-            var conversationId: UUID
-            var payload: ConversationItemsCreateEvent.Item
-            var order: Int
-            var createdAt: Date
-        }
-
         var presentedError: String?
         var activeConversationId: UUID?
-        var bufferedMessages: [UUID: BufferedMessage]
         var promptMode: PromptMode
-        var nextBufferedOrder: Int
         var isSessionConnected: Bool
         var hasRequestedPrimarySync: Bool
         var isFlushInFlight: Bool
@@ -45,9 +35,7 @@ struct ChatConversationFeature {
         init(
             presentedError: String? = nil,
             activeConversationId: UUID? = nil,
-            bufferedMessages: [UUID: BufferedMessage] = [:],
             promptMode: PromptMode = .text,
-            nextBufferedOrder: Int = 0,
             isSessionConnected: Bool = false,
             hasRequestedPrimarySync: Bool = false,
             isFlushInFlight: Bool = false,
@@ -61,9 +49,7 @@ struct ChatConversationFeature {
         ) {
             self.presentedError = presentedError
             self.activeConversationId = activeConversationId
-            self.bufferedMessages = bufferedMessages
             self.promptMode = promptMode
-            self.nextBufferedOrder = nextBufferedOrder
             self.isSessionConnected = isSessionConnected
             self.hasRequestedPrimarySync = hasRequestedPrimarySync
             self.isFlushInFlight = isFlushInFlight
@@ -98,6 +84,7 @@ struct ChatConversationFeature {
         case flushBufferedMessages
         case delegate(DelegateAction)
         case sessionEvent(LlmSessionEvent)
+        case _retryActiveInferenceNoPending
         case _historySyncFinished(UUID, HistorySyncStatus)
         case _startSession(
             conversationId: UUID,
@@ -108,7 +95,7 @@ struct ChatConversationFeature {
         case _serverSubmissionFinished(UUID, [UUID])
         case _flushDeferred(UUID)
         case _flushResolved(UUID)
-        case _pruneBuffered(UUID, [UUID])
+        case _flushPrepared(UUID, [ConversationItemsCreateEvent.Item])
         case _localSubmissionFailed(UUID)
         case _conversationCreationFailed(UUID, String)
         case sessionConnectivityChanged(SessionState)
@@ -134,6 +121,7 @@ struct ChatConversationFeature {
     @Dependency(\.messages) var messages
     @Dependency(\.conversations) var conversations
     @Dependency(\.history) var history
+    @Dependency(\.storageClient) var storageClient
 
     enum CancelID: Hashable {
         case sessionStream

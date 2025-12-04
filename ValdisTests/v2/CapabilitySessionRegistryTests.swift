@@ -124,80 +124,6 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         XCTAssertEqual(values.last, secondSnapshot)
     }
 
-    func testResetAfterFailureRecreatesSession() async throws {
-        let recorder = InvocationRecorder<ProviderSnapshot>()
-        let policy = SessionPolicy()
-        let sessionRegistry = CapabilitySessionStateRegistry()
-        let providerStore = ProviderSnapshotStore()
-        let registry = CapabilitySessionRegistry(
-            sessionRegistry: sessionRegistry,
-            llmFactory: LlmCapabilityFactory { snapshot in
-                await recorder.record(snapshot)
-                return (TestLlmCapability(), nil)
-            },
-            sttFactory: .unsupported,
-            ttsFactory: .unsupported,
-            policy: policy,
-            providerInstances: .test(store: providerStore),
-            storageSelections: .noop,
-        )
-
-        let snapshot = makeSnapshot(capability: .llm, kind: .ollama, baseURL: "http://ollama.local")
-        try await applySelection(snapshot, capability: .llm, registry: registry, store: providerStore)
-
-        await assertRecorderCount(recorder, equals: 1)
-
-        try await registry.withLlmSession { _, _ in }
-
-        await registry.reset(capability: .llm)
-
-        try await applySelection(snapshot, capability: .llm, registry: registry, store: providerStore)
-        try await registry.withLlmSession { _, _ in }
-
-        await assertRecorderCount(recorder, equals: 2)
-        let recordedSnapshots = await recorder.values()
-        XCTAssertEqual(recordedSnapshots.last, snapshot)
-    }
-
-    func testMultipleResetsRecreateSessionEachTime() async throws {
-        let recorder = InvocationRecorder<ProviderSnapshot>()
-        let policy = SessionPolicy()
-        let sessionRegistry = CapabilitySessionStateRegistry()
-        let providerStore = ProviderSnapshotStore()
-        let registry = CapabilitySessionRegistry(
-            sessionRegistry: sessionRegistry,
-            llmFactory: LlmCapabilityFactory { snapshot in
-                await recorder.record(snapshot)
-                return (TestLlmCapability(), nil)
-            },
-            sttFactory: .unsupported,
-            ttsFactory: .unsupported,
-            policy: policy,
-            providerInstances: .test(store: providerStore),
-            storageSelections: .noop,
-        )
-
-        let snapshot = makeSnapshot(capability: .llm, kind: .ollama, baseURL: "http://ollama.local")
-        try await applySelection(snapshot, capability: .llm, registry: registry, store: providerStore)
-
-        try await registry.withLlmSession { _, _ in }
-        await assertRecorderCount(recorder, equals: 1)
-
-        await registry.reset(capability: .llm)
-        try await applySelection(snapshot, capability: .llm, registry: registry, store: providerStore)
-        try await registry.withLlmSession { _, _ in }
-        await assertRecorderCount(recorder, equals: 2)
-
-        await registry.reset(capability: .llm)
-        try await applySelection(snapshot, capability: .llm, registry: registry, store: providerStore)
-        try await registry.withLlmSession { _, _ in }
-        await assertRecorderCount(recorder, equals: 3)
-
-        let snapshots = await recorder.values()
-        XCTAssertEqual(snapshots.count, 3)
-        XCTAssertTrue(snapshots.allSatisfy { $0 == snapshot })
-    }
-
     func testModelUnloadRunsWhenSelectionChangesModel() async throws {
         let policy = SessionPolicy()
         let sessionRegistry = CapabilitySessionStateRegistry()
@@ -446,7 +372,7 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         try await applySelection(snapshot, capability: .llm, registry: registry, store: providerStore)
         await assertRecorderCount(recorder, equals: 1)
 
-        await registry.reset(capability: .llm)
+        await registry.teardownLlmConnection(reason: .explicitReset)
         await registry.updateState(for: .llm) { state in
             state.provider = snapshot
             state.phase = .failed

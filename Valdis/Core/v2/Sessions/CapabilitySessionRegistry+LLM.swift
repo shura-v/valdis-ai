@@ -40,7 +40,10 @@ extension CapabilitySessionRegistry {
     func startLlmConnection(snapshot: ProviderSnapshot) async {
         logger.info(
             "Starting LLM connection",
-            metadata: ["providerID": .string(snapshot.id.uuidString)]
+            metadata: [
+                "providerID": .string(snapshot.id.uuidString),
+                "baseURL": .string(snapshot.baseURL)
+            ]
         )
         emitEvent(.activeProviderChanged(capability: .llm, provider: snapshot))
         pendingRehandshake[.llm] = false

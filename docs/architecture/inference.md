@@ -57,23 +57,23 @@ new lease before surfacing an error.
 3. The facet resolves the active session via `InferenceSessionsClient.current(.llm)`, validates that the leased provider matches the selected snapshot, and builds an `LlmInferenceRequest`/`LlmResponseResumeRequest` on the spot (no intermediate envelope).
 4. Requests run through `InferenceSessionsClient.runInference` / `resumeInference`. Observation tasks live inside the facet (`observersByResponse`) so we can clean them up whenever the provider changes or the lease drops.
 5. Active responses remain tracked per conversation so that a brand-new user message cancels the previous stream via `InferenceSessionsClient.cancelInference`. That is still the only implicit cancel path; disconnects merely clear bookkeeping.
-6. Errors come back as `InferenceSessionsError`. Transient cases (`sessionUnavailable`, `sessionNotConnected`) keep the reducer’s buffered flags (`historyPhase`, `isFlushInFlight`, `bufferedMessages`) active so the feature can retry once the connection recovers; fatal errors surface through `handleSubmissionFailure` and flip the conversation to `.error`.
+6. Errors come back as `InferenceSessionsError`. Transient cases (`sessionUnavailable`, `sessionNotConnected`) keep the reducer’s flush flags (`historyPhase`, `isFlushInFlight`) active and leave SwiftData temp history pending so the feature can retry once the connection recovers; fatal errors surface through `handleSubmissionFailure` and flip the conversation to `.error`.
 7. Conversation state is now treated as server-authoritative: the facet no longer mutates `Conversation.state` directly and instead watches `conversation.updated` events to reflect streaming/error/idle transitions in storage.
 
 ### Server-Backed Disconnect & Recovery
 
 - When a websocket connection drops mid-flight we simply surface the transport error back to the UI. Session transitions to `.disconnecting` clear per-connection tracking but do not issue cancellation calls; only the next user submission can supersede the previous stream.
-- `ChatConversationFeature` differentiates between transient errors (`sessionUnavailable` / `sessionNotConnected`) and fatal ones. Transient cases keep local buffered messages + `isFlushInFlight` active and rely on the toolbar reconnect indicator for user feedback; fatal ones clear the backlog and surface `.error`.
+- `ChatConversationFeature` differentiates between transient errors (`sessionUnavailable` / `sessionNotConnected`) and fatal ones. Transient cases keep pending SwiftData temps + `isFlushInFlight` active and rely on the toolbar reconnect indicator for user feedback; fatal ones clear the backlog and surface `.error`.
 
 ### Ordering & Pending Flush Guard Rails
 
-- Temp messages are created immediately upon user input. The UI never waits for network round-trips to render them; durable history sync is the only prerequisite for flushing buffered messages.
+- Temp messages are created immediately upon user input. The UI never waits for network round-trips to render them; durable history sync is the only prerequisite for flushing pending SwiftData temps.
 - Once `historyPhase` flips back to `.idle`, the reducer must flush regardless of the current `ConversationSnapshot.state`. Storage may still say `.streaming`, but pending/“sending” semantics now live entirely in reducer state.
 - The only valid reasons to defer flushing are:
   1. History is still syncing (we need the durable snapshot before auto-restarting inference).
   2. The selected provider requires an active transport and `InferenceSessionsClient` reports it as unavailable (`InferenceSessionsError.sessionUnavailable` / `.sessionNotConnected`).
 - Server-backed providers already deduplicate by `message_id`. Never add extra “safety” logic that prevents a user send: correctness lives in the upstream contract, UX wins even if the local server does extra work.
-- Conversation state transitions are now strictly server-authored (`.idle`/`.streaming`/`.error`). Reducers derive any “sending” indicator from `historyPhase`, `isFlushInFlight`, and `bufferedMessages`. Limiting flushes “just in case” is forbidden per `AGENTS.md`.
+- Conversation state transitions are now strictly server-authored (`.idle`/`.streaming`/`.error`). Reducers derive any “sending” indicator from `historyPhase`, `isFlushInFlight`, and `isSending`. Limiting flushes “just in case” is forbidden per `AGENTS.md`.
 
 ## Error Handling Snapshot
 
