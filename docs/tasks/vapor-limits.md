@@ -5,7 +5,7 @@ We hit `closeCode=messageTooLarge` when sending a ~590 KB `conversation.items.
 ## Execution order
 - [x] Cleanup
 - [x] Implement and test failure blocks first (at current frame limits) to validate disconnect handling.
-- [ ] Then build the unified payload-too-large flow (alert + raised `maxFrameSize`).
+- [x] Then build the unified payload-too-large flow (alert + raised `maxFrameSize`).
 - [ ] Finish with `conversation.items.create` chunking.
 
 ## Cleanup
@@ -13,7 +13,14 @@ We hit `closeCode=messageTooLarge` when sending a ~590 KB `conversation.items.
 
 ## Add a unified flow for payload-too-large disconnects: detect in one transport place, handle in one UI place.
 - [x] In that flow, surface a single alert with a button that jumps to LLM provider settings.
-- [ ] Raise `maxFrameSize` on the Vapor websocket endpoint to `ProviderDefaults.LLM.ServerBacked.defaultRealtimePayloadLimitBytes - 50_000` (≈850 KiB with current defaults) to stay under Serve/DERP ceilings.
+- [x] Raise `maxFrameSize` on the Vapor websocket endpoint to match the server-backed payload default (≈900 KiB) to stay under Serve/DERP ceilings.
+- [x] Expose a lazy payload-limit slider in server-backed setup (min 100 KiB, max = `maxPayloadSizeBytes`), committing only on release.
+
+### Outstanding issues
+- [ ] Alert flow is unwired: realtime block detection (history/list/message) only skips sends; no call to `AlertClient`, so payload-too-large blocks surface as silent failures instead of the planned alert.
+- [ ] Block records do not capture/display a reason (request kind, size) to feed the alert copy/button.
+- [ ] Payload-too-large detection still hinges on disconnect + pending sends; we never observe the websocket close code/reason to trigger the alert immediately.
+- [ ] Alert copy should explicitly mention the realtime payload limit and point users to the LLM provider settings slider.
 
 ## Failure blocks (server-backed websocket only)
 - [x] If the connection drops after we send `history.sync.request` while previously connected, block further history sync attempts for the current `ProviderSnapshot`.

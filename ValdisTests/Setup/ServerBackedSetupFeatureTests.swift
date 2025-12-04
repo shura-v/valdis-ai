@@ -11,7 +11,7 @@ final class ServerBackedSetupFeatureTests: XCTestCase {
             instanceId: instanceId,
             baseURL: baseURL,
             isPersisted: true,
-            payloadLimitBytes: ProviderDefaults.LLM.ServerBacked.defaultRealtimePayloadLimitBytes
+            payloadLimitBytes: ProviderDefaults.LLM.ServerBacked.maxPayloadSizeBytes
         )
 
         let store = TestStore(initialState: ServerBackedSetupFeature.State()) {
@@ -27,7 +27,8 @@ final class ServerBackedSetupFeatureTests: XCTestCase {
             state.port = "8080"
             state.savedHost = "localhost:8080"
             state.savedPort = 8080
-            state.payloadLimit = ServerBackedSetupFeature.defaultPayloadLimitKiB
+            state.payloadLimit = ServerBackedSetupFeature.maxPayloadLimitKiB
+            state.payloadLimitSlider = ServerBackedSetupFeature.maxPayloadLimitKiB
         }
 
         await store.finish()
@@ -40,7 +41,7 @@ final class ServerBackedSetupFeatureTests: XCTestCase {
             instanceId: instanceId,
             baseURL: baseURL,
             isPersisted: true,
-            payloadLimitBytes: ProviderDefaults.LLM.ServerBacked.defaultRealtimePayloadLimitBytes
+            payloadLimitBytes: ProviderDefaults.LLM.ServerBacked.maxPayloadSizeBytes
         )
 
         let store = TestStore(initialState: ServerBackedSetupFeature.State()) {
@@ -56,7 +57,8 @@ final class ServerBackedSetupFeatureTests: XCTestCase {
             state.port = "8080"
             state.savedHost = "localhost:8080"
             state.savedPort = 8080
-            state.payloadLimit = ServerBackedSetupFeature.defaultPayloadLimitKiB
+            state.payloadLimit = ServerBackedSetupFeature.maxPayloadLimitKiB
+            state.payloadLimitSlider = ServerBackedSetupFeature.maxPayloadLimitKiB
         }
 
         await store.finish()
@@ -69,7 +71,7 @@ final class ServerBackedSetupFeatureTests: XCTestCase {
             instanceId: instanceId,
             baseURL: baseURL,
             isPersisted: true,
-            payloadLimitBytes: ProviderDefaults.LLM.ServerBacked.defaultRealtimePayloadLimitBytes
+            payloadLimitBytes: ProviderDefaults.LLM.ServerBacked.maxPayloadSizeBytes
         )
 
         let store = TestStore(initialState: ServerBackedSetupFeature.State()) {
@@ -85,7 +87,8 @@ final class ServerBackedSetupFeatureTests: XCTestCase {
             state.port = "8080"
             state.savedHost = "localhost:8080"
             state.savedPort = 8080
-            state.payloadLimit = ServerBackedSetupFeature.defaultPayloadLimitKiB
+            state.payloadLimit = ServerBackedSetupFeature.maxPayloadLimitKiB
+            state.payloadLimitSlider = ServerBackedSetupFeature.maxPayloadLimitKiB
         }
 
         await store.finish()

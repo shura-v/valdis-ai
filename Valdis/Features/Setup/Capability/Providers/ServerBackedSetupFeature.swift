@@ -20,9 +20,9 @@ private enum ServerBackedSetupError: LocalizedError, Sendable {
 @Reducer
 struct ServerBackedSetupFeature {
     static let defaultPort = ProviderDefaults.LLM.ServerBacked.defaultPort
-    static let defaultPayloadLimitBytes = 0
-    static let defaultPayloadLimitKiB =
-        ProviderDefaults.LLM.ServerBacked.defaultRealtimePayloadLimitBytes / 1024
+    static let maxPayloadLimitBytes = ProviderDefaults.LLM.ServerBacked.maxPayloadSizeBytes
+    static let minPayloadLimitKiB = ProviderDefaults.LLM.ServerBacked.minPayloadSizeBytes / 1024
+    static let maxPayloadLimitKiB = ProviderDefaults.LLM.ServerBacked.maxPayloadSizeBytes / 1024
 
     private enum CancelID: Hashable {
         case probe
@@ -35,7 +35,8 @@ struct ServerBackedSetupFeature {
         var port: String = String(ServerBackedSetupFeature.defaultPort)
         var savedHost: String = ""
         var savedPort: Int?
-        var payloadLimit: Int = 0
+        var payloadLimit: Int = ServerBackedSetupFeature.maxPayloadLimitKiB
+        var payloadLimitSlider: Int = ServerBackedSetupFeature.maxPayloadLimitKiB
 
         var trimmedHost: String {
             host.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -113,11 +114,23 @@ struct ServerBackedSetupFeature {
             port = String(ServerBackedSetupFeature.defaultPort)
             savedHost = ""
             savedPort = ServerBackedSetupFeature.defaultPort
-            payloadLimit = 0
+            payloadLimit = ServerBackedSetupFeature.maxPayloadLimitKiB
+            payloadLimitSlider = payloadLimit
         }
 
         mutating func hydratePayloadLimit(bytes: Int) {
-            payloadLimit = bytes / 1024
+            let limitKiB: Int
+            if bytes <= 0 {
+                limitKiB = ServerBackedSetupFeature.maxPayloadLimitKiB
+            } else {
+                let valueKiB = bytes / 1024
+                limitKiB = min(
+                    ServerBackedSetupFeature.maxPayloadLimitKiB,
+                    max(ServerBackedSetupFeature.minPayloadLimitKiB, valueKiB)
+                )
+            }
+            payloadLimit = limitKiB
+            payloadLimitSlider = limitKiB
         }
     }
 
@@ -127,7 +140,8 @@ struct ServerBackedSetupFeature {
         case setHost(String)
         case setPort(String)
         case setPortToDefault
-        case setPayloadLimit(String)
+        case setPayloadLimitSlider(Int)
+        case commitPayloadLimitSlider
         case setPayloadLimitToDefault
         case submit
         case response(Response)
@@ -150,7 +164,7 @@ struct ServerBackedSetupFeature {
         case .reset:
             state = State()
             state.hydrate(baseURL: "")
-            state.hydratePayloadLimit(bytes: Self.defaultPayloadLimitBytes)
+            state.hydratePayloadLimit(bytes: Self.maxPayloadLimitBytes)
             return .merge(
                 .cancel(id: CancelID.probe)
             )
@@ -192,18 +206,24 @@ struct ServerBackedSetupFeature {
             }
             return .cancel(id: CancelID.probe)
 
-        case .setPayloadLimit(let rawValue):
-            let filtered = rawValue.filter { $0.isNumber }
-            let limit = Int(filtered) ?? 0
-            if state.payloadLimit != limit {
-                state.payloadLimit = limit
+        case .setPayloadLimitSlider(let value):
+            let clamped = min(max(value, Self.minPayloadLimitKiB), Self.maxPayloadLimitKiB)
+            if state.payloadLimitSlider != clamped {
+                state.payloadLimitSlider = clamped
+            }
+            return .none
+
+        case .commitPayloadLimitSlider:
+            if state.payloadLimit != state.payloadLimitSlider {
+                state.payloadLimit = state.payloadLimitSlider
             }
             return .none
 
         case .setPayloadLimitToDefault:
-            let defaultValue = ServerBackedSetupFeature.defaultPayloadLimitKiB
+            let defaultValue = ServerBackedSetupFeature.maxPayloadLimitKiB
             if state.payloadLimit != defaultValue {
                 state.payloadLimit = defaultValue
+                state.payloadLimitSlider = defaultValue
             }
             return .none
 
