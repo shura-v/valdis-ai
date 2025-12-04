@@ -14,6 +14,11 @@
 
 - Added Whisper STT pause/resume coverage (including post-resume event flow), surfaced `.transcriptionNotFound` on unknown IDs, and marked the test plan checklist as completed for that section.
 
+## 2025-12-04 10:38 – Unit test fixes
+
+- Reaffirmed local chat behavior by skipping temp-history flush for local providers and aligning reducer/tests (plus storage stubs) with the no-sync path.
+- Hardened server-backed message facet tests to wait for recorded inference commands, removing parallel-run flakiness.
+
 ## 2025-12-04 09:38 – Archive new-flush task
 
 - Moved `docs/tasks/new-flush.md` into `docs/tasks/done/` to mark the checklist complete.

@@ -25,7 +25,7 @@ extension ChatConversationFeature {
                         state.historyPhase = .syncing
                         effects.append(historySyncEffect(conversationId: conversationId))
                     }
-                } else if state.historyPhase == .idle {
+                } else if state.historyPhase == .idle, state.isLocalProvider == false {
                     effects.append(flushBufferedIfNeeded(state: &state, conversationId: conversationId))
                 }
             } else if state.historyPhase == .idle, state.isFlushInFlight == false {
