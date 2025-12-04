@@ -3,17 +3,23 @@ import Foundation
 import XCTestDynamicOverlay
 
 struct RealtimeBlocksClient: Sendable {
-    var recordDisconnectAfterSend: @Sendable (_ kind: RealtimeBlockKind, _ snapshot: ProviderSnapshot, _ conversationID: UUID?) async -> Void
+    var recordDisconnectAfterSend: @Sendable (
+        _ kind: RealtimeBlockKind,
+        _ snapshot: ProviderSnapshot,
+        _ conversationID: UUID?,
+        _ context: RealtimeBlockContext
+    ) async -> Void
     var isBlocked: @Sendable (_ kind: RealtimeBlockKind, _ conversationID: UUID?) async -> Bool
     var updateSnapshot: @Sendable (_ snapshot: ProviderSnapshot?) async -> Void
     var isBlockedHistory: @Sendable (_ conversationID: UUID) async -> Bool
     var isBlockedConversationList: @Sendable () async -> Bool
     var isBlockedMessageCreation: @Sendable (_ conversationID: UUID) async -> Bool
+    var takeLastBlock: @Sendable () async -> RealtimeBlock?
 }
 
 extension RealtimeBlocksClient {
     static let unimplemented = Self(
-        recordDisconnectAfterSend: { _, _, _ in
+        recordDisconnectAfterSend: { _, _, _, _ in
             XCTFail("RealtimeBlocksClient.recordDisconnectAfterSend is unimplemented")
         },
         isBlocked: { _, _ in
@@ -34,24 +40,34 @@ extension RealtimeBlocksClient {
         isBlockedMessageCreation: { _ in
             XCTFail("RealtimeBlocksClient.isBlockedMessageCreation is unimplemented")
             return false
+        },
+        takeLastBlock: {
+            XCTFail("RealtimeBlocksClient.takeLastBlock is unimplemented")
+            return nil
         }
     )
 
     static let testValue = Self(
-        recordDisconnectAfterSend: { _, _, _ in },
+        recordDisconnectAfterSend: { _, _, _, _ in },
         isBlocked: { _, _ in false },
         updateSnapshot: { _ in },
         isBlockedHistory: { _ in false },
         isBlockedConversationList: { false },
-        isBlockedMessageCreation: { _ in false }
+        isBlockedMessageCreation: { _ in false },
+        takeLastBlock: { nil }
     )
 
     static let noop = testValue
 
     static func live(registry: RealtimeBlocksRegistry) -> Self {
         Self(
-            recordDisconnectAfterSend: { kind, snapshot, conversationID in
-                await registry.recordDisconnectAfterSend(kind: kind, snapshot: snapshot, conversationID: conversationID)
+            recordDisconnectAfterSend: { kind, snapshot, conversationID, context in
+                await registry.recordDisconnectAfterSend(
+                    kind: kind,
+                    snapshot: snapshot,
+                    conversationID: conversationID,
+                    context: context
+                )
             },
             isBlocked: { kind, conversationID in
                 await registry.isBlocked(kind: kind, conversationID: conversationID)
@@ -67,6 +83,9 @@ extension RealtimeBlocksClient {
             },
             isBlockedMessageCreation: { conversationID in
                 await registry.isBlocked(kind: .messageCreate, conversationID: conversationID)
+            },
+            takeLastBlock: {
+                await registry.takeLastBlock()
             }
         )
     }

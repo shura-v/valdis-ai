@@ -17,10 +17,10 @@ We hit `closeCode=messageTooLarge` when sending a ~590 KB `conversation.items.
 - [x] Expose a lazy payload-limit slider in server-backed setup (min 100 KiB, max = `maxPayloadSizeBytes`), committing only on release.
 
 ### Outstanding issues
-- [ ] Alert flow is unwired: realtime block detection (history/list/message) only skips sends; no call to `AlertClient`, so payload-too-large blocks surface as silent failures instead of the planned alert.
-- [ ] Block records do not capture/display a reason (request kind, size) to feed the alert copy/button.
-- [ ] Payload-too-large detection still hinges on disconnect + pending sends; we never observe the websocket close code/reason to trigger the alert immediately.
-- [ ] Alert copy should explicitly mention the realtime payload limit and point users to the LLM provider settings slider.
+- [x] Alert flow is unwired: realtime block detection (history/list/message) only skips sends; no call to `AlertClient`, so payload-too-large blocks surface as silent failures instead of the planned alert.
+- [x] Block records do not capture/display a reason (request kind, size) to feed the alert copy/button.
+- [x] Payload-too-large detection still hinges on disconnect + pending sends; we never observe the websocket close code/reason to trigger the alert immediately.
+- [x] Alert copy should explicitly mention the realtime payload limit and point users to the LLM provider settings slider.
 
 ## Failure blocks (server-backed websocket only)
 - [x] If the connection drops after we send `history.sync.request` while previously connected, block further history sync attempts for the current `ProviderSnapshot`.

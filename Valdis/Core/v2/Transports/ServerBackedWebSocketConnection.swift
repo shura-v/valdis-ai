@@ -6,7 +6,7 @@ actor ServerBackedWebSocketConnection: WebSocketConnection {
 
     nonisolated internal let logger: Logger
     private let urlSession: URLSession
-    private let snapshot: ProviderSnapshot
+    let snapshot: ProviderSnapshot
     private let keychain: KeychainClient
     private var task: URLSessionWebSocketTask?
     nonisolated private let eventStream: AsyncStream<RealtimeSessionEvent>
@@ -300,12 +300,13 @@ private extension ServerBackedWebSocketConnection {
     func handleFailure(_ error: Error, willRetry: Bool) async {
         let wasConnected = isConnected
         isConnected = false
+        let closeContext = makeCloseContext(for: task, error: error)
         if wasConnected {
-            await recordPendingBlocksOnDisconnect()
+            await recordPendingBlocksOnDisconnect(context: closeContext)
         }
         logger.error("WebSocket receive failed", metadata: ["error": .string(String(describing: error))])
         let disconnection = RealtimeSessionDisconnection(
-            reason: error.localizedDescription,
+            reason: closeContext.closeReason ?? closeContext.errorDescription ?? error.localizedDescription,
             willRetry: willRetry
         )
         eventContinuation?.yield(.disconnected(disconnection))
@@ -338,9 +339,17 @@ private extension ServerBackedWebSocketConnection {
 }
 
 extension ServerBackedWebSocketConnection {
-    func trackPendingSend(_ envelope: RealtimeEventEnvelope) {
+    func trackPendingSend(
+        _ envelope: RealtimeEventEnvelope,
+        payloadBytes: Int? = nil,
+        payloadLimitBytes: Int? = nil
+    ) {
         guard isConnected, blocks != nil else { return }
-        pendingBlocks.trackSend(envelope)
+        pendingBlocks.trackSend(
+            envelope,
+            payloadBytes: payloadBytes,
+            payloadLimitBytes: payloadLimitBytes
+        )
     }
 
     func handleAcknowledgement(for envelope: RealtimeEventEnvelope) {
@@ -348,7 +357,7 @@ extension ServerBackedWebSocketConnection {
         pendingBlocks.handleAcknowledgement(envelope)
     }
 
-    func recordPendingBlocksOnDisconnect() async {
+    func recordPendingBlocksOnDisconnect(context: RealtimeBlockContext = RealtimeBlockContext()) async {
         guard let blocks else {
             pendingBlocks.reset()
             return
@@ -359,7 +368,14 @@ extension ServerBackedWebSocketConnection {
             await blocks.recordDisconnectAfterSend(
                 kind: entry.kind,
                 snapshot: snapshot,
-                conversationID: entry.conversationID
+                conversationID: entry.conversationID,
+                context: RealtimeBlockContext(
+                    payloadBytes: entry.payloadBytes,
+                    payloadLimitBytes: entry.payloadLimitBytes,
+                    closeCode: context.closeCode,
+                    closeReason: context.closeReason,
+                    errorDescription: context.errorDescription
+                )
             )
         }
     }
@@ -371,5 +387,37 @@ private extension Duration {
         let seconds = Double(components.seconds)
         let attoseconds = Double(components.attoseconds)
         return seconds + attoseconds / 1_000_000_000_000_000_000
+    }
+}
+
+private extension ServerBackedWebSocketConnection {
+    func makeCloseContext(
+        for task: URLSessionWebSocketTask?,
+        error: Error
+    ) -> RealtimeBlockContext {
+        RealtimeBlockContext(
+            closeCode: closeCode(from: task),
+            closeReason: closeReason(from: task),
+            errorDescription: String(describing: error)
+        )
+    }
+
+    func closeCode(from task: URLSessionWebSocketTask?) -> Int? {
+        guard let task else { return nil }
+        let code = task.closeCode
+        guard code != .invalid else { return nil }
+        return Int(code.rawValue)
+    }
+
+    func closeReason(from task: URLSessionWebSocketTask?) -> String? {
+        guard
+            let data = task?.closeReason,
+            data.isEmpty == false,
+            let reason = String(data: data, encoding: .utf8)
+        else {
+            return nil
+        }
+        let normalized = reason.trimmingCharacters(in: .whitespacesAndNewlines)
+        return normalized.isEmpty ? nil : normalized
     }
 }

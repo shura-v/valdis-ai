@@ -22,7 +22,7 @@ struct RealValdisApp: App {
     @StateObject private var storage: Storage
     @StateObject private var rootStore: StoreOf<RootFeature>
     @StateObject private var setupHealthCheckStore: StoreOf<SetupHealthCheckFeature>
-    @StateObject private var setupPresentation = SetupPresentationController()
+    @StateObject private var setupPresentation: SetupPresentationController
     @StateObject private var composerStore: ChatComposerDraftStore
     @StateObject private var chatRootStore: StoreOf<ChatRootFeature>
     @StateObject private var serverSetupStore: StoreOf<ServerSetupFeature>
@@ -108,6 +108,8 @@ struct RealValdisApp: App {
 
             let storage = Storage(container: modelContainer)
             _storage = StateObject(wrappedValue: storage)
+            let setupPresentation = SetupPresentationController()
+            _setupPresentation = StateObject(wrappedValue: setupPresentation)
             Task<Void, Never> {
                 let cleanupLogger = Logger(label: "App.ConversationCleanup")
                 do {
@@ -349,11 +351,30 @@ struct RealValdisApp: App {
             )
 
             let capabilityEvents = CapabilityEvents.live()
-            let alertStore = Store(initialState: AlertFeature.State()) {
-                AlertFeature()
+            let llmSettingsNavigator = LlmSettingsNavigator(
+                open: { [setupPresentation] in
+                    await MainActor.run {
+                        setupPresentation.present(step: .llm)
+                    }
+                }
+            )
+            let alertStore = withDependencies {
+                $0.llmSettingsNavigator = llmSettingsNavigator
+            } operation: {
+                Store(initialState: AlertFeature.State()) {
+                    AlertFeature()
+                }
             }
             _alertStore = StateObject(wrappedValue: alertStore)
             let alertClient = AlertClient.live(store: alertStore)
+            Task {
+                await realtimeBlocksRegistry.setBlockHandler { block in
+                    guard shouldShowPayloadLimitAlert(for: block) else { return }
+                    await alertClient.present(
+                        makePayloadLimitAlert(for: block)
+                    )
+                }
+            }
             var baseAppDependencies = AppDependencies(
                 capabilitySessions: capabilitySessionsClient,
                 inferenceSessions: inferenceSessionsClient,
@@ -378,7 +399,8 @@ struct RealValdisApp: App {
                 chatSelection: chatSelectionClient,
                 conversationTitleGenerator: conversationTitleGeneratorClient,
                 realtimeBlocks: realtimeBlocksClient,
-                alertClient: alertClient
+                alertClient: alertClient,
+                llmSettingsNavigator: llmSettingsNavigator
             )
             self.selectionBootstrapper = selectionBootstrapper
             self.alertClient = alertClient
@@ -678,6 +700,87 @@ struct RealValdisApp: App {
     }
 }
 
+private func makePayloadLimitAlert(for block: RealtimeBlock) -> AlertDescriptor {
+    let limitKiB = formatKiB(block.payloadLimitBytes)
+    let payloadKiB = formatKiB(block.payloadBytes)
+    var messageParts: [String] = []
+    var headline = "The realtime websocket closed after sending a \(blockKindDescription(block.kind)) payload"
+    if let payloadKiB {
+        headline += " (~\(payloadKiB) KiB)"
+    }
+    if let limitKiB {
+        headline += " against the \(limitKiB) KiB realtime limit"
+    }
+    headline += "."
+    messageParts.append(headline)
+
+    if let closeDetail = closeDetail(block) {
+        messageParts.append(closeDetail)
+    }
+
+    messageParts.append("Lower the realtime payload limit slider in LLM provider settings to force smaller chunks, then retry.")
+
+    return AlertDescriptor(
+        title: "Realtime payload too large",
+        message: messageParts.joined(separator: " "),
+        dismissTitle: "Dismiss",
+        primaryAction: .init(
+            title: "Open LLM settings",
+            intent: .openLlmSettings
+        )
+    )
+}
+
+private func formatKiB(_ bytes: Int?) -> Int? {
+    guard let bytes, bytes > 0 else { return nil }
+    let kib = Int((Double(bytes) / 1024).rounded())
+    return max(kib, 1)
+}
+
+private func blockKindDescription(_ kind: RealtimeBlockKind) -> String {
+    switch kind {
+    case .historySync:
+        return "history sync"
+    case .conversationList:
+        return "conversation list"
+    case .messageCreate:
+        return "message send"
+    }
+}
+
+private func closeDetail(_ block: RealtimeBlock) -> String? {
+    if let code = block.closeCode, code > 0 {
+        if let reason = block.closeReason, reason.isEmpty == false {
+            return "Server response: \(reason) (\(code))."
+        }
+        return "Server response code: \(code)."
+    }
+    if let reason = block.closeReason, reason.isEmpty == false {
+        return "Server response: \(reason)."
+    }
+    if let error = block.errorDescription, error.isEmpty == false {
+        return "Error: \(error)."
+    }
+    return nil
+}
+
+private func shouldShowPayloadLimitAlert(for block: RealtimeBlock) -> Bool {
+    if let code = block.closeCode,
+       code == URLSessionWebSocketTask.CloseCode.messageTooBig.rawValue {
+        return true
+    }
+    if let reason = block.closeReason?.lowercased(),
+       reason.contains("too large") || reason.contains("too big") {
+        return true
+    }
+    if let payload = block.payloadBytes,
+       let limit = block.payloadLimitBytes,
+       payload >= limit {
+        return true
+    }
+    return false
+}
+
 private struct AppDependencies {
     let capabilitySessions: CapabilitySessionsClient
     let inferenceSessions: InferenceSessionsClient
@@ -703,6 +806,7 @@ private struct AppDependencies {
     let conversationTitleGenerator: ConversationTitleGeneratorClient
     let realtimeBlocks: RealtimeBlocksClient
     let alertClient: AlertClient
+    let llmSettingsNavigator: LlmSettingsNavigator
     var sessionStateStoreDependency: SessionStateStoreDependency?
     var capabilityStoreDependency: CapabilityStoreDependency?
 
@@ -731,6 +835,7 @@ private struct AppDependencies {
         values.conversationTitleGenerator = conversationTitleGenerator
         values.realtimeBlocks = realtimeBlocks
         values.alertClient = alertClient
+        values.llmSettingsNavigator = llmSettingsNavigator
         if let sessionStateStoreDependency {
             values.sessionStateStore = sessionStateStoreDependency
         }
