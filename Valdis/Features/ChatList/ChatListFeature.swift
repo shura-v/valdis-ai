@@ -188,7 +188,21 @@ struct ChatListFeature {
                 } else {
                     normalized = nil
                 }
+                let conversations = self.conversations
+                let conversationCommands = self.conversationCommands
+                let logger = self.logger
                 return .run { _ in
+                    do {
+                        _ = try await conversations.rename(id, normalized)
+                    } catch {
+                        logger.error(
+                            "local_conversation_rename_failed",
+                            metadata: [
+                                "conversationId": .string(id.uuidString),
+                                "error": .string(String(describing: error))
+                            ]
+                        )
+                    }
                     try await conversationCommands.rename(id, normalized)
                 }
 

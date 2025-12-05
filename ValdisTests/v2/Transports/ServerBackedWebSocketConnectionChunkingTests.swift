@@ -4,7 +4,7 @@ import Logging
 
 final class ServerBackedWebSocketConnectionChunkingTests: XCTestCase {
     func testHistoryRequestChunkerSplitsMessages() throws {
-        let chunker = ServerBackedRealtimeChunker(providerLimit: 256)
+        let chunker = ServerBackedRealtimeChunker(providerLimit: 1400)
         let conversationID = UUID(uuidString: "10000000-0000-0000-0000-000000000000")!
         let requestID = UUID(uuidString: "20000000-0000-0000-0000-000000000000")!
         let cursor = HistorySyncCursor(lastUpdatedAt: Date(timeIntervalSince1970: 1))
@@ -40,8 +40,57 @@ final class ServerBackedWebSocketConnectionChunkingTests: XCTestCase {
         XCTAssertGreaterThan(chunks.count, 1)
         XCTAssertEqual(chunks.first?.conversation?.id, conversationID)
         XCTAssertNil(chunks.dropFirst().first?.conversation)
-        XCTAssertTrue(chunks.allSatisfy { $0.payload_limit_bytes == 256 })
+        XCTAssertTrue(chunks.allSatisfy { $0.payload_limit_bytes == 1400 })
         XCTAssertEqual(chunks.reduce([]) { $0 + $1.messages }.count, messages.count)
+        let envelopes = try chunks.map(RealtimeEventEnvelope.init)
+        for envelope in envelopes {
+            let payloadObject = try JSONSerialization.jsonObject(with: envelope.payload)
+            let object: [String: Any] = [
+                "type": envelope.type.rawValue,
+                "payload": payloadObject
+            ]
+            let data = try JSONSerialization.data(withJSONObject: object)
+            XCTAssertLessThanOrEqual(data.count, 1400)
+        }
+    }
+
+    func testHistoryRequestChunkerFailsWhenSingleMessageTooLarge() throws {
+        let chunker = ServerBackedRealtimeChunker(providerLimit: 256)
+        let conversationID = UUID(uuidString: "11000000-0000-0000-0000-000000000000")!
+        let requestID = UUID(uuidString: "21000000-0000-0000-0000-000000000000")!
+        let cursor = HistorySyncCursor(lastUpdatedAt: Date(timeIntervalSince1970: 1))
+        let snapshot = ConversationSnapshot(
+            id: conversationID,
+            title: "Sample",
+            createdAt: Date(timeIntervalSince1970: 0),
+            lastActivityAt: Date(timeIntervalSince1970: 1),
+            state: .idle
+        )
+        let hugeText = String(repeating: "A", count: 8_192)
+        let message = MessageSnapshot(
+            id: UUID(uuidString: "31000000-0000-0000-0000-000000000000")!,
+            conversationId: conversationID,
+            seq: 0,
+            role: .user,
+            text: hugeText,
+            createdAt: Date(timeIntervalSince1970: 0),
+            updatedAt: Date(timeIntervalSince1970: 0)
+        )
+        let request = HistorySyncRequestEvent(
+            request_id: requestID,
+            conversation_id: conversationID,
+            cursor: cursor,
+            messages: [message],
+            conversation: snapshot
+        )
+
+        XCTAssertThrowsError(try chunker.chunkHistoryRequest(request)) { error in
+            guard case let HistorySyncRequestChunker.Error.messageExceedsLimit(messageID, _, limit) = error else {
+                return XCTFail("Unexpected error \(error)")
+            }
+            XCTAssertEqual(messageID, message.id)
+            XCTAssertEqual(limit, 256)
+        }
     }
 
     func testConversationListRequestLimitInjection() throws {

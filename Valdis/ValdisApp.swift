@@ -133,9 +133,9 @@ struct RealValdisApp: App {
             customizedPolicy.periodicProbeInterval = .seconds(120)
             customizedPolicy.pingInterval = .seconds(5)
             let sessionPolicy = customizedPolicy
+            let storageClient = StorageClient.live(storage: storage)
             let realtimeBlocksRegistry = RealtimeBlocksRegistry()
             let realtimeBlocksClient = RealtimeBlocksClient.live(registry: realtimeBlocksRegistry)
-            let storageClient = StorageClient.live(storage: storage)
             let transportFactory = TransportFactory(
                 serverBackedRemote: { snapshot in
                     try ServerBackedWebSocketConnection(
@@ -169,6 +169,7 @@ struct RealValdisApp: App {
                 policy: sessionPolicy,
                 providerInstances: storageClient.providerInstances,
                 storageSelections: storageClient.selections,
+                realtimeBlocks: realtimeBlocksRegistry
             )
             Task {
                 await capabilitySessions.bootstrapObservers()
@@ -182,14 +183,6 @@ struct RealValdisApp: App {
                 stateRegistry: capabilitySessionStateRegistry
             )
             self.capabilitySessionsClient = capabilitySessionsClient
-            Task {
-                let current = await capabilitySessionsClient.current(.llm)
-                await realtimeBlocksRegistry.updateSnapshot(current?.provider)
-                let stream = capabilitySessionsClient.observe(.llm)
-                for await state in stream {
-                    await realtimeBlocksRegistry.updateSnapshot(state.provider)
-                }
-            }
             let inferenceSessionsClient = InferenceSessionsClient.live(
                 capabilitySessions: capabilitySessionsClient,
                 logger: Logger(label: "App.InferenceSessionsClient")
