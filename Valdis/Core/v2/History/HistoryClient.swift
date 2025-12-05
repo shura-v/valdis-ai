@@ -14,7 +14,6 @@ enum HistorySyncStatus: Equatable, Sendable {
 struct HistoryClient: Sendable {
     var syncConversation: @Sendable (_ conversationID: UUID) async -> HistorySyncStatus
     var state: @Sendable (_ conversationID: UUID) async -> HistoryConversationPipelineState
-    var retryBlockedConversation: @Sendable (_ conversationID: UUID) async -> HistorySyncStatus
 }
 
 extension HistoryClient {
@@ -25,14 +24,12 @@ extension HistoryClient {
 #endif
             return .skipped
         },
-        state: { _ in HistoryConversationPipelineState.initial },
-        retryBlockedConversation: { _ in .skipped }
+        state: { _ in HistoryConversationPipelineState.initial }
     )
 
     static let noop = Self(
         syncConversation: { _ in .skipped },
-        state: { _ in HistoryConversationPipelineState.initial },
-        retryBlockedConversation: { _ in .skipped }
+        state: { _ in HistoryConversationPipelineState.initial }
     )
 
     static func live(
@@ -47,7 +44,8 @@ extension HistoryClient {
             messages: dependencies.messages,
             tempHistory: dependencies.storageClient.tempHistory,
             sessionPolicy: dependencies.sessionPolicy,
-            uuid: dependencies.uuid
+            uuid: dependencies.uuid,
+            realtimeBlocks: dependencies.realtimeBlocks
         )
         return Self(
             syncConversation: { conversationID in
@@ -55,9 +53,6 @@ extension HistoryClient {
             },
             state: { conversationID in
                 await actor.state(for: conversationID)
-            },
-            retryBlockedConversation: { conversationID in
-                await actor.retryBlockedConversation(conversationID)
             }
         )
     }
@@ -83,6 +78,7 @@ private struct LiveDependencies {
     @Dependency(\.messages) var messages: MessagesClient
     @Dependency(\.sessionPolicy) var sessionPolicy: SessionPolicy
     @Dependency(\.uuid) var uuid: IdGenerator
+    @Dependency(\.realtimeBlocks) var realtimeBlocks: RealtimeBlocksClient
 }
 
 actor HistoryClientActor {
@@ -118,6 +114,7 @@ actor HistoryClientActor {
     let tempHistory: StorageTempHistoryClient
     let sessionPolicy: SessionPolicy
     let uuid: IdGenerator
+    let realtimeBlocks: RealtimeBlocksClient
     var inflightSyncTasks: [UUID: Task<HistorySyncResponseEvent, Swift.Error>] = [:]
     var lastProviderSnapshot: ProviderSnapshot?
     var lastProviderFingerprint: ProviderFingerprint?
@@ -128,8 +125,6 @@ actor HistoryClientActor {
     var hasObservedSessionState = false
     var hasObservationStreamCompleted = false
     var activeTransport: (any TransportConnection)?
-    var blockedConversations: Set<UUID> = []
-    var manualRetryOverrides: Set<UUID> = []
 
     init(
         logger: Logger,
@@ -139,7 +134,8 @@ actor HistoryClientActor {
         messages: MessagesClient,
         tempHistory: StorageTempHistoryClient,
         sessionPolicy: SessionPolicy,
-        uuid: IdGenerator
+        uuid: IdGenerator,
+        realtimeBlocks: RealtimeBlocksClient = .noop
     ) {
         self.logger = logger
         self.capabilitySessions = capabilitySessions
@@ -149,6 +145,7 @@ actor HistoryClientActor {
         self.tempHistory = tempHistory
         self.sessionPolicy = sessionPolicy
         self.uuid = uuid
+        self.realtimeBlocks = realtimeBlocks
     }
 
     deinit {
@@ -163,25 +160,22 @@ actor HistoryClientActor {
         let metadata = baseMetadata(conversationID: conversationID)
         logger.debug("history_sync_requested", metadata: metadata)
 
-        let bypassBlockedState = manualRetryOverrides.remove(conversationID) != nil
-
-        if blockedConversations.contains(conversationID) && bypassBlockedState == false {
-            logger.debug(
-                "history_sync_skipped_transport_blocked",
-                metadata: metadata
-            )
-            await setConversationPhase(conversationID, .blocked)
-            return .skipped
-        }
-
-        if bypassBlockedState {
-            blockedConversations.remove(conversationID)
-            await setConversationPhase(conversationID, .waitingForSession)
-        }
-
         guard let state = await resolveActiveHistoryState(conversationID: conversationID) else {
             await setConversationPhase(conversationID, .waitingForSession)
             return .skipped
+        }
+
+        if await realtimeBlocks.isBlockedHistory(conversationID) {
+            let error = HistorySyncError(
+                message: "Realtime transport blocked",
+                details: ["conversationId": conversationID.uuidString.lowercased()]
+            )
+            logger.debug(
+                "history_sync_skipped_transport_blocked",
+                metadata: providerMetadata(conversationID: conversationID, provider: state.provider)
+            )
+            await setConversationPhase(conversationID, .failed(error))
+            return .failed(error)
         }
 
         await ensureFingerprint(for: state.provider, conversationID: conversationID)
@@ -231,13 +225,6 @@ actor HistoryClientActor {
         return status
     }
 
-    func retryBlockedConversation(_ conversationID: UUID) async -> HistorySyncStatus {
-        guard blockedConversations.contains(conversationID) else {
-            return await syncConversation(conversationID)
-        }
-        manualRetryOverrides.insert(conversationID)
-        return await syncConversation(conversationID)
-    }
 }
 extension HistoryClientActor {
     struct ConversationPipelineState {
@@ -245,7 +232,6 @@ extension HistoryClientActor {
             case idle
             case waitingForSession
             case syncing
-            case blocked
             case failed(HistorySyncError)
         }
 
@@ -264,8 +250,6 @@ extension HistoryClientActor.ConversationPipelineState.Phase {
             return .waitingForSession
         case .syncing:
             return .syncing
-        case .blocked:
-            return .blocked
         case let .failed(error):
             return .failed(error)
         }

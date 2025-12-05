@@ -151,7 +151,7 @@ extension RealtimeEvent {
 // MARK: - Inbound Events (client → server)
 
 struct ConversationItemsCreateEvent: RealtimeEvent {
-    struct Item: Codable, Equatable {
+    struct Item: Codable, Equatable, Sendable {
         let text: String
         let id: UUID
     }
@@ -184,17 +184,48 @@ struct ConversationItemsCreateEvent: RealtimeEvent {
     let conversation_id: UUID
     let items: [Item]
     let create_response: ResponseEnvelope?
+    let has_more: Bool
 
     init(
         request_id: UUID,
         conversation_id: UUID,
         items: [Item],
-        create_response: ResponseEnvelope? = nil
+        create_response: ResponseEnvelope? = nil,
+        has_more: Bool = false
     ) {
         self.request_id = request_id
         self.conversation_id = conversation_id
         self.items = items
         self.create_response = create_response
+        self.has_more = has_more
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case request_id
+        case conversation_id
+        case items
+        case create_response
+        case has_more
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.request_id = try container.decode(UUID.self, forKey: .request_id)
+        self.conversation_id = try container.decode(UUID.self, forKey: .conversation_id)
+        self.items = try container.decode([Item].self, forKey: .items)
+        self.create_response = try container.decodeIfPresent(ResponseEnvelope.self, forKey: .create_response)
+        self.has_more = try container.decodeIfPresent(Bool.self, forKey: .has_more) ?? false
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(request_id, forKey: .request_id)
+        try container.encode(conversation_id, forKey: .conversation_id)
+        try container.encode(items, forKey: .items)
+        try container.encodeIfPresent(create_response, forKey: .create_response)
+        if has_more {
+            try container.encode(has_more, forKey: .has_more)
+        }
     }
 }
 

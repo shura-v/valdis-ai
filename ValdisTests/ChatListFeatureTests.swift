@@ -344,58 +344,87 @@ final class ChatListFeatureTests: XCTestCase {
         XCTAssertEqual(capturedRequest.get(), expectedRequestId)
     }
 
-    func testRenameConfirmedUsesConversationCommands() async {
+    func testRenameConfirmedUpdatesLocalStorageBeforeCommand() async {
         let conversationID = UUID()
-        let expectation = expectation(description: "rename called")
-        let capture = LockedValue<(UUID, String?)?>(nil)
+        let remoteExpectation = expectation(description: "remote rename called")
+        let localExpectation = expectation(description: "local rename called")
+        let remoteCapture = LockedValue<(UUID, String?)?>(nil)
+        let localCapture = LockedValue<(UUID, String?)?>(nil)
+        let order = LockIsolated<[String]>([])
 
         let store = TestStore(initialState: ChatListFeature.State()) {
             ChatListFeature()
         }
 
+        store.dependencies.conversations.rename = { id, title in
+            order.withValue { $0.append("local") }
+            localCapture.set((id, title))
+            localExpectation.fulfill()
+            return nil
+        }
+
         store.dependencies.conversationCommands = .init(
             rename: { id, title in
-                capture.set((id, title))
-                expectation.fulfill()
+                order.withValue { $0.append("remote") }
+                remoteCapture.set((id, title))
+                remoteExpectation.fulfill()
             },
             delete: { _ in },
             requestList: { _ in }
         )
 
         await store.send(.renameConfirmed(id: conversationID, title: "  Hello  "))
-        await fulfillment(of: [expectation], timeout: 0.1)
+        await fulfillment(of: [localExpectation, remoteExpectation], timeout: 0.1)
         await store.finish()
 
-        let recorded = capture.get()
-        XCTAssertEqual(recorded?.0, conversationID)
-        XCTAssertEqual(recorded?.1, "Hello")
+        let remoteRecorded = remoteCapture.get()
+        XCTAssertEqual(remoteRecorded?.0, conversationID)
+        XCTAssertEqual(remoteRecorded?.1, "Hello")
+
+        let localRecorded = localCapture.get()
+        XCTAssertEqual(localRecorded?.0, conversationID)
+        XCTAssertEqual(localRecorded?.1, "Hello")
+
+        XCTAssertEqual(order.withValue { $0 }, ["local", "remote"])
     }
 
     func testRenameConfirmedNormalizesEmptyStringsToNil() async {
         let conversationID = UUID()
-        let expectation = expectation(description: "rename called")
-        let capture = LockedValue<(UUID, String?)?>(nil)
+        let remoteExpectation = expectation(description: "remote rename called")
+        let localExpectation = expectation(description: "local rename called")
+        let remoteCapture = LockedValue<(UUID, String?)?>(nil)
+        let localCapture = LockedValue<(UUID, String?)?>(nil)
 
         let store = TestStore(initialState: ChatListFeature.State()) {
             ChatListFeature()
         }
 
+        store.dependencies.conversations.rename = { id, title in
+            localCapture.set((id, title))
+            localExpectation.fulfill()
+            return nil
+        }
+
         store.dependencies.conversationCommands = .init(
             rename: { id, title in
-                capture.set((id, title))
-                expectation.fulfill()
+                remoteCapture.set((id, title))
+                remoteExpectation.fulfill()
             },
             delete: { _ in },
             requestList: { _ in }
         )
 
         await store.send(.renameConfirmed(id: conversationID, title: "   "))
-        await fulfillment(of: [expectation], timeout: 0.1)
+        await fulfillment(of: [localExpectation, remoteExpectation], timeout: 0.1)
         await store.finish()
 
-        let recorded = capture.get()
-        XCTAssertEqual(recorded?.0, conversationID)
-        XCTAssertNil(recorded?.1)
+        let remoteRecorded = remoteCapture.get()
+        XCTAssertEqual(remoteRecorded?.0, conversationID)
+        XCTAssertNil(remoteRecorded?.1)
+
+        let localRecorded = localCapture.get()
+        XCTAssertEqual(localRecorded?.0, conversationID)
+        XCTAssertNil(localRecorded?.1)
     }
 
     func testDeleteConfirmedUsesConversationCommands() async {

@@ -44,7 +44,7 @@ struct MultilineTextInput: View {
 
         if clampLength {
             editor
-                .onChange(of: textBinding.wrappedValue) { newValue in
+                .onChange(of: textBinding.wrappedValue) { _, newValue in
                     let clamped = clampToEditorLimit(newValue)
                     if clamped != newValue {
                         textBinding.wrappedValue = clamped

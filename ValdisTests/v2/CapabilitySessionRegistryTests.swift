@@ -124,6 +124,132 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         XCTAssertEqual(values.last, secondSnapshot)
     }
 
+    func testRealtimeBlocksTracksSelectionChanges() async throws {
+        let realtimeBlocks = RealtimeBlocksRegistry()
+        let policy = SessionPolicy()
+        let sessionRegistry = CapabilitySessionStateRegistry()
+        let providerStore = ProviderSnapshotStore()
+        let registry = CapabilitySessionRegistry(
+            sessionRegistry: sessionRegistry,
+            llmFactory: .unsupported,
+            sttFactory: .unsupported,
+            ttsFactory: .unsupported,
+            policy: policy,
+            providerInstances: .test(store: providerStore),
+            storageSelections: .noop,
+            realtimeBlocks: realtimeBlocks
+        )
+
+        let snapshot = makeSnapshot(
+            capability: .llm,
+            kind: .serverBacked,
+            baseURL: "https://example.com"
+        )
+
+        try await applySelection(snapshot, capability: .llm, registry: registry, store: providerStore)
+        let recorded = await realtimeBlocks.currentProviderSnapshot()
+        XCTAssertEqual(recorded?.id, snapshot.id)
+
+        try await applySelection(nil, capability: .llm, registry: registry, store: providerStore)
+        let cleared = await realtimeBlocks.currentProviderSnapshot()
+        XCTAssertNil(cleared)
+    }
+
+    func testRealtimeBlocksReflectsProviderInventoryEdits() async throws {
+        let realtimeBlocks = RealtimeBlocksRegistry()
+        let policy = SessionPolicy()
+        let sessionRegistry = CapabilitySessionStateRegistry()
+        let providerStore = ProviderSnapshotStore()
+        let registry = CapabilitySessionRegistry(
+            sessionRegistry: sessionRegistry,
+            llmFactory: .unsupported,
+            sttFactory: .unsupported,
+            ttsFactory: .unsupported,
+            policy: policy,
+            providerInstances: .test(store: providerStore),
+            storageSelections: .noop,
+            realtimeBlocks: realtimeBlocks
+        )
+
+        let initial = makeSnapshot(
+            capability: .llm,
+            kind: .serverBacked,
+            baseURL: "https://initial.example.com"
+        )
+
+        try await applySelection(initial, capability: .llm, registry: registry, store: providerStore)
+        let recordedInitial = await realtimeBlocks.currentProviderSnapshot()
+        XCTAssertEqual(recordedInitial?.baseURL, "https://initial.example.com")
+
+        let updated = ProviderSnapshot(
+            id: initial.id,
+            capability: .llm,
+            kind: .serverBacked,
+            label: initial.label,
+            baseURL: "https://updated.example.com",
+            authKind: initial.authKind,
+            keychainRef: initial.keychainRef,
+            credentials: initial.credentials,
+            updatedAt: Date()
+        )
+        await providerStore.upsert(updated)
+
+        let snapshots = await providerStore.list(capability: .llm)
+        await registry.refreshSelectionFromInventory(
+            capability: .llm,
+            snapshots: snapshots,
+            forceNilOnMissing: true
+        )
+
+        let recordedUpdated = await realtimeBlocks.currentProviderSnapshot()
+        XCTAssertEqual(recordedUpdated?.baseURL, "https://updated.example.com")
+    }
+
+    func testRealtimeBlocksPersistAfterConnectionReady() async throws {
+        let realtimeBlocks = RealtimeBlocksRegistry()
+        let policy = SessionPolicy(periodicProbeInterval: .seconds(30))
+        let sessionRegistry = CapabilitySessionStateRegistry()
+        let providerStore = ProviderSnapshotStore()
+        let capability = CountingLlmCapability()
+        let registry = CapabilitySessionRegistry(
+            sessionRegistry: sessionRegistry,
+            llmFactory: LlmCapabilityFactory { snapshot in
+                (capability, nil)
+            },
+            sttFactory: .unsupported,
+            ttsFactory: .unsupported,
+            policy: policy,
+            providerInstances: .test(store: providerStore),
+            storageSelections: .noop,
+            realtimeBlocks: realtimeBlocks
+        )
+
+        let snapshot = makeSnapshot(
+            capability: .llm,
+            kind: .serverBacked,
+            baseURL: "https://example.com"
+        )
+
+        try await applySelection(snapshot, capability: .llm, registry: registry, store: providerStore)
+        let connected = await awaitState(sessionRegistry, capability: .llm) { $0.phase == .connected }
+        XCTAssertTrue(connected)
+
+        let recordedSnapshotOptional = await registry.selectedProvider(for: .llm)
+        let recordedSnapshot = try XCTUnwrap(recordedSnapshotOptional)
+        await realtimeBlocks.recordDisconnectAfterSend(
+            kind: .conversationList,
+            snapshot: recordedSnapshot,
+            conversationID: nil
+        )
+        let isBlockedBefore = await realtimeBlocks.isBlocked(kind: .conversationList, conversationID: nil)
+        XCTAssertTrue(isBlockedBefore)
+
+        await registry.markConnectionReady(capability: .llm)
+
+        let isBlockedAfter = await realtimeBlocks.isBlocked(kind: .conversationList, conversationID: nil)
+        XCTAssertTrue(isBlockedAfter)
+    }
+
     func testModelUnloadRunsWhenSelectionChangesModel() async throws {
         let policy = SessionPolicy()
         let sessionRegistry = CapabilitySessionStateRegistry()

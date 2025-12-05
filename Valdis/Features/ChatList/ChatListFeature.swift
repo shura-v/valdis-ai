@@ -3,8 +3,6 @@ import Foundation
 import Logging
 
 enum ChatListFeatureCopy {
-    static let transportRetryGuidance =
-        "Chat list sync is blocked. Lower the realtime payload limit in provider setup and try again."
     static let listLoadFailure = "Failed to load chats. Please try again."
 }
 
@@ -87,6 +85,7 @@ struct ChatListFeature {
     @Dependency(\.conversationTitleGenerator) var conversationTitleGenerator
     @Dependency(\.uuid) var uuid
     @Dependency(\.sessionPolicy) var sessionPolicy: SessionPolicy
+    @Dependency(\.realtimeBlocks) var realtimeBlocks
 
     private let logger = Logger(label: "ChatListFeature")
 
@@ -126,15 +125,20 @@ struct ChatListFeature {
                 let wasConnected = state.isConnected
                 state.sessionState = sessionState
                 let isConnected = state.isConnected
-
                 if isConnected {
                     guard state.pendingRequestId == nil else { return .none }
-                    return requestConversationList(state: &state, forceLoadingState: !state.hasLoadedConversationList)
+                    let requestEffect = requestConversationList(
+                        state: &state,
+                        forceLoadingState: !state.hasLoadedConversationList
+                    )
+                    return requestEffect
                 } else if wasConnected {
                     state.pendingRequestId = nil
                     state.hasLoadedConversationList = false
                     state.status = .idle
-                    return .cancel(id: CancelID.listRequest)
+                    return .merge(
+                        .cancel(id: CancelID.listRequest)
+                    )
                 }
                 return .none
 
@@ -184,7 +188,21 @@ struct ChatListFeature {
                 } else {
                     normalized = nil
                 }
+                let conversations = self.conversations
+                let conversationCommands = self.conversationCommands
+                let logger = self.logger
                 return .run { _ in
+                    do {
+                        _ = try await conversations.rename(id, normalized)
+                    } catch {
+                        logger.error(
+                            "local_conversation_rename_failed",
+                            metadata: [
+                                "conversationId": .string(id.uuidString),
+                                "error": .string(String(describing: error))
+                            ]
+                        )
+                    }
                     try await conversationCommands.rename(id, normalized)
                 }
 
@@ -285,7 +303,7 @@ struct ChatListFeature {
             case .transportDisconnected:
                 if state.isTransportBlocked {
                     if state.isManualTransportRetryInFlight {
-                        state.status = .error(ChatListFeatureCopy.transportRetryGuidance)
+                        state.status = .error(ChatListFeatureCopy.listLoadFailure)
                         state.isManualTransportRetryInFlight = false
                     }
                     state.pendingRequestId = nil
@@ -296,7 +314,7 @@ struct ChatListFeature {
                 state.pendingRequestId = nil
                 state.hasLoadedConversationList = false
                 if state.isManualTransportRetryInFlight {
-                    state.status = .error(ChatListFeatureCopy.transportRetryGuidance)
+                    state.status = .error(ChatListFeatureCopy.listLoadFailure)
                 } else {
                     state.status = .idle
                 }
@@ -327,6 +345,22 @@ struct ChatListFeature {
     ) -> Effect<Action> {
         guard state.shouldSyncConversations else { return .none }
         guard state.isTransportBlocked == false || state.isManualTransportRetryInFlight else { return .none }
-        return .send(._startListRequest(forceLoadingState: forceLoadingState))
+        guard let provider = state.sessionState?.provider else { return .none }
+        let realtimeBlocks = realtimeBlocks
+        let logger = logger
+        return .run { send in
+            let isBlocked = await realtimeBlocks.isBlockedConversationList()
+            guard isBlocked == false else {
+                logger.debug(
+                    "conversation_list_request_blocked",
+                    metadata: [
+                        "providerId": .string(provider.id.uuidString.lowercased()),
+                        "baseURL": .string(provider.baseURL)
+                    ]
+                )
+                return
+            }
+            await send(._startListRequest(forceLoadingState: forceLoadingState))
+        }
     }
 }
