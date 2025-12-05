@@ -7,11 +7,12 @@
 
 import SwiftUI
 
-@MainActor
+    @MainActor
 final class SetupPresentationController: ObservableObject {
     #if os(iOS)
         @Published var isSheetPresented: Bool = false
     #endif
+    @Published var pendingStep: SetupStep?
 
     private var onDismiss: (() -> Void)?
     var defaultDismissHandler: (() -> Void)?
@@ -24,6 +25,16 @@ final class SetupPresentationController: ObservableObject {
             NSApp.activate(ignoringOtherApps: true)
             NSApp.mainMenu?.items.first?.submenu?.performActionForItem(at: 2)
         #endif
+    }
+
+    func present(step: SetupStep, onDismiss: (() -> Void)? = nil) {
+        pendingStep = step
+        present(onDismiss: onDismiss)
+    }
+
+    func consumePendingStep() -> SetupStep? {
+        defer { pendingStep = nil }
+        return pendingStep
     }
 
     func handleDismiss() {

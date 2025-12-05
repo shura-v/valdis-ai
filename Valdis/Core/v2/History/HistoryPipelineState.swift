@@ -5,7 +5,6 @@ struct HistoryConversationPipelineState: Equatable, Sendable {
         case idle
         case waitingForSession
         case syncing
-        case blocked
         case failed(HistorySyncError)
     }
 

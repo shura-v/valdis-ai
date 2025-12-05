@@ -1,3 +1,67 @@
+## 2025-12-05 23:14 – Vapor websocket frame limits task done
+
+- Marked the Vapor websocket frame-limit task complete now that `conversation.items.create` chunking shipped and archived the doc under `docs/tasks/done/vapor-limits.md`.
+- No code changes; just checklist and task move.
+
+## 2025-12-05 18:02 – Conversation.items chunking
+
+- conversation.items.create payloads are now chunked on the client when they exceed the negotiated realtime limit, with single oversized items failing fast instead of sending an over-limit frame.
+- RealtimeRoutes buffers chunked conversation.items.create frames, reassembles the full request, and only starts ingestion/response once the final chunk arrives.
+- Added regression coverage for the new chunker and chunked ingestion flow.
+
+## 2025-12-05 05:46 – Hard realtime chunk limits
+
+- History sync chunker now enforces that every chunk stays within the configured payload limit; if a single message cannot fit, the whole request fails before sending rather than partially streaming oversized chunks.
+- Outbound chunking precomputes sizes once and returns either a full set of in-limit envelopes or throws, so no websocket writes occur on overflow.
+- Server conversation-list chunker on the realtime route now applies the same hard-cap rule and throws when a single conversation payload exceeds the limit instead of emitting an oversized response.
+- Server-side history response chunker enforces the same invariant: each emitted history chunk fits the negotiated limit, and an oversized single message now fails the sync before any response is sent.
+- Added regression tests covering oversized single-message failures and verifying each produced chunk respects the limit.
+
+## 2025-12-05 04:18 – Realtime alert follows capability sessions
+
+- `CapabilitySessionRegistry` now drives the realtime block registry: whenever the active LLM provider changes (or is cleared), the registry pushes that snapshot into `RealtimeBlocksRegistry`, and only then are payload-limit alerts dismissed.
+- Automatic reconnects no longer clear blocks, so repeated syncs stay paused until the user actually switches providers or installs a new configuration.
+
+## 2025-12-05 03:28 – Local rename before server command
+
+- Chat list rename now updates the local conversation store immediately so offline edits reflect in the UI before a server-backed session is available.
+- After the local rename succeeds or fails, the existing server-backed rename command still fires unchanged, ensuring conversation.updated events continue to drive the final state.
+- Added regression tests to cover local + remote rename sequencing and normalization of empty titles.
+
+## 2025-12-05 01:35 – Realtime payload alert
+
+- Server-backed websocket blocks now record payload size/limit and close-code context, triggering an alert when a message-too-big disconnect occurs.
+- The alert copy calls out the realtime payload limit and includes an “Open LLM settings” action that jumps to the payload slider.
+- Setup presentation accepts a pending step so the alert’s button can land directly on the LLM tab.
+
+## 2025-12-05 00:54 – Server-backed payload limit fixes
+
+- Hydrating server-backed setup now treats missing/legacy payload limits as the max default instead of clamping them down to the minimum slider value.
+- Vapor websocket `maxFrameSize` now matches the 900 KiB payload ceiling, so the raised slider headroom is actually usable.
+- Legacy payload limits are clamped into the 100–900 KiB slider range on hydrate so out-of-range configs stop persisting invalid caps.
+
+## 2025-12-05 00:23 – Server-backed payload limit slider
+
+- Introduced `maxPayloadSizeBytes`/`minPayloadSizeBytes` defaults (900 KiB / 100 KiB), applied the ceiling to the Vapor websocket upgrader, and seeded new server-backed providers with the max cap.
+- Server-backed setup now exposes a lazy payload-limit slider (100–900 KiB) that only commits on release, with tests updated to match and the task checklist marked complete.
+
+## 2025-12-04 21:48 – Implement and test failure blocks first (at current frame limits) to validate disconnect handling.
+
+- Added a realtime block registry with pending send tracking in the server-backed websocket transport so disconnects after history/list/items requests suppress further sends until the provider snapshot changes.
+- History sync, chat list refresh, and server-backed message submission now consult and clear the shared block client, with new tests covering pending tracking, block recording, and snapshot-based unblocking.
+
+## 2025-12-04 19:33 – Realtime payload redaction
+
+- Redacted websocket logging for conversation request/response events (`conversation.items.*`, `conversation.response.*`) while still reporting payload size and metadata, so user text never appears in logs.
+
+## 2025-12-04 19:28 – Realtime payload size logging
+
+- Client websocket outbound logs now include event type and encoded payload size for every realtime envelope, covering redacted and non-UTF8 cases.
+
+## 2025-12-04 19:21 – Realtime chunk size logging
+
+- History sync and conversation list responses now log encoded payload sizes and the payload limit used for chunking, helping trace websocket `messageTooLarge` closures back to oversized frames.
+
 ## 2025-12-04 13:31 – Unfinished LocalMessageFacet streaming
 
 - Archived the unfinished local streaming backlog task into `docs/tasks/done/unfinished-local-streaming.md` since server-backed autoresume already uses `conversation.response.create` and local streams wait for manual retry after restart.

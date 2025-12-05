@@ -20,12 +20,8 @@ struct ServerBackedSetupView: View {
 
     var body: some View {
         Group {
-            hostField
-            if store.showsPortField {
-                portField
-            }
-            actionRow
-            payloadLimitField
+            connectionSection
+            payloadLimitSection
         }
     }
 
@@ -63,6 +59,17 @@ struct ServerBackedSetupView: View {
         }
     }
 
+    @ViewBuilder
+    private var connectionSection: some View {
+        Section(header: Text("Configuration")) {
+            hostField
+            if store.showsPortField {
+                portField
+            }
+            actionRow
+        }
+    }
+
     private var portField: some View {
         HStack(spacing: 8) {
             TextField(
@@ -90,29 +97,35 @@ struct ServerBackedSetupView: View {
         }
     }
 
-    private var payloadLimitField: some View {
-        HStack(spacing: 8) {
-            TextField(
-                "Payload limit (KiB)",
-                text: Binding(
-                    get: { String(store.payloadLimit) },
-                    set: { store.send(.setPayloadLimit($0)) }
+    @ViewBuilder
+    private var payloadLimitSection: some View {
+        Section(header: Text("Payload limit")) {
+            HStack(spacing: 8) {
+                Slider(
+                    value: Binding(
+                        get: { Double(store.payloadLimitSlider) },
+                        set: { store.send(.setPayloadLimitSlider(Int($0.rounded()))) }
+                    ),
+                    in: Double(ServerBackedSetupFeature.minPayloadLimitKiB)...Double(ServerBackedSetupFeature.maxPayloadLimitKiB),
+                    step: 10,
+                    onEditingChanged: { isEditing in
+                        if isEditing == false {
+                            store.send(.commitPayloadLimitSlider)
+                        }
+                    }
                 )
-            )
-            .frame(maxWidth: .infinity)
-            .submitLabel(.done)
-            #if os(iOS)
-                .keyboardType(.numberPad)
-            #endif
-            .onSubmit { store.send(.submit) }
+                Text("\(store.payloadLimitSlider) KiB")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
 
-            if Int(store.payloadLimit) != ServerBackedSetupFeature.defaultPayloadLimitKiB {
-                Button("Set default") {
-                    store.send(.setPayloadLimitToDefault)
+                if store.payloadLimit != ServerBackedSetupFeature.maxPayloadLimitKiB {
+                    Button("Set default") {
+                        store.send(.setPayloadLimitToDefault)
+                    }
+                    .font(.caption)
+                    .controlSize(.small)
+                    .foregroundStyle(.secondary)
                 }
-                .font(.caption)
-                .controlSize(.small)
-                .foregroundStyle(.secondary)
             }
         }
     }

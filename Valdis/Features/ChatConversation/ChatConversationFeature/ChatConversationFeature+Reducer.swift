@@ -63,8 +63,6 @@ extension ChatConversationFeature {
             state.presentedError = nil
             state.isFlushInFlight = false
             state.historyPhase = .idle
-            state.isHistoryTransportBlocked = false
-            state.isHistoryManualRetryInFlight = false
             if id == nil {
                 state.connectionState = .idle
             } else if shouldBootstrap {
@@ -349,15 +347,6 @@ extension ChatConversationFeature {
                 }
             }
 
-        case .retryHistorySync:
-            guard let conversationId = state.activeConversationId else { return .none }
-            guard state.isHistoryTransportBlocked else { return .none }
-            guard state.historyPhase.allowsManualRetry else { return .none }
-            state.isHistoryManualRetryInFlight = true
-            state.presentedError = nil
-            state.historyPhase = .syncing
-            return historySyncEffect(conversationId: conversationId, mode: .manualRetry)
-
         case ._retryActiveInferenceNoPending:
             guard let conversationId = state.activeConversationId else { return .none }
             guard let provider = state.provider else { return .none }
@@ -419,8 +408,6 @@ extension ChatConversationFeature {
                 state.historyPhase = .idle
                 state.isSending = false
                 state.lastSentMessageId = nil
-                state.isHistoryTransportBlocked = false
-                state.isHistoryManualRetryInFlight = false
                 state.presentedError = nil
                 let flushEffect: Effect<Action> = state.isLocalProvider
                     ? .none
@@ -433,16 +420,8 @@ extension ChatConversationFeature {
                 return .merge(flushEffect, resumeEffect)
 
             case let .failed(error):
-                let wasManualRetry = state.isHistoryManualRetryInFlight
-                let isTransportFailure = error.details["reason"] == "connection_unavailable"
                 state.historyPhase = .failed(error.message)
-                state.isHistoryManualRetryInFlight = false
-                state.isHistoryTransportBlocked = isTransportFailure
-                if isTransportFailure, wasManualRetry {
-                    state.presentedError = historyTransportRetryGuidance
-                } else {
-                    state.presentedError = error.message
-                }
+                state.presentedError = error.message
                 state.isFlushInFlight = false
                 return .none
 
@@ -450,7 +429,6 @@ extension ChatConversationFeature {
                 state.historyPhase = .idle
                 state.isSending = false
                 state.lastSentMessageId = nil
-                state.isHistoryManualRetryInFlight = false
                 state.isFlushInFlight = false
                 guard let provider = state.provider else { return .none }
                 if provider.conversationAuthority.isServerBacked {

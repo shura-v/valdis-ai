@@ -6,15 +6,18 @@ struct RootView: View {
     @ObservedObject private var appSettingsStore: StoreOf<AppSettingsFeature>
     private let mainStore: StoreOf<MainFeature>
     private let serverSetupStore: StoreOf<ServerSetupFeature>
+    @ObservedObject private var alertStore: StoreOf<AlertFeature>
 
     init(
         appSettingsStore: StoreOf<AppSettingsFeature>,
         mainStore: StoreOf<MainFeature>,
-        serverSetupStore: StoreOf<ServerSetupFeature>
+        serverSetupStore: StoreOf<ServerSetupFeature>,
+        alertStore: StoreOf<AlertFeature>
     ) {
         self._appSettingsStore = ObservedObject(wrappedValue: appSettingsStore)
         self.mainStore = mainStore
         self.serverSetupStore = serverSetupStore
+        self._alertStore = ObservedObject(wrappedValue: alertStore)
     }
 
     var body: some View {
@@ -27,6 +30,9 @@ struct RootView: View {
             case .setup:
                 InitialSetupView(appSettingsStore: appSettingsStore, serverSetupStore: serverSetupStore)
             }
+        }
+        .overlay {
+            AlertView(store: alertStore)
         }
         .id(store.route)
         .animation(.easeInOut, value: store.route)

@@ -11,6 +11,10 @@ import Foundation
 struct ConversationListChunker {
     let payloadLimit: Int
 
+    enum Error: Swift.Error, Equatable {
+        case conversationExceedsLimit(conversationID: UUID, payloadBytes: Int, limit: Int)
+    }
+
     func chunk(
         requestID: UUID,
         conversations: [ConversationDTO]
@@ -64,44 +68,42 @@ struct ConversationListChunker {
 
         while index < conversations.count {
             let candidate = conversations[index]
-            chunk.append(candidate)
+            let proposed = chunk + [candidate]
             let hasMore = (index + 1) < conversations.count
-            let fits = try chunkFitsLimit(
+            let payloadBytes = try payloadSize(
                 requestID: requestID,
-                conversations: chunk,
+                conversations: proposed,
                 hasMore: hasMore
             )
-            if fits {
-                index += 1
-                continue
+            if payloadBytes > payloadLimit {
+                if chunk.isEmpty {
+                    throw Error.conversationExceedsLimit(
+                        conversationID: candidate.id,
+                        payloadBytes: payloadBytes,
+                        limit: payloadLimit
+                    )
+                }
+                break
             }
-            chunk.removeLast()
-            if chunk.isEmpty {
-                chunk = [candidate]
-                index += 1
-            }
-            break
-        }
-
-        if chunk.isEmpty {
-            chunk = [conversations[startIndex]]
+            chunk = proposed
+            index += 1
         }
 
         return chunk
     }
 
-    private func chunkFitsLimit(
+    private func payloadSize(
         requestID: UUID,
         conversations: [ConversationDTO],
         hasMore: Bool
-    ) throws -> Bool {
+    ) throws -> Int {
         let response = ConversationListResponseEvent(
             request_id: requestID,
             conversations: conversations,
             has_more: hasMore
         )
         let encoded = try encode(response)
-        return encoded.count <= payloadLimit
+        return encoded.count
     }
 
     private func encode(_ response: ConversationListResponseEvent) throws -> Data {

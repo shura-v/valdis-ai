@@ -138,6 +138,10 @@ extension CapabilitySessionRegistry {
         }
 
         setSelectedProvider(snapshot, capability: capability)
+        await updateRealtimeBlocks(
+            capability: capability,
+            provider: snapshot
+        )
 
         do {
             try await ensureSession(for: capability)

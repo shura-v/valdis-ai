@@ -6,7 +6,7 @@ actor ServerBackedWebSocketConnection: WebSocketConnection {
 
     nonisolated internal let logger: Logger
     private let urlSession: URLSession
-    private let snapshot: ProviderSnapshot
+    let snapshot: ProviderSnapshot
     private let keychain: KeychainClient
     private var task: URLSessionWebSocketTask?
     nonisolated private let eventStream: AsyncStream<RealtimeSessionEvent>
@@ -15,6 +15,9 @@ actor ServerBackedWebSocketConnection: WebSocketConnection {
     private var provisioningContinuation: AsyncStream<ProvisionEvent>.Continuation?
     private var connectionLoopTask: Task<Void, Never>?
     private var shouldReconnect = true
+    private var isConnected = false
+    private let blocks: RealtimeBlocksRegistry?
+    private var pendingBlocks = ServerBackedPendingBlockTracker()
     internal let chunker: ServerBackedRealtimeChunker
     internal let chunkAccumulator = ServerBackedRealtimeChunkAccumulator()
     internal let outgoingHistoryChunks = ServerBackedOutgoingHistoryChunks()
@@ -23,6 +26,7 @@ actor ServerBackedWebSocketConnection: WebSocketConnection {
         snapshot: ProviderSnapshot,
         policy: SessionPolicy,
         keychain: KeychainClient,
+        blocks: RealtimeBlocksRegistry? = nil,
         urlSession: URLSession = .shared,
         logger: Logger = Logger(label: "Transports.ServerBackedWebSocket")
     ) throws {
@@ -31,6 +35,7 @@ actor ServerBackedWebSocketConnection: WebSocketConnection {
         self.urlSession = urlSession
         self.snapshot = snapshot
         self.keychain = keychain
+        self.blocks = blocks
 
         let eventPair = AsyncStream.makeStream(
             of: RealtimeSessionEvent.self,
@@ -66,6 +71,7 @@ actor ServerBackedWebSocketConnection: WebSocketConnection {
         task?.cancel(with: .goingAway, reason: nil)
         eventContinuation?.finish()
         provisioningContinuation?.finish()
+        pendingBlocks.reset()
     }
 
     func send(_ command: TransportCommand) async throws {
@@ -223,6 +229,7 @@ private extension ServerBackedWebSocketConnection {
         let task = urlSession.webSocketTask(with: request)
         self.task = task
         task.resume()
+        isConnected = true
         logger.info(
             "WebSocket connection opened",
             metadata: ["baseURL": .string(snapshot.baseURL)]
@@ -248,8 +255,10 @@ private extension ServerBackedWebSocketConnection {
     func cleanupConnection() async {
         task?.cancel(with: .goingAway, reason: nil)
         task = nil
+        isConnected = false
         await chunkAccumulator.reset()
         await outgoingHistoryChunks.reset()
+        pendingBlocks.reset()
     }
 
     func handle(message: URLSessionWebSocketTask.Message) async {
@@ -269,6 +278,7 @@ private extension ServerBackedWebSocketConnection {
             let realtimeEvent = try RealtimeEventCodec.decode(payload)
             let envelope = try RealtimeEventEnvelope(realtimeEvent)
             logInbound(envelope)
+            handleAcknowledgement(for: envelope)
             if let processed = await processInboundEnvelope(envelope) {
                 eventContinuation?.yield(.message(processed))
             }
@@ -288,9 +298,15 @@ private extension ServerBackedWebSocketConnection {
     }
 
     func handleFailure(_ error: Error, willRetry: Bool) async {
+        let wasConnected = isConnected
+        isConnected = false
+        let closeContext = makeCloseContext(for: task, error: error)
+        if wasConnected {
+            await recordPendingBlocksOnDisconnect(context: closeContext)
+        }
         logger.error("WebSocket receive failed", metadata: ["error": .string(String(describing: error))])
         let disconnection = RealtimeSessionDisconnection(
-            reason: error.localizedDescription,
+            reason: closeContext.closeReason ?? closeContext.errorDescription ?? error.localizedDescription,
             willRetry: willRetry
         )
         eventContinuation?.yield(.disconnected(disconnection))
@@ -322,11 +338,86 @@ private extension ServerBackedWebSocketConnection {
     }
 }
 
+extension ServerBackedWebSocketConnection {
+    func trackPendingSend(
+        _ envelope: RealtimeEventEnvelope,
+        payloadBytes: Int? = nil,
+        payloadLimitBytes: Int? = nil
+    ) {
+        guard isConnected, blocks != nil else { return }
+        pendingBlocks.trackSend(
+            envelope,
+            payloadBytes: payloadBytes,
+            payloadLimitBytes: payloadLimitBytes
+        )
+    }
+
+    func handleAcknowledgement(for envelope: RealtimeEventEnvelope) {
+        guard blocks != nil else { return }
+        pendingBlocks.handleAcknowledgement(envelope)
+    }
+
+    func recordPendingBlocksOnDisconnect(context: RealtimeBlockContext = RealtimeBlockContext()) async {
+        guard let blocks else {
+            pendingBlocks.reset()
+            return
+        }
+        let entries = pendingBlocks.consumePendingKinds()
+        guard entries.isEmpty == false else { return }
+        for entry in entries {
+            await blocks.recordDisconnectAfterSend(
+                kind: entry.kind,
+                snapshot: snapshot,
+                conversationID: entry.conversationID,
+                context: RealtimeBlockContext(
+                    payloadBytes: entry.payloadBytes,
+                    payloadLimitBytes: entry.payloadLimitBytes,
+                    closeCode: context.closeCode,
+                    closeReason: context.closeReason,
+                    errorDescription: context.errorDescription
+                )
+            )
+        }
+    }
+}
+
 private extension Duration {
     var timeInterval: TimeInterval {
         let components = self.components
         let seconds = Double(components.seconds)
         let attoseconds = Double(components.attoseconds)
         return seconds + attoseconds / 1_000_000_000_000_000_000
+    }
+}
+
+private extension ServerBackedWebSocketConnection {
+    func makeCloseContext(
+        for task: URLSessionWebSocketTask?,
+        error: Error
+    ) -> RealtimeBlockContext {
+        RealtimeBlockContext(
+            closeCode: closeCode(from: task),
+            closeReason: closeReason(from: task),
+            errorDescription: String(describing: error)
+        )
+    }
+
+    func closeCode(from task: URLSessionWebSocketTask?) -> Int? {
+        guard let task else { return nil }
+        let code = task.closeCode
+        guard code != .invalid else { return nil }
+        return Int(code.rawValue)
+    }
+
+    func closeReason(from task: URLSessionWebSocketTask?) -> String? {
+        guard
+            let data = task?.closeReason,
+            data.isEmpty == false,
+            let reason = String(data: data, encoding: .utf8)
+        else {
+            return nil
+        }
+        let normalized = reason.trimmingCharacters(in: .whitespacesAndNewlines)
+        return normalized.isEmpty ? nil : normalized
     }
 }
