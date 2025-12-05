@@ -3,6 +3,10 @@ import Foundation
 struct HistorySyncRequestChunker {
     var payloadLimit: Int
 
+    enum Error: Swift.Error, Equatable {
+        case messageExceedsLimit(messageID: UUID, payloadBytes: Int, limit: Int)
+    }
+
     func chunk(
         conversationID: UUID,
         cursor: HistorySyncCursor,
@@ -25,42 +29,37 @@ struct HistorySyncRequestChunker {
 
         while index < messages.count {
             let candidate = messages[index]
-            chunk.append(candidate)
-            let fits = try fitsLimit(
+            let proposed = chunk + [candidate]
+            let payloadBytes = try payloadSize(
                 conversationID: conversationID,
                 cursor: cursor,
-                messages: chunk,
+                messages: proposed,
                 conversationSnapshot: conversationSnapshot
             )
-            if fits {
-                consumed += 1
-                index += 1
-                continue
+            if payloadBytes > payloadLimit {
+                if chunk.isEmpty {
+                    throw Error.messageExceedsLimit(
+                        messageID: candidate.id,
+                        payloadBytes: payloadBytes,
+                        limit: payloadLimit
+                    )
+                }
+                break
             }
-            chunk.removeLast()
-            if chunk.isEmpty {
-                chunk = [candidate]
-                consumed = 1
-                index += 1
-            }
-            break
-        }
-
-        if chunk.isEmpty, startIndex < messages.count {
-            chunk = [messages[startIndex]]
-            consumed = 1
+            chunk = proposed
+            consumed += 1
+            index += 1
         }
 
         return (chunk, consumed)
     }
 
-    private func fitsLimit(
+    private func payloadSize(
         conversationID: UUID,
         cursor: HistorySyncCursor,
         messages: [MessageSnapshot],
         conversationSnapshot: ConversationSnapshot?
-    ) throws -> Bool {
-        guard payloadLimit > 0 else { return true }
+    ) throws -> Int {
         let request = HistorySyncRequestEvent(
             request_id: IdGenerator.null,
             conversation_id: conversationID,
@@ -76,6 +75,6 @@ struct HistorySyncRequestChunker {
             "payload": payloadObject
         ]
         let data = try JSONSerialization.data(withJSONObject: object)
-        return data.count <= payloadLimit
+        return data.count
     }
 }

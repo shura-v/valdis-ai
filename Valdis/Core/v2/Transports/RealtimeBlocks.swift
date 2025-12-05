@@ -140,6 +140,10 @@ actor RealtimeBlocksRegistry {
     func setBlockHandler(_ handler: (@Sendable (RealtimeBlock) async -> Void)?) {
         blockHandler = handler
     }
+
+    func currentProviderSnapshot() -> ProviderSnapshot? {
+        currentSnapshot
+    }
 }
 
 struct ServerBackedPendingBlockTracker: Sendable {

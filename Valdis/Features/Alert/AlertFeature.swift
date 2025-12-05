@@ -26,6 +26,7 @@ struct AlertFeature {
         Reduce { state, action in
             switch action {
             case let .present(descriptor):
+                guard state.alert == nil else { return .none }
                 state.alert = descriptor.asAlertState()
                 return .none
 

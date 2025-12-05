@@ -1,3 +1,22 @@
+## 2025-12-05 05:46 – Hard realtime chunk limits
+
+- History sync chunker now enforces that every chunk stays within the configured payload limit; if a single message cannot fit, the whole request fails before sending rather than partially streaming oversized chunks.
+- Outbound chunking precomputes sizes once and returns either a full set of in-limit envelopes or throws, so no websocket writes occur on overflow.
+- Server conversation-list chunker on the realtime route now applies the same hard-cap rule and throws when a single conversation payload exceeds the limit instead of emitting an oversized response.
+- Server-side history response chunker enforces the same invariant: each emitted history chunk fits the negotiated limit, and an oversized single message now fails the sync before any response is sent.
+- Added regression tests covering oversized single-message failures and verifying each produced chunk respects the limit.
+
+## 2025-12-05 04:18 – Realtime alert follows capability sessions
+
+- `CapabilitySessionRegistry` now drives the realtime block registry: whenever the active LLM provider changes (or is cleared), the registry pushes that snapshot into `RealtimeBlocksRegistry`, and only then are payload-limit alerts dismissed.
+- Automatic reconnects no longer clear blocks, so repeated syncs stay paused until the user actually switches providers or installs a new configuration.
+
+## 2025-12-05 03:28 – Local rename before server command
+
+- Chat list rename now updates the local conversation store immediately so offline edits reflect in the UI before a server-backed session is available.
+- After the local rename succeeds or fails, the existing server-backed rename command still fires unchanged, ensuring conversation.updated events continue to drive the final state.
+- Added regression tests to cover local + remote rename sequencing and normalization of empty titles.
+
 ## 2025-12-05 01:35 – Realtime payload alert
 
 - Server-backed websocket blocks now record payload size/limit and close-code context, triggering an alert when a message-too-big disconnect occurs.

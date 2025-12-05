@@ -3,6 +3,10 @@ import Foundation
 struct HistorySyncResponseChunker {
     let payloadLimit: Int
 
+    enum Error: Swift.Error, Equatable {
+        case messageExceedsLimit(messageID: UUID, payloadBytes: Int, limit: Int)
+    }
+
     func chunk(
         requestID: UUID,
         conversationID: UUID,
@@ -23,72 +27,47 @@ struct HistorySyncResponseChunker {
         }
 
         var chunk: [MessageSnapshot] = []
-        var consumed = 0
         var index = startIndex
         var chunkCursor = cursor
 
         while index < messages.count {
             let candidate = messages[index]
-            chunk.append(candidate)
-            chunkCursor = HistorySyncCursor(
-                lastUpdatedAt: candidate.updatedAt,
-                lastMessageID: candidate.id
-            )
+            let proposed = chunk + [candidate]
             let nextIndex = index + 1
             let hasMore = nextIndex < messages.count
-            if try fitsLimit(
+            let payloadBytes = try payloadSize(
                 requestID: requestID,
                 conversationID: conversationID,
-                cursor: chunkCursor,
-                messages: chunk,
+                cursor: cursorFor(proposed, fallback: cursor),
+                messages: proposed,
                 hasMore: hasMore
-            ) {
-                consumed += 1
-                index += 1
-                continue
-            }
-            chunk.removeLast()
-            if let last = chunk.last {
-                chunkCursor = HistorySyncCursor(
-                    lastUpdatedAt: last.updatedAt,
-                    lastMessageID: last.id
-                )
-            } else {
-                chunkCursor = cursor
-            }
-            if chunk.isEmpty {
-                chunk = [candidate]
-                consumed = 1
-                chunkCursor = HistorySyncCursor(
-                    lastUpdatedAt: candidate.updatedAt,
-                    lastMessageID: candidate.id
-                )
-                index += 1
-            }
-            break
-        }
-
-        if chunk.isEmpty, startIndex < messages.count {
-            let first = messages[startIndex]
-            chunk = [first]
-            consumed = 1
-            chunkCursor = HistorySyncCursor(
-                lastUpdatedAt: first.updatedAt,
-                lastMessageID: first.id
             )
+            if payloadBytes > payloadLimit {
+                if chunk.isEmpty {
+                    throw Error.messageExceedsLimit(
+                        messageID: candidate.id,
+                        payloadBytes: payloadBytes,
+                        limit: payloadLimit
+                    )
+                }
+                break
+            }
+            chunk = proposed
+            index += 1
+            chunkCursor = cursorFor(chunk, fallback: cursor)
         }
 
+        let consumed = chunk.count
         return (chunk, consumed, chunkCursor)
     }
 
-    private func fitsLimit(
+    private func payloadSize(
         requestID: UUID,
         conversationID: UUID,
         cursor: HistorySyncCursor,
         messages: [MessageSnapshot],
         hasMore: Bool
-    ) throws -> Bool {
-        guard payloadLimit > 0 else { return true }
+    ) throws -> Int {
         let response = HistorySyncResponseEvent(
             request_id: requestID,
             conversation_id: conversationID,
@@ -103,6 +82,17 @@ struct HistorySyncResponseChunker {
             "payload": payloadObject
         ]
         let encoded = try JSONSerialization.data(withJSONObject: wrapped)
-        return encoded.count <= payloadLimit
+        return encoded.count
+    }
+
+    private func cursorFor(
+        _ messages: [MessageSnapshot],
+        fallback: HistorySyncCursor
+    ) -> HistorySyncCursor {
+        guard let last = messages.last else { return fallback }
+        return HistorySyncCursor(
+            lastUpdatedAt: last.updatedAt,
+            lastMessageID: last.id
+        )
     }
 }

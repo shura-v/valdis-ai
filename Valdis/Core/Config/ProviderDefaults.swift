@@ -18,7 +18,7 @@ enum ProviderDefaults {
             static let maxPayloadSizeBytes: Int = 900 * 1024
             static let minPayloadSizeBytes: Int = 100 * 1024
             /// WebSocket frame ceiling used by the Vapor server.
-            static let websocketMaxFrameSizeBytes: Int = maxPayloadSizeBytes
+            static let websocketMaxFrameSizeBytes: Int = 950 * 1024
         }
     }
 }
