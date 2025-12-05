@@ -6,7 +6,7 @@ We hit `closeCode=messageTooLarge` when sending a ~590 KB `conversation.items.
 - [x] Cleanup
 - [x] Implement and test failure blocks first (at current frame limits) to validate disconnect handling.
 - [x] Then build the unified payload-too-large flow (alert + raised `maxFrameSize`).
-- [ ] Finish with `conversation.items.create` chunking.
+- [x] Finish with `conversation.items.create` chunking.
 
 ## Cleanup
 - [x] Remove existing per-feature “lower payload limit” hints/guards so only the new flow remains.
@@ -37,5 +37,5 @@ We hit `closeCode=messageTooLarge` when sending a ~590 KB `conversation.items.
 - [x] Tests: pending-kind tracking (send/response), blocking on disconnect, and unblock on snapshot change.
 
 ## Chunking
-- [ ] Implement chunking for `conversation.items.create` so text bodies never exceed the negotiated payload limit.
-- [ ] Keep history/list chunking as-is; this issue affects unchunked events.
+- [x] Implement chunking for `conversation.items.create` so text bodies never exceed the negotiated payload limit.
+- [x] Keep history/list chunking as-is; this issue affects unchunked events.

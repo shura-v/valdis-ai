@@ -1,3 +1,8 @@
+## 2025-12-05 23:14 – Vapor websocket frame limits task done
+
+- Marked the Vapor websocket frame-limit task complete now that `conversation.items.create` chunking shipped and archived the doc under `docs/tasks/done/vapor-limits.md`.
+- No code changes; just checklist and task move.
+
 ## 2025-12-05 18:02 – Conversation.items chunking
 
 - conversation.items.create payloads are now chunked on the client when they exceed the negotiated realtime limit, with single oversized items failing fast instead of sending an over-limit frame.
