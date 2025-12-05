@@ -68,6 +68,57 @@ final class RealtimeRoutesTests: XCTestCase {
         XCTAssertEqual(recorded.count, 1)
     }
 
+    func testHandleConversationItemsCreateBuffersChunksUntilComplete() async throws {
+        let system = try await makeSystem()
+        let clientId = UUID()
+        let conversationId = UUID()
+        let requestId = UUID()
+        let responseId = UUID()
+
+        let firstItem = ConversationItemsCreateEvent.Item(text: "Hello part one", id: UUID())
+        let secondItem = ConversationItemsCreateEvent.Item(text: "Hello part two", id: UUID())
+
+        await system.selection.setProvider(kind: .ollama)
+
+        let firstChunk = ConversationItemsCreateEvent(
+            request_id: requestId,
+            conversation_id: conversationId,
+            items: [firstItem],
+            create_response: nil,
+            has_more: true
+        )
+
+        await system.routes.handleConversationItemsCreate(firstChunk, clientId: clientId)
+        let ingestedAfterFirst = await system.facet.recordedIngestRequests()
+        XCTAssertTrue(ingestedAfterFirst.isEmpty)
+
+        let responseEnvelope = ConversationItemsCreateEvent.ResponseEnvelope(
+            response_id: responseId,
+            reply_to: secondItem.id,
+            model: "llama",
+            params: nil
+        )
+
+        let finalChunk = ConversationItemsCreateEvent(
+            request_id: requestId,
+            conversation_id: conversationId,
+            items: [secondItem],
+            create_response: responseEnvelope,
+            has_more: false
+        )
+
+        await system.routes.handleConversationItemsCreate(finalChunk, clientId: clientId)
+
+        let ingested = await system.facet.recordedIngestRequests()
+        XCTAssertEqual(ingested.count, 1)
+        XCTAssertEqual(ingested.first?.items.map(\.id), [firstItem.id, secondItem.id])
+
+        let started = await system.facet.recordedStartRequests()
+        XCTAssertEqual(started.count, 1)
+        XCTAssertEqual(started.first?.responseID, responseId)
+        XCTAssertEqual(started.first?.requestID, requestId)
+    }
+
     func testHandleConversationItemsCreateStartsResponseWhenEnvelopeProvided() async throws {
         let system = try await makeSystem()
         let clientId = UUID()
