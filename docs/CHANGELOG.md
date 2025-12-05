@@ -1,3 +1,9 @@
+## 2025-12-05 18:02 – Conversation.items chunking
+
+- conversation.items.create payloads are now chunked on the client when they exceed the negotiated realtime limit, with single oversized items failing fast instead of sending an over-limit frame.
+- RealtimeRoutes buffers chunked conversation.items.create frames, reassembles the full request, and only starts ingestion/response once the final chunk arrives.
+- Added regression coverage for the new chunker and chunked ingestion flow.
+
 ## 2025-12-05 05:46 – Hard realtime chunk limits
 
 - History sync chunker now enforces that every chunk stays within the configured payload limit; if a single message cannot fit, the whole request fails before sending rather than partially streaming oversized chunks.

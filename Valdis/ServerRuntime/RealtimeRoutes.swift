@@ -18,6 +18,7 @@ final class RealtimeRoutes: @unchecked Sendable {
     private let logger = Logger(label: "RealtimeRoutes")
     @MainActor private var processedItemRequestIDs: [UUID: Set<UUID>] = [:]
     @MainActor private var processedResponseRequestIDs: [UUID: Set<UUID>] = [:]
+    @MainActor private var pendingItemChunks: [UUID: ConversationItemsChunk] = [:]
     private var registryEventsTask: Task<Void, Never>?
 
 
@@ -243,13 +244,17 @@ final class RealtimeRoutes: @unchecked Sendable {
             )
             return
         }
+
+        guard let resolvedEvent = mergeItemChunks(event, clientId: clientId) else {
+            return
+        }
         guard let sessionState = await capabilitySessions.current(.llm) else {
             await emitSessionError(
                 .notSelected,
                 clientId: clientId,
-                conversationId: conversationId,
+                conversationId: resolvedEvent.conversation_id,
                 eventType: .conversationItemsCreate,
-                requestId: event.request_id,
+                requestId: resolvedEvent.request_id,
                 responseId: nil
             )
             return
@@ -259,9 +264,9 @@ final class RealtimeRoutes: @unchecked Sendable {
             await emitSessionError(
                 .notSelected,
                 clientId: clientId,
-                conversationId: conversationId,
+                conversationId: resolvedEvent.conversation_id,
                 eventType: .conversationItemsCreate,
-                requestId: event.request_id,
+                requestId: resolvedEvent.request_id,
                 responseId: nil
             )
             return
@@ -271,9 +276,9 @@ final class RealtimeRoutes: @unchecked Sendable {
             await emitSessionError(
                 .serverBackedProvider(provider.providerKind),
                 clientId: clientId,
-                conversationId: conversationId,
+                conversationId: resolvedEvent.conversation_id,
                 eventType: .conversationItemsCreate,
-                requestId: event.request_id,
+                requestId: resolvedEvent.request_id,
                 responseId: nil
             )
             return
@@ -283,16 +288,16 @@ final class RealtimeRoutes: @unchecked Sendable {
             await emitSessionError(
                 .notReady(sessionState.phase),
                 clientId: clientId,
-                conversationId: conversationId,
+                conversationId: resolvedEvent.conversation_id,
                 eventType: .conversationItemsCreate,
-                requestId: event.request_id,
+                requestId: resolvedEvent.request_id,
                 responseId: nil
             )
             return
         }
 
         var requestIDs = processedItemRequestIDs[conversationId, default: []]
-        requestIDs.insert(event.request_id)
+        requestIDs.insert(resolvedEvent.request_id)
         if requestIDs.count > 32 {
             if let first = requestIDs.first {
                 requestIDs.remove(first)
@@ -302,12 +307,12 @@ final class RealtimeRoutes: @unchecked Sendable {
 
         let request = LocalMessageRequest(
             session: sessionState,
-            conversationID: conversationId,
-            items: event.items,
+            conversationID: resolvedEvent.conversation_id,
+            items: resolvedEvent.items,
             model: nil,
             params: nil,
             source: .realtime,
-            requestID: event.request_id,
+            requestID: resolvedEvent.request_id,
             responseID: nil
         )
 
@@ -317,7 +322,7 @@ final class RealtimeRoutes: @unchecked Sendable {
             logger.error(
                 "Local facet failed",
                 metadata: [
-                    "conversationId": .string(conversationId.uuidString),
+                    "conversationId": .string(resolvedEvent.conversation_id.uuidString),
                     "error": .string(String(describing: error))
                 ]
             )
@@ -325,22 +330,22 @@ final class RealtimeRoutes: @unchecked Sendable {
                 error.localizedDescription,
                 ws: nil,
                 clientId: clientId,
-                conversationId: conversationId,
+                conversationId: resolvedEvent.conversation_id,
                 details: [
-                    "conversation_id": conversationId.uuidString,
+                    "conversation_id": resolvedEvent.conversation_id.uuidString,
                     "type": RealtimeEventType.conversationItemsCreate.rawValue
                 ]
             )
             return
         }
 
-        guard let responseEnvelope = event.create_response else {
+        guard let responseEnvelope = resolvedEvent.create_response else {
             logger.info(
                 "conversation.items.create missing create_response payload",
                 metadata: [
                     "clientId": .string(clientId.uuidString),
-                    "conversationId": .string(conversationId.uuidString),
-                    "requestId": .string(event.request_id.uuidString)
+                    "conversationId": .string(resolvedEvent.conversation_id.uuidString),
+                    "requestId": .string(resolvedEvent.request_id.uuidString)
                 ]
             )
             return
@@ -348,9 +353,59 @@ final class RealtimeRoutes: @unchecked Sendable {
 
         await startResponse(
             responseEnvelope,
-            for: event,
+            for: resolvedEvent,
             sessionState: sessionState,
             clientId: clientId
+        )
+    }
+
+    @MainActor
+    private func mergeItemChunks(
+        _ event: ConversationItemsCreateEvent,
+        clientId: UUID
+    ) -> ConversationItemsCreateEvent? {
+        let requestID = event.request_id
+        let conversationID = event.conversation_id
+        let isChunked = event.has_more || pendingItemChunks[requestID] != nil
+
+        guard isChunked else { return event }
+
+        if let pending = pendingItemChunks[requestID], pending.conversationID != conversationID {
+            logger.error(
+                "conversation.items.create chunk conversation mismatch",
+                metadata: [
+                    "clientId": .string(clientId.uuidString),
+                    "conversationId": .string(conversationID.uuidString),
+                    "pendingConversationId": .string(pending.conversationID.uuidString),
+                    "requestId": .string(requestID.uuidString)
+                ]
+            )
+            pendingItemChunks.removeValue(forKey: requestID)
+            return nil
+        }
+
+        var pending = pendingItemChunks[requestID] ?? ConversationItemsChunk(
+            conversationID: conversationID,
+            items: [],
+            response: nil
+        )
+        pending.items.append(contentsOf: event.items)
+        if let response = event.create_response {
+            pending.response = response
+        }
+
+        if event.has_more {
+            pendingItemChunks[requestID] = pending
+            return nil
+        }
+
+        pendingItemChunks.removeValue(forKey: requestID)
+
+        return ConversationItemsCreateEvent(
+            request_id: requestID,
+            conversation_id: conversationID,
+            items: pending.items,
+            create_response: pending.response ?? event.create_response
         )
     }
 
@@ -1124,6 +1179,12 @@ final class RealtimeRoutes: @unchecked Sendable {
 
         await eventEmitter.broadcastToAllConnections(event)
     }
+}
+
+private struct ConversationItemsChunk: Sendable {
+    var conversationID: UUID
+    var items: [ConversationItemsCreateEvent.Item]
+    var response: ConversationItemsCreateEvent.ResponseEnvelope?
 }
 
 private enum ActiveLlmStateError: LocalizedError {
