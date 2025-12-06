@@ -291,7 +291,9 @@ struct RealValdisApp: App {
             let messagesClient = MessagesClient.live(repo: storage.messages)
             let conversationsClient = ConversationsClient.live(storageClient: storageClient)
             let conversationCommands = ConversationCommandsClient.live(
-                capabilitySessions: capabilitySessionsClient
+                capabilitySessions: capabilitySessionsClient,
+                conversations: conversationsClient,
+                messages: messagesClient
             )
             let textToSpeechClient = TextToSpeechClient.live(
                 capabilitySessions: capabilitySessionsClient,
