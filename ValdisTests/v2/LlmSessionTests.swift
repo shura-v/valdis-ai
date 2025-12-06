@@ -44,6 +44,87 @@ final class LlmSessionTests: XCTestCase {
         let cancelled = await capability.cancellationRequests
         XCTAssertEqual(cancelled, [cancellation])
     }
+
+    func testLocalDeleteSkipsFacetAndClearsStorage() async throws {
+        let storage = try Storage.makeInMemoryTestStorage()
+        let storageClient = StorageClient.live(storage: storage)
+        let conversationsClient = ConversationsClient.live(storageClient: storageClient)
+        let messagesClient = MessagesClient.live(repo: storage.messages)
+
+        let conversationID = UUID()
+        let baseline = Date()
+        try await storage.conversations.create(
+            id: conversationID,
+            title: "Local",
+            createdAt: baseline,
+            state: .idle
+        )
+
+        try await storage.messages.insert(
+            MessageSnapshot(
+                id: UUID(),
+                conversationId: conversationID,
+                seq: 0,
+                role: .user,
+                text: "Hello",
+                createdAt: baseline,
+                updatedAt: baseline
+            )
+        )
+
+        let facet = RecordingConversationsFacet()
+        let capability = TestLlmCapability(conversationsFacet: facet)
+        let snapshot = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .ollama,
+            label: "Local",
+            baseURL: ""
+        )
+        let policy = SessionPolicy(eventBufferLimit: 4)
+        let session = LlmSession(
+            snapshot: snapshot,
+            capability: capability,
+            policy: policy
+        )
+
+        let state = SessionState(
+            capability: .llm,
+            provider: snapshot,
+            phase: .connected,
+            failure: nil
+        )
+
+        let capabilitySessions = CapabilitySessionsClient(
+            current: { _ in state },
+            observeStream: { _, _ in AsyncStream { continuation in continuation.finish() } },
+            observeHistory: { _ in AsyncStream { continuation in continuation.finish() } },
+            withLlmSession: { body in try await body(session, state) },
+            withSttSession: { _ in },
+            withTtsSession: { _ in },
+            withHistorySession: { _ in },
+            historySessionSnapshot: { nil },
+            updateInventory: { _, _ in },
+            refreshInventory: { _ in }
+        )
+
+        let commands = ConversationCommandsClient.live(
+            capabilitySessions: capabilitySessions,
+            conversations: conversationsClient,
+            messages: messagesClient
+        )
+
+        try await commands.delete(conversationID)
+
+        let conversationSnapshot = try await storage.conversations.snapshot(conversationID)
+        XCTAssertNil(conversationSnapshot)
+
+        let remainingMessages = try await storage.messages.orderedMessages(conversationId: conversationID)
+        XCTAssertTrue(remainingMessages.isEmpty)
+
+        let recordedDeletes = await facet.deletedConversationIDs()
+        XCTAssertTrue(recordedDeletes.isEmpty)
+    }
 }
 
 private actor TestLlmCapability: LlmCapability {
@@ -90,8 +171,30 @@ private actor TestLlmCapability: LlmCapability {
     func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {
         storedCancellationRequests.append(cancellation)
     }
-    
+
     var listModelRequests: [LlmModelListRequest] { get async { storedListModelRequests } }
     var inferenceRequests: [LlmInferenceRequest] { get async { storedInferenceRequests } }
     var cancellationRequests: [LlmResponseCancellation] { get async { storedCancellationRequests } }
+}
+
+private actor RecordingConversationsFacet: LlmConversationsFacet {
+    private var deleted: [UUID] = []
+
+    func createConversation(id: UUID, title: String?) async throws {
+        _ = (id, title)
+    }
+
+    func editConversation(id: UUID, title: String?) async throws {
+        _ = (id, title)
+    }
+
+    func deleteConversation(id: UUID) async throws {
+        deleted.append(id)
+    }
+
+    func recomputeActiveQueues() async {}
+
+    func deletedConversationIDs() -> [UUID] {
+        deleted
+    }
 }
