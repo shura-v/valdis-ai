@@ -28,7 +28,9 @@ extension ConversationCommandsClient {
     )
 
     static func live(
-        capabilitySessions: CapabilitySessionsClient
+        capabilitySessions: CapabilitySessionsClient,
+        conversations: ConversationsClient,
+        messages: MessagesClient
     ) -> Self {
         Self(
             rename: { id, title in
@@ -38,9 +40,15 @@ extension ConversationCommandsClient {
                 }
             },
             delete: { id in
-                try await performWithSession(capabilitySessions: capabilitySessions) { session, _ in
-                    guard let facet = await session.currentConversationsFacet() else { return }
-                    try await facet.deleteConversation(id: id)
+                try await performWithSession(capabilitySessions: capabilitySessions) { session, state in
+                    if state.conversationAuthority?.isServerBacked ?? true {
+                        guard let facet = await session.currentConversationsFacet() else { return }
+                        try await facet.deleteConversation(id: id)
+                        return
+                    }
+
+                    guard let snapshot = try await conversations.delete(id) else { return }
+                    try await messages.deleteConversation(snapshot.id)
                 }
             },
             requestList: { requestId in

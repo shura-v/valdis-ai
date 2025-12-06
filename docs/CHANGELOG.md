@@ -1,3 +1,8 @@
+## 2025-12-06 20:15 – Local conversation delete
+
+- Client-authority conversation deletes now drop local conversations and messages immediately instead of routing no-op requests through the facet.
+- Added regression coverage to ensure local deletes bypass the facet while clearing stored history.
+
 ## 2025-12-05 23:14 – Vapor websocket frame limits task done
 
 - Marked the Vapor websocket frame-limit task complete now that `conversation.items.create` chunking shipped and archived the doc under `docs/tasks/done/vapor-limits.md`.
