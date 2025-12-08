@@ -45,9 +45,11 @@ actor SelectionBootstrapper {
                 capability: .llm,
                 providerKind: .ollama,
                 instanceId: instanceId,
-                params: LLMParams(maxContextMessages: 20)
+                params: LLMParams(
+                    contextWindowTokens: ProviderDefaults.LLM.Ollama.defaultContextWindowTokens
+                )
             )
-        #else
+#else
             let instanceId = await storage.providerInstances.create(
                 capability: .llm,
                 providerKind: .serverBacked,
@@ -60,9 +62,11 @@ actor SelectionBootstrapper {
                 capability: .llm,
                 providerKind: .serverBacked,
                 instanceId: instanceId,
-                params: LLMParams(maxContextMessages: 20)
+                params: LLMParams(
+                    contextWindowTokens: ProviderDefaults.LLM.Ollama.defaultContextWindowTokens
+                )
             )
-        #endif
+#endif
     }
 
     private func ensureSTTSelection() async {
