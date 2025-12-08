@@ -246,7 +246,7 @@ final class LLMSelectionFeatureTests: XCTestCase {
         store.dependencies.storageClient = .testNoop
         store.dependencies.capabilitySessions = .noop
 
-        let params = LLMParams(maxContextMessages: 64)
+        let params = LLMParams(contextWindowTokens: 64)
         let paramsData = params.toData() ?? Data()
         let record = RoleSelectionRecord(
             capability: .llm,
