@@ -10,16 +10,13 @@ struct PromptOrchestratorConfig: Sendable {
         }
     }
 
-    var historyLimit: Int
     var contextWindowTokens: Int
     var tokenizer: TokenCounter
 
     init(
-        historyLimit: Int = 40,
         contextWindowTokens: Int,
         tokenizer: TokenCounter = .noOp
     ) {
-        self.historyLimit = historyLimit
         self.contextWindowTokens = contextWindowTokens
         self.tokenizer = tokenizer
     }
@@ -48,17 +45,17 @@ struct PromptOrchestrator: Sendable {
             language: language,
             userCustomPrompt: params?.userCustomPrompt
         )
-        var historyChunks = makeHistoryChunks(
-            history,
-            historyLimit: config.historyLimit,
-            params: params
-        )
-        if let trailingPrompt = trailingPromptChunk(
+        let trailingPrompt = trailingPromptChunk(
             mode: mode,
             language: language
-        ) {
-            historyChunks.append(trailingPrompt)
-        }
+        )
+        let historyChunks = await trimHistoryByTokens(
+            systemPrompts: systemPrompts,
+            history: makeHistoryChunks(history),
+            trailingPrompt: trailingPrompt,
+            params: params,
+            config: config
+        )
         let numKeep = await computeNumKeepTokens(
             systemPrompts: systemPrompts,
             params: params,
@@ -153,24 +150,11 @@ private extension PromptOrchestrator {
         return trimmed.isEmpty ? nil : trimmed
     }
 
-    func makeHistoryChunks(
-        _ history: [MessageSnapshot],
-        historyLimit: Int,
-        params: LLMParams?
-    ) -> [PromptChunk] {
-        let limit = params?.maxContextMessages ?? historyLimit
-        let effectiveLimit = limit > 0 ? min(historyLimit, limit) : historyLimit
-        let constrainedHistory: [MessageSnapshot]
-        if effectiveLimit > 0, history.count > effectiveLimit {
-            constrainedHistory = Array(history.suffix(effectiveLimit))
-        } else {
-            constrainedHistory = history
-        }
-
+    func makeHistoryChunks(_ history: [MessageSnapshot]) -> [PromptChunk] {
         var chunks: [PromptChunk] = []
-        chunks.reserveCapacity(constrainedHistory.count)
+        chunks.reserveCapacity(history.count)
 
-        for snapshot in constrainedHistory {
+        for snapshot in history {
             let trimmed = snapshot.text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard trimmed.isEmpty == false else { continue }
             switch snapshot.role {
@@ -209,5 +193,75 @@ private extension PromptOrchestrator {
             return override
         }
         return transportContextTokens > 0 ? transportContextTokens : nil
+    }
+
+    func trimHistoryByTokens(
+        systemPrompts: [PromptChunk],
+        history: [PromptChunk],
+        trailingPrompt: PromptChunk?,
+        params: LLMParams?,
+        config: PromptOrchestratorConfig
+    ) async -> [PromptChunk] {
+        guard let contextTokens = resolvedContextWindowTokens(
+            params: params,
+            transportContextTokens: config.contextWindowTokens
+        ), contextTokens > 0 else {
+            var passthrough = history
+            if let trailingPrompt {
+                passthrough.append(trailingPrompt)
+            }
+            return passthrough
+        }
+
+        let systemTokenCount = await totalTokens(for: systemPrompts, tokenizer: config.tokenizer)
+        let trailingTokenCount: Int
+        if let trailingPrompt {
+            trailingTokenCount = await tokenCount(for: trailingPrompt, tokenizer: config.tokenizer)
+        } else {
+            trailingTokenCount = 0
+        }
+
+        var total = systemTokenCount + trailingTokenCount
+        var trimmedHistory: [PromptChunk] = []
+
+        for chunk in history.reversed() {
+            let chunkTokens = await tokenCount(for: chunk, tokenizer: config.tokenizer)
+            if total + chunkTokens > contextTokens {
+                // Keep at least one history message even if it exceeds the local budget;
+                // Ollama will apply its own truncation rules afterward.
+                if trimmedHistory.isEmpty {
+                    trimmedHistory.append(chunk)
+                    total += chunkTokens
+                }
+                break
+            } else {
+                trimmedHistory.append(chunk)
+                total += chunkTokens
+            }
+        }
+
+        let orderedHistory = Array(trimmedHistory.reversed())
+        if let trailingPrompt {
+            return orderedHistory + [trailingPrompt]
+        }
+        return orderedHistory
+    }
+
+    func tokenCount(
+        for chunk: PromptChunk,
+        tokenizer: PromptOrchestratorConfig.TokenCounter
+    ) async -> Int {
+        await tokenizer.count(chunk.content) ?? 0
+    }
+
+    func totalTokens(
+        for chunks: [PromptChunk],
+        tokenizer: PromptOrchestratorConfig.TokenCounter
+    ) async -> Int {
+        var total = 0
+        for chunk in chunks {
+            total += await tokenCount(for: chunk, tokenizer: tokenizer)
+        }
+        return total
     }
 }

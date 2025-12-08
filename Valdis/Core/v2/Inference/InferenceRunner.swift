@@ -430,9 +430,6 @@ private extension InferenceRunner {
 
     private func loggerMetadata(for params: LLMParams) -> Logger.Metadata {
         var metadata: Logger.Metadata = [:]
-        if let maxMessages = params.maxContextMessages {
-            metadata["maxContextMessages"] = .stringConvertible(maxMessages)
-        }
         if let contextTokens = params.contextWindowTokens {
             metadata["contextWindowTokens"] = .stringConvertible(contextTokens)
         }
