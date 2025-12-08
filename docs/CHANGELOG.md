@@ -1,3 +1,10 @@
+## 2025-12-08 21:46 – Token-based prompt trimming
+
+- Dropped the `maxContextMessages` knob; Ollama now relies solely on the context window setting.
+- Prompt orchestrator counts tokens (system + trailing prompt + history) and keeps only the newest messages that fit `contextWindowTokens`, passing the same window to `num_ctx/num_keep`.
+- Refreshed prompt orchestrator tests for the new trimming rules and parameter shape.
+- Default Ollama selections now fall back to an 8192 token window (in `ProviderDefaults`) so fresh installs and legacy params don’t disable trimming.
+
 ## 2025-12-06 20:15 – Local conversation delete
 
 - Client-authority conversation deletes now drop local conversations and messages immediately instead of routing no-op requests through the facet.

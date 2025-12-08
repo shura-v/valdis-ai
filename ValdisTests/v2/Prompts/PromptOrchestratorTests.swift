@@ -3,13 +3,22 @@ import XCTest
 
 final class PromptOrchestratorTests: XCTestCase {
     func testTextModeIncludesCustomPromptAndTrimsHistory() async {
-        let orchestrator = PromptOrchestrator(promptTemplates: .live(appName: "TestApp"))
+        let orchestrator = PromptOrchestrator(promptTemplates: .testValue)
+        let tokenCounter = PromptOrchestratorConfig.TokenCounter { value in
+            var total = 0
+            if value.contains("GLOBAL_PROMPT") { total += 2 }
+            if value.contains("TEXT_PROMPT") { total += 2 }
+            if value.contains("stay short") { total += 1 }
+            if value.contains("First message") { total += 3 }
+            if value.contains("Assistant reply") { total += 3 }
+            if value.contains("Latest question") { total += 2 }
+            return total
+        }
         let config = PromptOrchestratorConfig(
-            historyLimit: 4,
-            contextWindowTokens: 8_192,
-            tokenizer: .init { _ in 128 }
+            contextWindowTokens: 9,
+            tokenizer: tokenCounter
         )
-        let params = LLMParams(maxContextMessages: 2, userCustomPrompt: "  stay short ")
+        let params = LLMParams(userCustomPrompt: "  stay short ")
         let history = makeHistory([
             (.user, "First message"),
             (.assistant, "Assistant reply"),
@@ -25,21 +34,23 @@ final class PromptOrchestratorTests: XCTestCase {
         )
 
         XCTAssertEqual(envelope.mode, .text)
-        XCTAssertEqual(envelope.systemPrompts.count, 2)
-        XCTAssertTrue(envelope.systemPrompts[0].content.contains("ru"))
-        XCTAssertEqual(envelope.systemPrompts[1].content, "stay short")
-        XCTAssertEqual(envelope.history.count, 2)
-        XCTAssertEqual(envelope.history[0].content, "Assistant reply")
-        XCTAssertEqual(envelope.history[1].content, "Latest question")
-        XCTAssertEqual(envelope.numKeepTokens, 192)
+        XCTAssertEqual(envelope.systemPrompts.count, 3)
+        XCTAssertEqual(envelope.systemPrompts[0].content, "GLOBAL_PROMPT")
+        XCTAssertEqual(envelope.systemPrompts[1].content, "TEXT_PROMPT")
+        XCTAssertEqual(envelope.systemPrompts[2].content, "stay short")
+        XCTAssertEqual(envelope.history.count, 1)
+        XCTAssertEqual(envelope.history[0].content, "Latest question")
+        XCTAssertEqual(envelope.numKeepTokens, 4)
     }
 
     func testVoiceModeAddsVoicePromptAndClampNumKeep() async {
         let orchestrator = PromptOrchestrator(promptTemplates: .live(appName: "TestApp"))
         let config = PromptOrchestratorConfig(
-            historyLimit: 10,
             contextWindowTokens: 400,
-            tokenizer: .init { _ in 500 }
+            tokenizer: .init { value in
+                if value.contains("VOICE MODE") { return 300 }
+                return 10
+            }
         )
         let history = makeHistory([
             (.user, "Tell me a story")
@@ -60,11 +71,14 @@ final class PromptOrchestratorTests: XCTestCase {
     }
 
     func testTitleModeOmitsCustomPrompt() async {
-        let orchestrator = PromptOrchestrator(promptTemplates: .live(appName: "TestApp"))
+        let orchestrator = PromptOrchestrator(promptTemplates: .testValue)
         let config = PromptOrchestratorConfig(
-            historyLimit: 5,
             contextWindowTokens: 2_048,
-            tokenizer: .init { _ in 256 }
+            tokenizer: .init { value in
+                if value.contains("TITLE_PROMPT") { return 256 }
+                if value.contains("GLOBAL_PROMPT") { return 256 }
+                return 24
+            }
         )
         let params = LLMParams(userCustomPrompt: "should be ignored")
 
@@ -76,11 +90,35 @@ final class PromptOrchestratorTests: XCTestCase {
             config: config
         )
 
-        XCTAssertEqual(envelope.systemPrompts.count, 0)
+        XCTAssertEqual(envelope.systemPrompts.count, 1)
+        XCTAssertEqual(envelope.systemPrompts.first?.content, "GLOBAL_PROMPT")
         XCTAssertEqual(envelope.history.count, 1)
         XCTAssertEqual(envelope.history.last?.role, .user)
-        XCTAssertTrue(envelope.history.last?.content.contains("title generator") ?? false)
+        XCTAssertEqual(envelope.history.last?.content, "TITLE_PROMPT")
         XCTAssertEqual(envelope.numKeepTokens, 320)
+    }
+
+    func testKeepsAtLeastOneHistoryMessageWhenWindowIsTooSmall() async {
+        let orchestrator = PromptOrchestrator(promptTemplates: .testValue)
+        let config = PromptOrchestratorConfig(
+            contextWindowTokens: 1,
+            tokenizer: .init { _ in 10 }
+        )
+        let history = makeHistory([
+            (.user, "first"),
+            (.assistant, "second")
+        ])
+
+        let envelope = await orchestrator.makeEnvelope(
+            mode: .text,
+            language: "en",
+            history: history,
+            params: nil,
+            config: config
+        )
+
+        XCTAssertEqual(envelope.history.count, 1)
+        XCTAssertEqual(envelope.history.first?.content, "second")
     }
 }
 

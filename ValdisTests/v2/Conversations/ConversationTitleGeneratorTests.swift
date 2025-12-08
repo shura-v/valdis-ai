@@ -109,7 +109,6 @@ final class ConversationTitleGeneratorTests: XCTestCase {
             promptOrchestrator: promptOrchestrator,
             promptConfigResolver: { _, _ in
                 PromptOrchestratorConfig(
-                    historyLimit: 40,
                     contextWindowTokens: 2048,
                     tokenizer: .noOp
                 )

@@ -232,9 +232,10 @@ struct RealValdisApp: App {
             }
             let promptConfigResolver: @Sendable (_ provider: ProviderSnapshot?, _ params: LLMParams?) -> PromptOrchestratorConfig? = { provider, params in
                 guard let provider, provider.kind == .ollama else { return nil }
+                let resolvedContextTokens = params?.contextWindowTokens.flatMap { $0 > 0 ? $0 : nil }
+                    ?? ProviderDefaults.LLM.Ollama.defaultContextWindowTokens
                 return PromptOrchestratorConfig(
-                    historyLimit: 40,
-                    contextWindowTokens: params?.contextWindowTokens ?? 0,
+                    contextWindowTokens: resolvedContextTokens,
                     tokenizer: .init { value in
                         await promptTokenizer.countTokens(in: value)
                     }
