@@ -119,6 +119,11 @@ private struct ChatComposerTCARenderer: View {
             onSend: sendMessage
         )
         .appComposerContainerPadding()
+        .onChange(of: store.withState(\.sendValidationState)) { _, newValue in
+            guard case .accepted = newValue else { return }
+            let activeConversationId = store.withState(\.activeConversationId)
+            composerStore.clearDraft(for: activeConversationId)
+        }
     }
 
     private var draftBinding: Binding<String> {
@@ -137,8 +142,6 @@ private struct ChatComposerTCARenderer: View {
     private func sendMessage() {
         let message = draftBinding.wrappedValue
         store.send(.sendText(message))
-        let activeConversationId = store.withState(\.activeConversationId)
-        composerStore.clearDraft(for: activeConversationId)
     }
 }
 
