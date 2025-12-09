@@ -89,7 +89,7 @@ extension DependencyValues {
     }
 }
 
-private extension PromptOrchestrator {
+extension PromptOrchestrator {
     func makeSystemPrompts(
         mode: PromptMode,
         language: String,
