@@ -1,5 +1,7 @@
+import Dependencies
 import Foundation
 import TikTokenSwift
+import XCTestDynamicOverlay
 
 actor PromptTokenizer {
     private nonisolated(unsafe) let model: GptModel
@@ -20,5 +22,42 @@ actor PromptTokenizer {
         } catch {
             return nil
         }
+    }
+}
+
+struct TokenCounterClient: Sendable {
+    var count: @Sendable (_ value: String) async -> Int?
+}
+
+extension TokenCounterClient {
+    static let unimplemented = Self(
+        count: { _ in
+#if DEBUG
+            XCTFail("TokenCounterClient.count is unimplemented")
+#endif
+            return nil
+        }
+    )
+
+    static let testValue = Self(count: { _ in 0 })
+
+    static func live(tokenizer: PromptTokenizer) -> Self {
+        Self(
+            count: { value in
+                await tokenizer.countTokens(in: value)
+            }
+        )
+    }
+}
+
+private enum TokenCounterClientKey: DependencyKey, TestDependencyKey {
+    static let liveValue = TokenCounterClient.unimplemented
+    static let testValue = TokenCounterClient.testValue
+}
+
+extension DependencyValues {
+    var tokenCounter: TokenCounterClient {
+        get { self[TokenCounterClientKey.self] }
+        set { self[TokenCounterClientKey.self] = newValue }
     }
 }

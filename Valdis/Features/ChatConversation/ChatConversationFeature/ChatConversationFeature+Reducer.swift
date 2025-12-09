@@ -56,6 +56,7 @@ extension ChatConversationFeature {
             }
 
             state.activeConversationId = id
+            state.sendValidationState = .idle
             if id == nil || (shouldBootstrap && providerWasNil) {
                 state.hasRequestedPrimarySync = false
             }
@@ -98,6 +99,42 @@ extension ChatConversationFeature {
         case let .sendText(text):
             let normalized = text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard normalized.isEmpty == false else { return .none }
+            state.presentedError = nil
+            state.sendValidationState = .validating
+            let promptMode = state.promptMode
+
+            return .run { [
+                chatSelection,
+                normalized,
+                promptMode,
+                promptTemplates,
+                tokenCounter
+            ] send in
+                let selectionContext = await chatSelection.llmContext()
+                let orchestrator = PromptOrchestrator(promptTemplates: promptTemplates)
+                let validation = await validateUserMessage(
+                    normalized,
+                    promptMode: promptMode,
+                    selectionContext: selectionContext,
+                    promptOrchestrator: orchestrator,
+                    tokenCounter: tokenCounter
+                )
+                switch validation {
+                case .accepted:
+                    await send(._sendTextValidated(normalized))
+                case let .rejected(message):
+                    await send(._sendTextValidationFailed(message))
+                }
+            }
+
+        case let ._sendTextValidationFailed(message):
+            state.sendValidationState = .rejected
+            state.presentedError = message
+            return .none
+
+        case let ._sendTextValidated(normalized):
+            state.sendValidationState = .accepted
+            state.presentedError = nil
 
             var conversationId = state.activeConversationId
             var createdConversationId: UUID?
@@ -547,5 +584,61 @@ extension ChatConversationFeature {
             state.promptMode = mode
             return .none
         }
+    }
+}
+
+private enum SendValidationResult: Equatable {
+    case accepted
+    case rejected(String)
+}
+
+private extension ChatConversationFeature {
+    func validateUserMessage(
+        _ text: String,
+        promptMode: PromptMode,
+        selectionContext: LlmSelectionContext,
+        promptOrchestrator: PromptOrchestrator,
+        tokenCounter: TokenCounterClient
+    ) async -> SendValidationResult {
+        guard let provider = selectionContext.provider else { return .accepted }
+        guard provider.kind == .ollama else { return .accepted }
+
+        let params = selectionContext.selection?.params
+        guard let contextTokens = promptOrchestrator.resolvedContextWindowTokens(
+            params: params,
+            transportContextTokens: ProviderDefaults.LLM.Ollama.defaultContextWindowTokens
+        ), contextTokens > 0 else {
+            return .accepted
+        }
+
+        guard let messageTokens = await tokenCounter.count(text) else {
+            return .accepted
+        }
+
+        let tokenizer = PromptOrchestratorConfig.TokenCounter { value in
+            await tokenCounter.count(value)
+        }
+        let config = PromptOrchestratorConfig(
+            contextWindowTokens: contextTokens,
+            tokenizer: tokenizer
+        )
+
+        let systemPrompts = promptOrchestrator.makeSystemPrompts(
+            mode: promptMode,
+            language: "en",
+            userCustomPrompt: params?.userCustomPrompt
+        )
+        let systemTokens = await promptOrchestrator.totalTokens(
+            for: systemPrompts,
+            tokenizer: config.tokenizer
+        )
+        let totalTokens = systemTokens + messageTokens
+
+        guard totalTokens <= contextTokens else {
+            let message = "Message is too long for the selected model (\(totalTokens)/\(contextTokens) tokens). Shorten it and try again."
+            return .rejected(message)
+        }
+
+        return .accepted
     }
 }

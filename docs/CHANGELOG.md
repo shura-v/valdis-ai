@@ -1,3 +1,9 @@
+## 2025-12-09 04:34 – Message token validation before send
+
+- User messages are now validated against the model’s context window (including system prompts) before staging; oversize messages stay in the composer with an inline error instead of creating temp entries.
+- The chat composer only clears drafts after validation succeeds, so rejected inputs remain editable.
+- Added a shared token-counting dependency to reuse the existing tokenizer outside the prompt orchestrator.
+
 ## 2025-12-08 21:46 – Token-based prompt trimming
 
 - Dropped the `maxContextMessages` knob; Ollama now relies solely on the context window setting.

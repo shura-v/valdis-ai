@@ -18,6 +18,13 @@ struct ChatConversationFeature {
             case failed(String)
         }
 
+        enum SendValidationState: Equatable {
+            case idle
+            case validating
+            case accepted
+            case rejected
+        }
+
         var presentedError: String?
         var activeConversationId: UUID?
         var promptMode: PromptMode
@@ -29,6 +36,7 @@ struct ChatConversationFeature {
         var historyPhase: HistoryPhase
         var sessionState: SessionState?
         var lastSentMessageId: UUID?
+        var sendValidationState: SendValidationState
 
         init(
             presentedError: String? = nil,
@@ -41,7 +49,8 @@ struct ChatConversationFeature {
             connectionState: ConnectionState? = nil,
             historyPhase: HistoryPhase = .idle,
             sessionState: SessionState? = nil,
-            lastSentMessageId: UUID? = nil
+            lastSentMessageId: UUID? = nil,
+            sendValidationState: SendValidationState = .idle
         ) {
             self.presentedError = presentedError
             self.activeConversationId = activeConversationId
@@ -61,6 +70,7 @@ struct ChatConversationFeature {
             self.historyPhase = historyPhase
             self.sessionState = sessionState
             self.lastSentMessageId = lastSentMessageId
+            self.sendValidationState = sendValidationState
         }
     }
 
@@ -89,6 +99,8 @@ struct ChatConversationFeature {
         case _flushDeferred(UUID)
         case _flushResolved(UUID)
         case _flushPrepared(UUID, [ConversationItemsCreateEvent.Item])
+        case _sendTextValidated(String)
+        case _sendTextValidationFailed(String)
         case _localSubmissionFailed(UUID)
         case _conversationCreationFailed(UUID, String)
         case sessionConnectivityChanged(SessionState)
@@ -115,6 +127,8 @@ struct ChatConversationFeature {
     @Dependency(\.conversations) var conversations
     @Dependency(\.history) var history
     @Dependency(\.storageClient) var storageClient
+    @Dependency(\.promptTemplates) var promptTemplates
+    @Dependency(\.tokenCounter) var tokenCounter
 
     enum CancelID: Hashable {
         case sessionStream

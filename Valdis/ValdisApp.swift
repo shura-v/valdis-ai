@@ -225,6 +225,7 @@ struct RealValdisApp: App {
             let promptTemplates = PromptTemplateClient.live(appName: appName)
             let promptOrchestrator = PromptOrchestrator(promptTemplates: promptTemplates)
             let promptTokenizer = PromptTokenizer()
+            let tokenCounter = TokenCounterClient.live(tokenizer: promptTokenizer)
             let languageResolver: @Sendable () async -> String = {
                 await MainActor.run {
                     appSettingsStore.state.languageCode
@@ -386,6 +387,7 @@ struct RealValdisApp: App {
                 conversationCommands: conversationCommands,
                 textToSpeech: textToSpeechClient,
                 promptTemplates: promptTemplates,
+                tokenCounter: tokenCounter,
                 localMessageFacet: localMessageFacetClient,
                 serverBackedMessageFacet: serverBackedMessageFacetClient,
                 sessionPolicy: sessionPolicy,
@@ -792,6 +794,7 @@ private struct AppDependencies {
     let conversationCommands: ConversationCommandsClient
     let textToSpeech: TextToSpeechClient
     let promptTemplates: PromptTemplateClient
+    let tokenCounter: TokenCounterClient
     let localMessageFacet: LocalMessageFacetClient
     let serverBackedMessageFacet: ServerBackedMessageFacetClient
     let sessionPolicy: SessionPolicy
@@ -821,6 +824,7 @@ private struct AppDependencies {
         values.conversationCommands = conversationCommands
         values.textToSpeech = textToSpeech
         values.promptTemplates = promptTemplates
+        values.tokenCounter = tokenCounter
         values.localMessageFacet = localMessageFacet
         values.serverBackedMessageFacet = serverBackedMessageFacet
         values.sessionPolicy = sessionPolicy
