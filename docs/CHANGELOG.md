@@ -1,3 +1,7 @@
+## 2025-12-11 00:17 – Document iOS 18 minimum
+
+- Updated AGENTS.md and docs/codestyle.md to call out iOS 18 as the platform baseline alongside macOS 15.
+
 ## 2025-12-09 04:34 – Message token validation before send
 
 - User messages are now validated against the model’s context window (including system prompts) before staging; oversize messages stay in the composer with an inline error instead of creating temp entries.
