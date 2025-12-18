@@ -1,0 +1,53 @@
+{
+  "D7B01CD9-9FA9-4E3C-82EC-BD8FFC07972C" : {
+    "objectMetadataList" : [
+      [
+        "D7B01CD9-9FA9-4E3C-82EC-BD8FFC07972C",
+        "root",
+        "Armature",
+        "Armature"
+      ],
+      {
+        "isExpanded" : true,
+        "isLocked" : false
+      },
+      [
+        "D7B01CD9-9FA9-4E3C-82EC-BD8FFC07972C",
+        "root",
+        "Armature"
+      ],
+      {
+        "isExpanded" : true,
+        "isLocked" : false
+      },
+      [
+        "D7B01CD9-9FA9-4E3C-82EC-BD8FFC07972C",
+        "root",
+        "SkySphere"
+      ],
+      {
+        "disallowsFraming" : true,
+        "isExpanded" : false,
+        "isLocked" : false
+      },
+      [
+        "D7B01CD9-9FA9-4E3C-82EC-BD8FFC07972C",
+        "root",
+        "SkyDome"
+      ],
+      {
+        "disallowsFraming" : true,
+        "isExpanded" : false,
+        "isLocked" : false
+      },
+      [
+        "D7B01CD9-9FA9-4E3C-82EC-BD8FFC07972C",
+        "root"
+      ],
+      {
+        "isExpanded" : true,
+        "isLocked" : false
+      }
+    ]
+  }
+}
