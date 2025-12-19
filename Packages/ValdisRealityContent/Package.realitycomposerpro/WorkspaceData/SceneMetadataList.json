@@ -1,11 +1,194 @@
 {
+  "6961D32C-E581-4DBB-A4D8-78BFC72A8153" : {
+    "objectMetadataList" : [
+      [
+        "6961D32C-E581-4DBB-A4D8-78BFC72A8153",
+        "root"
+      ],
+      {
+        "isExpanded" : true,
+        "isLocked" : false
+      }
+    ]
+  },
+  "AB58AE54-7ACB-4192-9AD1-E8A80CE5F65F" : {
+    "objectMetadataList" : [
+      [
+        "AB58AE54-7ACB-4192-9AD1-E8A80CE5F65F",
+        "Root"
+      ],
+      {
+        "isExpanded" : true,
+        "isLocked" : false
+      },
+      [
+        "AB58AE54-7ACB-4192-9AD1-E8A80CE5F65F",
+        "Root",
+        "happyIdle",
+        "Track"
+      ],
+      {
+        "isExpanded" : true,
+        "isLocked" : false
+      },
+      [
+        "AB58AE54-7ACB-4192-9AD1-E8A80CE5F65F",
+        "Root",
+        "Timeline",
+        "Track3"
+      ],
+      {
+        "isExpanded" : true,
+        "isLocked" : false
+      },
+      [
+        "AB58AE54-7ACB-4192-9AD1-E8A80CE5F65F",
+        "Root",
+        "dwarfIdle"
+      ],
+      {
+        "isExpanded" : true,
+        "isLocked" : false
+      },
+      [
+        "AB58AE54-7ACB-4192-9AD1-E8A80CE5F65F",
+        "Root",
+        "f_asian_nice_dress_animated",
+        "Armature"
+      ],
+      {
+        "isExpanded" : true,
+        "isLocked" : false
+      },
+      [
+        "AB58AE54-7ACB-4192-9AD1-E8A80CE5F65F",
+        "Root",
+        "happy",
+        "Track"
+      ],
+      {
+        "isExpanded" : true,
+        "isLocked" : false
+      },
+      [
+        "AB58AE54-7ACB-4192-9AD1-E8A80CE5F65F",
+        "Root",
+        "Timeline",
+        "Track"
+      ],
+      {
+        "isExpanded" : true,
+        "isLocked" : false
+      },
+      [
+        "AB58AE54-7ACB-4192-9AD1-E8A80CE5F65F",
+        "Root",
+        "standingIdle"
+      ],
+      {
+        "isExpanded" : true,
+        "isLocked" : false
+      },
+      [
+        "AB58AE54-7ACB-4192-9AD1-E8A80CE5F65F",
+        "Root",
+        "dwarfIdle",
+        "Track"
+      ],
+      {
+        "isExpanded" : true,
+        "isLocked" : false
+      },
+      [
+        "AB58AE54-7ACB-4192-9AD1-E8A80CE5F65F",
+        "Root",
+        "standingIdle",
+        "Track"
+      ],
+      {
+        "isExpanded" : true,
+        "isLocked" : false
+      },
+      [
+        "AB58AE54-7ACB-4192-9AD1-E8A80CE5F65F",
+        "Root",
+        "idle",
+        "Track3"
+      ],
+      {
+        "isExpanded" : true,
+        "isLocked" : false
+      },
+      [
+        "AB58AE54-7ACB-4192-9AD1-E8A80CE5F65F",
+        "Root",
+        "happyIdle"
+      ],
+      {
+        "isExpanded" : true,
+        "isLocked" : false
+      },
+      [
+        "AB58AE54-7ACB-4192-9AD1-E8A80CE5F65F",
+        "Root",
+        "idle"
+      ],
+      {
+        "isExpanded" : true,
+        "isLocked" : false
+      },
+      [
+        "AB58AE54-7ACB-4192-9AD1-E8A80CE5F65F",
+        "Root",
+        "Timeline",
+        "Track2"
+      ],
+      {
+        "isExpanded" : true,
+        "isLocked" : false
+      },
+      [
+        "AB58AE54-7ACB-4192-9AD1-E8A80CE5F65F",
+        "Root",
+        "dwarf",
+        "Track"
+      ],
+      {
+        "isExpanded" : true,
+        "isLocked" : false
+      }
+    ]
+  },
+  "C4452AC8-1223-495E-BED9-2237F8854FAA" : {
+    "objectMetadataList" : [
+      [
+        "C4452AC8-1223-495E-BED9-2237F8854FAA",
+        "root"
+      ],
+      {
+        "isExpanded" : true,
+        "isLocked" : false
+      }
+    ]
+  },
+  "C61B2FF6-02BA-4469-83D4-75864FFD228C" : {
+    "objectMetadataList" : [
+      [
+        "C61B2FF6-02BA-4469-83D4-75864FFD228C",
+        "Root"
+      ],
+      {
+        "isExpanded" : true,
+        "isLocked" : false
+      }
+    ]
+  },
   "D7B01CD9-9FA9-4E3C-82EC-BD8FFC07972C" : {
     "objectMetadataList" : [
       [
         "D7B01CD9-9FA9-4E3C-82EC-BD8FFC07972C",
         "root",
-        "Armature",
-        "Armature"
+        "dwarf"
       ],
       {
         "isExpanded" : true,
@@ -14,7 +197,103 @@
       [
         "D7B01CD9-9FA9-4E3C-82EC-BD8FFC07972C",
         "root",
-        "Armature"
+        "Armature",
+        "Wolf3D_Head"
+      ],
+      {
+        "isExpanded" : true,
+        "isLocked" : false
+      },
+      [
+        "D7B01CD9-9FA9-4E3C-82EC-BD8FFC07972C",
+        "root",
+        "atanding",
+        "Track"
+      ],
+      {
+        "isExpanded" : true,
+        "isLocked" : false
+      },
+      [
+        "D7B01CD9-9FA9-4E3C-82EC-BD8FFC07972C",
+        "root",
+        "happy"
+      ],
+      {
+        "isExpanded" : true,
+        "isLocked" : false
+      },
+      [
+        "D7B01CD9-9FA9-4E3C-82EC-BD8FFC07972C",
+        "root",
+        "standing"
+      ],
+      {
+        "isExpanded" : true,
+        "isLocked" : false
+      },
+      [
+        "D7B01CD9-9FA9-4E3C-82EC-BD8FFC07972C",
+        "root",
+        "Timeline",
+        "Track"
+      ],
+      {
+        "isExpanded" : true,
+        "isLocked" : false
+      },
+      [
+        "D7B01CD9-9FA9-4E3C-82EC-BD8FFC07972C",
+        "root",
+        "happy",
+        "Track"
+      ],
+      {
+        "isExpanded" : true,
+        "isLocked" : false
+      },
+      [
+        "D7B01CD9-9FA9-4E3C-82EC-BD8FFC07972C",
+        "root",
+        "idle"
+      ],
+      {
+        "isExpanded" : true,
+        "isLocked" : false
+      },
+      [
+        "D7B01CD9-9FA9-4E3C-82EC-BD8FFC07972C",
+        "root",
+        "Armature",
+        "Wolf3D_Hair"
+      ],
+      {
+        "isExpanded" : true,
+        "isLocked" : false
+      },
+      [
+        "D7B01CD9-9FA9-4E3C-82EC-BD8FFC07972C",
+        "root",
+        "SkyDome"
+      ],
+      {
+        "disallowsFraming" : true,
+        "isExpanded" : false,
+        "isLocked" : false
+      },
+      [
+        "D7B01CD9-9FA9-4E3C-82EC-BD8FFC07972C",
+        "root",
+        "dwarf",
+        "Track"
+      ],
+      {
+        "isExpanded" : true,
+        "isLocked" : false
+      },
+      [
+        "D7B01CD9-9FA9-4E3C-82EC-BD8FFC07972C",
+        "root"
       ],
       {
         "isExpanded" : true,
@@ -33,16 +312,39 @@
       [
         "D7B01CD9-9FA9-4E3C-82EC-BD8FFC07972C",
         "root",
-        "SkyDome"
+        "idle",
+        "Track"
       ],
       {
-        "disallowsFraming" : true,
-        "isExpanded" : false,
+        "isExpanded" : true,
         "isLocked" : false
       },
       [
         "D7B01CD9-9FA9-4E3C-82EC-BD8FFC07972C",
-        "root"
+        "root",
+        "Armature"
+      ],
+      {
+        "disallowsFraming" : false,
+        "isExpanded" : true,
+        "isLocked" : false
+      },
+      [
+        "D7B01CD9-9FA9-4E3C-82EC-BD8FFC07972C",
+        "root",
+        "standing",
+        "Track"
+      ],
+      {
+        "isExpanded" : true,
+        "isLocked" : false
+      },
+      [
+        "D7B01CD9-9FA9-4E3C-82EC-BD8FFC07972C",
+        "root",
+        "Armature",
+        "Wolf3D_Head",
+        "Wolf3D_Head"
       ],
       {
         "isExpanded" : true,

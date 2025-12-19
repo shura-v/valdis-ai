@@ -1,11 +1,21 @@
 {
   "pathsToIds" : {
     "\/ValdisRealityContent\/Sources\/ValdisRealityContent\/ValdisRealityContent.rkassets\/Scene.usda" : "2A13E6B1-036B-4836-92EA-A0615958DC60",
-    "ValdisRealityContent\/Sources\/ValdisRealityContent\/ValdisRealityContent.rkassets\/f asian nice dress animated.usdc" : "D7B01CD9-9FA9-4E3C-82EC-BD8FFC07972C"
+    "\/ValdisRealityContent\/Sources\/ValdisRealityContent\/ValdisRealityContent.rkassets\/default.usda" : "C61B2FF6-02BA-4469-83D4-75864FFD228C",
+    "ValdisRealityContent\/Sources\/ValdisRealityContent\/ValdisRealityContent.rkassets\/Scene.usda" : "AB58AE54-7ACB-4192-9AD1-E8A80CE5F65F",
+    "ValdisRealityContent\/Sources\/ValdisRealityContent\/ValdisRealityContent.rkassets\/default.usda" : "2F6C3EAA-C67F-442F-8BC7-1610ABD7B4B1",
+    "ValdisRealityContent\/Sources\/ValdisRealityContent\/ValdisRealityContent.rkassets\/f asian nice dress animated.usdc" : "D7B01CD9-9FA9-4E3C-82EC-BD8FFC07972C",
+    "ValdisRealityContent\/Sources\/ValdisRealityContent\/ValdisRealityContent.rkassets\/f asian nice dress.usdc" : "C4452AC8-1223-495E-BED9-2237F8854FAA",
+    "ValdisRealityContent\/Sources\/ValdisRealityContent\/ValdisRealityContent.rkassets\/f asian office.usdc" : "6961D32C-E581-4DBB-A4D8-78BFC72A8153"
   },
   "projectID" : 5475537266552776302,
   "uuidToIntID" : {
     "2A13E6B1-036B-4836-92EA-A0615958DC60" : 5795782808066907656,
+    "2F6C3EAA-C67F-442F-8BC7-1610ABD7B4B1" : 2153655762468028227,
+    "6961D32C-E581-4DBB-A4D8-78BFC72A8153" : 2410329712344928997,
+    "AB58AE54-7ACB-4192-9AD1-E8A80CE5F65F" : -4555810810576688217,
+    "C4452AC8-1223-495E-BED9-2237F8854FAA" : -8083955512800920271,
+    "C61B2FF6-02BA-4469-83D4-75864FFD228C" : 5210325444230326789,
     "D7B01CD9-9FA9-4E3C-82EC-BD8FFC07972C" : 5951924747829830200
   }
 }

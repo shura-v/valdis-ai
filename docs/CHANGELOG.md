@@ -1,3 +1,9 @@
+## 2025-12-19 07:45 – Avatar preview from Reality Composer Pro
+
+- Hooked the ValdisRealityContent package into the SwiftPM target and load the new “f asian nice dress animated” asset in AvatarView with a simple SceneKit viewer.
+- Added an isolated SwiftUI preview so the avatar can be inspected directly from Xcode without other feature dependencies.
+- AvatarView now shows and logs the Reality content bundle inventory to help confirm available asset names.
+
 ## 2025-12-11 00:17 – Document iOS 18 minimum
 
 - Updated AGENTS.md and docs/codestyle.md to call out iOS 18 as the platform baseline alongside macOS 15.
