@@ -11,6 +11,8 @@ struct ChatAudioInteractionView: View {
 
     var body: some View {
         VStack(spacing: 24) {
+            AvatarView(avatarName: "f asian nice dress animated")
+            
             Spacer(minLength: 0)
 
             if let status = statusContent {
