@@ -6,7 +6,7 @@ let package = Package(
     defaultLocalization: "en",
     platforms: [
         .macOS(.v15),
-        .iOS(.v18)
+        .iOS(.v17)
     ],
     products: [
         // Пока только библиотека, чтобы тесты и линтеры могли линковаться

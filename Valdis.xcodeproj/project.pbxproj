@@ -11,6 +11,7 @@
 		BF0BA93A2E7F0BF500DCC37D /* Vapor in Frameworks */ = {isa = PBXBuildFile; productRef = BF0BA9392E7F0BF500DCC37D /* Vapor */; };
 		BF3780B72E9399940048A84D /* MarkdownUI in Frameworks */ = {isa = PBXBuildFile; productRef = BF3780B62E9399940048A84D /* MarkdownUI */; };
 		BF3EF8432EDB946F0022B306 /* TikTokenSwift in Frameworks */ = {isa = PBXBuildFile; productRef = BF3EF8422EDB946F0022B306 /* TikTokenSwift */; };
+		BFA726222EF50EC400A63EA2 /* ValdisRealityContent in Frameworks */ = {isa = PBXBuildFile; productRef = BFA726212EF50EC400A63EA2 /* ValdisRealityContent */; };
 		BFDF16D42EA3B18100E5B2EB /* ComposableArchitecture in Frameworks */ = {isa = PBXBuildFile; productRef = BFDF16D32EA3B18100E5B2EB /* ComposableArchitecture */; };
 /* End PBXBuildFile section */
 
@@ -81,6 +82,7 @@
 			files = (
 				BF3EF8432EDB946F0022B306 /* TikTokenSwift in Frameworks */,
 				BFDF16D42EA3B18100E5B2EB /* ComposableArchitecture in Frameworks */,
+				BFA726222EF50EC400A63EA2 /* ValdisRealityContent in Frameworks */,
 				BF0BA93A2E7F0BF500DCC37D /* Vapor in Frameworks */,
 				BF0BA9342E7F0B6500DCC37D /* WhisperKit in Frameworks */,
 				BF3780B72E9399940048A84D /* MarkdownUI in Frameworks */,
@@ -161,6 +163,7 @@
 				BF3780B62E9399940048A84D /* MarkdownUI */,
 				BFDF16D32EA3B18100E5B2EB /* ComposableArchitecture */,
 				BF3EF8422EDB946F0022B306 /* TikTokenSwift */,
+				BFA726212EF50EC400A63EA2 /* ValdisRealityContent */,
 			);
 			productName = Valdis;
 			productReference = BF2078EC2E2BC46200801105 /* Valdis.app */;
@@ -246,6 +249,7 @@
 				BF3780B52E9399940048A84D /* XCRemoteSwiftPackageReference "MarkdownUI" */,
 				BFDF16D22EA3B18100E5B2EB /* XCRemoteSwiftPackageReference "swift-composable-architecture" */,
 				BF3EF8412EDB946F0022B306 /* XCRemoteSwiftPackageReference "TikTokenSwift" */,
+				BFA726202EF50EC400A63EA2 /* XCLocalSwiftPackageReference "Packages/ValdisRealityContent" */,
 			);
 			preferredProjectObjectVersion = 90;
 			productRefGroup = BF2078ED2E2BC46200801105 /* Products */;
@@ -478,7 +482,7 @@
 				"INFOPLIST_KEY_UIStatusBarStyle[sdk=iphoneos*]" = UIStatusBarStyleDefault;
 				"INFOPLIST_KEY_UIStatusBarStyle[sdk=iphonesimulator*]" = UIStatusBarStyleDefault;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown";
-				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
@@ -546,7 +550,7 @@
 				"INFOPLIST_KEY_UIStatusBarStyle[sdk=iphoneos*]" = UIStatusBarStyleDefault;
 				"INFOPLIST_KEY_UIStatusBarStyle[sdk=iphonesimulator*]" = UIStatusBarStyleDefault;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown";
-				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
@@ -579,8 +583,8 @@
 				ENABLE_CODE_COVERAGE = YES;
 				GCC_GENERATE_TEST_COVERAGE_FILES = NO;
 				GENERATE_INFOPLIST_FILE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 18.5;
-				MACOSX_DEPLOYMENT_TARGET = 15.5;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.shura.ValdisUITests;
 				"PRODUCT_BUNDLE_IDENTIFIER[sdk=iphoneos*]" = app.valdis.testui;
@@ -609,8 +613,8 @@
 				ENABLE_CODE_COVERAGE = YES;
 				GCC_GENERATE_TEST_COVERAGE_FILES = NO;
 				GENERATE_INFOPLIST_FILE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 18.5;
-				MACOSX_DEPLOYMENT_TARGET = 15.5;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.shura.ValdisUITests;
 				"PRODUCT_BUNDLE_IDENTIFIER[sdk=iphoneos*]" = app.valdis.testui;
@@ -638,7 +642,7 @@
 				DEVELOPMENT_TEAM = C2C3NQGB9M;
 				GCC_GENERATE_TEST_COVERAGE_FILES = NO;
 				GENERATE_INFOPLIST_FILE = YES;
-				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = app.valdis.ValdisTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -661,7 +665,7 @@
 				DEVELOPMENT_TEAM = C2C3NQGB9M;
 				GCC_GENERATE_TEST_COVERAGE_FILES = NO;
 				GENERATE_INFOPLIST_FILE = YES;
-				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = app.valdis.ValdisTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -711,6 +715,13 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		BFA726202EF50EC400A63EA2 /* XCLocalSwiftPackageReference "Packages/ValdisRealityContent" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages/ValdisRealityContent;
+		};
+/* End XCLocalSwiftPackageReference section */
 
 /* Begin XCRemoteSwiftPackageReference section */
 		BF0BA9322E7F0B6500DCC37D /* XCRemoteSwiftPackageReference "WhisperKit" */ = {
@@ -775,6 +786,10 @@
 			isa = XCSwiftPackageProductDependency;
 			package = BF3EF8412EDB946F0022B306 /* XCRemoteSwiftPackageReference "TikTokenSwift" */;
 			productName = TikTokenSwift;
+		};
+		BFA726212EF50EC400A63EA2 /* ValdisRealityContent */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = ValdisRealityContent;
 		};
 		BFDF16D32EA3B18100E5B2EB /* ComposableArchitecture */ = {
 			isa = XCSwiftPackageProductDependency;
