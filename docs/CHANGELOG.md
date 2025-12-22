@@ -1,3 +1,11 @@
+## 2025-12-23 01:59 – Avatar control task
+
+- Added a task doc for defining the Avatar control surface (protocol + blendshape profile + TCA/Observable integration) with speak/smile channels and future camera controls.
+
+## 2025-12-22 20:06 – Avatar camera framing fix
+
+- Raised the virtual camera distance multiplier so the computed fit keeps avatars fully in frame instead of clipping taller models.
+
 ## 2025-12-19 07:45 – Avatar preview from Reality Composer Pro
 
 - Hooked the ValdisRealityContent package into the SwiftPM target and load the new “f asian nice dress animated” asset in AvatarView with a simple SceneKit viewer.

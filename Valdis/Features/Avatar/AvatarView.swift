@@ -27,7 +27,7 @@ struct AvatarView: View {
         /// Virtual camera field of view.
         static let cameraFovDegrees: Float = 45
         /// Extra distance multiplier so the avatar comfortably fits in frame.
-        static let cameraDistanceMultiplier: Float = 0.3
+        static let cameraDistanceMultiplier: Float = 0.4
         static let initialAnimationName: String = "happy"
 
         /// Minimal: keep mouth slightly open (0...1). Works because idle export no longer writes blendshape channels.
