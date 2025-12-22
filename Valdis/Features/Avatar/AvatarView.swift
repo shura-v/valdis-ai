@@ -11,7 +11,7 @@ import SwiftUI
 import ValdisRealityContent
 
 struct AvatarView: View {
-    let avatarName: String
+    let avatarName: String = "asian-dress"
 
     private enum Constants {
         /// Camera height along the avatar (0 = feet, 1 = top of head).
@@ -20,15 +20,18 @@ struct AvatarView: View {
 
         /// Aim height along the avatar (0 = feet, 1 = top of head).
         /// Lower than the camera height so the head sits higher in frame while the avatar still "looks" at the camera position.
-        static let aimHeightFactor: Float = 0.5
+        static let aimHeightFactor: Float = 0.8
 
         /// Small safety margin to avoid clipping while still filling the viewport height.
         static let framingMarginFactor: Float = 0.02
         /// Virtual camera field of view.
         static let cameraFovDegrees: Float = 45
         /// Extra distance multiplier so the avatar comfortably fits in frame.
-        static let cameraDistanceMultiplier: Float = 1
+        static let cameraDistanceMultiplier: Float = 0.3
         static let initialAnimationName: String = "happy"
+
+        /// Minimal: keep mouth slightly open (0...1). Works because idle export no longer writes blendshape channels.
+        static let defaultMouthOpenWeight: Float = 1.0
         static let lightIntensity: Float = 1_000
         static let lightPosition: SIMD3<Float> = [0, 2, 2]
     }
@@ -39,81 +42,67 @@ struct AvatarView: View {
     @State private var bundleEntries: [String] = []
 
     var body: some View {
-        VStack(spacing: 12) {
-            Group {
-                if let loadError {
-                    Text(loadError)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
+        Group {
+            if let loadError {
+                Text(loadError)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
 
-                    Divider()
+                Divider()
 
-                    Text(bundleEntries.joined(separator: ", "))
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                } else {
-                    RealityView { content in
-                        do {
-                            content.camera = .virtual
-                            let root = try await loadAvatarEntity()
-                            let anchor = makeWorldAnchor(with: root)
+                Text(bundleEntries.joined(separator: ", "))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            } else {
+                RealityView { content in
+                    do {
+                        content.camera = .virtual
+                        let entity = try await Entity(named: avatarName, in: valdisRealityContentBundle)
 
-                            playInitialAnimationIfPossible(on: root)
+                        let anchor = makeWorldAnchor(with: entity)
 
-                            let light = makeDefaultDirectionalLight(relativeTo: anchor)
-                            anchor.addChild(light)
+                        playInitialAnimationIfPossible(on: entity)
 
-                            let camera = makeVirtualCamera(for: root, relativeTo: anchor)
-                            anchor.addChild(camera)
+                        let root = entity.children.first(where: { $0.name == "root" }) ?? entity
 
-                            content.add(anchor)
-                            await MainActor.run {
-                                logger.info("Avatar entity loaded", metadata: ["asset": "\(avatarName)"])
-                            }
-                        } catch {
-                            await MainActor.run {
-                                logger.error(
-                                    "Failed to load avatar entity",
-                                    metadata: ["error": "\(error)", "asset": "\(avatarName)"]
-                                )
-                                loadError = error.localizedDescription
-                            }
+                        applyStaticMouthOpen(in: root, value: Constants.defaultMouthOpenWeight)
+
+                        let light = makeDefaultDirectionalLight(relativeTo: anchor)
+                        anchor.addChild(light)
+
+                        let camera = makeVirtualCamera(for: entity, relativeTo: anchor)
+                        anchor.addChild(camera)
+
+                        content.add(anchor)
+                    } catch {
+                        await MainActor.run {
+                            logger.error(
+                                "Failed to load avatar entity",
+                                metadata: ["error": "\(error)", "asset": "\(avatarName)"]
+                            )
+                            loadError = error.localizedDescription
                         }
                     }
                 }
             }
-            .frame(minHeight: 360)
         }
-        .padding()
-        .onAppear {
-            loadBundleInventoryIfNeeded()
-        }
+        .frame(maxHeight: .infinity)
     }
 
     // MARK: - RealityKit helpers
 
-    private func loadAvatarEntity() async throws -> Entity {
-        // NOTE: Assets imported into Reality Composer Pro are compiled into a single
-        // `ValdisRealityContent.reality` resource. You won't see individual .usdc files
-        // in the bundle; load entities by name from the reality file instead.
-        try await Entity(named: avatarName, in: valdisRealityContentBundle)
-    }
+    private func playInitialAnimationIfPossible(on loadedRoot: Entity) {
+        let sceneRoot = loadedRoot.children.first(where: { $0.name == "root" })
 
-    private func playInitialAnimationIfPossible(on avatarRoot: Entity) {
-        guard let armature = avatarRoot.children.first(where: { $0.name == "Armature" })
-            ?? avatarRoot.findEntity(named: "Armature")
-        else {
-            logger.warning("Armature not found; cannot play animation", metadata: ["asset": "\(avatarName)"])
-            return
-        }
+        guard let root = sceneRoot else { return }
+        logger.info("Root animations", metadata: ["count": "\(root.availableAnimations.count)"])
 
-        // Prefer animations attached to the armature.
-        if let anim = armature.availableAnimations.first(where: { $0.name == Constants.initialAnimationName })
-            ?? armature.availableAnimations.first
-        {
-            armature.playAnimation(anim.repeat())
+        if let sceneAnim = root.availableAnimations.first(where: {
+            $0.name == Constants.initialAnimationName
+        }) {
+            root.playAnimation(sceneAnim.repeat())
         }
     }
 
@@ -166,42 +155,92 @@ struct AvatarView: View {
         return light
     }
 
-    private func loadBundleInventoryIfNeeded() {
-        let entries = bundleInventory()
-        bundleEntries = entries
+    // MARK: - Minimal mouth pose
+
+    private func applyStaticMouthOpen(in root: Entity, value: Float) {
+        let foundTargets = findAllBlendShapeTargetsAndNames(in: root, prefixes: ["mouthOpen"])
+
+        if foundTargets.isEmpty {
+            logger.warning("No mouthOpen* blendshapes found in scene")
+            return
+        }
 
         logger.info(
-            "Reality content bundle inventory loaded",
-            metadata: [
-                "count": "\(entries.count)",
-                "entries": "\(entries.joined(separator: ", "))",
-            ]
+            "Applying static mouthOpen* weights",
+            metadata: ["count": "\(foundTargets.count)", "value": "\(value)"]
         )
+
+        for found in foundTargets {
+            setBlendShapeWeights(on: found.entity, names: found.weightNames, value: value)
+        }
     }
 
-    private func bundleInventory() -> [String] {
-        guard let rootURL = valdisRealityContentBundle.resourceURL else {
-            return []
+    private func setBlendShapeWeights(on entity: ModelEntity, names: [String], value: Float) {
+        guard let mc = entity.components[ModelComponent.self] else {
+            logger.warning("Target has no ModelComponent", metadata: ["entity": "\(entity.name)"])
+            return
         }
 
-        let rootPath = rootURL.path(percentEncoded: false)
-        let enumerator = FileManager.default.enumerator(
-            at: rootURL,
-            includingPropertiesForKeys: nil
-        )
+        let mapping = BlendShapeWeightsMapping(meshResource: mc.mesh)
+        var component = BlendShapeWeightsComponent(weightsMapping: mapping)
 
-        var entries: [String] = []
-        while let url = enumerator?.nextObject() as? URL {
-            let path = url.path(percentEncoded: false)
-            guard path.hasPrefix(rootPath) else { continue }
-            let relativePath = String(path.dropFirst(rootPath.count + 1))
-            entries.append(relativePath)
+        for i in component.weightSet.indices {
+            let weightNames = component.weightSet[i].weightNames
+            var weights = component.weightSet[i].weights
+
+            for name in names {
+                if let idx = weightNames.firstIndex(of: name) {
+                    weights[idx] = value
+                }
+            }
+
+            component.weightSet[i].weights = weights
         }
 
-        return entries.sorted()
+        entity.components.set(component)
+    }
+
+    // MARK: - Blendshape discovery
+
+    private func findAllBlendShapeTargetsAndNames(
+        in root: Entity,
+        prefixes: [String]
+    ) -> [(entity: ModelEntity, weightNames: [String])] {
+        var result: [(entity: ModelEntity, weightNames: [String])] = []
+        let loweredPrefixes = prefixes.map { $0.lowercased() }
+
+        func visit(_ e: Entity) {
+            if let me = e as? ModelEntity, let mc = me.components[ModelComponent.self] {
+                let mapping = BlendShapeWeightsMapping(meshResource: mc.mesh)
+                let component = BlendShapeWeightsComponent(weightsMapping: mapping)
+
+                var names: [String] = []
+                for set in component.weightSet {
+                    for name in set.weightNames {
+                        let lower = name.lowercased()
+                        if loweredPrefixes.contains(where: { lower.hasPrefix($0) }) {
+                            if !names.contains(name) {
+                                names.append(name)
+                            }
+                        }
+                    }
+                }
+
+                if !names.isEmpty {
+                    result.append((me, names))
+                }
+            }
+
+            for child in e.children {
+                visit(child)
+            }
+        }
+
+        visit(root)
+        return result
     }
 }
 
 #Preview {
-    AvatarView(avatarName: "f asian nice dress animated")
+    AvatarView()
 }
