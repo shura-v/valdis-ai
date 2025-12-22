@@ -10,29 +10,31 @@ struct ChatAudioInteractionView: View {
     var onCancelTap: () -> Void
 
     var body: some View {
-        VStack(spacing: 24) {
-            AvatarView(avatarName: "f asian nice dress animated")
+        ZStack {
+            AvatarView()
             
-            Spacer(minLength: 0)
+//            if let status = statusContent {
+//                HStack {
+//                    Spacer()
+//                    ChatBannerView(message: status.message, style: status.style)
+//                    Spacer()
+//                }
+//            }
 
-            if let status = statusContent {
-                HStack {
-                    Spacer()
-                    ChatBannerView(message: status.message, style: status.style)
-                    Spacer()
-                }
+
+
+            VStack {
+                Spacer()
+
+                ChatAudioInteractionControls(
+                    isRecording: isRecording,
+                    isBusy: isPreparing,
+                    onToggleRecording: onToggleRecording,
+                    onCancelTap: onCancelTap
+                )
+                .frame(maxWidth: .infinity, alignment: .center)
             }
-
-            ChatAudioInteractionControls(
-                isRecording: isRecording,
-                isBusy: isPreparing,
-                onToggleRecording: onToggleRecording,
-                onCancelTap: onCancelTap
-            )
-            .frame(maxWidth: .infinity, alignment: .center)
         }
-        .frame(maxHeight: .infinity, alignment: .bottom)
-        .padding(.vertical, 24)
         .padding(.horizontal, 24)
     }
 
@@ -76,6 +78,8 @@ private struct ChatAudioInteractionControls: View {
             micButton
             closeButton
         }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
     }
 
     var micButton: some View {
