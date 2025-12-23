@@ -17,8 +17,7 @@ let package = Package(
         .package(url: "https://github.com/gonzalezreal/MarkdownUI", from: "2.4.1"),
         .package(url: "https://github.com/vapor/vapor.git", from: "4.117.0"),
         .package(url: "https://github.com/argmaxinc/WhisperKit.git", from: "0.15.0"),
-        .package(url: "https://github.com/lawallet/TikTokenSwift", branch: "main"),
-        .package(path: "Packages/ValdisRealityContent"),
+        .package(url: "https://github.com/lawallet/TikTokenSwift", branch: "main")
     ],
     targets: [
         .target(
@@ -28,8 +27,7 @@ let package = Package(
                 .product(name: "MarkdownUI", package: "MarkdownUI"),
                 .product(name: "Vapor", package: "vapor"),
                 .product(name: "WhisperKit", package: "whisperkit"),
-                .product(name: "TikTokenSwift", package: "tiktokenswift"),
-                .product(name: "ValdisRealityContent", package: "ValdisRealityContent"),
+                .product(name: "TikTokenSwift", package: "tiktokenswift")
             ],
             path: "Valdis",
             exclude: [

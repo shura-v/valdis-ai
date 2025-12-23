@@ -155,6 +155,7 @@ private struct ChatAudioInteractionRenderer: View {
 
     @Query private var conversation: [Conversation]
     @State private var speechStatus: ChatSpeechFeature.State.Status
+    @State private var speakAmplitude: Double
 
     init(
         store: StoreOf<ChatAudioFeature>,
@@ -167,6 +168,7 @@ private struct ChatAudioInteractionRenderer: View {
         self._interaction = interaction
         self.conversationId = conversationId
         self._speechStatus = State(initialValue: speechStore.withState(\.status))
+        self._speakAmplitude = State(initialValue: speechStore.withState(\.currentAmplitude))
 
         if let conversationId {
             _conversation = Query(
@@ -186,6 +188,7 @@ private struct ChatAudioInteractionRenderer: View {
             errorMessage: store.error,
             conversationState: currentConversationState,
             isAssistantSpeaking: speechStatus == .speaking,
+            speakAmplitude: speakAmplitude,
             onToggleRecording: {
                 if store.recording.isRecording {
                     store.send(.stopTapped)
@@ -209,6 +212,9 @@ private struct ChatAudioInteractionRenderer: View {
         }
         .onReceive(speechStore.publisher.status.removeDuplicates()) { status in
             speechStatus = status
+        }
+        .onReceive(speechStore.publisher.currentAmplitude.removeDuplicates()) { amplitude in
+            speakAmplitude = amplitude
         }
     }
 
