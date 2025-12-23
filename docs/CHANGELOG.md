@@ -1,3 +1,21 @@
+## 2025-12-23 13:35 – STT model change resets recording
+
+- Clear Whisper STT’s active transcription state when ending a recording so switching the transcription model while recording no longer triggers “Recording already in progress” errors.
+
+## 2025-12-23 13:08 – SwiftPM tests skip Reality content
+
+- Removed the ValdisRealityContent package from the SwiftPM manifest and gate the avatar RealityKit view behind the existing `SWIFTPM` flag so `swift test` no longer builds RealityKit assets or hits duplicate resource errors.
+
+## 2025-12-23 12:55 – Audio session validity task
+
+- Added a backlog task to route microphone taps into capability settings when TTS/STT/LLM sessions are invalid so the user can fix setup before audio mode starts.
+
+## 2025-12-23 12:49 – Avatar TTS amplitude hookup
+
+- Added an RMS amplitude stream to `TextToSpeechClient` (with Apple TTS pumping normalized samples during playback) and a runtime effect to expose it for lip sync.
+- ChatSpeechFeature now subscribes to amplitude on TTS start, resets it on stop, and surfaces `currentAmplitude` to the audio UI.
+- Chat audio UI binds `currentAmplitude` into `AvatarView` to drive mouth blendshapes without on-appear background tasks; added coverage for amplitude updates and cancellation.
+
 ## 2025-12-23 12:35 – AvatarControl TTS amplitude task
 
 - Added a backlog task detailing how to source RMS amplitude from the shared TTS client stream and hook it into AvatarControl lip sync with start/stop-bound subscriptions and tests.

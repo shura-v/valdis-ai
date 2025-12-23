@@ -319,7 +319,7 @@ private extension CapabilitySessionRegistry {
                     disconnection.reason ?? "TTS capability disconnected"
                 )
 
-            case .connected, .playback:
+            case .amplitude, .connected, .playback:
                 continue
             }
         }
