@@ -1,3 +1,7 @@
+## 2025-12-23 12:35 – AvatarControl TTS amplitude task
+
+- Added a backlog task detailing how to source RMS amplitude from the shared TTS client stream and hook it into AvatarControl lip sync with start/stop-bound subscriptions and tests.
+
 ## 2025-12-23 10:51 – Avatar control task archived
 
 - Moved `docs/tasks/avatar-control.md` into the done folder to reflect task completion.
