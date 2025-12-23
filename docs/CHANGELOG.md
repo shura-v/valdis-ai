@@ -1,3 +1,8 @@
+## 2025-12-23 10:16 – Avatar gender-based picker
+
+- Added an `AvatarGender` catalog with gender-keyed avatar lists (including unknown) and random selection helpers.
+- `AvatarView` now accepts optional gender/avatar overrides and picks a random avatar from the matching pool, respecting explicit avatar names and falling back to unknown only when nothing is provided.
+
 ## 2025-12-23 01:59 – Avatar control surface
 
 - Implemented the Avatar control surface (protocol + blendshape profile) with speak/smile aggregation, animation selection, and a TCA-friendly client/injection path in AvatarView.

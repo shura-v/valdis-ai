@@ -10,8 +10,21 @@ import RealityKit
 import SwiftUI
 import ValdisRealityContent
 
+enum AvatarGender: String, Sendable {
+    case unknown
+    case female
+    case male
+}
+
 struct AvatarView: View {
-    let avatarName: String = "asian-dress"
+    private static let avatarsByGender: [AvatarGender: [String]] = [
+        .female: ["f-asian-dress"],
+        .male: ["m-casual-glasses"],
+        .unknown: ["n-bear"]
+    ]
+
+    private let avatarName: String
+    private let logger: Logger
     @StateObject private var control: AvatarControl
 
     private enum Constants {
@@ -21,14 +34,14 @@ struct AvatarView: View {
 
         /// Aim height along the avatar (0 = feet, 1 = top of head).
         /// Lower than the camera height so the head sits higher in frame while the avatar still "looks" at the camera position.
-        static let aimHeightFactor: Float = 0.8
+        static let aimHeightFactor: Float = 0.76
 
         /// Small safety margin to avoid clipping while still filling the viewport height.
         static let framingMarginFactor: Float = 0.02
         /// Virtual camera field of view.
-        static let cameraFovDegrees: Float = 45
+        static let cameraFovDegrees: Float = 42
         /// Extra distance multiplier so the avatar comfortably fits in frame (keep >= 1 to avoid clipping).
-        static let cameraDistanceMultiplier: Float = 0.3
+        static let cameraDistanceMultiplier: Float = 0.35
         static let initialAnimation: AvatarAnimation = .idle
 
         /// Minimal: keep mouth slightly open (0...1). Works because idle export no longer writes blendshape channels.
@@ -37,9 +50,18 @@ struct AvatarView: View {
         static let lightPosition: SIMD3<Float> = [0, 2, 2]
     }
 
-    private let logger = Logger(label: "Avatar.AvatarView")
-
-    init(control: AvatarControl = AvatarControl()) {
+    init(
+        gender: AvatarGender? = nil,
+        avatarName: String? = nil,
+        control: AvatarControl = AvatarControl()
+    ) {
+        let logger = Logger(label: "Avatar.AvatarView")
+        self.logger = logger
+        self.avatarName = AvatarView.resolveAvatar(
+            gender: gender,
+            avatarName: avatarName,
+            logger: logger
+        )
         _control = StateObject(wrappedValue: control)
     }
 
@@ -64,7 +86,7 @@ struct AvatarView: View {
                 RealityView { content in
                     do {
                         content.camera = .virtual
-                        let entity = try await Entity(named: avatarName, in: valdisRealityContentBundle)
+                        let entity = try await Entity(named: "\(avatarName)/main", in: valdisRealityContentBundle)
 
                         let anchor = makeWorldAnchor(with: entity)
                         let root = entity.children.first(where: { $0.name == "root" }) ?? entity
@@ -98,6 +120,41 @@ struct AvatarView: View {
     }
 
     // MARK: - RealityKit helpers
+
+    private static func resolveAvatar(
+        gender: AvatarGender?,
+        avatarName: String?,
+        logger: Logger
+    ) -> String {
+        if let avatarName {
+            return avatarName
+        }
+
+        if let gender {
+            return randomAvatar(for: gender, logger: logger)
+        }
+
+        return randomAvatar(for: .unknown, logger: logger)
+    }
+
+    private static func randomAvatar(for gender: AvatarGender, logger: Logger) -> String {
+        if let name = avatarsByGender[gender]?.randomElement() {
+            return name
+        }
+
+        logger.warning(
+            "No avatars configured for gender; falling back to unknown pool",
+            metadata: ["gender": "\(gender)"]
+        )
+
+        if let fallback = avatarsByGender[.unknown]?.randomElement() {
+            return fallback
+        }
+
+        let anyAvatar = avatarsByGender.values.flatMap { $0 }.first ?? ""
+        logger.error("Avatar catalog is empty; returning first available if any")
+        return anyAvatar
+    }
 
     private func makeWorldAnchor(with root: Entity) -> AnchorEntity {
         let anchor = AnchorEntity(world: .zero)
@@ -150,5 +207,5 @@ struct AvatarView: View {
 }
 
 #Preview {
-    AvatarView()
+    AvatarView(gender: .female)
 }

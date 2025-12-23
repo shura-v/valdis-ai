@@ -5,6 +5,7 @@
     "ValdisRealityContent\/Sources\/ValdisRealityContent\/ValdisRealityContent.rkassets\/Scene.usda" : "AB58AE54-7ACB-4192-9AD1-E8A80CE5F65F",
     "ValdisRealityContent\/Sources\/ValdisRealityContent\/ValdisRealityContent.rkassets\/after mixamo.usdc" : "E1E78317-105D-45AC-B6BF-7E9C7E1A3788",
     "ValdisRealityContent\/Sources\/ValdisRealityContent\/ValdisRealityContent.rkassets\/asian-dress.usdc" : "CF09F476-DFBF-400B-B669-A6259C4644B2",
+    "ValdisRealityContent\/Sources\/ValdisRealityContent\/ValdisRealityContent.rkassets\/asian-dress\/asian-dress.usdc" : "19F39342-2997-4C80-A873-7B514415E0DC",
     "ValdisRealityContent\/Sources\/ValdisRealityContent\/ValdisRealityContent.rkassets\/default.usda" : "2F6C3EAA-C67F-442F-8BC7-1610ABD7B4B1",
     "ValdisRealityContent\/Sources\/ValdisRealityContent\/ValdisRealityContent.rkassets\/default.usdc" : "17CC5D72-BCEC-4D31-92FD-00E922328F9E",
     "ValdisRealityContent\/Sources\/ValdisRealityContent\/ValdisRealityContent.rkassets\/f asian nice dress animated 1.usdc" : "3C82030F-C930-466E-82AB-AAB0C5DE75CA",
@@ -12,9 +13,12 @@
     "ValdisRealityContent\/Sources\/ValdisRealityContent\/ValdisRealityContent.rkassets\/f asian nice dress animated.usdc" : "D7B01CD9-9FA9-4E3C-82EC-BD8FFC07972C",
     "ValdisRealityContent\/Sources\/ValdisRealityContent\/ValdisRealityContent.rkassets\/f asian nice dress.usdc" : "C4452AC8-1223-495E-BED9-2237F8854FAA",
     "ValdisRealityContent\/Sources\/ValdisRealityContent\/ValdisRealityContent.rkassets\/f asian office.usdc" : "6961D32C-E581-4DBB-A4D8-78BFC72A8153",
+    "ValdisRealityContent\/Sources\/ValdisRealityContent\/ValdisRealityContent.rkassets\/f-asian-dress\/f-asian-dress.usdc" : "E7EFED76-4FF4-4E51-B7E9-B46A0AB2D37A",
     "ValdisRealityContent\/Sources\/ValdisRealityContent\/ValdisRealityContent.rkassets\/full idle.usdc" : "889BA571-0B1E-4EC7-9869-F1ACC06C8D83",
     "ValdisRealityContent\/Sources\/ValdisRealityContent\/ValdisRealityContent.rkassets\/happy.usdc" : "80C52F01-3D73-4AA1-A9E5-6E35FC673EB2",
     "ValdisRealityContent\/Sources\/ValdisRealityContent\/ValdisRealityContent.rkassets\/idle.usdc" : "64151739-A5A0-4D5E-9616-77D5933C63EF",
+    "ValdisRealityContent\/Sources\/ValdisRealityContent\/ValdisRealityContent.rkassets\/m-casual-glasses\/m-casual-glasses.usdc" : "627F2C9E-3C77-4AB6-9862-BF03F435ACF4",
+    "ValdisRealityContent\/Sources\/ValdisRealityContent\/ValdisRealityContent.rkassets\/n-bear\/main.usdc" : "1E3D3C14-57AE-474B-8467-9FDF51D6CFFF",
     "ValdisRealityContent\/Sources\/ValdisRealityContent\/ValdisRealityContent.rkassets\/smile.usdc" : "99AE5500-0405-4E4C-A23A-E58E65B3C649",
     "ValdisRealityContent\/Sources\/ValdisRealityContent\/ValdisRealityContent.rkassets\/speak.usdc" : "34A77E3A-252A-4F3A-A8B4-4559EEB22006"
   },
@@ -22,10 +26,13 @@
   "uuidToIntID" : {
     "11900165-5BAD-4D0C-9BCF-F0765726610D" : -2615789143021805092,
     "17CC5D72-BCEC-4D31-92FD-00E922328F9E" : -6988567358465725874,
+    "19F39342-2997-4C80-A873-7B514415E0DC" : 5247070252889236454,
+    "1E3D3C14-57AE-474B-8467-9FDF51D6CFFF" : -5072063621643428942,
     "2A13E6B1-036B-4836-92EA-A0615958DC60" : 5795782808066907656,
     "2F6C3EAA-C67F-442F-8BC7-1610ABD7B4B1" : 2153655762468028227,
     "34A77E3A-252A-4F3A-A8B4-4559EEB22006" : -6421676782234978172,
     "3C82030F-C930-466E-82AB-AAB0C5DE75CA" : -2710035506297494510,
+    "627F2C9E-3C77-4AB6-9862-BF03F435ACF4" : -8295816271301079892,
     "64151739-A5A0-4D5E-9616-77D5933C63EF" : 6252678491402991737,
     "6961D32C-E581-4DBB-A4D8-78BFC72A8153" : 2410329712344928997,
     "80C52F01-3D73-4AA1-A9E5-6E35FC673EB2" : -7411119998951830050,
@@ -36,6 +43,7 @@
     "C61B2FF6-02BA-4469-83D4-75864FFD228C" : 5210325444230326789,
     "CF09F476-DFBF-400B-B669-A6259C4644B2" : -5409228368700955049,
     "D7B01CD9-9FA9-4E3C-82EC-BD8FFC07972C" : 5951924747829830200,
-    "E1E78317-105D-45AC-B6BF-7E9C7E1A3788" : -4946958497713237425
+    "E1E78317-105D-45AC-B6BF-7E9C7E1A3788" : -4946958497713237425,
+    "E7EFED76-4FF4-4E51-B7E9-B46A0AB2D37A" : -2573484524071991342
   }
 }
