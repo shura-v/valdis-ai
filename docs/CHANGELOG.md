@@ -1,3 +1,7 @@
+## 2025-12-23 10:51 – Avatar control task archived
+
+- Moved `docs/tasks/avatar-control.md` into the done folder to reflect task completion.
+
 ## 2025-12-23 10:16 – Avatar gender-based picker
 
 - Added an `AvatarGender` catalog with gender-keyed avatar lists (including unknown) and random selection helpers.
