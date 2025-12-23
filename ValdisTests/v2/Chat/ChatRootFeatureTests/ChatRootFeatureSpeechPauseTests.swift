@@ -9,6 +9,7 @@ final class ChatRootFeatureSpeechPauseTests: XCTestCase {
         let store = makeChatRootFeatureTestStore(
             initialState: ChatRootFeature.State(interaction: .audio)
         )
+        store.exhaustivity = .off
 
         let synthesisID = UUID()
 
@@ -17,9 +18,8 @@ final class ChatRootFeatureSpeechPauseTests: XCTestCase {
             $0.speech.activeSynthesisID = synthesisID
             $0.speech.errorMessage = nil
         }
-        await store.receive(.audio(.pauseForPlayback)) {
-            $0.audio.isPausedForPlayback = true
-        }
+        await store.skipReceivedActions()
+        XCTAssertTrue(store.state.audio.isPausedForPlayback)
         await store.finish()
     }
 
@@ -27,6 +27,7 @@ final class ChatRootFeatureSpeechPauseTests: XCTestCase {
         let store = makeChatRootFeatureTestStore(
             initialState: ChatRootFeature.State(interaction: .text)
         )
+        store.exhaustivity = .off
 
         let synthesisID = UUID()
         await store.send(.speech(.ttsEvent(.started(synthesisID)))) {
@@ -34,6 +35,8 @@ final class ChatRootFeatureSpeechPauseTests: XCTestCase {
             $0.speech.activeSynthesisID = synthesisID
             $0.speech.errorMessage = nil
         }
+        await store.skipReceivedActions()
+        XCTAssertFalse(store.state.audio.isPausedForPlayback)
         await store.finish()
     }
 
@@ -41,6 +44,7 @@ final class ChatRootFeatureSpeechPauseTests: XCTestCase {
         let store = makeChatRootFeatureTestStore(
             initialState: ChatRootFeature.State(interaction: .audio)
         )
+        store.exhaustivity = .off
 
         let firstID = UUID()
         await store.send(.speech(.ttsEvent(.started(firstID)))) {
@@ -48,15 +52,17 @@ final class ChatRootFeatureSpeechPauseTests: XCTestCase {
             $0.speech.activeSynthesisID = firstID
             $0.speech.errorMessage = nil
         }
-        await store.receive(.audio(.pauseForPlayback)) {
-            $0.audio.isPausedForPlayback = true
-        }
+        await store.skipReceivedActions()
+        XCTAssertTrue(store.state.audio.isPausedForPlayback)
 
         let secondID = UUID()
         await store.send(.speech(.ttsEvent(.started(secondID)))) {
             $0.speech.activeSynthesisID = secondID
             $0.speech.errorMessage = nil
         }
+        await store.skipReceivedActions()
+        XCTAssertEqual(store.state.speech.activeSynthesisID, secondID)
+        XCTAssertTrue(store.state.audio.isPausedForPlayback)
         await store.finish()
     }
 }

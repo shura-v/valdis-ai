@@ -7,6 +7,7 @@ struct TextToSpeechClient: Sendable {
     var prepare: @Sendable (_ providerID: UUID?, _ voiceID: String?) async throws -> Void
     var speak: @Sendable (_ text: String) async throws -> AsyncStream<TextToSpeechEvent>
     var stop: @Sendable () async -> Void
+    var amplitudeStream: @Sendable () -> AsyncStream<Double>
 }
 
 enum TextToSpeechEvent: Equatable, Sendable {
@@ -33,6 +34,9 @@ extension TextToSpeechClient {
             },
             stop: {
                 await runtime.stop()
+            },
+            amplitudeStream: {
+                runtime.amplitudeStream()
             }
         )
     }
@@ -44,19 +48,26 @@ extension TextToSpeechClient {
                 continuation.finish()
             }
         },
-        stop: @escaping @Sendable () async -> Void = {}
+        stop: @escaping @Sendable () async -> Void = {},
+        amplitudeStream: @escaping @Sendable () -> AsyncStream<Double> = {
+            AsyncStream { continuation in
+                continuation.finish()
+            }
+        }
     ) -> Self {
         Self(
             prepare: prepare,
             speak: speak,
-            stop: stop
+            stop: stop,
+            amplitudeStream: amplitudeStream
         )
     }
 
     static let noop = Self(
         prepare: { _, _ in },
         speak: { _ in AsyncStream { $0.finish() } },
-        stop: {}
+        stop: {},
+        amplitudeStream: { AsyncStream { $0.finish() } }
     )
 
     static let unimplemented = Self(
@@ -71,6 +82,12 @@ extension TextToSpeechClient {
         },
         stop: {
             XCTFail("TextToSpeechClient.stop is unimplemented")
+        },
+        amplitudeStream: {
+            XCTFail("TextToSpeechClient.amplitudeStream is unimplemented")
+            return AsyncStream { continuation in
+                continuation.finish()
+            }
         }
     )
 }
@@ -140,6 +157,45 @@ private actor TextToSpeechRuntime {
         activeSynthesisID = nil
         guard let synthesisID else { return }
         await cancel(synthesisID: synthesisID)
+    }
+
+    nonisolated func amplitudeStream() -> AsyncStream<Double> {
+        let capabilitySessions = capabilitySessions
+        let logger = logger
+
+        return AsyncStream(
+            bufferingPolicy: .bufferingNewest(SessionPolicy().eventBufferLimit)
+        ) { continuation in
+            let task = Task {
+                do {
+                    try await capabilitySessions.withTtsSession { session, state in
+                        guard state.phase == .connected else {
+                            return
+                        }
+
+                        let stream = await session.events()
+                        var iterator = stream.makeAsyncIterator()
+
+                        while let event = await iterator.next() {
+                            guard Task.isCancelled == false else { break }
+                            guard case let .amplitude(level) = event else { continue }
+                            continuation.yield(level)
+                        }
+                    }
+                } catch {
+                    logger.debug(
+                        "Amplitude stream ended with error",
+                        metadata: ["error": .string(String(describing: error))]
+                    )
+                }
+
+                continuation.finish()
+            }
+
+            continuation.onTermination = { _ in
+                task.cancel()
+            }
+        }
     }
 }
 
@@ -235,6 +291,8 @@ private extension TextToSpeechRuntime {
             case let .disconnected(disconnection):
                 let message = disconnection.reason ?? "TTS capability disconnected."
                 return CapabilityError(code: .capabilityUnavailable, message: message)
+            case .amplitude:
+                continue
             case .connected, .voiceListResponse:
                 continue
             }
