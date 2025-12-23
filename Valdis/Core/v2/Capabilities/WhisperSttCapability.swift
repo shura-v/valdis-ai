@@ -348,8 +348,8 @@ extension WhisperSttCapability {
 
     fileprivate func performEndTranscribe(transcriptionID: UUID) async throws {
         try Task.checkCancellation()
-        guard let activeTranscriptionID else { return }
-        guard activeTranscriptionID == transcriptionID else {
+        guard let currentTranscriptionID = activeTranscriptionID else { return }
+        guard currentTranscriptionID == transcriptionID else {
             throw CapabilityError(
                 code: .transcriptionNotFound,
                 message: "No active transcription with id \(transcriptionID)."
@@ -360,6 +360,9 @@ extension WhisperSttCapability {
             "Stopping Whisper transcription",
             metadata: ["transcriptionId": .string(transcriptionID.uuidString)]
         )
+        transcriptionTask?.cancel()
+        transcriptionTask = nil
+        activeTranscriptionID = nil
         await transcriber.stopRecording()
     }
 

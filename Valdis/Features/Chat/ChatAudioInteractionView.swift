@@ -6,36 +6,45 @@ struct ChatAudioInteractionView: View {
     var errorMessage: String?
     var conversationState: ConversationState
     var isAssistantSpeaking: Bool
+    var speakAmplitude: Double
     var onToggleRecording: () -> Void
     var onCancelTap: () -> Void
 
     var body: some View {
-        VStack(spacing: 24) {
-            Spacer(minLength: 0)
+        ZStack {
+            AvatarView(gender: .male, speakLevel: clampedSpeakLevel)
 
-            if let status = statusContent {
-                HStack {
-                    Spacer()
-                    ChatBannerView(message: status.message, style: status.style)
-                    Spacer()
-                }
+//            if let status = statusContent {
+//                HStack {
+//                    Spacer()
+//                    ChatBannerView(message: status.message, style: status.style)
+//                    Spacer()
+//                }
+//            }
+
+
+
+            VStack {
+                Spacer()
+
+                ChatAudioInteractionControls(
+                    isRecording: isRecording,
+                    isBusy: isPreparing,
+                    onToggleRecording: onToggleRecording,
+                    onCancelTap: onCancelTap
+                )
+                .frame(maxWidth: .infinity, alignment: .center)
             }
-
-            ChatAudioInteractionControls(
-                isRecording: isRecording,
-                isBusy: isPreparing,
-                onToggleRecording: onToggleRecording,
-                onCancelTap: onCancelTap
-            )
-            .frame(maxWidth: .infinity, alignment: .center)
         }
-        .frame(maxHeight: .infinity, alignment: .bottom)
-        .padding(.vertical, 24)
-        .padding(.horizontal, 24)
     }
 
     private var trimmedError: String? {
         errorMessage?.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty
+    }
+
+    private var clampedSpeakLevel: Float {
+        let level = speakAmplitude
+        return Float(min(1, max(0, level)))
     }
 
     private var statusContent: (message: String, style: ChatBannerView.Style)? {
@@ -74,6 +83,8 @@ private struct ChatAudioInteractionControls: View {
             micButton
             closeButton
         }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
     }
 
     var micButton: some View {

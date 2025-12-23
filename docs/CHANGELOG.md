@@ -1,3 +1,53 @@
+## 2025-12-23 14:32 – User message height toggle
+
+- Collapse user messages by default when their initial height exceeds 400 pt, show the toggle only in that case, and stretch the toggle button across the bubble width.
+
+## 2025-12-23 13:35 – STT model change resets recording
+
+- Clear Whisper STT’s active transcription state when ending a recording so switching the transcription model while recording no longer triggers “Recording already in progress” errors.
+
+## 2025-12-23 13:08 – SwiftPM tests skip Reality content
+
+- Removed the ValdisRealityContent package from the SwiftPM manifest and gate the avatar RealityKit view behind the existing `SWIFTPM` flag so `swift test` no longer builds RealityKit assets or hits duplicate resource errors.
+
+## 2025-12-23 12:55 – Audio session validity task
+
+- Added a backlog task to route microphone taps into capability settings when TTS/STT/LLM sessions are invalid so the user can fix setup before audio mode starts.
+
+## 2025-12-23 12:49 – Avatar TTS amplitude hookup
+
+- Added an RMS amplitude stream to `TextToSpeechClient` (with Apple TTS pumping normalized samples during playback) and a runtime effect to expose it for lip sync.
+- ChatSpeechFeature now subscribes to amplitude on TTS start, resets it on stop, and surfaces `currentAmplitude` to the audio UI.
+- Chat audio UI binds `currentAmplitude` into `AvatarView` to drive mouth blendshapes without on-appear background tasks; added coverage for amplitude updates and cancellation.
+
+## 2025-12-23 12:35 – AvatarControl TTS amplitude task
+
+- Added a backlog task detailing how to source RMS amplitude from the shared TTS client stream and hook it into AvatarControl lip sync with start/stop-bound subscriptions and tests.
+
+## 2025-12-23 10:51 – Avatar control task archived
+
+- Moved `docs/tasks/avatar-control.md` into the done folder to reflect task completion.
+
+## 2025-12-23 10:16 – Avatar gender-based picker
+
+- Added an `AvatarGender` catalog with gender-keyed avatar lists (including unknown) and random selection helpers.
+- `AvatarView` now accepts optional gender/avatar overrides and picks a random avatar from the matching pool, respecting explicit avatar names and falling back to unknown only when nothing is provided.
+
+## 2025-12-23 01:59 – Avatar control surface
+
+- Implemented the Avatar control surface (protocol + blendshape profile) with speak/smile aggregation, animation selection, and a TCA-friendly client/injection path in AvatarView.
+- Bundled RealityKit assets into the ValdisRealityContent package so `Bundle.module` resolves under SwiftPM and added AvatarBlendProfile unit tests; documented the control task with future camera hooks in `docs/tasks/avatar-control.md`.
+
+## 2025-12-22 20:06 – Avatar camera framing fix
+
+- Raised the virtual camera distance multiplier so the computed fit keeps avatars fully in frame instead of clipping taller models.
+
+## 2025-12-19 07:45 – Avatar preview from Reality Composer Pro
+
+- Hooked the ValdisRealityContent package into the SwiftPM target and load the new “f asian nice dress animated” asset in AvatarView with a simple SceneKit viewer.
+- Added an isolated SwiftUI preview so the avatar can be inspected directly from Xcode without other feature dependencies.
+- AvatarView now shows and logs the Reality content bundle inventory to help confirm available asset names.
+
 ## 2025-12-11 00:17 – Document iOS 18 minimum
 
 - Updated AGENTS.md and docs/codestyle.md to call out iOS 18 as the platform baseline alongside macOS 15.
