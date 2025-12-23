@@ -7,7 +7,7 @@ let package = Package(
     name: "ValdisRealityContent",
     platforms: [
         .macOS(.v15),
-        .iOS(.v18)
+        .iOS(.v17)
     ],
     products: [
         // Products define the executables and libraries a package produces, and make them visible to other packages.
@@ -24,6 +24,10 @@ let package = Package(
         // Targets can depend on other targets in this package, and on products in packages this package depends on.
         .target(
             name: "ValdisRealityContent",
-            dependencies: []),
+            dependencies: [],
+            resources: [
+                .process("Resources"),
+                .process("ValdisRealityContent.rkassets")
+            ]),
     ]
 )

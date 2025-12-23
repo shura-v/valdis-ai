@@ -12,11 +12,12 @@ import ValdisRealityContent
 
 struct AvatarView: View {
     let avatarName: String = "asian-dress"
+    @StateObject private var control: AvatarControl
 
     private enum Constants {
         /// Camera height along the avatar (0 = feet, 1 = top of head).
         /// This is where the camera is placed (eye level-ish).
-        static let cameraHeightFactor: Float = 0.80
+        static let cameraHeightFactor: Float = 0.9
 
         /// Aim height along the avatar (0 = feet, 1 = top of head).
         /// Lower than the camera height so the head sits higher in frame while the avatar still "looks" at the camera position.
@@ -26,17 +27,21 @@ struct AvatarView: View {
         static let framingMarginFactor: Float = 0.02
         /// Virtual camera field of view.
         static let cameraFovDegrees: Float = 45
-        /// Extra distance multiplier so the avatar comfortably fits in frame.
-        static let cameraDistanceMultiplier: Float = 0.4
-        static let initialAnimationName: String = "happy"
+        /// Extra distance multiplier so the avatar comfortably fits in frame (keep >= 1 to avoid clipping).
+        static let cameraDistanceMultiplier: Float = 0.3
+        static let initialAnimation: AvatarAnimation = .idle
 
         /// Minimal: keep mouth slightly open (0...1). Works because idle export no longer writes blendshape channels.
-        static let defaultMouthOpenWeight: Float = 1.0
+        static let defaultMouthOpenWeight: Float = 0.05
         static let lightIntensity: Float = 1_000
         static let lightPosition: SIMD3<Float> = [0, 2, 2]
     }
 
     private let logger = Logger(label: "Avatar.AvatarView")
+
+    init(control: AvatarControl = AvatarControl()) {
+        _control = StateObject(wrappedValue: control)
+    }
 
     @State private var loadError: String?
     @State private var bundleEntries: [String] = []
@@ -62,12 +67,13 @@ struct AvatarView: View {
                         let entity = try await Entity(named: avatarName, in: valdisRealityContentBundle)
 
                         let anchor = makeWorldAnchor(with: entity)
-
-                        playInitialAnimationIfPossible(on: entity)
-
                         let root = entity.children.first(where: { $0.name == "root" }) ?? entity
 
-                        applyStaticMouthOpen(in: root, value: Constants.defaultMouthOpenWeight)
+                        await MainActor.run {
+                            control.configure(with: root, profile: .default)
+                            control.setSpeak(level: Constants.defaultMouthOpenWeight)
+                            control.playAnimation(Constants.initialAnimation)
+                        }
 
                         let light = makeDefaultDirectionalLight(relativeTo: anchor)
                         anchor.addChild(light)
@@ -92,19 +98,6 @@ struct AvatarView: View {
     }
 
     // MARK: - RealityKit helpers
-
-    private func playInitialAnimationIfPossible(on loadedRoot: Entity) {
-        let sceneRoot = loadedRoot.children.first(where: { $0.name == "root" })
-
-        guard let root = sceneRoot else { return }
-        logger.info("Root animations", metadata: ["count": "\(root.availableAnimations.count)"])
-
-        if let sceneAnim = root.availableAnimations.first(where: {
-            $0.name == Constants.initialAnimationName
-        }) {
-            root.playAnimation(sceneAnim.repeat())
-        }
-    }
 
     private func makeWorldAnchor(with root: Entity) -> AnchorEntity {
         let anchor = AnchorEntity(world: .zero)
@@ -153,91 +146,6 @@ struct AvatarView: View {
         light.position = Constants.lightPosition
         light.look(at: .zero, from: light.position, relativeTo: reference)
         return light
-    }
-
-    // MARK: - Minimal mouth pose
-
-    private func applyStaticMouthOpen(in root: Entity, value: Float) {
-        let foundTargets = findAllBlendShapeTargetsAndNames(in: root, prefixes: ["mouthOpen"])
-
-        if foundTargets.isEmpty {
-            logger.warning("No mouthOpen* blendshapes found in scene")
-            return
-        }
-
-        logger.info(
-            "Applying static mouthOpen* weights",
-            metadata: ["count": "\(foundTargets.count)", "value": "\(value)"]
-        )
-
-        for found in foundTargets {
-            setBlendShapeWeights(on: found.entity, names: found.weightNames, value: value)
-        }
-    }
-
-    private func setBlendShapeWeights(on entity: ModelEntity, names: [String], value: Float) {
-        guard let mc = entity.components[ModelComponent.self] else {
-            logger.warning("Target has no ModelComponent", metadata: ["entity": "\(entity.name)"])
-            return
-        }
-
-        let mapping = BlendShapeWeightsMapping(meshResource: mc.mesh)
-        var component = BlendShapeWeightsComponent(weightsMapping: mapping)
-
-        for i in component.weightSet.indices {
-            let weightNames = component.weightSet[i].weightNames
-            var weights = component.weightSet[i].weights
-
-            for name in names {
-                if let idx = weightNames.firstIndex(of: name) {
-                    weights[idx] = value
-                }
-            }
-
-            component.weightSet[i].weights = weights
-        }
-
-        entity.components.set(component)
-    }
-
-    // MARK: - Blendshape discovery
-
-    private func findAllBlendShapeTargetsAndNames(
-        in root: Entity,
-        prefixes: [String]
-    ) -> [(entity: ModelEntity, weightNames: [String])] {
-        var result: [(entity: ModelEntity, weightNames: [String])] = []
-        let loweredPrefixes = prefixes.map { $0.lowercased() }
-
-        func visit(_ e: Entity) {
-            if let me = e as? ModelEntity, let mc = me.components[ModelComponent.self] {
-                let mapping = BlendShapeWeightsMapping(meshResource: mc.mesh)
-                let component = BlendShapeWeightsComponent(weightsMapping: mapping)
-
-                var names: [String] = []
-                for set in component.weightSet {
-                    for name in set.weightNames {
-                        let lower = name.lowercased()
-                        if loweredPrefixes.contains(where: { lower.hasPrefix($0) }) {
-                            if !names.contains(name) {
-                                names.append(name)
-                            }
-                        }
-                    }
-                }
-
-                if !names.isEmpty {
-                    result.append((me, names))
-                }
-            }
-
-            for child in e.children {
-                visit(child)
-            }
-        }
-
-        visit(root)
-        return result
     }
 }
 
