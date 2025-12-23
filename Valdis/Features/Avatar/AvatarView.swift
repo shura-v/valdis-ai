@@ -6,15 +6,38 @@
 //
 
 import Logging
-import RealityKit
 import SwiftUI
-import ValdisRealityContent
 
 enum AvatarGender: String, Sendable {
     case unknown
     case female
     case male
 }
+
+#if SWIFTPM
+struct AvatarView: View {
+    private let logger = Logger(label: "Avatar.AvatarView")
+
+    init(
+        gender: AvatarGender? = nil,
+        avatarName: String? = nil,
+        speakLevel: Float = 0,
+        control: AvatarControl = AvatarControl()
+    ) {
+        _ = gender
+        _ = avatarName
+        _ = speakLevel
+        _ = control
+        logger.debug("AvatarView stub used (ValdisRealityContent unavailable)")
+    }
+
+    var body: some View {
+        Color.clear
+    }
+}
+#else
+import RealityKit
+import ValdisRealityContent
 
 struct AvatarView: View {
     private static let avatarsByGender: [AvatarGender: [String]] = [
@@ -25,6 +48,7 @@ struct AvatarView: View {
 
     private let avatarName: String
     private let logger: Logger
+    private let speakLevel: Float
     @StateObject private var control: AvatarControl
 
     private enum Constants {
@@ -53,6 +77,7 @@ struct AvatarView: View {
     init(
         gender: AvatarGender? = nil,
         avatarName: String? = nil,
+        speakLevel: Float = Constants.defaultMouthOpenWeight,
         control: AvatarControl = AvatarControl()
     ) {
         let logger = Logger(label: "Avatar.AvatarView")
@@ -62,6 +87,7 @@ struct AvatarView: View {
             avatarName: avatarName,
             logger: logger
         )
+        self.speakLevel = speakLevel
         _control = StateObject(wrappedValue: control)
     }
 
@@ -93,7 +119,7 @@ struct AvatarView: View {
 
                         await MainActor.run {
                             control.configure(with: root, profile: .default)
-                            control.setSpeak(level: Constants.defaultMouthOpenWeight)
+                            control.setSpeak(level: speakLevel)
                             control.playAnimation(Constants.initialAnimation)
                         }
 
@@ -117,6 +143,9 @@ struct AvatarView: View {
             }
         }
         .frame(maxHeight: .infinity)
+        .onChange(of: speakLevel) { _, newValue in
+            control.setSpeak(level: newValue)
+        }
     }
 
     // MARK: - RealityKit helpers
@@ -209,3 +238,4 @@ struct AvatarView: View {
 #Preview {
     AvatarView(gender: .female)
 }
+#endif

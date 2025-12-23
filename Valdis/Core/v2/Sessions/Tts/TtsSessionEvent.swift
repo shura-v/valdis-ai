@@ -32,4 +32,5 @@ enum TtsSessionEvent: Equatable, Sendable {
     case error(RealtimeErrorPayload)
     case voiceListResponse(TtsVoiceListResponseEvent)
     case playback(TtsPlaybackStreamEvent)
+    case amplitude(Double)
 }

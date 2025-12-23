@@ -6,12 +6,13 @@ struct ChatAudioInteractionView: View {
     var errorMessage: String?
     var conversationState: ConversationState
     var isAssistantSpeaking: Bool
+    var speakAmplitude: Double
     var onToggleRecording: () -> Void
     var onCancelTap: () -> Void
 
     var body: some View {
         ZStack {
-            AvatarView(gender: .male)
+            AvatarView(gender: .male, speakLevel: clampedSpeakLevel)
 
 //            if let status = statusContent {
 //                HStack {
@@ -39,6 +40,11 @@ struct ChatAudioInteractionView: View {
 
     private var trimmedError: String? {
         errorMessage?.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty
+    }
+
+    private var clampedSpeakLevel: Float {
+        let level = speakAmplitude
+        return Float(min(1, max(0, level)))
     }
 
     private var statusContent: (message: String, style: ChatBannerView.Style)? {

@@ -54,6 +54,7 @@ final actor AppleTtsCapability: TtsCapability {
     private var continuationToken: UUID?
     private var hasEmittedConnected = false
     private var pendingEvents: [TtsSessionEvent] = []
+    private var amplitudeTask: Task<Void, Never>?
 
     init(
         snapshot: ProviderSnapshot,
@@ -176,6 +177,7 @@ private extension AppleTtsCapability {
         continuation = nil
         continuationToken = nil
         hasEmittedConnected = false
+        stopAmplitudePump(sendTrailingZero: false)
         pendingEvents.removeAll(keepingCapacity: true)
     }
 
@@ -215,7 +217,37 @@ private extension AppleTtsCapability {
     }
 
     func emitPlaybackEvent(_ event: TtsPlaybackStreamEvent) {
+        switch event.event {
+        case .started:
+            startAmplitudePump()
+        case .finished, .cancelled:
+            stopAmplitudePump(sendTrailingZero: true)
+        }
         emit(.playback(event))
+    }
+
+    func startAmplitudePump() {
+        amplitudeTask?.cancel()
+        amplitudeTask = Task { [weak self] in
+            var level: Double = 0.5
+            var target: Double = 0.5
+
+            while Task.isCancelled == false {
+                target = Double.random(in: 0.25 ... 0.9)
+                level = 0.6 * level + 0.4 * target
+
+                await self?.emit(.amplitude(level))
+
+                try? await Task.sleep(nanoseconds: 50_000_000)
+            }
+        }
+    }
+
+    func stopAmplitudePump(sendTrailingZero: Bool) {
+        amplitudeTask?.cancel()
+        amplitudeTask = nil
+        guard sendTrailingZero else { return }
+        emit(.amplitude(0))
     }
 }
 
