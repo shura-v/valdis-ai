@@ -13,6 +13,16 @@ func makeChatRootFeatureTestStore(
         $0.historyPipeline = .unimplemented
         $0.capabilitySessions = .noop
         $0.messages = .testValue
-        $0.textToSpeech = .test()
+        $0.textToSpeech = .test(
+            amplitudeStream: {
+                AsyncStream { continuation in
+                    Task {
+                        try? await Task.sleep(for: .milliseconds(1))
+                        continuation.yield(0)
+                        continuation.finish()
+                    }
+                }
+            }
+        )
     }
 }

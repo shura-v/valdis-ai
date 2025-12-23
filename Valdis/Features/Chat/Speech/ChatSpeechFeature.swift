@@ -20,6 +20,7 @@ struct ChatSpeechFeature {
         var preparedVoiceID: String?
         var errorMessage: String?
         var isObservingSession = false
+        var currentAmplitude: Double = 0
 
         init(
             status: Status = .idle,
@@ -29,7 +30,8 @@ struct ChatSpeechFeature {
             preparedProviderID: UUID? = nil,
             preparedVoiceID: String? = nil,
             errorMessage: String? = nil,
-            isObservingSession: Bool = false
+            isObservingSession: Bool = false,
+            currentAmplitude: Double = 0
         ) {
             self.status = status
             self.sessionState = sessionState
@@ -39,6 +41,7 @@ struct ChatSpeechFeature {
             self.preparedVoiceID = preparedVoiceID
             self.errorMessage = errorMessage
             self.isObservingSession = isObservingSession
+            self.currentAmplitude = currentAmplitude
         }
     }
 
@@ -53,6 +56,7 @@ struct ChatSpeechFeature {
         case playbackFinished(UUID?)
         case playbackFailed(CapabilityError)
         case preparedSelection(UUID, String)
+        case amplitudeUpdated(Double)
     }
 
     @Dependency(\.capabilitySessions) private var capabilitySessions
@@ -63,6 +67,7 @@ struct ChatSpeechFeature {
     private enum CancelID: Hashable {
         case session
         case playback
+        case amplitude
     }
 
     var body: some ReducerOf<Self> {
@@ -79,9 +84,11 @@ struct ChatSpeechFeature {
                 state.activeSynthesisID = nil
                 state.playbackKey = PlaybackKey()
                 state.errorMessage = nil
+                state.currentAmplitude = 0
                 return .merge(
                     .cancel(id: CancelID.session),
                     .cancel(id: CancelID.playback),
+                    .cancel(id: CancelID.amplitude),
                     stopPlayback()
                 )
 
@@ -91,8 +98,10 @@ struct ChatSpeechFeature {
                     state.status = .idle
                     state.activeSynthesisID = nil
                     state.playbackKey = PlaybackKey()
+                    state.currentAmplitude = 0
                     return .merge(
                         .cancel(id: CancelID.playback),
+                        .cancel(id: CancelID.amplitude),
                         stopPlayback()
                     )
                 }
@@ -109,8 +118,10 @@ struct ChatSpeechFeature {
                     state.status = .idle
                     state.activeSynthesisID = nil
                     state.playbackKey = PlaybackKey()
+                    state.currentAmplitude = 0
                     return .merge(
                         .cancel(id: CancelID.playback),
+                        .cancel(id: CancelID.amplitude),
                         stopPlayback()
                     )
                 }
@@ -123,8 +134,10 @@ struct ChatSpeechFeature {
                 state.status = .idle
                 state.activeSynthesisID = nil
                 state.playbackKey = PlaybackKey()
+                state.currentAmplitude = 0
                 return .merge(
                     .cancel(id: CancelID.playback),
+                    .cancel(id: CancelID.amplitude),
                     stopPlayback()
                 )
 
@@ -132,7 +145,7 @@ struct ChatSpeechFeature {
                 state.activeSynthesisID = synthesisID
                 state.status = .speaking
                 state.errorMessage = nil
-                return .none
+                return observeAmplitude()
 
             case let .ttsEvent(.failed(synthesisID, error)):
                 if state.activeSynthesisID == synthesisID {
@@ -141,7 +154,8 @@ struct ChatSpeechFeature {
                 state.playbackKey = PlaybackKey()
                 state.status = .idle
                 state.errorMessage = error.message
-                return .none
+                state.currentAmplitude = 0
+                return .cancel(id: CancelID.amplitude)
 
             case let .preparedSelection(providerID, voiceID):
                 state.preparedProviderID = providerID
@@ -154,13 +168,19 @@ struct ChatSpeechFeature {
                     state.status = .idle
                 }
                 state.playbackKey = PlaybackKey()
-                return .none
+                state.currentAmplitude = 0
+                return .cancel(id: CancelID.amplitude)
 
             case let .playbackFailed(error):
                 state.status = .idle
                 state.activeSynthesisID = nil
                 state.playbackKey = PlaybackKey()
                 state.errorMessage = error.message
+                state.currentAmplitude = 0
+                return .cancel(id: CancelID.amplitude)
+
+            case let .amplitudeUpdated(amplitude):
+                state.currentAmplitude = Self.clampAmplitude(amplitude)
                 return .none
             }
         }
@@ -168,6 +188,10 @@ struct ChatSpeechFeature {
 }
 
 private extension ChatSpeechFeature {
+    static func clampAmplitude(_ amplitude: Double) -> Double {
+        min(1, max(0, amplitude))
+    }
+
     func observeSessionState() -> Effect<Action> {
         .run { [capabilitySessions] send in
             let stream = capabilitySessions.observe(.tts, replayCurrent: true)
@@ -183,6 +207,19 @@ private extension ChatSpeechFeature {
         .run { [textToSpeech] _ in
             await textToSpeech.stop()
         }
+    }
+
+    func observeAmplitude() -> Effect<Action> {
+        .run { [textToSpeech] send in
+            let stream = textToSpeech.amplitudeStream()
+            for await sample in stream {
+                guard Task.isCancelled == false else { break }
+                await send(.amplitudeUpdated(sample))
+            }
+            guard Task.isCancelled == false else { return }
+            await send(.amplitudeUpdated(0))
+        }
+        .cancellable(id: CancelID.amplitude, cancelInFlight: true)
     }
 
     func play(text: String, conversationID _: UUID, messageID _: UUID?) -> Effect<Action> {
