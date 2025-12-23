@@ -11,8 +11,8 @@ struct ChatAudioInteractionView: View {
 
     var body: some View {
         ZStack {
-            AvatarView()
-            
+            AvatarView(gender: .male)
+
 //            if let status = statusContent {
 //                HStack {
 //                    Spacer()
@@ -35,7 +35,6 @@ struct ChatAudioInteractionView: View {
                 .frame(maxWidth: .infinity, alignment: .center)
             }
         }
-        .padding(.horizontal, 24)
     }
 
     private var trimmedError: String? {
