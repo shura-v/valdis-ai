@@ -6,6 +6,7 @@ struct ChatMessageRowView: View {
     let isSpeaking: Bool
     let availableWidth: CGFloat
     let onToggleSpeech: (() -> Void)?
+    private let userMessageMaxHeight: CGFloat = 400
 
     @State private var showToolbar: Bool = {
         #if os(iOS)
@@ -16,11 +17,8 @@ struct ChatMessageRowView: View {
     }()
     @State private var showCopyToast = false
     @State private var isUserHeightLimited = false
-    #if os(iOS)
-    @State private var isHoveringUserMessage = true
-    #else
-    @State private var isHoveringUserMessage = false
-    #endif
+    @State private var shouldShowUserHeightToggle = false
+    @State private var hasEvaluatedUserHeight = false
 
     init(
         message: MessageSnapshot,
@@ -69,42 +67,56 @@ struct ChatMessageRowView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
         case .user:
-            let leftPadding: CGFloat = isHoveringUserMessage ? 32 : 0;
+            let maxWidth = min(960.0, availableWidth) * 2 / 3
 
             HStack {
                 Spacer()
 
-                markdown(message.text)
-                    .padding(.vertical, 8)
-                    // Дополнительное пространство слева под кнопку 32pt только при наведении
-                    .padding(.leading, 12 + leftPadding)
-                    .padding(.trailing, 12)
-                    .background(.gray.opacity(0.2))
-                    .frame(maxWidth: min(960.0, availableWidth) * 2 / 3 + leftPadding, alignment: .trailing)
-                    .modifier(UserHeightLimitModifier(isLimited: isUserHeightLimited, maxHeight: 400))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .overlay(alignment: .leading) {
-                        if isHoveringUserMessage {
+                VStack {
+                    markdown(message.text)
+                        .padding(.vertical, 8)
+                        .padding(.horizontal, 12)
+                        .background(
                             GeometryReader { proxy in
-                                userHeightToggleButton(height: proxy.size.height)
-                                    .contentShape(Rectangle())
-                                    .transition(.opacity)
+                                Color.clear
+                                    .preference(key: UserMessageSizePreferenceKey.self, value: proxy.size)
                             }
+                        )
+                        .modifier(UserHeightLimitModifier(isLimited: isUserHeightLimited, maxHeight: userMessageMaxHeight))
+                        .onPreferenceChange(UserMessageSizePreferenceKey.self) { size in
+                            guard !hasEvaluatedUserHeight else { return }
+                            guard size.width.isFinite, size.height.isFinite, size.width >= 80 else { return }
+                            hasEvaluatedUserHeight = true
+                            let exceedsLimit = size.height > userMessageMaxHeight
+                            isUserHeightLimited = exceedsLimit
+                            shouldShowUserHeightToggle = exceedsLimit
                         }
+
+                    if shouldShowUserHeightToggle {
+                        userHeightToggleButton
+                            .frame(maxWidth: .infinity)
                     }
-                    .cornerRadius(12)
-            }
-            #if os(macOS)
-            .onHover { isHovering in
-                withAnimation(.easeInOut(duration: 0.15)) {
-                    isHoveringUserMessage = isHovering
                 }
+                .padding(0)
+                .fixedSize(horizontal: false, vertical: true)
+                .background(.gray.opacity(0.2))
+                .cornerRadius(12)
+                .frame(maxWidth: maxWidth, alignment: .trailing)
             }
-            #endif
         }
     }
 
     // MARK: - User Height Limit Modifier and Toggle Button
+    private struct UserMessageSizePreferenceKey: PreferenceKey {
+        static var defaultValue: CGSize { .zero }
+
+        static func reduce(value: inout CGSize, nextValue: () -> CGSize) {
+            let next = nextValue()
+            value.width = max(value.width, next.width)
+            value.height = max(value.height, next.height)
+        }
+    }
+
     private struct UserHeightLimitModifier: ViewModifier {
         let isLimited: Bool
         let maxHeight: CGFloat
@@ -120,16 +132,18 @@ struct ChatMessageRowView: View {
         }
     }
 
-    @ViewBuilder
-    private func userHeightToggleButton(height: CGFloat) -> some View {
+    private var userHeightToggleButton: some View {
         Button(action: { isUserHeightLimited.toggle() }) {
-            Image(systemName: isUserHeightLimited ? "arrow.down.to.line.compact" : "arrow.up.to.line.compact")
-                .font(.system(size: 10, weight: .bold))
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            HStack {
+                Spacer()
+                Image(systemName: isUserHeightLimited ? "arrow.down" : "arrow.up")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(.secondary)
+                Spacer()
+            }
         }
         .buttonStyle(.bordered)
-        .frame(width: 32, height: height)
+        .frame(maxWidth: .infinity)
     }
 
 

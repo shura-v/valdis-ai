@@ -1,3 +1,7 @@
+## 2025-12-23 14:32 – User message height toggle
+
+- Collapse user messages by default when their initial height exceeds 400 pt, show the toggle only in that case, and stretch the toggle button across the bubble width.
+
 ## 2025-12-23 13:35 – STT model change resets recording
 
 - Clear Whisper STT’s active transcription state when ending a recording so switching the transcription model while recording no longer triggers “Recording already in progress” errors.
