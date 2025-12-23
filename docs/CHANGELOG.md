@@ -1,6 +1,7 @@
-## 2025-12-23 01:59 – Avatar control task
+## 2025-12-23 01:59 – Avatar control surface
 
-- Added a task doc for defining the Avatar control surface (protocol + blendshape profile + TCA/Observable integration) with speak/smile channels and future camera controls.
+- Implemented the Avatar control surface (protocol + blendshape profile) with speak/smile aggregation, animation selection, and a TCA-friendly client/injection path in AvatarView.
+- Bundled RealityKit assets into the ValdisRealityContent package so `Bundle.module` resolves under SwiftPM and added AvatarBlendProfile unit tests; documented the control task with future camera hooks in `docs/tasks/avatar-control.md`.
 
 ## 2025-12-22 20:06 – Avatar camera framing fix
 
