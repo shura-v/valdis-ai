@@ -34,14 +34,14 @@ struct AvatarView: View {
 
         /// Aim height along the avatar (0 = feet, 1 = top of head).
         /// Lower than the camera height so the head sits higher in frame while the avatar still "looks" at the camera position.
-        static let aimHeightFactor: Float = 0.76
+        static let aimHeightFactor: Float = 0.72
 
         /// Small safety margin to avoid clipping while still filling the viewport height.
         static let framingMarginFactor: Float = 0.02
         /// Virtual camera field of view.
         static let cameraFovDegrees: Float = 42
         /// Extra distance multiplier so the avatar comfortably fits in frame (keep >= 1 to avoid clipping).
-        static let cameraDistanceMultiplier: Float = 0.35
+        static let cameraDistanceMultiplier: Float = 0.42
         static let initialAnimation: AvatarAnimation = .idle
 
         /// Minimal: keep mouth slightly open (0...1). Works because idle export no longer writes blendshape channels.
