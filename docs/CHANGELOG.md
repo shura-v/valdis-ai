@@ -1,6 +1,34 @@
+## 2025-12-25 03:51 – Apple Foundation task progress
+
+- Marked the Apple Foundation LLM capability checkbox as done and linked the glue follow-up task.
+
+## 2025-12-25 03:50 – LLM glue task moved to active
+
+- Moved the LLM glue orchestration task from backlog into `docs/tasks` for immediate follow-up.
+
+## 2025-12-25 03:50 – LLM glue refactor task
+
+- Added a backlog task to extract shared LLM orchestration glue without integrating LangGraph yet.
+
+## 2025-12-25 03:39 – Apple Foundation LLM capability
+
+- Added `AppleFoundationLlmCapability` with Foundation Models streaming, prompt orchestration, and cancellation/error handling.
+
+## 2025-12-25 03:11 – Apple Foundation docs page
+
+- Added `docs/apple-foundation.md` with official links, examples, and WWDC references.
+
+## 2025-12-25 03:10 – Apple Foundation docs references
+
+- Added Foundation Models documentation and example links to the Apple Foundation LLM task.
+
+## 2025-12-25 02:49 – Apple Foundation default gating
+
+- Clarified that Apple Foundation LLM becomes the default only when Apple Intelligence is enabled; otherwise fall back to Ollama.
+
 ## 2025-12-25 02:42 – Raise OS minimums for Foundation Models
 
-- Updated docs to target macOS 26 / iOS 26 minimums and note Apple Foundation LLM as the default provider once implemented.
+- Updated docs to target macOS 26 / iOS 26 minimums and note Apple Foundation LLM as the default provider when Apple Intelligence is enabled.
 
 ## 2025-12-25 02:34 – Apple Foundation LLM task
 
