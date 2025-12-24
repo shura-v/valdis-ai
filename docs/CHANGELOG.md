@@ -1,3 +1,7 @@
+## 2025-12-24 15:57 – TTS voice change avatar refresh
+
+- Subscribe to TTS voice changes and update the avatar selection via AvatarControl randomization.
+
 ## 2025-12-24 08:16 – AvatarGender moved to domain
 
 - Moved `AvatarGender` into domain types for reuse across components.
