@@ -1,3 +1,35 @@
+## 2025-12-24 07:52 – Avatar blendshape exact matching
+
+- Removed lowercasing in avatar blendshape lookups so names match case exactly; updated defaults and tests accordingly.
+
+## 2025-12-24 07:49 – Avatar shape key comments
+
+- Documented the mouth shape key mapping for the avatar blend profile defaults.
+
+## 2025-12-24 07:48 – Avatar smoothing factor inversion
+
+- Inverted the smoothing formula so a 0 factor yields the sharpest response and higher values smooth more.
+
+## 2025-12-24 07:45 – Avatar lip smoothing factor
+
+- Increased the speak smoothing factor to 0.8 for faster, less damped mouth updates.
+
+## 2025-12-24 06:48 – Avatar lip smoothing fix
+
+- Close the mouth immediately when amplitude hits zero and lighten the smoothing factor so speech motion stays visible.
+
+## 2025-12-24 06:33 – Avatar lip smoothing
+
+- Added a light smoothing pass to the avatar speak level so mouth blendshapes update less abruptly.
+
+## 2025-12-24 06:31 – Avatar teeth default weights
+
+- Restored teeth blendshape keys in the default avatar profile at 0.3 intensity for mouth open/smile.
+
+## 2025-12-24 06:11 – Avatar mouth shapes exclude teeth
+
+- Dropped the teeth blendshape keys from the default avatar blend profile so mouth tests only drive head meshes.
+
 ## 2025-12-23 14:32 – User message height toggle
 
 - Collapse user messages by default when their initial height exceeds 400 pt, show the toggle only in that case, and stretch the toggle button across the bubble width.

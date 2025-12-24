@@ -34,11 +34,11 @@ struct ChatBannerView: View {
                 Image(systemName: iconName)
             }
             Text(message)
-            Spacer(minLength: 0)
         }
         .padding(.vertical, 12)
         .padding(.horizontal, 12)
         .font(.system(size: 15))
+        .fixedSize(horizontal: true, vertical: false)
         .foregroundStyle(style.foreground)
         .background(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
