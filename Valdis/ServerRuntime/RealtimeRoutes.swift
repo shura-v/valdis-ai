@@ -331,7 +331,8 @@ final class RealtimeRoutes: @unchecked Sendable {
             params: nil,
             source: .realtime,
             requestID: resolvedEvent.request_id,
-            responseID: nil
+            responseID: nil,
+            promptMode: resolvedEvent.create_response?.prompt_mode ?? .text
         )
 
         do {
