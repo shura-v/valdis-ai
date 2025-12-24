@@ -157,6 +157,9 @@ private struct ChatAudioInteractionRenderer: View {
     @Query private var conversation: [Conversation]
     @State private var speechStatus: ChatSpeechFeature.State.Status
     @State private var speakAmplitude: Double
+    @State private var avatarVoiceID: String? = nil
+    @State private var avatarGender: AvatarGender = .unknown
+    @StateObject private var avatarControl: AvatarControl
 
     init(
         store: StoreOf<ChatAudioFeature>,
@@ -170,6 +173,7 @@ private struct ChatAudioInteractionRenderer: View {
         self.conversationId = conversationId
         self._speechStatus = State(initialValue: speechStore.withState(\.status))
         self._speakAmplitude = State(initialValue: speechStore.withState(\.currentAmplitude))
+        self._avatarControl = StateObject(wrappedValue: AvatarControl())
 
         if let conversationId {
             _conversation = Query(
@@ -183,9 +187,9 @@ private struct ChatAudioInteractionRenderer: View {
     }
 
     var body: some View {
-        let avatarGender = resolveAvatarGender()
         ChatAudioInteractionView(
             avatarGender: avatarGender,
+            avatarControl: avatarControl,
             isRecording: store.recording.isRecording,
             isPreparing: store.isPreparing,
             errorMessage: store.error,
@@ -206,6 +210,7 @@ private struct ChatAudioInteractionRenderer: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear {
             store.send(.onAppear)
+            updateAvatarForVoice()
         }
         .onDisappear {
             store.send(.onDisappear)
@@ -219,26 +224,43 @@ private struct ChatAudioInteractionRenderer: View {
         .onReceive(speechStore.publisher.currentAmplitude.removeDuplicates()) { amplitude in
             speakAmplitude = amplitude
         }
+        .onReceive(
+            capabilityStore.publisher
+                .map { $0.selection(for: .tts)?.resourceID }
+                .removeDuplicates()
+        ) { _ in
+            updateAvatarForVoice()
+        }
+        .onReceive(speechStore.publisher.preparedVoiceID.removeDuplicates()) { _ in
+            updateAvatarForVoice()
+        }
+        .onReceive(speechStore.publisher.sessionState.removeDuplicates()) { _ in
+            updateAvatarForVoice()
+        }
     }
 
     private var currentConversationState: ConversationState {
         conversation.first?.state ?? .idle
     }
 
-    private func resolveAvatarGender() -> AvatarGender? {
+    private func updateAvatarForVoice() {
         let selection = capabilityStore.withState { $0.selection(for: .tts) }
         let preparedVoiceID = speechStore.withState(\.preparedVoiceID)
         let inventory = speechStore.withState { $0.sessionState?.inventory ?? [] }
-        let selectedVoiceID: String?
+        let resolvedVoiceID: String?
         if let selectionID = selection?.resourceID, selectionID.isEmpty == false {
-            selectedVoiceID = selectionID
+            resolvedVoiceID = selectionID
         } else if let preparedID = preparedVoiceID, preparedID.isEmpty == false {
-            selectedVoiceID = preparedID
+            resolvedVoiceID = preparedID
         } else {
-            selectedVoiceID = nil
+            resolvedVoiceID = nil
         }
-        let voiceGender = CapabilityInventoryItem.voiceGender(forVoiceID: selectedVoiceID, in: inventory)
-        return voiceGender?.avatarGender
+        let voiceGender = CapabilityInventoryItem.voiceGender(forVoiceID: resolvedVoiceID, in: inventory)
+        let resolvedGender = voiceGender?.avatarGender ?? .unknown
+        guard resolvedVoiceID != avatarVoiceID || resolvedGender != avatarGender else { return }
+        avatarVoiceID = resolvedVoiceID
+        avatarGender = resolvedGender
+        avatarControl.setRandomAvatar(for: resolvedGender)
     }
 
     private func handleConversationStateChange(

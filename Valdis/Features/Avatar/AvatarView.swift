@@ -34,13 +34,7 @@ import RealityKit
 import ValdisRealityContent
 
 struct AvatarView: View {
-    private static let avatarsByGender: [AvatarGender: [String]] = [
-        .female: ["f-asian-dress"],
-        .male: ["m-casual-glasses"],
-        .unknown: ["n-bear"]
-    ]
-
-    private let avatarName: String
+    private let fallbackAvatarName: String
     private let logger: Logger
     private let speakLevel: Float
     @StateObject private var control: AvatarControl
@@ -76,7 +70,7 @@ struct AvatarView: View {
     ) {
         let logger = Logger(label: "Avatar.AvatarView")
         self.logger = logger
-        self.avatarName = AvatarView.resolveAvatar(
+        self.fallbackAvatarName = AvatarControl.resolveAvatar(
             gender: gender,
             avatarName: avatarName,
             logger: logger
@@ -89,6 +83,7 @@ struct AvatarView: View {
     @State private var bundleEntries: [String] = []
 
     var body: some View {
+        let activeAvatarName = control.avatarName ?? fallbackAvatarName
         Group {
             if let loadError {
                 Text(loadError)
@@ -106,7 +101,10 @@ struct AvatarView: View {
                 RealityView { content in
                     do {
                         content.camera = .virtual
-                        let entity = try await Entity(named: "\(avatarName)/main", in: valdisRealityContentBundle)
+                        let entity = try await Entity(
+                            named: "\(activeAvatarName)/main",
+                            in: valdisRealityContentBundle
+                        )
 
                         let anchor = makeWorldAnchor(with: entity)
                         let root = entity.children.first(where: { $0.name == "root" }) ?? entity
@@ -128,7 +126,7 @@ struct AvatarView: View {
                         await MainActor.run {
                             logger.error(
                                 "Failed to load avatar entity",
-                                metadata: ["error": "\(error)", "asset": "\(avatarName)"]
+                                metadata: ["error": "\(error)", "asset": "\(activeAvatarName)"]
                             )
                             loadError = error.localizedDescription
                         }
@@ -136,48 +134,18 @@ struct AvatarView: View {
                 }
             }
         }
+        .id(activeAvatarName)
         .frame(maxHeight: .infinity)
+        .onChange(of: activeAvatarName) { _, _ in
+            loadError = nil
+            bundleEntries = []
+        }
         .onChange(of: speakLevel) { _, newValue in
             control.setSpeak(level: newValue)
         }
     }
 
     // MARK: - RealityKit helpers
-
-    private static func resolveAvatar(
-        gender: AvatarGender?,
-        avatarName: String?,
-        logger: Logger
-    ) -> String {
-        if let avatarName {
-            return avatarName
-        }
-
-        if let gender {
-            return randomAvatar(for: gender, logger: logger)
-        }
-
-        return randomAvatar(for: .unknown, logger: logger)
-    }
-
-    private static func randomAvatar(for gender: AvatarGender, logger: Logger) -> String {
-        if let name = avatarsByGender[gender]?.randomElement() {
-            return name
-        }
-
-        logger.warning(
-            "No avatars configured for gender; falling back to unknown pool",
-            metadata: ["gender": "\(gender)"]
-        )
-
-        if let fallback = avatarsByGender[.unknown]?.randomElement() {
-            return fallback
-        }
-
-        let anyAvatar = avatarsByGender.values.flatMap { $0 }.first ?? ""
-        logger.error("Avatar catalog is empty; returning first available if any")
-        return anyAvatar
-    }
 
     private func makeWorldAnchor(with root: Entity) -> AnchorEntity {
         let anchor = AnchorEntity(world: .zero)
