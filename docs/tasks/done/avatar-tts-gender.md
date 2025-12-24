@@ -8,8 +8,8 @@ Goal: derive avatar gender from the selected TTS voice by storing a normalized g
 - Use the selected `voiceID` to find the matching inventory voice and pass its gender into `AvatarView`.
 
 ## Checklist
-- [ ] Add a `TTSVoiceGender` enum (or reuse an existing shared enum) with `.female/.male/.unknown`.
-- [ ] Store normalized gender on `TTSVoice` and persist through inventory.
-- [ ] Map Apple TTS voice metadata into the normalized gender; set `.unknown` when missing.
-- [ ] Update selection/voice lookup to hand gender into `AvatarView` via the audio UI.
-- [ ] Add/update tests covering gender mapping and voice lookup.
+- [x] Add a `TTSVoiceGender` enum (or reuse an existing shared enum) with `.female/.male/.unknown`.
+- [x] Store normalized gender on `TTSVoice` and persist through inventory.
+- [x] Map Apple TTS voice metadata into the normalized gender; set `.unknown` when missing.
+- [x] Update selection/voice lookup to hand gender into `AvatarView` via the audio UI.
+- [x] Add/update tests covering gender mapping and voice lookup.
