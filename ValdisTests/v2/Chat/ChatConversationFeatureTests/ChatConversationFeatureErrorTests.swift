@@ -26,6 +26,7 @@ final class ChatConversationFeatureErrorTests: XCTestCase {
             stage: { _ in },
             submit: { _ in throw error },
             resumeResponse: { _ in },
+            cancelActiveInference: { _ in },
             handleMessageCreated: { _ in },
             handleMessageUpdated: { _ in },
             handleConversationCreated: { _ in },

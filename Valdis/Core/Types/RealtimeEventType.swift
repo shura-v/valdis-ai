@@ -18,6 +18,7 @@ enum RealtimeEventType: String, Codable {
     case providerProbeRequest = "provider.probe.request"
     case providerTagsRequest = "provider.tags.request"
     case conversationResponseCreate = "conversation.response.create"
+    case conversationResponseCancel = "conversation.response.cancel"
 
     // outbound (server → client)
     case error = "error"
@@ -256,6 +257,16 @@ struct ConversationResponseCreateEvent: RealtimeEvent {
         self.model = model
         self.params = params
         self.prompt_mode = prompt_mode
+    }
+}
+
+struct ConversationResponseCancelRequestEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.conversationResponseCancel
+
+    let conversation_id: UUID
+
+    init(conversation_id: UUID) {
+        self.conversation_id = conversation_id
     }
 }
 

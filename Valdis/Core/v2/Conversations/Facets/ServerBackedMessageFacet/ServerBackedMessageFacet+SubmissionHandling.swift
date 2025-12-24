@@ -113,6 +113,37 @@ extension ServerBackedMessageFacet {
         }
     }
 
+    internal func cancelActiveInference(conversationId: UUID) async {
+        guard let active = activeInferencesByConversation[conversationId] else { return }
+        logger.info(
+            "Stop inference requested",
+            metadata: conversationMetadata(
+                conversationId,
+                extra: ["responseId": uuidMetadata(active.responseID)]
+            )
+        )
+        do {
+            try await inferenceSessions.cancelInference(
+                InferenceCancellation(
+                    sessionState: active.sessionState,
+                    conversationID: conversationId,
+                    responseID: active.responseID
+                )
+            )
+        } catch {
+            logger.warning(
+                "Failed to cancel inference",
+                metadata: conversationMetadata(
+                    conversationId,
+                    extra: [
+                        "responseId": uuidMetadata(active.responseID),
+                        "error": .string(String(describing: error))
+                    ]
+                )
+            )
+        }
+    }
+
     internal func submit(_ request: ServerBackedMessageSubmitRequest) async throws -> ServerBackedMessageSubmitResult {
         guard request.items.isEmpty == false else {
             return ServerBackedMessageSubmitResult(messageIDs: [])
@@ -189,6 +220,11 @@ extension ServerBackedMessageFacet {
             )
             return try await inferenceSessions.runInference(command)
         }
+        trackActiveInference(
+            conversationId: request.conversationID,
+            responseId: request.responseID,
+            sessionState: sessionState
+        )
         logger.info(
             "Submit request enqueued",
             metadata: conversationMetadata(
@@ -277,6 +313,11 @@ extension ServerBackedMessageFacet {
             )
             return try await inferenceSessions.resumeInference(command)
         }
+        trackActiveInference(
+            conversationId: request.conversationID,
+            responseId: request.responseID,
+            sessionState: sessionState
+        )
 
         let trackingRequest = ServerBackedMessageSubmitRequest(
             provider: request.provider,
@@ -289,6 +330,29 @@ extension ServerBackedMessageFacet {
             promptMode: request.promptMode
         )
         observeInferenceResult(task: inferenceTask, request: trackingRequest)
+    }
+
+    internal func trackActiveInference(
+        conversationId: UUID,
+        responseId: UUID,
+        sessionState: SessionState
+    ) {
+        activeInferencesByConversation[conversationId] = ActiveInference(
+            responseID: responseId,
+            sessionState: sessionState
+        )
+    }
+
+    internal func clearActiveInference(
+        conversationId: UUID,
+        responseId: UUID?
+    ) {
+        guard let responseId else {
+            activeInferencesByConversation.removeValue(forKey: conversationId)
+            return
+        }
+        guard activeInferencesByConversation[conversationId]?.responseID == responseId else { return }
+        activeInferencesByConversation.removeValue(forKey: conversationId)
     }
 
     internal func handleSubmissionFailure(

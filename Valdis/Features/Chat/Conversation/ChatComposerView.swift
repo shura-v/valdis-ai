@@ -5,7 +5,9 @@ struct ChatComposerView: View {
     @Binding var interaction: ChatInteractionMode
     @Environment(\.colorScheme) private var colorScheme
 
+    var isStopEnabled: Bool
     var onSend: () -> Void
+    var onStop: () -> Void
 
     @FocusState private var isFocused: Bool
 
@@ -24,8 +26,11 @@ struct ChatComposerView: View {
             )
             .focused($isFocused)
 
-            HStack(alignment: .bottom, spacing: 0) {
+            HStack(alignment: .bottom, spacing: 8) {
                 Spacer(minLength: 0)
+                if isStopEnabled {
+                    stopButton
+                }
                 mainButton
             }
         }
@@ -81,5 +86,20 @@ struct ChatComposerView: View {
         .buttonStyle(.borderedProminent)
         .accessibilityLabel(text.isEmpty ? "Audio" : "Send message")
         .help(text.isEmpty ? "Switch to audio chat" : "Send message")
+    }
+
+    private var stopButton: some View {
+        Button(action: onStop) {
+            Image(systemName: "stop.fill")
+                .frame(width: 24, height: 24)
+                .font(.system(size: 16, weight: .semibold))
+        }
+        .buttonBorderShape(.circle)
+        .clipShape(.circle)
+        .buttonStyle(.bordered)
+        .tint(.orange)
+        .disabled(!isStopEnabled)
+        .accessibilityLabel("Stop response")
+        .help("Stop response")
     }
 }

@@ -48,6 +48,7 @@ struct LocalMessageFacetClient: Sendable {
     var ingest: @Sendable (_ request: LocalMessageRequest) async throws -> Void
     var startResponse: @Sendable (_ request: LocalMessageRequest) async throws -> Void
     var submit: @Sendable (_ request: LocalMessageRequest) async throws -> Void
+    var cancelActiveInference: @Sendable (_ conversationID: UUID) async -> Void
 }
 
 extension LocalMessageFacetClient {
@@ -60,13 +61,17 @@ extension LocalMessageFacetClient {
         },
         submit: { _ in
             XCTFail("LocalMessageFacetClient.submit is unimplemented")
+        },
+        cancelActiveInference: { _ in
+            XCTFail("LocalMessageFacetClient.cancelActiveInference is unimplemented")
         }
     )
 
     static let testValue = Self(
         ingest: { _ in },
         startResponse: { _ in },
-        submit: { _ in }
+        submit: { _ in },
+        cancelActiveInference: { _ in }
     )
 
     static func live(facet: LocalMessageFacet) -> Self {
@@ -79,6 +84,9 @@ extension LocalMessageFacetClient {
             },
             submit: { request in
                 try await facet.submit(request)
+            },
+            cancelActiveInference: { conversationID in
+                await facet.cancelActiveInference(conversationId: conversationID)
             }
         )
     }

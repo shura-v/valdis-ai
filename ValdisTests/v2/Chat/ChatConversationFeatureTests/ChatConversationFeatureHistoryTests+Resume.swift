@@ -83,7 +83,8 @@ extension ChatConversationFeatureHistoryTests {
                 startResponse: { request in
                     startRequests.withValue { $0.append(request) }
                 },
-                submit: { _ in }
+                submit: { _ in },
+                cancelActiveInference: { _ in }
             )
             $0.uuid = IdGenerator {
                 uuidValues.withValue { $0.removeFirst() }
@@ -355,6 +356,7 @@ extension ChatConversationFeatureHistoryTests {
                 await resumeRecorder.record(request)
                 resumeExpectation.fulfill()
             },
+            cancelActiveInference: { _ in },
             handleMessageCreated: { _ in },
             handleMessageUpdated: { _ in },
             handleConversationCreated: { _ in },
@@ -499,6 +501,7 @@ extension ChatConversationFeatureHistoryTests {
                 throw InferenceSessionsError.sessionUnavailable(.llm)
             },
             resumeResponse: { _ in },
+            cancelActiveInference: { _ in },
             handleMessageCreated: { _ in },
             handleMessageUpdated: { _ in },
             handleConversationCreated: { _ in },
@@ -592,6 +595,7 @@ extension ChatConversationFeatureHistoryTests {
                 throw InferenceSessionsError.sessionNotConnected(.llm)
             },
             resumeResponse: { _ in },
+            cancelActiveInference: { _ in },
             handleMessageCreated: { _ in },
             handleMessageUpdated: { _ in },
             handleConversationCreated: { _ in },
@@ -721,6 +725,7 @@ extension ChatConversationFeatureHistoryTests {
                 return ServerBackedMessageSubmitResult(messageIDs: request.items.map(\.id))
             },
             resumeResponse: { _ in },
+            cancelActiveInference: { _ in },
             handleMessageCreated: { _ in },
             handleMessageUpdated: { _ in },
             handleConversationCreated: { _ in },
@@ -842,6 +847,7 @@ extension ChatConversationFeatureHistoryTests {
                 return ServerBackedMessageSubmitResult(messageIDs: request.items.map(\.id))
             },
             resumeResponse: { _ in },
+            cancelActiveInference: { _ in },
             handleMessageCreated: { _ in },
             handleMessageUpdated: { _ in },
             handleConversationCreated: { _ in },
@@ -964,6 +970,7 @@ extension ChatConversationFeatureHistoryTests {
                 return ServerBackedMessageSubmitResult(messageIDs: request.items.map(\.id))
             },
             resumeResponse: { _ in },
+            cancelActiveInference: { _ in },
             handleMessageCreated: { _ in },
             handleMessageUpdated: { _ in },
             handleConversationCreated: { _ in },

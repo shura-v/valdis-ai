@@ -10,6 +10,7 @@ struct ChatAudioInteractionView: View {
     var isAssistantSpeaking: Bool
     var speakAmplitude: Double
     var onToggleRecording: () -> Void
+    var onStopInference: () -> Void
     var onCancelTap: () -> Void
 
     var body: some View {
@@ -34,7 +35,9 @@ struct ChatAudioInteractionView: View {
                 ChatAudioInteractionControls(
                     isRecording: isRecording,
                     isBusy: isPreparing,
+                    isStopEnabled: isStopEnabled,
                     onToggleRecording: onToggleRecording,
+                    onStopInference: onStopInference,
                     onCancelTap: onCancelTap
                 )
                 .frame(maxWidth: .infinity, alignment: .center)
@@ -74,17 +77,27 @@ struct ChatAudioInteractionView: View {
             return (text, .status(color: .red))
         }
     }
+
+    private var isStopEnabled: Bool {
+        if isAssistantSpeaking {
+            return true
+        }
+        return conversationState == .streaming
+    }
 }
 
 private struct ChatAudioInteractionControls: View {
     var isRecording: Bool
     var isBusy: Bool
+    var isStopEnabled: Bool
     var onToggleRecording: () -> Void
+    var onStopInference: () -> Void
     var onCancelTap: () -> Void
 
     var body: some View {
         HStack(spacing: 12) {
             micButton
+            stopButton
             closeButton
         }
         .padding(.horizontal, 16)
@@ -105,6 +118,22 @@ private struct ChatAudioInteractionControls: View {
         )
         .disabled(isBusy)
         .accessibilityLabel(isRecording ? "Stop voice input" : "Start voice input")
+    }
+
+    var stopButton: some View {
+        Button(action: onStopInference) {
+            Image(systemName: "stop.fill")
+                .accessibilityHidden(true)
+        }
+        .buttonStyle(
+            CircleButtonStyle(
+                color: isStopEnabled ? .orange : .gray.opacity(0.4),
+                size: 48,
+                fontSize: 16
+            )
+        )
+        .disabled(!isStopEnabled)
+        .accessibilityLabel("Stop response")
     }
 
     var closeButton: some View {

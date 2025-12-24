@@ -1,6 +1,19 @@
+## 2025-12-24 19:02 – Realtime cancel request
+
+- Added `conversation.response.cancel` websocket request to stop server-backed inference by conversation ID.
+- Routed cancel requests on the Mac host to `LocalMessageFacet.cancelActiveInference`.
+
+## 2025-12-24 16:40 – Stop inference controls
+
+- Added stop buttons in text/audio chat, wiring inference cancellation and audio TTS shutdown.
+
 ## 2025-12-24 15:57 – TTS voice change avatar refresh
 
 - Subscribe to TTS voice changes and update the avatar selection via AvatarControl randomization.
+
+## 2025-12-24 11:51 – Important TODO tasks
+
+- Added tasks for inference stop controls in text/audio modes and Whisper service-phrase filtering.
 
 ## 2025-12-24 08:16 – AvatarGender moved to domain
 
