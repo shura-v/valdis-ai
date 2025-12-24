@@ -193,7 +193,8 @@ struct ChatAudioFeature {
                     ]
                 )
                 state.error = nil
-                guard let message = snapshot.text.nonEmpty else {
+                let message = snapshot.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard message.isEmpty == false else {
                     return .none
                 }
                 state.previewText = message
@@ -640,5 +641,4 @@ private extension ChatAudioFeature {
     enum RecordingPreparationError: Error {
         case missingModelSelection
     }
-
 }

@@ -7,6 +7,7 @@ struct ServerBackedMessageStageRequest: Sendable, Equatable {
     var conversationID: UUID
     var messageID: UUID
     var text: String
+    var origin: MessageOrigin
     var createdAt: Date
     var isNewConversation: Bool
 
@@ -15,6 +16,7 @@ struct ServerBackedMessageStageRequest: Sendable, Equatable {
         conversationID: UUID,
         messageID: UUID,
         text: String,
+        origin: MessageOrigin = .text,
         createdAt: Date,
         isNewConversation: Bool
     ) {
@@ -22,6 +24,7 @@ struct ServerBackedMessageStageRequest: Sendable, Equatable {
         self.conversationID = conversationID
         self.messageID = messageID
         self.text = text
+        self.origin = origin
         self.createdAt = createdAt
         self.isNewConversation = isNewConversation
     }
