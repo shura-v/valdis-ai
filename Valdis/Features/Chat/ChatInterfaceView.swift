@@ -152,6 +152,7 @@ private struct ChatAudioInteractionRenderer: View {
     let conversationId: UUID?
 
     @EnvironmentObject private var chatRootStore: StoreOf<ChatRootFeature>
+    @EnvironmentObject private var capabilityStore: StoreOf<CapabilityStore>
 
     @Query private var conversation: [Conversation]
     @State private var speechStatus: ChatSpeechFeature.State.Status
@@ -182,7 +183,9 @@ private struct ChatAudioInteractionRenderer: View {
     }
 
     var body: some View {
+        let avatarGender = resolveAvatarGender()
         ChatAudioInteractionView(
+            avatarGender: avatarGender,
             isRecording: store.recording.isRecording,
             isPreparing: store.isPreparing,
             errorMessage: store.error,
@@ -220,6 +223,22 @@ private struct ChatAudioInteractionRenderer: View {
 
     private var currentConversationState: ConversationState {
         conversation.first?.state ?? .idle
+    }
+
+    private func resolveAvatarGender() -> AvatarGender? {
+        let selection = capabilityStore.withState { $0.selection(for: .tts) }
+        let preparedVoiceID = speechStore.withState(\.preparedVoiceID)
+        let inventory = speechStore.withState { $0.sessionState?.inventory ?? [] }
+        let selectedVoiceID: String?
+        if let selectionID = selection?.resourceID, selectionID.isEmpty == false {
+            selectedVoiceID = selectionID
+        } else if let preparedID = preparedVoiceID, preparedID.isEmpty == false {
+            selectedVoiceID = preparedID
+        } else {
+            selectedVoiceID = nil
+        }
+        let voiceGender = CapabilityInventoryItem.voiceGender(forVoiceID: selectedVoiceID, in: inventory)
+        return voiceGender?.avatarGender
     }
 
     private func handleConversationStateChange(
