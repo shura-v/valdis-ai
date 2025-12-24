@@ -101,6 +101,7 @@ struct ServerBackedMessageFacetClient: Sendable {
     var stage: @Sendable (_ request: ServerBackedMessageStageRequest) async throws -> Void
     var submit: @Sendable (_ request: ServerBackedMessageSubmitRequest) async throws -> ServerBackedMessageSubmitResult
     var resumeResponse: @Sendable (_ request: ServerBackedResponseResumeRequest) async throws -> Void
+    var cancelActiveInference: @Sendable (_ conversationID: UUID) async -> Void
     var handleMessageCreated: @Sendable (_ event: ConversationItemAddedEvent) async -> Void
     var handleMessageUpdated: @Sendable (_ event: ConversationItemUpdatedEvent) async -> Void
     var handleConversationCreated: @Sendable (_ event: ConversationCreatedEvent) async -> Void
@@ -119,6 +120,9 @@ extension ServerBackedMessageFacetClient {
         },
         resumeResponse: { _ in
             XCTFail("ServerBackedMessageFacetClient.resumeResponse is unimplemented")
+        },
+        cancelActiveInference: { _ in
+            XCTFail("ServerBackedMessageFacetClient.cancelActiveInference is unimplemented")
         },
         handleMessageCreated: { _ in
             XCTFail("ServerBackedMessageFacetClient.handleMessageCreated is unimplemented")
@@ -143,6 +147,7 @@ extension ServerBackedMessageFacetClient {
             ServerBackedMessageSubmitResult(messageIDs: request.items.map(\.id))
         },
         resumeResponse: { _ in },
+        cancelActiveInference: { _ in },
         handleMessageCreated: { _ in },
         handleMessageUpdated: { _ in },
         handleConversationCreated: { _ in },
@@ -160,6 +165,9 @@ extension ServerBackedMessageFacetClient {
             },
             resumeResponse: { request in
                 try await facet.resumeResponse(request)
+            },
+            cancelActiveInference: { conversationID in
+                await facet.cancelActiveInference(conversationId: conversationID)
             },
             handleMessageCreated: { event in
                 await facet.handleMessageCreated(event)

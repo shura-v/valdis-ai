@@ -52,7 +52,8 @@ final class ChatConversationFeatureFlushTests: XCTestCase {
             startResponse: { request in
                 starts.withValue { $0.append(request) }
             },
-            submit: { _ in }
+            submit: { _ in },
+            cancelActiveInference: { _ in }
         )
 
         var messagesClient = MessagesClient.testValue
@@ -139,6 +140,7 @@ final class ChatConversationFeatureFlushTests: XCTestCase {
                 return ServerBackedMessageSubmitResult(messageIDs: [])
             },
             resumeResponse: { _ in },
+            cancelActiveInference: { _ in },
             handleMessageCreated: { _ in },
             handleMessageUpdated: { _ in },
             handleConversationCreated: { _ in },
@@ -338,6 +340,7 @@ final class ChatConversationFeatureFlushTests: XCTestCase {
                 return ServerBackedMessageSubmitResult(messageIDs: [])
             },
             resumeResponse: { _ in },
+            cancelActiveInference: { _ in },
             handleMessageCreated: { _ in },
             handleMessageUpdated: { _ in },
             handleConversationCreated: { _ in },

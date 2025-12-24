@@ -19,10 +19,18 @@ extension ServerBackedMessageFacet {
                 await self.handleInferenceResult(result, request: request)
             } catch is CancellationError {
                 await self.handleSubmissionCancellation(conversationId: request.conversationID)
+                await self.clearActiveInference(
+                    conversationId: request.conversationID,
+                    responseId: request.responseID
+                )
             } catch {
                 await self.handleSubmissionFailure(
                     conversationId: request.conversationID,
                     error: error
+                )
+                await self.clearActiveInference(
+                    conversationId: request.conversationID,
+                    responseId: request.responseID
                 )
             }
             await self.removeObserver(responseID: request.responseID)
@@ -70,6 +78,10 @@ extension ServerBackedMessageFacet {
             await handleCompletion(
                 conversationId: completion.conversationID
             )
+            clearActiveInference(
+                conversationId: completion.conversationID,
+                responseId: request.responseID
+            )
 
         case let .failed(payload):
             logger.error(
@@ -86,6 +98,10 @@ extension ServerBackedMessageFacet {
                 conversationId: payload.conversationID,
                 error: RemoteInferenceError(message: payload.error.message)
             )
+            clearActiveInference(
+                conversationId: payload.conversationID,
+                responseId: request.responseID
+            )
 
         case let .cancelled(payload):
             guard payload.conversationID == request.conversationID else { return }
@@ -99,6 +115,10 @@ extension ServerBackedMessageFacet {
                 )
             )
             await handleSubmissionCancellation(conversationId: payload.conversationID)
+            clearActiveInference(
+                conversationId: payload.conversationID,
+                responseId: request.responseID
+            )
         }
     }
 
@@ -119,6 +139,7 @@ extension ServerBackedMessageFacet {
         let lostConnection = previousState.isConnected && state.isConnected == false
         guard providerChanged || lostConnection else { return }
 
+        activeInferencesByConversation.removeAll()
         if providerChanged {
             logger.info(
                 "Provider changed; clearing tracked submissions",

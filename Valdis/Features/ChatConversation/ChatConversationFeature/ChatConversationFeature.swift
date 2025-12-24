@@ -82,6 +82,7 @@ struct ChatConversationFeature {
     enum Action: Equatable {
         case setActiveConversation(UUID?)
         case sendText(String)
+        case stopActiveInference
         case retryActiveInference
         case requestHistory(shouldFlush: Bool)
         case flushBufferedMessages
