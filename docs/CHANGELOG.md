@@ -1,3 +1,15 @@
+## 2025-12-24 15:57 – TTS voice change avatar refresh
+
+- Subscribe to TTS voice changes and update the avatar selection via AvatarControl randomization.
+
+## 2025-12-24 08:16 – AvatarGender moved to domain
+
+- Moved `AvatarGender` into domain types for reuse across components.
+
+## 2025-12-24 08:09 – Avatar TTS gender task
+
+- Added a task describing how to derive avatar gender from the selected TTS voice inventory metadata.
+
 ## 2025-12-24 07:52 – Avatar blendshape exact matching
 
 - Removed lowercasing in avatar blendshape lookups so names match case exactly; updated defaults and tests accordingly.
