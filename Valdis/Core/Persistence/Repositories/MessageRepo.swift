@@ -62,6 +62,7 @@ actor MessageRepo {
         if let existing = try modelContext.fetch(fetch).first {
             existing.text = value.text
             existing.role = value.role
+            existing.origin = value.origin
             existing.createdAt = value.createdAt
             existing.updatedAt = value.updatedAt
             existing.conversationId = value.conversationId
@@ -83,6 +84,7 @@ actor MessageRepo {
             if let existing = try modelContext.fetch(durableFetch).first {
                 existing.conversationId = durable.conversationId
                 existing.role = durable.role
+                existing.origin = durable.origin
                 existing.text = durable.text
                 existing.isDeleted = durable.isDeleted
                 existing.seq = durable.seq

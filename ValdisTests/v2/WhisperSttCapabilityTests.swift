@@ -205,6 +205,68 @@ final class WhisperSttCapabilityTests: XCTestCase {
         })
     }
 
+    func testServiceTranscriptionsAreFiltered() async throws {
+        let stream = AsyncStream<TranscriptionEvent>.makeStream()
+        let transcriber = WhisperTranscriberClient.test(
+            startRecording: { _ in
+                stream.stream
+            },
+            stopRecording: {
+                stream.continuation.finish()
+            }
+        )
+
+        let capability = WhisperSttCapability(
+            snapshot: ProviderSnapshot(
+                id: UUID(),
+                capability: .stt,
+                kind: .whisper,
+                label: "Whisper",
+                baseURL: ""
+            ),
+            eventBufferLimit: 4,
+            service: .live,
+            transcriber: transcriber,
+            installables: WhisperInstallablesStub.stub()
+        )
+
+        let collector = Task<[SttSessionEvent], Never> {
+            var events: [SttSessionEvent] = []
+            for await event in capability.events() {
+                events.append(event)
+                if case let .transcription(streamEvent) = event,
+                   case .finished = streamEvent.event {
+                    break
+                }
+            }
+            return events
+        }
+
+        let transcriptionID = UUID()
+        try await capability.startTranscribe(
+            SttTranscriptionRequest(
+                transcriptionID: transcriptionID,
+                modelID: "preferred",
+                params: STTParams()
+            )
+        )
+
+        stream.continuation.yield(.transcriptedSegments(makeSnapshot("[music]")))
+        stream.continuation.yield(.transcriptedSegments(makeSnapshot("Continuation...")))
+        stream.continuation.yield(.transcriptedSegments(makeSnapshot("Continuation\u{2026}")))
+        stream.continuation.yield(.finished)
+        stream.continuation.finish()
+
+        let events = await collector.value
+        XCTAssertFalse(events.contains { event in
+            if case let .transcription(streamEvent) = event,
+               case .transcriptedSegments = streamEvent.event {
+                return true
+            }
+            return false
+        })
+    }
+
     func testTranscriptionErrorSurfacesAsTranscriptionEvent() async throws {
         let stream = AsyncStream<TranscriptionEvent>.makeStream()
         let transcriber = WhisperTranscriberClient.test(
@@ -545,6 +607,15 @@ final class WhisperSttCapabilityTests: XCTestCase {
         try await capability.endTranscribe(transcriptionID: firstRequest.transcriptionID)
         stream.continuation.finish()
         try await firstStart
+    }
+}
+
+private extension WhisperSttCapabilityTests {
+    func makeSnapshot(_ text: String) -> TranscriptionEvent.Snapshot {
+        TranscriptionEvent.Snapshot(
+            transcripts: [TranscriptionEvent.Segment(text: text)],
+            languageCode: nil
+        )
     }
 }
 

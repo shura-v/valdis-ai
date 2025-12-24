@@ -169,6 +169,7 @@ extension ChatConversationFeature {
             let timestamp = now
             let shouldFlushImmediately = state.historyPhase == .idle
             let promptMode = state.promptMode
+            let messageOrigin: MessageOrigin = promptMode == .voice ? .stt : .text
 
             var effects: [Effect<Action>] = []
 
@@ -180,6 +181,7 @@ extension ChatConversationFeature {
                     timestamp,
                     serverBackedMessageFacet,
                     promptMode,
+                    messageOrigin,
                     resolvedConversationID,
                     messageId,
                     normalized,
@@ -218,6 +220,7 @@ extension ChatConversationFeature {
                             conversationID: resolvedConversationID,
                             messageID: messageId,
                             text: normalized,
+                            origin: messageOrigin,
                             createdAt: timestamp,
                             isNewConversation: createdConversationID != nil
                         )

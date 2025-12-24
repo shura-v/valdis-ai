@@ -50,10 +50,18 @@ extension ServerBackedMessageFacet {
             ]
         )
 
+        var origin: MessageOrigin = .text
+        if payload.role == .user,
+           let pending = try? await tempHistory.pendingMessages(payload.conversationId),
+           let match = pending.first(where: { $0.id == payload.id }) {
+            origin = match.origin
+        }
+
         let tempMessage = TempMessageSnapshot(
             id: payload.id,
             conversationId: payload.conversationId,
             role: payload.role,
+            origin: origin,
             text: payload.text,
             createdAt: payload.createdAt,
             updatedAt: payload.updatedAt,
@@ -66,6 +74,7 @@ extension ServerBackedMessageFacet {
             seq: payload.seq,
             isDeleted: payload.isDeleted,
             role: payload.role,
+            origin: origin,
             text: payload.text,
             createdAt: payload.createdAt,
             updatedAt: payload.updatedAt
