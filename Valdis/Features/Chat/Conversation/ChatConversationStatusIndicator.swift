@@ -38,7 +38,7 @@ struct ChatConversationStatusIndicator: View {
                 }
             case .error(let message):
                 indicatorRow(
-                    text: message,
+                    text: resolvedErrorMessage(message),
                     color: .red,
                     showsSpinner: false,
                     retryAction: canRetry ? onRetry : nil
@@ -110,5 +110,16 @@ struct ChatConversationStatusIndicator: View {
         }
         .buttonStyle(.plain)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func resolvedErrorMessage(_ message: String) -> String {
+        let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.caseInsensitiveCompare("cancelled") == .orderedSame {
+            return "Response was cancelled"
+        }
+        if trimmed.caseInsensitiveCompare("canceled") == .orderedSame {
+            return "Response was cancelled"
+        }
+        return message
     }
 }

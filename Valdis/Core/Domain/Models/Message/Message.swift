@@ -8,6 +8,10 @@
 import Foundation
 @preconcurrency import SwiftData
 
+public enum MessageOrigin: String, Codable, CaseIterable, Sendable {
+    case text
+    case stt
+}
 
 @Model
 public final class Message {
@@ -31,6 +35,13 @@ public final class Message {
         set { roleRaw = newValue.rawValue }
     }
 
+    /// Backing storage for MessageOrigin
+    public var originRaw: String = MessageOrigin.text.rawValue
+    public var origin: MessageOrigin {
+        get { MessageOrigin(rawValue: originRaw) ?? .text }
+        set { originRaw = newValue.rawValue }
+    }
+
     /// Message content (streamed into during generation)
     public var text: String = ""
 
@@ -46,6 +57,7 @@ public final class Message {
         seq: Int = 0,
         isDeleted: Bool = false,
         role: MessageRole,
+        origin: MessageOrigin = .text,
         text: String,
         createdAt: Date,
         updatedAt: Date
@@ -55,6 +67,7 @@ public final class Message {
         self.seq = seq
         self.isDeleted = isDeleted
         self.roleRaw = role.rawValue
+        self.originRaw = origin.rawValue
         self.text = text
         self.createdAt = createdAt
         self.updatedAt = updatedAt
@@ -69,6 +82,7 @@ public struct MessageSnapshot: Sendable, Identifiable, Equatable, Codable {
     public let seq: Int
     public let isDeleted: Bool
     public let role: MessageRole
+    public let origin: MessageOrigin
     public let text: String
     public let createdAt: Date
     public let updatedAt: Date
@@ -79,6 +93,7 @@ public struct MessageSnapshot: Sendable, Identifiable, Equatable, Codable {
         seq: Int,
         isDeleted: Bool = false,
         role: MessageRole,
+        origin: MessageOrigin = .text,
         text: String,
         createdAt: Date,
         updatedAt: Date
@@ -88,6 +103,7 @@ public struct MessageSnapshot: Sendable, Identifiable, Equatable, Codable {
         self.seq = seq
         self.isDeleted = isDeleted
         self.role = role
+        self.origin = origin
         self.text = text
         self.createdAt = createdAt
         self.updatedAt = updatedAt
@@ -102,6 +118,7 @@ public extension Message {
             seq: self.seq,
             isDeleted: self.isDeleted,
             role: self.role,
+            origin: self.origin,
             text: self.text,
             createdAt: self.createdAt,
             updatedAt: self.updatedAt
@@ -117,6 +134,7 @@ public extension MessageSnapshot {
             seq: seq,
             isDeleted: isDeleted,
             role: role,
+            origin: origin,
             text: text,
             createdAt: createdAt,
             updatedAt: updatedAt

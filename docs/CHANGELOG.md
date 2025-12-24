@@ -1,3 +1,29 @@
+## 2025-12-25 02:08 – Message origin tracking
+
+- Added message origin storage for user messages to distinguish typed text from STT input.
+
+## 2025-12-25 01:52 – Cancelled response copy
+
+- Updated chat conversation cancellation status text to read "Response was cancelled".
+
+## 2025-12-25 01:34 – Whisper transcript filtering moved
+
+- Moved service-phrase filtering into Whisper transcription so filtered text never leaves the capability.
+- Added Whisper capability coverage for bracketed notes and single-sentence ellipsis cases.
+
+## 2025-12-25 00:57 – Whisper service phrase filtering
+
+- Ignored bracketed transcripts and single-sentence ellipsis endings before audio chat submission.
+- Added chat audio transcript filtering coverage for bracketed and ellipsis cases.
+
+## 2025-12-25 00:47 – Whisper ignore rules updated
+
+- уточнил критерии игнора для расшифровок Whisper: скобочные пометки и однофразные сообщения с многоточием.
+
+## 2025-12-25 00:25 – Task completion updates
+
+- Marked avatar TTS gender and stop inference controls tasks as complete and moved them into done.
+
 ## 2025-12-24 19:02 – Realtime cancel request
 
 - Added `conversation.response.cancel` websocket request to stop server-backed inference by conversation ID.

@@ -70,6 +70,7 @@ public final class TempMessage {
     public var id: UUID = IdGenerator.null
     public var conversationId: UUID = IdGenerator.null
     public var roleRaw: String = MessageRole.user.rawValue
+    public var originRaw: String = MessageOrigin.text.rawValue
     public var text: String = ""
     public var createdAt: Date = Date()
     public var updatedAt: Date = Date()
@@ -80,10 +81,16 @@ public final class TempMessage {
         set { roleRaw = newValue.rawValue }
     }
 
+    public var origin: MessageOrigin {
+        get { MessageOrigin(rawValue: originRaw) ?? .text }
+        set { originRaw = newValue.rawValue }
+    }
+
     public init(
         id: UUID = UUID(),
         conversationId: UUID,
         role: MessageRole,
+        origin: MessageOrigin = .text,
         text: String,
         createdAt: Date,
         updatedAt: Date,
@@ -92,6 +99,7 @@ public final class TempMessage {
         self.id = id
         self.conversationId = conversationId
         self.roleRaw = role.rawValue
+        self.originRaw = origin.rawValue
         self.text = text
         self.createdAt = createdAt
         self.updatedAt = updatedAt
@@ -125,6 +133,7 @@ public struct TempMessageSnapshot: Sendable, Identifiable, Equatable {
     public let id: UUID
     public let conversationId: UUID
     public let role: MessageRole
+    public let origin: MessageOrigin
     public let text: String
     public let createdAt: Date
     public let updatedAt: Date
@@ -134,6 +143,7 @@ public struct TempMessageSnapshot: Sendable, Identifiable, Equatable {
         id: UUID,
         conversationId: UUID,
         role: MessageRole,
+        origin: MessageOrigin = .text,
         text: String,
         createdAt: Date,
         updatedAt: Date,
@@ -142,6 +152,7 @@ public struct TempMessageSnapshot: Sendable, Identifiable, Equatable {
         self.id = id
         self.conversationId = conversationId
         self.role = role
+        self.origin = origin
         self.text = text
         self.createdAt = createdAt
         self.updatedAt = updatedAt
@@ -190,6 +201,7 @@ public extension TempMessage {
             id: id,
             conversationId: conversationId,
             role: role,
+            origin: origin,
             text: text,
             createdAt: createdAt,
             updatedAt: updatedAt,
@@ -204,6 +216,7 @@ public extension TempMessageSnapshot {
             id: id,
             conversationId: conversationId,
             role: role,
+            origin: origin,
             text: text,
             createdAt: createdAt,
             updatedAt: updatedAt,
@@ -221,6 +234,7 @@ public extension TempMessageSnapshot {
             seq: seq,
             isDeleted: isDeleted,
             role: role,
+            origin: origin,
             text: text,
             createdAt: createdAt,
             updatedAt: updatedAt
