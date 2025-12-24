@@ -1,3 +1,16 @@
+## 2025-12-25 02:08 – Message origin tracking
+
+- Added message origin storage for user messages to distinguish typed text from STT input.
+
+## 2025-12-25 01:52 – Cancelled response copy
+
+- Updated chat conversation cancellation status text to read "Response was cancelled".
+
+## 2025-12-25 01:34 – Whisper transcript filtering moved
+
+- Moved service-phrase filtering into Whisper transcription so filtered text never leaves the capability.
+- Added Whisper capability coverage for bracketed notes and single-sentence ellipsis cases.
+
 ## 2025-12-25 00:57 – Whisper service phrase filtering
 
 - Ignored bracketed transcripts and single-sentence ellipsis endings before audio chat submission.

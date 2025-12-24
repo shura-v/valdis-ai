@@ -180,6 +180,11 @@ private extension MessageStore {
             didChange = true
         }
 
+        if message.origin != snapshot.origin {
+            message.origin = snapshot.origin
+            didChange = true
+        }
+
         if message.text != snapshot.text {
             message.text = snapshot.text
             didChange = true

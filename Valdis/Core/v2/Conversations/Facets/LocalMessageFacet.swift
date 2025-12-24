@@ -151,7 +151,8 @@ private extension LocalMessageFacet {
         let (createdMessages, ignoredMessageIds) = try await persistUserMessages(
             normalizedMessages,
             conversationId: request.conversationID,
-            baseline: now
+            baseline: now,
+            origin: messageOrigin(for: request.promptMode)
         )
 
         for ignored in ignoredMessageIds {
@@ -262,7 +263,8 @@ private extension LocalMessageFacet {
     private func persistUserMessages(
         _ items: [NormalizedItem],
         conversationId: UUID,
-        baseline: Date
+        baseline: Date,
+        origin: MessageOrigin
     ) async throws -> ([MessageDTO], [UUID]) {
         var created: [MessageDTO] = []
         var ignored: [UUID] = []
@@ -281,6 +283,7 @@ private extension LocalMessageFacet {
                 seq: 0,
                 isDeleted: false,
                 role: .user,
+                origin: origin,
                 text: message.text,
                 createdAt: timestamp,
                 updatedAt: timestamp
@@ -292,6 +295,15 @@ private extension LocalMessageFacet {
         }
 
         return (created, ignored)
+    }
+
+    func messageOrigin(for promptMode: PromptMode) -> MessageOrigin {
+        switch promptMode {
+        case .voice:
+            return .stt
+        case .text, .title:
+            return .text
+        }
     }
 
     func startResponse(

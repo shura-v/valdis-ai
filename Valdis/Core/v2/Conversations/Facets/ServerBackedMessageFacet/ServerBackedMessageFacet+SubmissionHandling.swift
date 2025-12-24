@@ -74,6 +74,7 @@ extension ServerBackedMessageFacet {
             id: request.messageID,
             conversationId: request.conversationID,
             role: .user,
+            origin: request.origin,
             text: trimmedText,
             createdAt: request.createdAt,
             updatedAt: request.createdAt,
