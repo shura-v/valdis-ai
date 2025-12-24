@@ -1,3 +1,7 @@
+## 2025-12-24 11:51 – Important TODO tasks
+
+- Added tasks for inference stop controls in text/audio modes and Whisper service-phrase filtering.
+
 ## 2025-12-24 08:16 – AvatarGender moved to domain
 
 - Moved `AvatarGender` into domain types for reuse across components.
