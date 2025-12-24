@@ -10,9 +10,15 @@ actor ServerBackedMessageFacet {
     internal let capabilitySessions: CapabilitySessionsClient
     internal let inferenceSessions: InferenceSessionsClient
     internal let realtimeBlocks: RealtimeBlocksClient
+    internal var activeInferencesByConversation: [UUID: ActiveInference] = [:]
     internal var observersByResponse: [UUID: Task<Void, Never>] = [:]
     internal var latestSessionState: SessionState?
     internal var sessionObservationTask: Task<Void, Never>?
+
+    internal struct ActiveInference: Sendable {
+        var responseID: UUID
+        var sessionState: SessionState
+    }
 
     init(
         conversations: ConversationsClient,

@@ -365,6 +365,18 @@ extension ChatConversationFeature {
 
             return .merge(effects)
 
+        case .stopActiveInference:
+            guard let conversationId = state.activeConversationId else { return .none }
+            guard let provider = state.provider else { return .none }
+            let isServerBacked = provider.conversationAuthority.isServerBacked
+            return .run { [localMessageFacet, serverBackedMessageFacet, conversationId, isServerBacked] _ in
+                if isServerBacked {
+                    await serverBackedMessageFacet.cancelActiveInference(conversationId)
+                } else {
+                    await localMessageFacet.cancelActiveInference(conversationId)
+                }
+            }
+
         case .retryActiveInference:
             guard let conversationId = state.activeConversationId else { return .none }
 

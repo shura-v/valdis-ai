@@ -63,6 +63,14 @@ actor LocalMessageFacet {
         _ = try await ingestMessages(request)
     }
 
+    func cancelActiveInference(conversationId: UUID) async {
+        logger.info(
+            "Stop inference requested",
+            metadata: ["conversationId": .string(conversationId.uuidString)]
+        )
+        await cancelActiveInferenceIfNeeded(for: conversationId)
+    }
+
     func startResponse(_ request: LocalMessageRequest) async throws {
         let enrichedRequest = enrichRequestIdentifiers(request)
 
