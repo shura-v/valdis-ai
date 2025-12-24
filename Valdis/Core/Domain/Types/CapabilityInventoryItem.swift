@@ -69,6 +69,15 @@ extension CapabilityInventoryItem {
         guard case let .sttModel(metadata) = payload else { return nil }
         return metadata
     }
+
+    static func voiceGender(
+        forVoiceID voiceID: String?,
+        in inventory: [CapabilityInventoryItem]
+    ) -> TTSVoiceGender? {
+        guard let voiceID, voiceID.isEmpty == false else { return nil }
+        guard let voice = inventory.compactMap(\.voice).first(where: { $0.id == voiceID }) else { return nil }
+        return voice.gender
+    }
 }
 
 struct STTModelMetadata: Equatable, Sendable {

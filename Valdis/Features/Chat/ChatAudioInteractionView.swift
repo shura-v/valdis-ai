@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct ChatAudioInteractionView: View {
+    var avatarGender: AvatarGender?
     var isRecording: Bool
     var isPreparing: Bool
     var errorMessage: String?
@@ -12,7 +13,7 @@ struct ChatAudioInteractionView: View {
 
     var body: some View {
         ZStack {
-            AvatarView(gender: .male, speakLevel: clampedSpeakLevel)
+            AvatarView(gender: avatarGender, speakLevel: clampedSpeakLevel)
 
             VStack(spacing: 0) {
                 Spacer()
