@@ -1,3 +1,11 @@
+## 2025-12-25 02:42 – Raise OS minimums for Foundation Models
+
+- Updated docs to target macOS 26 / iOS 26 minimums and note Apple Foundation LLM as the default provider once implemented.
+
+## 2025-12-25 02:34 – Apple Foundation LLM task
+
+- Added a backlog task for Apple Foundation LLM provider support.
+
 ## 2025-12-25 02:08 – Message origin tracking
 
 - Added message origin storage for user messages to distinguish typed text from STT input.
@@ -131,9 +139,9 @@
 - Added an isolated SwiftUI preview so the avatar can be inspected directly from Xcode without other feature dependencies.
 - AvatarView now shows and logs the Reality content bundle inventory to help confirm available asset names.
 
-## 2025-12-11 00:17 – Document iOS 18 minimum
+## 2025-12-11 00:17 – Document iOS 26 minimum
 
-- Updated AGENTS.md and docs/codestyle.md to call out iOS 18 as the platform baseline alongside macOS 15.
+- Updated AGENTS.md and docs/codestyle.md to call out iOS 26 as the platform baseline alongside macOS 26.
 
 ## 2025-12-09 04:34 – Message token validation before send
 

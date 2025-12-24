@@ -60,7 +60,7 @@ We target **Swift 6** across the entire codebase. This unlocks strict `Sendable`
   - There are no “‘@Sendable’ cannot be applied …” diagnostics.
 
 ### Platform minimums
-Ship features against **macOS 15** and **iOS 18** (or newer). Anything deprecated prior to those releases must not appear in production code or documentation.
+Ship features against **macOS 26** and **iOS 26** (or newer). Anything deprecated prior to those releases must not appear in production code or documentation.
 
 ## Logging
 
@@ -121,9 +121,9 @@ We are standardizing on [The Composable Architecture (TCA)](https://github.com/p
 - **Synthesize case accessors.** Apply `@dynamicMemberLookup` alongside `@CasePathable` (or model the domain with the `@Reducer` macro) so enum cases expose writable key paths that work with the new scoping APIs and `.case` extraction helpers.
 - **Annotate reducers with `@Reducer`.** Stop conforming to `Reducer` manually. Wrap every domain in the macro (including helper reducers such as `ModeReducer`) and let it synthesize protocol requirements for you.
 - **Drop `/Enum.case` syntax.** Always reach enum cases through dynamic member lookup, e.g. `scope(state: \.childCase, action: \.childCase)`, and annotate both state and action enums with `@CasePathable` so the compiler can synthesize writable case key paths.
-- **Adopt `@ObservableState` in views.** Every feature state that drives SwiftUI must use `@ObservableState`, and SwiftUI views should keep their store as a stored property. Our macOS 15/iOS 18 minimums ship the native property wrapper, so do not reach for any perception backports. This replaces any use of `WithViewStore`—observe state directly on the store and send actions from there.
+- **Adopt `@ObservableState` in views.** Every feature state that drives SwiftUI must use `@ObservableState`, and SwiftUI views should keep their store as a stored property. Our macOS 26/iOS 26 minimums ship the native property wrapper, so do not reach for any perception backports. This replaces any use of `WithViewStore`—observe state directly on the store and send actions from there.
 - **Resolve chat dependencies through clients.** Chat reducers must depend on `ChatClockClient`, `ConversationsClient`, `ConversationCommandsClient`, `MessagesClient`, `ChatSettingsClient`, and `ChatSelectionClient` instead of touching services, storage containers, or transport adapters directly. Live implementations already bridge to capability sessions so adopting these clients keeps side effects testable and aligned with the migration plan. 【F:Valdis/Core/v2/Conversations/ConversationCommandsClient.swift†L1-L78】【F:Valdis/Core/Dependencies/ChatSelectionClient.swift†L1-L47】
-- **Avoid legacy perception wrappers.** `WithPerceptionTracking` (and the rest of the perception helpers) were deprecated in macOS 14 and are gone in macOS 15. Access state directly on stores and derive bindings manually or via `Binding` helpers instead of wrapping content views. These APIs are unavailable on our supported OSes, so do not import the `Perception` module in new code.
+- **Avoid legacy perception wrappers.** `WithPerceptionTracking` (and the rest of the perception helpers) were deprecated before our minimums and are unavailable on our supported OSes. Access state directly on stores and derive bindings manually or via `Binding` helpers instead of wrapping content views. Do not import the `Perception` module in new code.
 - **Scope optional children with SwiftUI control flow.** Replace `IfLetStore` with `if let` on the result of `store.scope(state:action:)`.
 - **Render collections with `ForEach`.** Replace `ForEachStore` with SwiftUI's `ForEach`, optionally enumerating the scoped stores when you need positional data.
 - **Lean on `@Presents` for presentation state.** `@PresentationState` is incompatible with `@ObservableState`. Switch to `@Presents` and drive sheets/alerts via SwiftUI's native modifiers (e.g. `sheet(item:)`, `alert(_:)`) using bindings derived from the store.
