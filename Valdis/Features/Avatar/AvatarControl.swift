@@ -1,3 +1,4 @@
+import Combine
 import Logging
 import RealityKit
 import Foundation
@@ -83,7 +84,15 @@ final class AvatarControl: ObservableObject, AvatarControlling, @unchecked Senda
         let name: String
     }
 
+    nonisolated private static let avatarsByGender: [AvatarGender: [String]] = [
+        .female: ["f-asian-dress"],
+        .male: ["m-casual-glasses"],
+        .unknown: ["n-bear"]
+    ]
+
     private let logger = Logger(label: "Avatar.Control")
+
+    @Published private(set) var avatarName: String?
 
     private var root: Entity?
     private var profile: AvatarBlendProfile = .default
@@ -143,6 +152,13 @@ final class AvatarControl: ObservableObject, AvatarControlling, @unchecked Senda
         guard clamped != smileLevel else { return }
         smileLevel = clamped
         applyBlendShapes()
+    }
+
+    func setRandomAvatar(for gender: AvatarGender) {
+        let name = Self.randomAvatar(for: gender, logger: logger)
+        guard name.isEmpty == false else { return }
+        guard name != avatarName else { return }
+        avatarName = name
     }
 
     private func discoverBlendShapeTargets(in root: Entity) -> [BlendShapeTarget] {
@@ -229,5 +245,45 @@ final class AvatarControl: ObservableObject, AvatarControlling, @unchecked Senda
     private func smooth(current: Float, target: Float, factor: Float) -> Float {
         let clampedFactor = clamp(factor)
         return current + (target - current) * (1 - clampedFactor)
+    }
+}
+
+extension AvatarControl {
+    nonisolated static func resolveAvatar(
+        gender: AvatarGender?,
+        avatarName: String?,
+        logger: Logger
+    ) -> String {
+        if let avatarName {
+            return avatarName
+        }
+
+        if let gender {
+            return randomAvatar(for: gender, logger: logger)
+        }
+
+        return randomAvatar(for: .unknown, logger: logger)
+    }
+
+    nonisolated private static func randomAvatar(
+        for gender: AvatarGender,
+        logger: Logger
+    ) -> String {
+        if let name = avatarsByGender[gender]?.randomElement() {
+            return name
+        }
+
+        logger.warning(
+            "No avatars configured for gender; falling back to unknown pool",
+            metadata: ["gender": "\(gender)"]
+        )
+
+        if let fallback = avatarsByGender[.unknown]?.randomElement() {
+            return fallback
+        }
+
+        let anyAvatar = avatarsByGender.values.flatMap { $0 }.first ?? ""
+        logger.error("Avatar catalog is empty; returning first available if any")
+        return anyAvatar
     }
 }

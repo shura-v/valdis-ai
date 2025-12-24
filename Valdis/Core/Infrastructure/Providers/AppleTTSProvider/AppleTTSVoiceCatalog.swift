@@ -30,7 +30,8 @@ actor AppleTTSVoiceCatalog {
                             id: $0.identifier,
                             name: $0.name,
                             language: $0.language,
-                            quality: Self.qualityRank($0.quality)
+                            quality: Self.qualityRank($0.quality),
+                            gender: Self.normalizedGender($0.gender)
                         )
                     }
             }
@@ -60,6 +61,19 @@ actor AppleTTSVoiceCatalog {
             return 1
         default:
             return 2
+        }
+    }
+
+    private static func normalizedGender(_ gender: AVSpeechSynthesisVoiceGender) -> TTSVoiceGender {
+        switch gender {
+        case .female:
+            return .female
+        case .male:
+            return .male
+        case .unspecified:
+            return .unknown
+        @unknown default:
+            return .unknown
         }
     }
 }

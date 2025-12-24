@@ -1,3 +1,7 @@
+## 2025-12-24 15:57 – TTS voice change avatar refresh
+
+- Subscribe to TTS voice changes and update the avatar selection via AvatarControl randomization.
+
 ## 2025-12-24 11:51 – Important TODO tasks
 
 - Added tasks for inference stop controls in text/audio modes and Whisper service-phrase filtering.

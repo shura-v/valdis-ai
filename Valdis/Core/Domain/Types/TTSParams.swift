@@ -7,17 +7,57 @@
 
 import Foundation
 
+enum TTSVoiceGender: String, Codable, Equatable, Sendable {
+    case female
+    case male
+    case unknown
+}
+
+extension TTSVoiceGender {
+    var avatarGender: AvatarGender {
+        switch self {
+        case .female:
+            return .female
+        case .male:
+            return .male
+        case .unknown:
+            return .unknown
+        }
+    }
+}
+
 struct TTSVoice: Codable, Equatable, Sendable {
     var id: String
     var name: String
     var language: String
     var quality: Int
+    var genderRaw: String
 
-    init(id: String, name: String, language: String, quality: Int = 2) {
+    init(
+        id: String,
+        name: String,
+        language: String,
+        quality: Int = 2,
+        gender: TTSVoiceGender = .unknown
+    ) {
         self.id = id
         self.name = name
         self.language = language
         self.quality = quality
+        self.genderRaw = gender.rawValue
+    }
+
+    var gender: TTSVoiceGender {
+        get { TTSVoiceGender(rawValue: genderRaw) ?? .unknown }
+        set { genderRaw = newValue.rawValue }
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case name
+        case language
+        case quality
+        case genderRaw = "gender"
     }
 
     init(from decoder: Decoder) throws {
@@ -26,6 +66,7 @@ struct TTSVoice: Codable, Equatable, Sendable {
         name = try container.decode(String.self, forKey: .name)
         language = try container.decode(String.self, forKey: .language)
         quality = try container.decodeIfPresent(Int.self, forKey: .quality) ?? 2
+        genderRaw = try container.decodeIfPresent(String.self, forKey: .genderRaw) ?? TTSVoiceGender.unknown.rawValue
     }
 }
 

@@ -106,4 +106,22 @@ final class AppleTtsCapabilityTests: XCTestCase {
         try await capability.cancelSynthesis(TtsSynthesisCancellation(synthesisID: synthesis.synthesisID))
         await fulfillment(of: [cancelExpectation], timeout: 1.0)
     }
+
+    func testTtsVoiceDefaultsToUnknownGender() {
+        let voice = TTSVoice(id: "voice-1", name: "Voice 1", language: "en-US")
+        XCTAssertEqual(voice.gender, .unknown)
+    }
+
+    func testVoiceGenderLookupUsesInventory() {
+        let inventory: [CapabilityInventoryItem] = [
+            .ttsVoice(TTSVoice(id: "ava", name: "Ava", language: "en-US", gender: .female)),
+            .ttsVoice(TTSVoice(id: "liam", name: "Liam", language: "en-GB", gender: .male))
+        ]
+
+        let gender = CapabilityInventoryItem.voiceGender(forVoiceID: "liam", in: inventory)
+        XCTAssertEqual(gender, .male)
+
+        let missing = CapabilityInventoryItem.voiceGender(forVoiceID: "missing", in: inventory)
+        XCTAssertNil(missing)
+    }
 }
