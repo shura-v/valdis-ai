@@ -14,18 +14,16 @@ struct ChatAudioInteractionView: View {
         ZStack {
             AvatarView(gender: .male, speakLevel: clampedSpeakLevel)
 
-//            if let status = statusContent {
-//                HStack {
-//                    Spacer()
-//                    ChatBannerView(message: status.message, style: status.style)
-//                    Spacer()
-//                }
-//            }
-
-
-
-            VStack {
+            VStack(spacing: 0) {
                 Spacer()
+
+                if let status = statusContent {
+                    HStack {
+                        Spacer()
+                        ChatBannerView(message: status.message, style: status.style)
+                        Spacer()
+                    }
+                }
 
                 ChatAudioInteractionControls(
                     isRecording: isRecording,
@@ -90,7 +88,7 @@ private struct ChatAudioInteractionControls: View {
     var micButton: some View {
         Button(action: onToggleRecording) {
             Image(systemName: isRecording ? "microphone.slash.fill" : "microphone.fill")
-                    .accessibilityHidden(true)
+                .accessibilityHidden(true)
         }
         .buttonStyle(
             CircleButtonStyle(

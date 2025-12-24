@@ -14,16 +14,8 @@ struct AvatarBlendProfile: Sendable {
     var smileWeights: [String: Float]
 
     init(speakWeights: [String: Float], smileWeights: [String: Float]) {
-        func normalize(_ dictionary: [String: Float]) -> [String: Float] {
-            var normalized: [String: Float] = [:]
-            for (name, weight) in dictionary {
-                normalized[name.lowercased()] = weight
-            }
-            return normalized
-        }
-
-        self.speakWeights = normalize(speakWeights)
-        self.smileWeights = normalize(smileWeights)
+        self.speakWeights = speakWeights
+        self.smileWeights = smileWeights
     }
 
     var targetedNames: Set<String> {
@@ -31,9 +23,8 @@ struct AvatarBlendProfile: Sendable {
     }
 
     func finalWeight(for name: String, speakLevel: Float, smileLevel: Float) -> Float {
-        let lowercased = name.lowercased()
-        let speak = weight(for: lowercased, level: speakLevel, mapping: speakWeights)
-        let smile = weight(for: lowercased, level: smileLevel, mapping: smileWeights)
+        let speak = weight(for: name, level: speakLevel, mapping: speakWeights)
+        let smile = weight(for: name, level: smileLevel, mapping: smileWeights)
         return Swift.min(1, speak + smile)
     }
 
@@ -54,19 +45,19 @@ struct AvatarBlendProfile: Sendable {
 extension AvatarBlendProfile {
     static let `default` = AvatarBlendProfile(
         speakWeights: [
-            "mouthopen": 1,
-            "mouthopen2": 1,
-            "mouthopen3": 1,
-            "mouthopen4": 1,
+            "mouthOpen": 1, // EyeLeft/EyeLeft-0
+            "mouthOpen2": 1, // EyeRight/EyeRight-0
+            "mouthOpen3": 1, // Wolf3D_Head/Wolf3D_Head-0
+            "mouthOpen4": 0.7, // Wolf3D_Teeth/Wolf3D_Teeth-0
             "viseme_aa": 1,
             "viseme_ih": 1,
-            "viseme_oh": 1
+            "viseme_oh": 1,
         ],
         smileWeights: [
-            "mouthsmile": 1,
-            "mouthsmile2": 1,
-            "mouthsmile3": 1,
-            "mouthsmile4": 1
+            "mouthSmile": 1, // EyeLeft/EyeLeft-0
+            "mouthSmile2": 1, // EyeRight/EyeRight-0
+            "mouthSmile3": 1, // Wolf3D_Head/Wolf3D_Head-0
+            "mouthSmile4": 0.3, // Wolf3D_Teeth/Wolf3D_Teeth-0
         ]
     )
 }
@@ -81,6 +72,10 @@ protocol AvatarControlling: AnyObject, Sendable {
 
 @MainActor
 final class AvatarControl: ObservableObject, AvatarControlling, @unchecked Sendable {
+    private enum Constants {
+        static let speakSmoothingFactor: Float = 0.8
+    }
+
     private struct BlendShapeTarget {
         let entity: ModelEntity
         let weightSetIndex: Int
@@ -131,8 +126,15 @@ final class AvatarControl: ObservableObject, AvatarControlling, @unchecked Senda
 
     func setSpeak(level: Float) {
         let clamped = clamp(level)
-        guard clamped != speakLevel else { return }
-        speakLevel = clamped
+        if clamped == 0 {
+            guard speakLevel != 0 else { return }
+            speakLevel = 0
+            applyBlendShapes()
+            return
+        }
+        let smoothed = smooth(current: speakLevel, target: clamped, factor: Constants.speakSmoothingFactor)
+        guard smoothed != speakLevel else { return }
+        speakLevel = smoothed
         applyBlendShapes()
     }
 
@@ -156,7 +158,7 @@ final class AvatarControl: ObservableObject, AvatarControlling, @unchecked Senda
 
                 for (setIndex, set) in component.weightSet.enumerated() {
                     for (weightIndex, name) in set.weightNames.enumerated() {
-                        if neededNames.contains(name.lowercased()) {
+                        if neededNames.contains(name) {
                             results.append(
                                 BlendShapeTarget(
                                     entity: modelEntity,
@@ -222,5 +224,10 @@ final class AvatarControl: ObservableObject, AvatarControlling, @unchecked Senda
 
     private func clamp(_ value: Float) -> Float {
         Swift.max(0, Swift.min(1, value))
+    }
+
+    private func smooth(current: Float, target: Float, factor: Float) -> Float {
+        let clampedFactor = clamp(factor)
+        return current + (target - current) * (1 - clampedFactor)
     }
 }
