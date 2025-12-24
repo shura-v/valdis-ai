@@ -6,8 +6,8 @@ import PackageDescription
 let package = Package(
     name: "ValdisRealityContent",
     platforms: [
-        .macOS(.v15),
-        .iOS(.v18)
+        .macOS(.v26),
+        .iOS(.v26)
     ],
     products: [
         // Products define the executables and libraries a package produces, and make them visible to other packages.
