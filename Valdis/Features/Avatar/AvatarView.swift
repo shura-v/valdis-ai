@@ -8,12 +8,6 @@
 import Logging
 import SwiftUI
 
-enum AvatarGender: String, Sendable {
-    case unknown
-    case female
-    case male
-}
-
 #if SWIFTPM
 struct AvatarView: View {
     private let logger = Logger(label: "Avatar.AvatarView")

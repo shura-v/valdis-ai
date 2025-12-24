@@ -60,7 +60,7 @@ struct ChatAudioInteractionView: View {
 
         switch conversationState {
         case .idle:
-            return ("Waiting for speech…", .status(color: .secondary))
+            return nil
         case .streaming:
             return ("Valdis is thinking…", .status(color: .primary))
         case .error(let message):
