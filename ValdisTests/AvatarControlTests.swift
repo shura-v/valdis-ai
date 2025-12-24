@@ -17,13 +17,13 @@ final class AvatarBlendProfileTests: XCTestCase {
         XCTAssertEqual(partial, 0.65, accuracy: 0.0001)
     }
 
-    func testLookupIsCaseInsensitive() {
+    func testLookupIsCaseSensitive() {
         let profile = AvatarBlendProfile(
             speakWeights: ["MouthOpen2": 1],
             smileWeights: [:]
         )
 
         let weight = profile.finalWeight(for: "mouthopen2", speakLevel: 0.4, smileLevel: 0)
-        XCTAssertEqual(weight, 0.4, accuracy: 0.0001)
+        XCTAssertEqual(weight, 0)
     }
 }

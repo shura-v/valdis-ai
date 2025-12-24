@@ -1,6 +1,8 @@
 import SwiftUI
 
 struct ChatAudioInteractionView: View {
+    var avatarGender: AvatarGender?
+    var avatarControl: AvatarControl
     var isRecording: Bool
     var isPreparing: Bool
     var errorMessage: String?
@@ -12,20 +14,22 @@ struct ChatAudioInteractionView: View {
 
     var body: some View {
         ZStack {
-            AvatarView(gender: .male, speakLevel: clampedSpeakLevel)
+            AvatarView(
+                gender: avatarGender,
+                speakLevel: clampedSpeakLevel,
+                control: avatarControl
+            )
 
-//            if let status = statusContent {
-//                HStack {
-//                    Spacer()
-//                    ChatBannerView(message: status.message, style: status.style)
-//                    Spacer()
-//                }
-//            }
-
-
-
-            VStack {
+            VStack(spacing: 0) {
                 Spacer()
+
+                if let status = statusContent {
+                    HStack {
+                        Spacer()
+                        ChatBannerView(message: status.message, style: status.style)
+                        Spacer()
+                    }
+                }
 
                 ChatAudioInteractionControls(
                     isRecording: isRecording,
@@ -62,7 +66,7 @@ struct ChatAudioInteractionView: View {
 
         switch conversationState {
         case .idle:
-            return ("Waiting for speech…", .status(color: .secondary))
+            return nil
         case .streaming:
             return ("Valdis is thinking…", .status(color: .primary))
         case .error(let message):
@@ -90,7 +94,7 @@ private struct ChatAudioInteractionControls: View {
     var micButton: some View {
         Button(action: onToggleRecording) {
             Image(systemName: isRecording ? "microphone.slash.fill" : "microphone.fill")
-                    .accessibilityHidden(true)
+                .accessibilityHidden(true)
         }
         .buttonStyle(
             CircleButtonStyle(
