@@ -86,9 +86,63 @@ final class ChatAudioFeatureTests: XCTestCase {
         let calls = await capability.calls()
         XCTAssertEqual(calls.endIDs, [transcriptionID])
     }
+
+    func testTranscriptionForwardsNonServiceText() async {
+        let store = TestStore(initialState: ChatAudioFeature.State()) {
+            ChatAudioFeature()
+        }
+
+        let snapshot = makeSnapshot("Hello there")
+
+        await store.send(.transcriptionEvent(.transcriptedSegments(snapshot))) {
+            $0.previewText = "Hello there"
+        }
+        await store.receive(.delegate(.sendMessage("Hello there")))
+        await store.finish()
+    }
+
+    func testTranscriptionIgnoresBracketedServiceNote() async {
+        let store = TestStore(initialState: ChatAudioFeature.State()) {
+            ChatAudioFeature()
+        }
+
+        let snapshot = makeSnapshot("[music]")
+
+        await store.send(.transcriptionEvent(.transcriptedSegments(snapshot)))
+        await store.finish()
+    }
+
+    func testTranscriptionIgnoresEllipsisWithThreeDots() async {
+        let store = TestStore(initialState: ChatAudioFeature.State()) {
+            ChatAudioFeature()
+        }
+
+        let snapshot = makeSnapshot("Continuation...")
+
+        await store.send(.transcriptionEvent(.transcriptedSegments(snapshot)))
+        await store.finish()
+    }
+
+    func testTranscriptionIgnoresEllipsisWithUnicode() async {
+        let store = TestStore(initialState: ChatAudioFeature.State()) {
+            ChatAudioFeature()
+        }
+
+        let snapshot = makeSnapshot("Continuation\u{2026}")
+
+        await store.send(.transcriptionEvent(.transcriptedSegments(snapshot)))
+        await store.finish()
+    }
 }
 
 private extension ChatAudioFeatureTests {
+    func makeSnapshot(_ text: String) -> TranscriptionEvent.Snapshot {
+        TranscriptionEvent.Snapshot(
+            transcripts: [TranscriptionEvent.Segment(text: text)],
+            languageCode: nil
+        )
+    }
+
     func makeStore(
         transcriptionID: UUID,
         isPaused: Bool,

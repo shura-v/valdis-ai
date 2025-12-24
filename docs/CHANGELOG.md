@@ -1,3 +1,12 @@
+## 2025-12-25 00:57 – Whisper service phrase filtering
+
+- Ignored bracketed transcripts and single-sentence ellipsis endings before audio chat submission.
+- Added chat audio transcript filtering coverage for bracketed and ellipsis cases.
+
+## 2025-12-25 00:47 – Whisper ignore rules updated
+
+- уточнил критерии игнора для расшифровок Whisper: скобочные пометки и однофразные сообщения с многоточием.
+
 ## 2025-12-25 00:25 – Task completion updates
 
 - Marked avatar TTS gender and stop inference controls tasks as complete and moved them into done.
