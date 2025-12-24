@@ -1,3 +1,7 @@
+## 2025-12-25 00:25 – Task completion updates
+
+- Marked avatar TTS gender and stop inference controls tasks as complete and moved them into done.
+
 ## 2025-12-24 19:02 – Realtime cancel request
 
 - Added `conversation.response.cancel` websocket request to stop server-backed inference by conversation ID.
