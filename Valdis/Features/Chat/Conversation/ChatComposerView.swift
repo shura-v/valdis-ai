@@ -28,7 +28,9 @@ struct ChatComposerView: View {
 
             HStack(alignment: .bottom, spacing: 8) {
                 Spacer(minLength: 0)
-                stopButton
+                if isStopEnabled {
+                    stopButton
+                }
                 mainButton
             }
         }

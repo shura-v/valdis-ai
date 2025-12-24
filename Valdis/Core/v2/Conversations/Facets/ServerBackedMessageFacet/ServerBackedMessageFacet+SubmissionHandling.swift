@@ -126,6 +126,7 @@ extension ServerBackedMessageFacet {
             try await inferenceSessions.cancelInference(
                 InferenceCancellation(
                     sessionState: active.sessionState,
+                    conversationID: conversationId,
                     responseID: active.responseID
                 )
             )
