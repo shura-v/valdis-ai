@@ -51,6 +51,11 @@ internal extension ServerBackedWebSocketConnection {
                 metadata["requestId"] = .string(payload.request_id.uuidString)
             }
 
+        case .conversationResponseCancel:
+            if let payload = envelope.decode(ConversationResponseCancelRequestEvent.self) {
+                metadata["conversationId"] = .string(payload.conversation_id.uuidString)
+            }
+
         case .conversationRenameRequest:
             if let payload = envelope.decode(ConversationRenameRequestEvent.self) {
                 metadata["conversationId"] = .string(payload.conversation_id.uuidString)

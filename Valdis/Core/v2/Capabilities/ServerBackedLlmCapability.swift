@@ -250,6 +250,14 @@ private extension ServerBackedLlmCapability {
             )
         }
 
+        let cancelEvent = ConversationResponseCancelRequestEvent(
+            conversation_id: cancellation.conversationID
+        )
+        try await sendCommand(
+            id: cancellationCommandID,
+            event: cancelEvent,
+            context: context
+        )
         logger.debug(
             "Response cancellation dispatched",
             metadata: context.metadata()

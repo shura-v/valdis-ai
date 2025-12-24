@@ -1,3 +1,8 @@
+## 2025-12-24 19:02 – Realtime cancel request
+
+- Added `conversation.response.cancel` websocket request to stop server-backed inference by conversation ID.
+- Routed cancel requests on the Mac host to `LocalMessageFacet.cancelActiveInference`.
+
 ## 2025-12-24 16:40 – Stop inference controls
 
 - Added stop buttons in text/audio chat, wiring inference cancellation and audio TTS shutdown.

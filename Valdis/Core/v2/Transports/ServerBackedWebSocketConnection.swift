@@ -157,6 +157,14 @@ actor ServerBackedWebSocketConnection: WebSocketConnection {
                 return metadata
             }
 
+        case .conversationResponseCancel:
+            if let payload = envelope.decode(ConversationResponseCancelRequestEvent.self) {
+                return [
+                    "eventKind": .string("conversation.response.cancel"),
+                    "conversationId": .string(payload.conversation_id.uuidString)
+                ]
+            }
+
         default:
             break
         }

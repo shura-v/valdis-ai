@@ -187,6 +187,9 @@ final class RealtimeRoutes: @unchecked Sendable {
         case .conversationResponseCreate:
             guard let ev = event as? ConversationResponseCreateEvent else { return }
             await handleConversationResponseCreate(ev, clientId: clientId)
+        case .conversationResponseCancel:
+            guard let ev = event as? ConversationResponseCancelRequestEvent else { return }
+            await handleConversationResponseCancel(ev, clientId: clientId)
         case .conversationHistoryRequest:
             guard let ev = event as? ConversationHistoryRequestEvent else { return }
             try await handleHistoryRequest(ev, ws: ws)
@@ -218,6 +221,21 @@ final class RealtimeRoutes: @unchecked Sendable {
             )
             break
         }
+    }
+
+    func handleConversationResponseCancel(
+        _ event: ConversationResponseCancelRequestEvent,
+        clientId: UUID
+    ) async {
+        let conversationId = event.conversation_id
+        logger.debug(
+            "Handling conversation.response.cancel",
+            metadata: [
+                "clientId": .string(clientId.uuidString),
+                "conversationId": .string(conversationId.uuidString)
+            ]
+        )
+        await localMessageFacet.cancelActiveInference(conversationId)
     }
 
     @MainActor
