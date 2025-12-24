@@ -1,3 +1,7 @@
+## 2025-12-24 16:40 – Stop inference controls
+
+- Added stop buttons in text/audio chat, wiring inference cancellation and audio TTS shutdown.
+
 ## 2025-12-24 15:57 – TTS voice change avatar refresh
 
 - Subscribe to TTS voice changes and update the avatar selection via AvatarControl randomization.

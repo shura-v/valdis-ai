@@ -80,7 +80,8 @@ private struct ChatInterfaceTCARenderer: View {
         .safeAreaInset(edge: .bottom) {
             ChatComposerTCARenderer(
                 store: conversationStore,
-                interaction: $interaction
+                interaction: $interaction,
+                conversationId: activeConversationId
             )
             .ignoresSafeArea(edges: .bottom)
             .fixedSize(horizontal: false, vertical: true)
@@ -109,14 +110,38 @@ private extension ChatInterfaceTCARenderer {
 private struct ChatComposerTCARenderer: View {
     let store: StoreOf<ChatConversationFeature>
     @Binding var interaction: ChatInteractionMode
+    let conversationId: UUID?
 
     @EnvironmentObject private var composerStore: ChatComposerDraftStore
+    @Query private var conversation: [Conversation]
+
+    init(
+        store: StoreOf<ChatConversationFeature>,
+        interaction: Binding<ChatInteractionMode>,
+        conversationId: UUID?
+    ) {
+        self.store = store
+        self._interaction = interaction
+        self.conversationId = conversationId
+
+        if let conversationId {
+            _conversation = Query(
+                filter: #Predicate { $0.id == conversationId && $0.isDeleted == false }
+            )
+        } else {
+            _conversation = Query(
+                filter: #Predicate { _ in false }
+            )
+        }
+    }
 
     var body: some View {
         ChatComposerView(
             text: draftBinding,
             interaction: $interaction,
-            onSend: sendMessage
+            isStopEnabled: isInferenceRunning,
+            onSend: sendMessage,
+            onStop: stopInference
         )
         .appComposerContainerPadding()
         .onChange(of: store.withState(\.sendValidationState)) { _, newValue in
@@ -142,6 +167,14 @@ private struct ChatComposerTCARenderer: View {
     private func sendMessage() {
         let message = draftBinding.wrappedValue
         store.send(.sendText(message))
+    }
+
+    private func stopInference() {
+        store.send(.stopActiveInference)
+    }
+
+    private var isInferenceRunning: Bool {
+        conversation.first?.state == .streaming
     }
 }
 
@@ -202,6 +235,10 @@ private struct ChatAudioInteractionRenderer: View {
                 } else {
                     store.send(.recordButtonTapped)
                 }
+            },
+            onStopInference: {
+                chatRootStore.send(.conversation(.stopActiveInference))
+                speechStore.send(.stop)
             },
             onCancelTap: {
                 interaction = .text

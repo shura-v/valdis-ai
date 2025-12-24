@@ -667,7 +667,8 @@ private actor LocalMessageFacetStub {
             submit: { [weak self] request in
                 guard let self else { return }
                 try await self.handleSubmit(request)
-            }
+            },
+            cancelActiveInference: { _ in }
         )
     }
 
