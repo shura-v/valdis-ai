@@ -1,3 +1,8 @@
+## 2025-12-25 07:22 – Apple Foundation LLM tests
+
+- Added unit coverage for Apple Foundation LLM model listing, empty prompt failure, and pre-start cancellation.
+- Marked `streamResponseEvents` helpers as private/escaping to satisfy Swift 6 build rules.
+
 ## 2025-12-25 04:17 – Apple Foundation model inventory
 
 - Added Apple Foundation model inventory defaults and display names for LLM selection refresh.
