@@ -385,20 +385,18 @@ private struct ChatConversationTCARenderer: View {
         }()
         let canRetry = allowRetryAction && allowsPlaceholderRetry && isLastUserMessage
 
-        VStack(spacing: 12) {
-            ChatConversationView(
-                messages: snapshots,
-                errorMessage: errorMessage,
-                conversationState: conversationState,
-                isAwaitingResponse: isAwaitingResponse,
-                availableWidth: availableWidth,
-                availableHeight: availableHeight,
-                canRetry: canRetry,
-                onRetry: onRetry,
-                isSpeaking: isSpeaking(_:),
-                onSpeechToggle: toggleSpeech(_:)
-            )
-        }
+        ChatConversationView(
+            messages: snapshots,
+            errorMessage: errorMessage,
+            conversationState: conversationState,
+            isAwaitingResponse: isAwaitingResponse,
+            availableWidth: availableWidth,
+            availableHeight: availableHeight,
+            canRetry: canRetry,
+            onRetry: onRetry,
+            isSpeaking: isSpeaking(_:),
+            onSpeechToggle: toggleSpeech(_:)
+        )
     }
 
     private func isSpeaking(_ messageID: UUID) -> Bool {

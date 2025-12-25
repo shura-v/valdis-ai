@@ -111,7 +111,7 @@ private struct ChatAudioInteractionControls: View {
         }
         .buttonStyle(
             CircleButtonStyle(
-                color: isBusy ? .gray.opacity(0.5) : (isRecording ? .red : .blue),
+                color: isBusy ? .gray.opacity(0.6) : (isRecording ? .red : .blue),
                 size: 48,
                 fontSize: 20
             )
@@ -127,7 +127,8 @@ private struct ChatAudioInteractionControls: View {
         }
         .buttonStyle(
             CircleButtonStyle(
-                color: isStopEnabled ? .orange : .gray.opacity(0.4),
+                color: isStopEnabled ? .orange : .gray.opacity(0.6),
+                iconColor: isStopEnabled ? .white : .white.opacity(0.2),
                 size: 48,
                 fontSize: 16
             )
@@ -141,7 +142,7 @@ private struct ChatAudioInteractionControls: View {
             Image(systemName: "xmark")
                 .accessibilityHidden(true)
         }
-        .buttonStyle(CircleButtonStyle(color: .gray.opacity(0.4), size: 48, fontSize: 16))
+        .buttonStyle(CircleButtonStyle(color: .gray.opacity(0.6), size: 48, fontSize: 16))
         .accessibilityLabel("Cancel")
     }
 }

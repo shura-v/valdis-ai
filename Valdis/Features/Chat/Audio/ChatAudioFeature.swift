@@ -18,6 +18,7 @@ struct ChatAudioFeature {
         var activeConversationId: UUID?
         var languageCode: String? = AppSettingsFeature.defaultLanguageCode()
         var isPausedForPlayback = false
+        var lastTranscriptMessage: String?
 
         struct RecordingContext: Equatable, Sendable {
             var intentID: UUID?
@@ -197,6 +198,10 @@ struct ChatAudioFeature {
                 guard message.isEmpty == false else {
                     return .none
                 }
+                if state.lastTranscriptMessage == message {
+                    return resetAutoSubmitTimer(state)
+                }
+                state.lastTranscriptMessage = message
                 state.previewText = message
                 return .merge(
                     .send(.delegate(.sendMessage(message))),
@@ -240,6 +245,7 @@ struct ChatAudioFeature {
 
             case let .activeConversationChanged(conversationID):
                 state.activeConversationId = conversationID
+                state.lastTranscriptMessage = nil
                 return updateRecordingKeyIfNeeded(&state)
 
             case .pauseForPlayback:
