@@ -1,3 +1,110 @@
+## 2025-12-25 11:57 – Move Apple Foundation task to done
+- Archived the Apple Foundation LLM task in done.
+
+## 2025-12-25 11:56 – Apple Intelligence test copy
+- Align Apple Intelligence availability copy in tests with user-facing message.
+
+## 2025-12-25 11:48 – Apple LLM test coverage
+
+- Added Apple selection/inference session tests, a LocalMessageFacet Apple happy-path test, and updated the task context/checklist.
+
+## 2025-12-25 11:32 – Apple LLM bootstrap checklist update
+
+- Updated the Apple Intelligence bootstrap task wording and marked it complete.
+
+## 2025-12-25 11:02 – New chat draft cleanup
+
+- Clear the new-conversation draft after the first message is accepted.
+
+## 2025-12-25 10:42 – Apple Intelligence availability copy
+
+- Simplified Apple Foundation availability errors to a single “enable Apple Intelligence” message.
+
+## 2025-12-25 10:35 – LLM default selection by platform
+
+- Default LLM selection now picks Apple Foundation on macOS and server-backed on iOS.
+
+## 2025-12-25 10:25 – Apple LLM task progress
+
+- Marked the Apple Foundation setup/selection UX checklist item as done.
+
+## 2025-12-25 10:03 – Apple LLM footer per platform
+
+- Split Apple LLM footer copy for macOS vs iOS.
+
+## 2025-12-25 10:03 – Apple LLM footer copy tweak
+
+- Clarified the Apple LLM footer to mention Ollama on this device or another Mac.
+
+## 2025-12-25 10:02 – Apple LLM fixed params + footer
+
+- Persist the fixed Apple context length (3900), hide its UI control, and update the Apple LLM footer guidance copy.
+
+## 2025-12-25 09:49 – Apple LLM context policy tweak
+
+- Set Apple’s fixed context window to 3900 and stop persisting context length in Apple provider params.
+
+## 2025-12-25 09:43 – Apple LLM fixed context window
+
+- Removed Apple LLM context length control, enforced a fixed 4096 window, and ignored stored context token overrides.
+
+## 2025-12-25 09:25 – Apple LLM token logging
+
+- Count and log Apple Foundation prompt tokens using the shared tokenizer.
+
+## 2025-12-25 09:18 – Apple LLM context token log
+
+- Log the LLM params context window token value before building Apple Foundation prompts.
+
+## 2025-12-25 09:06 – Apple LLM prompt message count
+
+- Log the post-trim prompt message count for Apple Foundation completions.
+
+## 2025-12-25 09:00 – Apple LLM language validation toggle
+
+- Disabled Apple Foundation language validation while keeping the check available for later re-enable.
+
+## 2025-12-25 08:50 – Apple LLM language guard
+
+- Validate Apple Foundation language support during handshake, log supported languages/locale on failure, and surface the error in the Apple LLM configuration section.
+
+## 2025-12-25 08:32 – Apple LLM context defaults
+
+- Re-enabled context window controls for Apple on-device LLM and seeded default context limits during bootstrap.
+
+## 2025-12-25 08:26 – Apple Intelligence gating
+
+- Surface Apple Intelligence disabled as a session failure, show guidance text, and provide a link to System Settings.
+
+## 2025-12-25 08:16 – LLM provider label tweak
+
+- On macOS, show the server-backed LLM provider as “Another Mac”.
+
+## 2025-12-25 08:14 – Bootstrap provider selection fix
+
+- Fixed async provider creation in selection bootstrapper to avoid Swift concurrency compile errors.
+
+## 2025-12-25 08:11 – LLM provider labels
+
+- Updated LLM provider picker labels to show “Your Mac” and “Apple on-device”.
+
+## 2025-12-25 08:09 – Provider bootstrap on macOS
+
+- Include the server-backed LLM provider in macOS bootstrapping so it appears for existing users.
+
+## 2025-12-25 07:58 – Provider bootstrap refresh
+
+- Ensure missing provider instances are created during selection bootstrap so new providers show up for existing users.
+
+## 2025-12-25 07:44 – Apple Foundation LLM setup UX
+
+- Updated LLM setup flow to recognize Apple providers and display Apple-friendly model selection copy without context controls.
+
+## 2025-12-25 07:22 – Apple Foundation LLM tests
+
+- Added unit coverage for Apple Foundation LLM model listing, empty prompt failure, and pre-start cancellation.
+- Marked `streamResponseEvents` helpers as private/escaping to satisfy Swift 6 build rules.
+
 ## 2025-12-25 04:17 – Apple Foundation model inventory
 
 - Added Apple Foundation model inventory defaults and display names for LLM selection refresh.

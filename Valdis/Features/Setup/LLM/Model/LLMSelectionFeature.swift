@@ -164,7 +164,14 @@ struct LLMSelectionFeature {
             state.missingPreviouslySelectedModel = nil
             state.pendingSelection = nil
             state.params = LLMParams.from(data: selection?.paramsJSON) ?? LLMParams()
-            state.params.contextWindowTokens = state.params.contextWindowTokens.map(Self.sanitizeContextWindowTokens)
+            switch entry.provider?.kind {
+            case .ollama:
+                state.params.contextWindowTokens = state.params.contextWindowTokens.map(Self.sanitizeContextWindowTokens)
+            case .apple:
+                state.params.contextWindowTokens = ProviderDefaults.LLM.Apple.defaultContextWindowTokens
+            default:
+                break
+            }
             if previousInstance != nextInstance {
                 state.models = []
             }
@@ -232,6 +239,7 @@ struct LLMSelectionFeature {
             )
 
         case let .updateContextWindowTokens(rawValue):
+            guard state.provider?.kind == .ollama else { return .none }
             let sanitized = Self.sanitizeContextWindowTokens(rawValue)
             if state.params.contextWindowTokens == sanitized {
                 return .none
@@ -240,7 +248,11 @@ struct LLMSelectionFeature {
             return .none
 
         case .commitContextWindowTokens:
-            guard let instanceId = state.instanceId, let provider = state.provider else {
+            guard
+                let instanceId = state.instanceId,
+                let provider = state.provider,
+                provider.kind == .ollama
+            else {
                 return .none
             }
             if state.params.contextWindowTokens == nil {

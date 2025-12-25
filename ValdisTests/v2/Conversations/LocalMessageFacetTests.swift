@@ -60,6 +60,43 @@ final class LocalMessageFacetTests: XCTestCase {
         XCTAssertTrue(states.contains { $0.state == .streaming })
     }
 
+    func testSubmitCreatesConversationAndRunsInferenceForAppleProvider() async throws {
+        let storage = try Valdis.Storage.makeInMemoryTestStorage()
+        let conversationRepo = storage.conversations
+        let messageRepo = storage.messages
+        let eventEmitter = TestEventEmitter()
+        let runner = InferenceRunnerStub()
+        let inferenceStore = InferenceContextStore()
+        let provider = makeProviderSnapshot(kind: .apple, baseURL: "")
+        let session = makeSessionState(provider: provider)
+        let facet = LocalMessageFacet(
+            conversationRepo: conversationRepo,
+            messageRepo: messageRepo,
+            inferenceRunner: runner,
+            eventEmitter: eventEmitter,
+            inferenceStore: inferenceStore,
+            dateProvider: DateProvider(now: { localFacetFixedDate }),
+            inferenceSessions: makeInferenceSessionsStub(session: session)
+        )
+
+        let conversationID = UUID()
+        let messageID = UUID()
+        let request = LocalMessageRequest(
+            session: session,
+            conversationID: conversationID,
+            items: [.init(text: "Hello", id: messageID)],
+            model: ProviderDefaults.LLM.Apple.defaultModelID,
+            params: nil,
+            source: .ui
+        )
+
+        try await facet.submit(request)
+
+        let recorded = await runner.recordedRequests()
+        XCTAssertEqual(recorded.count, 1)
+        XCTAssertEqual(recorded.first?.session.provider?.kind, .apple)
+    }
+
     func testSubmitPropagatesPromptMode() async throws {
         let storage = try Valdis.Storage.makeInMemoryTestStorage()
         let conversationRepo = storage.conversations
