@@ -288,6 +288,12 @@ private extension AppleFoundationLlmCapability {
 
         return parts.isEmpty ? String(describing: language) : parts.joined(separator: "-")
     }
+
+    static func appleParams(from params: LLMParams?) -> LLMParams {
+        var resolved = params ?? LLMParams()
+        resolved.contextWindowTokens = ProviderDefaults.LLM.Apple.defaultContextWindowTokens
+        return resolved
+    }
 }
 
 private extension AppleFoundationLlmCapability {
@@ -308,37 +314,54 @@ private extension AppleFoundationLlmCapability {
                 do {
                     try Task.checkCancellation()
                     let language = await languageResolver()
+                    let contextTokens = ProviderDefaults.LLM.Apple.defaultContextWindowTokens
+                    let effectiveParams = Self.appleParams(from: request.params)
+                    let effectiveConfig = PromptOrchestratorConfig(
+                        contextWindowTokens: contextTokens,
+                        tokenizer: promptConfig.tokenizer
+                    )
+                    var preparationMetadata: Logger.Metadata = [
+                        "requestId": .string(request.requestID.uuidString),
+                        "promptMode": .string(request.promptMode.rawValue)
+                    ]
+                    preparationMetadata["contextTokens"] = .stringConvertible(contextTokens)
+                    logger.debug(
+                        "Preparing prompt",
+                        metadata: context.metadata(preparationMetadata)
+                    )
                     let envelope = await promptOrchestrator.makeEnvelope(
                         mode: request.promptMode,
                         language: language,
                         history: request.history,
-                        params: request.params,
-                        config: promptConfig
+                        params: effectiveParams,
+                        config: effectiveConfig
                     )
+                    let promptText = makePromptText(envelope: envelope)
+                    guard promptText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false else {
+                        throw ProviderError.operationFailed("Empty prompt")
+                    }
+                    let promptTokenCount = await promptConfig.tokenizer.count(promptText)
                     var startMetadata: Logger.Metadata = [
                         "model": MetadataValue.string(request.modelID),
                         "historyCount": MetadataValue.stringConvertible(request.history.count),
                         "promptMessageCount": MetadataValue.stringConvertible(envelope.history.count),
                         "promptMode": MetadataValue.string(request.promptMode.rawValue)
                     ]
-                    if let params = request.params {
-                        startMetadata["hasParams"] = MetadataValue.stringConvertible(true)
-                        if let contextTokens = params.contextWindowTokens {
-                            startMetadata["contextTokens"] = MetadataValue.stringConvertible(contextTokens)
-                        }
-                        if let custom = params.userCustomPrompt, custom.isEmpty == false {
-                            startMetadata["hasCustomPrompt"] = MetadataValue.stringConvertible(true)
-                        }
+                    startMetadata["contextTokens"] = MetadataValue.stringConvertible(contextTokens)
+                    startMetadata["hasParams"] = MetadataValue.stringConvertible(true)
+                    if let custom = effectiveParams.userCustomPrompt, custom.isEmpty == false {
+                        startMetadata["hasCustomPrompt"] = MetadataValue.stringConvertible(true)
+                    }
+                    if let promptTokenCount {
+                        startMetadata["promptTokenCount"] = MetadataValue.stringConvertible(promptTokenCount)
+                    } else {
+                        startMetadata["promptTokenCount"] = MetadataValue.string("unavailable")
                     }
                     startMetadata["requestId"] = MetadataValue.string(request.requestID.uuidString)
                     logger.info(
                         "Starting completion",
                         metadata: context.metadata(startMetadata)
                     )
-                    let promptText = makePromptText(envelope: envelope)
-                    guard promptText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false else {
-                        throw ProviderError.operationFailed("Empty prompt")
-                    }
 
                     let session = LanguageModelSession(model: SystemLanguageModel.default) {
                         makeInstructionsText(envelope: envelope)

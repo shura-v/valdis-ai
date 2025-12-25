@@ -413,7 +413,15 @@ extension CapabilitySetupView {
     fileprivate var appleLlmFooter: some View {
         SetupFooterView {
             SetupFooterText("Apple Foundation models run on this Mac.")
-            SetupFooterText("If no models appear, check that Apple Intelligence is enabled.")
+#if os(macOS)
+            SetupFooterText(
+                "Use Apple Foundation Models for quick, private interactions. For longer chats, switch to an Ollama model (on this device or another Mac) for better continuity."
+            )
+#else
+            SetupFooterText(
+                "Use Apple Foundation Models for quick, private interactions. For longer chats, switch to an Ollama model on your Mac for better continuity."
+            )
+#endif
         }
     }
 
