@@ -1,3 +1,35 @@
+## 2025-12-25 10:25 – Apple LLM task progress
+
+- Marked the Apple Foundation setup/selection UX checklist item as done.
+
+## 2025-12-25 10:03 – Apple LLM footer per platform
+
+- Split Apple LLM footer copy for macOS vs iOS.
+
+## 2025-12-25 10:03 – Apple LLM footer copy tweak
+
+- Clarified the Apple LLM footer to mention Ollama on this device or another Mac.
+
+## 2025-12-25 10:02 – Apple LLM fixed params + footer
+
+- Persist the fixed Apple context length (3900), hide its UI control, and update the Apple LLM footer guidance copy.
+
+## 2025-12-25 09:49 – Apple LLM context policy tweak
+
+- Set Apple’s fixed context window to 3900 and stop persisting context length in Apple provider params.
+
+## 2025-12-25 09:43 – Apple LLM fixed context window
+
+- Removed Apple LLM context length control, enforced a fixed 4096 window, and ignored stored context token overrides.
+
+## 2025-12-25 09:25 – Apple LLM token logging
+
+- Count and log Apple Foundation prompt tokens using the shared tokenizer.
+
+## 2025-12-25 09:18 – Apple LLM context token log
+
+- Log the LLM params context window token value before building Apple Foundation prompts.
+
 ## 2025-12-25 09:06 – Apple LLM prompt message count
 
 - Log the post-trim prompt message count for Apple Foundation completions.

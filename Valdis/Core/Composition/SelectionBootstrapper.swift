@@ -212,6 +212,14 @@ actor SelectionBootstrapper {
     }
 
     private func ensureLlmDefaults(for instanceId: UUID) async {
+        let instance = await storage.providerInstances.snapshot(id: instanceId)
+        let defaultTokens: Int
+        switch instance?.kind {
+        case .apple:
+            defaultTokens = ProviderDefaults.LLM.Apple.defaultContextWindowTokens
+        default:
+            defaultTokens = ProviderDefaults.LLM.Ollama.defaultContextWindowTokens
+        }
         let snapshot = await storage.lastResource.snapshot(instanceId: instanceId)
         let params = snapshot?.decodeParams(LLMParams.self)
         guard params?.contextWindowTokens == nil else { return }
@@ -220,7 +228,7 @@ actor SelectionBootstrapper {
             instanceId: instanceId,
             resourceID: resourceID,
             params: LLMParams(
-                contextWindowTokens: ProviderDefaults.LLM.Ollama.defaultContextWindowTokens
+                contextWindowTokens: defaultTokens
             )
         )
     }

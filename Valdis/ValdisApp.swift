@@ -155,6 +155,12 @@ struct RealValdisApp: App {
             let promptOrchestrator = PromptOrchestrator(promptTemplates: promptTemplates)
             let promptTokenizer = PromptTokenizer()
             let tokenCounter = TokenCounterClient.live(tokenizer: promptTokenizer)
+            let applePromptConfig = PromptOrchestratorConfig(
+                contextWindowTokens: ProviderDefaults.LLM.Apple.defaultContextWindowTokens,
+                tokenizer: .init { value in
+                    await tokenCounter.count(value)
+                }
+            )
             let languageResolver: @Sendable () async -> String = {
                 await MainActor.run {
                     appSettingsStore.state.languageCode
@@ -164,6 +170,7 @@ struct RealValdisApp: App {
             let llmCapabilityFactory = LlmCapabilityFactory.live(
                 transportFactory: transportFactory,
                 applePromptOrchestrator: promptOrchestrator,
+                applePromptConfig: applePromptConfig,
                 appleLanguageResolver: languageResolver
             )
             let sttCapabilityFactory = SttCapabilityFactory.live(
