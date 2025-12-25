@@ -1,3 +1,30 @@
+## 2025-12-25 19:15 – Chat transcript dedupe scope
+- Reset duplicate-transcript memory only on conversation changes.
+
+## 2025-12-25 19:11 – Chat transcript dedupe
+- Suppressed consecutive duplicate Whisper transcripts in chat audio handling.
+
+## 2025-12-25 19:07 – Whisper ignored phrase
+- Ignored the Whisper subtitle watermark phrase “Субтитры сделал DimaTorzok”.
+
+## 2025-12-25 18:58 – Avatar mouth sensitivity remap
+- Remapped mouth speak sensitivity around 0.5 so 0.4/0.6 RMS widen to 0.2/0.8 at sensitivity 0.2.
+
+## 2025-12-25 18:50 – Avatar mouth open sensitivity
+- Added a dedicated speak-mouth sensitivity multiplier (default 0.2) for speak blendshapes.
+
+## 2025-12-25 18:33 – Avatar teeth multiplier
+- Added a dedicated teeth multiplier for mouth blendshapes (default 1.0).
+
+## 2025-12-25 18:26 – Avatar speak scaling
+- Reduced mouth opening by applying a 0.5 multiplier to speak blend levels.
+
+## 2025-12-25 18:19 – Avatar speak level logging
+- Added debug logging for avatar speak level updates with sampling.
+
+## 2025-12-25 17:53 – Avatar lip smoothing tweak
+- Reduced avatar lip smoothing to make mouth movement more responsive.
+
 ## 2025-12-25 17:07 – LLM glue orchestration done
 - Marked the LLM glue orchestration task complete and moved it to done.
 

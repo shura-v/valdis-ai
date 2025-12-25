@@ -8,6 +8,7 @@ import SwiftUI
 
 struct CircleButtonStyle: ButtonStyle {
     var color: Color
+    var iconColor: Color = .white
     var size: CGFloat
     var fontSize: CGFloat
     var fontWeight: Font.Weight?
@@ -18,7 +19,7 @@ struct CircleButtonStyle: ButtonStyle {
             .frame(width: size, height: size)
             .background(color)
             .clipShape(Circle())
-            .foregroundColor(.white)
+            .foregroundColor(iconColor)
             .scaleEffect(configuration.isPressed ? 0.93 : 1)
             .animation(.easeOut(duration: 0.15), value: configuration.isPressed)
     }
