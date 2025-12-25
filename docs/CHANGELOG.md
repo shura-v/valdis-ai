@@ -1,3 +1,6 @@
+## 2025-12-25 16:50 – Swift tools version bump
+- Bumped swift-tools-version to 6.2 for macOS/iOS 26 platform declarations.
+
 ## 2025-12-25 16:43 – LLM glue cancellation handling
 - Treat cancelled glue streams as cancellations instead of generic failures.
 
