@@ -1,3 +1,9 @@
+## 2025-12-25 16:43 – LLM glue cancellation handling
+- Treat cancelled glue streams as cancellations instead of generic failures.
+
+## 2025-12-25 16:33 – Ollama glue builder wiring
+- Routed Ollama completions through the shared event stream builder and response collector.
+
 ## 2025-12-25 12:23 – LLM glue response collector
 - Added a shared response result collector and wired Apple Foundation to use it.
 

@@ -73,6 +73,16 @@ struct LlmResponseResultCollector: Sendable {
             }
         }
 
+        if Task.isCancelled {
+            return .cancelled(
+                ConversationResponseCancelledEvent(
+                    conversationID: request.conversationID,
+                    responseID: request.responseID,
+                    updatedAt: dateProvider()
+                )
+            )
+        }
+
         let failure = ConversationResponseFailedEvent(
             conversationID: request.conversationID,
             responseID: request.responseID,
