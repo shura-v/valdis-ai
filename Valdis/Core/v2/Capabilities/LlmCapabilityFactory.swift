@@ -47,7 +47,10 @@ extension LlmCapabilityFactory {
         transportFactory: TransportFactory = TransportFactory(),
         policy: SessionPolicy = SessionPolicy(),
         dateProvider: @escaping @Sendable () -> Date = Date.init,
-        uuidProvider: @escaping @Sendable () -> UUID = UUID.init
+        uuidProvider: @escaping @Sendable () -> UUID = UUID.init,
+        applePromptOrchestrator: PromptOrchestrator = .unimplemented,
+        applePromptConfig: PromptOrchestratorConfig = PromptOrchestratorConfig(contextWindowTokens: 0),
+        appleLanguageResolver: @escaping @Sendable () async -> String = { "en" }
     ) -> Self {
         let ollamaHTTPFactory = Self.ollamaHTTP(
             keychain: keychain,
@@ -88,9 +91,22 @@ extension LlmCapabilityFactory {
                     )
                 }
             case .onDevice:
-                throw ProviderError.capabilityUnavailable(
-                    "No on-device LLM capability registered for kind \(snapshot.kind.rawValue)"
-                )
+                switch snapshot.kind {
+                case .apple:
+                    let capability = AppleFoundationLlmCapability(
+                        snapshot: snapshot,
+                        promptOrchestrator: applePromptOrchestrator,
+                        promptConfig: applePromptConfig,
+                        languageResolver: appleLanguageResolver,
+                        dateProvider: dateProvider,
+                        uuidProvider: uuidProvider
+                    )
+                    return (capability, nil)
+                default:
+                    throw ProviderError.capabilityUnavailable(
+                        "No on-device LLM capability registered for kind \(snapshot.kind.rawValue)"
+                    )
+                }
             }
         }
     }
