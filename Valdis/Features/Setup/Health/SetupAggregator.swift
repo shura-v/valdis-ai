@@ -274,6 +274,10 @@ private extension SetupAggregator {
             return (.unavailable("Session mismatch"), resourceID)
         }
         guard session.phase == .connected else {
+            if session.phase == .failed {
+                let message = session.failure?.displayMessage ?? "Session failed"
+                return (.unavailable(message), resourceID)
+            }
             return (.unavailable("Session not connected (\(session.phase.rawValue))"), resourceID)
         }
         guard inventoryContains(

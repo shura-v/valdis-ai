@@ -136,7 +136,7 @@ extension CapabilitySetupView {
         } else {
             Picker("Provider", selection: providerBinding()) {
                 ForEach(providerSnapshots) { snapshot in
-                    Text(snapshot.displayName)
+                    Text(providerLabel(for: snapshot))
                         .tag(Optional(snapshot.id))
                 }
             }
@@ -155,7 +155,7 @@ extension CapabilitySetupView {
 
     fileprivate func providerSummary(snapshot: ProviderSnapshot) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(snapshot.displayName)
+            Text(providerLabel(for: snapshot))
                 .font(.headline)
             Text(snapshot.subtitle)
                 .font(.subheadline)
@@ -207,7 +207,11 @@ extension CapabilitySetupView {
 
         case .apple:
             if let providerStore = modeStore.scope(state: \.apple, action: \.apple) {
-                AppleProviderSection(isConfigured: providerStore.state.isValid)
+                AppleProviderSection(
+                    capability: store.capability,
+                    isConfigured: providerStore.state.isValid,
+                    errorMessage: appleConfigurationError(sessionState: sessionState)
+                )
             }
 
         case .whisper:
@@ -284,6 +288,24 @@ extension CapabilitySetupView {
         }
     }
 
+    fileprivate func providerLabel(for snapshot: ProviderSnapshot) -> String {
+        guard store.capability == .llm else {
+            return snapshot.displayName
+        }
+        switch snapshot.kind {
+        case .serverBacked:
+#if os(macOS)
+            return "Another Mac"
+#else
+            return "Your Mac"
+#endif
+        case .apple:
+            return "Apple on-device"
+        default:
+            return snapshot.displayName
+        }
+    }
+
     @ViewBuilder
     fileprivate func footer(for capability: Capability, providerKind: ProviderKind?) -> some View {
         switch (capability, providerKind) {
@@ -291,6 +313,8 @@ extension CapabilitySetupView {
             ollamaFooter
         case (.llm, .serverBacked):
             serverBackedFooter
+        case (.llm, .apple):
+            appleLlmFooter
         case (.stt, _):
             whisperFooter
         case (.tts, _):
@@ -306,6 +330,8 @@ extension CapabilitySetupView {
             switch providerKind {
             case .ollama:
                 return "Summon your llama"
+            case .apple:
+                return "Model"
             default:
                 return ""
             }
@@ -384,19 +410,59 @@ extension CapabilitySetupView {
         }
     }
 
+    fileprivate var appleLlmFooter: some View {
+        SetupFooterView {
+            SetupFooterText("Apple Foundation models run on this Mac.")
+            SetupFooterText("If no models appear, check that Apple Intelligence is enabled.")
+        }
+    }
+
+    private func appleConfigurationError(sessionState: SessionState?) -> String? {
+        guard store.capability == .llm else { return nil }
+        guard let sessionState, sessionState.phase == .failed else { return nil }
+        return sessionState.failure?.displayMessage
+    }
+
 }
 
 // MARK: - Supporting types
 
 private struct AppleProviderSection: View {
+    var capability: Capability
     var isConfigured: Bool
+    var errorMessage: String?
 
     var body: some View {
-        if isConfigured {
-            Text("Apple Speech is ready")
+        if let errorMessage = errorMessage?.nonBlank {
+            Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
+                .foregroundStyle(.red)
+        } else if isConfigured {
+            Text(readyText)
         } else {
-            Text("No Apple TTS provider found")
+            Text(missingText)
                 .foregroundStyle(.secondary)
+        }
+    }
+
+    private var readyText: String {
+        switch capability {
+        case .llm:
+            return "Apple Foundation is ready"
+        case .tts:
+            return "Apple Speech is ready"
+        case .stt:
+            return "Apple provider is ready"
+        }
+    }
+
+    private var missingText: String {
+        switch capability {
+        case .llm:
+            return "No Apple Foundation provider found"
+        case .tts:
+            return "No Apple TTS provider found"
+        case .stt:
+            return "No Apple provider found"
         }
     }
 }

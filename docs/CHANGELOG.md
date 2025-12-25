@@ -1,3 +1,47 @@
+## 2025-12-25 09:06 – Apple LLM prompt message count
+
+- Log the post-trim prompt message count for Apple Foundation completions.
+
+## 2025-12-25 09:00 – Apple LLM language validation toggle
+
+- Disabled Apple Foundation language validation while keeping the check available for later re-enable.
+
+## 2025-12-25 08:50 – Apple LLM language guard
+
+- Validate Apple Foundation language support during handshake, log supported languages/locale on failure, and surface the error in the Apple LLM configuration section.
+
+## 2025-12-25 08:32 – Apple LLM context defaults
+
+- Re-enabled context window controls for Apple on-device LLM and seeded default context limits during bootstrap.
+
+## 2025-12-25 08:26 – Apple Intelligence gating
+
+- Surface Apple Intelligence disabled as a session failure, show guidance text, and provide a link to System Settings.
+
+## 2025-12-25 08:16 – LLM provider label tweak
+
+- On macOS, show the server-backed LLM provider as “Another Mac”.
+
+## 2025-12-25 08:14 – Bootstrap provider selection fix
+
+- Fixed async provider creation in selection bootstrapper to avoid Swift concurrency compile errors.
+
+## 2025-12-25 08:11 – LLM provider labels
+
+- Updated LLM provider picker labels to show “Your Mac” and “Apple on-device”.
+
+## 2025-12-25 08:09 – Provider bootstrap on macOS
+
+- Include the server-backed LLM provider in macOS bootstrapping so it appears for existing users.
+
+## 2025-12-25 07:58 – Provider bootstrap refresh
+
+- Ensure missing provider instances are created during selection bootstrap so new providers show up for existing users.
+
+## 2025-12-25 07:44 – Apple Foundation LLM setup UX
+
+- Updated LLM setup flow to recognize Apple providers and display Apple-friendly model selection copy without context controls.
+
 ## 2025-12-25 07:22 – Apple Foundation LLM tests
 
 - Added unit coverage for Apple Foundation LLM model listing, empty prompt failure, and pre-start cancellation.

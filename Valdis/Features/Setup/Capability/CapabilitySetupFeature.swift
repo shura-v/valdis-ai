@@ -24,7 +24,7 @@ struct CapabilitySetupFeature {
         var selectedLanguageCode: String = ""
         var isLoadingLanguages: Bool = false
 
-        static let serverBackedConflictMessage = "Disable the local realtime server to use this provider."
+        static let serverBackedConflictMessage = "Disable local realtime server to use this provider."
 
         func isProviderConfigured(sessionState: SessionState?) -> Bool {
             switch capability {
@@ -50,6 +50,8 @@ struct CapabilitySetupFeature {
                 case let .ollama(childState):
                     return childState.instanceId == selectedInstanceId
                 case let .serverBacked(childState):
+                    return childState.instanceId == selectedInstanceId
+                case let .apple(childState):
                     return childState.instanceId == selectedInstanceId
                 default:
                     return false
@@ -270,6 +272,9 @@ private extension CapabilitySetupFeature {
                         payloadLimitBytes: provider.params.realtimePayloadLimitBytes
                     )
                 )
+
+            case .apple:
+                return .apple(provider.id)
 
             default:
                 return .none
