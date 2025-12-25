@@ -34,10 +34,6 @@ final actor AppleFoundationLlmCapability: LlmCapability {
         }
     }
 
-    private enum Constants {
-        static let defaultModelID = "apple.default"
-    }
-
     private let snapshot: ProviderSnapshot
     private let promptOrchestrator: PromptOrchestrator
     private let promptConfig: PromptOrchestratorConfig
@@ -98,7 +94,7 @@ private extension AppleFoundationLlmCapability {
         let model = SystemLanguageModel.default
         switch model.availability {
         case .available:
-            return [Constants.defaultModelID]
+            return [ProviderDefaults.LLM.Apple.defaultModelID]
         case .unavailable(let reason):
             throw ProviderError.capabilityUnavailable("Foundation model unavailable: \(reason)")
         }

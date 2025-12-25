@@ -8,6 +8,11 @@
 
 enum ProviderDefaults {
     enum LLM {
+        enum Apple {
+            static let defaultModelID: String = "apple.default"
+            static let defaultModelDisplayName: String = "Default"
+        }
+
         enum Ollama {
             static let localBaseURL: String = "http://localhost:11434"
             static let defaultContextWindowTokens: Int = 8 * 1024
