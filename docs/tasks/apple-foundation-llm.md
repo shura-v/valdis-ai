@@ -25,6 +25,7 @@
 - [ ] Обновить setup/selection UX: LLM выбор должен показывать Apple provider и список моделей, без контекстного слайдера; корректно обрабатывать отсутствие моделей и ошибки сессии.
 - [ ] Обновить bootstrap/selection по умолчанию: выбирать Apple Foundation LLM и модель по умолчанию только при включенном Apple Intelligence; иначе fallback на Ollama.
 - [ ] Тесты: покрыть selection-поток (смена провайдера, выбор модели), успех/ошибка LLM-сессии, и базовый inference happy-path для Apple LLM.
+- [x] Тесты: базовые unit-тесты AppleFoundationLlmCapability (listModels, empty prompt, pre-start cancel).
 
 ## Следующий шаг
 - См. `docs/tasks/llm-glue-orchestration.md` (только glue-рефакторинг, без LangGraph).

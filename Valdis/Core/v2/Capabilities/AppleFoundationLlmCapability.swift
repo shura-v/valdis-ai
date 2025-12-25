@@ -237,15 +237,15 @@ private extension AppleFoundationLlmCapability {
 }
 
 private extension AppleFoundationLlmCapability {
-    func streamResponseEvents(
+    private func streamResponseEvents(
         request: LlmInferenceRequest,
         snapshot: ProviderSnapshot,
         promptOrchestrator: PromptOrchestrator,
         promptConfig: PromptOrchestratorConfig,
-        languageResolver: @Sendable () async -> String,
-        dateProvider: @Sendable () -> Date,
-        uuidProvider: @Sendable () -> UUID,
-        nextSequence: @Sendable (UUID) async -> Int,
+        languageResolver: @escaping @Sendable () async -> String,
+        dateProvider: @escaping @Sendable () -> Date,
+        uuidProvider: @escaping @Sendable () -> UUID,
+        nextSequence: @escaping @Sendable (UUID) async -> Int,
         logger: Logger,
         context: LogMetadataContext
     ) async -> AsyncStream<LlmSessionEvent> {
