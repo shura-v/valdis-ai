@@ -1,3 +1,7 @@
+## 2025-12-25 04:17 – Apple Foundation model inventory
+
+- Added Apple Foundation model inventory defaults and display names for LLM selection refresh.
+
 ## 2025-12-25 04:00 – Apple Foundation LLM wiring
 
 - Wired the Apple Foundation LLM capability into `LlmCapabilityFactory` and marked the task checkbox.

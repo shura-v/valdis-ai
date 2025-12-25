@@ -123,7 +123,15 @@ extension CapabilitySessionRegistry {
                 "LLM handshake marking connection ready",
                 metadata: ["providerID": .string(snapshot.id.uuidString)]
             )
-            let inventory = models.map { CapabilityInventoryItem.llmModel(id: $0) }
+            let inventory = models.map { modelID in
+                CapabilityInventoryItem.llmModel(
+                    id: modelID,
+                    displayName: displayNameForLlmModel(
+                        modelID,
+                        provider: snapshot
+                    )
+                )
+            }
             await sessionStateRegistry.updateState(for: .llm) { state in
                 state.inventory = inventory
             }
@@ -154,6 +162,17 @@ extension CapabilitySessionRegistry {
             session: session,
             snapshot: entry.snapshot
         )
+    }
+
+    private func displayNameForLlmModel(
+        _ modelID: String,
+        provider: ProviderSnapshot
+    ) -> String? {
+        guard provider.kind == .apple else { return nil }
+        if modelID == ProviderDefaults.LLM.Apple.defaultModelID {
+            return ProviderDefaults.LLM.Apple.defaultModelDisplayName
+        }
+        return nil
     }
 
     func handleLlmPeriodicProbeFailure(
