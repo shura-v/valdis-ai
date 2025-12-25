@@ -150,8 +150,21 @@ struct RealValdisApp: App {
                     throw CapabilitySessionRegistryError.capabilityNotConfigured(.llm)
                 }
             )
+
+            let promptTemplates = PromptTemplateClient.live(appName: appName)
+            let promptOrchestrator = PromptOrchestrator(promptTemplates: promptTemplates)
+            let promptTokenizer = PromptTokenizer()
+            let tokenCounter = TokenCounterClient.live(tokenizer: promptTokenizer)
+            let languageResolver: @Sendable () async -> String = {
+                await MainActor.run {
+                    appSettingsStore.state.languageCode
+                }
+            }
+
             let llmCapabilityFactory = LlmCapabilityFactory.live(
-                transportFactory: transportFactory
+                transportFactory: transportFactory,
+                applePromptOrchestrator: promptOrchestrator,
+                appleLanguageResolver: languageResolver
             )
             let sttCapabilityFactory = SttCapabilityFactory.live(
                 eventBufferLimit: sessionPolicy.eventBufferLimit,
@@ -222,15 +235,6 @@ struct RealValdisApp: App {
                 context: realtimeContext
             )
 
-            let promptTemplates = PromptTemplateClient.live(appName: appName)
-            let promptOrchestrator = PromptOrchestrator(promptTemplates: promptTemplates)
-            let promptTokenizer = PromptTokenizer()
-            let tokenCounter = TokenCounterClient.live(tokenizer: promptTokenizer)
-            let languageResolver: @Sendable () async -> String = {
-                await MainActor.run {
-                    appSettingsStore.state.languageCode
-                }
-            }
             let promptConfigResolver: @Sendable (_ provider: ProviderSnapshot?, _ params: LLMParams?) -> PromptOrchestratorConfig? = { provider, params in
                 guard let provider, provider.kind == .ollama else { return nil }
                 let resolvedContextTokens = params?.contextWindowTokens.flatMap { $0 > 0 ? $0 : nil }

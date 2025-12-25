@@ -1,3 +1,7 @@
+## 2025-12-25 04:00 – Apple Foundation LLM wiring
+
+- Wired the Apple Foundation LLM capability into `LlmCapabilityFactory` and marked the task checkbox.
+
 ## 2025-12-25 03:51 – Apple Foundation task progress
 
 - Marked the Apple Foundation LLM capability checkbox as done and linked the glue follow-up task.
