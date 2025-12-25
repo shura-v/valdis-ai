@@ -9,5 +9,5 @@
 - [x] Вынести общий glue в internal модуль/тип (например, builder/collector), который получает `LlmInferenceRequest` + `PromptEnvelope` и возвращает `AsyncStream<LlmSessionEvent>`.
 - [x] Вынести сбор результата в общий collector (например, `collectResponse(from:events) -> LlmResponseResult`).
 - [x] Обновить `OllamaLlmCapability` и `AppleFoundationLlmCapability` так, чтобы они использовали общий glue без изменения поведения.
-- [ ] Не добавлять новых публичных API, кэшей или LangGraph интеграции.
-- [ ] Обновить тесты только если они ломаются от рефакторинга (без расширения покрытия).
+- [x] Не добавлять новых публичных API, кэшей или LangGraph интеграции.
+- [x] Обновить тесты только если они ломаются от рефакторинга (без расширения покрытия).
