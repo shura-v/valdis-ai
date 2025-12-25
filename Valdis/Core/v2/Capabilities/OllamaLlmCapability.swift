@@ -102,12 +102,6 @@ final actor OllamaLlmCapability: LlmCapability {
         }
     }
 
-    private enum InferenceComputationOutcome: Sendable {
-        case completed(text: String, tokenCount: Int)
-        case cancelled
-        case failed(message: String)
-    }
-
     private let snapshot: ProviderSnapshot
     private let keychain: KeychainClient
     private let networkClient: NetworkClient
@@ -117,7 +111,7 @@ final actor OllamaLlmCapability: LlmCapability {
     private let promptBuilder: OllamaPromptBuilder
 
     private var conversationSequences: [UUID: Int] = [:]
-    private var responseTasks: [UUID: Task<InferenceComputationOutcome, Never>] = [:]
+    private var responseTasks: [UUID: Task<LlmResponseResult, Never>] = [:]
     private var pendingCancellations: Set<UUID> = []
 
     init(
@@ -268,115 +262,146 @@ private extension OllamaLlmCapability {
             metadata: requestContext.metadata(startMetadata)
         )
 
-        let task = Task<InferenceComputationOutcome, Never> {
-            do {
-                guard let promptEnvelope else {
-                    throw ProviderError.operationFailed("Prompt envelope missing")
-                }
-                let messages = promptBuilder.makeMessages(envelope: promptEnvelope)
-                guard messages.isEmpty == false else {
-                    throw ProviderError.operationFailed("Empty chat payload")
-                }
+        let snapshot = snapshot
+        let keychain = keychain
+        let networkClient = networkClient
+        let promptBuilder = promptBuilder
+        let dateProvider = dateProvider
+        let uuidProvider = uuidProvider
+        let logger = logger
+        let nextSequence: @Sendable (UUID) async -> Int = { [self] conversationID in
+            await self.nextSequence(for: conversationID)
+        }
+        let errorDetails = [
+            "providerKind": snapshot.kind.rawValue,
+            "connectionType": snapshot.connectionType.rawValue
+        ]
 
-                let chatOptions = makeChatOptions(
-                    contextTokens: contextTokens,
-                    numKeepTokens: promptEnvelope.numKeepTokens
-                )
-                let chatPayload = ChatRequest(
-                    model: request.modelID,
-                    messages: messages,
-                    stream: false,
-                    options: chatOptions,
-                    think: false,
-                )
-
-                let encoder = JSONEncoder()
-                let body = try encoder.encode(chatPayload)
-
-                if logger.logLevel <= .debug,
-                   let debugJSON = String(data: body, encoding: .utf8) {
-                    logger.debug(
-                        "Ollama request payload",
-                        metadata: requestContext.metadata([
-                            "payload": .string(debugJSON)
-                        ])
-                    )
-                }
-
-                guard let chatRequest = Self.makeRequest(
-                    baseURL: snapshot.baseURL,
-                    path: "/api/chat",
-                    method: "POST",
-                    body: body,
-                    timeout: 600,
-                    authKind: snapshot.authKind,
-                    credentials: snapshot.authCredentials,
-                    keychain: keychain
-                ) else {
-                    throw URLError(.badURL)
-                }
-
-                try Task.checkCancellation()
-
-                let (data, response) = try await networkClient.data(chatRequest)
-                guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-                    throw URLError(.badServerResponse)
-                }
-
-                if logger.logLevel <= .debug,
-                   let responseJSON = String(data: data, encoding: .utf8) {
-                    logger.debug(
-                        "Ollama response payload",
-                        metadata: requestContext.metadata([
-                            "payload": .string(responseJSON)
-                        ])
-                    )
-                }
-
-                try Task.checkCancellation()
-
-                let decoded = try JSONDecoder().decode(ChatResponse.self, from: data)
-                return .completed(
-                    text: decoded.message.content,
-                    tokenCount: decoded.evalCount ?? 0
-                )
-            } catch is CancellationError {
-                return .cancelled
-            } catch {
-                return .failed(message: error.localizedDescription)
+        let task = Task<LlmResponseResult, Never> { () async -> LlmResponseResult in
+            let errorPayloadProvider: LlmResponseResultCollector.ErrorPayloadProvider = { message in
+                RealtimeErrorPayload(message: message, details: errorDetails)
             }
+
+            guard let promptEnvelope else {
+                let failure = ConversationResponseFailedEvent(
+                    conversationID: request.conversationID,
+                    responseID: request.responseID,
+                    error: errorPayloadProvider("Prompt envelope missing"),
+                    updatedAt: dateProvider()
+                )
+                return .failed(failure)
+            }
+
+            let responseTextProvider: LlmResponseEventStreamBuilder.ResponseTextProvider = { request, promptEnvelope in
+                do {
+                    let messages = promptBuilder.makeMessages(envelope: promptEnvelope)
+                    guard messages.isEmpty == false else {
+                        throw ProviderError.operationFailed("Empty chat payload")
+                    }
+
+                    let chatOptions = Self.makeChatOptions(
+                        contextTokens: contextTokens,
+                        numKeepTokens: promptEnvelope.numKeepTokens
+                    )
+                    let chatPayload = ChatRequest(
+                        model: request.modelID,
+                        messages: messages,
+                        stream: false,
+                        options: chatOptions,
+                        think: false,
+                    )
+
+                    let encoder = JSONEncoder()
+                    let body = try encoder.encode(chatPayload)
+
+                    if logger.logLevel <= .debug,
+                       let debugJSON = String(data: body, encoding: .utf8) {
+                        logger.debug(
+                            "Ollama request payload",
+                            metadata: requestContext.metadata([
+                                "payload": .string(debugJSON)
+                            ])
+                        )
+                    }
+
+                    guard let chatRequest = Self.makeRequest(
+                        baseURL: snapshot.baseURL,
+                        path: "/api/chat",
+                        method: "POST",
+                        body: body,
+                        timeout: 600,
+                        authKind: snapshot.authKind,
+                        credentials: snapshot.authCredentials,
+                        keychain: keychain
+                    ) else {
+                        throw URLError(.badURL)
+                    }
+
+                    try Task.checkCancellation()
+
+                    let (data, response) = try await networkClient.data(chatRequest)
+                    guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+                        throw URLError(.badServerResponse)
+                    }
+
+                    if logger.logLevel <= .debug,
+                       let responseJSON = String(data: data, encoding: .utf8) {
+                        logger.debug(
+                            "Ollama response payload",
+                            metadata: requestContext.metadata([
+                                "payload": .string(responseJSON)
+                            ])
+                        )
+                    }
+
+                    try Task.checkCancellation()
+
+                    let decoded = try JSONDecoder().decode(ChatResponse.self, from: data)
+                    let tokenCount = decoded.evalCount ?? 0
+                    logger.info(
+                        "Completion finished",
+                        metadata: requestContext.metadata([
+                            "tokenCount": MetadataValue.stringConvertible(tokenCount)
+                        ])
+                    )
+                    return decoded.message.content
+                } catch {
+                    if error is CancellationError {
+                        throw error
+                    }
+                    throw error
+                }
+            }
+
+            let streamErrorPayloadProvider: LlmResponseEventStreamBuilder.ErrorPayloadProvider = { error in
+                RealtimeErrorPayload(message: error.localizedDescription, details: errorDetails)
+            }
+
+            let builder = LlmResponseEventStreamBuilder(
+                dateProvider: dateProvider,
+                uuidProvider: uuidProvider,
+                nextSequence: nextSequence,
+                responseTextProvider: responseTextProvider,
+                errorPayloadProvider: streamErrorPayloadProvider
+            )
+            let events = builder.streamResponseEvents(
+                request: request,
+                promptEnvelope: promptEnvelope
+            )
+            let collector = LlmResponseResultCollector(
+                dateProvider: dateProvider,
+                errorPayloadProvider: errorPayloadProvider
+            )
+            return await collector.collectResponse(from: events, request: request)
         }
 
         responseTasks[request.responseID] = task
-        let outcome = await task.value
+        let result = await task.value
         responseTasks.removeValue(forKey: request.responseID)
 
-        switch outcome {
-        case let .completed(text, tokenCount):
-            logger.info(
-                "Completion finished",
-                metadata: requestContext.metadata([
-                    "tokenCount": MetadataValue.stringConvertible(tokenCount)
-                ])
-            )
-
-            let now = dateProvider()
-            let message = ConversationItemAddedEvent(
-                conversationID: request.conversationID,
-                messageID: uuidProvider(),
-                seq: nextSequence(for: request.conversationID),
-                role: .assistant,
-                text: text,
-                createdAt: now,
-                updatedAt: now,
-                isDeleted: false
-            )
-            let completed = ConversationResponseCompletedEvent(
-                conversationID: request.conversationID,
-                responseID: request.responseID,
-                updatedAt: now
-            )
-            return .completed(message: message, completion: completed)
+        switch result {
+        case .completed:
+            return result
 
         case .cancelled:
             let cancelled = makeCancelledEvent(
@@ -389,26 +414,14 @@ private extension OllamaLlmCapability {
             )
             return .cancelled(cancelled)
 
-        case let .failed(message):
-            let failure = ConversationResponseFailedEvent(
-                conversationID: request.conversationID,
-                responseID: request.responseID,
-                error: RealtimeErrorPayload(
-                    message: message,
-                    details: [
-                        "providerKind": snapshot.kind.rawValue,
-                        "connectionType": snapshot.connectionType.rawValue
-                    ]
-                ),
-                updatedAt: dateProvider()
-            )
+        case let .failed(payload):
             logger.error(
                 "Completion failed",
                 metadata: requestContext.metadata([
-                    "error": .string(message)
+                    "error": .string(payload.error.message)
                 ])
             )
-            return .failed(failure)
+            return .failed(payload)
         }
     }
 }
@@ -439,7 +452,7 @@ private extension OllamaLlmCapability {
         )
     }
 
-    private func makeChatOptions(
+    private static func makeChatOptions(
         contextTokens: Int?,
         numKeepTokens: Int?
     ) -> ChatOptions? {

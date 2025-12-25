@@ -91,15 +91,15 @@ struct ChatComposerView: View {
     private var stopButton: some View {
         Button(action: onStop) {
             Image(systemName: "stop.fill")
+                .accessibilityHidden(true)
                 .frame(width: 24, height: 24)
                 .font(.system(size: 16, weight: .semibold))
         }
         .buttonBorderShape(.circle)
         .clipShape(.circle)
         .buttonStyle(.bordered)
-        .tint(.orange)
-        .disabled(!isStopEnabled)
         .accessibilityLabel("Stop response")
         .help("Stop response")
+//        .disabled(!isStopEnabled)
     }
 }

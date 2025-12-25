@@ -168,12 +168,19 @@ private extension AppleFoundationLlmCapability {
                     logger: logger,
                     context: requestContext
                 )
-                return await collectResponse(
-                    from: events,
-                    request: request,
+                let collector = LlmResponseResultCollector(
                     dateProvider: dateProvider,
-                    snapshot: snapshot
+                    errorPayloadProvider: { message in
+                        RealtimeErrorPayload(
+                            message: message,
+                            details: [
+                                "providerKind": snapshot.kind.rawValue,
+                                "connectionType": snapshot.connectionType.rawValue
+                            ]
+                        )
+                    }
                 )
+                return await collector.collectResponse(from: events, request: request)
             } catch is CancellationError {
                 return .cancelled(
                     ConversationResponseCancelledEvent(
@@ -311,220 +318,117 @@ private extension AppleFoundationLlmCapability {
         logger: Logger,
         context: LogMetadataContext
     ) async -> AsyncStream<LlmSessionEvent> {
-        AsyncStream { continuation in
-            let task = Task<Void, Never> { () async -> Void in
-                do {
+        let language = await languageResolver()
+        let contextTokens = ProviderDefaults.LLM.Apple.defaultContextWindowTokens
+        let effectiveParams = Self.appleParams(from: request.params)
+        let effectiveConfig = PromptOrchestratorConfig(
+            contextWindowTokens: contextTokens,
+            tokenizer: promptConfig.tokenizer
+        )
+        var preparationMetadata: Logger.Metadata = [
+            "requestId": .string(request.requestID.uuidString),
+            "promptMode": .string(request.promptMode.rawValue)
+        ]
+        preparationMetadata["contextTokens"] = .stringConvertible(contextTokens)
+        logger.debug(
+            "Preparing prompt",
+            metadata: context.metadata(preparationMetadata)
+        )
+        let envelope = await promptOrchestrator.makeEnvelope(
+            mode: request.promptMode,
+            language: language,
+            history: request.history,
+            params: effectiveParams,
+            config: effectiveConfig
+        )
+
+        let responseTextProvider: LlmResponseEventStreamBuilder.ResponseTextProvider = { request, promptEnvelope in
+            do {
+                try Task.checkCancellation()
+                let promptText = Self.makePromptText(envelope: promptEnvelope)
+                guard promptText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false else {
+                    throw ProviderError.operationFailed("Empty prompt")
+                }
+                let promptTokenCount = await promptConfig.tokenizer.count(promptText)
+                var startMetadata: Logger.Metadata = [
+                    "model": MetadataValue.string(request.modelID),
+                    "historyCount": MetadataValue.stringConvertible(request.history.count),
+                    "promptMessageCount": MetadataValue.stringConvertible(promptEnvelope.history.count),
+                    "promptMode": MetadataValue.string(request.promptMode.rawValue)
+                ]
+                startMetadata["contextTokens"] = MetadataValue.stringConvertible(contextTokens)
+                startMetadata["hasParams"] = MetadataValue.stringConvertible(true)
+                if let custom = effectiveParams.userCustomPrompt, custom.isEmpty == false {
+                    startMetadata["hasCustomPrompt"] = MetadataValue.stringConvertible(true)
+                }
+                if let promptTokenCount {
+                    startMetadata["promptTokenCount"] = MetadataValue.stringConvertible(promptTokenCount)
+                } else {
+                    startMetadata["promptTokenCount"] = MetadataValue.string("unavailable")
+                }
+                startMetadata["requestId"] = MetadataValue.string(request.requestID.uuidString)
+                logger.info(
+                    "Starting completion",
+                    metadata: context.metadata(startMetadata)
+                )
+
+                let session = LanguageModelSession(model: SystemLanguageModel.default) {
+                    Self.makeInstructionsText(envelope: promptEnvelope)
+                }
+
+                let responseStream = session.streamResponse(
+                    to: promptText,
+                    options: GenerationOptions()
+                )
+                var latestText: String?
+                for try await snapshot in responseStream {
                     try Task.checkCancellation()
-                    let language = await languageResolver()
-                    let contextTokens = ProviderDefaults.LLM.Apple.defaultContextWindowTokens
-                    let effectiveParams = Self.appleParams(from: request.params)
-                    let effectiveConfig = PromptOrchestratorConfig(
-                        contextWindowTokens: contextTokens,
-                        tokenizer: promptConfig.tokenizer
-                    )
-                    var preparationMetadata: Logger.Metadata = [
-                        "requestId": .string(request.requestID.uuidString),
-                        "promptMode": .string(request.promptMode.rawValue)
-                    ]
-                    preparationMetadata["contextTokens"] = .stringConvertible(contextTokens)
-                    logger.debug(
-                        "Preparing prompt",
-                        metadata: context.metadata(preparationMetadata)
-                    )
-                    let envelope = await promptOrchestrator.makeEnvelope(
-                        mode: request.promptMode,
-                        language: language,
-                        history: request.history,
-                        params: effectiveParams,
-                        config: effectiveConfig
-                    )
-                    let promptText = makePromptText(envelope: envelope)
-                    guard promptText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false else {
-                        throw ProviderError.operationFailed("Empty prompt")
-                    }
-                    let promptTokenCount = await promptConfig.tokenizer.count(promptText)
-                    var startMetadata: Logger.Metadata = [
-                        "model": MetadataValue.string(request.modelID),
-                        "historyCount": MetadataValue.stringConvertible(request.history.count),
-                        "promptMessageCount": MetadataValue.stringConvertible(envelope.history.count),
-                        "promptMode": MetadataValue.string(request.promptMode.rawValue)
-                    ]
-                    startMetadata["contextTokens"] = MetadataValue.stringConvertible(contextTokens)
-                    startMetadata["hasParams"] = MetadataValue.stringConvertible(true)
-                    if let custom = effectiveParams.userCustomPrompt, custom.isEmpty == false {
-                        startMetadata["hasCustomPrompt"] = MetadataValue.stringConvertible(true)
-                    }
-                    if let promptTokenCount {
-                        startMetadata["promptTokenCount"] = MetadataValue.stringConvertible(promptTokenCount)
-                    } else {
-                        startMetadata["promptTokenCount"] = MetadataValue.string("unavailable")
-                    }
-                    startMetadata["requestId"] = MetadataValue.string(request.requestID.uuidString)
-                    logger.info(
-                        "Starting completion",
-                        metadata: context.metadata(startMetadata)
-                    )
-
-                    let session = LanguageModelSession(model: SystemLanguageModel.default) {
-                        makeInstructionsText(envelope: envelope)
-                    }
-
-                    let responseStream = session.streamResponse(
-                        to: promptText,
-                        options: GenerationOptions()
-                    )
-                    var latestText: String?
-                    for try await snapshot in responseStream {
-                        try Task.checkCancellation()
-                        latestText = snapshot.content
-                    }
-
-                    guard let text = latestText else {
-                        throw ProviderError.operationFailed("Response stream returned no content")
-                    }
-
-                    let now = dateProvider()
-                    let messageID = uuidProvider()
-                    let seq = await nextSequence(request.conversationID)
-                    let message = ConversationItemAddedEvent(
-                        conversationID: request.conversationID,
-                        messageID: messageID,
-                        seq: seq,
-                        role: .assistant,
-                        text: text,
-                        createdAt: now,
-                        updatedAt: now,
-                        isDeleted: false
-                    )
-                    continuation.yield(.conversationItemAdded(message))
-
-                    let completed = ConversationResponseCompletedEvent(
-                        conversationID: request.conversationID,
-                        responseID: request.responseID,
-                        updatedAt: now
-                    )
-                    continuation.yield(.responseCompleted(completed))
-                } catch is CancellationError {
-                    let cancelled = ConversationResponseCancelledEvent(
-                        conversationID: request.conversationID,
-                        responseID: request.responseID,
-                        updatedAt: dateProvider()
-                    )
-                    continuation.yield(.responseCancelled(cancelled))
-                } catch {
-                    logger.error(
-                        "Foundation completion failed",
-                        metadata: context.metadata([
-                            "error": .string(String(describing: error))
-                        ])
-                    )
-                    let failure = ConversationResponseFailedEvent(
-                        conversationID: request.conversationID,
-                        responseID: request.responseID,
-                        error: RealtimeErrorPayload(
-                            message: error.localizedDescription,
-                            details: [
-                                "providerKind": snapshot.kind.rawValue,
-                                "connectionType": snapshot.connectionType.rawValue
-                            ]
-                        ),
-                        updatedAt: dateProvider()
-                    )
-                    continuation.yield(.responseFailed(failure))
+                    latestText = snapshot.content
                 }
 
-                continuation.finish()
-            }
-
-            continuation.onTermination = { _ in
-                task.cancel()
-            }
-        }
-    }
-
-    func collectResponse(
-        from events: AsyncStream<LlmSessionEvent>,
-        request: LlmInferenceRequest,
-        dateProvider: @Sendable () -> Date,
-        snapshot: ProviderSnapshot
-    ) async -> LlmResponseResult {
-        var message: ConversationItemAddedEvent?
-
-        for await event in events {
-            if Task.isCancelled {
-                return .cancelled(
-                    ConversationResponseCancelledEvent(
-                        conversationID: request.conversationID,
-                        responseID: request.responseID,
-                        updatedAt: dateProvider()
-                    )
-                )
-            }
-
-            switch event {
-            case let .conversationItemAdded(payload):
-                message = payload
-
-            case let .conversationItemUpdated(payload):
-                message = ConversationItemAddedEvent(
-                    conversation_id: payload.conversation_id,
-                    message: payload.message
-                )
-
-            case let .responseCompleted(payload):
-                guard let message else {
-                    let failure = ConversationResponseFailedEvent(
-                        conversationID: payload.conversationID,
-                        responseID: payload.responseID,
-                        error: RealtimeErrorPayload(
-                            message: "Assistant response missing",
-                            details: [
-                                "providerKind": snapshot.kind.rawValue,
-                                "connectionType": snapshot.connectionType.rawValue
-                            ]
-                        ),
-                        updatedAt: dateProvider()
-                    )
-                    return .failed(failure)
+                guard let text = latestText else {
+                    throw ProviderError.operationFailed("Response stream returned no content")
                 }
-                return .completed(message: message, completion: payload)
 
-            case let .responseFailed(payload):
-                return .failed(payload)
-
-            case let .responseCancelled(payload):
-                return .cancelled(payload)
-
-            case .connected,
-                 .disconnected,
-                 .error,
-                 .conversationCreated,
-                 .conversationUpdated,
-                 .conversationDeleted,
-                 .conversationListResponse,
-                 .providerTagsResponse,
-                 .responseCreated,
-                 .unknown:
-                break
+                return text
+            } catch {
+                if error is CancellationError {
+                    throw error
+                }
+                logger.error(
+                    "Foundation completion failed",
+                    metadata: context.metadata([
+                        "error": .string(String(describing: error))
+                    ])
+                )
+                throw error
             }
         }
 
-        let failure = ConversationResponseFailedEvent(
-            conversationID: request.conversationID,
-            responseID: request.responseID,
-            error: RealtimeErrorPayload(
-                message: "Response stream ended without completion",
+        let errorPayloadProvider: LlmResponseEventStreamBuilder.ErrorPayloadProvider = { error in
+            RealtimeErrorPayload(
+                message: error.localizedDescription,
                 details: [
                     "providerKind": snapshot.kind.rawValue,
                     "connectionType": snapshot.connectionType.rawValue
                 ]
-            ),
-            updatedAt: dateProvider()
+            )
+        }
+
+        let builder = LlmResponseEventStreamBuilder(
+            dateProvider: dateProvider,
+            uuidProvider: uuidProvider,
+            nextSequence: nextSequence,
+            responseTextProvider: responseTextProvider,
+            errorPayloadProvider: errorPayloadProvider
         )
-        return .failed(failure)
+        return builder.streamResponseEvents(
+            request: request,
+            promptEnvelope: envelope
+        )
     }
 
-    func makePromptText(envelope: PromptEnvelope) -> String {
+    static func makePromptText(envelope: PromptEnvelope) -> String {
         var lines: [String] = []
         lines.reserveCapacity(envelope.history.count + 1)
 
@@ -539,11 +443,11 @@ private extension AppleFoundationLlmCapability {
         return lines.joined(separator: "\n\n")
     }
 
-    func makeInstructionsText(envelope: PromptEnvelope) -> String {
+    static func makeInstructionsText(envelope: PromptEnvelope) -> String {
         envelope.systemPrompts.map(\.content).joined(separator: "\n\n")
     }
 
-    func roleLabel(for role: PromptChunk.Role) -> String {
+    static func roleLabel(for role: PromptChunk.Role) -> String {
         switch role {
         case .system:
             return "System"
