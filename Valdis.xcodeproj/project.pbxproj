@@ -9,10 +9,9 @@
 /* Begin PBXBuildFile section */
 		BF0BA9342E7F0B6500DCC37D /* WhisperKit in Frameworks */ = {isa = PBXBuildFile; productRef = BF0BA9332E7F0B6500DCC37D /* WhisperKit */; };
 		BF0BA93A2E7F0BF500DCC37D /* Vapor in Frameworks */ = {isa = PBXBuildFile; productRef = BF0BA9392E7F0BF500DCC37D /* Vapor */; };
-		BF30AD212EFD2A2F007C4ABC /* ValdisRealityContent in Frameworks */ = {isa = PBXBuildFile; productRef = BF30AD202EFD2A2F007C4ABC /* ValdisRealityContent */; };
+		BF30B0D82EFD2C4F007C4ABC /* ValdisRealityContent in Frameworks */ = {isa = PBXBuildFile; productRef = BF30B0D72EFD2C4F007C4ABC /* ValdisRealityContent */; };
 		BF3780B72E9399940048A84D /* MarkdownUI in Frameworks */ = {isa = PBXBuildFile; productRef = BF3780B62E9399940048A84D /* MarkdownUI */; };
 		BF3EF8432EDB946F0022B306 /* TikTokenSwift in Frameworks */ = {isa = PBXBuildFile; productRef = BF3EF8422EDB946F0022B306 /* TikTokenSwift */; };
-		BF7F59862EFAA36600A66715 /* ValdisRealityContent in Frameworks */ = {isa = PBXBuildFile; productRef = BF7F59852EFAA36600A66715 /* ValdisRealityContent */; };
 		BFDF16D42EA3B18100E5B2EB /* ComposableArchitecture in Frameworks */ = {isa = PBXBuildFile; productRef = BFDF16D32EA3B18100E5B2EB /* ComposableArchitecture */; };
 /* End PBXBuildFile section */
 
@@ -37,7 +36,6 @@
 		BF2078EC2E2BC46200801105 /* Valdis.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Valdis.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		BF2079062E2BC46300801105 /* ValdisUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ValdisUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		BFCDDB912EAE9C030027105A /* Package.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Package.swift; sourceTree = "<group>"; };
-		BFCE71DA2EF3C40700254490 /* ValdisRealityContent */ = {isa = PBXFileReference; lastKnownFileType = wrapper; path = ValdisRealityContent; sourceTree = "<group>"; };
 		BFD43F792EAABB2A009EDA89 /* ValdisTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ValdisTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
@@ -83,8 +81,7 @@
 			files = (
 				BF3EF8432EDB946F0022B306 /* TikTokenSwift in Frameworks */,
 				BFDF16D42EA3B18100E5B2EB /* ComposableArchitecture in Frameworks */,
-				BF7F59862EFAA36600A66715 /* ValdisRealityContent in Frameworks */,
-				BF30AD212EFD2A2F007C4ABC /* ValdisRealityContent in Frameworks */,
+				BF30B0D82EFD2C4F007C4ABC /* ValdisRealityContent in Frameworks */,
 				BF0BA93A2E7F0BF500DCC37D /* Vapor in Frameworks */,
 				BF0BA9342E7F0B6500DCC37D /* WhisperKit in Frameworks */,
 				BF3780B72E9399940048A84D /* MarkdownUI in Frameworks */,
@@ -106,7 +103,6 @@
 		BF2078E32E2BC46200801105 = {
 			isa = PBXGroup;
 			children = (
-				BFCE71DB2EF3C40700254490 /* Packages */,
 				BFCDDB912EAE9C030027105A /* Package.swift */,
 				BF276D032E92112A004DEA37 /* docs */,
 				BF2078EE2E2BC46200801105 /* Valdis */,
@@ -134,14 +130,6 @@
 			name = Frameworks;
 			sourceTree = "<group>";
 		};
-		BFCE71DB2EF3C40700254490 /* Packages */ = {
-			isa = PBXGroup;
-			children = (
-				BFCE71DA2EF3C40700254490 /* ValdisRealityContent */,
-			);
-			path = Packages;
-			sourceTree = "<group>";
-		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -165,8 +153,7 @@
 				BF3780B62E9399940048A84D /* MarkdownUI */,
 				BFDF16D32EA3B18100E5B2EB /* ComposableArchitecture */,
 				BF3EF8422EDB946F0022B306 /* TikTokenSwift */,
-				BF7F59852EFAA36600A66715 /* ValdisRealityContent */,
-				BF30AD202EFD2A2F007C4ABC /* ValdisRealityContent */,
+				BF30B0D72EFD2C4F007C4ABC /* ValdisRealityContent */,
 			);
 			productName = Valdis;
 			productReference = BF2078EC2E2BC46200801105 /* Valdis.app */;
@@ -252,7 +239,7 @@
 				BF3780B52E9399940048A84D /* XCRemoteSwiftPackageReference "MarkdownUI" */,
 				BFDF16D22EA3B18100E5B2EB /* XCRemoteSwiftPackageReference "swift-composable-architecture" */,
 				BF3EF8412EDB946F0022B306 /* XCRemoteSwiftPackageReference "TikTokenSwift" */,
-				BF30AD1F2EFD2A2F007C4ABC /* XCLocalSwiftPackageReference "Packages/ValdisRealityContent" */,
+				BF30B0D62EFD2C4F007C4ABC /* XCLocalSwiftPackageReference "Packages/ValdisRealityContent" */,
 			);
 			preferredProjectObjectVersion = 90;
 			productRefGroup = BF2078ED2E2BC46200801105 /* Products */;
@@ -479,7 +466,6 @@
 				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphonesimulator*]" = YES;
 				"INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphonesimulator*]" = YES;
-				INFOPLIST_KEY_UIRequiresFullScreen = NO;
 				INFOPLIST_KEY_UIStatusBarHidden = NO;
 				INFOPLIST_KEY_UIStatusBarStyle = "";
 				"INFOPLIST_KEY_UIStatusBarStyle[sdk=iphoneos*]" = UIStatusBarStyleDefault;
@@ -547,7 +533,6 @@
 				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphonesimulator*]" = YES;
 				"INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphonesimulator*]" = YES;
-				INFOPLIST_KEY_UIRequiresFullScreen = NO;
 				INFOPLIST_KEY_UIStatusBarHidden = NO;
 				INFOPLIST_KEY_UIStatusBarStyle = "";
 				"INFOPLIST_KEY_UIStatusBarStyle[sdk=iphoneos*]" = UIStatusBarStyleDefault;
@@ -720,7 +705,7 @@
 /* End XCConfigurationList section */
 
 /* Begin XCLocalSwiftPackageReference section */
-		BF30AD1F2EFD2A2F007C4ABC /* XCLocalSwiftPackageReference "Packages/ValdisRealityContent" */ = {
+		BF30B0D62EFD2C4F007C4ABC /* XCLocalSwiftPackageReference "Packages/ValdisRealityContent" */ = {
 			isa = XCLocalSwiftPackageReference;
 			relativePath = Packages/ValdisRealityContent;
 		};
@@ -780,7 +765,7 @@
 			package = BF0BA9382E7F0BF500DCC37D /* XCRemoteSwiftPackageReference "vapor" */;
 			productName = Vapor;
 		};
-		BF30AD202EFD2A2F007C4ABC /* ValdisRealityContent */ = {
+		BF30B0D72EFD2C4F007C4ABC /* ValdisRealityContent */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = ValdisRealityContent;
 		};
@@ -793,10 +778,6 @@
 			isa = XCSwiftPackageProductDependency;
 			package = BF3EF8412EDB946F0022B306 /* XCRemoteSwiftPackageReference "TikTokenSwift" */;
 			productName = TikTokenSwift;
-		};
-		BF7F59852EFAA36600A66715 /* ValdisRealityContent */ = {
-			isa = XCSwiftPackageProductDependency;
-			productName = ValdisRealityContent;
 		};
 		BFDF16D32EA3B18100E5B2EB /* ComposableArchitecture */ = {
 			isa = XCSwiftPackageProductDependency;
