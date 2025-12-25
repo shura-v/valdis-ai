@@ -657,6 +657,69 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         XCTAssertEqual(state.failure?.message, "upstream provider offline")
     }
 
+    func testAppleHandshakeSuccessPopulatesInventory() async throws {
+        let capability = StaticModelsLlmCapability(
+            models: [ProviderDefaults.LLM.Apple.defaultModelID]
+        )
+        let sessionRegistry = CapabilitySessionStateRegistry()
+        let providerStore = ProviderSnapshotStore()
+        let registry = CapabilitySessionRegistry(
+            sessionRegistry: sessionRegistry,
+            llmFactory: LlmCapabilityFactory { _ in (capability, nil) },
+            sttFactory: .unsupported,
+            ttsFactory: .unsupported,
+            policy: SessionPolicy(),
+            providerInstances: .test(store: providerStore),
+            storageSelections: .noop,
+        )
+
+        let snapshot = makeSnapshot(
+            capability: .llm,
+            kind: .apple
+        )
+
+        try await applySelection(snapshot, capability: .llm, registry: registry, store: providerStore)
+
+        let connected = await awaitState(sessionRegistry, capability: .llm) { $0.phase == .connected }
+        XCTAssertTrue(connected)
+
+        let state = await sessionRegistry.currentState(for: .llm)
+        let item = try XCTUnwrap(state.inventory.first)
+        XCTAssertEqual(item.id, ProviderDefaults.LLM.Apple.defaultModelID)
+        XCTAssertEqual(item.displayName, ProviderDefaults.LLM.Apple.defaultModelDisplayName)
+    }
+
+    func testAppleHandshakeFailureSetsSessionFailed() async throws {
+        let error = ProviderError.capabilityUnavailable(
+            "Go to System Settings and enable Apple Intelligence"
+        )
+        let capability = FailingLlmCapability(error: error)
+        let sessionRegistry = CapabilitySessionStateRegistry()
+        let providerStore = ProviderSnapshotStore()
+        let registry = CapabilitySessionRegistry(
+            sessionRegistry: sessionRegistry,
+            llmFactory: LlmCapabilityFactory { _ in (capability, nil) },
+            sttFactory: .unsupported,
+            ttsFactory: .unsupported,
+            policy: SessionPolicy(),
+            providerInstances: .test(store: providerStore),
+            storageSelections: .noop,
+        )
+
+        let snapshot = makeSnapshot(
+            capability: .llm,
+            kind: .apple
+        )
+
+        try await applySelection(snapshot, capability: .llm, registry: registry, store: providerStore)
+
+        let failed = await awaitState(sessionRegistry, capability: .llm) { $0.phase == .failed }
+        XCTAssertTrue(failed)
+
+        let state = await sessionRegistry.currentState(for: .llm)
+        XCTAssertEqual(state.failure?.displayMessage, error.localizedDescription)
+    }
+
     func testTransportEventsUpdateSessionState() async {
         let sessionRegistry = CapabilitySessionStateRegistry()
         let registry = CapabilitySessionRegistry(
@@ -1474,6 +1537,58 @@ private final class CountingLlmCapability: LlmCapability, @unchecked Sendable {
 
     func count() async -> Int {
         await storage.currentCount()
+    }
+}
+
+private struct StaticModelsLlmCapability: LlmCapability {
+    let models: [String]
+
+    var modelProvisioning: ModelProvisioning? { nil }
+    var conversationsFacet: LlmConversationsFacet? { nil }
+
+    func listModels(_ request: LlmModelListRequest) async throws -> [String] {
+        _ = request
+        return models
+    }
+
+    func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
+        .cancelled(
+            ConversationResponseCancelledEvent(
+                conversationID: request.conversationID,
+                responseID: request.responseID,
+                updatedAt: Date()
+            )
+        )
+    }
+
+    func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {
+        _ = cancellation
+    }
+}
+
+private struct FailingLlmCapability: LlmCapability {
+    let error: ProviderError
+
+    var modelProvisioning: ModelProvisioning? { nil }
+    var conversationsFacet: LlmConversationsFacet? { nil }
+
+    func listModels(_ request: LlmModelListRequest) async throws -> [String] {
+        _ = request
+        throw error
+    }
+
+    func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
+        .cancelled(
+            ConversationResponseCancelledEvent(
+                conversationID: request.conversationID,
+                responseID: request.responseID,
+                updatedAt: Date()
+            )
+        )
+    }
+
+    func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {
+        _ = cancellation
     }
 }
 

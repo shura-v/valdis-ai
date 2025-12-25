@@ -114,6 +114,7 @@ private struct ChatComposerTCARenderer: View {
 
     @EnvironmentObject private var composerStore: ChatComposerDraftStore
     @Query private var conversation: [Conversation]
+    @State private var shouldClearNewDraftOnAccept: Bool = false
 
     init(
         store: StoreOf<ChatConversationFeature>,
@@ -148,6 +149,10 @@ private struct ChatComposerTCARenderer: View {
             guard case .accepted = newValue else { return }
             let activeConversationId = store.withState(\.activeConversationId)
             composerStore.clearDraft(for: activeConversationId)
+            if shouldClearNewDraftOnAccept {
+                composerStore.clearDraft(for: nil)
+                shouldClearNewDraftOnAccept = false
+            }
         }
     }
 
@@ -166,6 +171,10 @@ private struct ChatComposerTCARenderer: View {
 
     private func sendMessage() {
         let message = draftBinding.wrappedValue
+        let activeConversationId = store.withState(\.activeConversationId)
+        if activeConversationId == nil {
+            shouldClearNewDraftOnAccept = true
+        }
         store.send(.sendText(message))
     }
 
