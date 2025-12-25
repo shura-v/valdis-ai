@@ -1,3 +1,9 @@
+## 2025-12-25 12:23 – LLM glue response collector
+- Added a shared response result collector and wired Apple Foundation to use it.
+
+## 2025-12-25 12:19 – LLM glue event stream builder
+- Added a shared response event stream builder and moved Apple Foundation stream orchestration onto it.
+
 ## 2025-12-25 11:57 – Move Apple Foundation task to done
 - Archived the Apple Foundation LLM task in done.
 
