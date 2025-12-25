@@ -5,6 +5,7 @@ import Logging
 private typealias MetadataValue = Logger.MetadataValue
 
 final actor AppleFoundationLlmCapability: LlmCapability {
+    private static let isLanguageValidationEnabled = false
     private struct LogMetadataContext: Sendable {
         let snapshot: ProviderSnapshot
         let conversationID: UUID?
@@ -94,9 +95,19 @@ private extension AppleFoundationLlmCapability {
         let model = SystemLanguageModel.default
         switch model.availability {
         case .available:
+            if Self.isLanguageValidationEnabled {
+                try await validateLanguageSupport(using: model, context: context)
+            }
             return [ProviderDefaults.LLM.Apple.defaultModelID]
         case .unavailable(let reason):
-            throw ProviderError.capabilityUnavailable("Foundation model unavailable: \(reason)")
+            let description = String(describing: reason)
+            let lowered = description.lowercased()
+            if lowered.contains("disabled") || lowered.contains("not enabled") {
+                throw ProviderError.capabilityUnavailable(
+                    "Apple Intelligence is disabled. Enable it in System Settings."
+                )
+            }
+            throw ProviderError.capabilityUnavailable("Foundation model unavailable: \(description)")
         }
     }
 
@@ -128,25 +139,6 @@ private extension AppleFoundationLlmCapability {
             )
             throw ProviderError.operationFailed("Response already in flight for \(request.responseID)")
         }
-
-        var startMetadata: Logger.Metadata = [
-            "model": MetadataValue.string(request.modelID),
-            "historyCount": MetadataValue.stringConvertible(request.history.count),
-            "promptMode": MetadataValue.string(request.promptMode.rawValue)
-        ]
-        if let params = request.params {
-            startMetadata["hasParams"] = MetadataValue.stringConvertible(true)
-            if let contextTokens = params.contextWindowTokens {
-                startMetadata["contextTokens"] = MetadataValue.stringConvertible(contextTokens)
-            }
-            if let custom = params.userCustomPrompt, custom.isEmpty == false {
-                startMetadata["hasCustomPrompt"] = MetadataValue.stringConvertible(true)
-            }
-        }
-        logger.info(
-            "Starting completion",
-            metadata: requestContext.metadata(startMetadata)
-        )
 
         let snapshot = snapshot
         let promptOrchestrator = promptOrchestrator
@@ -234,6 +226,68 @@ private extension AppleFoundationLlmCapability {
 
         return result
     }
+
+    private func validateLanguageSupport(
+        using model: SystemLanguageModel,
+        context: LogMetadataContext
+    ) async throws {
+        let languageCode = await languageResolver()
+        let normalized = Self.baseLanguageCode(languageCode)
+        guard normalized.isEmpty == false else { return }
+
+        let supportedLanguages = model.supportedLanguages
+        guard supportedLanguages.isEmpty == false else { return }
+
+        let supportedCodes = supportedLanguages.compactMap {
+            $0.languageCode?.identifier.lowercased()
+        }
+        guard supportedCodes.contains(normalized) else {
+            let supportedList = supportedLanguages
+                .map(Self.languageIdentifier(for:))
+                .sorted()
+                .joined(separator: ", ")
+            logger.error(
+                "Foundation model language unsupported",
+                metadata: context.metadata([
+                    "appLanguage": .string(languageCode),
+                    "normalizedLanguage": .string(normalized),
+                    "supportedLanguages": .string(supportedList),
+                    "locale": .string(Locale.current.identifier)
+                ])
+            )
+            throw ProviderError.capabilityUnavailable(
+                "Apple Foundation doesn't support \(languageCode) yet. Choose a supported language in Settings."
+            )
+        }
+    }
+
+    static func baseLanguageCode(_ code: String) -> String {
+        let trimmed = code.trimmingCharacters(in: .whitespacesAndNewlines)
+        let lowercased = trimmed.lowercased()
+        if let splitIndex = lowercased.firstIndex(where: { $0 == "-" || $0 == "_" }) {
+            return String(lowercased[..<splitIndex])
+        }
+        return lowercased
+    }
+
+    static func languageIdentifier(for language: Locale.Language) -> String {
+        let code = language.languageCode?.identifier
+        let script = language.script?.identifier
+        let region = language.region?.identifier
+
+        var parts: [String] = []
+        if let code {
+            parts.append(code)
+        }
+        if let script {
+            parts.append(script)
+        }
+        if let region {
+            parts.append(region)
+        }
+
+        return parts.isEmpty ? String(describing: language) : parts.joined(separator: "-")
+    }
 }
 
 private extension AppleFoundationLlmCapability {
@@ -260,6 +314,26 @@ private extension AppleFoundationLlmCapability {
                         history: request.history,
                         params: request.params,
                         config: promptConfig
+                    )
+                    var startMetadata: Logger.Metadata = [
+                        "model": MetadataValue.string(request.modelID),
+                        "historyCount": MetadataValue.stringConvertible(request.history.count),
+                        "promptMessageCount": MetadataValue.stringConvertible(envelope.history.count),
+                        "promptMode": MetadataValue.string(request.promptMode.rawValue)
+                    ]
+                    if let params = request.params {
+                        startMetadata["hasParams"] = MetadataValue.stringConvertible(true)
+                        if let contextTokens = params.contextWindowTokens {
+                            startMetadata["contextTokens"] = MetadataValue.stringConvertible(contextTokens)
+                        }
+                        if let custom = params.userCustomPrompt, custom.isEmpty == false {
+                            startMetadata["hasCustomPrompt"] = MetadataValue.stringConvertible(true)
+                        }
+                    }
+                    startMetadata["requestId"] = MetadataValue.string(request.requestID.uuidString)
+                    logger.info(
+                        "Starting completion",
+                        metadata: context.metadata(startMetadata)
                     )
                     let promptText = makePromptText(envelope: envelope)
                     guard promptText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false else {

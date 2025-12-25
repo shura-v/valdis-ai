@@ -83,7 +83,7 @@ struct OllamaModelSetupView: View {
     private func errorState(message: String) -> some View {
         Group {
             Label(
-                "No response from your llama. Maybe it’s chewing grass… 🦙🌱 \(message)",
+                errorMessage(for: message),
                 systemImage: "xmark.octagon.fill"
             )
             .foregroundColor(.red)
@@ -92,13 +92,21 @@ struct OllamaModelSetupView: View {
                 store.send(.refreshModels(forceRefresh: true))
             }
             .disabled(store.isLoading)
+
+#if os(macOS)
+            if showsAppleIntelligenceHelp {
+                Button("Open System Settings") {
+                    Task { await SystemSettingsOpener.openAppleIntelligenceSettings() }
+                }
+            }
+#endif
         }
     }
 
     private var emptyState: some View {
         Group {
             Label(
-                "Try `ollama pull` and press Refresh.",
+                emptyStateMessage,
                 systemImage: "exclamationmark.triangle.fill"
             )
             refreshButton
@@ -187,6 +195,44 @@ struct OllamaModelSetupView: View {
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .frame(minWidth: 40)
+        }
+    }
+
+    private var providerKind: ProviderKind? {
+        store.provider?.kind
+    }
+
+    private var showsAppleIntelligenceHelp: Bool {
+        guard providerKind == .apple else { return false }
+        return store.errorMessage?.contains("Apple Intelligence is disabled") == true
+    }
+
+    private func errorMessage(for message: String) -> String {
+        switch providerKind {
+        case .ollama:
+            return "No response from your llama. Maybe it’s chewing grass… 🦙🌱 \(message)"
+        case .apple:
+            if showsAppleIntelligenceHelp {
+                return "Apple Intelligence is disabled. Enable it in System Settings."
+            }
+            return message
+        case .serverBacked:
+            return "No response from your Mac server. \(message)"
+        default:
+            return "No response from the provider. \(message)"
+        }
+    }
+
+    private var emptyStateMessage: String {
+        switch providerKind {
+        case .ollama:
+            return "Try `ollama pull` and press Refresh."
+        case .apple:
+            return "No Apple Foundation models available yet. Try Refresh."
+        case .serverBacked:
+            return "No models available from your Mac server. Try Refresh."
+        default:
+            return "No models available yet. Try Refresh."
         }
     }
 

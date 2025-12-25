@@ -32,7 +32,7 @@ struct LLMSelectionFeature {
         var currentSelection: String { selectedModel ?? "" }
 
         var showsContextControls: Bool {
-            provider?.kind == .ollama
+            provider?.kind == .ollama || provider?.kind == .apple
         }
 
         var contextSliderValue: Int {
