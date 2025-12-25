@@ -18,9 +18,79 @@ actor SelectionBootstrapper {
 
     func bootstrapSelectionsIfNeeded() async {
         log.debug("Bootstrapping selections if needed")
+        await ensureLLMProviders()
+        await ensureSTTProviders()
+        await ensureTTSProviders()
         await ensureLLMSelection()
         await ensureSTTSelection()
         await ensureTTSSelection()
+    }
+
+    private func ensureLLMProviders() async {
+        let existing = await storage.providerInstances.list(capability: .llm)
+        let existingKinds = Set(existing.map(\.kind))
+        var appleInstanceIds = existing.compactMap { snapshot in
+            snapshot.kind == .apple ? snapshot.id : nil
+        }
+        #if os(macOS)
+            let requiredKinds: [ProviderKind] = [.ollama, .serverBacked, .apple]
+        #else
+            let requiredKinds: [ProviderKind] = [.serverBacked, .apple]
+        #endif
+
+        for kind in requiredKinds where existingKinds.contains(kind) == false {
+            switch kind {
+            case .ollama:
+                _ = await storage.providerInstances.create(
+                    capability: .llm,
+                    providerKind: .ollama,
+                    baseURL: ProviderDefaults.LLM.Ollama.localBaseURL,
+                    authKind: AuthKind.bearer
+                )
+            case .serverBacked:
+                _ = await storage.providerInstances.create(
+                    capability: .llm,
+                    providerKind: .serverBacked,
+                    baseURL: "",
+                    params: ProviderInstanceParams(
+                        realtimePayloadLimitBytes: ProviderDefaults.LLM.ServerBacked.maxPayloadSizeBytes
+                    )
+                )
+            case .apple:
+                let appleId = await storage.providerInstances.create(
+                    capability: .llm,
+                    providerKind: .apple,
+                    label: "Apple Foundation"
+                )
+                appleInstanceIds.append(appleId)
+            case .whisper:
+                break
+            }
+        }
+
+        for instanceId in appleInstanceIds {
+            await ensureLlmDefaults(for: instanceId)
+        }
+    }
+
+    private func ensureSTTProviders() async {
+        let existing = await storage.providerInstances.list(capability: .stt)
+        let hasWhisper = existing.contains(where: { $0.kind == .whisper })
+        guard hasWhisper == false else { return }
+        _ = await storage.providerInstances.create(
+            capability: .stt,
+            providerKind: .whisper
+        )
+    }
+
+    private func ensureTTSProviders() async {
+        let existing = await storage.providerInstances.list(capability: .tts)
+        let hasApple = existing.contains(where: { $0.kind == .apple })
+        guard hasApple == false else { return }
+        _ = await storage.providerInstances.create(
+            capability: .tts,
+            providerKind: .apple
+        )
     }
 
     private func ensureLLMSelection() async {
@@ -35,38 +105,47 @@ actor SelectionBootstrapper {
         guard hasProvider == false else { return }
 
         #if os(macOS)
-            let instanceId = await storage.providerInstances.create(
-                capability: .llm,
-                providerKind: .ollama,
-                baseURL: ProviderDefaults.LLM.Ollama.localBaseURL,
-                authKind: AuthKind.bearer
-            )
+            let instanceId: UUID
+            if let existingId = await providerInstanceId(capability: .llm, kind: .apple) {
+                instanceId = existingId
+            } else {
+                instanceId = await storage.providerInstances.create(
+                    capability: .llm,
+                    providerKind: .apple,
+                    label: "Apple Foundation"
+                )
+            }
             await storage.applySelection(
                 capability: .llm,
-                providerKind: .ollama,
+                providerKind: .apple,
+                instanceId: instanceId,
+                params: LLMParams(
+                    contextWindowTokens: ProviderDefaults.LLM.Apple.defaultContextWindowTokens
+                )
+            )
+        #else
+            let instanceId: UUID
+            if let existingId = await providerInstanceId(capability: .llm, kind: .serverBacked) {
+                instanceId = existingId
+            } else {
+                instanceId = await storage.providerInstances.create(
+                    capability: .llm,
+                    providerKind: .serverBacked,
+                    baseURL: "",
+                    params: ProviderInstanceParams(
+                        realtimePayloadLimitBytes: ProviderDefaults.LLM.ServerBacked.maxPayloadSizeBytes
+                    )
+                )
+            }
+            await storage.applySelection(
+                capability: .llm,
+                providerKind: .serverBacked,
                 instanceId: instanceId,
                 params: LLMParams(
                     contextWindowTokens: ProviderDefaults.LLM.Ollama.defaultContextWindowTokens
                 )
             )
-#else
-            let instanceId = await storage.providerInstances.create(
-                capability: .llm,
-                providerKind: .serverBacked,
-                baseURL: "",
-                params: ProviderInstanceParams(
-                    realtimePayloadLimitBytes: ProviderDefaults.LLM.ServerBacked.maxPayloadSizeBytes
-                )
-            )
-            await storage.applySelection(
-                capability: .llm,
-                providerKind: .serverBacked,
-                instanceId: instanceId,
-                params: LLMParams(
-                    contextWindowTokens: ProviderDefaults.LLM.Ollama.defaultContextWindowTokens
-                )
-            )
-#endif
+        #endif
     }
 
     private func ensureSTTSelection() async {
@@ -80,10 +159,15 @@ actor SelectionBootstrapper {
 
         guard hasProvider == false else { return }
 
-        let sttId = await storage.providerInstances.create(
-            capability: .stt,
-            providerKind: .whisper
-        )
+        let sttId: UUID
+        if let existingId = await providerInstanceId(capability: .stt, kind: .whisper) {
+            sttId = existingId
+        } else {
+            sttId = await storage.providerInstances.create(
+                capability: .stt,
+                providerKind: .whisper
+            )
+        }
         await storage.applySelection(
             capability: .stt,
             providerKind: .whisper,
@@ -102,14 +186,49 @@ actor SelectionBootstrapper {
 
         guard hasProvider == false else { return }
 
-        let ttsId = await storage.providerInstances.create(
-            capability: .tts,
-            providerKind: .apple
-        )
+        let ttsId: UUID
+        if let existingId = await providerInstanceId(capability: .tts, kind: .apple) {
+            ttsId = existingId
+        } else {
+            ttsId = await storage.providerInstances.create(
+                capability: .tts,
+                providerKind: .apple
+            )
+        }
         await storage.applySelection(
             capability: .tts,
             providerKind: .apple,
             instanceId: ttsId
+        )
+    }
+
+    private func providerInstanceId(
+        capability: Capability,
+        kind: ProviderKind
+    ) async -> UUID? {
+        let instances = await storage.providerInstances.list(capability: capability)
+        return instances.first(where: { $0.kind == kind })?.id
+    }
+
+    private func ensureLlmDefaults(for instanceId: UUID) async {
+        let instance = await storage.providerInstances.snapshot(id: instanceId)
+        let defaultTokens: Int
+        switch instance?.kind {
+        case .apple:
+            defaultTokens = ProviderDefaults.LLM.Apple.defaultContextWindowTokens
+        default:
+            defaultTokens = ProviderDefaults.LLM.Ollama.defaultContextWindowTokens
+        }
+        let snapshot = await storage.lastResource.snapshot(instanceId: instanceId)
+        let params = snapshot?.decodeParams(LLMParams.self)
+        guard params?.contextWindowTokens == nil else { return }
+        let resourceID = snapshot?.resourceID ?? ""
+        await storage.lastResource.upsert(
+            instanceId: instanceId,
+            resourceID: resourceID,
+            params: LLMParams(
+                contextWindowTokens: defaultTokens
+            )
         )
     }
 }
