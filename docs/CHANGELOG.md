@@ -1,3 +1,15 @@
+## 2025-12-25 11:02 – New chat draft cleanup
+
+- Clear the new-conversation draft after the first message is accepted.
+
+## 2025-12-25 10:42 – Apple Intelligence availability copy
+
+- Simplified Apple Foundation availability errors to a single “enable Apple Intelligence” message.
+
+## 2025-12-25 10:35 – LLM default selection by platform
+
+- Default LLM selection now picks Apple Foundation on macOS and server-backed on iOS.
+
 ## 2025-12-25 10:25 – Apple LLM task progress
 
 - Marked the Apple Foundation setup/selection UX checklist item as done.

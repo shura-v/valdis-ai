@@ -6,6 +6,8 @@ private typealias MetadataValue = Logger.MetadataValue
 
 final actor AppleFoundationLlmCapability: LlmCapability {
     private static let isLanguageValidationEnabled = false
+    private static let appleIntelligenceUnavailableMessage =
+        "Go to System Settings and enable Apple Intelligence."
     private struct LogMetadataContext: Sendable {
         let snapshot: ProviderSnapshot
         let conversationID: UUID?
@@ -101,13 +103,13 @@ private extension AppleFoundationLlmCapability {
             return [ProviderDefaults.LLM.Apple.defaultModelID]
         case .unavailable(let reason):
             let description = String(describing: reason)
-            let lowered = description.lowercased()
-            if lowered.contains("disabled") || lowered.contains("not enabled") {
-                throw ProviderError.capabilityUnavailable(
-                    "Apple Intelligence is disabled. Enable it in System Settings."
-                )
-            }
-            throw ProviderError.capabilityUnavailable("Foundation model unavailable: \(description)")
+            logger.info(
+                "Foundation model unavailable",
+                metadata: context.metadata([
+                    "reason": .string(description)
+                ])
+            )
+            throw ProviderError.capabilityUnavailable(Self.appleIntelligenceUnavailableMessage)
         }
     }
 

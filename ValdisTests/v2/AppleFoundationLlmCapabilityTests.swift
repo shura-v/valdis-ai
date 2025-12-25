@@ -30,21 +30,10 @@ final class AppleFoundationLlmCapabilityTests: XCTestCase {
                 _ = try await capability.listModels(request)
                 XCTFail("Expected capabilityUnavailable when availability is \(reason)")
             } catch let error as ProviderError {
-                let description = String(describing: reason)
-                let lowered = description.lowercased()
-                if lowered.contains("disabled") || lowered.contains("not enabled") {
-                    XCTAssertEqual(
-                        error,
-                        .capabilityUnavailable(
-                            "Apple Intelligence is disabled. Enable it in System Settings."
-                        )
-                    )
-                } else {
-                    XCTAssertEqual(
-                        error,
-                        .capabilityUnavailable("Foundation model unavailable: \(description)")
-                    )
-                }
+                XCTAssertEqual(
+                    error,
+                    .capabilityUnavailable("Go to System Settings and enable Apple Intelligence.")
+                )
             } catch {
                 XCTFail("Unexpected error: \(error)")
             }
