@@ -1,3 +1,6 @@
+## 2025-12-25 17:07 – LLM glue orchestration done
+- Marked the LLM glue orchestration task complete and moved it to done.
+
 ## 2025-12-25 16:50 – Swift tools version bump
 - Bumped swift-tools-version to 6.2 for macOS/iOS 26 platform declarations.
 
