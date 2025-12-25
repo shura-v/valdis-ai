@@ -15,6 +15,8 @@ private struct SessionTaskKey: Equatable {
 }
 
 struct OllamaModelSetupView: View {
+    private static let appleIntelligenceHelpMessage =
+        "Go to System Settings and enable Apple Intelligence."
     private var store: StoreOf<LLMSelectionFeature>
     @EnvironmentObject private var capabilityStore: StoreOf<CapabilityStore>
     @EnvironmentObject private var sessionStateStore: StoreOf<SessionStateFeature>
@@ -204,7 +206,7 @@ struct OllamaModelSetupView: View {
 
     private var showsAppleIntelligenceHelp: Bool {
         guard providerKind == .apple else { return false }
-        return store.errorMessage?.contains("Apple Intelligence is disabled") == true
+        return store.errorMessage?.contains("Apple Intelligence") == true
     }
 
     private func errorMessage(for message: String) -> String {
@@ -213,7 +215,7 @@ struct OllamaModelSetupView: View {
             return "No response from your llama. Maybe it’s chewing grass… 🦙🌱 \(message)"
         case .apple:
             if showsAppleIntelligenceHelp {
-                return "Apple Intelligence is disabled. Enable it in System Settings."
+                return Self.appleIntelligenceHelpMessage
             }
             return message
         case .serverBacked:
