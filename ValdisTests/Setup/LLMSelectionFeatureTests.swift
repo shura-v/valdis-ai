@@ -162,6 +162,140 @@ final class LLMSelectionFeatureTests: XCTestCase {
         XCTAssertFalse(write.clearParams)
     }
 
+    func testAppleEntryForcesDefaultContextTokens() async throws {
+        let instanceId = UUID()
+        let provider = ProviderSnapshot(
+            id: instanceId,
+            capability: .llm,
+            kind: .apple,
+            label: "Apple",
+            baseURL: ""
+        )
+        let params = LLMParams(contextWindowTokens: 8_192)
+        let record = RoleSelectionRecord(
+            capability: .llm,
+            instanceId: instanceId,
+            resourceID: ProviderDefaults.LLM.Apple.defaultModelID,
+            paramsJSON: params.toData() ?? Data(),
+            updatedAt: Date()
+        )
+        let entry = CapabilityStore.State.Entry(
+            selection: record,
+            provider: provider,
+            providers: [provider]
+        )
+        let expectedTokens = ProviderDefaults.LLM.Apple.defaultContextWindowTokens
+
+        let store = TestStore(initialState: LLMSelectionFeature.State()) {
+            LLMSelectionFeature()
+        }
+        store.exhaustivity = .off
+        store.dependencies.storageClient = .testNoop
+        store.dependencies.capabilitySessions = .noop
+
+        await store.send(.capabilityEntryUpdated(entry)) { state in
+            state.instanceId = instanceId
+            state.provider = provider
+            state.selectedModel = record.resourceID
+            state.lastPersistedModel = record.resourceID
+            state.isSelectionValid = true
+            state.isLoading = false
+            state.errorMessage = nil
+            state.missingPreviouslySelectedModel = nil
+            state.pendingSelection = nil
+            state.params = LLMParams(contextWindowTokens: expectedTokens)
+        }
+
+        await store.receive(.validateSelection) { state in
+            state.isSelectionValid = true
+        }
+        XCTAssertFalse(store.state.showsContextControls)
+    }
+
+    func testAppleSelectModelPersistsDefaultContextTokens() async throws {
+        let instanceId = UUID()
+        let provider = ProviderSnapshot(
+            id: instanceId,
+            capability: .llm,
+            kind: .apple,
+            label: "Apple",
+            baseURL: ""
+        )
+        let models = ["apple.default", "apple.alt"]
+        let inventory = models.map { CapabilityInventoryItem.llmModel(id: $0) }
+        let expectedTokens = ProviderDefaults.LLM.Apple.defaultContextWindowTokens
+        let selectionRecorder = SelectionWriteRecorder()
+
+        var initialState = LLMSelectionFeature.State(
+            instanceId: instanceId,
+            provider: provider,
+            models: inventory,
+            selectedModel: models[0],
+            isLoading: false,
+            isSelectionValid: true,
+            lastPersistedModel: models[0]
+        )
+        initialState.params = LLMParams(contextWindowTokens: expectedTokens)
+
+        let store = TestStore(initialState: initialState) {
+            LLMSelectionFeature()
+        }
+        store.exhaustivity = .off
+
+        store.dependencies.storageClient = StorageClient(
+            selections: StorageSelectionClient(
+                apply: { write in
+                    await selectionRecorder.record(write)
+                },
+                snapshot: { _ in nil },
+                observe: { _, _ in AsyncStream { $0.finish() } }
+            ),
+            providerInstances: .unimplemented,
+            installables: .unimplemented,
+            conversations: .unimplemented,
+            tempHistory: .unimplemented,
+            lastResource: .init(snapshot: { _ in nil })
+        )
+
+        await store.send(.selectModel(models[1])) { state in
+            state.selectedModel = models[1]
+            state.pendingSelection = models[1]
+            state.errorMessage = nil
+            state.missingPreviouslySelectedModel = nil
+        }
+
+        await store.receive(.validateSelection)
+        XCTAssertTrue(store.state.isSelectionValid)
+
+        await store.receive(
+            .response(
+                .selectionPersisted(
+                    instanceId,
+                    .init(modelId: models[1])
+                )
+            )
+        )
+        XCTAssertEqual(store.state.selectedModel, models[1])
+        XCTAssertEqual(store.state.lastPersistedModel, models[1])
+        XCTAssertNil(store.state.pendingSelection)
+        XCTAssertNil(store.state.missingPreviouslySelectedModel)
+
+        await store.receive(.validateSelection)
+        XCTAssertTrue(store.state.isSelectionValid)
+
+        await store.finish()
+
+        let writes = await selectionRecorder.snapshot()
+        XCTAssertEqual(writes.count, 1)
+        let write = try XCTUnwrap(writes.first)
+        XCTAssertEqual(write.capability, .llm)
+        XCTAssertEqual(write.providerKind, provider.kind)
+        XCTAssertEqual(write.instanceId, instanceId)
+        XCTAssertEqual(write.resourceID, models[1])
+        XCTAssertEqual(write.params, .llm(LLMParams(contextWindowTokens: expectedTokens)))
+        XCTAssertFalse(write.clearParams)
+    }
+
     func testContextLengthSliderPersistsParams() async throws {
         let instanceId = UUID()
         let provider = ProviderSnapshot(

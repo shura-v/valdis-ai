@@ -1,3 +1,17 @@
+## 2025-12-25 11:57 – Move Apple Foundation task to done
+- Archived the Apple Foundation LLM task in done.
+
+## 2025-12-25 11:56 – Apple Intelligence test copy
+- Align Apple Intelligence availability copy in tests with user-facing message.
+
+## 2025-12-25 11:48 – Apple LLM test coverage
+
+- Added Apple selection/inference session tests, a LocalMessageFacet Apple happy-path test, and updated the task context/checklist.
+
+## 2025-12-25 11:32 – Apple LLM bootstrap checklist update
+
+- Updated the Apple Intelligence bootstrap task wording and marked it complete.
+
 ## 2025-12-25 11:02 – New chat draft cleanup
 
 - Clear the new-conversation draft after the first message is accepted.
