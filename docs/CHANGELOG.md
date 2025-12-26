@@ -1,3 +1,39 @@
+## 2025-12-27 00:40 – Edit cancel & soft-delete fix
+- Renamed message deletion flag to `isSoftDeleted` to avoid SwiftData `isDeleted` shadowing and ensured edits cancel any in-flight inference before mutating messages.
+
+## 2025-12-26 22:18 – Edit deletion ordering fix
+- Soft-deleting on edit now walks the ordered timeline and only marks messages after the edited one, instead of applying to all or relying on unstable IDs.
+
+## 2025-12-26 22:57 – Render/debug logging
+- Added render-time logging of chat messages and deletion logging to help trace edit flows.
+
+## 2025-12-26 23:13 – Edit deletion fetch fix
+- Deletion after edit now scans all conversation messages (sorted) to ensure the reference and tail are processed, even if prior filters hid them.
+
+## 2025-12-26 21:50 – Cleanup legacy state
+- Removed legacy “sending” state, stopped carrying error type in idle/streaming, and defaulted unknown states to idle.
+
+## 2025-12-26 21:47 – Typed conversation errors
+- Conversation error state now carries an enum (`unfinishedResponse`, `cancelled`, `failed`) with UI text mapped per type; removed string normalization.
+
+## 2025-12-26 21:20 – Exit edit on inference start
+- Local edits now kick off inference asynchronously and exit edit mode immediately; failures still surface via errors.
+
+## 2025-12-26 21:12 – Server edits via local facet
+- Server-side `conversation.item.update.request` now delegates to `LocalMessageFacet.edit`, removing duplicated mutation logic.
+
+## 2025-12-26 21:06 – Local edit via facet
+- Local user-message edits now run through `LocalMessageFacet` (emitting message updates), removing UI-side mutations and redundant guards.
+
+## 2025-12-26 20:49 – Edit error visibility
+- Local edit now reports missing message/provider issues instead of silently stalling, improving feedback when inference cannot start.
+
+## 2025-12-26 20:45 – Chat ordering by creation
+- UI and local deletion logic now rely on creation order (not last update) when presenting messages and determining which messages to hide/delete after edits.
+
+## 2025-12-26 20:34 – Edit submission feedback
+- Edit submit now clears the draft immediately and surfaces provider/model errors instead of failing silently during server-backed edits.
+
 ## 2025-12-26 14:55 – Temp model access cleanup
 - Dropped public access modifiers from temp models and snapshots.
 

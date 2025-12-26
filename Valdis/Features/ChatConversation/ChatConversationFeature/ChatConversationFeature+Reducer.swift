@@ -57,6 +57,8 @@ extension ChatConversationFeature {
 
             state.activeConversationId = id
             state.sendValidationState = .idle
+            state.editingMessageId = nil
+            state.editingDraftBackup = ""
             if id == nil || (shouldBootstrap && providerWasNil) {
                 state.hasRequestedPrimarySync = false
             }
@@ -97,6 +99,7 @@ extension ChatConversationFeature {
             return .merge(effects)
 
         case let .sendText(text):
+            guard state.editingMessageId == nil else { return .none }
             let normalized = text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard normalized.isEmpty == false else { return .none }
             state.presentedError = nil
@@ -131,6 +134,49 @@ extension ChatConversationFeature {
             state.sendValidationState = .rejected
             state.presentedError = message
             return .none
+
+        case let .beginEdit(messageId, draftBackup):
+            state.editingMessageId = messageId
+            state.editingDraftBackup = draftBackup
+            state.presentedError = nil
+            return .none
+
+        case .cancelEdit:
+            state.editingMessageId = nil
+            state.editingDraftBackup = ""
+            state.presentedError = nil
+            return .none
+
+        case let .submitEdit(text):
+            guard state.editingMessageId != nil else { return .none }
+            let normalized = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard normalized.isEmpty == false else { return .none }
+            state.presentedError = nil
+            let promptMode = state.promptMode
+
+            return .run { [
+                chatSelection,
+                normalized,
+                promptMode,
+                promptTemplates,
+                tokenCounter
+            ] send in
+                let selectionContext = await chatSelection.llmContext()
+                let orchestrator = PromptOrchestrator(promptTemplates: promptTemplates)
+                let validation = await validateUserMessage(
+                    normalized,
+                    promptMode: promptMode,
+                    selectionContext: selectionContext,
+                    promptOrchestrator: orchestrator,
+                    tokenCounter: tokenCounter
+                )
+                switch validation {
+                case .accepted:
+                    await send(._editValidated(normalized))
+                case let .rejected(message):
+                    await send(._editValidationFailed(message))
+                }
+            }
 
         case let ._sendTextValidated(normalized):
             state.sendValidationState = .accepted
@@ -368,6 +414,142 @@ extension ChatConversationFeature {
 
             return .merge(effects)
 
+        case let ._editValidationFailed(message):
+            state.presentedError = message
+            return .none
+
+        case let ._editValidated(normalized):
+            guard let conversationId = state.activeConversationId else { return .none }
+            guard let messageId = state.editingMessageId else { return .none }
+            let providerSnapshot = state.provider
+            let isServerBacked = providerSnapshot?.conversationAuthority.isServerBacked ?? false
+            let requestId = uuid.next()
+            let promptMode = state.promptMode
+            state.presentedError = nil
+
+            return .run { [
+                serverBackedMessageFacet,
+                conversationId,
+                messageId,
+                normalized,
+                isServerBacked,
+                requestId,
+                localMessageFacet,
+                chatSelection,
+                uuid,
+                promptMode,
+                providerSnapshot
+            ] send in
+                if isServerBacked {
+                    do {
+                        let selectionContext = await chatSelection.llmContext()
+                        guard let provider = selectionContext.provider else {
+                            await send(._editRequestFailed("Provider unavailable"))
+                            return
+                        }
+                        guard providerSnapshot?.id == provider.id else {
+                            await send(._editRequestFailed("Provider changed"))
+                            return
+                        }
+                        guard let model = selectionContext.selection?.resourceID,
+                              model.isEmpty == false else {
+                            await send(._editRequestFailed("Missing model selection"))
+                            return
+                        }
+                        let responseEnvelope = ConversationItemsCreateEvent.ResponseEnvelope(
+                            response_id: uuid.next(),
+                            reply_to: messageId,
+                            model: model,
+                            params: selectionContext.selection?.params,
+                            prompt_mode: promptMode
+                        )
+                        let request = ServerBackedMessageEditRequest(
+                            conversationID: conversationId,
+                            messageID: messageId,
+                            text: normalized,
+                            requestID: requestId,
+                            createResponse: responseEnvelope
+                        )
+                        try await serverBackedMessageFacet.edit(request)
+                    } catch {
+                        await send(._editRequestFailed(String(describing: error)))
+                    }
+                    await send(.cancelEdit)
+                    return
+                }
+
+                do {
+                    let editRequest = LocalMessageEditRequest(
+                        conversationID: conversationId,
+                        messageID: messageId,
+                        text: normalized,
+                        requestID: requestId
+                    )
+                    try await localMessageFacet.edit(editRequest)
+                } catch {
+                    await send(._editRequestFailed(String(describing: error)))
+                    return
+                }
+
+                let selectionContext = await chatSelection.llmContext()
+                guard let provider = selectionContext.provider else {
+                    sendLogger.error(
+                        "local_edit_missing_provider",
+                        metadata: sendMetadata(
+                            conversationId: conversationId,
+                            extra: ["message_id": .string(messageId.uuidString.lowercased())]
+                        )
+                    )
+                    await send(._editRequestFailed("Provider unavailable"))
+                    return
+                }
+                guard providerSnapshot?.id == provider.id else {
+                    sendLogger.error(
+                        "local_edit_provider_changed",
+                        metadata: sendMetadata(
+                            conversationId: conversationId,
+                            extra: ["message_id": .string(messageId.uuidString.lowercased())]
+                        )
+                    )
+                    await send(._editRequestFailed("Provider changed"))
+                    return
+                }
+                let selection = selectionContext.selection
+                let responseRequest = LocalMessageRequest(
+                    conversationID: conversationId,
+                    items: [],
+                    model: selection?.resourceID,
+                    params: selection?.params,
+                    source: .ui,
+                    replyTo: messageId,
+                    requestID: uuid.next(),
+                    responseID: uuid.next(),
+                    promptMode: promptMode
+                )
+                Task {
+                    do {
+                        try await localMessageFacet.startResponse(responseRequest)
+                    } catch {
+                        sendLogger.error(
+                            "local_edit_start_failed",
+                            metadata: sendMetadata(
+                                conversationId: conversationId,
+                                extra: [
+                                    "message_id": .string(messageId.uuidString.lowercased()),
+                                    "error": .string(String(describing: error))
+                                ]
+                            )
+                        )
+                        await send(._editRequestFailed(String(describing: error)))
+                    }
+                }
+                await send(.cancelEdit)
+            }
+
+        case let ._editRequestFailed(message):
+            state.presentedError = message
+            return .none
+
         case .stopActiveInference:
             guard let conversationId = state.activeConversationId else { return .none }
             guard let provider = state.provider else { return .none }
@@ -600,6 +782,16 @@ extension ChatConversationFeature {
             return .none
         }
     }
+}
+
+private func isTempAfter(
+    reference: MessageSnapshot,
+    message: TempMessageSnapshot
+) -> Bool {
+    if message.createdAt != reference.createdAt {
+        return message.createdAt > reference.createdAt
+    }
+    return message.id.uuidString.lowercased() > reference.id.uuidString.lowercased()
 }
 
 private enum SendValidationResult: Equatable {

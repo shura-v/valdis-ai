@@ -6,8 +6,10 @@ struct ChatComposerView: View {
     @Environment(\.colorScheme) private var colorScheme
 
     var isStopEnabled: Bool
+    var isEditing: Bool
     var onSend: () -> Void
     var onStop: () -> Void
+    var onCancel: () -> Void
 
     @FocusState private var isFocused: Bool
 
@@ -31,6 +33,9 @@ struct ChatComposerView: View {
                 if isStopEnabled {
                     stopButton
                 }
+                if isEditing {
+                    cancelButton
+                }
                 mainButton
             }
         }
@@ -50,7 +55,7 @@ struct ChatComposerView: View {
 
     private var mainButton: some View {
         Button(action: {
-            if text.isEmpty {
+            if text.isEmpty, isEditing == false {
                 interaction = .audio
             } else {
                 sendTapped()
@@ -101,5 +106,19 @@ struct ChatComposerView: View {
         .accessibilityLabel("Stop response")
         .help("Stop response")
 //        .disabled(!isStopEnabled)
+    }
+
+    private var cancelButton: some View {
+        Button(action: onCancel) {
+            Image(systemName: "xmark")
+                .accessibilityHidden(true)
+                .frame(width: 24, height: 24)
+                .font(.system(size: 16, weight: .semibold))
+        }
+        .buttonBorderShape(.circle)
+        .clipShape(.circle)
+        .buttonStyle(.bordered)
+        .accessibilityLabel("Cancel edit")
+        .help("Cancel edit")
     }
 }

@@ -59,6 +59,83 @@ actor LocalMessageFacet {
         try await startResponse(request)
     }
 
+    func edit(_ request: LocalMessageEditRequest) async throws {
+        let trimmedText = request.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmedText.isEmpty == false else {
+            throw LocalMessageFacetError.missingMessageText
+        }
+
+        await cancelActiveInferenceIfNeeded(for: request.conversationID)
+
+        let now = dateProvider.now()
+        guard let snapshot = try await messageRepo.snapshot(request.messageID) else {
+            throw LocalMessageFacetError.messageNotFound
+        }
+        guard snapshot.conversationId == request.conversationID else {
+            throw LocalMessageFacetError.messageOutOfConversation
+        }
+        guard snapshot.role == .user else {
+            throw LocalMessageFacetError.invalidRole
+        }
+
+        logger.info(
+            "Editing user message",
+            metadata: [
+                "conversationId": .string(request.conversationID.uuidString),
+                "messageId": .string(request.messageID.uuidString),
+                "requestId": .string(request.requestID?.uuidString ?? "")
+            ]
+        )
+
+        guard let updated = try await messageRepo.updateText(
+            request.messageID,
+            text: trimmedText,
+            updatedAt: now
+        ) else {
+            throw LocalMessageFacetError.messageNotFound
+        }
+
+        let deleted = try await messageRepo.markDeletedAfter(
+            reference: snapshot,
+            updatedAt: now
+        )
+
+        do {
+            try await conversationRepo.markActivity(conversationId: request.conversationID, at: now)
+        } catch {
+            logger.error(
+                "Failed to mark conversation activity after edit",
+                metadata: [
+                    "conversationId": .string(request.conversationID.uuidString),
+                    "error": .string(String(describing: error))
+                ]
+            )
+        }
+
+        do {
+            try await eventEmitter.sendMessageUpdated(
+                MessageDTO(snapshot: updated),
+                conversationId: request.conversationID
+            )
+            for message in deleted {
+                try await eventEmitter.sendMessageUpdated(
+                    MessageDTO(snapshot: message),
+                    conversationId: request.conversationID
+                )
+            }
+        } catch {
+            logger.error(
+                "Failed to emit message.update after edit",
+                metadata: [
+                    "conversationId": .string(request.conversationID.uuidString),
+                    "messageId": .string(request.messageID.uuidString),
+                    "error": .string(String(describing: error))
+                ]
+            )
+            throw error
+        }
+    }
+
     func ingest(_ request: LocalMessageRequest) async throws {
         _ = try await ingestMessages(request)
     }
@@ -439,7 +516,7 @@ private extension LocalMessageFacet {
         do {
             try await conversationRepo.updateState(
                 conversationId: conversationId,
-                state: .error(message)
+                state: .error(.failed)
             )
             if let snapshot = try await conversationRepo.snapshot(conversationId) {
                 await eventEmitter.sendConversationStateChanged(ConversationDTO(snapshot: snapshot))
@@ -521,6 +598,10 @@ enum LocalMessageFacetError: LocalizedError, Equatable, Sendable {
     case missingModel
     case sessionUnavailable
     case sessionNotConnected(SessionPhase)
+    case missingMessageText
+    case messageNotFound
+    case invalidRole
+    case messageOutOfConversation
 
     var errorDescription: String? {
         switch self {
@@ -532,6 +613,14 @@ enum LocalMessageFacetError: LocalizedError, Equatable, Sendable {
             return "Local inference session is currently unavailable."
         case let .sessionNotConnected(phase):
             return "Local inference session is not connected (phase: \(phase.rawValue))."
+        case .missingMessageText:
+            return "Message text is required."
+        case .messageNotFound:
+            return "Message not found."
+        case .invalidRole:
+            return "Only user messages can be edited."
+        case .messageOutOfConversation:
+            return "Message does not belong to the active conversation."
         }
     }
 }
