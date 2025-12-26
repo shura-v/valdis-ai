@@ -1,3 +1,9 @@
+## 2025-12-26 14:55 – Temp model access cleanup
+- Dropped public access modifiers from temp models and snapshots.
+
+## 2025-12-26 14:49 – Model metadata defaults
+- Added `metadataJSON` defaults to all SwiftData `@Model` types.
+
 ## 2025-12-26 14:38 – Fix speech pause test
 - Removed the unnecessary action-skip in the non-audio TTS-start test.
 

@@ -27,6 +27,7 @@ import Foundation
     var instanceId: UUID = IdGenerator.null                      // ProviderInstance.id
     var resourceID: String = ""                           // модель/язык TTS
     var paramsJSON: Data = Data.init()                    // длина контекста/текущий голос итд.
+    var metadataJSON: Data = Data()
     var updatedAt: Date = Date.init()
 
     var capability: Capability { get { .init(rawValue: capabilityRaw) ?? .llm } set { capabilityRaw = newValue.rawValue } }

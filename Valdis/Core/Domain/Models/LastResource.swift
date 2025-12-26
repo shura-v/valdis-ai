@@ -25,6 +25,7 @@ import Foundation
     var instanceId: UUID = IdGenerator.null     // ProviderInstance.id
     var resourceID: String = ""       // канонический id (напр. whisper-large-v3_turbo_954MB)
     var paramsJSON: Data = Data.init()
+    var metadataJSON: Data = Data()
     var updatedAt: Date = Date.init()
 
     init() {}

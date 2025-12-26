@@ -14,6 +14,7 @@ public final class HistoryState {
     public var lastSyncAt: Date = Date(timeIntervalSince1970: 0)
     public var lastMessageId: UUID? = nil
     public var initialSyncCompleted: Bool = false
+    public var metadataJSON: Data = Data()
 
     public init(
         conversationId: UUID,

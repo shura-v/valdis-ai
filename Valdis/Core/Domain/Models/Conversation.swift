@@ -61,6 +61,7 @@ public final class Conversation {
     public var id: UUID = IdGenerator.null
     public var title: String? = nil
     public var createdAt: Date = Date()
+    public var metadataJSON: Data = Data()
 
     /// Last activity timestamp (UTC). Updated whenever a message arrives.
     public var lastActivityAt: Date = Date()
