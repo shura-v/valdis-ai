@@ -12,44 +12,44 @@ private struct _ObserverTokenBox: @unchecked Sendable { let token: NSObjectProto
 
 // MARK: - Typed key
 
-public struct DefaultsKey<Value: Codable>: Hashable, Sendable {
-    public let rawValue: String
-    public init(_ rawValue: String) { self.rawValue = rawValue }
+struct DefaultsKey<Value: Codable>: Hashable, Sendable {
+    let rawValue: String
+    init(_ rawValue: String) { self.rawValue = rawValue }
 }
 
 extension DefaultsKey where Value == Bool {
-    public static let isFirstLaunch = DefaultsKey<Bool>("isFirstLaunch")
-    public static let isInitialSetupComplete = DefaultsKey<Bool>("isInitialSetupComplete")
-    public static let isLocalRealtimeServerEnabled = DefaultsKey<Bool>("canUseLocalRealtimeServer")
+    static let isFirstLaunch = DefaultsKey<Bool>("isFirstLaunch")
+    static let isInitialSetupComplete = DefaultsKey<Bool>("isInitialSetupComplete")
+    static let isLocalRealtimeServerEnabled = DefaultsKey<Bool>("canUseLocalRealtimeServer")
 }
 
 extension DefaultsKey where Value == Int {
-    public static let realtimeLocalServerPort = DefaultsKey<Int>("realtimeLocalServerPort")
+    static let realtimeLocalServerPort = DefaultsKey<Int>("realtimeLocalServerPort")
 }
 
 extension DefaultsKey where Value == UUID {
-    public static let activeConversationId = DefaultsKey<UUID>("activeConversationId")
+    static let activeConversationId = DefaultsKey<UUID>("activeConversationId")
 }
 
 extension DefaultsKey where Value == String {
-    public static let languageCode = DefaultsKey<String>("languageCode")
+    static let languageCode = DefaultsKey<String>("languageCode")
 }
 
 // Sugar for RawRepresentable enums with String rawValue
 extension DefaultsService {
-    public func get<E: RawRepresentable>(_ key: DefaultsKey<String>, as type: E.Type) -> E?
+    func get<E: RawRepresentable>(_ key: DefaultsKey<String>, as type: E.Type) -> E?
     where E.RawValue == String {
         guard let raw = get(String.self, forKey: key) else { return nil }
         return E(rawValue: raw)
     }
-    public func set<E: RawRepresentable>(_ value: E?, for key: DefaultsKey<String>)
+    func set<E: RawRepresentable>(_ value: E?, for key: DefaultsKey<String>)
     where E.RawValue == String {
         set(value?.rawValue, forKey: key)
     }
 }
 
 // MARK: - Protocol
-public protocol DefaultsService: Sendable {
+protocol DefaultsService: Sendable {
     func get<Value: Codable>(_ type: Value.Type, forKey key: DefaultsKey<Value>) -> Value?
     func set<Value: Codable>(_ value: Value?, forKey key: DefaultsKey<Value>)
     func remove<Value>(_ key: DefaultsKey<Value>)
@@ -61,15 +61,15 @@ public protocol DefaultsService: Sendable {
 }
 
 // MARK: - Implementation
-public final class UserDefaultsService: DefaultsService, @unchecked Sendable {
-    public static let appGroupSuiteName = "group.app.valdis"
+final class UserDefaultsService: DefaultsService, @unchecked Sendable {
+    static let appGroupSuiteName = "group.app.valdis"
 
     private let defaults: UserDefaults
     private let encoder = JSONEncoder()
     private let decoder = JSONDecoder()
     private let center = NotificationCenter.default
 
-    public init(suiteName: String? = UserDefaultsService.appGroupSuiteName) {
+    init(suiteName: String? = UserDefaultsService.appGroupSuiteName) {
         if let name = suiteName, let ud = UserDefaults(suiteName: name) {
             self.defaults = ud
         } else {
@@ -77,7 +77,7 @@ public final class UserDefaultsService: DefaultsService, @unchecked Sendable {
         }
     }
 
-    public func get<Value: Codable>(
+    func get<Value: Codable>(
         _ type: Value.Type,
         forKey key: DefaultsKey<Value>
     ) -> Value? {
@@ -109,7 +109,7 @@ public final class UserDefaultsService: DefaultsService, @unchecked Sendable {
         return try? decoder.decode(Value.self, from: data)
     }
 
-    public func set<Value: Codable>(
+    func set<Value: Codable>(
         _ value: Value?,
         forKey key: DefaultsKey<Value>
     ) {
@@ -148,11 +148,11 @@ public final class UserDefaultsService: DefaultsService, @unchecked Sendable {
         }
     }
 
-    public func remove<Value>(_ key: DefaultsKey<Value>) {
+    func remove<Value>(_ key: DefaultsKey<Value>) {
         defaults.removeObject(forKey: key.rawValue)
     }
 
-    public func observe<Value: Codable & Sendable>(_ key: DefaultsKey<Value>)
+    func observe<Value: Codable & Sendable>(_ key: DefaultsKey<Value>)
         -> AsyncStream<Value?>
     {
         AsyncStream { continuation in

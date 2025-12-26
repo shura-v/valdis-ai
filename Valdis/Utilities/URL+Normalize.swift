@@ -7,7 +7,7 @@
 import Foundation
 
 extension String {
-    public func normalizedURL(defaultScheme: String = "http") -> String {
+    func normalizedURL(defaultScheme: String = "http") -> String {
         var urlString = self.trimmingCharacters(in: .whitespacesAndNewlines)
 
         // Add default scheme if missing

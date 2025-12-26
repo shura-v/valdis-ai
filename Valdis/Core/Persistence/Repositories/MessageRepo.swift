@@ -22,7 +22,7 @@ actor MessageRepo {
         SortDescriptor(\.id, order: .reverse)
     ]
     
-    public func importMessage(_ dto: MessageDTO) async throws {
+    func importMessage(_ dto: MessageDTO) async throws {
         try modelContext.transaction {
             _ = try Self.apply(dto: dto, in: modelContext)
             if modelContext.hasChanges {
@@ -31,7 +31,7 @@ actor MessageRepo {
         }
     }
     
-    public func importMessages(_ dtos: [MessageDTO]) async throws {
+    func importMessages(_ dtos: [MessageDTO]) async throws {
         guard dtos.isEmpty == false else { return }
         try modelContext.transaction {
             for dto in dtos {
