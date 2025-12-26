@@ -8,7 +8,7 @@
 import ComposableArchitecture
 import SwiftUI
 
-public struct SetupHealthCheckView: View {
+struct SetupHealthCheckView: View {
     private var store: StoreOf<SetupHealthCheckFeature>
     private let onOpenSettings: () -> Void
     @EnvironmentObject private var setupPresentation: SetupPresentationController
@@ -21,7 +21,7 @@ public struct SetupHealthCheckView: View {
         self.onOpenSettings = onOpenSettings
     }
 
-    public var body: some View {
+    var body: some View {
         VStack(spacing: 12) {
             ForEach(store.visibleItems) { item in
                 SetupHealthRow(item: item)

@@ -12,7 +12,7 @@ import SwiftData
 
 @ModelActor
 actor ConversationRepo: Sendable {
-    public func importConversation(_ dto: ConversationDTO) async throws {
+    func importConversation(_ dto: ConversationDTO) async throws {
         try modelContext.transaction {
             _ = try Self.apply(dto: dto, in: modelContext)
             if modelContext.hasChanges {
@@ -21,7 +21,7 @@ actor ConversationRepo: Sendable {
         }
     }
 
-    public func importConversations(_ dtos: [ConversationDTO]) async throws {
+    func importConversations(_ dtos: [ConversationDTO]) async throws {
         guard dtos.isEmpty == false else { return }
         try modelContext.transaction {
             for dto in dtos {
@@ -33,11 +33,11 @@ actor ConversationRepo: Sendable {
         }
     }
 
-    public func upsert(_ value: Conversation) async throws {
+    func upsert(_ value: Conversation) async throws {
         try await upsert(value.toSnapshot())
     }
 
-    public func upsert(_ value: ConversationSnapshot) async throws {
+    func upsert(_ value: ConversationSnapshot) async throws {
         let targetId = value.id
         let fetch = FetchDescriptor<Conversation>(
             predicate: #Predicate { $0.id == targetId && $0.isDeleted == false }
@@ -93,7 +93,7 @@ actor ConversationRepo: Sendable {
         }
     }
 
-    public func create(
+    func create(
         title: String? = nil,
         createdAt: Date = Date(),
         state: ConversationState = .idle
@@ -111,7 +111,7 @@ actor ConversationRepo: Sendable {
         return conversation.id
     }
 
-    public func create(
+    func create(
         id: UUID,
         title: String? = nil,
         createdAt: Date = Date(),
@@ -134,7 +134,7 @@ actor ConversationRepo: Sendable {
     }
 
     @discardableResult
-    public func rename(_ id: UUID, title: String?) async throws -> ConversationSnapshot? {
+    func rename(_ id: UUID, title: String?) async throws -> ConversationSnapshot? {
         let fetch = FetchDescriptor<Conversation>(
             predicate: #Predicate { $0.id == id && $0.isDeleted == false }
         )
@@ -149,7 +149,7 @@ actor ConversationRepo: Sendable {
     }
 
     @discardableResult
-    public func delete(_ id: UUID) async throws -> ConversationSnapshot? {
+    func delete(_ id: UUID) async throws -> ConversationSnapshot? {
         let fetch = FetchDescriptor<Conversation>(predicate: #Predicate { $0.id == id })
         guard let conversation = try modelContext.fetch(fetch).first else {
             return nil
@@ -162,26 +162,26 @@ actor ConversationRepo: Sendable {
         return conversation.toSnapshot()
     }
 
-    public func find(_ id: UUID) async throws -> Conversation? {
+    func find(_ id: UUID) async throws -> Conversation? {
         let fetch = FetchDescriptor<Conversation>(
             predicate: #Predicate { $0.id == id && $0.isDeleted == false }
         )
         return try modelContext.fetch(fetch).first
     }
 
-    public func snapshot(_ id: UUID) async throws -> ConversationSnapshot? {
+    func snapshot(_ id: UUID) async throws -> ConversationSnapshot? {
         let fetch = FetchDescriptor<Conversation>(
             predicate: #Predicate { $0.id == id && $0.isDeleted == false }
         )
         return try modelContext.fetch(fetch).first?.toSnapshot()
     }
 
-    public func deletionState(for id: UUID) async throws -> Bool? {
+    func deletionState(for id: UUID) async throws -> Bool? {
         let fetch = FetchDescriptor<Conversation>(predicate: #Predicate { $0.id == id })
         return try modelContext.fetch(fetch).first?.isDeleted
     }
 
-    public func listOrderedByActivity() async throws -> [ConversationSnapshot] {
+    func listOrderedByActivity() async throws -> [ConversationSnapshot] {
         let fetch = FetchDescriptor<Conversation>(
             predicate: #Predicate { $0.isDeleted == false },
             sortBy: [
@@ -192,7 +192,7 @@ actor ConversationRepo: Sendable {
         return try modelContext.fetch(fetch).map { $0.toSnapshot() }
     }
 
-    public func markActivity(conversationId: UUID, at date: Date) async throws {
+    func markActivity(conversationId: UUID, at date: Date) async throws {
         let fetch = FetchDescriptor<Conversation>(
             predicate: #Predicate { $0.id == conversationId && $0.isDeleted == false }
         )
@@ -202,7 +202,7 @@ actor ConversationRepo: Sendable {
         }
     }
 
-    public func updateState(conversationId: UUID, state: ConversationState) async throws {
+    func updateState(conversationId: UUID, state: ConversationState) async throws {
         let fetch = FetchDescriptor<Conversation>(
             predicate: #Predicate { $0.id == conversationId && $0.isDeleted == false }
         )
@@ -212,7 +212,7 @@ actor ConversationRepo: Sendable {
         }
     }
 
-    public func resetStreamingStates() async throws {
+    func resetStreamingStates() async throws {
         let streamingStateRaw = ConversationStateCase.streaming.rawValue
         let fetch = FetchDescriptor<Conversation>(
             predicate: #Predicate {
@@ -227,7 +227,7 @@ actor ConversationRepo: Sendable {
         try modelContext.save()
     }
 
-    public func setDeletionState(_ isDeleted: Bool, for ids: [UUID]) async throws {
+    func setDeletionState(_ isDeleted: Bool, for ids: [UUID]) async throws {
         guard ids.isEmpty == false else { return }
         try modelContext.transaction {
             var didChange = false

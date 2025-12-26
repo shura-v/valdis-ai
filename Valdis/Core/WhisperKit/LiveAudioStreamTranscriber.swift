@@ -4,15 +4,15 @@
 import Foundation
 @preconcurrency import WhisperKit
 
-public enum LiveAudioStreamEvent: Sendable {
+enum LiveAudioStreamEvent: Sendable {
     case started
     case transcript(text: String)
     case finished
     case error(LiveAudioStreamTranscriberError)
 }
 
-public struct LiveAudioStreamTranscriberError: Swift.Error, Equatable, Sendable {
-    public enum Code: String, Equatable, Sendable {
+struct LiveAudioStreamTranscriberError: Swift.Error, Equatable, Sendable {
+    enum Code: String, Equatable, Sendable {
         case unknown
         case microphonePermissionDenied
         case microphoneDisconnected
@@ -22,17 +22,17 @@ public struct LiveAudioStreamTranscriberError: Swift.Error, Equatable, Sendable 
         case startFailed
     }
 
-    public var code: Code
-    public var details: [String: String]
-    public var customMessage: String?
+    var code: Code
+    var details: [String: String]
+    var customMessage: String?
 
-    public init(code: Code = .unknown, message: String? = nil, details: [String: String] = [:]) {
+    init(code: Code = .unknown, message: String? = nil, details: [String: String] = [:]) {
         self.code = code
         self.customMessage = message
         self.details = details
     }
 
-    public var message: String {
+    var message: String {
         if let custom = customMessage { return custom }
 
         switch code {
@@ -54,9 +54,9 @@ public struct LiveAudioStreamTranscriberError: Swift.Error, Equatable, Sendable 
     }
 }
 
-public typealias LiveAudioStreamTranscriberCallback = @Sendable (LiveAudioStreamEvent) -> Void
+typealias LiveAudioStreamTranscriberCallback = @Sendable (LiveAudioStreamEvent) -> Void
 
-public actor LiveAudioStreamTranscriber {
+actor LiveAudioStreamTranscriber {
     private let eventHandler: LiveAudioStreamTranscriberCallback?
     private let transcribeTask: TranscribeTask
     private let audioProcessor: any AudioProcessing
@@ -76,7 +76,7 @@ public actor LiveAudioStreamTranscriber {
     private var didEmitStarted = false
     private var didEmitError = false
 
-    public init(
+    init(
         audioEncoder: any AudioEncoding,
         featureExtractor: any FeatureExtracting,
         segmentSeeker: any SegmentSeeking,
@@ -109,7 +109,7 @@ public actor LiveAudioStreamTranscriber {
         self.eventHandler = eventHandler
     }
 
-    public func startStreamTranscription() async throws {
+    func startStreamTranscription() async throws {
         guard isRecording == false else { return }
         didEmitError = false
         guard await AudioProcessor.requestRecordPermission() else {
@@ -125,19 +125,19 @@ public actor LiveAudioStreamTranscriber {
         await realtimeLoop()
     }
 
-    public func stopStreamTranscription() async {
+    func stopStreamTranscription() async {
         guard isRecording else { return }
         stopRecordingInternal()
         eventHandler?(.finished)
     }
 
-    public func pauseStreamTranscription() {
+    func pauseStreamTranscription() {
         guard isRecording, isPaused == false else { return }
         audioProcessor.pauseRecording()
         isPaused = true
     }
 
-    public func resumeStreamTranscription() async throws {
+    func resumeStreamTranscription() async throws {
         guard isRecording, isPaused else { return }
         try audioProcessor.resumeRecordingLive(inputDeviceID: nil, callback: nil)
         isPaused = false
