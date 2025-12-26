@@ -40,6 +40,16 @@ internal extension ServerBackedWebSocketConnection {
                 metadata["requestId"] = .string(payload.request_id.uuidString)
             }
 
+        case .conversationItemUpdateRequest:
+            if let payload = envelope.decode(ConversationItemUpdateRequestEvent.self) {
+                metadata["conversationId"] = .string(payload.conversation_id.uuidString)
+                metadata["messageId"] = .string(payload.message_id.uuidString)
+                metadata["requestId"] = .string(payload.request_id.uuidString)
+                if let response = payload.create_response {
+                    metadata["responseId"] = .string(response.response_id.uuidString)
+                }
+            }
+
         case .conversationResponseCreate:
             if let payload = envelope.decode(ConversationResponseCreateEvent.self) {
                 metadata["conversationId"] = .string(payload.conversation_id.uuidString)
@@ -133,6 +143,7 @@ internal extension ServerBackedWebSocketConnection {
     func shouldRedactPayload(for type: RealtimeEventType) -> Bool {
         switch type {
         case .conversationItemsCreate,
+             .conversationItemUpdateRequest,
              .conversationResponseCreate:
             return true
         case .conversationListResponse,
@@ -158,6 +169,10 @@ internal extension ServerBackedWebSocketConnection {
         case .conversationItemsCreate:
             if let payload = envelope.decode(ConversationItemsCreateEvent.self) {
                 return "(payload redacted, itemsCount=\(payload.items.count))"
+            }
+        case .conversationItemUpdateRequest:
+            if let payload = envelope.decode(ConversationItemUpdateRequestEvent.self) {
+                return "(payload redacted, conversationId=\(payload.conversation_id))"
             }
         case .conversationResponseCreate:
             if let payload = envelope.decode(ConversationResponseCreateEvent.self) {

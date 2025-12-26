@@ -165,6 +165,15 @@ actor ServerBackedWebSocketConnection: WebSocketConnection {
                 ]
             }
 
+        case .conversationItemUpdateRequest:
+            if let payload = envelope.decode(ConversationItemUpdateRequestEvent.self) {
+                return [
+                    "eventKind": .string("conversation.item.update.request"),
+                    "conversationId": .string(payload.conversation_id.uuidString),
+                    "messageId": .string(payload.message_id.uuidString)
+                ]
+            }
+
         default:
             break
         }

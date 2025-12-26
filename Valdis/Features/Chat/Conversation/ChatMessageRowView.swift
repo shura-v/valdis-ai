@@ -6,6 +6,7 @@ struct ChatMessageRowView: View {
     let isSpeaking: Bool
     let availableWidth: CGFloat
     let onToggleSpeech: (() -> Void)?
+    let onEdit: (() -> Void)?
     private let userMessageMaxHeight: CGFloat = 400
 
     @State private var showToolbar: Bool = {
@@ -24,12 +25,14 @@ struct ChatMessageRowView: View {
         message: MessageSnapshot,
         isSpeaking: Bool,
         availableWidth: CGFloat,
-        onToggleSpeech: (() -> Void)? = nil
+        onToggleSpeech: (() -> Void)? = nil,
+        onEdit: (() -> Void)? = nil
     ) {
         self.message = message
         self.isSpeaking = isSpeaking
         self.availableWidth = availableWidth
         self.onToggleSpeech = onToggleSpeech
+        self.onEdit = onEdit
     }
 
     var body: some View {
@@ -163,6 +166,7 @@ struct ChatMessageRowView: View {
             } else {
                 Spacer()
                 copyButton
+                editButton
             }
         }
     }
@@ -222,6 +226,19 @@ extension ChatMessageRowView {
                     .animation(.spring(response: 0.35, dampingFraction: 0.9), value: showCopyToast)
                     .allowsHitTesting(false)
             }
+        }
+    }
+
+    @ViewBuilder
+    fileprivate var editButton: some View {
+        if let onEdit, message.role == .user {
+            toolbarButton(
+                systemName: "pencil",
+                help: "Edit message",
+                action: onEdit
+            )
+        } else {
+            EmptyView()
         }
     }
 

@@ -19,20 +19,21 @@ final class TempConversation {
     var createdAt: Date = Date()
     var lastActivityAt: Date = Date()
     var stateRaw: String = ConversationStateCase.idle.rawValue
-    var stateErrorMessage: String? = nil
+    var stateErrorTypeRaw: String = ""
     var metadataJSON: Data = Data()
 
     var state: ConversationState {
         get {
-            guard let stored = ConversationStateCase(rawValue: stateRaw) else { return .idle }
-            switch stored {
+            switch ConversationStateCase(rawValue: stateRaw) {
             case .idle:
                 return .idle
             case .streaming:
                 return .streaming
             case .error:
-                return .error(stateErrorMessage ?? "Unknown error")
-            case .legacySending:
+                let type = ConversationErrorType(rawValue: stateErrorTypeRaw) ?? .failed
+                return .error(type)
+            case nil:
+                if stateRaw == "sending" { return .idle }
                 return .idle
             }
         }
@@ -40,13 +41,13 @@ final class TempConversation {
             switch newValue {
             case .idle:
                 stateRaw = ConversationStateCase.idle.rawValue
-                stateErrorMessage = nil
+                stateErrorTypeRaw = ""
             case .streaming:
                 stateRaw = ConversationStateCase.streaming.rawValue
-                stateErrorMessage = nil
-            case .error(let message):
+                stateErrorTypeRaw = ""
+            case .error(let error):
                 stateRaw = ConversationStateCase.error.rawValue
-                stateErrorMessage = message
+                stateErrorTypeRaw = error.rawValue
             }
         }
     }
