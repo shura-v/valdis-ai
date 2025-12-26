@@ -111,22 +111,21 @@ actor MessageRepo {
             try modelContext.transaction {
                 let refCreatedAt = reference.createdAt
                 let refSeq = reference.seq
-                let refIdStr = reference.id.uuidString
+                let refId = reference.id
 
-                // Fetch only messages strictly after the reference (lexicographic tie-break on UUID string).
+                // Fetch candidate messages after the reference; UUID tie-break is applied in-memory via isAfter().
                 let txFetch = FetchDescriptor<Message>(
                     predicate: #Predicate {
                         $0.conversationId == refConvId && (
                             $0.createdAt > refCreatedAt ||
                             ($0.createdAt == refCreatedAt && $0.seq > refSeq) ||
-                            ($0.createdAt == refCreatedAt && $0.seq == refSeq && $0.id.uuidString > refIdStr)
+                            ($0.createdAt == refCreatedAt && $0.seq == refSeq && $0.id != refId)
                         )
-                    },
-                    sortBy: Self.timelineSortDescriptors
+                    }
                 )
                 let tail = try modelContext.fetch(txFetch)
-
                 for record in tail {
+                    guard Self.isAfter(record, reference: reference) else { continue }
                     record.isSoftDeleted = true
                     record.updatedAt = updatedAt
                     updated.append(record.toSnapshot())
