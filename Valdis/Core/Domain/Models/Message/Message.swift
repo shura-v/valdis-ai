@@ -44,6 +44,7 @@ public final class Message {
 
     /// Message content (streamed into during generation)
     public var text: String = ""
+    public var metadataJSON: Data = Data()
 
     /// Creation timestamp (UTC)
     public var createdAt: Date = Date()
