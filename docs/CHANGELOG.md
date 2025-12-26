@@ -1,3 +1,10 @@
+## 2025-12-26 14:38 – Fix speech pause test
+- Removed the unnecessary action-skip in the non-audio TTS-start test.
+
+## 2025-12-26 14:29 – macOS LLM bootstrap default
+- Default LLM selection on macOS now picks Ollama instead of Apple Foundation.
+- Updated Apple Foundation LLM task notes to match the new default.
+
 ## 2025-12-25 19:15 – Chat transcript dedupe scope
 - Reset duplicate-transcript memory only on conversation changes.
 
