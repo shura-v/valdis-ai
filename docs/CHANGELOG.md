@@ -1,3 +1,12 @@
+## 2025-12-27 20:14 – Rename inference runtime store
+- Renamed `InferenceContextStore` to `ConversationRuntimeStore` across app/runtime/tests to reflect its per-conversation runtime role.
+
+## 2025-12-27 16:35 – Apple Foundation chat sessions doc
+- Added `docs/tasks/apple-sessions.md` outlining the shift from stateless prompt assembly to stateful `LanguageModelSession`-based chat with lazy session creation, summary-primed auto recreation on context overflow, and fallback notes.
+
+## 2025-12-27 16:35 – Refactor backlog task
+- Added `docs/tasks/refactor.md` to track removal of the `InferenceSessionsClient` layer in favour of direct `CapabilitySessionsClient` usage.
+
 ## 2025-12-27 13:45 – Focus composer on edit start
 - Auto-focus the actual text editor when entering edit mode so the keyboard/cursor is ready immediately on iOS.
 

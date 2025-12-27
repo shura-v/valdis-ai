@@ -43,7 +43,7 @@ Current consumers react purely to those streamed transitions:
 
 - `HistoryPipelineActor` (`Valdis/Core/v2/History/HistoryPipeline.swift`) watches `CapabilitySessionsClient.observeHistory`, requests a reset whenever `.disconnecting` follows `.connected` (except for `reason == .networkLost`), and gates syncs on the app-settings “local realtime” flag.
 - `ServerBackedMessageFacet` still tracks per-connection submissions, but session transitions now only clear that tracking; actual cancellations are user-driven (e.g., a new message replaces an in-flight response) rather than automatic.
-- `LocalMessageFacet` and `InferenceContextStore` treat leases as self-contained: actor state tracks in-flight inferences, and provider changes surface through retries inside `InferenceRunner` rather than hook callbacks.
+- `LocalMessageFacet` and `ConversationRuntimeStore` treat leases as self-contained: actor state tracks in-flight inferences, and provider changes surface through retries inside `InferenceRunner` rather than hook callbacks.
 - Setup flows simply observe the latest `SessionState`. When UI dismisses or selection changes, the registry’s `.disconnecting → .idle` transition clears any outstanding provisioning work without extra registration.
 
 ## Using CapabilitySessionsClient

@@ -11,7 +11,7 @@ actor LocalMessageFacet {
     private let messageRepo: MessageRepo
     private let inferenceRunner: InferenceRunning
     private let eventEmitter: any RealtimeEventEmitting
-    private let inferenceStore: InferenceContextStore
+    private let runtimeStore: ConversationRuntimeStore
     private let dateProvider: DateProvider
     private let logger: Logger
     private let capabilitySessions: CapabilitySessionsClient
@@ -31,7 +31,7 @@ actor LocalMessageFacet {
         messageRepo: MessageRepo,
         inferenceRunner: InferenceRunning,
         eventEmitter: any RealtimeEventEmitting,
-        inferenceStore: InferenceContextStore,
+        runtimeStore: ConversationRuntimeStore,
         dateProvider: DateProvider,
         logger: Logger = Logger(label: "Conversations.LocalMessageFacet"),
         capabilitySessions: CapabilitySessionsClient = .noop,
@@ -42,7 +42,7 @@ actor LocalMessageFacet {
         self.messageRepo = messageRepo
         self.inferenceRunner = inferenceRunner
         self.eventEmitter = eventEmitter
-        self.inferenceStore = inferenceStore
+        self.runtimeStore = runtimeStore
         self.dateProvider = dateProvider
         self.logger = logger
         self.capabilitySessions = capabilitySessions
@@ -286,12 +286,12 @@ private extension LocalMessageFacet {
 
     func cancelActiveInferenceIfNeeded(for conversationId: UUID) async {
         guard let inference = activeInferences[conversationId] else {
-            if await inferenceStore.hasActiveInference(for: conversationId) {
+            if await runtimeStore.hasActiveInference(for: conversationId) {
                 logger.debug(
                     "Clearing orphaned inference before ingest",
                     metadata: ["conversationId": .string(conversationId.uuidString)]
                 )
-                await inferenceStore.cancel(conversationId: conversationId)
+                await runtimeStore.cancel(conversationId: conversationId)
             }
             return
         }
@@ -584,7 +584,7 @@ private extension LocalMessageFacet {
             )
         }
 
-        await inferenceStore.cancel(conversationId: conversationId)
+        await runtimeStore.cancel(conversationId: conversationId)
         return didCancel
     }
 

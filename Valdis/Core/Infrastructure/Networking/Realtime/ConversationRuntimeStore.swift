@@ -1,6 +1,6 @@
 import Foundation
 
-actor InferenceContextStore {
+actor ConversationRuntimeStore {
     struct Context {
         var inferenceId: UUID?
         var task: Task<Void, Never>?

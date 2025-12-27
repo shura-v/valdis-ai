@@ -1,9 +1,9 @@
 import XCTest
 @testable import Valdis
 
-final class InferenceContextStoreTests: XCTestCase {
+final class ConversationRuntimeStoreTests: XCTestCase {
     func testStoresActiveInference() async {
-        let store = InferenceContextStore()
+        let store = ConversationRuntimeStore()
         let conversationId = UUID()
         let inferenceId = UUID()
 
@@ -20,7 +20,7 @@ final class InferenceContextStoreTests: XCTestCase {
     }
 
     func testCancelClearsConversation() async {
-        let store = InferenceContextStore()
+        let store = ConversationRuntimeStore()
         let conversationId = UUID()
 
         await store.setActive(
@@ -37,7 +37,7 @@ final class InferenceContextStoreTests: XCTestCase {
     }
 
     func testClearRemovesMatchingInferenceOnly() async {
-        let store = InferenceContextStore()
+        let store = ConversationRuntimeStore()
         let conversationId = UUID()
         let tracked = UUID()
         let other = UUID()
