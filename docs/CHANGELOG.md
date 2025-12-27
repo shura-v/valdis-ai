@@ -1,3 +1,6 @@
+## 2025-12-27 02:24 – Chat edit flow tests
+- Added server-backed and local edit flow coverage plus provider-change failure handling tests for chat message edits.
+
 ## 2025-12-27 00:40 – Edit cancel & soft-delete fix
 - Renamed message deletion flag to `isSoftDeleted` to avoid SwiftData `isDeleted` shadowing and ensured edits cancel any in-flight inference before mutating messages.
 
