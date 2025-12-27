@@ -94,8 +94,8 @@
 #### D1 – Анализ inference слоя
 - [x] Проинвентаризировать локальный inference (`Valdis/Core/Dependencies/LocalMessageFacetClient.swift`, `Valdis/Core/v2/Conversations/Facets/LocalMessageFacet.swift`, `Valdis/Core/v2/Inference/InferenceRunner.swift`):
   - `LocalMessageRequest` и `InferenceRequest` хранят `ProviderDescriptor`; дескриптор создаётся в UI (`Valdis/Features/ChatConversation/ChatConversationFeature.swift:764`, `Valdis/ServerRuntime/RealtimeRoutes.swift:128`) перед передачей в локальный поток.
-  - `LocalMessageFacet` передавал дескриптор в `LocalMessageRequest` и инициировал `InferenceRunner.run`, не видел `SessionState`; отмены выполнялись через `InferenceContextStore.cancel` и ручные вызовы `applyErrorState`. *(Устранено: фасет работает с `SessionState` и lease.)*
-  - `InferenceRunner` строил `SessionKey` и использовал `LegacySessionRegistry.acquire`/`release` для работы с `LlmSession`; события обрабатывались напрямую из `LlmSession.events`, а отмены опирались на `registry.release` и `inferenceStore`. *(Устранено: теперь используется `InferenceSessionsClient.withSession`.)*
+  - `LocalMessageFacet` передавал дескриптор в `LocalMessageRequest` и инициировал `InferenceRunner.run`, не видел `SessionState`; отмены выполнялись через `ConversationRuntimeStore.cancel` и ручные вызовы `applyErrorState`. *(Устранено: фасет работает с `SessionState` и lease.)*
+  - `InferenceRunner` строил `SessionKey` и использовал `LegacySessionRegistry.acquire`/`release` для работы с `LlmSession`; события обрабатывались напрямую из `LlmSession.events`, а отмены опирались на `registry.release` и `runtimeStore`. *(Устранено: теперь используется `InferenceSessionsClient.withSession`.)*
   - Не было привязки к `CapabilitySessionsClient` или `beforeDisconnect` hook'ам; `LegacySessionRegistry.reset` был единственным способом очистки. *(Устранено: cleanup проходит через before-disconnect хуки клиента.)*
 - [x] Проанализировать server-backed пайплайн (`Valdis/Core/Dependencies/ServerBackedMessageFacetClient.swift`, `Valdis/Core/v2/Conversations/Facets/ServerBackedMessageFacet.swift`, `Valdis/Core/Dependencies/ChatClient.swift`):
   - `ServerBackedMessageFacet` требовал `ProviderDescriptor` для stage/submit, прокидывал его в `ChatClient` и temp history. *(Устранено: работает с `ProviderSnapshot`/`SessionState`.)*
@@ -125,9 +125,9 @@
 #### D4 – Локальный inference
 - **Контракты**
 - [x] Заменить поле `descriptor` на `ProviderSnapshot`/`SessionState` в `LocalMessageRequest` и `InferenceRequest`; обновить все вызовы (`Valdis/Features/ChatConversation/ChatConversationFeature.swift`, `Valdis/ServerRuntime/RealtimeRoutes.swift`, тесты) и убрать `ProviderDescriptor.init(snapshot:)`.
-- [x] Расширить `InferenceContextStore`/`LocalMessageFacet` метаданными `connectionId`, чтобы `beforeDisconnect` мог отменять активные задания (в Stage D5 эта связка упразднена — см. `docs/architecture/inference.md`).
+- [x] Расширить `ConversationRuntimeStore`/`LocalMessageFacet` метаданными `connectionId`, чтобы `beforeDisconnect` мог отменять активные задания (в Stage D5 эта связка упразднена — см. `docs/architecture/inference.md`).
 - **Реализация**
-- [x] Переписать `LocalMessageFacet` на `InferenceSessionsClient`: запуск `submit/startResponse` использует `SessionState`, регистрирует `beforeDisconnect` hook, очищает `InferenceContextStore` при disconnect, не держит дубликаты состояния.
+- [x] Переписать `LocalMessageFacet` на `InferenceSessionsClient`: запуск `submit/startResponse` использует `SessionState`, регистрирует `beforeDisconnect` hook, очищает `ConversationRuntimeStore` при disconnect, не держит дубликаты состояния.
 - [x] Ввести атомарный lease API для LLM: `InferenceSessionsClient.withActiveSession` закрепляет текущую сессию и возвращает снапшот + guard токен, исключая расхождения между `current` и фактической работой.
 - [x] Обеспечить, что все entrypoint'ы получают сессию через lease, без прямого `current(.llm)`; добавляем проверки id/version и fallback, если сессия уже сменена.
 - [x] Реализовать барьер переключения провайдеров: `CapabilitySessionRegistry` дожидается завершения активных lease (или отменяет их контролируемо), прежде чем поднимать новую сессию.

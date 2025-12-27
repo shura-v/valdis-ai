@@ -19,7 +19,7 @@ Everything else in this file builds on that topology: “server-backed” refers
 
 - **CapabilitySessionsClient** – the authoritative façade over `CapabilitySessionRegistry`. It exposes `current`, `observe`, and `withLlmSession` and is now injected into every consumer that needs live LLM handles.
 - **InferenceSessionsClient** – the Stage D3 façade layered on top of `CapabilitySessionsClient`. It provides session access helpers plus convenience APIs for `runInference` and cancellation. Local + realtime paths still lean on it only partially (see TODOs below).
-- **InferenceContextStore** – tracks active local inferences by `conversationId`. Connection identifiers are gone; session lifecycle decisions hinge on explicit provider/phase transitions.
+- **ConversationRuntimeStore** – tracks active local inferences by `conversationId`. Connection identifiers are gone; session lifecycle decisions hinge on explicit provider/phase transitions.
 - **LocalMessageFacet** – entry point for local inference submissions. It normalises messages, updates conversation state to `.streaming`, and delegates execution to `InferenceRunner`.
 - **InferenceRunner** – orchestrates the local LLM pipeline. It leases the active session via `CapabilitySessionsClient.withLlmSession`, issues requests through `InferenceSessionsClient.runInference`, and retries whenever the active LLM session rolls over mid-flight.
 - **ServerBackedMessageFacet** – queues, deduplicates, and submits messages to the server-backed providers. It now works on `ProviderSnapshot`/`SessionState`, keeps per-connection temp history, and calls `InferenceSessionsClient.runInference`/`resumeInference` directly, handling retries and cancellation itself.
@@ -29,11 +29,11 @@ Everything else in this file builds on that topology: “server-backed” refers
 ## Local Inference Flow (current state)
 
 1. `ChatConversationFeature` builds a `LocalMessageRequest` with conversation metadata and optional cached `SessionState`; provider details now come exclusively from the leased session.
-2. `LocalMessageFacet.submit` ingests the messages, records the active task in `InferenceContextStore`, flips the conversation to `.streaming`, and calls `startResponse`. If a new user message arrives while an inference is still running, ingest cancels the previous run (via `InferenceSessionsClient.cancelInference`) so the latest user intent wins; there are no other implicit cancellation triggers (disconnects just surface an error).
+2. `LocalMessageFacet.submit` ingests the messages, records the active task in `ConversationRuntimeStore`, flips the conversation to `.streaming`, and calls `startResponse`. If a new user message arrives while an inference is still running, ingest cancels the previous run (via `InferenceSessionsClient.cancelInference`) so the latest user intent wins; there are no other implicit cancellation triggers (disconnects just surface an error).
 3. `startResponse` acquires a lease via `InferenceSessionsClient.withActiveSession`, validating the returned `SessionState` against the provider before launching inference.
 4. The facet passes the leased `SessionState` into `InferenceRunner`.
 5. `InferenceRunner` trims and validates the prompt, runs the request via `CapabilitySessionsClient.withLlmSession` ↔ `InferenceSessionsClient.runInference`, and receives a single `LlmResponseResult`. If the underlying session has already transitioned, it reacquires the latest `SessionState` and transparently retries.
-6. The runner persists the terminal messages, updates conversation state, and clears `InferenceContextStore`. Cancellation paths clear the store even when the task is interrupted.
+6. The runner persists the terminal messages, updates conversation state, and clears `ConversationRuntimeStore`. Cancellation paths clear the store even when the task is interrupted.
 7. Automatic restarts happen in the chat reducer (`resumeResponseAfterHistoryIfNeeded`) once history syncing finishes and the active provider is ready; history itself no longer replays user items.
 
 ### Local Disconnect Handling
