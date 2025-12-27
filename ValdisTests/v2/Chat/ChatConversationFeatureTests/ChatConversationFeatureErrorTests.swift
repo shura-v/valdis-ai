@@ -25,6 +25,7 @@ final class ChatConversationFeatureErrorTests: XCTestCase {
         let serverFacet = ServerBackedMessageFacetClient(
             stage: { _ in },
             submit: { _ in throw error },
+            edit: { _ in },
             resumeResponse: { _ in },
             cancelActiveInference: { _ in },
             handleMessageCreated: { _ in },

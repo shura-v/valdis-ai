@@ -5,7 +5,7 @@
 //  Created by super on 29.08.2025.
 //
 
-public enum StorageKind: String, Codable, Hashable, Sendable, CaseIterable {
+enum StorageKind: String, Codable, Hashable, Sendable, CaseIterable {
     /// Лежит в Application Support, полностью менеджится приложением
     case appSupport
     /// На устройстве, но вне твоего sandbox (системные ресурсы / Apple TTS)
@@ -18,7 +18,7 @@ public enum StorageKind: String, Codable, Hashable, Sendable, CaseIterable {
     case remote
 }
 
-public extension StorageKind {
+extension StorageKind {
     var isOnDevice: Bool { self != .remote }
     var isAppManaged: Bool { self == .appSupport || self == .bundled }
     var isDeletableByApp: Bool { self == .appSupport || self == .bundled }

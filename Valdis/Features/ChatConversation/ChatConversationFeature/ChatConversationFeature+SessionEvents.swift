@@ -72,13 +72,21 @@ extension ChatConversationFeature {
             }
 
         case let .conversationDeleted(event):
-            if state.activeConversationId == event.conversationID {
+            let isActiveConversation = state.activeConversationId == event.conversationID
+            if isActiveConversation {
                 state.presentedError = nil
                 state.isFlushInFlight = false
             }
-            return .run { [serverBackedMessageFacet] _ in
+            let handleDeletion = Effect<Action>.run { [serverBackedMessageFacet] _ in
                 await serverBackedMessageFacet.handleConversationDeleted(event)
             }
+            if isActiveConversation {
+                return .merge(
+                    .send(.setActiveConversation(nil)),
+                    handleDeletion
+                )
+            }
+            return handleDeletion
 
         case let .conversationItemAdded(item):
             conversationEventLogger.info(

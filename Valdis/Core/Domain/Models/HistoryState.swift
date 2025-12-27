@@ -9,13 +9,14 @@ import Foundation
 import SwiftData
 
 @Model
-public final class HistoryState {
-    public var conversationId: UUID = IdGenerator.null
-    public var lastSyncAt: Date = Date(timeIntervalSince1970: 0)
-    public var lastMessageId: UUID? = nil
-    public var initialSyncCompleted: Bool = false
+final class HistoryState {
+    var conversationId: UUID = IdGenerator.null
+    var lastSyncAt: Date = Date(timeIntervalSince1970: 0)
+    var lastMessageId: UUID? = nil
+    var initialSyncCompleted: Bool = false
+    var metadataJSON: Data = Data()
 
-    public init(
+    init(
         conversationId: UUID,
         lastSyncAt: Date = Date(timeIntervalSince1970: 0),
         lastMessageId: UUID? = nil,
@@ -28,13 +29,13 @@ public final class HistoryState {
     }
 }
 
-public struct HistoryStateSnapshot: Sendable, Equatable {
-    public let conversationId: UUID
-    public let lastSyncAt: Date
-    public let lastMessageId: UUID?
-    public let initialSyncCompleted: Bool
+struct HistoryStateSnapshot: Sendable, Equatable {
+    let conversationId: UUID
+    let lastSyncAt: Date
+    let lastMessageId: UUID?
+    let initialSyncCompleted: Bool
 
-    public init(
+    init(
         conversationId: UUID,
         lastSyncAt: Date,
         lastMessageId: UUID?,
@@ -47,7 +48,7 @@ public struct HistoryStateSnapshot: Sendable, Equatable {
     }
 }
 
-public extension HistoryState {
+extension HistoryState {
     func toSnapshot() -> HistoryStateSnapshot {
         HistoryStateSnapshot(
             conversationId: conversationId,
@@ -58,7 +59,7 @@ public extension HistoryState {
     }
 }
 
-public extension HistoryStateSnapshot {
+extension HistoryStateSnapshot {
     func toModel() -> HistoryState {
         HistoryState(
             conversationId: conversationId,

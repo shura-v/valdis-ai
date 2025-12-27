@@ -12,7 +12,7 @@ import SwiftUI
 import Combine
 
 
-public extension View {
+extension View {
     func hideKeyboardOnTap() -> some View {
         self.onTapGesture {
             Keyboard.dismiss()

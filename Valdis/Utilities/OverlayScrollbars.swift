@@ -3,7 +3,7 @@ import SwiftUI
 
 // MARK: - Public API
 
-public extension View {
+extension View {
     /// Forces overlay-style scrollbars for the nearest NSScrollView in this view subtree.
     func overlayScrollbars(autohide: Bool = true) -> some View {
         modifier(ScrollbarOverlayModifier(autohide: autohide))

@@ -113,6 +113,10 @@ struct ChatRootFeature {
                     stopEffect
                 )
 
+            case let .list(.deleteConfirmed(id)):
+                guard state.conversation.activeConversationId == id else { return .none }
+                return .send(.conversation(.setActiveConversation(nil)))
+
             case .list, .conversation:
                 return .none
 

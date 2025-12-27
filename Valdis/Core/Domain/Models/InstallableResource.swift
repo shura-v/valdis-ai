@@ -29,6 +29,7 @@ import Foundation
     var resourceID: String = ""       // канонический id варианта
     var localPath: String = ""        // "" = нет
     var sizeBytes: Int64 = 0
+    var metadataJSON: Data = Data()
     var updatedAt: Date = Date.init()
 
     /// Base directory for installable payloads of a given capability/provider.

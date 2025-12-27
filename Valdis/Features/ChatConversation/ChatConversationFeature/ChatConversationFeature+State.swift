@@ -23,3 +23,9 @@ extension ChatConversationFeature.State {
         return isSessionConnected
     }
 }
+
+extension ChatConversationFeature.State {
+    var isEditing: Bool {
+        editingMessageId != nil
+    }
+}
