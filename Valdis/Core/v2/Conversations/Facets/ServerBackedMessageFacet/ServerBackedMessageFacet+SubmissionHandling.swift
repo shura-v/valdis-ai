@@ -268,6 +268,36 @@ extension ServerBackedMessageFacet {
         )
     }
 
+    internal func edit(_ request: ServerBackedMessageEditRequest) async throws {
+        let conversationId = request.conversationID
+        logger.info(
+            "Edit request started",
+            metadata: conversationMetadata(
+                conversationId,
+                extra: [
+                    "messageId": uuidMetadata(request.messageID),
+                    "requestId": uuidMetadata(request.requestID)
+                ]
+            )
+        )
+
+        try await capabilitySessions.withLlmSession { session, _ in
+            guard let transport = await session.transportConnection() else {
+                throw ServerBackedMessageFacetError.invalidSubmission("Missing realtime transport")
+            }
+            let event = ConversationItemUpdateRequestEvent(
+                request_id: request.requestID,
+                conversation_id: conversationId,
+                message_id: request.messageID,
+                text: request.text,
+                create_response: request.createResponse
+            )
+            let envelope = try RealtimeEventEnvelope(event)
+            let command = TransportCommand(id: request.requestID, payload: .realtime(envelope))
+            try await transport.send(command)
+        }
+    }
+
     internal func resumeResponse(_ request: ServerBackedResponseResumeRequest) async throws {
         guard request.provider.conversationAuthority.isServerBacked else {
             throw ServerBackedMessageFacetError.unsupportedAuthority(request.provider.conversationAuthority)

@@ -184,6 +184,9 @@ final class RealtimeRoutes: @unchecked Sendable {
         case .conversationItemsCreate:
             guard let ev = event as? ConversationItemsCreateEvent else { return }
             await handleConversationItemsCreate(ev, clientId: clientId)
+        case .conversationItemUpdateRequest:
+            guard let ev = event as? ConversationItemUpdateRequestEvent else { return }
+            try await handleConversationItemUpdate(ev, ws: ws, clientId: clientId)
         case .conversationResponseCreate:
             guard let ev = event as? ConversationResponseCreateEvent else { return }
             await handleConversationResponseCreate(ev, clientId: clientId)
@@ -220,6 +223,80 @@ final class RealtimeRoutes: @unchecked Sendable {
                 metadata: ["event": .string(type(of: event).eventType.rawValue)]
             )
             break
+        }
+    }
+
+    private func handleConversationItemUpdate(
+        _ event: ConversationItemUpdateRequestEvent,
+        ws: WebSocket,
+        clientId: UUID
+    ) async throws {
+        let conversationId = event.conversation_id
+        let messageId = event.message_id
+        let requestId = event.request_id
+        let trimmedText = event.text.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        guard trimmedText.isEmpty == false else {
+            await emitError(
+                "Message text is required",
+                ws: ws,
+                clientId: clientId,
+                conversationId: conversationId,
+                details: [
+                    "conversation_id": conversationId.uuidString,
+                    "message_id": messageId.uuidString,
+                    "type": RealtimeEventType.conversationItemUpdateRequest.rawValue,
+                    "request_id": requestId.uuidString
+                ]
+            )
+            return
+        }
+
+        let editRequest = LocalMessageEditRequest(
+            conversationID: conversationId,
+            messageID: messageId,
+            text: trimmedText,
+            requestID: requestId
+        )
+        do {
+            try await localMessageFacet.edit(editRequest)
+        } catch {
+            await emitError(
+                error.localizedDescription,
+                ws: ws,
+                clientId: clientId,
+                conversationId: conversationId,
+                details: [
+                    "conversation_id": conversationId.uuidString,
+                    "message_id": messageId.uuidString,
+                    "type": RealtimeEventType.conversationItemUpdateRequest.rawValue,
+                    "request_id": requestId.uuidString
+                ]
+            )
+            return
+        }
+
+        if let responseEnvelope = event.create_response {
+            guard let sessionState = await validateActiveLlmState(
+                clientId: clientId,
+                eventType: .conversationItemUpdateRequest,
+                conversationId: conversationId,
+                requestId: requestId,
+                responseId: responseEnvelope.response_id,
+                requireConnected: false
+            ) else { return }
+            let responseEvent = ConversationItemsCreateEvent(
+                request_id: requestId,
+                conversation_id: conversationId,
+                items: [],
+                create_response: responseEnvelope
+            )
+            await startResponse(
+                responseEnvelope,
+                for: responseEvent,
+                sessionState: sessionState,
+                clientId: clientId
+            )
         }
     }
 

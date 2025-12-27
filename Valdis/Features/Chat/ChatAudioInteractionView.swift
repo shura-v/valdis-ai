@@ -72,8 +72,17 @@ struct ChatAudioInteractionView: View {
             return nil
         case .streaming:
             return ("Valdis is thinking…", .status(color: .primary))
-        case .error(let message):
-            let text = message.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty ?? "Something went wrong."
+        case .error(let error):
+            let text: String = {
+                switch error {
+                case .unfinishedResponse:
+                    return "Unfinished response"
+                case .cancelled:
+                    return "Response was cancelled"
+                case .failed:
+                    return "Something went wrong."
+                }
+            }()
             return (text, .status(color: .red))
         }
     }

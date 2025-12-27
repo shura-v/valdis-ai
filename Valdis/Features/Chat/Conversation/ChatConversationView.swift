@@ -12,6 +12,8 @@ struct ChatConversationView: View {
     let onRetry: () -> Void
     let isSpeaking: (UUID) -> Bool
     let onSpeechToggle: (MessageSnapshot) -> Void
+    let editingMessageId: UUID?
+    let onEdit: (MessageSnapshot) -> Void
     private static let bottomAnchor = "chat-conversation-bottom-anchor"
     @State private var proxy: ScrollViewProxy?
     @State private var lastRenderedMessageID: UUID?
@@ -26,7 +28,9 @@ struct ChatConversationView: View {
         canRetry: Bool,
         onRetry: @escaping () -> Void,
         isSpeaking: @escaping (UUID) -> Bool,
-        onSpeechToggle: @escaping (MessageSnapshot) -> Void
+        onSpeechToggle: @escaping (MessageSnapshot) -> Void,
+        editingMessageId: UUID?,
+        onEdit: @escaping (MessageSnapshot) -> Void
     ) {
         self.messages = messages
         self.errorMessage = errorMessage
@@ -38,6 +42,8 @@ struct ChatConversationView: View {
         self.onRetry = onRetry
         self.isSpeaking = isSpeaking
         self.onSpeechToggle = onSpeechToggle
+        self.editingMessageId = editingMessageId
+        self.onEdit = onEdit
     }
 
     var body: some View {
@@ -92,10 +98,13 @@ struct ChatConversationView: View {
                     message: message,
                     isSpeaking: isSpeaking(message.id),
                     availableWidth: availableWidth,
-                    onToggleSpeech: {
-                        onSpeechToggle(message)
-                    }
+                    onToggleSpeech: { onSpeechToggle(message) },
+                    onEdit: { onEdit(message) }
                 )
+                .task {
+                    ConversationRenderLogger.logRendered(message)
+                }
+                .opacity(message.id == editingMessageId ? 0.3 : 1)
                 .id(message.id)
             }
 

@@ -295,7 +295,7 @@ private actor TestConversationsFacet: LlmConversationsFacet {
     }
 }
 
-private actor QueueTestLlmCapability: @preconcurrency LlmCapability {
+private actor QueueTestLlmCapability: LlmCapability {
     private let facet: LlmConversationsFacet
 
     init(conversationsFacet: LlmConversationsFacet) {

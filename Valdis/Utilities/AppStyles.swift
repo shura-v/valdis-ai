@@ -51,7 +51,7 @@ enum AppFonts {
 extension View {
     /// App-wide background that respects system background color.
     @ViewBuilder
-    public func appBackground() -> some View {
+    func appBackground() -> some View {
         Backdrop {
             self.modifier(AutoAppBackground())
         }
@@ -59,13 +59,13 @@ extension View {
 
     /// Uses environment color scheme automatically.
     @ViewBuilder
-    public func appComposerBackground() -> some View {
+    func appComposerBackground() -> some View {
         self.modifier(AutoComposerBackground())
     }
 
     /// Applies app-specific padding based on platform.
     @ViewBuilder
-    public func appComposerContainerPadding() -> some View {
+    func appComposerContainerPadding() -> some View {
         #if os(iOS)
             self.padding(.horizontal, AppSpacing.composerContainerHorizontal)
         #else
@@ -75,7 +75,7 @@ extension View {
     }
 
     @ViewBuilder
-    public func appComposerPadding() -> some View {
+    func appComposerPadding() -> some View {
         self
             #if os(iOS)
                 .padding(.top, 4)

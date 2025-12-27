@@ -53,6 +53,7 @@ final class ChatConversationFeatureFlushTests: XCTestCase {
                 starts.withValue { $0.append(request) }
             },
             submit: { _ in },
+            edit: { _ in },
             cancelActiveInference: { _ in }
         )
 
@@ -139,6 +140,7 @@ final class ChatConversationFeatureFlushTests: XCTestCase {
                 XCTFail("submit should not be called when connection is unavailable")
                 return ServerBackedMessageSubmitResult(messageIDs: [])
             },
+            edit: { _ in },
             resumeResponse: { _ in },
             cancelActiveInference: { _ in },
             handleMessageCreated: { _ in },
@@ -339,6 +341,7 @@ final class ChatConversationFeatureFlushTests: XCTestCase {
                 XCTFail("submit should not be called when messages already exist")
                 return ServerBackedMessageSubmitResult(messageIDs: [])
             },
+            edit: { _ in },
             resumeResponse: { _ in },
             cancelActiveInference: { _ in },
             handleMessageCreated: { _ in },

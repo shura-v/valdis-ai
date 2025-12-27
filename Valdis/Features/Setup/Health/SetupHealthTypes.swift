@@ -7,7 +7,7 @@
 
 import Foundation
 
-public enum SetupHealthStatus: Equatable, Sendable {
+enum SetupHealthStatus: Equatable, Sendable {
     case pending
     case checking
     case ok

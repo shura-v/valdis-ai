@@ -7,14 +7,14 @@
 
 import SwiftUI
 
-public struct SetupHealthRow: View {
+struct SetupHealthRow: View {
     let item: SetupHealthCheckFeature.State.Item
 
     init(item: SetupHealthCheckFeature.State.Item) {
         self.item = item
     }
 
-    public var body: some View {
+    var body: some View {
         let (statusIcon, statusTint) = statusGlyph(for: item.status)
         HStack(spacing: 12) {
             statusIcon
