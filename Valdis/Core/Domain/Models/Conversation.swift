@@ -8,80 +8,91 @@
 import Foundation
 import SwiftData
 
-public enum ConversationState: Codable, Equatable, Sendable {
+enum ConversationErrorType: String, Codable, Equatable, Sendable {
+    case unfinishedResponse = "unfinished_response"
+    case cancelled = "cancelled"
+    case failed = "failed"
+}
+
+enum ConversationState: Codable, Equatable, Sendable {
     private enum CodingKeys: CodingKey {
         case caseName
-        case errorMessage
+        case errorType
     }
 
     private enum CaseName: String, Codable {
         case idle
         case streaming
         case error
-        case legacySending = "sending"
     }
 
     case idle
     case streaming
-    case error(String)
+    case error(ConversationErrorType)
 
-    public init(from decoder: Decoder) throws {
+    init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        let caseName = try container.decodeIfPresent(String.self, forKey: .caseName)
-        let resolved = caseName.flatMap(CaseName.init(rawValue:)) ?? .idle
+        let caseNameString = try container.decodeIfPresent(String.self, forKey: .caseName)
+        let resolved: CaseName
+        if caseNameString == "sending" {
+            resolved = .idle
+        } else {
+            resolved = caseNameString.flatMap(CaseName.init(rawValue:)) ?? .idle
+        }
         switch resolved {
         case .idle:
             self = .idle
         case .streaming:
             self = .streaming
         case .error:
-            let message = try container.decode(String.self, forKey: .errorMessage)
-            self = .error(message)
-        case .legacySending:
-            self = .idle
+            let typeRaw = try container.decodeIfPresent(String.self, forKey: .errorType)
+            let type = typeRaw.flatMap(ConversationErrorType.init(rawValue:)) ?? .failed
+            self = .error(type)
         }
     }
 
-    public func encode(to encoder: Encoder) throws {
+    func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         switch self {
         case .idle:
             try container.encode(CaseName.idle, forKey: .caseName)
         case .streaming:
             try container.encode(CaseName.streaming, forKey: .caseName)
-        case .error(let message):
+        case .error(let error):
             try container.encode(CaseName.error, forKey: .caseName)
-            try container.encode(message, forKey: .errorMessage)
+            try container.encode(error.rawValue, forKey: .errorType)
         }
     }
 }
 
 @Model
-public final class Conversation {
-    public var id: UUID = IdGenerator.null
-    public var title: String? = nil
-    public var createdAt: Date = Date()
+final class Conversation {
+    var id: UUID = IdGenerator.null
+    var title: String? = nil
+    var createdAt: Date = Date()
+    var metadataJSON: Data = Data()
 
     /// Last activity timestamp (UTC). Updated whenever a message arrives.
-    public var lastActivityAt: Date = Date()
+    var lastActivityAt: Date = Date()
 
     /// Indicates whether the conversation has been soft-deleted locally.
-    public var isDeleted: Bool = false
+    var isDeleted: Bool = false
 
-    public var stateRaw: String = ConversationStateCase.idle.rawValue
-    public var stateErrorMessage: String? = nil
+    var stateRaw: String = ConversationStateCase.idle.rawValue
+    var stateErrorTypeRaw: String = ""
 
-    public var state: ConversationState {
+    var state: ConversationState {
         get {
-            guard let stored = ConversationStateCase(rawValue: stateRaw) else { return .idle }
-            switch stored {
+            switch ConversationStateCase(rawValue: stateRaw) {
             case .idle:
                 return .idle
             case .streaming:
                 return .streaming
             case .error:
-                return .error(stateErrorMessage ?? "Unknown error")
-            case .legacySending:
+                let type = ConversationErrorType(rawValue: stateErrorTypeRaw) ?? .failed
+                return .error(type)
+            case nil:
+                if stateRaw == "sending" { return .idle }
                 return .idle
             }
         }
@@ -89,18 +100,18 @@ public final class Conversation {
             switch newValue {
             case .idle:
                 stateRaw = ConversationStateCase.idle.rawValue
-                stateErrorMessage = nil
+                stateErrorTypeRaw = ""
             case .streaming:
                 stateRaw = ConversationStateCase.streaming.rawValue
-                stateErrorMessage = nil
-            case .error(let message):
+                stateErrorTypeRaw = ""
+            case .error(let error):
                 stateRaw = ConversationStateCase.error.rawValue
-                stateErrorMessage = message
+                stateErrorTypeRaw = error.rawValue
             }
         }
     }
 
-    public init(
+    init(
         id: UUID = UUID(),
         title: String? = nil,
         createdAt: Date = Date(),
@@ -116,20 +127,20 @@ public final class Conversation {
         self.isDeleted = isDeleted
     }
 
-    public func markActivity(at date: Date = Date()) {
+    func markActivity(at date: Date = Date()) {
         self.lastActivityAt = date
     }
 }
 
-public struct ConversationSnapshot: Sendable, Identifiable, Equatable, Codable {
-    public let id: UUID
-    public let title: String?
-    public let createdAt: Date
-    public let lastActivityAt: Date
-    public let state: ConversationState
-    public let isDeleted: Bool
+struct ConversationSnapshot: Sendable, Identifiable, Equatable, Codable {
+    let id: UUID
+    let title: String?
+    let createdAt: Date
+    let lastActivityAt: Date
+    let state: ConversationState
+    let isDeleted: Bool
 
-    public init(
+    init(
         id: UUID,
         title: String?,
         createdAt: Date,
@@ -146,7 +157,7 @@ public struct ConversationSnapshot: Sendable, Identifiable, Equatable, Codable {
     }
 }
 
-public extension Conversation {
+extension Conversation {
     func toSnapshot() -> ConversationSnapshot {
         ConversationSnapshot(
             id: self.id,
@@ -159,7 +170,7 @@ public extension Conversation {
     }
 }
 
-public extension ConversationSnapshot {
+extension ConversationSnapshot {
     func toModel() -> Conversation {
         Conversation(
             id: id,
@@ -176,10 +187,9 @@ enum ConversationStateCase: String {
     case idle
     case streaming
     case error
-    case legacySending = "sending"
 }
 
-public extension Conversation {
+extension Conversation {
     var displayTitle: String {
         if let title = title?.trimmingCharacters(in: .whitespacesAndNewlines), title.isEmpty == false {
             return title

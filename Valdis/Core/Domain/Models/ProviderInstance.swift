@@ -32,6 +32,7 @@ final class ProviderInstance {
     var createdAt: Date = Date.init()
     var updatedAt: Date = Date.init()
     var paramsData: Data? = nil
+    var metadataJSON: Data = Data()
 
     // helpers
     var capability: Capability { get { .init(rawValue: capabilityRaw) ?? .llm } set { capabilityRaw = newValue.rawValue } }

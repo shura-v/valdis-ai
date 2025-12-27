@@ -74,9 +74,9 @@ protocol AvatarControlling: AnyObject, Sendable {
 @MainActor
 final class AvatarControl: ObservableObject, AvatarControlling, @unchecked Sendable {
     private enum Constants {
-        static let speakSmoothingFactor: Float = 0
+        static let speakSmoothingFactor: Float = 0.1
         static let speakLevelMultiplier: Float = 0.8
-        static let speakMouthSensitivity: Float = 0.15
+        static let speakMouthSensitivity: Float = 0.12
         static let speakSensitivityCenter: Float = 0.5
         static let teethLevelMultiplier: Float = 0.8
         static let speakSensitivityReferenceDelta: Float = 0.1

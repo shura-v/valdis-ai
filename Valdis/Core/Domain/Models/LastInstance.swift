@@ -26,6 +26,7 @@ import Foundation
     var capabilityRaw: String = Capability.llm.rawValue
     var providerKindRaw: String = ProviderKind.ollama.rawValue
     var lastInstanceId: UUID = IdGenerator.null                      // ProviderInstance.id
+    var metadataJSON: Data = Data()
     var updatedAt: Date = Date.init()
 
     var capability: Capability { get { .init(rawValue: capabilityRaw) ?? .llm } set { capabilityRaw = newValue.rawValue } }

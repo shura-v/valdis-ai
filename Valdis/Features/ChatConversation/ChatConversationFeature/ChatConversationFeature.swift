@@ -37,6 +37,8 @@ struct ChatConversationFeature {
         var sessionState: SessionState?
         var lastSentMessageId: UUID?
         var sendValidationState: SendValidationState
+        var editingMessageId: UUID?
+        var editingDraftBackup: String
 
         init(
             presentedError: String? = nil,
@@ -50,7 +52,9 @@ struct ChatConversationFeature {
             historyPhase: HistoryPhase = .idle,
             sessionState: SessionState? = nil,
             lastSentMessageId: UUID? = nil,
-            sendValidationState: SendValidationState = .idle
+            sendValidationState: SendValidationState = .idle,
+            editingMessageId: UUID? = nil,
+            editingDraftBackup: String = ""
         ) {
             self.presentedError = presentedError
             self.activeConversationId = activeConversationId
@@ -71,6 +75,8 @@ struct ChatConversationFeature {
             self.sessionState = sessionState
             self.lastSentMessageId = lastSentMessageId
             self.sendValidationState = sendValidationState
+            self.editingMessageId = editingMessageId
+            self.editingDraftBackup = editingDraftBackup
         }
     }
 
@@ -82,6 +88,9 @@ struct ChatConversationFeature {
     enum Action: Equatable {
         case setActiveConversation(UUID?)
         case sendText(String)
+        case beginEdit(messageId: UUID, draftBackup: String)
+        case cancelEdit
+        case submitEdit(String)
         case stopActiveInference
         case retryActiveInference
         case requestHistory(shouldFlush: Bool)
@@ -102,6 +111,9 @@ struct ChatConversationFeature {
         case _flushPrepared(UUID, [ConversationItemsCreateEvent.Item])
         case _sendTextValidated(String)
         case _sendTextValidationFailed(String)
+        case _editValidated(String)
+        case _editValidationFailed(String)
+        case _editRequestFailed(String)
         case _localSubmissionFailed(UUID)
         case _conversationCreationFailed(UUID, String)
         case sessionConnectivityChanged(SessionState)

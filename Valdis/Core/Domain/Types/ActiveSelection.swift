@@ -6,8 +6,8 @@
 //
 import Foundation
 
-public struct ActiveSelection: Sendable, Equatable {
-    public let instanceId: UUID
-    public let resourceID: String
-    public let paramsJSON: [String: String]
+struct ActiveSelection: Sendable, Equatable {
+    let instanceId: UUID
+    let resourceID: String
+    let paramsJSON: [String: String]
 }

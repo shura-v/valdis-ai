@@ -106,21 +106,22 @@ actor SelectionBootstrapper {
 
         #if os(macOS)
             let instanceId: UUID
-            if let existingId = await providerInstanceId(capability: .llm, kind: .apple) {
+            if let existingId = await providerInstanceId(capability: .llm, kind: .ollama) {
                 instanceId = existingId
             } else {
                 instanceId = await storage.providerInstances.create(
                     capability: .llm,
-                    providerKind: .apple,
-                    label: "Apple Foundation"
+                    providerKind: .ollama,
+                    baseURL: ProviderDefaults.LLM.Ollama.localBaseURL,
+                    authKind: AuthKind.bearer
                 )
             }
             await storage.applySelection(
                 capability: .llm,
-                providerKind: .apple,
+                providerKind: .ollama,
                 instanceId: instanceId,
                 params: LLMParams(
-                    contextWindowTokens: ProviderDefaults.LLM.Apple.defaultContextWindowTokens
+                    contextWindowTokens: ProviderDefaults.LLM.Ollama.defaultContextWindowTokens
                 )
             )
         #else

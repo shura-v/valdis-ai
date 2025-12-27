@@ -13,25 +13,27 @@ enum TempPromotionError: Error, Equatable {
 }
 
 @Model
-public final class TempConversation {
-    public var id: UUID = IdGenerator.null
-    public var title: String? = nil
-    public var createdAt: Date = Date()
-    public var lastActivityAt: Date = Date()
-    public var stateRaw: String = ConversationStateCase.idle.rawValue
-    public var stateErrorMessage: String? = nil
+final class TempConversation {
+    var id: UUID = IdGenerator.null
+    var title: String? = nil
+    var createdAt: Date = Date()
+    var lastActivityAt: Date = Date()
+    var stateRaw: String = ConversationStateCase.idle.rawValue
+    var stateErrorTypeRaw: String = ""
+    var metadataJSON: Data = Data()
 
-    public var state: ConversationState {
+    var state: ConversationState {
         get {
-            guard let stored = ConversationStateCase(rawValue: stateRaw) else { return .idle }
-            switch stored {
+            switch ConversationStateCase(rawValue: stateRaw) {
             case .idle:
                 return .idle
             case .streaming:
                 return .streaming
             case .error:
-                return .error(stateErrorMessage ?? "Unknown error")
-            case .legacySending:
+                let type = ConversationErrorType(rawValue: stateErrorTypeRaw) ?? .failed
+                return .error(type)
+            case nil:
+                if stateRaw == "sending" { return .idle }
                 return .idle
             }
         }
@@ -39,18 +41,18 @@ public final class TempConversation {
             switch newValue {
             case .idle:
                 stateRaw = ConversationStateCase.idle.rawValue
-                stateErrorMessage = nil
+                stateErrorTypeRaw = ""
             case .streaming:
                 stateRaw = ConversationStateCase.streaming.rawValue
-                stateErrorMessage = nil
-            case .error(let message):
+                stateErrorTypeRaw = ""
+            case .error(let error):
                 stateRaw = ConversationStateCase.error.rawValue
-                stateErrorMessage = message
+                stateErrorTypeRaw = error.rawValue
             }
         }
     }
 
-    public init(
+    init(
         id: UUID = UUID(),
         title: String? = nil,
         createdAt: Date = Date(),
@@ -66,27 +68,28 @@ public final class TempConversation {
 }
 
 @Model
-public final class TempMessage {
-    public var id: UUID = IdGenerator.null
-    public var conversationId: UUID = IdGenerator.null
-    public var roleRaw: String = MessageRole.user.rawValue
-    public var originRaw: String = MessageOrigin.text.rawValue
-    public var text: String = ""
-    public var createdAt: Date = Date()
-    public var updatedAt: Date = Date()
-    public var isAcknowledged: Bool = false
+final class TempMessage {
+    var id: UUID = IdGenerator.null
+    var conversationId: UUID = IdGenerator.null
+    var roleRaw: String = MessageRole.user.rawValue
+    var originRaw: String = MessageOrigin.text.rawValue
+    var text: String = ""
+    var createdAt: Date = Date()
+    var updatedAt: Date = Date()
+    var isAcknowledged: Bool = false
+    var metadataJSON: Data = Data()
 
-    public var role: MessageRole {
+    var role: MessageRole {
         get { MessageRole(rawValue: roleRaw) ?? .user }
         set { roleRaw = newValue.rawValue }
     }
 
-    public var origin: MessageOrigin {
+    var origin: MessageOrigin {
         get { MessageOrigin(rawValue: originRaw) ?? .text }
         set { originRaw = newValue.rawValue }
     }
 
-    public init(
+    init(
         id: UUID = UUID(),
         conversationId: UUID,
         role: MessageRole,
@@ -107,14 +110,14 @@ public final class TempMessage {
     }
 }
 
-public struct TempConversationSnapshot: Sendable, Identifiable, Equatable {
-    public let id: UUID
-    public let title: String?
-    public let createdAt: Date
-    public let lastActivityAt: Date
-    public let state: ConversationState
+struct TempConversationSnapshot: Sendable, Identifiable, Equatable {
+    let id: UUID
+    let title: String?
+    let createdAt: Date
+    let lastActivityAt: Date
+    let state: ConversationState
 
-    public init(
+    init(
         id: UUID,
         title: String?,
         createdAt: Date,
@@ -129,17 +132,17 @@ public struct TempConversationSnapshot: Sendable, Identifiable, Equatable {
     }
 }
 
-public struct TempMessageSnapshot: Sendable, Identifiable, Equatable {
-    public let id: UUID
-    public let conversationId: UUID
-    public let role: MessageRole
-    public let origin: MessageOrigin
-    public let text: String
-    public let createdAt: Date
-    public let updatedAt: Date
-    public let isAcknowledged: Bool
+struct TempMessageSnapshot: Sendable, Identifiable, Equatable {
+    let id: UUID
+    let conversationId: UUID
+    let role: MessageRole
+    let origin: MessageOrigin
+    let text: String
+    let createdAt: Date
+    let updatedAt: Date
+    let isAcknowledged: Bool
 
-    public init(
+    init(
         id: UUID,
         conversationId: UUID,
         role: MessageRole,
@@ -160,7 +163,7 @@ public struct TempMessageSnapshot: Sendable, Identifiable, Equatable {
     }
 }
 
-public extension TempConversation {
+extension TempConversation {
     func toSnapshot() -> TempConversationSnapshot {
         TempConversationSnapshot(
             id: id,
@@ -172,7 +175,7 @@ public extension TempConversation {
     }
 }
 
-public extension TempConversationSnapshot {
+extension TempConversationSnapshot {
     func toModel() -> TempConversation {
         TempConversation(
             id: id,
@@ -195,7 +198,7 @@ public extension TempConversationSnapshot {
     }
 }
 
-public extension TempMessage {
+extension TempMessage {
     func toSnapshot() -> TempMessageSnapshot {
         TempMessageSnapshot(
             id: id,
@@ -210,7 +213,7 @@ public extension TempMessage {
     }
 }
 
-public extension TempMessageSnapshot {
+extension TempMessageSnapshot {
     func toModel() -> TempMessage {
         TempMessage(
             id: id,

@@ -35,7 +35,6 @@ final class ChatRootFeatureSpeechPauseTests: XCTestCase {
             $0.speech.activeSynthesisID = synthesisID
             $0.speech.errorMessage = nil
         }
-        await store.skipReceivedActions()
         XCTAssertFalse(store.state.audio.isPausedForPlayback)
         await store.finish()
     }

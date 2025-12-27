@@ -39,6 +39,13 @@ struct LocalMessageRequest: Sendable, Equatable {
     }
 }
 
+struct LocalMessageEditRequest: Sendable, Equatable {
+    var conversationID: UUID
+    var messageID: UUID
+    var text: String
+    var requestID: UUID?
+}
+
 enum LocalMessageSource: Equatable, Sendable {
     case ui
     case realtime
@@ -48,6 +55,7 @@ struct LocalMessageFacetClient: Sendable {
     var ingest: @Sendable (_ request: LocalMessageRequest) async throws -> Void
     var startResponse: @Sendable (_ request: LocalMessageRequest) async throws -> Void
     var submit: @Sendable (_ request: LocalMessageRequest) async throws -> Void
+    var edit: @Sendable (_ request: LocalMessageEditRequest) async throws -> Void
     var cancelActiveInference: @Sendable (_ conversationID: UUID) async -> Void
 }
 
@@ -62,6 +70,9 @@ extension LocalMessageFacetClient {
         submit: { _ in
             XCTFail("LocalMessageFacetClient.submit is unimplemented")
         },
+        edit: { _ in
+            XCTFail("LocalMessageFacetClient.edit is unimplemented")
+        },
         cancelActiveInference: { _ in
             XCTFail("LocalMessageFacetClient.cancelActiveInference is unimplemented")
         }
@@ -71,6 +82,7 @@ extension LocalMessageFacetClient {
         ingest: { _ in },
         startResponse: { _ in },
         submit: { _ in },
+        edit: { _ in },
         cancelActiveInference: { _ in }
     )
 
@@ -84,6 +96,9 @@ extension LocalMessageFacetClient {
             },
             submit: { request in
                 try await facet.submit(request)
+            },
+            edit: { request in
+                try await facet.edit(request)
             },
             cancelActiveInference: { conversationID in
                 await facet.cancelActiveInference(conversationId: conversationID)

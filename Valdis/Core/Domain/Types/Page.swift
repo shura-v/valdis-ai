@@ -6,7 +6,7 @@
 //
 
 
-public struct Page<T: Sendable>: Sendable {
-    public let items: [T]
-    public let hasMore: Bool
+struct Page<T: Sendable>: Sendable {
+    let items: [T]
+    let hasMore: Bool
 }

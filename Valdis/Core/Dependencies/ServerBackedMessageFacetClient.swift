@@ -100,9 +100,32 @@ struct ServerBackedResponseResumeRequest: Sendable, Equatable {
     }
 }
 
+struct ServerBackedMessageEditRequest: Sendable, Equatable {
+    var conversationID: UUID
+    var messageID: UUID
+    var text: String
+    var requestID: UUID
+    var createResponse: ConversationItemsCreateEvent.ResponseEnvelope?
+
+    init(
+        conversationID: UUID,
+        messageID: UUID,
+        text: String,
+        requestID: UUID,
+        createResponse: ConversationItemsCreateEvent.ResponseEnvelope?
+    ) {
+        self.conversationID = conversationID
+        self.messageID = messageID
+        self.text = text
+        self.requestID = requestID
+        self.createResponse = createResponse
+    }
+}
+
 struct ServerBackedMessageFacetClient: Sendable {
     var stage: @Sendable (_ request: ServerBackedMessageStageRequest) async throws -> Void
     var submit: @Sendable (_ request: ServerBackedMessageSubmitRequest) async throws -> ServerBackedMessageSubmitResult
+    var edit: @Sendable (_ request: ServerBackedMessageEditRequest) async throws -> Void
     var resumeResponse: @Sendable (_ request: ServerBackedResponseResumeRequest) async throws -> Void
     var cancelActiveInference: @Sendable (_ conversationID: UUID) async -> Void
     var handleMessageCreated: @Sendable (_ event: ConversationItemAddedEvent) async -> Void
@@ -120,6 +143,9 @@ extension ServerBackedMessageFacetClient {
         submit: { _ in
             XCTFail("ServerBackedMessageFacetClient.submit is unimplemented")
             return ServerBackedMessageSubmitResult(messageIDs: [])
+        },
+        edit: { _ in
+            XCTFail("ServerBackedMessageFacetClient.edit is unimplemented")
         },
         resumeResponse: { _ in
             XCTFail("ServerBackedMessageFacetClient.resumeResponse is unimplemented")
@@ -149,6 +175,7 @@ extension ServerBackedMessageFacetClient {
         submit: { request in
             ServerBackedMessageSubmitResult(messageIDs: request.items.map(\.id))
         },
+        edit: { _ in },
         resumeResponse: { _ in },
         cancelActiveInference: { _ in },
         handleMessageCreated: { _ in },
@@ -165,6 +192,9 @@ extension ServerBackedMessageFacetClient {
             },
             submit: { request in
                 try await facet.submit(request)
+            },
+            edit: { request in
+                try await facet.edit(request)
             },
             resumeResponse: { request in
                 try await facet.resumeResponse(request)

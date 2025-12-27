@@ -170,8 +170,8 @@ private extension MessageStore {
             didChange = true
         }
 
-        if message.isDeleted != snapshot.isDeleted {
-            message.isDeleted = snapshot.isDeleted
+        if message.isSoftDeleted != snapshot.isDeleted {
+            message.isSoftDeleted = snapshot.isDeleted
             didChange = true
         }
 

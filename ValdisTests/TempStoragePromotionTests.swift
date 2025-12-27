@@ -235,21 +235,9 @@ final class TempStoragePromotionTests: XCTestCase {
 }
 
 final class ConversationStateDecodingTests: XCTestCase {
-    func testDecodesLegacySendingCaseAsIdle() throws {
-        let payload = #"{"caseName":"sending"}"#.data(using: .utf8)!
+    func testDecodesUnknownCaseAsIdle() throws {
+        let payload = #"{"caseName":"unknown"}"#.data(using: .utf8)!
         let decoded = try JSONDecoder().decode(ConversationState.self, from: payload)
         XCTAssertEqual(decoded, .idle)
-    }
-
-    func testConversationModelMapsLegacySendingRawToIdle() {
-        let conversation = Conversation()
-        conversation.stateRaw = ConversationStateCase.legacySending.rawValue
-        XCTAssertEqual(conversation.state, .idle)
-    }
-
-    func testTempConversationMapsLegacySendingRawToIdle() {
-        let tempConversation = TempConversation()
-        tempConversation.stateRaw = ConversationStateCase.legacySending.rawValue
-        XCTAssertEqual(tempConversation.state, .idle)
     }
 }

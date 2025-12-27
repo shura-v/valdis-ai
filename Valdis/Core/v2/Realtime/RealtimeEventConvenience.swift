@@ -155,9 +155,9 @@ extension ConversationResponseCancelledEvent {
 
 extension ProviderTagsResponseEvent {
     struct Model: Codable, Equatable, Sendable {
-        public var id: String
+        var id: String
 
-        public init(id: String) {
+        init(id: String) {
             self.id = id
         }
     }
