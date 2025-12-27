@@ -28,7 +28,17 @@ struct RootView: View {
             case .welcome:
                 WelcomeView()
             case .setup:
-                InitialSetupView(appSettingsStore: appSettingsStore, serverSetupStore: serverSetupStore)
+                #if os(iOS)
+                    NavigationStack {
+                        InitialSetupView(
+                            appSettingsStore: appSettingsStore,
+                            serverSetupStore: serverSetupStore
+                        )
+                        .navigationBarTitleDisplayMode(.inline)
+                    }
+                #else
+                    InitialSetupView(appSettingsStore: appSettingsStore, serverSetupStore: serverSetupStore)
+                #endif
             }
         }
         .overlay {
