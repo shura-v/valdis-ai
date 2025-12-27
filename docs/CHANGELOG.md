@@ -1,3 +1,6 @@
+## 2025-12-27 07:55 – User message height reset on edit
+- Reset user message height evaluation when the text changes so the expand/collapse button disappears after shortening long edits.
+
 ## 2025-12-27 02:24 – Chat edit flow tests
 - Added server-backed and local edit flow coverage plus provider-change failure handling tests for chat message edits.
 

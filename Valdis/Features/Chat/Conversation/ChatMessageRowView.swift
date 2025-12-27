@@ -60,6 +60,9 @@ struct ChatMessageRowView: View {
         #else
             .onAppear { showToolbar = true }
         #endif
+        .onChange(of: message.text) { _, _ in
+            resetUserHeightStateForUserMessage()
+        }
     }
 
     @ViewBuilder
@@ -169,6 +172,13 @@ struct ChatMessageRowView: View {
                 editButton
             }
         }
+    }
+
+    private func resetUserHeightStateForUserMessage() {
+        guard message.role == .user else { return }
+        hasEvaluatedUserHeight = false
+        isUserHeightLimited = false
+        shouldShowUserHeightToggle = false
     }
 }
 
