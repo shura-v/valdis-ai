@@ -1,3 +1,12 @@
+## 2025-12-27 13:45 – Focus composer on edit start
+- Auto-focus the actual text editor when entering edit mode so the keyboard/cursor is ready immediately on iOS.
+
+## 2025-12-27 13:34 – Onboarding setup step animation fix (iOS)
+- Smooth step transitions by tracking the displayed setup step locally and updating the transition direction before swapping views, so forward slides go left and back slides go right during onboarding on iOS.
+
+## 2025-12-27 13:15 – Onboarding setup navigation title (iOS)
+- Wrapped InitialSetupView in a NavigationStack on iOS so setup step titles show in the navigation bar during onboarding.
+
 ## 2025-12-27 08:12 – Active chat cleared on delete
 - Clear the active conversation and selection when the current chat is deleted, covering both local and server-backed deletions.
 

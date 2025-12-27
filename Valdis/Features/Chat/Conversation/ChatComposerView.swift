@@ -24,9 +24,13 @@ struct ChatComposerView: View {
         VStack(spacing: spacing) {
             MultilineTextInput(
                 text: $text,
+                focusBinding: $isFocused,
                 onSend: sendTapped
             )
-            .focused($isFocused)
+            .onChange(of: isEditing) { _, newValue in
+                guard newValue else { return }
+                isFocused = true
+            }
 
             HStack(alignment: .bottom, spacing: 8) {
                 Spacer(minLength: 0)
