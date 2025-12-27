@@ -7,9 +7,11 @@ struct InitialSetupView: View {
     @EnvironmentObject private var initialSetupStore: StoreOf<InitialSetupFeature>
     @ObservedObject private var appSettingsStore: StoreOf<AppSettingsFeature>
     private let serverSetupStore: StoreOf<ServerSetupFeature>
+    @State private var renderedStep: SetupStep = .server
+    @State private var transitionDirection: InitialSetupFeature.State.NavDirection = .forward
 
     private var stepTransition: AnyTransition {
-        switch initialSetupStore.navDirection {
+        switch transitionDirection {
         case .forward:
             return .asymmetric(
                 insertion: .move(edge: .trailing).combined(with: .opacity),
@@ -30,8 +32,8 @@ struct InitialSetupView: View {
 
     var body: some View {
         ZStack {
-            stepView(for: initialSetupStore.currentStep)
-                .id(initialSetupStore.currentStep)
+            stepView(for: renderedStep)
+                .id(renderedStep)
                 .transition(stepTransition)
 
             VStack {
@@ -53,6 +55,8 @@ struct InitialSetupView: View {
             .frame(minWidth: 600, minHeight: 400)
         #endif
         .onAppear {
+            renderedStep = initialSetupStore.currentStep
+            transitionDirection = initialSetupStore.navDirection
             initialSetupStore.send(
                 .configureSteps(
                     isLocalRealtimeServerEnabled: appSettingsStore.isLocalRealtimeServerEnabled
@@ -61,6 +65,12 @@ struct InitialSetupView: View {
         }
         .onChange(of: appSettingsStore.isLocalRealtimeServerEnabled) { _, newValue in
             initialSetupStore.send(.configureSteps(isLocalRealtimeServerEnabled: newValue))
+        }
+        .onChange(of: initialSetupStore.currentStep) { _, newStep in
+            transitionDirection = initialSetupStore.navDirection
+            withAnimation(.easeInOut(duration: 0.28)) {
+                renderedStep = newStep
+            }
         }
         .task {
             await initialSetupStore.send(.task).finish()
@@ -89,9 +99,7 @@ struct InitialSetupView: View {
         if initialSetupStore.isLastStep {
             rootStore.send(.completeInitialSetup)
         } else {
-            _ = withAnimation(.easeInOut(duration: 0.28)) {
-                initialSetupStore.send(.goNext)
-            }
+            initialSetupStore.send(.goNext)
         }
     }
 
@@ -99,9 +107,7 @@ struct InitialSetupView: View {
         if initialSetupStore.isFirstStep {
             rootStore.send(.showWelcome)
         } else {
-            _ = withAnimation(.easeInOut(duration: 0.28)) {
-                initialSetupStore.send(.goPrevious)
-            }
+            initialSetupStore.send(.goPrevious)
         }
     }
 }

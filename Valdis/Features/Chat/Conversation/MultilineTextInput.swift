@@ -2,6 +2,7 @@ import SwiftUI
 
 struct MultilineTextInput: View {
     @Binding var text: String
+    var focusBinding: FocusState<Bool>.Binding?
     @State var placeholderText = "Ask a question…"
     var onSend: () -> Void
     private let maxEditorHeight: CGFloat = 200
@@ -9,16 +10,20 @@ struct MultilineTextInput: View {
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            baseEditor(textBinding: $placeholderText, clampLength: false)
+            baseEditor(textBinding: $placeholderText, clampLength: false, focusBinding: nil)
                 .opacity(text.isEmpty ? 0.5 : 0)
                 .allowsHitTesting(false)
 
-            baseEditor(textBinding: $text, clampLength: true)
+            baseEditor(textBinding: $text, clampLength: true, focusBinding: focusBinding)
         }
     }
 
     @ViewBuilder
-    private func baseEditor(textBinding: Binding<String>, clampLength: Bool) -> some View {
+    private func baseEditor(
+        textBinding: Binding<String>,
+        clampLength: Bool,
+        focusBinding: FocusState<Bool>.Binding?
+    ) -> some View {
         let editor = TextEditor(text: textBinding)
             .font(.system(size: AppFonts.conversation))
             .lineSpacing(4)
@@ -43,15 +48,30 @@ struct MultilineTextInput: View {
             .onSubmit { trySend() }
 
         if clampLength {
-            editor
-                .onChange(of: textBinding.wrappedValue) { _, newValue in
-                    let clamped = clampToEditorLimit(newValue)
-                    if clamped != newValue {
-                        textBinding.wrappedValue = clamped
+            if let focusBinding {
+                editor
+                    .focused(focusBinding)
+                    .onChange(of: textBinding.wrappedValue) { _, newValue in
+                        let clamped = clampToEditorLimit(newValue)
+                        if clamped != newValue {
+                            textBinding.wrappedValue = clamped
+                        }
                     }
-                }
+            } else {
+                editor
+                    .onChange(of: textBinding.wrappedValue) { _, newValue in
+                        let clamped = clampToEditorLimit(newValue)
+                        if clamped != newValue {
+                            textBinding.wrappedValue = clamped
+                        }
+                    }
+            }
         } else {
-            editor
+            if let focusBinding {
+                editor.focused(focusBinding)
+            } else {
+                editor
+            }
         }
     }
 
