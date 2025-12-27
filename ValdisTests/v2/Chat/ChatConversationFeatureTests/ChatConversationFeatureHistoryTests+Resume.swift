@@ -43,6 +43,9 @@ extension ChatConversationFeatureHistoryTests {
             importMessage: { _ in },
             importMessages: { _ in },
             upsert: { _ in },
+            snapshot: { _ in nil },
+            updateText: { _, _, _ in nil },
+            markDeletedAfter: { _, _ in [] },
             orderedMessages: { _ in
                 [
                     MessageSnapshot(
@@ -84,6 +87,7 @@ extension ChatConversationFeatureHistoryTests {
                     startRequests.withValue { $0.append(request) }
                 },
                 submit: { _ in },
+                edit: { _ in },
                 cancelActiveInference: { _ in }
             )
             $0.uuid = IdGenerator {
@@ -188,6 +192,9 @@ extension ChatConversationFeatureHistoryTests {
             importMessage: { _ in },
             importMessages: { _ in },
             upsert: { _ in },
+            snapshot: { _ in nil },
+            updateText: { _, _, _ in nil },
+            markDeletedAfter: { _, _ in [] },
             orderedMessages: { _ in [] },
             latestMessages: { _, _ in [] },
             deleteConversation: { _ in },
@@ -294,6 +301,9 @@ extension ChatConversationFeatureHistoryTests {
             importMessage: { _ in },
             importMessages: { _ in },
             upsert: { _ in },
+            snapshot: { _ in nil },
+            updateText: { _, _, _ in nil },
+            markDeletedAfter: { _, _ in [] },
             orderedMessages: { id in
                 XCTAssertEqual(id, conversationID)
                 return [initialUser, assistantMessage, userTrailing]
@@ -352,6 +362,7 @@ extension ChatConversationFeatureHistoryTests {
                 XCTFail("submit should not be invoked during history resume")
                 return ServerBackedMessageSubmitResult(messageIDs: request.items.map(\.id))
             },
+            edit: { _ in },
             resumeResponse: { request in
                 await resumeRecorder.record(request)
                 resumeExpectation.fulfill()
@@ -440,6 +451,9 @@ extension ChatConversationFeatureHistoryTests {
             importMessage: { _ in },
             importMessages: { _ in },
             upsert: { _ in },
+            snapshot: { _ in nil },
+            updateText: { _, _, _ in nil },
+            markDeletedAfter: { _, _ in [] },
             orderedMessages: { id in
                 XCTAssertEqual(id, conversationID)
                 return [userMessage]
@@ -500,6 +514,7 @@ extension ChatConversationFeatureHistoryTests {
             submit: { _ in
                 throw InferenceSessionsError.sessionUnavailable(.llm)
             },
+            edit: { _ in },
             resumeResponse: { _ in },
             cancelActiveInference: { _ in },
             handleMessageCreated: { _ in },
@@ -565,6 +580,9 @@ extension ChatConversationFeatureHistoryTests {
             importMessage: { _ in },
             importMessages: { _ in },
             upsert: { _ in },
+            snapshot: { _ in nil },
+            updateText: { _, _, _ in nil },
+            markDeletedAfter: { _, _ in [] },
             orderedMessages: { id in
                 XCTAssertEqual(id, conversationID)
                 return [userMessage]
@@ -594,6 +612,7 @@ extension ChatConversationFeatureHistoryTests {
             submit: { _ in
                 throw InferenceSessionsError.sessionNotConnected(.llm)
             },
+            edit: { _ in },
             resumeResponse: { _ in },
             cancelActiveInference: { _ in },
             handleMessageCreated: { _ in },
@@ -670,6 +689,9 @@ extension ChatConversationFeatureHistoryTests {
             importMessage: { _ in },
             importMessages: { _ in },
             upsert: { _ in },
+            snapshot: { _ in nil },
+            updateText: { _, _, _ in nil },
+            markDeletedAfter: { _, _ in [] },
             orderedMessages: { _ in [userMessage, assistantTrailing] },
             latestMessages: { _, _ in [] },
             deleteConversation: { _ in },
@@ -724,6 +746,7 @@ extension ChatConversationFeatureHistoryTests {
                 submitExpectation.fulfill()
                 return ServerBackedMessageSubmitResult(messageIDs: request.items.map(\.id))
             },
+            edit: { _ in },
             resumeResponse: { _ in },
             cancelActiveInference: { _ in },
             handleMessageCreated: { _ in },
@@ -792,6 +815,9 @@ extension ChatConversationFeatureHistoryTests {
             importMessage: { _ in },
             importMessages: { _ in },
             upsert: { _ in },
+            snapshot: { _ in nil },
+            updateText: { _, _, _ in nil },
+            markDeletedAfter: { _, _ in [] },
             orderedMessages: { _ in [pendingUser] },
             latestMessages: { _, _ in [] },
             deleteConversation: { _ in },
@@ -846,6 +872,7 @@ extension ChatConversationFeatureHistoryTests {
                 submitExpectation.fulfill()
                 return ServerBackedMessageSubmitResult(messageIDs: request.items.map(\.id))
             },
+            edit: { _ in },
             resumeResponse: { _ in },
             cancelActiveInference: { _ in },
             handleMessageCreated: { _ in },
@@ -907,6 +934,9 @@ extension ChatConversationFeatureHistoryTests {
             importMessage: { _ in },
             importMessages: { _ in },
             upsert: { _ in },
+            snapshot: { _ in nil },
+            updateText: { _, _, _ in nil },
+            markDeletedAfter: { _, _ in [] },
             orderedMessages: { _ in [pendingUser] },
             latestMessages: { _, _ in [] },
             deleteConversation: { _ in },
@@ -969,6 +999,7 @@ extension ChatConversationFeatureHistoryTests {
                 submitExpectation.fulfill()
                 return ServerBackedMessageSubmitResult(messageIDs: request.items.map(\.id))
             },
+            edit: { _ in },
             resumeResponse: { _ in },
             cancelActiveInference: { _ in },
             handleMessageCreated: { _ in },

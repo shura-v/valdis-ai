@@ -344,7 +344,7 @@ private extension InferenceRunner {
         )
         await applyConversationState(
             payload.conversationID,
-            state: .error(payload.error.message)
+            state: .error(.failed)
         )
         await eventEmitter.sendError(
             msg: payload.error.message,
@@ -391,7 +391,7 @@ private extension InferenceRunner {
         let message = error.localizedDescription
         await applyConversationState(
             request.conversationId,
-            state: .error(message)
+            state: .error(.failed)
         )
         await eventEmitter.sendError(
             msg: message,

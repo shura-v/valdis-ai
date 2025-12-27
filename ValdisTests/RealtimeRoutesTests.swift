@@ -668,6 +668,7 @@ private actor LocalMessageFacetStub {
                 guard let self else { return }
                 try await self.handleSubmit(request)
             },
+            edit: { _ in },
             cancelActiveInference: { _ in }
         )
     }

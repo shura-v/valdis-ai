@@ -9,6 +9,7 @@ import Foundation
 enum RealtimeEventType: String, Codable {
     // inbound (client → server)
     case conversationItemsCreate = "conversation.items.create"
+    case conversationItemUpdateRequest = "conversation.item.update.request"
     case conversationHistoryRequest = "conversation.history.request"
     case historySyncRequest = "history.sync.request"
     case conversationSubscribe = "conversation.subscribe"
@@ -228,6 +229,16 @@ struct ConversationItemsCreateEvent: RealtimeEvent {
             try container.encode(has_more, forKey: .has_more)
         }
     }
+}
+
+struct ConversationItemUpdateRequestEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.conversationItemUpdateRequest
+
+    let request_id: UUID
+    let conversation_id: UUID
+    let message_id: UUID
+    let text: String
+    let create_response: ConversationItemsCreateEvent.ResponseEnvelope?
 }
 
 struct ConversationResponseCreateEvent: RealtimeEvent {

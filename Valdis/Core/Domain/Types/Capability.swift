@@ -6,7 +6,7 @@
 //
 
 
-public enum Capability: String, Codable, Hashable, Sendable, CaseIterable {
+enum Capability: String, Codable, Hashable, Sendable, CaseIterable {
     case llm
     case stt
     case tts

@@ -9,14 +9,14 @@ import SwiftUI
 
 // MARK: - macOS реализация (бленд с тем, что под окном)
 #if os(macOS)
-    public struct Backdrop<Content: View>: View {
+    struct Backdrop<Content: View>: View {
         private let material: NSVisualEffectView.Material
         private let state: NSVisualEffectView.State
         private let blending: NSVisualEffectView.BlendingMode
         private let emphasized: Bool
         private let content: Content
 
-        public init(
+        init(
             material: NSVisualEffectView.Material = .underWindowBackground,
             state: NSVisualEffectView.State = .active,
             blending: NSVisualEffectView.BlendingMode = .behindWindow,
@@ -30,7 +30,7 @@ import SwiftUI
             self.content = content()
         }
 
-        public var body: some View {
+        var body: some View {
             ZStack {
                 BackdropNSView(
                     material: material,
@@ -73,11 +73,11 @@ import SwiftUI
 #else
 
     // MARK: - Fallback для не-macOS (чтобы проект компилился мультиплатформенно)
-    public struct Backdrop<Content: View>: View {
+    struct Backdrop<Content: View>: View {
         private let material: Material
         private let content: Content
 
-        public init(
+        init(
             material: Material = .ultraThin,
             @ViewBuilder content: () -> Content
         ) {
@@ -85,7 +85,7 @@ import SwiftUI
             self.content = content()
         }
 
-        public var body: some View {
+        var body: some View {
             ZStack {
                 Rectangle()
                     .fill(material)

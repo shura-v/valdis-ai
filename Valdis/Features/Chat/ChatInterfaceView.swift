@@ -60,6 +60,7 @@ private struct ChatInterfaceTCARenderer: View {
                     guard state.isFlushInFlight == false else { return false }
                     return state.provider != nil
                 }
+                let editingMessageId = conversationStore.withState(\.editingMessageId)
                 let speechStore = store.scope(state: \.speech, action: \.speech)
                 GeometryReader { geometry in
                     ChatConversationTCARenderer(
@@ -71,7 +72,16 @@ private struct ChatInterfaceTCARenderer: View {
                         allowRetryAction: allowRetryAction,
                         onRetry: { conversationStore.send(.retryActiveInference) },
                         speechStore: speechStore,
-                        interaction: .text
+                        interaction: .text,
+                        editingMessageId: editingMessageId,
+                        onEdit: { message in
+                            guard editingMessageId == nil else { return }
+                            let draftBackup = composerStore.draft(for: conversationId)
+                            composerStore.setDraft(message.text, for: conversationId)
+                            conversationStore.send(
+                                .beginEdit(messageId: message.id, draftBackup: draftBackup)
+                            )
+                        }
                     )
                 }
             }
@@ -141,8 +151,10 @@ private struct ChatComposerTCARenderer: View {
             text: draftBinding,
             interaction: $interaction,
             isStopEnabled: isInferenceRunning,
+            isEditing: isEditing,
             onSend: sendMessage,
-            onStop: stopInference
+            onStop: stopInference,
+            onCancel: cancelEdit
         )
         .appComposerContainerPadding()
         .onChange(of: store.withState(\.sendValidationState)) { _, newValue in
@@ -172,10 +184,25 @@ private struct ChatComposerTCARenderer: View {
     private func sendMessage() {
         let message = draftBinding.wrappedValue
         let activeConversationId = store.withState(\.activeConversationId)
+        let isEditing = store.withState(\.isEditing)
+        if isEditing {
+            let normalized = message.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard normalized.isEmpty == false else { return }
+            store.send(.submitEdit(message))
+            composerStore.clearDraft(for: activeConversationId)
+            return
+        }
         if activeConversationId == nil {
             shouldClearNewDraftOnAccept = true
         }
         store.send(.sendText(message))
+    }
+
+    private func cancelEdit() {
+        let activeConversationId = store.withState(\.activeConversationId)
+        let backup = store.withState(\.editingDraftBackup)
+        store.send(.cancelEdit)
+        composerStore.setDraft(backup, for: activeConversationId)
     }
 
     private func stopInference() {
@@ -184,6 +211,10 @@ private struct ChatComposerTCARenderer: View {
 
     private var isInferenceRunning: Bool {
         conversation.first?.state == .streaming
+    }
+
+    private var isEditing: Bool {
+        store.withState(\.isEditing)
     }
 }
 
@@ -330,6 +361,8 @@ private struct ChatConversationTCARenderer: View {
     let onRetry: () -> Void
     let speechStore: StoreOf<ChatSpeechFeature>
     let interaction: ChatInteractionMode
+    let editingMessageId: UUID?
+    let onEdit: (MessageSnapshot) -> Void
 
     @Query private var conversation: [Conversation]
     @Query private var messages: [Message]
@@ -344,7 +377,9 @@ private struct ChatConversationTCARenderer: View {
         allowRetryAction: Bool,
         onRetry: @escaping () -> Void,
         speechStore: StoreOf<ChatSpeechFeature>,
-        interaction: ChatInteractionMode
+        interaction: ChatInteractionMode,
+        editingMessageId: UUID?,
+        onEdit: @escaping (MessageSnapshot) -> Void
     ) {
         self.conversationId = conversationId
         self.errorMessage = errorMessage
@@ -355,6 +390,8 @@ private struct ChatConversationTCARenderer: View {
         self.onRetry = onRetry
         self.speechStore = speechStore
         self.interaction = interaction
+        self.editingMessageId = editingMessageId
+        self.onEdit = onEdit
         _conversation = Query(filter: #Predicate { $0.id == conversationId && $0.isDeleted == false })
         _messages = Query(
             filter: #Predicate { $0.conversationId == conversationId },
@@ -373,7 +410,9 @@ private struct ChatConversationTCARenderer: View {
             temp: tempMessages
         )
 
-        let lastVisibleMessage = snapshots.last { $0.isDeleted == false }
+        let visibleSnapshots = snapshots.filter { $0.isDeleted == false }
+        let isEditing = editingMessageId != nil
+        let lastVisibleMessage = visibleSnapshots.last
         let isLastUserMessage = lastVisibleMessage?.role == .user
         let allowsPlaceholderRetry: Bool = {
             switch conversationState {
@@ -383,10 +422,17 @@ private struct ChatConversationTCARenderer: View {
                 return true
             }
         }()
-        let canRetry = allowRetryAction && allowsPlaceholderRetry && isLastUserMessage
+        let canRetry = isEditing ? false : allowRetryAction && allowsPlaceholderRetry && isLastUserMessage
+        let visibleMessages: [MessageSnapshot]
+        if let editingMessageId, let index = visibleSnapshots.firstIndex(where: { $0.id == editingMessageId }) {
+            visibleMessages = Array(visibleSnapshots.prefix(through: index))
+        } else {
+            visibleMessages = visibleSnapshots
+        }
+        let durableIds = Set(messages.map(\.id))
 
-        ChatConversationView(
-            messages: snapshots,
+        return ChatConversationView(
+            messages: visibleMessages,
             errorMessage: errorMessage,
             conversationState: conversationState,
             isAwaitingResponse: isAwaitingResponse,
@@ -395,7 +441,12 @@ private struct ChatConversationTCARenderer: View {
             canRetry: canRetry,
             onRetry: onRetry,
             isSpeaking: isSpeaking(_:),
-            onSpeechToggle: toggleSpeech(_:)
+            onSpeechToggle: toggleSpeech(_:),
+            editingMessageId: editingMessageId,
+            onEdit: { message in
+                guard durableIds.contains(message.id) else { return }
+                onEdit(message)
+            }
         )
     }
 
@@ -426,7 +477,6 @@ private struct ChatConversationTCARenderer: View {
 }
 
 private let chatMessageSortDescriptors: [SortDescriptor<Message>] = [
-    SortDescriptor(\.updatedAt, order: .forward),
     SortDescriptor(\.createdAt, order: .forward),
     SortDescriptor(\.seq, order: .forward),
     SortDescriptor(\.id, order: .forward)
@@ -461,10 +511,6 @@ private func mergeChatMessages(
 
     var combined = Array(merged.values)
     combined.sort { lhs, rhs in
-        if lhs.updatedAt != rhs.updatedAt {
-            return lhs.updatedAt < rhs.updatedAt
-        }
-
         if lhs.createdAt != rhs.createdAt {
             return lhs.createdAt < rhs.createdAt
         }
