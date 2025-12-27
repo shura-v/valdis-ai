@@ -1,3 +1,6 @@
+## 2025-12-27 08:12 – Active chat cleared on delete
+- Clear the active conversation and selection when the current chat is deleted, covering both local and server-backed deletions.
+
 ## 2025-12-27 07:55 – User message height reset on edit
 - Reset user message height evaluation when the text changes so the expand/collapse button disappears after shortening long edits.
 
