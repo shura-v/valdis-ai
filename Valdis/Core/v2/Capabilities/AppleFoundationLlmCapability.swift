@@ -44,6 +44,7 @@ final actor AppleFoundationLlmCapability: LlmCapability {
     private let dateProvider: @Sendable () -> Date
     private let uuidProvider: @Sendable () -> UUID
     private let logger: Logger
+    private let runtimeStore: ConversationRuntimeStore
 
     private var responseTasks: [UUID: Task<LlmResponseResult, Never>] = [:]
     private var pendingCancellations: Set<UUID> = []
@@ -56,7 +57,8 @@ final actor AppleFoundationLlmCapability: LlmCapability {
         languageResolver: @escaping @Sendable () async -> String = { "en" },
         dateProvider: @escaping @Sendable () -> Date = Date.init,
         uuidProvider: @escaping @Sendable () -> UUID = UUID.init,
-        logger: Logger = Logger(label: "Capabilities.AppleFoundationLlmCapability")
+        logger: Logger = Logger(label: "Capabilities.AppleFoundationLlmCapability"),
+        runtimeStore: ConversationRuntimeStore
     ) {
         self.snapshot = snapshot
         self.promptOrchestrator = promptOrchestrator
@@ -65,6 +67,7 @@ final actor AppleFoundationLlmCapability: LlmCapability {
         self.dateProvider = dateProvider
         self.uuidProvider = uuidProvider
         self.logger = logger
+        self.runtimeStore = runtimeStore
     }
 
     nonisolated var modelProvisioning: ModelProvisioning? { nil }
@@ -372,8 +375,23 @@ private extension AppleFoundationLlmCapability {
                     metadata: context.metadata(startMetadata)
                 )
 
-                let session = LanguageModelSession(model: SystemLanguageModel.default) {
-                    Self.makeInstructionsText(envelope: promptEnvelope)
+                let instructions = Self.makeInstructionsText(envelope: promptEnvelope)
+                let session: LanguageModelSession
+                if let cached = await runtimeStore.conversationSession(
+                    for: request.conversationID,
+                    instructions: instructions
+                ) {
+                    session = cached
+                } else {
+                    let newSession = LanguageModelSession(model: SystemLanguageModel.default) {
+                        instructions
+                    }
+                    await runtimeStore.setConversationSession(
+                        newSession,
+                        instructions: instructions,
+                        for: request.conversationID
+                    )
+                    session = newSession
                 }
 
                 let responseStream = session.streamResponse(

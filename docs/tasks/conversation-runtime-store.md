@@ -51,11 +51,15 @@
 
 ## Подзадачи
 - [x] Расширить `ConversationRuntimeStore` под Apple Foundation: хранить per-conversation `LanguageModelSession` (conversation + summarizer) без лишних ключей/хэшей, с явными путями reuse/clear.
-- [ ] Встроить store в `AppleFoundationLlmCapability`/`InferenceRunner`: перестать создавать `LanguageModelSession` на каждый запрос, брать/сбрасывать сессии через store и очистки `LocalMessageFacet`/`RealtimeRoutes`.
+- [x] Встроить store в `AppleFoundationLlmCapability`/`InferenceRunner`: перестать создавать `LanguageModelSession` на каждый запрос, брать/сбрасывать сессии через store и очистки `LocalMessageFacet`/`RealtimeRoutes`.
+- [ ] Проверить контракт reuse: при reuse `LanguageModelSession` в запрос уходит **только новое user message**, без повторной отправки всего history (иначе transcript раздувается и ломает overflow-summary).
 - [ ] Реализовать overflow-поток: ловить `exceededContextWindowSize` (кроме первого user turn), строить summary в отдельной сессии по правилу задачи, пересоздавать conversation session с новым summary и ретраить тот же user message; на первом turn отдавать ошибку.
+  - В summary-раннер передавать текущие `instructions` и transcript **без упавшего user message**.
+  - Summary сохранять как checkpoint (минимум: `conversationId`, `summaryText`, `createdAt`, `lastSummarizedEntryId/turnIndex`).
+  - `clearRuntime(conversationId)` перед пересозданием session: cancel активного run + drop sessions.
+  - Retry: один раз, с защитой от двойной отправки (idempotency по `messageId`/`inferenceId`).
 - [ ] Покрыть тестами reuse/clear/overflow: unit для стора, happy-path reuse, retry после summary, очистка при cancel/delete, инвариант «одна session на conversation».
-
-## Риски
-- Гонки между RealtimeRoutes и Facet при cancel/start — нужен единый супервизор (Facet).
-- Type-erasure на `AnyObject` — касты держать строго внутри провайдера.
-- Summary может галлюцинировать — исходные сообщения сохраняются всегда, summary только как memory.
+  - `beginRun` отменяет предыдущий Task и не даёт late-finish стереть новый run.
+  - `cancelInference` не трогает runtime/session; `clearRuntime` гасит и run, и sessions.
+  - Overflow-путь: обрезка transcript, сохранение summary, reset/recreate, retry того же user message.
+  - Reuse-путь: session переиспользуется между сообщениями (не создаётся новая на каждый запрос).

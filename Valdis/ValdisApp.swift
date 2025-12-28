@@ -166,12 +166,14 @@ struct RealValdisApp: App {
                     appSettingsStore.state.languageCode
                 }
             }
+            let runtimeStore = ConversationRuntimeStore()
 
             let llmCapabilityFactory = LlmCapabilityFactory.live(
                 transportFactory: transportFactory,
                 applePromptOrchestrator: promptOrchestrator,
                 applePromptConfig: applePromptConfig,
-                appleLanguageResolver: languageResolver
+                appleLanguageResolver: languageResolver,
+                runtimeStore: runtimeStore
             )
             let sttCapabilityFactory = SttCapabilityFactory.live(
                 eventBufferLimit: sessionPolicy.eventBufferLimit,
@@ -219,7 +221,6 @@ struct RealValdisApp: App {
 
             let socketStore = SocketStore()
             let clientHub = ClientHub()
-            let runtimeStore = ConversationRuntimeStore()
             let eventEmitter = RealtimeEventEmitter(
                 socketStore: socketStore,
                 clientHub: clientHub,
