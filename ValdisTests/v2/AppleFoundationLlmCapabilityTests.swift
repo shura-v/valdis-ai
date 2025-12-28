@@ -136,4 +136,33 @@ final class AppleFoundationLlmCapabilityTests: XCTestCase {
         XCTAssertEqual(payload.responseID, responseID)
         XCTAssertEqual(payload.updatedAt, fixedDate)
     }
+
+    func testPromptHistoryReuseSendsOnlyLatestUserMessage() {
+        let envelope = PromptEnvelope(
+            mode: .text,
+            language: .appPreferred,
+            history: [
+                PromptChunk(role: .user, content: "First"),
+                PromptChunk(role: .assistant, content: "Reply"),
+                PromptChunk(role: .user, content: "Second")
+            ]
+        )
+
+        let reusedHistory = AppleFoundationLlmCapability.promptHistory(
+            from: envelope
+        )
+        XCTAssertEqual(
+            reusedHistory,
+            [PromptChunk(role: .user, content: "Second")]
+        )
+        XCTAssertEqual(
+            AppleFoundationLlmCapability.makePromptText(history: reusedHistory),
+            "Second"
+        )
+
+        let freshHistory = AppleFoundationLlmCapability.promptHistory(
+            from: envelope
+        )
+        XCTAssertEqual(freshHistory, reusedHistory)
+    }
 }
