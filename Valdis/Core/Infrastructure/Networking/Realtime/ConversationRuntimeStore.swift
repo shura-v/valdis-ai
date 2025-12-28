@@ -6,6 +6,7 @@ actor ConversationRuntimeStore {
         var inferenceId: UUID?
         var task: Task<Void, Never>?
         var runtime: ProviderRuntime?
+        var summary: SummaryCheckpoint?
 
         func hasActiveInference() -> Bool {
             inferenceId != nil
@@ -15,7 +16,14 @@ actor ConversationRuntimeStore {
             inferenceId == nil
                 && task == nil
                 && (runtime?.isEmpty ?? true)
+                && summary == nil
         }
+    }
+
+    struct SummaryCheckpoint: Equatable, Sendable {
+        var summaryText: String
+        var createdAt: Date
+        var systemPrompts: [PromptChunk]
     }
 
     private var contexts: [UUID: Context] = [:]
@@ -130,6 +138,13 @@ actor ConversationRuntimeStore {
         updateContext(conversationId: conversationId, context: context)
     }
 
+    /// Returns the current conversation session without validating instructions.
+    func existingConversationSession(for conversationId: UUID) -> LanguageModelSession? {
+        guard let context = contexts[conversationId], var runtime = context.runtime else { return nil }
+        let session = runtime.existingConversationSession()
+        return session
+    }
+
     /// Clears all in-memory runtime state for the conversation: cancels any active inference and drops sessions.
     func clearRuntime(conversationId: UUID) {
         guard var context = contexts[conversationId] else { return }
@@ -137,6 +152,25 @@ actor ConversationRuntimeStore {
         context.task = nil
         context.inferenceId = nil
         context.runtime = nil
+        updateContext(conversationId: conversationId, context: context)
+    }
+
+    func summary(for conversationId: UUID) -> SummaryCheckpoint? {
+        contexts[conversationId]?.summary
+    }
+
+    func setSummary(
+        _ checkpoint: SummaryCheckpoint,
+        for conversationId: UUID
+    ) {
+        var context = contexts[conversationId] ?? Context()
+        context.summary = checkpoint
+        updateContext(conversationId: conversationId, context: context)
+    }
+
+    func clearSummary(for conversationId: UUID) {
+        guard var context = contexts[conversationId] else { return }
+        context.summary = nil
         updateContext(conversationId: conversationId, context: context)
     }
 
@@ -211,6 +245,13 @@ enum ProviderRuntime {
             return session
         }
     }
+
+    func existingConversationSession() -> LanguageModelSession? {
+        switch self {
+        case let .apple(runtime):
+            return runtime.existingConversationSession()
+        }
+    }
 }
 
 struct AppleRuntime {
@@ -258,5 +299,9 @@ struct AppleRuntime {
         conversationInstructions = nil
         summarizerSession = nil
         summarizerInstructions = nil
+    }
+
+    func existingConversationSession() -> LanguageModelSession? {
+        conversationSession
     }
 }

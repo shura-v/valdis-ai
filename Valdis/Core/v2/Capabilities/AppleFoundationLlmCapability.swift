@@ -349,11 +349,13 @@ private extension AppleFoundationLlmCapability {
         let responseTextProvider: LlmResponseEventStreamBuilder.ResponseTextProvider = { request, promptEnvelope in
             do {
                 try Task.checkCancellation()
-                let (session, isSessionReused) = await Self.getOrCreateConversationSession(
+                let sessionResult = await Self.getConversationSession(
                     runtimeStore: runtimeStore,
                     conversationID: request.conversationID,
                     instructions: instructions
                 )
+                let session = sessionResult.session
+                let isSessionReused = sessionResult.reused
 
                 let chunksToSend = Self.promptHistory(from: promptEnvelope)
 
@@ -447,7 +449,7 @@ private extension AppleFoundationLlmCapability {
 }
 
 extension AppleFoundationLlmCapability {
-    static func getOrCreateConversationSession(
+    static func getConversationSession(
         runtimeStore: ConversationRuntimeStore,
         conversationID: UUID,
         instructions: String
