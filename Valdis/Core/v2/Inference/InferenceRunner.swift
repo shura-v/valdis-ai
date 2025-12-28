@@ -46,7 +46,7 @@ enum InferenceRunnerError: Error, Equatable, Sendable {
 actor InferenceRunner: InferenceRunning {
     private let conversationRepo: ConversationRepo
     private let messageRepo: MessageRepo
-    private let inferenceStore: InferenceContextStore
+    private let runtimeStore: ConversationRuntimeStore
     private let eventEmitter: any RealtimeEventEmitting
     private let dateProvider: DateProvider
     private let idGenerator: IdGenerator
@@ -61,7 +61,7 @@ actor InferenceRunner: InferenceRunning {
     init(
         conversationRepo: ConversationRepo,
         messageRepo: MessageRepo,
-        inferenceStore: InferenceContextStore,
+        runtimeStore: ConversationRuntimeStore,
         eventEmitter: any RealtimeEventEmitting,
         dateProvider: DateProvider,
         idGenerator: IdGenerator,
@@ -75,7 +75,7 @@ actor InferenceRunner: InferenceRunning {
     ) {
         self.conversationRepo = conversationRepo
         self.messageRepo = messageRepo
-        self.inferenceStore = inferenceStore
+        self.runtimeStore = runtimeStore
         self.eventEmitter = eventEmitter
         self.dateProvider = dateProvider
         self.idGenerator = idGenerator
@@ -108,7 +108,7 @@ actor InferenceRunner: InferenceRunning {
             mode: promptMode
         )
 
-        await inferenceStore.cancel(conversationId: request.conversationId)
+        await runtimeStore.cancel(conversationId: request.conversationId)
         let inferenceRequest = LlmInferenceRequest(
             conversationID: request.conversationId,
             responseID: responseId,
@@ -172,14 +172,14 @@ actor InferenceRunner: InferenceRunning {
                 inferenceId: inferenceId
             )
         } catch let error as InferenceSessionsError {
-            await inferenceStore.clear(
+            await runtimeStore.clear(
                 conversationId: request.conversationId,
                 inferenceId: inferenceId
             )
             await handleImmediateFailure(error: error, request: request)
             throw error
         } catch {
-            await inferenceStore.clear(
+            await runtimeStore.clear(
                 conversationId: request.conversationId,
                 inferenceId: inferenceId
             )
@@ -309,7 +309,7 @@ private extension InferenceRunner {
         request: InferenceRequest,
         inferenceId: UUID
     ) async {
-        await inferenceStore.clear(
+        await runtimeStore.clear(
             conversationId: payload.conversationID,
             inferenceId: inferenceId
         )
@@ -338,7 +338,7 @@ private extension InferenceRunner {
         request: InferenceRequest,
         inferenceId: UUID
     ) async {
-        await inferenceStore.clear(
+        await runtimeStore.clear(
             conversationId: payload.conversationID,
             inferenceId: inferenceId
         )
@@ -367,7 +367,7 @@ private extension InferenceRunner {
         request: InferenceRequest,
         inferenceId: UUID
     ) async {
-        await inferenceStore.clear(
+        await runtimeStore.clear(
             conversationId: payload.conversationID,
             inferenceId: inferenceId
         )

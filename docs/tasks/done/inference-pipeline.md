@@ -20,7 +20,7 @@
 - `SessionState` остаётся единственным источником данных о фазе/провайдере/ошибке; клиенты не кэшируют descriptor.
 - Для локального режима `runInference` должен требовать фазу `connected` и наличие `conversationAuthority == .local`. При несоответствии возвращается целевой `SetupSessionsError.sessionUnavailable`.
 - Before-disconnect hook'и регистрируются при запуске запроса и снимаются после события `responseCompleted/Failed/Cancelled`.
-- Cancellation обязан очищать `InferenceContextStore` и запускать `CapabilitySessionsClient.clearDisconnectHooks` при принудительном сбое.
+- Cancellation обязан очищать `ConversationRuntimeStore` и запускать `CapabilitySessionsClient.clearDisconnectHooks` при принудительном сбое.
 
 ## ProviderDescriptor removal
 - ✅ `ProviderDescriptor` удалён; все модели и клиенты inference-слоя используют `ProviderSnapshot` или поля из `SessionState`/payload.
@@ -39,5 +39,5 @@
 
 ## Next steps
 1. Реализовать `InferenceSessionsClient` и адаптеры (Stage D3).
-2. Перевести `LocalMessageFacet` и `InferenceRunner` на новый контракт, расширив `InferenceContextStore` (Stage D4).
+2. Перевести `LocalMessageFacet` и `InferenceRunner` на новый контракт, расширив `ConversationRuntimeStore` (Stage D4).
 3. Подготовить дизайн ревью перед включением server-backed и realtime фаз (Stage D5–D6).

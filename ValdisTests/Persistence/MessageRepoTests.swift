@@ -104,7 +104,7 @@ final class MessageRepoTests: XCTestCase {
         XCTAssertEqual(snapshots.map(\.role), [.user, .assistant, .assistant])
         XCTAssertEqual(snapshots.map(\.seq), [0, 1, 1])
         XCTAssertEqual(snapshots.first?.text, "First")
-        XCTAssertEqual(snapshots[1].id, followupID)
-        XCTAssertEqual(snapshots.last?.id, firstAssistantId)
+        XCTAssertEqual(snapshots[1].id, firstAssistantId)
+        XCTAssertEqual(snapshots.last?.id, followupID)
     }
 }
