@@ -219,7 +219,7 @@ struct RealValdisApp: App {
 
             let socketStore = SocketStore()
             let clientHub = ClientHub()
-            let inferenceStore = InferenceContextStore()
+            let runtimeStore = ConversationRuntimeStore()
             let eventEmitter = RealtimeEventEmitter(
                 socketStore: socketStore,
                 clientHub: clientHub,
@@ -228,7 +228,7 @@ struct RealValdisApp: App {
             let realtimeContext = LlmRealtimeContext(
                 conversationRepo: storage.conversations,
                 messageRepo: storage.messages,
-                inferenceStore: inferenceStore,
+                runtimeStore: runtimeStore,
                 idGenerator: .live,
                 dateProvider: .live,
                 eventEmitter: eventEmitter,
@@ -278,7 +278,7 @@ struct RealValdisApp: App {
             let inferenceRunner = InferenceRunner(
                 conversationRepo: storage.conversations,
                 messageRepo: storage.messages,
-                inferenceStore: inferenceStore,
+                runtimeStore: runtimeStore,
                 eventEmitter: eventEmitter,
                 dateProvider: .live,
                 idGenerator: .live,
@@ -295,7 +295,7 @@ struct RealValdisApp: App {
                 messageRepo: storage.messages,
                 inferenceRunner: inferenceRunner,
                 eventEmitter: eventEmitter,
-                inferenceStore: inferenceStore,
+                runtimeStore: runtimeStore,
                 dateProvider: .live,
                 capabilitySessions: capabilitySessionsClient,
                 inferenceSessions: inferenceSessionsClient

@@ -8,7 +8,7 @@ final class RealtimeRoutes: @unchecked Sendable {
     private let localMessageFacet: LocalMessageFacetClient
     private var realtimeContext: LlmRealtimeContext { realtime.context }
     private var eventEmitter: any RealtimeEventEmitting { realtime.context.eventEmitter }
-    private var inferenceStore: InferenceContextStore { realtime.context.inferenceStore }
+    private var runtimeStore: ConversationRuntimeStore { realtime.context.runtimeStore }
     private var clientHub: ClientHub { realtime.clientHub }
     private var socketStore: SocketStore { realtime.socketStore }
     private var capabilitySessions: CapabilitySessionsClient { realtime.context.capabilitySessions }
@@ -840,7 +840,7 @@ final class RealtimeRoutes: @unchecked Sendable {
         do {
             let conversationId = event.conversation_id
             // Step: Cancel any active inference before removing conversation data.
-            await inferenceStore.cancel(conversationId: conversationId)
+            await runtimeStore.cancel(conversationId: conversationId)
 
             guard let snapshot = try await storage.conversations.delete(conversationId) else {
                 await emitError(

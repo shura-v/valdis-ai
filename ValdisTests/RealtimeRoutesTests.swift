@@ -593,7 +593,7 @@ private func makeSystem(
     let storage = try Valdis.Storage.makeInMemoryTestStorage()
     let conversationRepo = storage.conversations
     let messageRepo = storage.messages
-    let inferenceStore = InferenceContextStore()
+    let runtimeStore = ConversationRuntimeStore()
     let socketStore = SocketStore()
     let clientHub = ClientHub()
     let eventEmitter = TestEventEmitter()
@@ -617,7 +617,7 @@ private func makeSystem(
     let context = LlmRealtimeContext(
         conversationRepo: conversationRepo,
         messageRepo: messageRepo,
-        inferenceStore: inferenceStore,
+        runtimeStore: runtimeStore,
         idGenerator: .live,
         dateProvider: .live,
         eventEmitter: eventEmitter,
@@ -895,7 +895,7 @@ private final class CapabilityRegistryClientHarness: @unchecked Sendable {
 @MainActor
 private func makeIntegrationSystem() async throws -> RealtimeInferenceTestSystem {
     let storage = try Valdis.Storage.makeInMemoryTestStorage()
-    let inferenceStore = InferenceContextStore()
+    let runtimeStore = ConversationRuntimeStore()
     let socketStore = SocketStore()
     let clientHub = ClientHub()
     let eventEmitter = TestEventEmitter()
@@ -924,7 +924,7 @@ private func makeIntegrationSystem() async throws -> RealtimeInferenceTestSystem
     let inferenceRunner = InferenceRunner(
         conversationRepo: storage.conversations,
         messageRepo: storage.messages,
-        inferenceStore: inferenceStore,
+        runtimeStore: runtimeStore,
         eventEmitter: eventEmitter,
         dateProvider: .live,
         idGenerator: .live,
@@ -937,7 +937,7 @@ private func makeIntegrationSystem() async throws -> RealtimeInferenceTestSystem
         messageRepo: storage.messages,
         inferenceRunner: inferenceRunner,
         eventEmitter: eventEmitter,
-        inferenceStore: inferenceStore,
+        runtimeStore: runtimeStore,
         dateProvider: .live,
         capabilitySessions: capabilitySessions,
         inferenceSessions: inferenceSessions
@@ -948,7 +948,7 @@ private func makeIntegrationSystem() async throws -> RealtimeInferenceTestSystem
     let context = LlmRealtimeContext(
         conversationRepo: storage.conversations,
         messageRepo: storage.messages,
-        inferenceStore: inferenceStore,
+        runtimeStore: runtimeStore,
         idGenerator: .live,
         dateProvider: .live,
         eventEmitter: eventEmitter,
