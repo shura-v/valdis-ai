@@ -1,3 +1,8 @@
+## 2025-12-27 22:50 – Stateful runtime summary + reuse guardrails
+- Added summary checkpoints to `ConversationRuntimeStore` and stateful prompt assembly in `InferenceRunner`, reusing Apple `LanguageModelSession` across turns without replaying history.
+- Ensured inference runs register/cancel correctly with late-task guards, stateful prompts skip redundant orchestrator work, and summaries clear on conversation delete.
+- Noted instruction static assumption and flagged instruction-refresh follow-up in backlog.
+
 ## 2025-12-27 20:14 – Rename inference runtime store
 - Renamed `InferenceContextStore` to `ConversationRuntimeStore` across app/runtime/tests to reflect its per-conversation runtime role.
 
