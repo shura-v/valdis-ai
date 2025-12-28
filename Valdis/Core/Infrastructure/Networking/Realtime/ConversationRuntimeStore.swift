@@ -81,29 +81,45 @@ actor ConversationRuntimeStore {
         return true
     }
 
-    func conversationSession(for conversationId: UUID) -> LanguageModelSession? {
-        contexts[conversationId]?.runtime?.conversationSession
+    func conversationSession(
+        for conversationId: UUID,
+        instructions: String
+    ) -> LanguageModelSession? {
+        guard var context = contexts[conversationId], var runtime = context.runtime else { return nil }
+        let session = runtime.conversationSession(matching: instructions)
+        context.runtime = runtime.isEmpty ? nil : runtime
+        updateContext(conversationId: conversationId, context: context)
+        return session
     }
 
-    func summarizerSession(for conversationId: UUID) -> LanguageModelSession? {
-        contexts[conversationId]?.runtime?.summarizerSession
+    func summarizerSession(
+        for conversationId: UUID,
+        instructions: String
+    ) -> LanguageModelSession? {
+        guard var context = contexts[conversationId], var runtime = context.runtime else { return nil }
+        let session = runtime.summarizerSession(matching: instructions)
+        context.runtime = runtime.isEmpty ? nil : runtime
+        updateContext(conversationId: conversationId, context: context)
+        return session
     }
 
     func setConversationSession(
         _ session: LanguageModelSession,
+        instructions: String,
         for conversationId: UUID
     ) {
         updateRuntime(for: conversationId) { runtime in
-            runtime.setConversationSession(session)
+            runtime.setConversationSession(session, instructions: instructions)
         }
     }
 
     func setSummarizerSession(
         _ session: LanguageModelSession,
+        instructions: String,
         for conversationId: UUID
     ) {
         updateRuntime(for: conversationId) { runtime in
-            runtime.setSummarizerSession(session)
+            runtime.setSummarizerSession(session, instructions: instructions)
         }
     }
 
@@ -154,32 +170,18 @@ enum ProviderRuntime {
         }
     }
 
-    var conversationSession: LanguageModelSession? {
-        switch self {
-        case let .apple(runtime):
-            return runtime.conversationSession
-        }
-    }
-
-    var summarizerSession: LanguageModelSession? {
-        switch self {
-        case let .apple(runtime):
-            return runtime.summarizerSession
-        }
-    }
-
-    mutating func setConversationSession(_ session: LanguageModelSession) {
+    mutating func setConversationSession(_ session: LanguageModelSession, instructions: String) {
         switch self {
         case var .apple(runtime):
-            runtime.conversationSession = session
+            runtime.setConversationSession(session, instructions: instructions)
             self = .apple(runtime)
         }
     }
 
-    mutating func setSummarizerSession(_ session: LanguageModelSession) {
+    mutating func setSummarizerSession(_ session: LanguageModelSession, instructions: String) {
         switch self {
         case var .apple(runtime):
-            runtime.summarizerSession = session
+            runtime.setSummarizerSession(session, instructions: instructions)
             self = .apple(runtime)
         }
     }
@@ -191,18 +193,70 @@ enum ProviderRuntime {
             self = .apple(runtime)
         }
     }
+
+    mutating func conversationSession(matching instructions: String) -> LanguageModelSession? {
+        switch self {
+        case var .apple(runtime):
+            let session = runtime.conversationSession(matching: instructions)
+            self = .apple(runtime)
+            return session
+        }
+    }
+
+    mutating func summarizerSession(matching instructions: String) -> LanguageModelSession? {
+        switch self {
+        case var .apple(runtime):
+            let session = runtime.summarizerSession(matching: instructions)
+            self = .apple(runtime)
+            return session
+        }
+    }
 }
 
 struct AppleRuntime {
     var conversationSession: LanguageModelSession?
+    var conversationInstructions: String?
     var summarizerSession: LanguageModelSession?
+    var summarizerInstructions: String?
 
     var isEmpty: Bool {
         conversationSession == nil && summarizerSession == nil
     }
 
+    mutating func conversationSession(matching instructions: String) -> LanguageModelSession? {
+        guard let session = conversationSession,
+              conversationInstructions == instructions else {
+            conversationSession = nil
+            conversationInstructions = nil
+            return nil
+        }
+        return session
+    }
+
+    mutating func summarizerSession(matching instructions: String) -> LanguageModelSession? {
+        guard let session = summarizerSession,
+              summarizerInstructions == instructions else {
+            summarizerSession = nil
+            summarizerInstructions = nil
+            return nil
+        }
+        return session
+    }
+
+    mutating func setConversationSession(_ session: LanguageModelSession, instructions: String) {
+        conversationSession = session
+        conversationInstructions = instructions
+    }
+
+    mutating func setSummarizerSession(_ session: LanguageModelSession, instructions: String) {
+        summarizerSession = session
+        summarizerInstructions = instructions
+    }
+
     mutating func clearSessions() {
         conversationSession = nil
+        conversationInstructions = nil
         summarizerSession = nil
+        summarizerInstructions = nil
     }
 }

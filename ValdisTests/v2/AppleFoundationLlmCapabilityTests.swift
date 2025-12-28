@@ -16,7 +16,8 @@ final class AppleFoundationLlmCapabilityTests: XCTestCase {
             promptConfig: PromptOrchestratorConfig(contextWindowTokens: 0),
             languageResolver: { "en" },
             dateProvider: { Date(timeIntervalSince1970: 0) },
-            uuidProvider: { UUID(uuidString: "00000000-0000-0000-0000-000000000001")! }
+            uuidProvider: { UUID(uuidString: "00000000-0000-0000-0000-000000000001")! },
+            runtimeStore: ConversationRuntimeStore()
         )
 
         let request = LlmModelListRequest(requestID: UUID())
@@ -55,7 +56,8 @@ final class AppleFoundationLlmCapabilityTests: XCTestCase {
             promptConfig: PromptOrchestratorConfig(contextWindowTokens: 0),
             languageResolver: { "en" },
             dateProvider: { fixedDate },
-            uuidProvider: { UUID(uuidString: "00000000-0000-0000-0000-000000000001")! }
+            uuidProvider: { UUID(uuidString: "00000000-0000-0000-0000-000000000001")! },
+            runtimeStore: ConversationRuntimeStore()
         )
 
         let conversationID = UUID()
@@ -102,7 +104,8 @@ final class AppleFoundationLlmCapabilityTests: XCTestCase {
             promptConfig: PromptOrchestratorConfig(contextWindowTokens: 0),
             languageResolver: { "en" },
             dateProvider: { fixedDate },
-            uuidProvider: { UUID(uuidString: "00000000-0000-0000-0000-000000000001")! }
+            uuidProvider: { UUID(uuidString: "00000000-0000-0000-0000-000000000001")! },
+            runtimeStore: ConversationRuntimeStore()
         )
 
         let conversationID = UUID()
