@@ -1,3 +1,4 @@
+import FoundationModels
 import XCTest
 @testable import Valdis
 
@@ -62,5 +63,62 @@ final class ConversationRuntimeStoreTests: XCTestCase {
         XCTAssertTrue(removed)
         let cleared = await store.activeInferenceId(for: conversationId)
         XCTAssertNil(cleared)
+    }
+
+    func testStoresLanguageModelSessionsPerConversation() async {
+        let store = ConversationRuntimeStore()
+        let conversationId = UUID()
+        let conversationSession = makeSession(instructions: "conversation")
+        let summarizerSession = makeSession(instructions: "summary")
+
+        await store.setConversationSession(conversationSession, for: conversationId)
+        await store.setSummarizerSession(summarizerSession, for: conversationId)
+
+        let storedConversation = await store.conversationSession(for: conversationId)
+        let storedSummarizer = await store.summarizerSession(for: conversationId)
+
+        XCTAssertTrue(storedConversation === conversationSession)
+        XCTAssertTrue(storedSummarizer === summarizerSession)
+    }
+
+    func testCancelClearsInferenceButKeepsSessions() async {
+        let store = ConversationRuntimeStore()
+        let conversationId = UUID()
+        let inferenceId = UUID()
+        let session = makeSession(instructions: "reuse")
+
+        await store.setConversationSession(session, for: conversationId)
+        await store.setActive(conversationId: conversationId, inferenceId: inferenceId)
+
+        await store.cancel(conversationId: conversationId)
+
+        let activeInference = await store.activeInferenceId(for: conversationId)
+        XCTAssertNil(activeInference)
+        let storedSession = await store.conversationSession(for: conversationId)
+        XCTAssertTrue(storedSession === session)
+    }
+
+    func testClearSessionsRemovesStoredSessions() async {
+        let store = ConversationRuntimeStore()
+        let conversationId = UUID()
+        let session = makeSession(instructions: "conversation")
+        let summarizer = makeSession(instructions: "summary")
+
+        await store.setConversationSession(session, for: conversationId)
+        await store.setSummarizerSession(summarizer, for: conversationId)
+
+        await store.clearSessions(for: conversationId)
+
+        let storedConversation = await store.conversationSession(for: conversationId)
+        let storedSummarizer = await store.summarizerSession(for: conversationId)
+        XCTAssertNil(storedConversation)
+        XCTAssertNil(storedSummarizer)
+        XCTAssertNil(await store.activeInferenceId(for: conversationId))
+    }
+}
+
+private func makeSession(instructions: String) -> LanguageModelSession {
+    LanguageModelSession(model: SystemLanguageModel.default) {
+        instructions
     }
 }

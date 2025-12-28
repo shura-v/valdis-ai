@@ -50,7 +50,7 @@
 - Сборка/тесты зелёные.
 
 ## Подзадачи
-- [ ] Расширить `ConversationRuntimeStore` под Apple Foundation: хранить per-conversation `LanguageModelSession` (conversation + summarizer) без лишних ключей/хэшей, с явными путями reuse/clear.
+- [x] Расширить `ConversationRuntimeStore` под Apple Foundation: хранить per-conversation `LanguageModelSession` (conversation + summarizer) без лишних ключей/хэшей, с явными путями reuse/clear.
 - [ ] Встроить store в `AppleFoundationLlmCapability`/`InferenceRunner`: перестать создавать `LanguageModelSession` на каждый запрос, брать/сбрасывать сессии через store и очистки `LocalMessageFacet`/`RealtimeRoutes`.
 - [ ] Реализовать overflow-поток: ловить `exceededContextWindowSize` (кроме первого user turn), строить summary в отдельной сессии по правилу задачи, пересоздавать conversation session с новым summary и ретраить тот же user message; на первом turn отдавать ошибку.
 - [ ] Покрыть тестами reuse/clear/overflow: unit для стора, happy-path reuse, retry после summary, очистка при cancel/delete, инвариант «одна session на conversation».
