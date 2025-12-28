@@ -58,6 +58,11 @@ actor InferenceRunner: InferenceRunning {
     private let languageResolver: @Sendable () async -> String
     private let titleGenerator: ConversationTitleGenerator?
 
+    private enum PromptAssemblyMode {
+        case stateful
+        case stateless
+    }
+
     init(
         conversationRepo: ConversationRepo,
         messageRepo: MessageRepo,
@@ -103,9 +108,11 @@ actor InferenceRunner: InferenceRunning {
         let requestId = request.requestID ?? responseId
         let replyToMessageID = request.replyToMessageID ?? requestId
         let promptMode = request.promptMode
+        let promptAssemblyMode = promptAssemblyMode(for: currentState)
         let promptEnvelope = await makePromptEnvelope(
             for: request,
-            mode: promptMode
+            mode: promptMode,
+            assemblyMode: promptAssemblyMode
         )
 
         await runtimeStore.cancelInference(conversationId: request.conversationId)
@@ -190,22 +197,49 @@ actor InferenceRunner: InferenceRunning {
 }
 
 private extension InferenceRunner {
-    func makePromptEnvelope(
+    private func makePromptEnvelope(
         for request: InferenceRequest,
-        mode: PromptMode
+        mode: PromptMode,
+        assemblyMode: PromptAssemblyMode
     ) async -> PromptEnvelope? {
         guard let promptOrchestrator,
               let config = promptConfigResolver(request.session.provider, request.params) else {
             return nil
         }
         let language = await languageResolver()
-        return await promptOrchestrator.makeEnvelope(
+        let envelope = await promptOrchestrator.makeEnvelope(
             mode: mode,
             language: language,
             history: request.history,
             params: request.params,
             config: config
         )
+        switch assemblyMode {
+        case .stateful:
+            var slimmed = envelope
+            if let latestUser = latestUserChunk(from: request.history) {
+                slimmed.history = [latestUser]
+            } else {
+                slimmed.history = []
+            }
+            return slimmed
+        case .stateless:
+            return envelope
+        }
+    }
+
+    private func promptAssemblyMode(for session: SessionState) -> PromptAssemblyMode {
+        if session.provider?.kind == .apple {
+            return .stateful
+        }
+        return .stateless
+    }
+
+    func latestUserChunk(from history: [MessageSnapshot]) -> PromptChunk? {
+        guard let latest = history.last(where: { $0.role == .user }) else { return nil }
+        let trimmed = latest.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.isEmpty == false else { return nil }
+        return PromptChunk(role: .user, content: trimmed)
     }
 
     func handleResult(

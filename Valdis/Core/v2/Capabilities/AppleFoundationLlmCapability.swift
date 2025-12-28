@@ -337,26 +337,35 @@ private extension AppleFoundationLlmCapability {
             "Preparing prompt",
             metadata: context.metadata(preparationMetadata)
         )
-        let envelope = await promptOrchestrator.makeEnvelope(
+        let envelope = request.promptEnvelope ?? await promptOrchestrator.makeEnvelope(
             mode: request.promptMode,
             language: language,
             history: request.history,
             params: effectiveParams,
             config: effectiveConfig
         )
+        let instructions = Self.makeInstructionsText(envelope: envelope)
 
         let responseTextProvider: LlmResponseEventStreamBuilder.ResponseTextProvider = { request, promptEnvelope in
             do {
                 try Task.checkCancellation()
-                let promptText = Self.makePromptText(envelope: promptEnvelope)
+                let (session, isSessionReused) = await Self.getOrCreateConversationSession(
+                    runtimeStore: runtimeStore,
+                    conversationID: request.conversationID,
+                    instructions: instructions
+                )
+
+                let chunksToSend = Self.promptHistory(from: promptEnvelope)
+
+                let promptText = Self.makePromptText(history: chunksToSend)
                 guard promptText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false else {
                     throw ProviderError.operationFailed("Empty prompt")
                 }
                 let promptTokenCount = await promptConfig.tokenizer.count(promptText)
                 var startMetadata: Logger.Metadata = [
                     "model": MetadataValue.string(request.modelID),
-                    "historyCount": MetadataValue.stringConvertible(request.history.count),
-                    "promptMessageCount": MetadataValue.stringConvertible(promptEnvelope.history.count),
+                    "historyCount": MetadataValue.stringConvertible(chunksToSend.count),
+                    "promptMessageCount": MetadataValue.stringConvertible(chunksToSend.count),
                     "promptMode": MetadataValue.string(request.promptMode.rawValue)
                 ]
                 startMetadata["contextTokens"] = MetadataValue.stringConvertible(contextTokens)
@@ -370,29 +379,11 @@ private extension AppleFoundationLlmCapability {
                     startMetadata["promptTokenCount"] = MetadataValue.string("unavailable")
                 }
                 startMetadata["requestId"] = MetadataValue.string(request.requestID.uuidString)
+                startMetadata["sessionReused"] = MetadataValue.stringConvertible(isSessionReused)
                 logger.info(
                     "Starting completion",
                     metadata: context.metadata(startMetadata)
                 )
-
-                let instructions = Self.makeInstructionsText(envelope: promptEnvelope)
-                let session: LanguageModelSession
-                if let cached = await runtimeStore.conversationSession(
-                    for: request.conversationID,
-                    instructions: instructions
-                ) {
-                    session = cached
-                } else {
-                    let newSession = LanguageModelSession(model: SystemLanguageModel.default) {
-                        instructions
-                    }
-                    await runtimeStore.setConversationSession(
-                        newSession,
-                        instructions: instructions,
-                        for: request.conversationID
-                    )
-                    session = newSession
-                }
 
                 let responseStream = session.streamResponse(
                     to: promptText,
@@ -447,33 +438,46 @@ private extension AppleFoundationLlmCapability {
     }
 
     static func makePromptText(envelope: PromptEnvelope) -> String {
-        var lines: [String] = []
-        lines.reserveCapacity(envelope.history.count + 1)
-
-        for chunk in envelope.history {
-            lines.append("\(roleLabel(for: chunk.role)): \(chunk.content)")
-        }
-
-        if envelope.history.last?.role == .user {
-            lines.append("Assistant:")
-        }
-
-        return lines.joined(separator: "\n\n")
+        makePromptText(history: envelope.history)
     }
 
     static func makeInstructionsText(envelope: PromptEnvelope) -> String {
         envelope.systemPrompts.map(\.content).joined(separator: "\n\n")
     }
+}
 
-    static func roleLabel(for role: PromptChunk.Role) -> String {
-        switch role {
-        case .system:
-            return "System"
-        case .user:
-            return "User"
-        case .assistant:
-            return "Assistant"
+extension AppleFoundationLlmCapability {
+    static func getOrCreateConversationSession(
+        runtimeStore: ConversationRuntimeStore,
+        conversationID: UUID,
+        instructions: String
+    ) async -> (session: LanguageModelSession, reused: Bool) {
+        if let cached = await runtimeStore.conversationSession(
+            for: conversationID,
+            instructions: instructions
+        ) {
+            return (cached, true)
         }
+
+        let newSession = LanguageModelSession(model: SystemLanguageModel.default) {
+            instructions
+        }
+        await runtimeStore.setConversationSession(
+            newSession,
+            instructions: instructions,
+            for: conversationID
+        )
+        return (newSession, false)
+    }
+    static func promptHistory(from envelope: PromptEnvelope) -> [PromptChunk] {
+        guard let latestUser = envelope.history.last(where: { $0.role == .user }) else {
+            return envelope.history
+        }
+        return [latestUser]
+    }
+
+    static func makePromptText(history: [PromptChunk]) -> String {
+        history.map(\.content).joined(separator: "\n\n")
     }
 }
 
