@@ -9,6 +9,7 @@
 - **Одна модель:** используем только `SystemLanguageModel.default` (Apple не даёт выбора моделей в этом MVP). Никаких Apple adapters.
 - **Одна session на conversation:** на один `conversationId` в момент времени существует ровно одна `LanguageModelSession`.
 - **Без "на всякий случай":** не добавлять `RuntimeKey`, `sessionConfigSnapshot/hash`, multi-session и лишние методы/ветки логики "на будущее".
+- **Оllama/прочие runtime провайдеры вне скоупа:** эта задача не добавляет runtime для Ollama или другие модели.
 
 ## MVP флоу summary (без лишнего)
 
@@ -47,6 +48,12 @@
 - На overflow (не первый turn) происходит auto-summary + reset/recreate session + retry; ошибка видна только если overflow на первом user message.
 - Нет второго источника истины для active inference.
 - Сборка/тесты зелёные.
+
+## Подзадачи
+- [ ] Расширить `ConversationRuntimeStore` под Apple Foundation: хранить per-conversation `LanguageModelSession` (conversation + summarizer) без лишних ключей/хэшей, с явными путями reuse/clear.
+- [ ] Встроить store в `AppleFoundationLlmCapability`/`InferenceRunner`: перестать создавать `LanguageModelSession` на каждый запрос, брать/сбрасывать сессии через store и очистки `LocalMessageFacet`/`RealtimeRoutes`.
+- [ ] Реализовать overflow-поток: ловить `exceededContextWindowSize` (кроме первого user turn), строить summary в отдельной сессии по правилу задачи, пересоздавать conversation session с новым summary и ретраить тот же user message; на первом turn отдавать ошибку.
+- [ ] Покрыть тестами reuse/clear/overflow: unit для стора, happy-path reuse, retry после summary, очистка при cancel/delete, инвариант «одна session на conversation».
 
 ## Риски
 - Гонки между RealtimeRoutes и Facet при cancel/start — нужен единый супервизор (Facet).
