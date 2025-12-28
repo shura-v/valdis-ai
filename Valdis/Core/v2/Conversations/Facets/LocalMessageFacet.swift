@@ -291,7 +291,7 @@ private extension LocalMessageFacet {
                     "Clearing orphaned inference before ingest",
                     metadata: ["conversationId": .string(conversationId.uuidString)]
                 )
-                await runtimeStore.cancel(conversationId: conversationId)
+                await runtimeStore.cancelInference(conversationId: conversationId)
             }
             return
         }
@@ -584,7 +584,7 @@ private extension LocalMessageFacet {
             )
         }
 
-        await runtimeStore.cancel(conversationId: conversationId)
+        await runtimeStore.cancelInference(conversationId: conversationId)
         return didCancel
     }
 

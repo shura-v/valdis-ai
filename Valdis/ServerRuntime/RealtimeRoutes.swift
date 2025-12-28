@@ -840,7 +840,7 @@ final class RealtimeRoutes: @unchecked Sendable {
         do {
             let conversationId = event.conversation_id
             // Step: Cancel any active inference before removing conversation data.
-            await runtimeStore.cancel(conversationId: conversationId)
+            await runtimeStore.cancelInference(conversationId: conversationId)
 
             guard let snapshot = try await storage.conversations.delete(conversationId) else {
                 await emitError(
