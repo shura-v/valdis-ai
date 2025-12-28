@@ -29,7 +29,7 @@ final class ConversationRuntimeStoreTests: XCTestCase {
             inferenceId: UUID()
         )
 
-        await store.cancel(conversationId: conversationId)
+        await store.cancelInference(conversationId: conversationId)
 
         let hasActive = await store.hasActiveInference(for: conversationId)
         XCTAssertFalse(hasActive)
@@ -90,7 +90,7 @@ final class ConversationRuntimeStoreTests: XCTestCase {
         await store.setConversationSession(session, for: conversationId)
         await store.setActive(conversationId: conversationId, inferenceId: inferenceId)
 
-        await store.cancel(conversationId: conversationId)
+        await store.cancelInference(conversationId: conversationId)
 
         let activeInference = await store.activeInferenceId(for: conversationId)
         XCTAssertNil(activeInference)

@@ -108,7 +108,7 @@ actor InferenceRunner: InferenceRunning {
             mode: promptMode
         )
 
-        await runtimeStore.cancel(conversationId: request.conversationId)
+        await runtimeStore.cancelInference(conversationId: request.conversationId)
         let inferenceRequest = LlmInferenceRequest(
             conversationID: request.conversationId,
             responseID: responseId,
