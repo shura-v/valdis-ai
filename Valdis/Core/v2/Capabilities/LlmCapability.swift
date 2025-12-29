@@ -105,6 +105,13 @@ protocol LlmCapability: Sendable {
     func unloadModel(_ modelID: String) async throws
 }
 
+protocol StatefulLlmCapability: LlmCapability {
+    /// Create or reset a stateful session with given instructions.
+    func ensureSession(conversationID: UUID, instructions: String) async throws
+    /// Send a single user turn to the active stateful session.
+    func sendTurn(conversationID: UUID, responseID: UUID, userText: String) async throws -> LlmResponseResult
+}
+
 extension LlmCapability {
     var transportConnection: (any TransportConnection)? { nil }
     func modelListError(for requestID: UUID) async -> String? { nil }

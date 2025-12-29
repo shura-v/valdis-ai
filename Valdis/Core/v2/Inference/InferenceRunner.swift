@@ -43,6 +43,21 @@ enum InferenceRunnerError: Error, Equatable, Sendable {
     case providerUnavailable
 }
 
+struct StatefulPrompt: Sendable {
+    /// Instructions to use when creating/resetting a session. Nil means reuse existing session.
+    var instructions: String?
+    /// Current user text to send.
+    var userText: String
+}
+
+protocol StatefulPromptAssembling: Sendable {
+    func assembleStatefulPrompt(
+        for request: InferenceRequest,
+        mode: PromptMode,
+        inferenceId: UUID
+    ) async -> StatefulPrompt?
+}
+
 actor InferenceRunner: InferenceRunning {
     private let conversationRepo: ConversationRepo
     private let messageRepo: MessageRepo
@@ -57,6 +72,7 @@ actor InferenceRunner: InferenceRunning {
     private let promptConfigResolver: @Sendable (_ provider: ProviderSnapshot?, _ params: LLMParams?) -> PromptOrchestratorConfig?
     private let languageResolver: @Sendable () async -> String
     private let titleGenerator: ConversationTitleGenerator?
+    private let statefulPromptAssembler: any StatefulPromptAssembling
 
     private enum PromptAssemblyMode {
         case stateful
@@ -76,7 +92,8 @@ actor InferenceRunner: InferenceRunning {
         promptOrchestrator: PromptOrchestrator,
         promptConfigResolver: @escaping @Sendable (_ provider: ProviderSnapshot?, _ params: LLMParams?) -> PromptOrchestratorConfig? = { _, _ in nil },
         languageResolver: @escaping @Sendable () async -> String = { "en" },
-        titleGenerator: ConversationTitleGenerator? = nil
+        titleGenerator: ConversationTitleGenerator? = nil,
+        statefulPromptAssembler: any StatefulPromptAssembling = StatefulPromptAssemblerPassthrough()
     ) {
         self.conversationRepo = conversationRepo
         self.messageRepo = messageRepo
@@ -91,6 +108,7 @@ actor InferenceRunner: InferenceRunning {
         self.promptConfigResolver = promptConfigResolver
         self.languageResolver = languageResolver
         self.titleGenerator = titleGenerator
+        self.statefulPromptAssembler = statefulPromptAssembler
     }
 
     func run(_ request: InferenceRequest) async throws {
@@ -114,25 +132,28 @@ actor InferenceRunner: InferenceRunning {
             conversationId: request.conversationId,
             inferenceId: inferenceId
         )
-        let promptEnvelope = await assemblePrompt(
-            for: request,
-            mode: promptMode,
-            assemblyMode: promptAssemblyMode,
-            inferenceId: inferenceId
-        )
-
-        let inferenceRequest = LlmInferenceRequest(
-            conversationID: request.conversationId,
-            responseID: responseId,
-            requestID: requestId,
-            replyToMessageID: replyToMessageID,
-            items: [],
-            modelID: request.model,
-            params: request.params,
-            history: request.history,
-            promptEnvelope: promptEnvelope,
-            promptMode: promptMode
-        )
+        let promptEnvelope: PromptEnvelope?
+        let statefulPrompt: StatefulPrompt?
+        switch promptAssemblyMode {
+        case .stateless:
+            promptEnvelope = await makeBasePromptEnvelope(
+                for: request,
+                mode: promptMode
+            )
+            statefulPrompt = nil
+        case .stateful:
+            statefulPrompt = await statefulPromptAssembler.assembleStatefulPrompt(
+                for: request,
+                mode: promptMode,
+                inferenceId: inferenceId
+            )
+            promptEnvelope = nil
+        }
+#if DEBUG
+        if promptAssemblyMode == .stateful && statefulPrompt == nil {
+            preconditionFailure("Stateful prompt assembler returned nil; inject the provider's assembler for stateful mode")
+        }
+#endif
 
         guard await runtimeStore.matches(
             conversationId: request.conversationId,
@@ -171,10 +192,15 @@ actor InferenceRunner: InferenceRunning {
             if let numKeep = promptEnvelope.numKeepTokens {
                 startMetadata["numKeepTokens"] = .stringConvertible(numKeep)
             }
-        } else {
-            let historyCount = request.history.count
-            startMetadata["historyCount"] = .stringConvertible(historyCount)
-            startMetadata["promptMessageCount"] = .stringConvertible(historyCount)
+        } else if promptAssemblyMode == .stateful {
+            startMetadata["stateful"] = .stringConvertible(true)
+            if let statefulPrompt {
+                startMetadata["sentUserOnly"] = .stringConvertible(true)
+                startMetadata["userTextLength"] = .stringConvertible(statefulPrompt.userText.count)
+                startMetadata["hasInstructions"] = .stringConvertible(statefulPrompt.instructions != nil)
+            } else {
+                startMetadata["statefulPromptMissing"] = .stringConvertible(true)
+            }
         }
         logger.debug(
             "Starting inference",
@@ -197,9 +223,46 @@ actor InferenceRunner: InferenceRunning {
                     return
                 }
 
-                let result = try await inferenceSessions.runInference(
-                    InferenceCommand(sessionState: currentState, request: inferenceRequest)
-                )
+                let result: LlmResponseResult
+                switch promptAssemblyMode {
+                case .stateless:
+                    let inferenceRequest = LlmInferenceRequest(
+                        conversationID: request.conversationId,
+                        responseID: responseId,
+                        requestID: requestId,
+                        replyToMessageID: replyToMessageID,
+                        items: [],
+                        modelID: request.model,
+                        params: request.params,
+                        history: request.history,
+                        promptEnvelope: promptEnvelope,
+                        promptMode: promptMode
+                    )
+                    result = try await inferenceSessions.runInference(
+                        InferenceCommand(sessionState: currentState, request: inferenceRequest)
+                    )
+                case .stateful:
+                    guard let statefulPrompt else {
+                        throw ProviderError.operationFailed("Missing stateful prompt")
+                    }
+                    let producedResult = try await inferenceSessions.withActiveLlmSession(
+                        capability: .llm
+                    ) { session in
+                        if let instructions = statefulPrompt.instructions {
+                            try await session.ensureStatefulSession(
+                                conversationID: request.conversationId,
+                                instructions: instructions
+                            )
+                        }
+                        return try await session.sendStatefulTurn(
+                            conversationID: request.conversationId,
+                            responseID: responseId,
+                            userText: statefulPrompt.userText
+                        )
+                    }
+                    result = producedResult
+                }
+
                 logger.debug(
                     "Inference completed",
                     metadata: [
@@ -236,11 +299,15 @@ actor InferenceRunner: InferenceRunning {
                 await handleImmediateFailure(error: error, request: request)
             }
         }
-        await runtimeStore.attachTask(
+        let attached = await runtimeStore.attachTask(
             conversationId: request.conversationId,
             inferenceId: inferenceId,
             task: inferenceTask
         )
+        if attached == false {
+            inferenceTask.cancel()
+            return
+        }
         await inferenceTask.value
     }
 }
@@ -249,24 +316,16 @@ private extension InferenceRunner {
     /// Assumes system prompts are static during a session; updates apply only on reset/overflow.
     private func makeBasePromptEnvelope(
         for request: InferenceRequest,
-        mode: PromptMode,
-        assemblyMode: PromptAssemblyMode
+        mode: PromptMode
     ) async -> PromptEnvelope? {
         guard let config = promptConfigResolver(request.session.provider, request.params) else {
             return nil
         }
         let language = await languageResolver()
-        let history: [MessageSnapshot]
-        switch assemblyMode {
-        case .stateful:
-            history = []
-        case .stateless:
-            history = request.history
-        }
         return await promptOrchestrator.makeEnvelope(
             mode: mode,
             language: language,
-            history: history,
+            history: request.history,
             params: request.params,
             config: config
         )
@@ -277,236 +336,6 @@ private extension InferenceRunner {
             return .stateful
         }
         return .stateless
-    }
-
-    private func assemblePrompt(
-        for request: InferenceRequest,
-        mode: PromptMode,
-        assemblyMode: PromptAssemblyMode,
-        inferenceId: UUID
-    ) async -> PromptEnvelope? {
-        switch assemblyMode {
-        case .stateless:
-            let base = await makeBasePromptEnvelope(
-                for: request,
-                mode: mode,
-                assemblyMode: assemblyMode
-            )
-            return base
-        case .stateful:
-            if let summary = await runtimeStore.summary(for: request.conversationId),
-               await runtimeStore.existingConversationSession(for: request.conversationId) != nil {
-                guard let latestUser = latestUserChunk(from: request.history) else {
-                    logger.error(
-                        "Missing latest user message for stateful reuse",
-                        metadata: [
-                            "conversationId": .string(request.conversationId.uuidString),
-                            "responseId": .string(request.responseID?.uuidString ?? "")
-                        ]
-                    )
-                    return nil
-                }
-                let envelope = makeStatefulEnvelope(
-                    systemPrompts: summary.systemPrompts,
-                    summary: summary,
-                    latestUser: latestUser,
-                    mode: mode
-                )
-                return envelope
-            }
-
-            let base = await makeBasePromptEnvelope(
-                for: request,
-                mode: mode,
-                assemblyMode: assemblyMode
-            )
-            let summary = await resolveInitialSummary(
-                for: request,
-                baseEnvelope: base,
-                inferenceId: inferenceId
-            )
-            let systemPrompts = summary?.systemPrompts ?? base?.systemPrompts ?? []
-            guard let latestUser = latestUserChunk(from: request.history) else {
-                logger.error(
-                    "Missing latest user message for stateful init",
-                    metadata: [
-                        "conversationId": .string(request.conversationId.uuidString),
-                        "responseId": .string(request.responseID?.uuidString ?? "")
-                    ]
-                )
-                return nil
-            }
-            let envelope = makeStatefulEnvelope(
-                systemPrompts: systemPrompts,
-                summary: summary,
-                latestUser: latestUser,
-                mode: mode
-            )
-            return envelope
-        }
-    }
-
-    private func resolveInitialSummary(
-        for request: InferenceRequest,
-        baseEnvelope: PromptEnvelope?,
-        inferenceId: UUID
-    ) async -> ConversationRuntimeStore.SummaryCheckpoint? {
-        guard let baseEnvelope else { return nil }
-        let historyForSummary = Array(request.history.dropLast())
-        if historyForSummary.isEmpty {
-            let checkpoint = ConversationRuntimeStore.SummaryCheckpoint(
-                summaryText: "",
-                createdAt: dateProvider.now(),
-                systemPrompts: baseEnvelope.systemPrompts
-            )
-            await runtimeStore.setSummary(
-                checkpoint,
-                for: request.conversationId
-            )
-            return checkpoint
-        }
-
-        let instructions = makeInstructionsText(
-            systemPrompts: baseEnvelope.systemPrompts,
-            summaryText: nil
-        )
-        guard let session = await getOrCreateSummarizerSession(
-            instructions: instructions,
-            conversationId: request.conversationId
-        ) else {
-            return nil
-        }
-
-        let prompt = makeSummaryPrompt(history: historyForSummary)
-        let summaryText: String?
-        do {
-            summaryText = try await streamTextResponse(
-                from: session,
-                prompt: prompt
-            )
-        } catch {
-            logger.error(
-                "Failed to generate summary",
-                metadata: [
-                    "conversationId": .string(request.conversationId.uuidString),
-                    "error": .string(String(describing: error))
-                ]
-            )
-            summaryText = nil
-        }
-
-        let checkpoint = ConversationRuntimeStore.SummaryCheckpoint(
-            summaryText: summaryText?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "",
-            createdAt: dateProvider.now(),
-            systemPrompts: baseEnvelope.systemPrompts
-        )
-        guard await runtimeStore.matches(
-            conversationId: request.conversationId,
-            inferenceId: inferenceId
-        ) else {
-            return nil
-        }
-
-        await runtimeStore.setSummary(
-            checkpoint,
-            for: request.conversationId
-        )
-        return checkpoint
-    }
-
-    private func latestUserChunk(from history: [PromptChunk]) -> PromptChunk? {
-        history.last(where: { $0.role == .user })
-    }
-
-    private func latestUserChunk(from history: [MessageSnapshot]) -> PromptChunk? {
-        guard let latest = history.last(where: { $0.role == .user }) else { return nil }
-        let trimmed = latest.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmed.isEmpty == false else { return nil }
-        return PromptChunk(role: .user, content: trimmed)
-    }
-
-    private func makeInstructionsText(
-        systemPrompts: [PromptChunk],
-        summaryText: String?
-    ) -> String {
-        var prompts = systemPrompts
-        if let summaryText, summaryText.isEmpty == false {
-            prompts.append(PromptChunk(role: .system, content: summaryText))
-        }
-        return prompts.map(\.content).joined(separator: "\n\n")
-    }
-
-    private func makeSummaryPrompt(history: [MessageSnapshot]) -> String {
-        var lines: [String] = history.map { snapshot in
-            let role = snapshot.role == .user ? "User" : "Assistant"
-            return "\(role): \(snapshot.text)"
-        }
-        lines.append("Summarize the conversation above concisely for future turns.")
-        return lines.joined(separator: "\n\n")
-    }
-
-    private func makeStatefulEnvelope(
-        systemPrompts: [PromptChunk],
-        summary: ConversationRuntimeStore.SummaryCheckpoint?,
-        latestUser: PromptChunk?,
-        mode: PromptMode
-    ) -> PromptEnvelope {
-        var prompts = systemPrompts
-        if let summaryText = summary?.summaryText, summaryText.isEmpty == false {
-            prompts.append(PromptChunk(role: .system, content: summaryText))
-        }
-        var history: [PromptChunk] = []
-        if let latestUser {
-            history = [latestUser]
-        }
-        return PromptEnvelope(
-            mode: mode,
-            language: .appPreferred,
-            systemPrompts: prompts,
-            history: history,
-            numKeepTokens: nil
-        )
-    }
-
-    private func getOrCreateSummarizerSession(
-        instructions: String,
-        conversationId: UUID
-    ) async -> LanguageModelSession? {
-        if let cached = await runtimeStore.summarizerSession(
-            for: conversationId,
-            instructions: instructions
-        ) {
-            return cached
-        }
-
-        let session = LanguageModelSession(model: SystemLanguageModel.default) {
-            instructions
-        }
-        await runtimeStore.setSummarizerSession(
-            session,
-            instructions: instructions,
-            for: conversationId
-        )
-        return session
-    }
-
-    private func streamTextResponse(
-        from session: LanguageModelSession,
-        prompt: String
-    ) async throws -> String {
-        let responseStream = session.streamResponse(
-            to: prompt,
-            options: GenerationOptions()
-        )
-        var latestText: String?
-        for try await snapshot in responseStream {
-            try Task.checkCancellation()
-            latestText = snapshot.content
-        }
-        guard let latestText else {
-            throw ProviderError.operationFailed("Response stream returned no content")
-        }
-        return latestText
     }
 
     func handleResult(
@@ -746,5 +575,15 @@ private extension InferenceSessionsError {
         default:
             return false
         }
+    }
+}
+
+struct StatefulPromptAssemblerPassthrough: StatefulPromptAssembling {
+    func assembleStatefulPrompt(
+        for request: InferenceRequest,
+        mode: PromptMode,
+        inferenceId: UUID
+    ) async -> StatefulPrompt? {
+        nil
     }
 }

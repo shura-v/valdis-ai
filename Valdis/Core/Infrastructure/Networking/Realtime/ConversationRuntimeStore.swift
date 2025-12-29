@@ -1,12 +1,12 @@
 import Foundation
-import FoundationModels
+
+protocol StatefulSession: AnyObject, Sendable {}
 
 actor ConversationRuntimeStore {
     struct Context {
         var inferenceId: UUID?
         var task: Task<Void, Never>?
-        var runtime: ProviderRuntime?
-        var summary: SummaryCheckpoint?
+        var conversationSession: StatefulSession?
 
         func hasActiveInference() -> Bool {
             inferenceId != nil
@@ -15,15 +15,8 @@ actor ConversationRuntimeStore {
         func isEmpty() -> Bool {
             inferenceId == nil
                 && task == nil
-                && (runtime?.isEmpty ?? true)
-                && summary == nil
+                && conversationSession == nil
         }
-    }
-
-    struct SummaryCheckpoint: Equatable, Sendable {
-        var summaryText: String
-        var createdAt: Date
-        var systemPrompts: [PromptChunk]
     }
 
     private var contexts: [UUID: Context] = [:]
@@ -44,13 +37,15 @@ actor ConversationRuntimeStore {
         contexts[conversationId] = context
     }
 
-    func attachTask(conversationId: UUID, inferenceId: UUID, task: Task<Void, Never>) {
+    @discardableResult
+    func attachTask(conversationId: UUID, inferenceId: UUID, task: Task<Void, Never>) -> Bool {
         guard var context = contexts[conversationId], context.inferenceId == inferenceId else {
             task.cancel()
-            return
+            return false
         }
         context.task = task
         contexts[conversationId] = context
+        return true
     }
 
     func cancelInference(conversationId: UUID) {
@@ -85,64 +80,32 @@ actor ConversationRuntimeStore {
         context.task?.cancel()
         context.inferenceId = nil
         context.task = nil
-        updateContext(conversationId: conversationId, context: context)
+        contexts[conversationId] = context.isEmpty() ? nil : context
         return true
     }
 
-    func conversationSession(
-        for conversationId: UUID,
-        instructions: String
-    ) -> LanguageModelSession? {
-        guard var context = contexts[conversationId], var runtime = context.runtime else { return nil }
-        let session = runtime.conversationSession(matching: instructions)
-        context.runtime = runtime.isEmpty ? nil : runtime
-        updateContext(conversationId: conversationId, context: context)
-        return session
-    }
-
-    func summarizerSession(
-        for conversationId: UUID,
-        instructions: String
-    ) -> LanguageModelSession? {
-        guard var context = contexts[conversationId], var runtime = context.runtime else { return nil }
-        let session = runtime.summarizerSession(matching: instructions)
-        context.runtime = runtime.isEmpty ? nil : runtime
-        updateContext(conversationId: conversationId, context: context)
-        return session
+    func conversationSession(for conversationId: UUID) -> StatefulSession? {
+        contexts[conversationId]?.conversationSession
     }
 
     func setConversationSession(
-        _ session: LanguageModelSession,
-        instructions: String,
+        _ session: StatefulSession,
         for conversationId: UUID
     ) {
-        updateRuntime(for: conversationId) { runtime in
-            runtime.setConversationSession(session, instructions: instructions)
-        }
-    }
-
-    func setSummarizerSession(
-        _ session: LanguageModelSession,
-        instructions: String,
-        for conversationId: UUID
-    ) {
-        updateRuntime(for: conversationId) { runtime in
-            runtime.setSummarizerSession(session, instructions: instructions)
-        }
+        var context = contexts[conversationId] ?? Context()
+        context.conversationSession = session
+        contexts[conversationId] = context
     }
 
     func clearSessions(for conversationId: UUID) {
-        guard var context = contexts[conversationId], var runtime = context.runtime else { return }
-        runtime.clearSessions()
-        context.runtime = runtime.isEmpty ? nil : runtime
+        guard var context = contexts[conversationId] else { return }
+        context.conversationSession = nil
         updateContext(conversationId: conversationId, context: context)
     }
 
     /// Returns the current conversation session without validating instructions.
-    func existingConversationSession(for conversationId: UUID) -> LanguageModelSession? {
-        guard let context = contexts[conversationId], var runtime = context.runtime else { return nil }
-        let session = runtime.existingConversationSession()
-        return session
+    func existingConversationSession(for conversationId: UUID) -> StatefulSession? {
+        contexts[conversationId]?.conversationSession
     }
 
     /// Clears all in-memory runtime state for the conversation: cancels any active inference and drops sessions.
@@ -151,37 +114,7 @@ actor ConversationRuntimeStore {
         context.task?.cancel()
         context.task = nil
         context.inferenceId = nil
-        context.runtime = nil
-        updateContext(conversationId: conversationId, context: context)
-    }
-
-    func summary(for conversationId: UUID) -> SummaryCheckpoint? {
-        contexts[conversationId]?.summary
-    }
-
-    func setSummary(
-        _ checkpoint: SummaryCheckpoint,
-        for conversationId: UUID
-    ) {
-        var context = contexts[conversationId] ?? Context()
-        context.summary = checkpoint
-        updateContext(conversationId: conversationId, context: context)
-    }
-
-    func clearSummary(for conversationId: UUID) {
-        guard var context = contexts[conversationId] else { return }
-        context.summary = nil
-        updateContext(conversationId: conversationId, context: context)
-    }
-
-    private func updateRuntime(
-        for conversationId: UUID,
-        update: (inout ProviderRuntime) -> Void
-    ) {
-        var context = contexts[conversationId] ?? Context()
-        var runtime = context.runtime ?? .apple(AppleRuntime())
-        update(&runtime)
-        context.runtime = runtime.isEmpty ? nil : runtime
+        context.conversationSession = nil
         updateContext(conversationId: conversationId, context: context)
     }
 
@@ -191,117 +124,5 @@ actor ConversationRuntimeStore {
         } else {
             contexts[conversationId] = context
         }
-    }
-}
-
-enum ProviderRuntime {
-    case apple(AppleRuntime)
-
-    var isEmpty: Bool {
-        switch self {
-        case let .apple(runtime):
-            return runtime.isEmpty
-        }
-    }
-
-    mutating func setConversationSession(_ session: LanguageModelSession, instructions: String) {
-        switch self {
-        case var .apple(runtime):
-            runtime.setConversationSession(session, instructions: instructions)
-            self = .apple(runtime)
-        }
-    }
-
-    mutating func setSummarizerSession(_ session: LanguageModelSession, instructions: String) {
-        switch self {
-        case var .apple(runtime):
-            runtime.setSummarizerSession(session, instructions: instructions)
-            self = .apple(runtime)
-        }
-    }
-
-    mutating func clearSessions() {
-        switch self {
-        case var .apple(runtime):
-            runtime.clearSessions()
-            self = .apple(runtime)
-        }
-    }
-
-    mutating func conversationSession(matching instructions: String) -> LanguageModelSession? {
-        switch self {
-        case var .apple(runtime):
-            let session = runtime.conversationSession(matching: instructions)
-            self = .apple(runtime)
-            return session
-        }
-    }
-
-    mutating func summarizerSession(matching instructions: String) -> LanguageModelSession? {
-        switch self {
-        case var .apple(runtime):
-            let session = runtime.summarizerSession(matching: instructions)
-            self = .apple(runtime)
-            return session
-        }
-    }
-
-    func existingConversationSession() -> LanguageModelSession? {
-        switch self {
-        case let .apple(runtime):
-            return runtime.existingConversationSession()
-        }
-    }
-}
-
-struct AppleRuntime {
-    var conversationSession: LanguageModelSession?
-    var conversationInstructions: String?
-    var summarizerSession: LanguageModelSession?
-    var summarizerInstructions: String?
-
-    var isEmpty: Bool {
-        conversationSession == nil && summarizerSession == nil
-    }
-
-    mutating func conversationSession(matching instructions: String) -> LanguageModelSession? {
-        guard let session = conversationSession,
-              conversationInstructions == instructions else {
-            conversationSession = nil
-            conversationInstructions = nil
-            return nil
-        }
-        return session
-    }
-
-    mutating func summarizerSession(matching instructions: String) -> LanguageModelSession? {
-        guard let session = summarizerSession,
-              summarizerInstructions == instructions else {
-            summarizerSession = nil
-            summarizerInstructions = nil
-            return nil
-        }
-        return session
-    }
-
-    mutating func setConversationSession(_ session: LanguageModelSession, instructions: String) {
-        conversationSession = session
-        conversationInstructions = instructions
-    }
-
-    mutating func setSummarizerSession(_ session: LanguageModelSession, instructions: String) {
-        summarizerSession = session
-        summarizerInstructions = instructions
-    }
-
-    mutating func clearSessions() {
-        conversationSession = nil
-        conversationInstructions = nil
-        summarizerSession = nil
-        summarizerInstructions = nil
-    }
-
-    func existingConversationSession() -> LanguageModelSession? {
-        conversationSession
     }
 }

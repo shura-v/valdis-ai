@@ -1,6 +1,34 @@
 import Dependencies
 import Foundation
 
+enum PromptConfigResolverFactory {
+    static func make(
+        tokenCounter: TokenCounterClient
+    ) -> @Sendable (_ provider: ProviderSnapshot?, _ params: LLMParams?) -> PromptOrchestratorConfig? {
+        { provider, params in
+            guard let provider else { return nil }
+            let defaultTokens: Int?
+            switch provider.kind {
+            case .apple:
+                defaultTokens = ProviderDefaults.LLM.Apple.defaultContextWindowTokens
+            case .ollama:
+                defaultTokens = ProviderDefaults.LLM.Ollama.defaultContextWindowTokens
+            default:
+                defaultTokens = nil
+            }
+            guard let resolvedTokens = params?.contextWindowTokens.flatMap({ $0 > 0 ? $0 : nil }) ?? defaultTokens else {
+                return nil
+            }
+            return PromptOrchestratorConfig(
+                contextWindowTokens: resolvedTokens,
+                tokenizer: .init { value in
+                    await tokenCounter.count(value)
+                }
+            )
+        }
+    }
+}
+
 struct PromptOrchestratorConfig: Sendable {
     struct TokenCounter: Sendable {
         var count: @Sendable (_ value: String) async -> Int?

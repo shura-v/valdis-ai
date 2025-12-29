@@ -929,7 +929,8 @@ private func makeIntegrationSystem() async throws -> RealtimeInferenceTestSystem
         dateProvider: .live,
         idGenerator: .live,
         capabilitySessions: capabilitySessions,
-        inferenceSessions: inferenceSessions
+        inferenceSessions: inferenceSessions,
+        promptOrchestrator: PromptOrchestrator(promptTemplates: .testValue)
     )
 
     let localFacetActor = LocalMessageFacet(

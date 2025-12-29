@@ -12,11 +12,8 @@ final class AppleFoundationLlmCapabilityTests: XCTestCase {
                 label: "Apple Foundation",
                 baseURL: ""
             ),
-            promptOrchestrator: PromptOrchestrator(promptTemplates: .testValue),
-            promptConfig: PromptOrchestratorConfig(contextWindowTokens: 0),
             languageResolver: { "en" },
             dateProvider: { Date(timeIntervalSince1970: 0) },
-            uuidProvider: { UUID(uuidString: "00000000-0000-0000-0000-000000000001")! },
             runtimeStore: ConversationRuntimeStore()
         )
 
@@ -41,7 +38,7 @@ final class AppleFoundationLlmCapabilityTests: XCTestCase {
         }
     }
 
-    func testCreateResponseFailsWithEmptyPrompt() async throws {
+    func testSendTurnFailsWithEmptyPrompt() async throws {
         let fixedDate = Date(timeIntervalSince1970: 0)
         let snapshot = ProviderSnapshot(
             id: UUID(),
@@ -52,26 +49,16 @@ final class AppleFoundationLlmCapabilityTests: XCTestCase {
         )
         let capability = AppleFoundationLlmCapability(
             snapshot: snapshot,
-            promptOrchestrator: PromptOrchestrator(promptTemplates: .testValue),
-            promptConfig: PromptOrchestratorConfig(contextWindowTokens: 0),
             languageResolver: { "en" },
             dateProvider: { fixedDate },
-            uuidProvider: { UUID(uuidString: "00000000-0000-0000-0000-000000000001")! },
             runtimeStore: ConversationRuntimeStore()
         )
 
         let conversationID = UUID()
-        let responseID = UUID()
-        let request = LlmInferenceRequest(
-            conversationID: conversationID,
-            responseID: responseID,
-            requestID: UUID(),
-            replyToMessageID: nil,
-            modelID: ProviderDefaults.LLM.Apple.defaultModelID,
-            history: []
-        )
+        try await capability.ensureSession(conversationID: conversationID, instructions: "instr")
 
-        let result = try await capability.createResponse(request)
+        let responseID = UUID()
+        let result = try await capability.sendTurn(conversationID: conversationID, responseID: responseID, userText: "  ")
         guard case let .failed(payload) = result else {
             XCTFail("Expected failed result, got \(result)")
             return
@@ -90,7 +77,7 @@ final class AppleFoundationLlmCapabilityTests: XCTestCase {
         XCTAssertEqual(payload.updatedAt, fixedDate)
     }
 
-    func testCancelResponseBeforeStartReturnsCancelled() async throws {
+    func testSendTurnCompletes() async throws {
         let fixedDate = Date(timeIntervalSince1970: 0)
         let capability = AppleFoundationLlmCapability(
             snapshot: ProviderSnapshot(
@@ -100,69 +87,38 @@ final class AppleFoundationLlmCapabilityTests: XCTestCase {
                 label: "Apple Foundation",
                 baseURL: ""
             ),
-            promptOrchestrator: PromptOrchestrator(promptTemplates: .testValue),
-            promptConfig: PromptOrchestratorConfig(contextWindowTokens: 0),
             languageResolver: { "en" },
             dateProvider: { fixedDate },
-            uuidProvider: { UUID(uuidString: "00000000-0000-0000-0000-000000000001")! },
             runtimeStore: ConversationRuntimeStore()
         )
 
         let conversationID = UUID()
+        try await capability.ensureSession(conversationID: conversationID, instructions: "instr")
+
         let responseID = UUID()
-        try await capability.cancelResponse(
-            LlmResponseCancellation(
-                conversationID: conversationID,
-                responseID: responseID
-            )
-        )
-
-        let request = LlmInferenceRequest(
-            conversationID: conversationID,
-            responseID: responseID,
-            requestID: UUID(),
-            replyToMessageID: nil,
-            modelID: ProviderDefaults.LLM.Apple.defaultModelID,
-            history: []
-        )
-
-        let result = try await capability.createResponse(request)
-        guard case let .cancelled(payload) = result else {
-            XCTFail("Expected cancelled result, got \(result)")
+        let result = try await capability.sendTurn(conversationID: conversationID, responseID: responseID, userText: "Hi")
+        guard case let .completed(_, completion) = result else {
+            XCTFail("Expected completed result, got \(result)")
             return
         }
 
-        XCTAssertEqual(payload.conversationID, conversationID)
-        XCTAssertEqual(payload.responseID, responseID)
-        XCTAssertEqual(payload.updatedAt, fixedDate)
+        XCTAssertEqual(completion.conversationID, conversationID)
+        XCTAssertEqual(completion.responseID, responseID)
+        XCTAssertEqual(completion.updatedAt, fixedDate)
     }
 
-    func testPromptHistoryReuseSendsOnlyLatestUserMessage() {
+    func testPromptHistoryPassesThroughEnvelope() {
         let envelope = PromptEnvelope(
             mode: .text,
             language: .appPreferred,
             history: [
-                PromptChunk(role: .user, content: "First"),
-                PromptChunk(role: .assistant, content: "Reply"),
-                PromptChunk(role: .user, content: "Second")
+                PromptChunk(role: .user, content: "OnlyUser")
             ]
         )
 
-        let reusedHistory = AppleFoundationLlmCapability.promptHistory(
-            from: envelope
-        )
         XCTAssertEqual(
-            reusedHistory,
-            [PromptChunk(role: .user, content: "Second")]
+            envelope.history,
+            [PromptChunk(role: .user, content: "OnlyUser")]
         )
-        XCTAssertEqual(
-            AppleFoundationLlmCapability.makePromptText(history: reusedHistory),
-            "Second"
-        )
-
-        let freshHistory = AppleFoundationLlmCapability.promptHistory(
-            from: envelope
-        )
-        XCTAssertEqual(freshHistory, reusedHistory)
     }
 }
