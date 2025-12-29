@@ -276,6 +276,13 @@ actor InferenceRunner: InferenceRunning {
                     responseId: responseId,
                     inferenceId: inferenceId
                 )
+            } catch let overflow as LlmOverflowError {
+                await handleOverflow(
+                    overflow,
+                    request: request,
+                    responseId: responseId,
+                    inferenceId: inferenceId
+                )
             } catch is CancellationError {
                 await runtimeStore.clear(
                     conversationId: request.conversationId,
@@ -336,6 +343,52 @@ private extension InferenceRunner {
             return .stateful
         }
         return .stateless
+    }
+
+    func handleOverflow(
+        _ overflow: LlmOverflowError,
+        request: InferenceRequest,
+        responseId: UUID,
+        inferenceId: UUID
+    ) async {
+        _ = overflow
+        var contextMetadata: Logger.Metadata = [:]
+        if request.session.provider?.kind == .apple {
+            if let context = try? await inferenceSessions.withActiveLlmSession(
+                capability: .llm
+            ) { session in
+                try await session.statefulContext(
+                    conversationID: request.conversationId,
+                    dropLastUser: true
+                )
+            } {
+                contextMetadata["overflowHistoryCount"] = .stringConvertible(context.history.count)
+                contextMetadata["overflowHasInstructions"] = .stringConvertible(context.instructions != nil)
+            }
+        }
+        await runtimeStore.clear(
+            conversationId: request.conversationId,
+            inferenceId: inferenceId
+        )
+        await applyConversationState(
+            request.conversationId,
+            state: .error(.failed)
+        )
+        await eventEmitter.sendError(
+            msg: "Context window exceeded",
+            ws: nil,
+            conversationId: request.conversationId,
+            details: [
+                "conversation_id": request.conversationId.uuidString
+            ]
+        )
+        logger.error(
+            "Inference overflow",
+            metadata: [
+                "conversationId": .string(request.conversationId.uuidString),
+                "responseId": .string(responseId.uuidString)
+            ].merging(contextMetadata) { current, _ in current }
+        )
     }
 
     func handleResult(

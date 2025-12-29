@@ -92,6 +92,16 @@ enum LlmResponseResult: Equatable, Sendable {
     case cancelled(ConversationResponseCancelledEvent)
 }
 
+/// Errors specific to LLM execution that the runner may want to branch on.
+enum LlmOverflowError: Error, Equatable, Sendable {
+    case contextWindowExceeded
+}
+
+struct StatefulTranscriptContext: Equatable, Sendable {
+    var instructions: String?
+    var history: [PromptChunk]
+}
+
 protocol LlmCapability: Sendable {
     var modelProvisioning: ModelProvisioning? { get }
     var conversationsFacet: LlmConversationsFacet? { get }
@@ -110,6 +120,8 @@ protocol StatefulLlmCapability: LlmCapability {
     func ensureSession(conversationID: UUID, instructions: String) async throws
     /// Send a single user turn to the active stateful session.
     func sendTurn(conversationID: UUID, responseID: UUID, userText: String) async throws -> LlmResponseResult
+    /// Returns current instructions and transcript history for a stateful session.
+    func statefulContext(conversationID: UUID, dropLastUser: Bool) async throws -> StatefulTranscriptContext
 }
 
 extension LlmCapability {

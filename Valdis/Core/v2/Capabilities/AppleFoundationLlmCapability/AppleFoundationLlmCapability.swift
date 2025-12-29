@@ -87,6 +87,26 @@ final actor AppleFoundationLlmCapability: StatefulLlmCapability {
         )
     }
 
+    func statefulContext(conversationID: UUID, dropLastUser: Bool) async throws -> StatefulTranscriptContext {
+        guard let session = await Self.getConversationSession(
+            runtimeStore: runtimeStore,
+            conversationID: conversationID
+        ) else {
+            throw ProviderError.operationFailed("Missing stateful session")
+        }
+        let extracted = extractContext(from: session)
+        var history = extracted.history
+        if dropLastUser {
+            if let lastUserIndex = history.lastIndex(where: { $0.role == .user }) {
+                history.remove(at: lastUserIndex)
+            }
+        }
+        return StatefulTranscriptContext(
+            instructions: extracted.instructions,
+            history: history
+        )
+    }
+
     func sendTurn(conversationID: UUID, responseID: UUID, userText: String) async throws -> LlmResponseResult {
         try validateAvailability()
         let now = dateProvider()
@@ -153,6 +173,9 @@ final actor AppleFoundationLlmCapability: StatefulLlmCapability {
         } catch {
             if error is CancellationError {
                 throw error
+            }
+            if isContextWindowExceeded(error) {
+                throw LlmOverflowError.contextWindowExceeded
             }
             let failed = ConversationResponseFailedEvent(
                 conversationID: conversationID,
@@ -284,6 +307,80 @@ private extension AppleFoundationLlmCapability {
 }
 
 private extension AppleFoundationLlmCapability {
+    func extractContext(from session: LanguageModelSession) -> StatefulTranscriptContext {
+        var instructionsText: String?
+        var history: [PromptChunk] = []
+
+        for entry in session.transcript {
+            let roleLabel = entryRoleLabel(entry)
+            guard let content = entryContent(entry) else { continue }
+            switch roleLabel {
+            case "instructions":
+                if instructionsText == nil {
+                    instructionsText = content
+                }
+            case "user":
+                history.append(PromptChunk(role: .user, content: content))
+            case "assistant":
+                history.append(PromptChunk(role: .assistant, content: content))
+            default:
+                continue
+            }
+        }
+
+        return StatefulTranscriptContext(
+            instructions: instructionsText,
+            history: history
+        )
+    }
+
+    func entryRoleLabel(_ entry: Any) -> String? {
+        let description = String(describing: entry).lowercased()
+        if description.contains("(instructions)") {
+            return "instructions"
+        }
+        if description.contains("(user)") {
+            return "user"
+        }
+        if description.contains("(assistant)") {
+            return "assistant"
+        }
+        if description.contains("assistant") {
+            return "assistant"
+        }
+        if description.contains("user") {
+            return "user"
+        }
+        return nil
+    }
+
+    func entryContent(_ entry: Any) -> String? {
+        let mirror = Mirror(reflecting: entry)
+        guard let payload = mirror.children.first?.value else { return nil }
+        let payloadMirror = Mirror(reflecting: payload)
+        guard let segments = payloadMirror.children.first(where: { $0.label == "segments" }) else {
+            return nil
+        }
+        let segmentsMirror = Mirror(reflecting: segments.value)
+        var texts: [String] = []
+        for segment in segmentsMirror.children {
+            let segmentMirror = Mirror(reflecting: segment.value)
+            if let textChild = segmentMirror.children.first(where: { $0.label == "text" }) {
+                texts.append(String(describing: textChild.value))
+            }
+        }
+        let joined = texts.joined()
+        let trimmed = joined.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    func isContextWindowExceeded(_ error: Error) -> Bool {
+        let description = String(describing: error).lowercased()
+        return description.contains("context")
+            && (description.contains("length") || description.contains("window"))
+            && description.contains("exceed")
+    }
+
     func validateAvailability() throws {
         let model = SystemLanguageModel.default
         switch model.availability {
