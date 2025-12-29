@@ -57,8 +57,9 @@
   - Stateful (Apple `LanguageModelSession`): оркестратор нужен только для `instructions = system + summary` (тримминг внутри оркестратора). В `streamResponse(to:)` уходит **только текущий user text**, без ролей и без истории, как при новой, так и при реюзе сессии.
   - Stateless (Ollama): оркестратор строит полный `PromptEnvelope` с history/summary (тримминг), capability конвертирует его в массив сообщений и шлёт целиком.
 - [x] Summary init (stateful): первый user turn → summary0 в summarizer session (PromptOrchestrator, role-префиксы, trimming), новая conversation session с `system + summary0`, шлём только новый user text. Источник history/instructions — живая Apple session; не держим отдельные копии.
-- [ ] Overflow summary + retry: ловим exceededContextWindowSize (не первый turn), считаем summary1 на текущих instructions + transcript без упавшего user, `clearRuntime(conversationId)`, новая conversation session с `system + summary1`, один retry того же user текста; overflow на первом turn → ошибка без retry. Источник transcript/instructions — текущая Apple session.
-- [ ] Summarizer trimming via PromptOrchestrator: перед summary-запросом прогоняем transcript через оркестратор с лимитом контекста (Apple default), history с role-префиксами (`User:`/`Assistant:`); оркестратор обрезает старые entries до вписывания в лимит, но сохраняет минимум последний turn.
+- [ ] Overflow: детект и ветка в runner/capability (exceededContextWindowSize) без пересчёта.
+- [ ] Overflow: извлечь instructions + transcript (минус упавший user) из живой Apple session.
+- [ ] Overflow: summary1 через оркестратор (тримминг, role-префиксы), clearRuntime → новая session с `system+summary1` → один retry того же user; overflow на первом turn → ошибка. Включает тримминг transcript под Apple лимит.
 - [x] Контракт stateful session (reuse): при reuse отправляем **только новый текст user** (без `User:`/`Assistant:` и без реплея history), инструкции задают контекст; reuse только при совпадении instructions, иначе новая session.
   - Reuse в store: одна session на conversationId; если меняем инструкции — явно делаем `clearRuntime` перед пересозданием. Summarizer session не кешируется, создаётся заново при каждом summary.
 - [x] Summary checkpoint не храним: память/инструкции живут в Apple session; стор не дублирует summary.
