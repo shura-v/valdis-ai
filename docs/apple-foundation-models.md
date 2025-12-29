@@ -46,3 +46,49 @@
 ## YouTube-зеркала
 - Meet the Framework: [https://www.youtube.com/watch?v=mJMvFyBvZEk](https://www.youtube.com/watch?v=mJMvFyBvZEk)
 - Deep Dive: [https://www.youtube.com/watch?v=6Wgg7DIY29E](https://www.youtube.com/watch?v=6Wgg7DIY29E)
+
+## Transcript (публичный Codable формат)
+
+`LanguageModelSession.transcript` кодируется в JSON. Пример (после одного user turn и ответа):
+```json
+{
+  "version": 1,
+  "type": "FoundationModels.Transcript",
+  "transcript": {
+    "entries": [
+      {
+        "role": "instructions",
+        "id": "…",
+        "contents": [
+          {"id": "…", "type": "text", "text": "SYS"}
+        ]
+      },
+      {
+        "role": "user",
+        "id": "…",
+        "options": {},
+        "contents": [
+          {"id": "…", "type": "text", "text": "Hi"}
+        ]
+      },
+      {
+        "role": "response",
+        "id": "…",
+        "assets": ["…"], // список бандлов модели
+        "contents": [
+          {"id": "0", "type": "text", "text": "Hello! How can I assist you today?"}
+        ]
+      }
+    ]
+  }
+}
+```
+
+Ключевые роли:
+- `instructions` — системные инструкции (сегменты `contents` с `type: text`).
+- `user` — пользовательские входы (опционально `options: {}`).
+- `response` — ответы модели (текст в `contents`, опционально `assets`).
+
+`Transcript` можно декодировать/кодировать, поэтому допустимо собирать его из БД (roles: `instructions`/`user`/`response`, `contents` с `type: "text"` и `text`), а затем инициализировать новую `LanguageModelSession(model: transcript:)` для reuse или summarization.
+
+Множественные инструкции: в одном transcript может быть несколько `instructions` entries (например, системные промпты + summary). `LanguageModelSession(model: transcript:)` принимает их, отдельное замыкание `instructions:` в этом init не используется.  

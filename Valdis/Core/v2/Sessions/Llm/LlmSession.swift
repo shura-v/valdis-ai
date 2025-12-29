@@ -96,6 +96,16 @@ actor LlmSession {
         return try await stateful.sendTurn(conversationID: conversationID, responseID: responseID, userText: userText)
     }
 
+    func statefulContext(
+        conversationID: UUID,
+        dropLastUser: Bool
+    ) async throws -> StatefulTranscriptContext {
+        guard let stateful = capability as? any StatefulLlmCapability else {
+            throw ProviderError.operationFailed("Capability is not stateful")
+        }
+        return try await stateful.statefulContext(conversationID: conversationID, dropLastUser: dropLastUser)
+    }
+
     func enqueueConversationOperation(_ operation: ConversationOp) async {
         guard conversationAuthority.requiresQueueing,
               let queue = conversationQueue else { return }
