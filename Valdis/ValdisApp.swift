@@ -155,12 +155,6 @@ struct RealValdisApp: App {
             let promptOrchestrator = PromptOrchestrator(promptTemplates: promptTemplates)
             let promptTokenizer = PromptTokenizer()
             let tokenCounter = TokenCounterClient.live(tokenizer: promptTokenizer)
-            let applePromptConfig = PromptOrchestratorConfig(
-                contextWindowTokens: ProviderDefaults.LLM.Apple.defaultContextWindowTokens,
-                tokenizer: .init { value in
-                    await tokenCounter.count(value)
-                }
-            )
             let languageResolver: @Sendable () async -> String = {
                 await MainActor.run {
                     appSettingsStore.state.languageCode
@@ -170,8 +164,6 @@ struct RealValdisApp: App {
 
             let llmCapabilityFactory = LlmCapabilityFactory.live(
                 transportFactory: transportFactory,
-                applePromptOrchestrator: promptOrchestrator,
-                applePromptConfig: applePromptConfig,
                 appleLanguageResolver: languageResolver,
                 runtimeStore: runtimeStore
             )
@@ -243,17 +235,7 @@ struct RealValdisApp: App {
                 context: realtimeContext
             )
 
-            let promptConfigResolver: @Sendable (_ provider: ProviderSnapshot?, _ params: LLMParams?) -> PromptOrchestratorConfig? = { provider, params in
-                guard let provider, provider.kind == .ollama else { return nil }
-                let resolvedContextTokens = params?.contextWindowTokens.flatMap { $0 > 0 ? $0 : nil }
-                    ?? ProviderDefaults.LLM.Ollama.defaultContextWindowTokens
-                return PromptOrchestratorConfig(
-                    contextWindowTokens: resolvedContextTokens,
-                    tokenizer: .init { value in
-                        await promptTokenizer.countTokens(in: value)
-                    }
-                )
-            }
+            let promptConfigResolver = PromptConfigResolverFactory.make(tokenCounter: tokenCounter)
 
             let chatSelectionClient = ChatSelectionClient.live(
                 capabilitySessions: capabilitySessionsClient,
@@ -276,6 +258,14 @@ struct RealValdisApp: App {
                 generator: conversationTitleGeneratorActor
             )
 
+            let statefulPromptAssembler = AppleStatefulPromptAssembler(
+                runtimeStore: runtimeStore,
+                promptOrchestrator: promptOrchestrator,
+                promptConfigResolver: promptConfigResolver,
+                languageResolver: languageResolver,
+                logger: Logger(label: "Inference.StatefulPromptAssembler")
+            )
+
             let inferenceRunner = InferenceRunner(
                 conversationRepo: storage.conversations,
                 messageRepo: storage.messages,
@@ -288,7 +278,8 @@ struct RealValdisApp: App {
                 promptOrchestrator: promptOrchestrator,
                 promptConfigResolver: promptConfigResolver,
                 languageResolver: languageResolver,
-                titleGenerator: conversationTitleGeneratorActor
+                titleGenerator: conversationTitleGeneratorActor,
+                statefulPromptAssembler: statefulPromptAssembler
             )
 
             let localMessageFacetActor = LocalMessageFacet(

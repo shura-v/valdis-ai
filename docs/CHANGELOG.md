@@ -1,3 +1,9 @@
+## 2025-12-29 22:42 – Apple stateful prompt/config fixes
+- Made prompt config resolver provider-aware (Apple/Ollama) via `PromptConfigResolverFactory`, removing provider logic from `ValdisApp` wiring.
+- Apple stateful path now validates Apple Intelligence availability, accumulates streamed deltas, and builds stateful instructions/summary0 via the new assembler without storing checkpoints.
+- Conversation runtime remains provider-agnostic; Apple capability no longer keeps per-conversation seq state (persisted ordering relies on timestamps).
+- Summary init checkbox closed in the runtime task; summarizer creation now guarded on model availability.
+
 ## 2025-12-27 22:50 – Stateful runtime summary + reuse guardrails
 - Added summary checkpoints to `ConversationRuntimeStore` and stateful prompt assembly in `InferenceRunner`, reusing Apple `LanguageModelSession` across turns without replaying history.
 - Ensured inference runs register/cancel correctly with late-task guards, stateful prompts skip redundant orchestrator work, and summaries clear on conversation delete.

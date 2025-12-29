@@ -75,6 +75,27 @@ actor LlmSession {
         try await capability.unloadModel(modelID)
     }
 
+    func ensureStatefulSession(
+        conversationID: UUID,
+        instructions: String
+    ) async throws {
+        guard let stateful = capability as? any StatefulLlmCapability else {
+            throw ProviderError.operationFailed("Capability is not stateful")
+        }
+        try await stateful.ensureSession(conversationID: conversationID, instructions: instructions)
+    }
+
+    func sendStatefulTurn(
+        conversationID: UUID,
+        responseID: UUID,
+        userText: String
+    ) async throws -> LlmResponseResult {
+        guard let stateful = capability as? any StatefulLlmCapability else {
+            throw ProviderError.operationFailed("Capability is not stateful")
+        }
+        return try await stateful.sendTurn(conversationID: conversationID, responseID: responseID, userText: userText)
+    }
+
     func enqueueConversationOperation(_ operation: ConversationOp) async {
         guard conversationAuthority.requiresQueueing,
               let queue = conversationQueue else { return }
