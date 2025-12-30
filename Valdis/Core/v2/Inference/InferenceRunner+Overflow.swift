@@ -109,7 +109,7 @@ extension InferenceRunner {
         if let instructions = context.instructions {
             summarizerSystemPrompts = instructions.map { PromptChunk(role: .system, content: $0) }
         } else {
-            summarizerSystemPrompts = makeSystemPrompts(
+            summarizerSystemPrompts = await makeSystemPrompts(
                 provider: request.session.provider,
                 mode: request.promptMode,
                 params: request.params
@@ -168,7 +168,7 @@ extension InferenceRunner {
             return nil
         }
 
-        guard let baseSystemPrompts = makeSystemPrompts(
+        guard let baseSystemPrompts = await makeSystemPrompts(
             provider: request.session.provider,
             mode: request.promptMode,
             params: request.params

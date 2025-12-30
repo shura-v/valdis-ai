@@ -5,9 +5,9 @@ extension InferenceRunner {
         provider: ProviderSnapshot?,
         mode: PromptMode,
         params: LLMParams?
-    ) -> [PromptChunk]? {
-        guard let config = promptConfigResolver(provider, params) else { return nil }
-        let language = "en"
+    ) async -> [PromptChunk]? {
+        guard promptConfigResolver(provider, params) != nil else { return nil }
+        let language = await languageResolver()
         return promptOrchestrator.makeSystemPrompts(
             mode: mode,
             language: language,
