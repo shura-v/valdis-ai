@@ -144,15 +144,15 @@ extension InferenceRunner {
             to: prompt,
             options: GenerationOptions()
         )
-        var buffer = ""
+        var latestContent = ""
         for try await snapshot in responseStream {
             try Task.checkCancellation()
-            buffer.append(snapshot.content)
+            latestContent = snapshot.content
         }
-        guard buffer.isEmpty == false else {
+        guard latestContent.isEmpty == false else {
             throw ProviderError.operationFailed("Response stream returned no content")
         }
-        return buffer
+        return latestContent
     }
 
     func makeInstructions(

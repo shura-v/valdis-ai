@@ -136,13 +136,13 @@ final actor AppleFoundationLlmCapability: StatefulLlmCapability {
                 to: promptText,
                 options: GenerationOptions()
             )
-            var buffer = ""
+            var latestContent = ""
             for try await snapshot in responseStream {
                 try Task.checkCancellation()
-                buffer.append(snapshot.content)
+                latestContent = snapshot.content
             }
 
-            let text = buffer
+            let text = latestContent
             guard text.isEmpty == false else {
                 throw ProviderError.operationFailed("Response stream returned no content")
             }
