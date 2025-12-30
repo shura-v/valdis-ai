@@ -1,3 +1,8 @@
+## 2025-12-30 17:40 – Message kind propagation
+- Threaded `Message.kind` through DTOs/events and local ingest so non-chat kinds (e.g., summary checkpoints) stay tagged end-to-end and UI filters them out.
+- Temp→durable promotion now updates `kind` on existing records to avoid stale chat kinds leaking into the timeline.
+- Prompt orchestrator voice-mode test adjusted for the new prompt copy to keep coverage green.
+
 ## 2025-12-29 22:42 – Apple stateful prompt/config fixes
 - Made prompt config resolver provider-aware (Apple/Ollama) via `PromptConfigResolverFactory`, removing provider logic from `ValdisApp` wiring.
 - Stateful inference refactor: split `InferenceRunner` into stateless/stateful/overflow paths, instructions now arrays, Apple Transcript helpers centralized; Apple stateful overflow retry via transcript + summary rebuild; runtime store holds opaque sessions only.

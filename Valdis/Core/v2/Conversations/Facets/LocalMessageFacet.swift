@@ -5,6 +5,7 @@ actor LocalMessageFacet {
     private struct NormalizedItem: Sendable {
         var id: UUID
         var text: String
+        var kind: MessageKind
     }
 
     private let conversationRepo: ConversationRepo
@@ -319,7 +320,7 @@ private extension LocalMessageFacet {
     private func normalize(items: [ConversationItemsCreateEvent.Item]) -> [NormalizedItem] {
         items.map { payload in
             let trimmed = payload.text.trimmingCharacters(in: .whitespacesAndNewlines)
-            return NormalizedItem(id: payload.id, text: trimmed)
+            return NormalizedItem(id: payload.id, text: trimmed, kind: payload.kind)
         }
     }
 
@@ -360,6 +361,7 @@ private extension LocalMessageFacet {
                 seq: 0,
                 isDeleted: false,
                 role: .user,
+                kind: message.kind,
                 origin: origin,
                 text: message.text,
                 createdAt: timestamp,

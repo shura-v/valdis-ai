@@ -300,6 +300,7 @@ extension InferenceRunner {
             seq: message.seq,
             isDeleted: message.isDeleted,
             role: message.role,
+            kind: message.kind,
             text: message.text,
             createdAt: message.createdAt,
             updatedAt: message.updatedAt

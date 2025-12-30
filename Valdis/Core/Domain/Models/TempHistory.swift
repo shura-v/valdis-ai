@@ -237,6 +237,7 @@ extension TempMessageSnapshot {
             seq: seq,
             isDeleted: isDeleted,
             role: role,
+            kind: .chat,
             origin: origin,
             text: text,
             createdAt: createdAt,
