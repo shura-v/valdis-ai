@@ -121,6 +121,60 @@ final class AppleStatefulPromptAssemblerTests: XCTestCase {
         let callCount = await counter.value()
         XCTAssertEqual(callCount, 0)
     }
+
+    func testReuseSkipsSummarizerAndReturnsLatestUser() async {
+        let conversationId = UUID()
+        let inferenceId = UUID()
+        let runtimeStore = ConversationRuntimeStore()
+        await runtimeStore.setActive(conversationId: conversationId, inferenceId: inferenceId)
+        await runtimeStore.setConversationSession(FakeStatefulSession(), for: conversationId)
+
+        let summarizeCalls = CancellationRecorder()
+        let assembler = AppleStatefulPromptAssembler(
+            runtimeStore: runtimeStore,
+            promptOrchestrator: .init(promptTemplates: .testValue),
+            promptConfigResolver: { _, _ in PromptOrchestratorConfig(contextWindowTokens: 1024) },
+            languageResolver: { "en" },
+            summarize: { _, _ in
+                await summarizeCalls.increment()
+                return "UNUSED"
+            }
+        )
+
+        let now = Date(timeIntervalSince1970: 0)
+        let history: [MessageSnapshot] = [
+            makeMessage(conversationId: conversationId, role: .user, text: "hi", seq: 0, date: now),
+            makeMessage(conversationId: conversationId, role: .assistant, text: "hello", seq: 1, date: now),
+            makeMessage(conversationId: conversationId, role: .user, text: " latest ", seq: 2, date: now)
+        ]
+
+        let request = InferenceRequest(
+            session: SessionState(
+                capability: .llm,
+                provider: makeAppleProvider(),
+                phase: .connected,
+                failure: nil,
+                inventory: [],
+                supportedLanguages: nil
+            ),
+            conversationId: conversationId,
+            model: "test",
+            params: nil,
+            history: history,
+            promptMode: .text
+        )
+
+        let prompt = await assembler.assembleStatefulPrompt(
+            for: request,
+            mode: .text,
+            inferenceId: inferenceId
+        )
+
+        XCTAssertNil(prompt?.instructions)
+        XCTAssertEqual(prompt?.userText, "latest")
+        let summarizeCount = await summarizeCalls.value()
+        XCTAssertEqual(summarizeCount, 0)
+    }
 }
 
 private actor SummaryCapture {
@@ -184,3 +238,5 @@ private func transcriptEntries(_ transcript: Transcript?) throws -> [(role: Stri
         return (role: role, text: text)
     }
 }
+
+private final class FakeStatefulSession: StatefulSession, @unchecked Sendable {}
