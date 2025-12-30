@@ -10,15 +10,25 @@ final class AppleStatefulPromptAssemblerTests: XCTestCase {
         await runtimeStore.setActive(conversationId: conversationId, inferenceId: inferenceId)
 
         let capture = SummaryCapture()
-        let assembler = AppleStatefulPromptAssembler(
-            runtimeStore: runtimeStore,
-            promptOrchestrator: .init(promptTemplates: .testValue),
-            promptConfigResolver: { _, _ in PromptOrchestratorConfig(contextWindowTokens: 1024) },
+        let promptOrchestrator = PromptOrchestrator(promptTemplates: .testValue)
+        let promptConfigResolver: @Sendable (_ provider: ProviderSnapshot?, _ params: LLMParams?) -> PromptOrchestratorConfig? = { _, _ in
+            PromptOrchestratorConfig(contextWindowTokens: 1024)
+        }
+        let summarizer = AppleSummarizer(
+            promptOrchestrator: promptOrchestrator,
+            promptConfigResolver: promptConfigResolver,
             languageResolver: { "en" },
-            summarize: { transcript, prompt in
+            summarizeClosure: { transcript, prompt in
                 await capture.record(transcript: transcript, prompt: prompt)
                 return "SUMMARY0"
             }
+        )
+        let assembler = AppleStatefulPromptAssembler(
+            runtimeStore: runtimeStore,
+            promptOrchestrator: promptOrchestrator,
+            promptConfigResolver: promptConfigResolver,
+            languageResolver: { "en" },
+            summarizer: summarizer
         )
 
         let now = Date(timeIntervalSince1970: 0)
@@ -80,15 +90,25 @@ final class AppleStatefulPromptAssemblerTests: XCTestCase {
         await runtimeStore.setActive(conversationId: conversationId, inferenceId: inferenceId)
 
         let counter = CancellationRecorder()
-        let assembler = AppleStatefulPromptAssembler(
-            runtimeStore: runtimeStore,
-            promptOrchestrator: .init(promptTemplates: .testValue),
-            promptConfigResolver: { _, _ in PromptOrchestratorConfig(contextWindowTokens: 1024) },
+        let promptOrchestrator = PromptOrchestrator(promptTemplates: .testValue)
+        let promptConfigResolver: @Sendable (_ provider: ProviderSnapshot?, _ params: LLMParams?) -> PromptOrchestratorConfig? = { _, _ in
+            PromptOrchestratorConfig(contextWindowTokens: 1024)
+        }
+        let summarizer = AppleSummarizer(
+            promptOrchestrator: promptOrchestrator,
+            promptConfigResolver: promptConfigResolver,
             languageResolver: { "en" },
-            summarize: { _, _ in
+            summarizeClosure: { _, _ in
                 await counter.increment()
                 return "UNUSED"
             }
+        )
+        let assembler = AppleStatefulPromptAssembler(
+            runtimeStore: runtimeStore,
+            promptOrchestrator: promptOrchestrator,
+            promptConfigResolver: promptConfigResolver,
+            languageResolver: { "en" },
+            summarizer: summarizer
         )
 
         let now = Date(timeIntervalSince1970: 0)
@@ -136,15 +156,25 @@ final class AppleStatefulPromptAssemblerTests: XCTestCase {
         await runtimeStore.setActive(conversationId: conversationId, inferenceId: inferenceId)
 
         let summarizeCalls = CancellationRecorder()
-        let assembler = AppleStatefulPromptAssembler(
-            runtimeStore: runtimeStore,
-            promptOrchestrator: .init(promptTemplates: .testValue),
-            promptConfigResolver: { _, _ in PromptOrchestratorConfig(contextWindowTokens: 1024) },
+        let promptOrchestrator = PromptOrchestrator(promptTemplates: .testValue)
+        let promptConfigResolver: @Sendable (_ provider: ProviderSnapshot?, _ params: LLMParams?) -> PromptOrchestratorConfig? = { _, _ in
+            PromptOrchestratorConfig(contextWindowTokens: 1024)
+        }
+        let summarizer = AppleSummarizer(
+            promptOrchestrator: promptOrchestrator,
+            promptConfigResolver: promptConfigResolver,
             languageResolver: { "en" },
-            summarize: { _, _ in
+            summarizeClosure: { _, _ in
                 await summarizeCalls.increment()
                 return "UNUSED"
             }
+        )
+        let assembler = AppleStatefulPromptAssembler(
+            runtimeStore: runtimeStore,
+            promptOrchestrator: promptOrchestrator,
+            promptConfigResolver: promptConfigResolver,
+            languageResolver: { "en" },
+            summarizer: summarizer
         )
 
         let now = Date(timeIntervalSince1970: 0)
@@ -246,15 +276,25 @@ final class AppleStatefulPromptAssemblerTests: XCTestCase {
         await runtimeStore.setConversationSession(FakeStatefulSession(), for: conversationId)
 
         let summarizeCalls = CancellationRecorder()
-        let assembler = AppleStatefulPromptAssembler(
-            runtimeStore: runtimeStore,
-            promptOrchestrator: .init(promptTemplates: .testValue),
-            promptConfigResolver: { _, _ in PromptOrchestratorConfig(contextWindowTokens: 1024) },
+        let promptOrchestrator = PromptOrchestrator(promptTemplates: .testValue)
+        let promptConfigResolver: @Sendable (_ provider: ProviderSnapshot?, _ params: LLMParams?) -> PromptOrchestratorConfig? = { _, _ in
+            PromptOrchestratorConfig(contextWindowTokens: 1024)
+        }
+        let summarizer = AppleSummarizer(
+            promptOrchestrator: promptOrchestrator,
+            promptConfigResolver: promptConfigResolver,
             languageResolver: { "en" },
-            summarize: { _, _ in
+            summarizeClosure: { _, _ in
                 await summarizeCalls.increment()
                 return "UNUSED"
             }
+        )
+        let assembler = AppleStatefulPromptAssembler(
+            runtimeStore: runtimeStore,
+            promptOrchestrator: promptOrchestrator,
+            promptConfigResolver: promptConfigResolver,
+            languageResolver: { "en" },
+            summarizer: summarizer
         )
 
         let now = Date(timeIntervalSince1970: 0)
