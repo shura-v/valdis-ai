@@ -410,7 +410,7 @@ private struct ChatConversationTCARenderer: View {
             temp: tempMessages
         )
 
-        let visibleSnapshots = snapshots.filter { $0.isDeleted == false }
+        let visibleSnapshots = snapshots.filter { $0.isDeleted == false && $0.kind == .chat }
         let isEditing = editingMessageId != nil
         let lastVisibleMessage = visibleSnapshots.last
         let isLastUserMessage = lastVisibleMessage?.role == .user
