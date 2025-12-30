@@ -84,6 +84,13 @@ extension InferenceRunner {
             return nil
         }
 
+        let summarizer = overflowSummarizer ?? AppleSummarizer(
+            promptOrchestrator: promptOrchestrator,
+            promptConfigResolver: promptConfigResolver,
+            languageResolver: languageResolver,
+            logger: logger
+        )
+
         let context: StatefulTranscriptContext
         do {
             context = try await inferenceSessions.withActiveLlmSession(
@@ -116,14 +123,7 @@ extension InferenceRunner {
             ) ?? []
         }
 
-        let summarizer = AppleSummarizer(
-            promptOrchestrator: promptOrchestrator,
-            promptConfigResolver: promptConfigResolver,
-            languageResolver: languageResolver,
-            logger: logger
-        )
-
-        guard let summaryText = await summarizer.summarize(
+        guard let summaryText = await summarizer.summarizeHistory(
             conversationId: request.conversationId,
             systemPrompts: summarizerSystemPrompts,
             history: context.history,
@@ -186,7 +186,7 @@ extension InferenceRunner {
                 conversationID: request.conversationId,
                 responseID: responseId,
                 userText: latestUser.content
-            )
-        }
+        )
     }
+}
 }
