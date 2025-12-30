@@ -6,6 +6,7 @@ This file stays intentionally small. Each subsystem has its own note inside `doc
 
 - [`sessions.md`](architecture/sessions.md) – capability session registry, leasing rules, phase/state transitions, and how reducers observe them.
 - [`inference.md`](architecture/inference.md) – local vs server-backed inference flows, facets, responses, and `InferenceRunner` behaviour.
+- [`stateful-llm.md`](stateful-llm.md) – Apple stateful flow: summary init, overflow retry, and session reuse rules.
 - [`history.md`](architecture/history.md) – durable/temp history, sync phases, and chat restart rules.
 - [`setup.md`](architecture/setup.md) & [`setup-deep-dive.md`](architecture/setup-deep-dive.md) – provider onboarding, `SetupAggregator`, readiness snapshots, and how setup tabs/onboarding consume them.
 - [`cancel-active.md`](architecture/cancel-active.md) – cancellation + resume semantics, including chat supersede rules.

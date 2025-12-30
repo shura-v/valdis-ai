@@ -61,5 +61,4 @@
 - [x] Контракт stateful session (reuse): при reuse отправляем **только новый текст user** (без `User:`/`Assistant:` и без реплея history), инструкции задают контекст; reuse только при совпадении instructions, иначе новая session.
   - Reuse в store: одна session на conversationId; если меняем инструкции — явно делаем `clearRuntime` перед пересозданием. Summarizer session не кешируется, создаётся заново при каждом summary.
 - [x] Summary checkpoint не храним: память/инструкции живут в Apple session; стор не дублирует summary.
-- [ ] Дальнейшие шаги (Transcript init, overflow retry, trimming/тесты, стратегия при редактировании) ведём в отдельных задачах:
-  - `docs/tasks/foundation-models-refactor.md`
+- [ ] Follow-up: редактирование/стратегия summary — отдельная задача (`docs/tasks/foundation-models-followup.md`).
