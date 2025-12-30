@@ -317,6 +317,10 @@ private extension AppleFoundationLlmCapability {
     }
 
     func isContextWindowExceeded(_ error: Error) -> Bool {
+        if let generationError = error as? LanguageModelSession.GenerationError,
+           case .exceededContextWindowSize = generationError {
+            return true
+        }
         let description = String(describing: error).lowercased()
         return description.contains("context")
             && (description.contains("length") || description.contains("window"))
