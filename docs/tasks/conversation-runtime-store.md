@@ -57,18 +57,9 @@
   - Stateful (Apple `LanguageModelSession`): оркестратор нужен только для `instructions = system + summary` (тримминг внутри оркестратора). В `streamResponse(to:)` уходит **только текущий user text**, без ролей и без истории, как при новой, так и при реюзе сессии.
   - Stateless (Ollama): оркестратор строит полный `PromptEnvelope` с history/summary (тримминг), capability конвертирует его в массив сообщений и шлёт целиком.
 - [x] Summary init (stateful): первый user turn → summary0 в summarizer session (PromptOrchestrator, role-префиксы, trimming), новая conversation session с `system + summary0`, шлём только новый user text. Источник history/instructions — живая Apple session; не держим отдельные копии.
-- [ ] Initial session init via Transcript: собрать summary0 из `history.dropLast()` + системные промпты через оркестратор, применить тримминг по токенам; если история пустая — пропустить summarizer (summary0 = ""). Построить `Transcript` из обрезанного envelope (system → instructions, history → entries без финального summarizer чанка), инициализировать summarizer/conversation session через `LanguageModelSession(model:transcript:)`, финальный summarizer-чанк слать в `streamResponse(to:)`.
-- [ ] Initial summarize prompt builder: финальный summarizer-чунк добавляется поверх истории перед триммингом; после тримминга он не входит в Transcript, а используется как prompt для summarizer session.
 - [x] Overflow: детект и ветка в runner/capability (exceededContextWindowSize) без пересчёта.
-- [ ] Overflow (вынести в отдельную задачу, часть 2): извлечь instructions + transcript (минус упавший user) из живой Apple session; summary1 через оркестратор (тримминг, role-префиксы), clearRuntime → новая session с `system+summary1` → один retry того же user; overflow на первом turn → ошибка. Включает тримминг transcript под Apple лимит.
 - [x] Контракт stateful session (reuse): при reuse отправляем **только новый текст user** (без `User:`/`Assistant:` и без реплея history), инструкции задают контекст; reuse только при совпадении instructions, иначе новая session.
   - Reuse в store: одна session на conversationId; если меняем инструкции — явно делаем `clearRuntime` перед пересозданием. Summarizer session не кешируется, создаётся заново при каждом summary.
 - [x] Summary checkpoint не храним: память/инструкции живут в Apple session; стор не дублирует summary.
-- [ ] Тесты: покрыть stateful/stateless ветки, summary/overflow, reuse/clear.
-  - `beginRun` отменяет предыдущий Task и не даёт late-finish стереть новый run.
-  - `cancelInference` не трогает runtime/session; `clearRuntime` гасит и run, и sessions.
-  - Overflow-путь: обрезка transcript, сохранение summary, reset/recreate, retry того же user message.
-  - Reuse-путь: session переиспользуется между сообщениями (не создаётся новая на каждый запрос).
-  - Summarizer trimming (PromptOrchestrator): при пересчёте summary, если `instructions + transcript` превышают лимит контекста, оркестратор обрезает старые entries, учитывая role-префиксы, оставляя минимум последний turn; запрос в summarizer session не падает с `exceededContextWindowSize`.
-  - Summary retry after trimming: после overflow на user message и пересчёта summary с trimming, повторная отправка того же user message в новую conversation session проходит (без бесконечных ретраев).
-- [ ] Обсудить с командой стратегию summary при редактировании сообщений.
+- [ ] Дальнейшие шаги (Transcript init, overflow retry, trimming/тесты, стратегия при редактировании) ведём в отдельных задачах:
+  - `docs/tasks/foundation-models-refactor.md`
