@@ -46,8 +46,10 @@ struct AppleStatefulPromptAssembler: StatefulPromptAssembling {
         mode: PromptMode,
         inferenceId: UUID
     ) async -> StatefulPrompt? {
+        let replayHistory = historyAfterCheckpoint(from: request.history)
+
         if await runtimeStore.existingConversationSession(for: request.conversationId) != nil {
-            guard let latestUser = latestUserChunk(from: request.history) else {
+            guard let latestUser = latestUserChunk(from: replayHistory) else {
                 logger.error(
                     "Missing latest user message for stateful reuse",
                     metadata: [
@@ -65,15 +67,21 @@ struct AppleStatefulPromptAssembler: StatefulPromptAssembling {
 
         guard let baseEnvelope = await makeBasePromptEnvelope(
             for: request,
-            mode: mode
-        ) else { return nil }
-        let summaryText = await resolveInitialSummary(
-            for: request,
-            baseEnvelope: baseEnvelope,
             mode: mode,
-            inferenceId: inferenceId
-        )
-        guard let latestUser = latestUserChunk(from: request.history) else {
+            history: replayHistory
+        ) else { return nil }
+        let summaryText: String?
+        if let persisted = latestSummaryCheckpoint(from: request.history) {
+            summaryText = persisted
+        } else {
+            summaryText = await resolveInitialSummary(
+                for: request,
+                baseEnvelope: baseEnvelope,
+                mode: mode,
+                inferenceId: inferenceId
+            )
+        }
+        guard let latestUser = latestUserChunk(from: replayHistory) else {
             logger.error(
                 "Missing latest user message for stateful init",
                 metadata: [
@@ -105,10 +113,11 @@ final class AppleStatefulSessionBox: StatefulSession, @unchecked Sendable {
     }
 }
 
-private extension AppleStatefulPromptAssembler {
+extension AppleStatefulPromptAssembler {
     func makeBasePromptEnvelope(
         for request: InferenceRequest,
-        mode: PromptMode
+        mode: PromptMode,
+        history: [MessageSnapshot]
     ) async -> PromptEnvelope? {
         guard let config = resolveConfig(
             provider: request.session.provider,
@@ -119,7 +128,7 @@ private extension AppleStatefulPromptAssembler {
         return await promptOrchestrator.makeEnvelope(
             mode: mode,
             language: language,
-            history: [],
+            history: history,
             params: request.params,
             config: config
         )
@@ -195,6 +204,32 @@ private extension AppleStatefulPromptAssembler {
         let trimmed = latest.text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed.isEmpty == false else { return nil }
         return PromptChunk(role: .user, content: trimmed)
+    }
+
+    func historyAfterCheckpoint(from history: [MessageSnapshot]) -> [MessageSnapshot] {
+        guard let checkpoint = history.reversed().first(where: { $0.kind == .summaryCheckpoint }) else {
+            return history.filter { $0.kind == .chat }
+        }
+        return history.filter { snapshot in
+            guard snapshot.kind == .chat else { return false }
+            if snapshot.createdAt != checkpoint.createdAt {
+                return snapshot.createdAt > checkpoint.createdAt
+            }
+            if snapshot.seq != checkpoint.seq {
+                return snapshot.seq > checkpoint.seq
+            }
+            return snapshot.id.uuidString.lowercased() > checkpoint.id.uuidString.lowercased()
+        }
+    }
+
+    func latestSummaryCheckpoint(from history: [MessageSnapshot]) -> String? {
+        let trimmed = history
+            .reversed()
+            .first(where: { $0.kind == .summaryCheckpoint })?
+            .text
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let trimmed, trimmed.isEmpty == false else { return nil }
+        return trimmed
     }
 
     func makeInstructions(
