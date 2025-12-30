@@ -34,10 +34,19 @@ extension InferenceRunner {
         }
 
         if let summary = statefulPrompt.summary {
-            await persistSummaryCheckpoint(
-                conversationId: request.conversationId,
-                text: summary
-            )
+            let trimmedSummary = summary.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmedSummary.isEmpty == false {
+                let alreadyPersisted = request.history.contains { snapshot in
+                    snapshot.kind == .summaryCheckpoint
+                        && snapshot.text.trimmingCharacters(in: .whitespacesAndNewlines) == trimmedSummary
+                }
+                if alreadyPersisted == false {
+                    await persistSummaryCheckpoint(
+                        conversationId: request.conversationId,
+                        text: trimmedSummary
+                    )
+                }
+            }
         }
 
         var startMetadata: Logger.Metadata = [

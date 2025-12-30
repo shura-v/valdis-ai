@@ -186,7 +186,7 @@ extension InferenceRunner {
                 conversationID: request.conversationId,
                 responseID: responseId,
                 userText: latestUser.content
-        )
+            )
+        }
     }
-}
 }
