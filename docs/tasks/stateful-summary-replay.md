@@ -21,11 +21,11 @@
 - Везде фильтруем `kind == .chat` при сборке transcript; summary/safety остаются только в instructions.
 
 ## Checklist
-- [ ] Добавить поиск последнего `summaryCheckpoint` при init stateful-сессии; настраивать instructions с system + summary + safety.
-- [ ] Собирать transcript из chat-истории после чекпоинта (или всей истории, если чекпоинта нет) с существующим trimming.
-- [ ] Сохранить текущую overflow-ветку: пересчёт summary, запись checkpoint, reset + retry.
-- [ ] Гарантировать фильтрацию по `kind == .chat` при реплее, исключая summary/safety из transcript.
-- [ ] Добавить покрытие: нет checkpoint → реплей всей истории; есть checkpoint → реплей хвоста; overflow → новый checkpoint → следующий старт без полного реплея.
+- [x] Добавить поиск последнего `summaryCheckpoint` при init stateful-сессии; настраивать instructions с system + summary + safety.
+- [x] Собирать transcript из chat-истории после чекпоинта (или всей истории, если чекпоинта нет) с существующим trimming.
+- [x] Сохранить текущую overflow-ветку: пересчёт summary, запись checkpoint, reset + retry.
+- [x] Гарантировать фильтрацию по `kind == .chat` при реплее, исключая summary/safety из transcript.
+- [x] Добавить покрытие: нет checkpoint → реплей всей истории; есть checkpoint → реплей хвоста; overflow → новый checkpoint → следующий старт без полного реплея.
 
 ## Acceptance
 - Stateful-сессия стартует с инструкциями из последнего сохранённого summary и safety, а transcript содержит только чат после этого checkpoint (или всю чат-историю, если чекпоинта нет).
