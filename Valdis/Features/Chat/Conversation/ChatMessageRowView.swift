@@ -80,8 +80,8 @@ struct ChatMessageRowView: View {
 
                 VStack {
                     markdown(message.text)
-                        .padding(.vertical, 8)
-                        .padding(.horizontal, 12)
+                        .padding(.vertical, 10)
+                        .padding(.horizontal, 16)
                         .background(
                             GeometryReader { proxy in
                                 Color.clear
@@ -106,7 +106,7 @@ struct ChatMessageRowView: View {
                 .padding(0)
                 .fixedSize(horizontal: false, vertical: true)
                 .background(.gray.opacity(0.2))
-                .cornerRadius(12)
+                .cornerRadius(16)
                 .frame(maxWidth: maxWidth, alignment: .trailing)
             }
         }
