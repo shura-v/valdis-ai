@@ -2,7 +2,7 @@ import Foundation
 import FoundationModels
 import Logging
 
-struct AppleSummarizer {
+struct AppleSummarizer: Sendable {
     private let promptOrchestrator: PromptOrchestrator
     private let promptConfigResolver:
         @Sendable (_ provider: ProviderSnapshot?, _ params: LLMParams?) -> PromptOrchestratorConfig?
@@ -28,16 +28,28 @@ struct AppleSummarizer {
         self.logger = logger
     }
 
-    func summarize(
+    func summarizeHistory(
         transcript: Transcript,
         prompt: String = AppleStatefulPromptAssembler.summarizerPrompt
-    ) async throws -> String {
-        try await summarizeClosure(transcript, prompt)
+    ) async -> String? {
+        do {
+            return try await summarizeClosure(transcript, prompt)
+        } catch is CancellationError {
+            return nil
+        } catch {
+            logger.error(
+                "Failed to generate summary",
+                metadata: [
+                    "error": .string(String(describing: error))
+                ]
+            )
+            return nil
+        }
     }
 
-    func summarize(
+    func summarizeHistory(
         conversationId: UUID,
-        history: [MessageSnapshot],
+        snapshots: [MessageSnapshot],
         mode: PromptMode,
         params: LLMParams?,
         provider: ProviderSnapshot?,
@@ -45,7 +57,7 @@ struct AppleSummarizer {
     ) async -> String? {
         guard let envelope = await trimmedEnvelope(
             conversationId: conversationId,
-            history: history,
+            history: snapshots,
             mode: mode,
             params: params,
             provider: provider
@@ -60,23 +72,13 @@ struct AppleSummarizer {
         ) else {
             return nil
         }
-        do {
-            return try await summarize(transcript: transcript)
-        } catch is CancellationError {
-            return nil
-        } catch {
-            logger.error(
-                "Failed to generate summary",
-                metadata: [
-                    "conversationId": .string(conversationId.uuidString),
-                    "error": .string(String(describing: error))
-                ]
-            )
-            return nil
-        }
+        return await summarizeHistory(
+            transcript: transcript,
+            prompt: AppleStatefulPromptAssembler.summarizerPrompt
+        )
     }
 
-    func summarize(
+    func summarizeHistory(
         conversationId: UUID,
         systemPrompts: [PromptChunk],
         history: [PromptChunk],
@@ -103,20 +105,10 @@ struct AppleSummarizer {
         ) else {
             return nil
         }
-        do {
-            return try await summarize(transcript: transcript)
-        } catch is CancellationError {
-            return nil
-        } catch {
-            logger.error(
-                "Failed to generate summary",
-                metadata: [
-                    "conversationId": .string(conversationId.uuidString),
-                    "error": .string(String(describing: error))
-                ]
-            )
-            return nil
-        }
+        return await summarizeHistory(
+            transcript: transcript,
+            prompt: AppleStatefulPromptAssembler.summarizerPrompt
+        )
     }
 }
 

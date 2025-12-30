@@ -145,9 +145,9 @@ extension AppleStatefulPromptAssembler {
         let historyForSummary = Array(request.history.dropLast())
         if historyForSummary.isEmpty { return nil }
 
-        guard let summaryText = await summarizer.summarize(
+        guard let summaryText = await summarizer.summarizeHistory(
             conversationId: request.conversationId,
-            history: historyForSummary,
+            snapshots: historyForSummary,
             mode: mode,
             params: request.params,
             provider: request.session.provider,

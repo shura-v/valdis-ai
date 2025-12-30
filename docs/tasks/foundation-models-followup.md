@@ -26,9 +26,9 @@
 - [x] Нужно ли хранить/кодировать summary чекпоинты отдельно от session?
   - Нет: продолжаем хранить их как `Message` c `kind = summaryCheckpoint`, `role = assistant` в БД и слать через WS. Session собирает инструкции из последнего чекпоинта без отдельного хранилища.
 
-- [ ] Источник истории для overflow (Apple vs. унификация с Ollama):
-  - Текущий контракт: для Apple overflow берём живой transcript session (точный контекст после внутреннего trimming/guardrails), чтобы не возвращать в prompt то, что уже выкинула модель.
-  - Для унификации с Ollama можно добавить fallback: если живой transcript недоступен, берём хвост истории из БД (`kind == .chat`, `isSoftDeleted == false`) через общий helper с тем же trimming (PromptOrchestrator) и используем его в summarizer. Основной путь для Apple остаётся transcript-first, чтобы не реинтро overflow из “сырой” истории.***
+- [x] Источник истории для overflow (Apple vs. унификация с Ollama):
+  - Для Apple overflow используем только живой transcript stateful-сессии; если контекст недоступен — abort (без фолбэка).
+  - Для других провайдеров вызываем явный метод `summarizeHistory(snapshots:)` с триммингом истории; никакого автоматического фолбэка между источниками.***
 
 - [ ] Превентивный summary до overflow:
   - Рассмотреть проактивный пересчёт summary, если по нашему trimming/оценке токенов следующее сообщение/реплей хвоста уже не влезет в contextWindowTokens. Цель — избегать явного overflow-исключения и сократить двойной прогон (overflow + retry). Важно учесть расхождение между грубой оценкой (PromptOrchestrator) и реальным лимитом `LanguageModelSession`, и не делать “лишние” summary в коротких диалогах.***
