@@ -74,7 +74,12 @@ final class OverflowRetryTests: XCTestCase {
         )
         XCTAssertEqual(
             instructions,
-            ["GLOBAL_PROMPT", "TEXT_PROMPT", "SUMMARY_NEW"]
+            [
+                "GLOBAL_PROMPT",
+                "TEXT_PROMPT",
+                "SUMMARY_NEW",
+                "If the conversation transcript contradicts the summary, trust the transcript; the summary may be incomplete."
+            ]
         )
     }
 
@@ -109,6 +114,58 @@ final class OverflowRetryTests: XCTestCase {
         )
         XCTAssertNil(systemPrompts)
     }
+
+    func testPersistSummaryCheckpointStoresAndEmits() async throws {
+        let storage = try Storage.makeInMemoryTestStorage()
+        let conversationRepo = storage.conversations
+        let messageRepo = storage.messages
+        let emitter = CapturingEventEmitter()
+        let timestamp = Date(timeIntervalSince1970: 123)
+
+        let runner = InferenceRunner(
+            conversationRepo: conversationRepo,
+            messageRepo: messageRepo,
+            runtimeStore: ConversationRuntimeStore(),
+            eventEmitter: emitter,
+            idGenerator: .deterministic,
+            dateProvider: DateProvider(now: { timestamp }),
+            promptOrchestrator: PromptOrchestrator(promptTemplates: .testValue),
+            promptConfigResolver: { provider, _ in
+                guard provider != nil else { return nil }
+                return PromptOrchestratorConfig(
+                    contextWindowTokens: 8,
+                    tokenizer: .init { _ in 1 }
+                )
+            },
+            languageResolver: { "en" },
+            statefulPromptAssembler: StatefulPromptAssemblerPassthrough()
+        )
+
+        let conversationId = UUID()
+        try await conversationRepo.create(
+            id: conversationId,
+            createdAt: timestamp,
+            state: .idle
+        )
+
+        await runner.persistSummaryCheckpoint(
+            conversationId: conversationId,
+            text: "  SUMMARY  "
+        )
+
+        let stored = try await messageRepo.latestMessages(
+            conversationId: conversationId,
+            limit: 1
+        ).first
+        XCTAssertEqual(stored?.kind, .summaryCheckpoint)
+        XCTAssertEqual(stored?.role, .assistant)
+        XCTAssertEqual(stored?.text, "SUMMARY")
+        XCTAssertEqual(stored?.createdAt, timestamp)
+
+        let emitted = await emitter.createdMessages().first
+        XCTAssertEqual(emitted?.kind, .summaryCheckpoint)
+        XCTAssertEqual(emitted?.text, "SUMMARY")
+    }
 }
 
 private func makeTranscript(system: [String], history: [PromptChunk]) throws -> Transcript {
@@ -130,6 +187,23 @@ private func makeConversationRepo() -> ConversationRepo {
 private func makeMessageRepo() -> MessageRepo {
     let storage = try! Storage.makeInMemoryTestStorage()
     return storage.messages
+}
+
+private actor CapturingEventEmitter: RealtimeEventEmitting {
+    private var created: [MessageDTO] = []
+
+    func sendMessageIgnored(id: UUID) async {}
+    func sendMessageCreated(_ dto: MessageDTO, conversationId: UUID) async throws {
+        created.append(dto)
+    }
+    func sendMessageUpdated(_ dto: MessageDTO, conversationId: UUID) async throws {}
+    func sendConversationStateChanged(_ dto: ConversationDTO) async {}
+    func broadcastToAllConnections(_ event: any RealtimeEvent) async {}
+    func sendError(msg: String, ws: WebSocket?, conversationId: UUID?, details: [String: String]) async {}
+
+    func createdMessages() -> [MessageDTO] {
+        created
+    }
 }
 
 private struct NoopEventEmitter: RealtimeEventEmitting {

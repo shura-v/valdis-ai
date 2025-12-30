@@ -183,6 +183,7 @@ extension PromptOrchestrator {
         chunks.reserveCapacity(history.count)
 
         for snapshot in history {
+            guard snapshot.kind == .chat else { continue }
             let trimmed = snapshot.text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard trimmed.isEmpty == false else { continue }
             switch snapshot.role {
