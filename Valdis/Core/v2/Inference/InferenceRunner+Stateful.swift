@@ -56,11 +56,23 @@ extension InferenceRunner {
             capability: .llm
         ) { session in
             if let instructions = statefulPrompt.instructions {
+                self.logger.debug(
+                    "(Inference) (stateful-init) instructions",
+                    metadata: [
+                        "instructions": .string(instructions.joined(separator: " | "))
+                    ]
+                )
                 try await session.ensureStatefulSession(
                     conversationID: request.conversationId,
                     instructions: instructions
                 )
             }
+            self.logger.debug(
+                "(Inference) (stateful-turn) user prompt",
+                metadata: [
+                    "prompt": .string(statefulPrompt.userText)
+                ]
+            )
             return try await session.sendStatefulTurn(
                 conversationID: request.conversationId,
                 responseID: responseId,
@@ -140,6 +152,12 @@ extension InferenceRunner {
         from session: LanguageModelSession,
         prompt: String
     ) async throws -> String {
+        logger.debug(
+            "(Inference) (summarize) streamResponse start",
+            metadata: [
+                "prompt": .string(prompt)
+            ]
+        )
         let responseStream = session.streamResponse(
             to: prompt,
             options: GenerationOptions()
@@ -152,6 +170,13 @@ extension InferenceRunner {
         guard latestContent.isEmpty == false else {
             throw ProviderError.operationFailed("Response stream returned no content")
         }
+        logger.debug(
+            "(Inference) (summarize) streamResponse completed",
+            metadata: [
+                "prompt": .string(prompt),
+                "response": .string(latestContent)
+            ]
+        )
         return latestContent
     }
 

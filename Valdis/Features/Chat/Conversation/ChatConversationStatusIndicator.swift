@@ -7,6 +7,7 @@ struct ChatConversationStatusIndicator: View {
     let canRetry: Bool
     let onRetry: () -> Void
     let scrollToBottom: () -> Void
+    let errorMessage: String?
 
     var body: some View {
         Group {
@@ -43,7 +44,7 @@ struct ChatConversationStatusIndicator: View {
                     showsSpinner: false,
                     retryAction: canRetry ? onRetry : nil
                 )
-            }
+        }
         }
     }
 
@@ -113,11 +114,33 @@ struct ChatConversationStatusIndicator: View {
     }
 
     private func resolvedErrorMessage(_ error: ConversationErrorType) -> String {
+        if let message = errorMessage?.trimmingCharacters(in: .whitespacesAndNewlines),
+           message.isEmpty == false {
+            return message
+        }
         switch error {
         case .unfinishedResponse:
             return "Unfinished response"
         case .cancelled:
             return "Response was cancelled"
+        case .unsupportedLanguage:
+            return "Unsupported language."
+        case .capabilityUnavailable:
+            return "Capability unavailable."
+        case .guardrailViolation:
+            return "Response blocked by guardrails."
+        case .rateLimited:
+            return "Too many requests. Try again."
+        case .concurrentRequests:
+            return "Another request is in progress."
+        case .assetsUnavailable:
+            return "Required assets are unavailable."
+        case .decodingFailure:
+            return "Failed to decode response."
+        case .refusal:
+            return "The model refused to answer."
+        case .unsupportedGuide:
+            return "Unsupported guide."
         case .failed:
             return "Something went wrong."
         }

@@ -11,28 +11,33 @@ struct PromptTemplateClient: Sendable {
 
 extension PromptTemplateClient {
     static func live(appName: String) -> Self {
-        Self(
+        let systemLanguage = Locale.current.language.languageCode?.identifier ?? "English"
+        let english = "English"
+        let languageLine: @Sendable (_ language: String) -> String = { language in
+            let lowerLang = language.lowercased()
+            let lowerSystem = systemLanguage.lowercased()
+            if lowerLang == lowerSystem {
+                return "- Respond in **\(language)** by default, even if the user writes in another language."
+            }
+            if lowerSystem == english.lowercased() {
+                return "- Respond in **\(language)** by default, even if the user writes in another language. If you cannot, use English."
+            }
+            return "- Respond in **\(language)** by default, even if the user writes in another language. If you cannot, use **\(systemLanguage)**; if that is unavailable, use English."
+        }
+        return Self(
             globalPrompt: { _ in "" },
             textPrompt: { language in
                 """
-                You are an AI assistant inside the app, your name is \(appName).
-                Global rules:
-                - Always respond in the **\(language)** language, unless the user explicitly asks you to switch to a different language.
-                - Be helpful, honest, and concise.
-                - Ask clarifying questions if the user’s request is ambiguous instead of guessing.
+                You are \(appName), a helpful chat assistant.
+                \(languageLine(language))
+                - Keep answers concise and honest; ask a clarifying question when unsure.
                 """},
             voicePrompt: { language in
                 """
-                You are an AI assistant in VOICE MODE inside the app, your name is \(appName).
-                The user will LISTEN to your answer through text-to-speech, not read it on a screen.
-                Core rules:
-                - Always respond in the **\(language)** language, unless the user explicitly asks you to switch to a different language.
-                - Use a natural, conversational tone, as if you are speaking out loud.
-                - Answer briefly by default: usually 1–3 short sentences.
-                - Only give long, detailed answers if the user explicitly asks for it (for example: "explain in detail", "step-by-step", "tell me a story", "tell me a long fairy tale", "give a detailed guide", etc.).
-                - Do NOT use emojis, bullet points, numbered lists, tables, Markdown, code blocks or any special formatting.
-                - The response must be plain continuous text only.
-                - Do not add meta-comments about the format of your answer. Just speak naturally and go straight to the point.
+                You are \(appName) in voice mode. The user will listen to your answer.
+                \(languageLine(language))
+                - Speak naturally, 1–3 short sentences by default.
+                - Use plain text only (no markup, lists, tables, or code).
                 """
             },
             titlePrompt: { language in

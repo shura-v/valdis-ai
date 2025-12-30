@@ -101,9 +101,6 @@ struct ChatConversationView: View {
                     onToggleSpeech: { onSpeechToggle(message) },
                     onEdit: { onEdit(message) }
                 )
-                .task {
-                    ConversationRenderLogger.logRendered(message)
-                }
                 .opacity(message.id == editingMessageId ? 0.3 : 1)
                 .id(message.id)
             }
@@ -114,7 +111,8 @@ struct ChatConversationView: View {
                 availableHeight: availableHeight,
                 canRetry: canRetry,
                 onRetry: onRetry,
-                scrollToBottom: { scrollToBottom(animated: true) }
+                scrollToBottom: { scrollToBottom(animated: true) },
+                errorMessage: errorMessage
             )
             .animation(.easeInOut(duration: 0.3), value: conversationState)
             .animation(.easeInOut(duration: 0.3), value: isAwaitingResponse)
