@@ -618,7 +618,7 @@ struct RealValdisApp: App {
                         serverSetupStore: serverSetupStore,
                         alertStore: alertStore
                     )
-                        .frame(minWidth: 600, minHeight: 400)
+                    .frame(minWidth: 600, minHeight: 400)
                 }
             }
             Settings {
@@ -640,26 +640,26 @@ struct RealValdisApp: App {
                         serverSetupStore: serverSetupStore,
                         alertStore: alertStore
                     )
-                        .fullScreenCover(isPresented: $setupPresentation.isSheetPresented) {
-                            NavigationStack {
-                                applyAppEnvironment {
-                                    SetupTabsView(
-                                        store: setupTabsStore,
-                                        appSettingsStore: appSettingsStore,
-                                        serverSetupStore: serverSetupStore
-                                    )
-                                        .presentationDetents([.medium, .large])
-                                }
-                                .navigationTitle("Assemble the squad")
-                                .navigationBarTitleDisplayMode(.inline)
-                                .toolbar {
-                                    ToolbarItem(placement: .topBarTrailing) {
-                                        Button("Done") { setupPresentation.handleDismiss() }
-                                    }
+                    .fullScreenCover(isPresented: $setupPresentation.isSheetPresented) {
+                        NavigationStack {
+                            applyAppEnvironment {
+                                SetupTabsView(
+                                    store: setupTabsStore,
+                                    appSettingsStore: appSettingsStore,
+                                    serverSetupStore: serverSetupStore
+                                )
+                                .presentationDetents([.medium, .large])
+                            }
+                            .navigationTitle("Assemble the squad")
+                            .navigationBarTitleDisplayMode(.inline)
+                            .toolbar {
+                                ToolbarItem(placement: .topBarTrailing) {
+                                    Button("Done") { setupPresentation.handleDismiss() }
                                 }
                             }
                         }
-                        .frame(maxHeight: .infinity)
+                    }
+                    .frame(maxHeight: .infinity)
                 }
             }
         #endif
@@ -717,7 +717,9 @@ private func makePayloadLimitAlert(for block: RealtimeBlock) -> AlertDescriptor 
         messageParts.append(closeDetail)
     }
 
-    messageParts.append("Lower the realtime payload limit slider in LLM provider settings to force smaller chunks, then retry.")
+    messageParts.append(
+        "Lower the realtime payload limit slider in LLM provider settings to force smaller chunks, then retry."
+    )
 
     return AlertDescriptor(
         title: "Realtime payload too large",
@@ -765,16 +767,19 @@ private func closeDetail(_ block: RealtimeBlock) -> String? {
 
 private func shouldShowPayloadLimitAlert(for block: RealtimeBlock) -> Bool {
     if let code = block.closeCode,
-       code == URLSessionWebSocketTask.CloseCode.messageTooBig.rawValue {
+        code == URLSessionWebSocketTask.CloseCode.messageTooBig.rawValue
+    {
         return true
     }
     if let reason = block.closeReason?.lowercased(),
-       reason.contains("too large") || reason.contains("too big") {
+        reason.contains("too large") || reason.contains("too big")
+    {
         return true
     }
     if let payload = block.payloadBytes,
-       let limit = block.payloadLimitBytes,
-       payload >= limit {
+        let limit = block.payloadLimitBytes,
+        payload >= limit
+    {
         return true
     }
     return false

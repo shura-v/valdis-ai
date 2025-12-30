@@ -30,11 +30,11 @@ extension View {
 enum AppSpacing {
     static let conversationHorizontal: CGFloat = 24
 
-    static let composerContainerHorizontal: CGFloat = 16
+    static let composerContainerHorizontal: CGFloat = 8
     #if os(iOS)
         static let composerContainerBottom: CGFloat = 0
     #else
-        static let composerContainerBottom: CGFloat = 16
+        static let composerContainerBottom: CGFloat = 8
     #endif
 }
 
