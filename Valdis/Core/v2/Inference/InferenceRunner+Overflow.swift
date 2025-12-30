@@ -116,48 +116,22 @@ extension InferenceRunner {
             ) ?? []
         }
 
-        guard let summarizerEnvelope = await trimmedSummarizerEnvelope(
+        let summarizer = AppleSummarizer(
+            promptOrchestrator: promptOrchestrator,
+            promptConfigResolver: promptConfigResolver,
+            languageResolver: languageResolver,
+            logger: logger
+        )
+
+        guard let summaryText = await summarizer.summarize(
             conversationId: request.conversationId,
             systemPrompts: summarizerSystemPrompts,
             history: context.history,
             mode: request.promptMode,
             params: request.params,
-            provider: request.session.provider
-        ) else {
-            return nil
-        }
-
-        guard let summarizerTranscript = transcript(
-            systemPrompts: summarizerSystemPrompts,
-            history: summarizerEnvelope.history,
+            provider: request.session.provider,
             dropLastHistoryEntry: true
         ) else {
-            return nil
-        }
-
-        guard let summarizerSession = makeSummarizerSession(
-            transcript: summarizerTranscript
-        ) else {
-            return nil
-        }
-
-        let summaryText: String
-        do {
-            summaryText = try await streamTextResponse(
-                from: summarizerSession,
-                prompt: AppleStatefulPromptAssembler.summarizerPrompt
-            )
-        } catch is CancellationError {
-            return nil
-        } catch {
-            logger.error(
-                "Overflow retry failed to generate summary",
-                metadata: [
-                    "conversationId": .string(request.conversationId.uuidString),
-                    "responseId": .string(responseId.uuidString),
-                    "error": .string(String(describing: error))
-                ]
-            )
             return nil
         }
 
