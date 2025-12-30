@@ -17,6 +17,7 @@ struct AppleStatefulPromptAssembler: StatefulPromptAssembling {
     private let promptOrchestrator: PromptOrchestrator
     private let promptConfigResolver: @Sendable (_ provider: ProviderSnapshot?, _ params: LLMParams?) -> PromptOrchestratorConfig?
     private let languageResolver: @Sendable () async -> String
+    private let summarize: @Sendable (_ transcript: Transcript, _ prompt: String) async throws -> String
     private let logger: Logger
 
     init(
@@ -24,12 +25,16 @@ struct AppleStatefulPromptAssembler: StatefulPromptAssembling {
         promptOrchestrator: PromptOrchestrator,
         promptConfigResolver: @escaping @Sendable (_ provider: ProviderSnapshot?, _ params: LLMParams?) -> PromptOrchestratorConfig?,
         languageResolver: @escaping @Sendable () async -> String,
+        summarize: @escaping @Sendable (_ transcript: Transcript, _ prompt: String) async throws -> String = {
+            try await AppleStatefulPromptAssembler.defaultSummarize(transcript: $0, prompt: $1)
+        },
         logger: Logger = Logger(label: "Capabilities.AppleStatefulPromptAssembler")
     ) {
         self.runtimeStore = runtimeStore
         self.promptOrchestrator = promptOrchestrator
         self.promptConfigResolver = promptConfigResolver
         self.languageResolver = languageResolver
+        self.summarize = summarize
         self.logger = logger
     }
 
@@ -143,16 +148,9 @@ private extension AppleStatefulPromptAssembler {
             return nil
         }
 
-        guard let session = await makeSummarizerSession(transcript: summarizerTranscript) else {
-            return nil
-        }
-
         let summaryText: String?
         do {
-            summaryText = try await streamTextResponse(
-                from: session,
-                prompt: Self.summarizerPrompt
-            )
+            summaryText = try await summarize(summarizerTranscript, Self.summarizerPrompt)
         } catch {
             logger.error(
                 "Failed to generate summary",
@@ -241,7 +239,7 @@ private extension AppleStatefulPromptAssembler {
         return session
     }
 
-    func streamTextResponse(
+    static func streamTextResponse(
         from session: LanguageModelSession,
         prompt: String
     ) async throws -> String {
@@ -258,6 +256,23 @@ private extension AppleStatefulPromptAssembler {
             throw ProviderError.operationFailed("Response stream returned no content")
         }
         return buffer
+    }
+
+    static func defaultSummarize(
+        transcript: Transcript,
+        prompt: String
+    ) async throws -> String {
+        guard SystemLanguageModel.default.availability == .available else {
+            throw ProviderError.capabilityUnavailable("Apple Intelligence unavailable.")
+        }
+        let session = LanguageModelSession(
+            model: SystemLanguageModel.default,
+            transcript: transcript
+        )
+        return try await streamTextResponse(
+            from: session,
+            prompt: prompt
+        )
     }
 
     func transcript(

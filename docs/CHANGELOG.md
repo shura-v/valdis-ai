@@ -5,6 +5,7 @@
 - Apple stateful path now validates Apple Intelligence availability, accumulates streamed deltas, and builds stateful instructions/summary0 via the new assembler without storing checkpoints.
 - Conversation runtime remains provider-agnostic; Apple capability no longer keeps per-conversation seq state (persisted ordering relies on timestamps).
 - Summary init checkbox closed in the runtime task; summarizer creation now guarded on model availability.
+- Apple stateful summarizer path is now testable (injectable summary generator) with coverage for initial summary0 building and empty-history skip.
 
 ## 2025-12-27 22:50 – Stateful runtime summary + reuse guardrails
 - Added summary checkpoints to `ConversationRuntimeStore` and stateful prompt assembly in `InferenceRunner`, reusing Apple `LanguageModelSession` across turns without replaying history.
