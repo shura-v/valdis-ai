@@ -89,7 +89,8 @@ struct AppleStatefulPromptAssembler: StatefulPromptAssembling {
         )
         return StatefulPrompt(
             instructions: instructionsText,
-            userText: latestUser.content
+            userText: latestUser.content,
+            summary: summaryText
         )
     }
 }
@@ -203,6 +204,12 @@ private extension AppleStatefulPromptAssembler {
         var prompts = systemPrompts
         if let summaryText, summaryText.isEmpty == false {
             prompts.append(PromptChunk(role: .system, content: summaryText))
+            prompts.append(
+                PromptChunk(
+                    role: .system,
+                    content: "If the conversation transcript contradicts the summary, trust the transcript; the summary may be incomplete."
+                )
+            )
         }
         return prompts.map(\.content)
     }

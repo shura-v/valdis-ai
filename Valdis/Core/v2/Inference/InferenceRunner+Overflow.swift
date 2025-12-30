@@ -182,9 +182,17 @@ extension InferenceRunner {
             return nil
         }
 
+        let trimmedSummary = summaryText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmedSummary.isEmpty == false {
+            await persistSummaryCheckpoint(
+                conversationId: request.conversationId,
+                text: trimmedSummary
+            )
+        }
+
         let instructionsText = makeInstructions(
             systemPrompts: baseSystemPrompts,
-            summaryText: summaryText
+            summaryText: trimmedSummary.isEmpty ? summaryText : trimmedSummary
         )
 
         await runtimeStore.clearRuntime(conversationId: request.conversationId)

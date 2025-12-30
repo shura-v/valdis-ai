@@ -53,8 +53,14 @@ final class AppleStatefulPromptAssemblerTests: XCTestCase {
         XCTAssertNotNil(prompt)
         XCTAssertEqual(
             prompt?.instructions,
-            ["GLOBAL_PROMPT", "TEXT_PROMPT", "SUMMARY0"]
+            [
+                "GLOBAL_PROMPT",
+                "TEXT_PROMPT",
+                "SUMMARY0",
+                "If the conversation transcript contradicts the summary, trust the transcript; the summary may be incomplete."
+            ]
         )
+        XCTAssertEqual(prompt?.summary, "SUMMARY0")
         XCTAssertEqual(prompt?.userText, "question")
         let recorded = await capture.values()
         XCTAssertEqual(recorded.prompt, AppleStatefulPromptAssembler.summarizerPrompt)
@@ -117,6 +123,7 @@ final class AppleStatefulPromptAssemblerTests: XCTestCase {
             prompt?.instructions,
             ["GLOBAL_PROMPT", "TEXT_PROMPT"]
         )
+        XCTAssertNil(prompt?.summary)
         XCTAssertEqual(prompt?.userText, "only user")
         let callCount = await counter.value()
         XCTAssertEqual(callCount, 0)
@@ -171,6 +178,7 @@ final class AppleStatefulPromptAssemblerTests: XCTestCase {
         )
 
         XCTAssertNil(prompt?.instructions)
+        XCTAssertNil(prompt?.summary)
         XCTAssertEqual(prompt?.userText, "latest")
         let summarizeCount = await summarizeCalls.value()
         XCTAssertEqual(summarizeCount, 0)
