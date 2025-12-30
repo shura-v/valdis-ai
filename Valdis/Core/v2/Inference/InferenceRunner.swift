@@ -45,7 +45,7 @@ enum InferenceRunnerError: Error, Equatable, Sendable {
 
 struct StatefulPrompt: Sendable {
     /// Instructions to use when creating/resetting a session. Nil means reuse existing session.
-    var instructions: String?
+    var instructions: [String]?
     /// Current user text to send.
     var userText: String
 }
@@ -59,22 +59,21 @@ protocol StatefulPromptAssembling: Sendable {
 }
 
 actor InferenceRunner: InferenceRunning {
-    private let conversationRepo: ConversationRepo
-    private let messageRepo: MessageRepo
-    private let runtimeStore: ConversationRuntimeStore
-    private let eventEmitter: any RealtimeEventEmitting
-    private let dateProvider: DateProvider
-    private let idGenerator: IdGenerator
-    private let logger: Logger
-    private let capabilitySessions: CapabilitySessionsClient
-    private let inferenceSessions: InferenceSessionsClient
-    private let promptOrchestrator: PromptOrchestrator
-    private let promptConfigResolver: @Sendable (_ provider: ProviderSnapshot?, _ params: LLMParams?) -> PromptOrchestratorConfig?
-    private let languageResolver: @Sendable () async -> String
-    private let titleGenerator: ConversationTitleGenerator?
-    private let statefulPromptAssembler: any StatefulPromptAssembling
+    let conversationRepo: ConversationRepo
+    let messageRepo: MessageRepo
+    let runtimeStore: ConversationRuntimeStore
+    let eventEmitter: any RealtimeEventEmitting
+    let idGenerator: IdGenerator
+    let logger: Logger
+    let inferenceSessions: InferenceSessionsClient
+    let promptOrchestrator: PromptOrchestrator
+    let promptConfigResolver:
+        @Sendable (_ provider: ProviderSnapshot?, _ params: LLMParams?) -> PromptOrchestratorConfig?
+    let languageResolver: @Sendable () async -> String
+    let titleGenerator: ConversationTitleGenerator?
+    let statefulPromptAssembler: any StatefulPromptAssembling
 
-    private enum PromptAssemblyMode {
+    enum PromptAssemblyMode {
         case stateful
         case stateless
     }
@@ -84,13 +83,15 @@ actor InferenceRunner: InferenceRunning {
         messageRepo: MessageRepo,
         runtimeStore: ConversationRuntimeStore,
         eventEmitter: any RealtimeEventEmitting,
-        dateProvider: DateProvider,
         idGenerator: IdGenerator,
         logger: Logger = Logger(label: "Inference.Runner"),
-        capabilitySessions: CapabilitySessionsClient = .noop,
         inferenceSessions: InferenceSessionsClient = .noop,
         promptOrchestrator: PromptOrchestrator,
-        promptConfigResolver: @escaping @Sendable (_ provider: ProviderSnapshot?, _ params: LLMParams?) -> PromptOrchestratorConfig? = { _, _ in nil },
+        promptConfigResolver:
+            @escaping @Sendable (_ provider: ProviderSnapshot?, _ params: LLMParams?) -> PromptOrchestratorConfig? = {
+                _,
+                _ in nil
+            },
         languageResolver: @escaping @Sendable () async -> String = { "en" },
         titleGenerator: ConversationTitleGenerator? = nil,
         statefulPromptAssembler: any StatefulPromptAssembling = StatefulPromptAssemblerPassthrough()
@@ -99,10 +100,8 @@ actor InferenceRunner: InferenceRunning {
         self.messageRepo = messageRepo
         self.runtimeStore = runtimeStore
         self.eventEmitter = eventEmitter
-        self.dateProvider = dateProvider
         self.idGenerator = idGenerator
         self.logger = logger
-        self.capabilitySessions = capabilitySessions
         self.inferenceSessions = inferenceSessions
         self.promptOrchestrator = promptOrchestrator
         self.promptConfigResolver = promptConfigResolver
@@ -125,149 +124,30 @@ actor InferenceRunner: InferenceRunning {
         let responseId = request.responseID ?? idGenerator.next()
         let requestId = request.requestID ?? responseId
         let replyToMessageID = request.replyToMessageID ?? requestId
-        let promptMode = request.promptMode
         let promptAssemblyMode = promptAssemblyMode(for: currentState)
         await runtimeStore.cancelInference(conversationId: request.conversationId)
         await runtimeStore.setActive(
             conversationId: request.conversationId,
             inferenceId: inferenceId
         )
-        let promptEnvelope: PromptEnvelope?
-        let statefulPrompt: StatefulPrompt?
-        switch promptAssemblyMode {
-        case .stateless:
-            promptEnvelope = await makeBasePromptEnvelope(
-                for: request,
-                mode: promptMode
-            )
-            statefulPrompt = nil
-        case .stateful:
-            statefulPrompt = await statefulPromptAssembler.assembleStatefulPrompt(
-                for: request,
-                mode: promptMode,
-                inferenceId: inferenceId
-            )
-            promptEnvelope = nil
-        }
-#if DEBUG
-        if promptAssemblyMode == .stateful && statefulPrompt == nil {
-            preconditionFailure("Stateful prompt assembler returned nil; inject the provider's assembler for stateful mode")
-        }
-#endif
-
-        guard await runtimeStore.matches(
-            conversationId: request.conversationId,
-            inferenceId: inferenceId
-        ) else {
-            logger.debug(
-                "Skipping stale inference start",
-                metadata: [
-                    "conversationId": .string(request.conversationId.uuidString),
-                    "responseId": .string(responseId.uuidString)
-                ]
-            )
-            return
-        }
-
-        var startMetadata: Logger.Metadata = [
-            "conversationId": .string(request.conversationId.uuidString),
-            "responseId": .string(responseId.uuidString),
-            "model": .string(request.model),
-            "hasParams": .stringConvertible(request.params != nil),
-            "promptMode": .string(promptMode.rawValue)
-        ]
-        if let params = request.params {
-            startMetadata.merge(loggerMetadata(for: params)) { current, _ in current }
-        }
-        if let promptEnvelope {
-            startMetadata["systemPromptCount"] = .stringConvertible(promptEnvelope.systemPrompts.count)
-            startMetadata["historyCount"] = .stringConvertible(promptEnvelope.history.count)
-            startMetadata["promptMessageCount"] = .stringConvertible(promptEnvelope.history.count)
-            if promptEnvelope.systemPrompts.isEmpty == false {
-                let systemSummary = promptEnvelope.systemPrompts.enumerated().map { index, chunk in
-                    "[\(index)] \(chunk.content)"
-                }
-                startMetadata["systemPrompts"] = .string(systemSummary.joined(separator: " | "))
-            }
-            if let numKeep = promptEnvelope.numKeepTokens {
-                startMetadata["numKeepTokens"] = .stringConvertible(numKeep)
-            }
-        } else if promptAssemblyMode == .stateful {
-            startMetadata["stateful"] = .stringConvertible(true)
-            if let statefulPrompt {
-                startMetadata["sentUserOnly"] = .stringConvertible(true)
-                startMetadata["userTextLength"] = .stringConvertible(statefulPrompt.userText.count)
-                startMetadata["hasInstructions"] = .stringConvertible(statefulPrompt.instructions != nil)
-            } else {
-                startMetadata["statefulPromptMissing"] = .stringConvertible(true)
-            }
-        }
-        logger.debug(
-            "Starting inference",
-            metadata: startMetadata
-        )
 
         let inferenceTask = Task<Void, Never> {
             do {
-                guard await runtimeStore.matches(
-                    conversationId: request.conversationId,
-                    inferenceId: inferenceId
-                ) else {
-                    logger.debug(
-                        "Skipping inference start: no longer active",
-                        metadata: [
-                            "conversationId": .string(request.conversationId.uuidString),
-                            "responseId": .string(responseId.uuidString)
-                        ]
-                    )
-                    return
-                }
-
-                let result: LlmResponseResult
-                switch promptAssemblyMode {
-                case .stateless:
-                    let inferenceRequest = LlmInferenceRequest(
-                        conversationID: request.conversationId,
-                        responseID: responseId,
-                        requestID: requestId,
-                        replyToMessageID: replyToMessageID,
-                        items: [],
-                        modelID: request.model,
-                        params: request.params,
-                        history: request.history,
-                        promptEnvelope: promptEnvelope,
-                        promptMode: promptMode
-                    )
-                    result = try await inferenceSessions.runInference(
-                        InferenceCommand(sessionState: currentState, request: inferenceRequest)
-                    )
-                case .stateful:
-                    guard let statefulPrompt else {
-                        throw ProviderError.operationFailed("Missing stateful prompt")
-                    }
-                    let producedResult = try await inferenceSessions.withActiveLlmSession(
-                        capability: .llm
-                    ) { session in
-                        if let instructions = statefulPrompt.instructions {
-                            try await session.ensureStatefulSession(
-                                conversationID: request.conversationId,
-                                instructions: instructions
-                            )
-                        }
-                        return try await session.sendStatefulTurn(
-                            conversationID: request.conversationId,
-                            responseID: responseId,
-                            userText: statefulPrompt.userText
-                        )
-                    }
-                    result = producedResult
-                }
+                let result = try await runMode(
+                    mode: promptAssemblyMode,
+                    request: request,
+                    requestId: requestId,
+                    replyToMessageID: replyToMessageID,
+                    responseId: responseId,
+                    inferenceId: inferenceId,
+                    currentState: currentState
+                )
 
                 logger.debug(
                     "Inference completed",
                     metadata: [
                         "conversationId": .string(request.conversationId.uuidString),
-                        "responseId": .string(responseId.uuidString)
+                        "responseId": .string(responseId.uuidString),
                     ]
                 )
                 await handleResult(
@@ -284,6 +164,12 @@ actor InferenceRunner: InferenceRunning {
                     inferenceId: inferenceId
                 )
             } catch is CancellationError {
+                guard await runtimeStore.matches(
+                    conversationId: request.conversationId,
+                    inferenceId: inferenceId
+                ) else {
+                    return
+                }
                 await runtimeStore.clear(
                     conversationId: request.conversationId,
                     inferenceId: inferenceId
@@ -293,12 +179,24 @@ actor InferenceRunner: InferenceRunning {
                     state: .idle
                 )
             } catch let error as InferenceSessionsError {
+                guard await runtimeStore.matches(
+                    conversationId: request.conversationId,
+                    inferenceId: inferenceId
+                ) else {
+                    return
+                }
                 await runtimeStore.clear(
                     conversationId: request.conversationId,
                     inferenceId: inferenceId
                 )
                 await handleImmediateFailure(error: error, request: request)
             } catch {
+                guard await runtimeStore.matches(
+                    conversationId: request.conversationId,
+                    inferenceId: inferenceId
+                ) else {
+                    return
+                }
                 await runtimeStore.clear(
                     conversationId: request.conversationId,
                     inferenceId: inferenceId
@@ -319,9 +217,9 @@ actor InferenceRunner: InferenceRunning {
     }
 }
 
-private extension InferenceRunner {
+extension InferenceRunner {
     /// Assumes system prompts are static during a session; updates apply only on reset/overflow.
-    private func makeBasePromptEnvelope(
+    func makeBasePromptEnvelope(
         for request: InferenceRequest,
         mode: PromptMode
     ) async -> PromptEnvelope? {
@@ -338,57 +236,11 @@ private extension InferenceRunner {
         )
     }
 
-    private func promptAssemblyMode(for session: SessionState) -> PromptAssemblyMode {
+    func promptAssemblyMode(for session: SessionState) -> PromptAssemblyMode {
         if session.provider?.kind == .apple {
             return .stateful
         }
         return .stateless
-    }
-
-    func handleOverflow(
-        _ overflow: LlmOverflowError,
-        request: InferenceRequest,
-        responseId: UUID,
-        inferenceId: UUID
-    ) async {
-        _ = overflow
-        var contextMetadata: Logger.Metadata = [:]
-        if request.session.provider?.kind == .apple {
-            if let context = try? await inferenceSessions.withActiveLlmSession(
-                capability: .llm
-            ) { session in
-                try await session.statefulContext(
-                    conversationID: request.conversationId,
-                    dropLastUser: true
-                )
-            } {
-                contextMetadata["overflowHistoryCount"] = .stringConvertible(context.history.count)
-                contextMetadata["overflowHasInstructions"] = .stringConvertible(context.instructions != nil)
-            }
-        }
-        await runtimeStore.clear(
-            conversationId: request.conversationId,
-            inferenceId: inferenceId
-        )
-        await applyConversationState(
-            request.conversationId,
-            state: .error(.failed)
-        )
-        await eventEmitter.sendError(
-            msg: "Context window exceeded",
-            ws: nil,
-            conversationId: request.conversationId,
-            details: [
-                "conversation_id": request.conversationId.uuidString
-            ]
-        )
-        logger.error(
-            "Inference overflow",
-            metadata: [
-                "conversationId": .string(request.conversationId.uuidString),
-                "responseId": .string(responseId.uuidString)
-            ].merging(contextMetadata) { current, _ in current }
-        )
     }
 
     func handleResult(
@@ -398,14 +250,15 @@ private extension InferenceRunner {
         inferenceId: UUID
     ) async {
         switch result {
-        case let .completed(message, completion):
+        case .completed(let message, let completion):
             guard message.conversationID == request.conversationId,
-                  completion.responseID == responseId else {
+                completion.responseID == responseId
+            else {
                 logger.debug(
                     "Ignoring completion for mismatched response",
                     metadata: [
                         "conversationId": .string(request.conversationId.uuidString),
-                        "responseId": .string(responseId.uuidString)
+                        "responseId": .string(responseId.uuidString),
                     ]
                 )
                 return
@@ -417,7 +270,7 @@ private extension InferenceRunner {
                 inferenceId: inferenceId
             )
 
-        case let .failed(payload):
+        case .failed(let payload):
             guard payload.responseID == responseId else { return }
             await finalizeFailure(
                 payload: payload,
@@ -425,7 +278,7 @@ private extension InferenceRunner {
                 inferenceId: inferenceId
             )
 
-        case let .cancelled(payload):
+        case .cancelled(let payload):
             guard payload.responseID == responseId else { return }
             await finalizeCancellation(
                 payload: payload,
@@ -464,7 +317,7 @@ private extension InferenceRunner {
                 metadata: [
                     "conversationId": .string(message.conversationID.uuidString),
                     "messageId": .string(message.messageID.uuidString),
-                    "error": .string(String(describing: error))
+                    "error": .string(String(describing: error)),
                 ]
             )
         }
@@ -480,7 +333,7 @@ private extension InferenceRunner {
                 metadata: [
                     "conversationId": .string(message.conversationID.uuidString),
                     "messageId": .string(message.messageID.uuidString),
-                    "error": .string(String(describing: error))
+                    "error": .string(String(describing: error)),
                 ]
             )
         }
@@ -504,7 +357,7 @@ private extension InferenceRunner {
             "Inference completed",
             metadata: [
                 "conversationId": .string(payload.conversationID.uuidString),
-                "responseId": .string(payload.responseID.uuidString)
+                "responseId": .string(payload.responseID.uuidString),
             ]
         )
 
@@ -540,7 +393,7 @@ private extension InferenceRunner {
             metadata: [
                 "conversationId": .string(payload.conversationID.uuidString),
                 "responseId": .string(payload.responseID.uuidString),
-                "error": .string(payload.error.message)
+                "error": .string(payload.error.message),
             ]
         )
     }
@@ -562,7 +415,7 @@ private extension InferenceRunner {
             "Inference cancelled",
             metadata: [
                 "conversationId": .string(payload.conversationID.uuidString),
-                "responseId": .string(payload.responseID.uuidString)
+                "responseId": .string(payload.responseID.uuidString),
             ]
         )
     }
@@ -586,7 +439,7 @@ private extension InferenceRunner {
             "Failed to start inference",
             metadata: [
                 "conversationId": .string(request.conversationId.uuidString),
-                "error": .string(String(describing: error))
+                "error": .string(String(describing: error)),
             ]
         )
     }
@@ -605,13 +458,13 @@ private extension InferenceRunner {
                 "Failed to apply conversation state",
                 metadata: [
                     "conversationId": .string(conversationId.uuidString),
-                    "error": .string(String(describing: error))
+                    "error": .string(String(describing: error)),
                 ]
             )
         }
     }
 
-    private func loggerMetadata(for params: LLMParams) -> Logger.Metadata {
+    func loggerMetadata(for params: LLMParams) -> Logger.Metadata {
         var metadata: Logger.Metadata = [:]
         if let contextTokens = params.contextWindowTokens {
             metadata["contextWindowTokens"] = .stringConvertible(contextTokens)
@@ -620,7 +473,7 @@ private extension InferenceRunner {
     }
 }
 
-private extension InferenceSessionsError {
+extension InferenceSessionsError {
     var isRecoverableForLease: Bool {
         switch self {
         case .sessionUnavailable, .sessionNotConnected:
@@ -638,5 +491,35 @@ struct StatefulPromptAssemblerPassthrough: StatefulPromptAssembling {
         inferenceId: UUID
     ) async -> StatefulPrompt? {
         nil
+    }
+}
+
+extension InferenceRunner {
+    func runMode(
+        mode: PromptAssemblyMode,
+        request: InferenceRequest,
+        requestId: UUID,
+        replyToMessageID: UUID,
+        responseId: UUID,
+        inferenceId: UUID,
+        currentState: SessionState
+    ) async throws -> LlmResponseResult {
+        switch mode {
+        case .stateless:
+            return try await runStateless(
+                request: request,
+                requestId: requestId,
+                replyToMessageID: replyToMessageID,
+                responseId: responseId,
+                inferenceId: inferenceId,
+                currentState: currentState
+            )
+        case .stateful:
+            return try await runStateful(
+                request: request,
+                responseId: responseId,
+                inferenceId: inferenceId
+            )
+        }
     }
 }

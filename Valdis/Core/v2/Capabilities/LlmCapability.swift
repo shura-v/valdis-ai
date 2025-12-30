@@ -98,7 +98,7 @@ enum LlmOverflowError: Error, Equatable, Sendable {
 }
 
 struct StatefulTranscriptContext: Equatable, Sendable {
-    var instructions: String?
+    var instructions: [String]?
     var history: [PromptChunk]
 }
 
@@ -117,7 +117,7 @@ protocol LlmCapability: Sendable {
 
 protocol StatefulLlmCapability: LlmCapability {
     /// Create or reset a stateful session with given instructions.
-    func ensureSession(conversationID: UUID, instructions: String) async throws
+    func ensureSession(conversationID: UUID, instructions: [String]) async throws
     /// Send a single user turn to the active stateful session.
     func sendTurn(conversationID: UUID, responseID: UUID, userText: String) async throws -> LlmResponseResult
     /// Returns current instructions and transcript history for a stateful session.

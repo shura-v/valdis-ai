@@ -11,6 +11,8 @@ import FoundationModels
 import Logging
 
 struct AppleStatefulPromptAssembler: StatefulPromptAssembling {
+    static let summarizerPrompt = "Summarize the conversation above concisely for future turns."
+
     private let runtimeStore: ConversationRuntimeStore
     private let promptOrchestrator: PromptOrchestrator
     private let promptConfigResolver: @Sendable (_ provider: ProviderSnapshot?, _ params: LLMParams?) -> PromptOrchestratorConfig?
@@ -73,7 +75,7 @@ struct AppleStatefulPromptAssembler: StatefulPromptAssembling {
             )
             return nil
         }
-        let instructionsText = makeInstructionsText(
+        let instructionsText = makeInstructions(
             systemPrompts: baseEnvelope.systemPrompts,
             summaryText: summaryText
         )
@@ -99,9 +101,11 @@ private extension AppleStatefulPromptAssembler {
         for request: InferenceRequest,
         mode: PromptMode
     ) async -> PromptEnvelope? {
-        guard let config = promptConfigResolver(request.session.provider, request.params) else {
-            return nil
-        }
+        guard let config = resolveConfig(
+            provider: request.session.provider,
+            params: request.params,
+            context: "Apple stateful prompt"
+        ) else { return nil }
         let language = await languageResolver()
         return await promptOrchestrator.makeEnvelope(
             mode: mode,
@@ -121,15 +125,8 @@ private extension AppleStatefulPromptAssembler {
         let historyForSummary = Array(request.history.dropLast())
         if historyForSummary.isEmpty { return nil }
 
-        let instructions = makeInstructionsText(
-            systemPrompts: baseEnvelope.systemPrompts,
-            summaryText: nil
-        )
-        guard let session = await makeSummarizerSession(instructions: instructions) else {
-            return nil
-        }
-
-        guard let trimmedHistory = await trimmedHistoryForSummary(
+        guard let trimmedEnvelope = await trimmedSummarizerEnvelope(
+            conversationId: request.conversationId,
             history: historyForSummary,
             mode: mode,
             params: request.params,
@@ -138,12 +135,23 @@ private extension AppleStatefulPromptAssembler {
             return nil
         }
 
-        let prompt = makeSummaryPrompt(history: trimmedHistory)
+        guard let summarizerTranscript = transcript(
+            systemPrompts: trimmedEnvelope.systemPrompts,
+            history: trimmedEnvelope.history,
+            dropLastHistoryEntry: true
+        ) else {
+            return nil
+        }
+
+        guard let session = await makeSummarizerSession(transcript: summarizerTranscript) else {
+            return nil
+        }
+
         let summaryText: String?
         do {
             summaryText = try await streamTextResponse(
                 from: session,
-                prompt: prompt
+                prompt: Self.summarizerPrompt
             )
         } catch {
             logger.error(
@@ -173,77 +181,63 @@ private extension AppleStatefulPromptAssembler {
         return PromptChunk(role: .user, content: trimmed)
     }
 
-    func makeInstructionsText(
+    func makeInstructions(
         systemPrompts: [PromptChunk],
         summaryText: String?
-    ) -> String {
+    ) -> [String] {
         var prompts = systemPrompts
         if let summaryText, summaryText.isEmpty == false {
             prompts.append(PromptChunk(role: .system, content: summaryText))
         }
-        return prompts.map(\.content).joined(separator: "\n\n")
+        return prompts.map(\.content)
     }
 
-    func makeSummaryPrompt(history: [PromptChunk]) -> String {
-        let filtered = history.filter { chunk in
-            switch chunk.role {
-            case .system:
-                return false
-            case .user, .assistant:
-                return true
-            }
-        }
-        var lines: [String] = filtered.map { chunk in
-            let role: String
-            switch chunk.role {
-            case .user:
-                role = "User"
-            case .assistant:
-                role = "Assistant"
-            case .system:
-                role = "System"
-            }
-            return "\(role): \(chunk.content)"
-        }
-        lines.append("Summarize the conversation above concisely for future turns.")
-        return lines.joined(separator: "\n\n")
-    }
-
-    func trimmedHistoryForSummary(
+    func trimmedSummarizerEnvelope(
+        conversationId: UUID,
         history: [MessageSnapshot],
         mode: PromptMode,
         params: LLMParams?,
         provider: ProviderSnapshot?
-    ) async -> [PromptChunk]? {
-        guard let config = promptConfigResolver(provider, params) else {
-            logger.error(
-                "Missing prompt config for summarizer trimming",
-                metadata: [
-                    "providerKind": .string(provider?.kind.rawValue ?? "unknown")
-                ]
-            )
-            return nil
-        }
+    ) async -> PromptEnvelope? {
+        guard let config = resolveConfig(
+            provider: provider,
+            params: params,
+            context: "Apple summarizer trimming"
+        ) else { return nil }
         let language = await languageResolver()
-        let envelope = await promptOrchestrator.makeEnvelope(
+        var augmentedHistory = history
+        augmentedHistory.append(
+            MessageSnapshot(
+                id: UUID(),
+                conversationId: conversationId,
+                seq: 0,
+                isDeleted: false,
+                role: .user,
+                origin: .text,
+                text: Self.summarizerPrompt,
+                createdAt: Date(),
+                updatedAt: Date()
+            )
+        )
+        return await promptOrchestrator.makeEnvelope(
             mode: mode,
             language: language,
-            history: history,
+            history: augmentedHistory,
             params: params,
             config: config
         )
-        return envelope.history
     }
 
     func makeSummarizerSession(
-        instructions: String
+        transcript: Transcript
     ) async -> LanguageModelSession? {
         guard SystemLanguageModel.default.availability == .available else {
             return nil
         }
-        let session = LanguageModelSession(model: SystemLanguageModel.default) {
-            instructions
-        }
+        let session = LanguageModelSession(
+            model: SystemLanguageModel.default,
+            transcript: transcript
+        )
         return session
     }
 
@@ -264,5 +258,105 @@ private extension AppleStatefulPromptAssembler {
             throw ProviderError.operationFailed("Response stream returned no content")
         }
         return buffer
+    }
+
+    func transcript(
+        systemPrompts: [PromptChunk],
+        history: [PromptChunk],
+        dropLastHistoryEntry: Bool
+    ) -> Transcript? {
+        let historyEntries = makeHistoryEntries(
+            from: history,
+            dropLast: dropLastHistoryEntry
+        )
+        let instructionEntries = systemPrompts.compactMap { prompt in
+            makeEntry(role: "instructions", text: prompt.content, includeOptions: false)
+        }
+        let entries = instructionEntries + historyEntries
+        let json: [String: Any] = [
+            "version": 1,
+            "type": "FoundationModels.Transcript",
+            "transcript": [
+                "entries": entries
+            ]
+        ]
+        guard JSONSerialization.isValidJSONObject(json) else {
+            logger.error("Invalid transcript JSON payload")
+            return nil
+        }
+        do {
+            let data = try JSONSerialization.data(withJSONObject: json)
+            return try JSONDecoder().decode(Transcript.self, from: data)
+        } catch {
+            logger.error(
+                "Failed to decode Transcript",
+                metadata: [
+                    "error": .string(String(describing: error))
+                ]
+            )
+            return nil
+        }
+    }
+
+    func makeHistoryEntries(
+        from history: [PromptChunk],
+        dropLast: Bool
+    ) -> [[String: Any]] {
+        let shouldDropLast = dropLast && history.last?.content == Self.summarizerPrompt
+        let filteredHistory: ArraySlice<PromptChunk> = shouldDropLast ? history.dropLast() : history[...]
+        return filteredHistory.compactMap { chunk in
+            switch chunk.role {
+            case .user:
+                return makeEntry(role: "user", text: chunk.content, includeOptions: true)
+            case .assistant:
+                return makeEntry(role: "response", text: chunk.content, includeOptions: false)
+            case .system:
+                return nil
+            }
+        }
+    }
+
+    func makeEntry(
+        role: String,
+        text: String,
+        includeOptions: Bool
+    ) -> [String: Any] {
+        var entry: [String: Any] = [
+            "role": role,
+            "id": UUID().uuidString,
+            "contents": [
+                [
+                    "id": UUID().uuidString,
+                    "type": "text",
+                    "text": text
+                ]
+            ]
+        ]
+        if includeOptions {
+            entry["options"] = [String: Any]()
+        }
+        return entry
+    }
+
+    func resolveConfig(
+        provider: ProviderSnapshot?,
+        params: LLMParams?,
+        context: String
+    ) -> PromptOrchestratorConfig? {
+        guard let config = promptConfigResolver(provider, params) else {
+#if DEBUG
+            preconditionFailure("Missing prompt config for \(context)")
+#else
+            logger.error(
+                "Missing prompt config",
+                metadata: [
+                    "context": .string(context),
+                    "providerKind": .string(provider?.kind.rawValue ?? "unknown")
+                ]
+            )
+            return nil
+#endif
+        }
+        return config
     }
 }

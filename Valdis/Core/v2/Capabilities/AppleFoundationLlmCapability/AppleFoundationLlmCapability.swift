@@ -76,11 +76,15 @@ final actor AppleFoundationLlmCapability: StatefulLlmCapability {
         throw ProviderError.operationFailed("Use ensureSession/sendTurn for Apple stateful provider")
     }
 
-    func ensureSession(conversationID: UUID, instructions: String) async throws {
+    func ensureSession(conversationID: UUID, instructions: [String]) async throws {
         try validateAvailability()
-        let session = LanguageModelSession(model: SystemLanguageModel.default) {
-            instructions
+        guard let transcript = makeTranscript(instructions: instructions) else {
+            throw ProviderError.operationFailed("Failed to build transcript for stateful session")
         }
+        let session = LanguageModelSession(
+            model: SystemLanguageModel.default,
+            transcript: transcript
+        )
         await runtimeStore.setConversationSession(
             AppleStatefulSessionBox(session),
             for: conversationID
@@ -94,17 +98,8 @@ final actor AppleFoundationLlmCapability: StatefulLlmCapability {
         ) else {
             throw ProviderError.operationFailed("Missing stateful session")
         }
-        let extracted = extractContext(from: session)
-        var history = extracted.history
-        if dropLastUser {
-            if let lastUserIndex = history.lastIndex(where: { $0.role == .user }) {
-                history.remove(at: lastUserIndex)
-            }
-        }
-        return StatefulTranscriptContext(
-            instructions: extracted.instructions,
-            history: history
-        )
+        let extracted = extractContext(from: session, dropLastUser: dropLastUser)
+        return extracted
     }
 
     func sendTurn(conversationID: UUID, responseID: UUID, userText: String) async throws -> LlmResponseResult {
@@ -307,71 +302,18 @@ private extension AppleFoundationLlmCapability {
 }
 
 private extension AppleFoundationLlmCapability {
-    func extractContext(from session: LanguageModelSession) -> StatefulTranscriptContext {
-        var instructionsText: String?
-        var history: [PromptChunk] = []
-
-        for entry in session.transcript {
-            let roleLabel = entryRoleLabel(entry)
-            guard let content = entryContent(entry) else { continue }
-            switch roleLabel {
-            case "instructions":
-                if instructionsText == nil {
-                    instructionsText = content
-                }
-            case "user":
-                history.append(PromptChunk(role: .user, content: content))
-            case "assistant":
-                history.append(PromptChunk(role: .assistant, content: content))
-            default:
-                continue
-            }
-        }
-
-        return StatefulTranscriptContext(
-            instructions: instructionsText,
-            history: history
+    func extractContext(
+        from session: LanguageModelSession,
+        dropLastUser: Bool
+    ) -> StatefulTranscriptContext {
+        let parsed = AppleTranscriptUtils().extract(
+            transcript: session.transcript,
+            dropLastUser: dropLastUser
         )
-    }
-
-    func entryRoleLabel(_ entry: Any) -> String? {
-        let description = String(describing: entry).lowercased()
-        if description.contains("(instructions)") {
-            return "instructions"
-        }
-        if description.contains("(user)") {
-            return "user"
-        }
-        if description.contains("(assistant)") {
-            return "assistant"
-        }
-        if description.contains("assistant") {
-            return "assistant"
-        }
-        if description.contains("user") {
-            return "user"
-        }
-        return nil
-    }
-
-    func entryContent(_ entry: Any) -> String? {
-        let mirror = Mirror(reflecting: entry)
-        guard let payload = mirror.children.first?.value else { return nil }
-        let payloadMirror = Mirror(reflecting: payload)
-        guard let segments = payloadMirror.children.first(where: { $0.label == "segments" }) else {
-            return nil
-        }
-        let segmentsMirror = Mirror(reflecting: segments.value)
-        var texts: [String] = []
-        for segment in segmentsMirror.children {
-            let segmentMirror = Mirror(reflecting: segment.value)
-            if let textChild = segmentMirror.children.first(where: { $0.label == "text" }) {
-                texts.append(String(describing: textChild.value))
-            }
-        }
-        let joined = texts.joined()
-        let trimmed = joined.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? nil : trimmed
+        return StatefulTranscriptContext(
+            instructions: parsed.instructions.isEmpty ? nil : parsed.instructions,
+            history: parsed.history
+        )
     }
 
     func isContextWindowExceeded(_ error: Error) -> Bool {
@@ -394,6 +336,38 @@ private extension AppleFoundationLlmCapability {
                 ]
             )
             throw ProviderError.capabilityUnavailable(Self.appleIntelligenceUnavailableMessage)
+        }
+    }
+
+    func makeTranscript(instructions: [String]) -> Transcript? {
+        let instructionEntries: [[String: Any]] = instructions.map { text in
+            [
+                "role": "instructions",
+                "id": UUID().uuidString,
+                "contents": [
+                    [
+                        "id": UUID().uuidString,
+                        "type": "text",
+                        "text": text
+                    ]
+                ]
+            ]
+        }
+        let json: [String: Any] = [
+            "version": 1,
+            "type": "FoundationModels.Transcript",
+            "transcript": [
+                "entries": instructionEntries
+            ]
+        ]
+        guard JSONSerialization.isValidJSONObject(json) else {
+            return nil
+        }
+        do {
+            let data = try JSONSerialization.data(withJSONObject: json)
+            return try JSONDecoder().decode(Transcript.self, from: data)
+        } catch {
+            return nil
         }
     }
 }

@@ -55,7 +55,7 @@ final class AppleFoundationLlmCapabilityTests: XCTestCase {
         )
 
         let conversationID = UUID()
-        try await capability.ensureSession(conversationID: conversationID, instructions: "instr")
+        try await capability.ensureSession(conversationID: conversationID, instructions: ["instr"])
 
         let responseID = UUID()
         let result = try await capability.sendTurn(conversationID: conversationID, responseID: responseID, userText: "  ")
@@ -93,7 +93,7 @@ final class AppleFoundationLlmCapabilityTests: XCTestCase {
         )
 
         let conversationID = UUID()
-        try await capability.ensureSession(conversationID: conversationID, instructions: "instr")
+        try await capability.ensureSession(conversationID: conversationID, instructions: ["instr"])
 
         let responseID = UUID()
         let result = try await capability.sendTurn(conversationID: conversationID, responseID: responseID, userText: "Hi")

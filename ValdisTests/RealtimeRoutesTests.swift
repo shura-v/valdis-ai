@@ -926,9 +926,7 @@ private func makeIntegrationSystem() async throws -> RealtimeInferenceTestSystem
         messageRepo: storage.messages,
         runtimeStore: runtimeStore,
         eventEmitter: eventEmitter,
-        dateProvider: .live,
         idGenerator: .live,
-        capabilitySessions: capabilitySessions,
         inferenceSessions: inferenceSessions,
         promptOrchestrator: PromptOrchestrator(promptTemplates: .testValue)
     )
