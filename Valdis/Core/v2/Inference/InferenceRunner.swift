@@ -380,7 +380,7 @@ extension InferenceRunner {
         )
         await applyConversationState(
             payload.conversationID,
-            state: .error(.failed)
+            state: .error(ConversationErrorType(details: payload.error.details))
         )
         await eventEmitter.sendError(
             msg: payload.error.message,
@@ -427,7 +427,7 @@ extension InferenceRunner {
         let message = error.localizedDescription
         await applyConversationState(
             request.conversationId,
-            state: .error(.failed)
+            state: .error(ConversationErrorType(from: error))
         )
         await eventEmitter.sendError(
             msg: message,
@@ -503,7 +503,7 @@ extension InferenceRunner {
         responseId: UUID,
         inferenceId: UUID,
         currentState: SessionState
-    ) async throws -> LlmResponseResult {
+        ) async throws -> LlmResponseResult {
         switch mode {
         case .stateless:
             return try await runStateless(
@@ -522,4 +522,5 @@ extension InferenceRunner {
             )
         }
     }
+
 }

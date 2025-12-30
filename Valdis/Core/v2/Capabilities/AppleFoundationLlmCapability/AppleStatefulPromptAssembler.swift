@@ -11,7 +11,10 @@ import FoundationModels
 import Logging
 
 struct AppleStatefulPromptAssembler: StatefulPromptAssembling {
-    static let summarizerPrompt = "Summarize the conversation above concisely for future turns."
+    static let summarizerPrompt = """
+    Summarize the conversation above concisely for future turns.
+    Return only the summary text, starting with "Conversation summary:".
+    """
 
     private let runtimeStore: ConversationRuntimeStore
     private let promptOrchestrator: PromptOrchestrator
@@ -139,6 +142,13 @@ private extension AppleStatefulPromptAssembler {
         ) else {
             return nil
         }
+        logger.debug(
+            "(Inference) (summarize) trimmed history",
+            metadata: [
+                "systemPrompts": .string(trimmedEnvelope.systemPrompts.map(\.content).joined(separator: " | ")),
+                "history": .string(trimmedEnvelope.history.map(\.content).joined(separator: " | "))
+            ]
+        )
 
         guard let summarizerTranscript = transcript(
             systemPrompts: trimmedEnvelope.systemPrompts,
@@ -169,7 +179,14 @@ private extension AppleStatefulPromptAssembler {
             return nil
         }
 
-        return summaryText?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedSummary = summaryText?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let trimmedSummary, trimmedSummary.isEmpty == false {
+            logger.debug(
+                "(Inference) (summarize) summary ready",
+                metadata: ["summary": .string(trimmedSummary)]
+            )
+        }
+        return trimmedSummary
     }
 
     func latestUserChunk(from history: [MessageSnapshot]) -> PromptChunk? {
@@ -268,6 +285,13 @@ private extension AppleStatefulPromptAssembler {
         let session = LanguageModelSession(
             model: SystemLanguageModel.default,
             transcript: transcript
+        )
+        Logger(label: "Capabilities.AppleStatefulPromptAssembler").debug(
+            "(Inference) (summarize) streamResponse start",
+            metadata: [
+                "prompt": .string(prompt),
+                "transcript": .string(String(describing: transcript))
+            ]
         )
         return try await streamTextResponse(
             from: session,

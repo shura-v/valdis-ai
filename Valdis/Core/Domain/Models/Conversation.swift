@@ -12,6 +12,23 @@ enum ConversationErrorType: String, Codable, Equatable, Sendable {
     case unfinishedResponse = "unfinished_response"
     case cancelled = "cancelled"
     case failed = "failed"
+    case unsupportedLanguage = "unsupported_language"
+    case capabilityUnavailable = "capability_unavailable"
+    case guardrailViolation = "guardrail_violation"
+    case rateLimited = "rate_limited"
+    case concurrentRequests = "concurrent_requests"
+    case assetsUnavailable = "assets_unavailable"
+    case decodingFailure = "decoding_failure"
+    case refusal = "refusal"
+    case unsupportedGuide = "unsupported_guide"
+
+    init(details: [String: String]) {
+        if let raw = details["error_type"], let mapped = ConversationErrorType(rawValue: raw) {
+            self = mapped
+            return
+        }
+        self = .failed
+    }
 }
 
 enum ConversationState: Codable, Equatable, Sendable {
