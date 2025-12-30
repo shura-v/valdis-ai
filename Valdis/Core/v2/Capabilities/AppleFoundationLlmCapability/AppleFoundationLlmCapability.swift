@@ -72,8 +72,99 @@ final actor AppleFoundationLlmCapability: StatefulLlmCapability {
         // Statefully streamed responses are cancelled by task cancellation upstream.
     }
 
-    nonisolated func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
-        throw ProviderError.operationFailed("Use ensureSession/sendTurn for Apple stateful provider")
+    func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
+        guard request.promptMode == .title else {
+            throw ProviderError.operationFailed("Use ensureSession/sendTurn for Apple stateful provider")
+        }
+
+        try validateAvailability()
+
+        guard let envelope = request.promptEnvelope,
+              let latestUser = envelope.history.last(where: { $0.role == .user })
+        else {
+            throw ProviderError.operationFailed("Missing prompt envelope for stateless request")
+        }
+
+        let now = dateProvider()
+        let context = LogMetadataContext(snapshot: snapshot)
+
+        guard let transcript = AppleTranscriptUtils().transcript(
+            systemPrompts: envelope.systemPrompts,
+            history: Array(envelope.history.dropLast()),
+            dropLastHistoryEntry: false
+        ) else {
+            throw ProviderError.operationFailed("Failed to build transcript for stateless request")
+        }
+
+        let session = LanguageModelSession(
+            model: SystemLanguageModel.default,
+            transcript: transcript
+        )
+
+        do {
+            let responseStream = session.streamResponse(
+                to: latestUser.content,
+                options: GenerationOptions()
+            )
+            var latestContent = ""
+            for try await snapshot in responseStream {
+                try Task.checkCancellation()
+                latestContent = snapshot.content
+            }
+
+            let text = latestContent.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard text.isEmpty == false else {
+                throw ProviderError.operationFailed("Response stream returned no content")
+            }
+
+            let added = ConversationItemAddedEvent(
+                conversation_id: request.conversationID,
+                message: MessageDTO(
+                    id: uuidProvider(),
+                    conversation_id: request.conversationID,
+                    seq: 0,
+                    role: .assistant,
+                    text: text,
+                    created_at: now,
+                    updated_at: now
+                )
+            )
+            let completed = ConversationResponseCompletedEvent(
+                conversation_id: request.conversationID,
+                response_id: request.responseID,
+                updated_at: now
+            )
+            return .completed(message: added, completion: completed)
+        } catch {
+            if error is CancellationError {
+                throw error
+            }
+            if isContextWindowExceeded(error) {
+                throw LlmOverflowError.contextWindowExceeded
+            }
+            let message = generationErrorMessage(for: error) ?? error.localizedDescription
+            logger.error(
+                "Title generation failed",
+                metadata: context.metadata([
+                    "conversationId": .string(request.conversationID.uuidString),
+                    "responseId": .string(request.responseID.uuidString),
+                    "error": .string(String(describing: error))
+                ])
+            )
+            let failed = ConversationResponseFailedEvent(
+                conversationID: request.conversationID,
+                responseID: request.responseID,
+                error: RealtimeErrorPayload(
+                    message: message,
+                    details: [
+                        "providerKind": snapshot.kind.rawValue,
+                        "connectionType": snapshot.connectionType.rawValue
+                    ]
+                ),
+                updatedAt: now
+            )
+            return .failed(failed)
+        }
     }
 
     func ensureSession(conversationID: UUID, instructions: [String]) async throws {
@@ -172,11 +263,12 @@ final actor AppleFoundationLlmCapability: StatefulLlmCapability {
             if isContextWindowExceeded(error) {
                 throw LlmOverflowError.contextWindowExceeded
             }
+            let message = generationErrorMessage(for: error) ?? error.localizedDescription
             let failed = ConversationResponseFailedEvent(
                 conversationID: conversationID,
                 responseID: responseID,
                 error: RealtimeErrorPayload(
-                    message: error.localizedDescription,
+                    message: message,
                     details: [
                         "providerKind": snapshot.kind.rawValue,
                         "connectionType": snapshot.connectionType.rawValue
@@ -316,7 +408,7 @@ private extension AppleFoundationLlmCapability {
         )
     }
 
-    func isContextWindowExceeded(_ error: Error) -> Bool {
+    nonisolated func isContextWindowExceeded(_ error: Error) -> Bool {
         if let generationError = error as? LanguageModelSession.GenerationError,
            case .exceededContextWindowSize = generationError {
             return true
@@ -325,6 +417,50 @@ private extension AppleFoundationLlmCapability {
         return description.contains("context")
             && (description.contains("length") || description.contains("window"))
             && description.contains("exceed")
+    }
+
+    nonisolated func generationErrorMessage(for error: Error) -> String? {
+        guard let generationError = error as? LanguageModelSession.GenerationError else {
+            return nil
+        }
+
+        func preferredText(
+            _ context: LanguageModelSession.GenerationError.Context
+        ) -> String? {
+            let trimmed = context.debugDescription.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? nil : trimmed
+        }
+
+        func commonFallbacks() -> String? {
+            if let failureReason = generationError.failureReason, failureReason.isEmpty == false {
+                return failureReason
+            }
+            if let errorDescription = generationError.errorDescription, errorDescription.isEmpty == false {
+                return errorDescription
+            }
+            if let recoverySuggestion = generationError.recoverySuggestion, recoverySuggestion.isEmpty == false {
+                return recoverySuggestion
+            }
+            return nil
+        }
+
+        switch generationError {
+        case .exceededContextWindowSize:
+            return nil
+        case .assetsUnavailable(let context),
+             .unsupportedGuide(let context),
+             .unsupportedLanguageOrLocale(let context),
+             .decodingFailure(let context),
+             .rateLimited(let context),
+             .concurrentRequests(let context):
+            return preferredText(context) ?? commonFallbacks()
+        case .guardrailViolation(let context):
+            return preferredText(context) ?? commonFallbacks()
+        case .refusal(_, let context):
+            return preferredText(context) ?? commonFallbacks()
+        @unknown default:
+            return commonFallbacks()
+        }
     }
 
     func validateAvailability() throws {
