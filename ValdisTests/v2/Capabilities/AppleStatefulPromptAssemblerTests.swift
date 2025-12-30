@@ -9,16 +9,14 @@ final class AppleStatefulPromptAssemblerTests: XCTestCase {
         let runtimeStore = ConversationRuntimeStore()
         await runtimeStore.setActive(conversationId: conversationId, inferenceId: inferenceId)
 
-        var capturedTranscript: Transcript?
-        var capturedPrompt: String?
+        let capture = SummaryCapture()
         let assembler = AppleStatefulPromptAssembler(
             runtimeStore: runtimeStore,
             promptOrchestrator: .init(promptTemplates: .testValue),
             promptConfigResolver: { _, _ in PromptOrchestratorConfig(contextWindowTokens: 1024) },
             languageResolver: { "en" },
             summarize: { transcript, prompt in
-                capturedTranscript = transcript
-                capturedPrompt = prompt
+                await capture.record(transcript: transcript, prompt: prompt)
                 return "SUMMARY0"
             }
         )
@@ -58,9 +56,10 @@ final class AppleStatefulPromptAssemblerTests: XCTestCase {
             ["GLOBAL_PROMPT", "TEXT_PROMPT", "SUMMARY0"]
         )
         XCTAssertEqual(prompt?.userText, "question")
-        XCTAssertEqual(capturedPrompt, AppleStatefulPromptAssembler.summarizerPrompt)
+        let recorded = await capture.values()
+        XCTAssertEqual(recorded.prompt, AppleStatefulPromptAssembler.summarizerPrompt)
 
-        let entries = try transcriptEntries(capturedTranscript)
+        let entries = try transcriptEntries(recorded.transcript)
         XCTAssertEqual(
             entries.map(\.role),
             ["instructions", "instructions", "user", "response"]
@@ -74,14 +73,14 @@ final class AppleStatefulPromptAssemblerTests: XCTestCase {
         let runtimeStore = ConversationRuntimeStore()
         await runtimeStore.setActive(conversationId: conversationId, inferenceId: inferenceId)
 
-        var summarizeCalls = 0
+        let counter = CancellationRecorder()
         let assembler = AppleStatefulPromptAssembler(
             runtimeStore: runtimeStore,
             promptOrchestrator: .init(promptTemplates: .testValue),
             promptConfigResolver: { _, _ in PromptOrchestratorConfig(contextWindowTokens: 1024) },
             languageResolver: { "en" },
             summarize: { _, _ in
-                summarizeCalls += 1
+                await counter.increment()
                 return "UNUSED"
             }
         )
@@ -119,7 +118,22 @@ final class AppleStatefulPromptAssemblerTests: XCTestCase {
             ["GLOBAL_PROMPT", "TEXT_PROMPT"]
         )
         XCTAssertEqual(prompt?.userText, "only user")
-        XCTAssertEqual(summarizeCalls, 0)
+        let callCount = await counter.value()
+        XCTAssertEqual(callCount, 0)
+    }
+}
+
+private actor SummaryCapture {
+    private var transcript: Transcript?
+    private var prompt: String?
+
+    func record(transcript: Transcript, prompt: String) {
+        self.transcript = transcript
+        self.prompt = prompt
+    }
+
+    func values() -> (transcript: Transcript?, prompt: String?) {
+        (transcript, prompt)
     }
 }
 

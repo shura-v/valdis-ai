@@ -4,6 +4,7 @@ import XCTest
 
 final class AppleFoundationLlmCapabilityTests: XCTestCase {
     func testListModelsReflectsSystemAvailability() async throws {
+        let runtimeStore = ConversationRuntimeStore()
         let capability = AppleFoundationLlmCapability(
             snapshot: ProviderSnapshot(
                 id: UUID(),
@@ -14,7 +15,7 @@ final class AppleFoundationLlmCapabilityTests: XCTestCase {
             ),
             languageResolver: { "en" },
             dateProvider: { Date(timeIntervalSince1970: 0) },
-            runtimeStore: ConversationRuntimeStore()
+            runtimeStore: runtimeStore
         )
 
         let request = LlmModelListRequest(requestID: UUID())
@@ -105,6 +106,43 @@ final class AppleFoundationLlmCapabilityTests: XCTestCase {
         XCTAssertEqual(completion.conversationID, conversationID)
         XCTAssertEqual(completion.responseID, responseID)
         XCTAssertEqual(completion.updatedAt, fixedDate)
+    }
+
+    func testEnsureSessionStoresInstructionsOnly() async throws {
+        let conversationID = UUID()
+        let runtimeStore = ConversationRuntimeStore()
+        let capability = AppleFoundationLlmCapability(
+            snapshot: ProviderSnapshot(
+                id: UUID(),
+                capability: .llm,
+                kind: .apple,
+                label: "Apple Foundation",
+                baseURL: ""
+            ),
+            languageResolver: { "en" },
+            dateProvider: { Date(timeIntervalSince1970: 0) },
+            runtimeStore: runtimeStore
+        )
+
+        let instructions = ["SYS", "SUMMARY0"]
+        try await capability.ensureSession(
+            conversationID: conversationID,
+            instructions: instructions
+        )
+
+        let stored = await runtimeStore.existingConversationSession(
+            for: conversationID
+        )
+        guard let box = stored as? AppleStatefulSessionBox else {
+            XCTFail("Expected AppleStatefulSessionBox")
+            return
+        }
+        let parsed = AppleTranscriptUtils().extract(
+            transcript: box.session.transcript,
+            dropLastUser: false
+        )
+        XCTAssertEqual(parsed.instructions, instructions)
+        XCTAssertTrue(parsed.history.isEmpty)
     }
 
     func testPromptHistoryPassesThroughEnvelope() {
