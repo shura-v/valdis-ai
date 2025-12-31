@@ -156,7 +156,16 @@ actor LocalMessageFacet {
             throw LocalMessageFacetError.missingModel
         }
 
-        let history = try await messageRepo.orderedMessages(conversationId: enrichedRequest.conversationID)
+        let history: [MessageSnapshot]
+        if enrichedRequest.isEdit, let replyTo = enrichedRequest.replyTo,
+           let editedHistory = try await editReplayHistory(
+               conversationId: enrichedRequest.conversationID,
+               targetMessageId: replyTo
+           ) {
+            history = editedHistory
+        } else {
+            history = try await messageRepo.orderedMessages(conversationId: enrichedRequest.conversationID)
+        }
 
         do {
             try await inferenceSessions.withActiveSession(
@@ -195,6 +204,26 @@ actor LocalMessageFacet {
 }
 
 private extension LocalMessageFacet {
+    func editReplayHistory(
+        conversationId: UUID,
+        targetMessageId: UUID
+    ) async throws -> [MessageSnapshot]? {
+        let history = try await messageRepo.orderedMessages(conversationId: conversationId)
+        guard let targetIndex = history.firstIndex(where: { $0.id == targetMessageId }) else {
+            return nil
+        }
+        let prefix = Array(history.prefix(targetIndex + 1))
+        let checkpointIndex = prefix.lastIndex(where: { $0.kind == .summaryCheckpoint })
+        let sliceStart = checkpointIndex ?? 0
+        let sliced = prefix[sliceStart...]
+        return sliced.filter { snapshot in
+            if snapshot.kind == .summaryCheckpoint {
+                return true
+            }
+            return snapshot.kind == .chat && snapshot.isDeleted == false
+        }
+    }
+
     func startSessionObservation() async {
         guard sessionObservationTask == nil else { return }
         await observeSessionStateChanges()
