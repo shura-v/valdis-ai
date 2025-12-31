@@ -33,7 +33,6 @@
 - [ ] Превентивный summary до overflow:
   - Перед отправкой хода оцениваем, вызовет ли следующий запрос overflow, двумя явными методами, без фолбэков:
     - [ ] Stateful (сейчас Apple): `estimateOverflow(transcript:)` — строим Transcript теми же правилами, что для summarizer (system + summaryCheckpoint + safety + хвост чата после checkpoint), но учитываем текущий user-текст только для оценки. Если оценка ≥ лимита (3900) — запускаем `summarizeHistory(transcript:)` и reset.
-    - [ ] Stateless: `estimateOverflow(snapshots:)` — строим prompt из снапшотов БД (с последнего `summaryCheckpoint` включительно, `kind == .chat` + checkpoint, system + summary + safety) с добавленным текущим user-текстом только для оценки. Если ≥ лимита — `summarizeHistory(snapshots:)` + reset.
   - Для stateful-ветки: работаем только при активной сессии и доступном live transcript; если `statefulContext` недоступен — пропускаем превентивную оценку.
   - При срабатывании порога: считаем summary, сохраняем checkpoint, сбрасываем сессию и отправляем ход (аналог overflow, но до ошибки).
   - Для оценки используем фактический объём prompt (system + summary + safety + хвост + текущий user), без `trimHistoryByTokens`; сравниваем с лимитом 3900.
@@ -41,3 +40,10 @@
 
 - [ ] Переиспользование summary для других провайдеров:
   - Если доступен Apple summarizer, используем его checkpoint/результат как общий summary для всех провайдеров; при отсутствии — считаем summary провайдером, который будет обслуживать запрос. Для summary всегда ориентируемся на минимальный доступный лимит контекста (Apple), поэтому превентивные summary нужны, чтобы не упереться в окно summarizer даже при fallback на другой провайдер и при последующем переключении на Apple. Частота чекпоинтов в БД важна, чтобы Apple-путь мог сразу опираться на свежие summary.***
+  - Тримминг/оценка для summary всегда по Apple-окну: если Apple доступен — суммаризацию исполняем им; если недоступен — суммаризацию выполняет активный провайдер, но объём/обрезка истории считаются по дефолтным лимитам Apple (без расширения под больший контекст других провайдеров).***
+
+## Stateless (Ollama и др.)
+
+- [ ] Превентивный summary до overflow:
+  - [ ] `estimateOverflow(snapshots:)` — строим prompt из снапшотов БД (с последнего `summaryCheckpoint` включительно, `kind == .chat` + checkpoint, system + summary + safety) и добавляем текущий user-текст только для оценки. Если ≥ лимита — `summarizeHistory(snapshots:)` + reset.
+  - Для оценки: реальный объём prompt (system + summary + safety + хвост + текущий user), без `trimHistoryByTokens`; лимит берём по Apple-окну (3900), даже если у провайдера окно больше.
