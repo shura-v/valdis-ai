@@ -426,6 +426,61 @@ private extension OllamaLlmCapability {
     }
 }
 
+extension OllamaLlmCapability: SummarizingLlmCapability {
+    func summarize(
+        _ request: LlmInferenceRequest,
+        promptEnvelope: PromptEnvelope
+    ) async throws -> String {
+        let requestContext = LogMetadataContext(
+            snapshot: snapshot,
+            conversationID: request.conversationID,
+            responseID: request.responseID
+        )
+
+        let messages = promptBuilder.makeMessages(envelope: promptEnvelope)
+        let chatOptions = Self.makeChatOptions(
+            contextTokens: ProviderDefaults.LLM.Apple.defaultContextWindowTokens,
+            numKeepTokens: promptEnvelope.numKeepTokens
+        )
+        let chatPayload = ChatRequest(
+            model: request.modelID,
+            messages: messages,
+            stream: false,
+            options: chatOptions,
+            think: false
+        )
+
+        guard let chatRequest = Self.makeRequest(
+            baseURL: snapshot.baseURL,
+            path: "/api/chat",
+            method: "POST",
+            body: try JSONEncoder().encode(chatPayload),
+            timeout: 600,
+            authKind: snapshot.authKind,
+            credentials: snapshot.authCredentials,
+            keychain: keychain
+        ) else {
+            throw URLError(.badURL)
+        }
+
+        let (data, response) = try await networkClient.data(chatRequest)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            throw URLError(.badServerResponse)
+        }
+
+        let decoded = try JSONDecoder().decode(ChatResponse.self, from: data)
+        let content = decoded.message.content.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines)
+        guard content.isEmpty == false else {
+            throw ProviderError.operationFailed("Ollama summary returned empty content")
+        }
+        logger.debug(
+            "Summarization completed",
+            metadata: requestContext.metadata()
+        )
+        return content
+    }
+}
+
 private extension OllamaLlmCapability {
     func cancel(taskFor responseID: UUID) async {
         if let task = responseTasks[responseID] {

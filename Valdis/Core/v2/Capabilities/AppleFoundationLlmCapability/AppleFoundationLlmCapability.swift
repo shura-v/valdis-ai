@@ -4,7 +4,7 @@ import Logging
 
 private typealias MetadataValue = Logger.MetadataValue
 
-final actor AppleFoundationLlmCapability: StatefulLlmCapability {
+final actor AppleFoundationLlmCapability: StatefulLlmCapability, SummarizingLlmCapability {
     private static let isLanguageValidationEnabled = false
     private static let appleIntelligenceUnavailableMessage =
         "Go to System Settings and enable Apple Intelligence."
@@ -320,6 +320,72 @@ final actor AppleFoundationLlmCapability: StatefulLlmCapability {
                 updatedAt: now
             )
             return .failed(failed)
+        }
+    }
+
+    func summarize(
+        _ request: LlmInferenceRequest,
+        promptEnvelope: PromptEnvelope
+    ) async throws -> String {
+        try validateAvailability()
+
+        guard let prompt = promptEnvelope.history.last(where: { $0.role == .user }) else {
+            throw ProviderError.operationFailed("Missing summary prompt")
+        }
+
+        guard let transcript = AppleTranscriptUtils().transcript(
+            systemPrompts: promptEnvelope.systemPrompts,
+            history: Array(promptEnvelope.history.dropLast()),
+            dropLastHistoryEntry: false
+        ) else {
+            throw ProviderError.operationFailed("Failed to build transcript for summary request")
+        }
+
+        let session = LanguageModelSession(
+            model: SystemLanguageModel.default,
+            transcript: transcript
+        )
+        let context = LogMetadataContext(
+            snapshot: snapshot,
+            conversationID: request.conversationID,
+            responseID: request.responseID
+        )
+
+        do {
+            logger.debug(
+                "(Inference) (summarize) streamResponse start",
+                metadata: context.metadata([
+                    "prompt": .string(prompt.content)
+                ])
+            )
+            let responseStream = session.streamResponse(
+                to: prompt.content,
+                options: GenerationOptions()
+            )
+            var latestContent = ""
+            for try await snapshot in responseStream {
+                try Task.checkCancellation()
+                latestContent = snapshot.content
+            }
+            let trimmed = latestContent.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines)
+            guard trimmed.isEmpty == false else {
+                throw ProviderError.operationFailed("Summary stream returned no content")
+            }
+            return trimmed
+        } catch {
+            if error is CancellationError {
+                throw error
+            }
+            if isContextWindowExceeded(error) {
+                throw LlmOverflowError.contextWindowExceeded
+            }
+            logger.error(
+                "Summary generation failed",
+                metadata: context.metadata([
+                    "error": .string(String(describing: error))
+                ])
+            )
+            throw error
         }
     }
 }

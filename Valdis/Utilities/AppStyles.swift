@@ -14,11 +14,11 @@ extension Color {
 
 extension View {
     func appConversationMaxWidth() -> some View {
-        self.frame(maxWidth: 952.0)
+        self.frame(maxWidth: 944)
     }
 
     func appComposerMaxWidth() -> some View {
-        self.frame(maxWidth: 960.0)
+        self.frame(maxWidth: 960)
     }
 
     func appConversationPaddingHorizontal() -> some View {

@@ -516,8 +516,11 @@ extension InferenceRunner {
         case .stateful:
             return try await runStateful(
                 request: request,
+                requestId: requestId,
+                replyToMessageID: replyToMessageID,
                 responseId: responseId,
-                inferenceId: inferenceId
+                inferenceId: inferenceId,
+                currentState: currentState
             )
         }
     }

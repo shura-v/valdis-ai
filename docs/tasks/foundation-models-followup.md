@@ -38,7 +38,10 @@
 - Stateless (Ollama и др.):
   - [ ] `estimateOverflow(snapshots:)` + превентивный summary/reset.
 
-- [ ] Выбор движка для summary (простое правило):
+- [x] Выбор движка для summary (простое правило):
   - Если у пользователя **включен Apple Intelligence** в настройках системы и `SystemLanguageModel.default` доступен — summary считаем **через Apple**.
   - Если Apple Intelligence выключен/недоступен — summary считаем **текущим активным LLM-провайдером** (той же сессией, которая обслуживает запрос).
   - Никаких скрытых фолбэков между источниками истории: для stateful берём live transcript; для stateless — снапшоты из БД.
+  - Все summarize-методы capability создают summary как сообщение: пишем в БД и шлём WS event. Для server-backed: summary считает удалённый сервер и сам эмитит событие; клиентский runner локально summarize не вызывает.
+  - План интеграции: обернуть существующий `AppleSummarizer` в метод `summarize` у Apple capability (`SummarizingLlmCapability`), и в раннере всегда вызывать `session.summarize` для выбранного двигателя (Apple при доступности, иначе активный провайдер) вместо прямого вызова `AppleSummarizer` в раннере.
+  - Реализовано: Apple capability реализует `summarize` через `AppleSummarizer.streamTextResponse`, а раннер вызывает `session.summarize` и переключает движок между Apple/активным провайдером в зависимости от доступности.
