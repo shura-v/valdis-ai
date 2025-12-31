@@ -349,62 +349,6 @@ extension InferenceRunner {
 
     }
 
-    func persistSummaryCheckpoint(
-        conversationId: UUID,
-        text: String
-    ) async {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmed.isEmpty == false else { return }
-
-        let timestamp = dateProvider.now()
-        let snapshot = MessageSnapshot(
-            id: idGenerator.next(),
-            conversationId: conversationId,
-            seq: 0,
-            isDeleted: false,
-            role: .assistant,
-            kind: .summaryCheckpoint,
-            origin: .text,
-            text: trimmed,
-            createdAt: timestamp,
-            updatedAt: timestamp
-        )
-
-        do {
-            try await messageRepo.upsert(snapshot)
-            try await conversationRepo.markActivity(
-                conversationId: conversationId,
-                at: timestamp
-            )
-        } catch {
-            logger.error(
-                "Failed to persist summary checkpoint",
-                metadata: [
-                    "conversationId": .string(conversationId.uuidString),
-                    "messageId": .string(snapshot.id.uuidString),
-                    "error": .string(String(describing: error))
-                ]
-            )
-            return
-        }
-
-        do {
-            try await eventEmitter.sendMessageCreated(
-                MessageDTO(snapshot: snapshot),
-                conversationId: conversationId
-            )
-        } catch {
-            logger.error(
-                "Failed to emit summary checkpoint",
-                metadata: [
-                    "conversationId": .string(conversationId.uuidString),
-                    "messageId": .string(snapshot.id.uuidString),
-                    "error": .string(String(describing: error))
-                ]
-            )
-        }
-    }
-
     func finalizeCompletion(
         payload: ConversationResponseCompletedEvent,
         request: InferenceRequest,
@@ -546,16 +490,6 @@ extension InferenceSessionsError {
         default:
             return false
         }
-    }
-}
-
-struct StatefulPromptAssemblerPassthrough: StatefulPromptAssembling {
-    func assembleStatefulPrompt(
-        for request: InferenceRequest,
-        mode: PromptMode,
-        inferenceId: UUID
-    ) async -> StatefulPrompt? {
-        nil
     }
 }
 
