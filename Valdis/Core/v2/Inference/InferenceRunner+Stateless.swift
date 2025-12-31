@@ -10,6 +10,17 @@ extension InferenceRunner {
         inferenceId: UUID,
         currentState: SessionState
     ) async throws -> LlmResponseResult {
+        if let proactiveResult = await handleStatelessProactiveSummary(
+            request: request,
+            requestId: requestId,
+            replyToMessageID: replyToMessageID,
+            responseId: responseId,
+            inferenceId: inferenceId,
+            currentState: currentState
+        ) {
+            return proactiveResult
+        }
+
         let promptEnvelope = await makeBasePromptEnvelope(
             for: request,
             mode: request.promptMode
