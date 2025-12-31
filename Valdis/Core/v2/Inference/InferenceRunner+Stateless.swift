@@ -10,7 +10,8 @@ extension InferenceRunner {
         inferenceId: UUID,
         currentState: SessionState
     ) async throws -> LlmResponseResult {
-        if let proactiveResult = await handleStatelessProactiveSummary(
+        if let proactiveResult = await handleProactiveSummary(
+            statefulPrompt: nil,
             request: request,
             requestId: requestId,
             replyToMessageID: replyToMessageID,

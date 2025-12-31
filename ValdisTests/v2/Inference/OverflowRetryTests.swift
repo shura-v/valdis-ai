@@ -201,7 +201,8 @@ final class OverflowRetryTests: XCTestCase {
                     PromptChunk(role: .user, content: "u2")
                 ]
             ),
-            failContext: false
+            failContext: false,
+            transcriptCapture: transcriptCapture
         )
         let provider = makeAppleProvider()
         let sessionPolicy = SessionPolicy()
@@ -379,7 +380,7 @@ private actor TranscriptCapture {
     }
 }
 
-private final class FakeOverflowCapability: StatefulLlmCapability, @unchecked Sendable {
+private final class FakeOverflowCapability: StatefulLlmCapability, SummarizingLlmCapability, @unchecked Sendable {
     var modelProvisioning: ModelProvisioning? { nil }
     var conversationsFacet: LlmConversationsFacet? { nil }
     var transportConnection: (any TransportConnection)? { nil }
@@ -387,13 +388,16 @@ private final class FakeOverflowCapability: StatefulLlmCapability, @unchecked Se
     private var context: StatefulTranscriptContext?
     private var failContext: Bool
     private var ensuredInstructions: [String]?
+    private let transcriptCapture: TranscriptCapture?
 
     init(
         context: StatefulTranscriptContext?,
-        failContext: Bool
+        failContext: Bool,
+        transcriptCapture: TranscriptCapture? = nil
     ) {
         self.context = context
         self.failContext = failContext
+        self.transcriptCapture = transcriptCapture
     }
 
     func listModels(_ request: LlmModelListRequest) async throws -> [String] {
@@ -474,6 +478,26 @@ private final class FakeOverflowCapability: StatefulLlmCapability, @unchecked Se
             effective.history = Array(effective.history.dropLast())
         }
         return effective
+    }
+
+    func summarize(
+        _ request: LlmInferenceRequest,
+        promptEnvelope: PromptEnvelope
+    ) async throws -> String {
+        let utils = AppleTranscriptUtils()
+        var history = promptEnvelope.history
+        history.removeAll {
+            $0.role == .user
+                && $0.content == AppleStatefulPromptAssembler.summarizerPrompt
+        }
+        if let transcript = utils.transcript(
+            systemPrompts: promptEnvelope.systemPrompts,
+            history: history,
+            dropLastHistoryEntry: false
+        ) {
+            await transcriptCapture?.record(transcript)
+        }
+        return "SUMMARY_LIVE"
     }
 
     func ensureInstructions() -> [String]? {

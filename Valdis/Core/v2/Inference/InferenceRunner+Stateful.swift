@@ -15,8 +15,11 @@ struct StatefulPromptAssemblerPassthrough: StatefulPromptAssembling {
 extension InferenceRunner {
     func runStateful(
         request: InferenceRequest,
+        requestId: UUID,
+        replyToMessageID: UUID,
         responseId: UUID,
-        inferenceId: UUID
+        inferenceId: UUID,
+        currentState: SessionState
     ) async throws -> LlmResponseResult {
         let statefulPrompt = await statefulPromptAssembler.assembleStatefulPrompt(
             for: request,
@@ -43,17 +46,16 @@ extension InferenceRunner {
             throw CancellationError()
         }
 
-        if await shouldProactivelySummarizeStateful(
+        if let proactiveResult = await handleProactiveSummary(
             statefulPrompt: statefulPrompt,
-            request: request
+            request: request,
+            requestId: requestId,
+            replyToMessageID: replyToMessageID,
+            responseId: responseId,
+            inferenceId: inferenceId,
+            currentState: currentState
         ) {
-            if let proactiveResult = await handleAppleOverflow(
-                request: request,
-                responseId: responseId,
-                inferenceId: inferenceId
-            ) {
-                return proactiveResult
-            }
+            return proactiveResult
         }
 
         if let summary = statefulPrompt.summary {

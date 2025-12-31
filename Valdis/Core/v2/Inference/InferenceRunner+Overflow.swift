@@ -61,6 +61,7 @@ extension InferenceRunner {
         responseId: UUID,
         inferenceId: UUID
     ) async -> LlmResponseResult? {
+        guard let provider = request.session.provider else { return nil }
         guard await runtimeStore.matches(
             conversationId: request.conversationId,
             inferenceId: inferenceId
@@ -83,13 +84,6 @@ extension InferenceRunner {
         if userCount <= 1 {
             return nil
         }
-
-        let summarizer = overflowSummarizer ?? AppleSummarizer(
-            promptOrchestrator: promptOrchestrator,
-            promptConfigResolver: promptConfigResolver,
-            languageResolver: languageResolver,
-            logger: logger
-        )
 
         let context: StatefulTranscriptContext
         do {
@@ -123,15 +117,48 @@ extension InferenceRunner {
             ) ?? []
         }
 
-        guard let summaryText = await summarizer.summarizeHistory(
-            conversationId: request.conversationId,
+        guard let promptEnvelope = await makeSummarizerEnvelope(
+            provider: provider,
             systemPrompts: summarizerSystemPrompts,
-            history: context.history,
+            historyChunks: context.history,
             mode: request.promptMode,
-            params: request.params,
-            provider: request.session.provider,
-            dropLastHistoryEntry: true
+            params: request.params
         ) else {
+            return nil
+        }
+
+        let inferenceRequest = LlmInferenceRequest(
+            conversationID: request.conversationId,
+            responseID: request.responseID ?? UUID(),
+            requestID: request.requestID ?? UUID(),
+            replyToMessageID: request.replyToMessageID ?? UUID(),
+            items: [],
+            modelID: request.model,
+            params: request.params,
+            history: request.history,
+            promptEnvelope: promptEnvelope,
+            promptMode: request.promptMode
+        )
+
+        let summaryText: String
+        do {
+            summaryText = try await inferenceSessions.withActiveLlmSession(
+                capability: .llm
+            ) { session in
+                try await session.summarize(
+                    request: inferenceRequest,
+                    promptEnvelope: promptEnvelope
+                )
+            }
+        } catch {
+            logger.error(
+                "Overflow retry summary failed",
+                metadata: [
+                    "conversationId": .string(request.conversationId.uuidString),
+                    "responseId": .string(responseId.uuidString),
+                    "error": .string(String(describing: error))
+                ]
+            )
             return nil
         }
 

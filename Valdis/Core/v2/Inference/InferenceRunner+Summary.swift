@@ -1,6 +1,58 @@
 import Foundation
+import FoundationModels
 
 extension InferenceRunner {
+    func handleProactiveSummary(
+        statefulPrompt: StatefulPrompt?,
+        request: InferenceRequest,
+        requestId: UUID,
+        replyToMessageID: UUID,
+        responseId: UUID,
+        inferenceId: UUID,
+        currentState: SessionState
+    ) async -> LlmResponseResult? {
+        guard let provider = request.session.provider else { return nil }
+
+        switch provider.kind {
+        case .apple:
+            guard let statefulPrompt else { return nil }
+            guard await shouldProactivelySummarizeStateful(
+                statefulPrompt: statefulPrompt,
+                request: request
+            ) else { return nil }
+            return await handleStatefulProactiveSummary(
+                statefulPrompt,
+                request: request,
+                requestId: requestId,
+                replyToMessageID: replyToMessageID,
+                responseId: responseId,
+                inferenceId: inferenceId,
+                currentState: currentState
+            )
+        case .ollama:
+            guard await shouldProactivelySummarizeStateless(request: request) else {
+                return nil
+            }
+            return await handleStatelessProactiveSummary(
+                request: request,
+                requestId: requestId,
+                replyToMessageID: replyToMessageID,
+                responseId: responseId,
+                inferenceId: inferenceId,
+                currentState: currentState
+            )
+        case .serverBacked, .whisper:
+            logger.error(
+                "Unsupported provider for proactive summary",
+                metadata: [
+                    "providerKind": .string(provider.kind.rawValue),
+                    "conversationId": .string(request.conversationId.uuidString)
+                ]
+            )
+            return nil
+        }
+    }
+
     func shouldProactivelySummarizeStateful(
         statefulPrompt: StatefulPrompt,
         request: InferenceRequest
@@ -119,19 +171,8 @@ extension InferenceRunner {
             return nil
         }
 
-        let summarizer = overflowSummarizer ?? AppleSummarizer(
-            promptOrchestrator: promptOrchestrator,
-            promptConfigResolver: promptConfigResolver,
-            languageResolver: languageResolver,
-            logger: logger
-        )
-
-        guard let summaryText = await summarizer.summarizeHistory(
-            conversationId: request.conversationId,
-            snapshots: request.history,
-            mode: request.promptMode,
-            params: request.params,
-            provider: request.session.provider,
+        guard let summaryText = await summarizeSnapshotsWithProviderChoice(
+            request: request,
             dropLastHistoryEntry: true
         ) else {
             return nil
@@ -207,6 +248,46 @@ extension InferenceRunner {
         )
     }
 
+    func handleStatefulProactiveSummary(
+        _ statefulPrompt: StatefulPrompt,
+        request: InferenceRequest,
+        requestId: UUID,
+        replyToMessageID: UUID,
+        responseId: UUID,
+        inferenceId: UUID,
+        currentState: SessionState
+    ) async -> LlmResponseResult? {
+        guard let provider = request.session.provider else {
+            return nil
+        }
+        switch provider.kind {
+        case .apple:
+            return await handleAppleOverflow(
+                request: request,
+                responseId: responseId,
+                inferenceId: inferenceId
+            )
+        case .ollama:
+            return await handleStatelessProactiveSummary(
+                request: request,
+                requestId: requestId,
+                replyToMessageID: replyToMessageID,
+                responseId: responseId,
+                inferenceId: inferenceId,
+                currentState: currentState
+            )
+        case .serverBacked, .whisper:
+            logger.error(
+                "Unsupported provider for proactive summary",
+                metadata: [
+                    "providerKind": .string(provider.kind.rawValue),
+                    "conversationId": .string(request.conversationId.uuidString)
+                ]
+            )
+            return nil
+        }
+    }
+
     func makeInstructions(
         systemPrompts: [PromptChunk],
         summaryText: String?
@@ -278,5 +359,236 @@ extension InferenceRunner {
                 ]
             )
         }
+    }
+
+    private func summarizeSnapshotsWithProviderChoice(
+        request: InferenceRequest,
+        dropLastHistoryEntry: Bool
+    ) async -> String? {
+        guard let provider = request.session.provider else { return nil }
+        let appleTokenizerOverride = appleTokenizer(params: request.params)
+        var appleSummary: String?
+        if appleSummarizationAvailable() {
+            if let envelopeParts = await makeSummarizerEnvelope(
+                request: request,
+                provider: provider,
+                dropLastHistoryEntry: dropLastHistoryEntry,
+                tokenizerOverride: appleTokenizerOverride
+            ) {
+                let (appleEnvelope, appleSnapshots) = envelopeParts
+                if provider.kind == .apple {
+                    return await summarizeWithProviderSession(
+                        request: request,
+                        provider: provider,
+                        envelope: appleEnvelope,
+                        adjustedSnapshots: appleSnapshots
+                    )
+                }
+                if let summary = await summarizeWithApple(
+                    envelope: appleEnvelope
+                ) {
+                    appleSummary = summary
+                }
+            }
+        }
+        if let appleSummary {
+            return appleSummary
+        }
+
+        guard let envelopeParts = await makeSummarizerEnvelope(
+            request: request,
+            provider: provider,
+            dropLastHistoryEntry: dropLastHistoryEntry
+        ) else {
+            return nil
+        }
+        let (envelope, adjustedSnapshots) = envelopeParts
+
+        switch provider.kind {
+        case .apple, .ollama:
+            return await summarizeWithProviderSession(
+                request: request,
+                provider: provider,
+                envelope: envelope,
+                adjustedSnapshots: adjustedSnapshots
+            )
+        case .serverBacked, .whisper:
+            return nil
+        }
+    }
+
+    private func summarizeWithApple(
+        envelope: PromptEnvelope
+    ) async -> String? {
+        guard let prompt = envelope.history.last(where: { $0.role == .user }) else {
+            return nil
+        }
+        let transcriptUtils = AppleTranscriptUtils()
+        guard let transcript = transcriptUtils.transcript(
+            systemPrompts: envelope.systemPrompts,
+            history: Array(envelope.history.dropLast()),
+            dropLastHistoryEntry: false
+        ) else {
+            return nil
+        }
+        let summarizer = overflowSummarizer ?? AppleSummarizer(
+            promptOrchestrator: promptOrchestrator,
+            promptConfigResolver: promptConfigResolver,
+            languageResolver: languageResolver,
+            logger: logger
+        )
+
+        return await summarizer.summarizeHistory(
+            transcript: transcript,
+            prompt: prompt.content
+        )
+    }
+
+    private func summarizeWithProviderSession(
+        request: InferenceRequest,
+        provider: ProviderSnapshot,
+        envelope: PromptEnvelope,
+        adjustedSnapshots: [MessageSnapshot]
+    ) async -> String? {
+        let inferenceRequest = LlmInferenceRequest(
+            conversationID: request.conversationId,
+            responseID: request.responseID ?? UUID(),
+            requestID: request.requestID ?? UUID(),
+            replyToMessageID: request.replyToMessageID ?? UUID(),
+            items: [],
+            modelID: request.model,
+            params: request.params,
+            history: adjustedSnapshots,
+            promptEnvelope: envelope,
+            promptMode: request.promptMode
+        )
+
+        do {
+            return try await inferenceSessions.withActiveLlmSession(
+                capability: .llm
+            ) { session in
+                try await session.summarize(
+                    request: inferenceRequest,
+                    promptEnvelope: envelope
+                )
+            }
+        } catch {
+            logger.error(
+                "Provider summary failed",
+                metadata: [
+                    "conversationId": .string(request.conversationId.uuidString),
+                    "providerKind": .string(provider.kind.rawValue),
+                    "error": .string(String(describing: error))
+                ]
+            )
+            return nil
+        }
+    }
+
+    private func makeSummarizerEnvelope(
+        request: InferenceRequest,
+        provider: ProviderSnapshot,
+        dropLastHistoryEntry: Bool,
+        tokenizerOverride: PromptOrchestratorConfig.TokenCounter? = nil
+    ) async -> (PromptEnvelope, [MessageSnapshot])? {
+        guard let config = promptConfigResolver(provider, request.params) else {
+            return nil
+        }
+        let contextWindow = min(
+            config.contextWindowTokens,
+            ProviderDefaults.LLM.Apple.defaultContextWindowTokens
+        )
+        let summarizerConfig = PromptOrchestratorConfig(
+            contextWindowTokens: contextWindow,
+            tokenizer: tokenizerOverride ?? config.tokenizer
+        )
+        let language = await languageResolver()
+
+        var adjustedSnapshots = request.history
+        if dropLastHistoryEntry {
+            _ = adjustedSnapshots.popLast()
+        }
+        var augmentedHistory = adjustedSnapshots
+        augmentedHistory.append(
+            MessageSnapshot(
+                id: UUID(),
+                conversationId: request.conversationId,
+                seq: 0,
+                isDeleted: false,
+                role: .user,
+                origin: .text,
+                text: AppleStatefulPromptAssembler.summarizerPrompt,
+                createdAt: dateProvider.now(),
+                updatedAt: dateProvider.now()
+            )
+        )
+
+        let envelope = await promptOrchestrator.makeEnvelope(
+            mode: request.promptMode,
+            language: language,
+            history: augmentedHistory,
+            params: request.params,
+            config: summarizerConfig
+        )
+
+        return (envelope, adjustedSnapshots)
+    }
+
+    func makeSummarizerEnvelope(
+        provider: ProviderSnapshot,
+        systemPrompts: [PromptChunk],
+        historyChunks: [PromptChunk],
+        mode: PromptMode,
+        params: LLMParams?,
+        tokenizerOverride: PromptOrchestratorConfig.TokenCounter? = nil
+    ) async -> PromptEnvelope? {
+        guard let config = promptConfigResolver(provider, params) else {
+            return nil
+        }
+        let contextWindow = min(
+            config.contextWindowTokens,
+            ProviderDefaults.LLM.Apple.defaultContextWindowTokens
+        )
+        let summarizerConfig = PromptOrchestratorConfig(
+            contextWindowTokens: contextWindow,
+            tokenizer: tokenizerOverride ?? config.tokenizer
+        )
+        let trailingPrompt = PromptChunk(
+            role: .user,
+            content: AppleStatefulPromptAssembler.summarizerPrompt
+        )
+        let trimmedHistory = await promptOrchestrator.trimHistoryByTokens(
+            systemPrompts: systemPrompts,
+            history: historyChunks,
+            trailingPrompt: trailingPrompt,
+            params: params,
+            config: summarizerConfig
+        )
+
+        var augmentedHistory = trimmedHistory
+        augmentedHistory.append(trailingPrompt)
+
+        return PromptEnvelope(
+            mode: mode,
+            language: .appPreferred,
+            systemPrompts: systemPrompts,
+            history: augmentedHistory,
+            numKeepTokens: nil
+        )
+    }
+
+    private func appleSummarizationAvailable() -> Bool {
+        SystemLanguageModel.default.availability == .available
+    }
+
+    private func appleTokenizer(params: LLMParams?) -> PromptOrchestratorConfig.TokenCounter? {
+        let appleSnapshot = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .apple,
+            label: "Apple",
+            baseURL: ""
+        )
+        return promptConfigResolver(appleSnapshot, params)?.tokenizer
     }
 }
