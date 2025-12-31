@@ -432,6 +432,7 @@ private struct ChatConversationTCARenderer: View {
         let durableIds = Set(messages.map(\.id))
 
         return ChatConversationView(
+            conversationId: conversationId,
             messages: visibleMessages,
             errorMessage: errorMessage,
             conversationState: conversationState,
