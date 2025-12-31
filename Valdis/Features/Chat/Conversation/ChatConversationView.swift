@@ -2,6 +2,7 @@ import ComposableArchitecture
 import SwiftUI
 
 struct ChatConversationView: View {
+    let conversationId: UUID
     let messages: [MessageSnapshot]
     let errorMessage: String?
     let conversationState: ConversationState
@@ -14,11 +15,13 @@ struct ChatConversationView: View {
     let onSpeechToggle: (MessageSnapshot) -> Void
     let editingMessageId: UUID?
     let onEdit: (MessageSnapshot) -> Void
+
     private static let bottomAnchor = "chat-conversation-bottom-anchor"
+
     @State private var proxy: ScrollViewProxy?
-    @State private var lastRenderedMessageID: UUID?
 
     init(
+        conversationId: UUID,
         messages: [MessageSnapshot],
         errorMessage: String?,
         conversationState: ConversationState,
@@ -32,6 +35,7 @@ struct ChatConversationView: View {
         editingMessageId: UUID?,
         onEdit: @escaping (MessageSnapshot) -> Void
     ) {
+        self.conversationId = conversationId
         self.messages = messages
         self.errorMessage = errorMessage
         self.conversationState = conversationState
@@ -49,74 +53,62 @@ struct ChatConversationView: View {
     var body: some View {
         ZStack(alignment: .bottom) {
             ScrollViewReader { proxy in
-                ScrollView(.vertical) {
-                    VStack(spacing: 0) {
-                        content
-                            .id(Self.bottomAnchor)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 16)
-
-                    #if os(iOS)
-                        .hideKeyboardOnTap()
-                    #else
-                        .overlayScrollbars()
-                    #endif
-                }
-                .onAppear {
-                    self.proxy = proxy
-                    lastRenderedMessageID = latestVisibleMessageID
-                    scrollToBottom(animated: false)
-                }
-                .onChange(of: latestVisibleMessageID) { _, newValue in
-                    guard conversationState != .streaming else { return }
-                    guard lastRenderedMessageID != newValue else { return }
-                    lastRenderedMessageID = newValue
-                    scrollToBottom(animated: true)
-                }
+                content
+                    .id(conversationId)
+                    .onAppear { self.proxy = proxy }
             }
 
             if let message = bannerMessage {
                 errorOverlay(message)
             }
         }
+        #if os(iOS)
+            .hideKeyboardOnTap()
+        #endif
     }
 
     var content: some View {
-        VStack(spacing: 8) {
-            messageList
-        }
-        .padding(.bottom, bannerMessage == nil ? 0 : 72)
-        .appConversationMaxWidth()
-        .appConversationPaddingHorizontal()
-    }
+        ScrollView {
+            LazyVStack {
+                VStack {
+                    ForEach(messages, id: \.id) { message in
+                        ChatMessageRowView(
+                            message: message,
+                            isSpeaking: isSpeaking(message.id),
+                            availableWidth: availableWidth,
+                            onToggleSpeech: { onSpeechToggle(message) },
+                            onEdit: { onEdit(message) }
+                        )
+                        .opacity(message.id == editingMessageId ? 0.3 : 1)
+                        .frame(alignment: .center)
+                        .appConversationMaxWidth()
+                        .id(message.id)
+                    }
 
-    private var messageList: some View {
-        VStack(spacing: 0) {
-            ForEach(messages, id: \.id) { message in
-                ChatMessageRowView(
-                    message: message,
-                    isSpeaking: isSpeaking(message.id),
-                    availableWidth: availableWidth,
-                    onToggleSpeech: { onSpeechToggle(message) },
-                    onEdit: { onEdit(message) }
-                )
-                .opacity(message.id == editingMessageId ? 0.3 : 1)
-                .id(message.id)
+                    ChatConversationStatusIndicator(
+                        conversationState: conversationState,
+                        isAwaitingResponse: isAwaitingResponse,
+                        availableHeight: availableHeight,
+                        canRetry: canRetry,
+                        onRetry: onRetry,
+                        scrollToBottom: {
+                            scrollToBottom(animated: true)
+                        },
+                        errorMessage: errorMessage
+                    )
+                    .animation(.easeInOut(duration: 0.3), value: conversationState)
+                    .animation(.easeInOut(duration: 0.3), value: isAwaitingResponse)
+                    .frame(alignment: .center)
+                    .appConversationMaxWidth()
+                    .id(Self.bottomAnchor)
+                }
+                .overlayScrollbars()
+                .appConversationPaddingHorizontal()
+                .frame(maxWidth: .infinity)
             }
-
-            ChatConversationStatusIndicator(
-                conversationState: conversationState,
-                isAwaitingResponse: isAwaitingResponse,
-                availableHeight: availableHeight,
-                canRetry: canRetry,
-                onRetry: onRetry,
-                scrollToBottom: { scrollToBottom(animated: true) },
-                errorMessage: errorMessage
-            )
-            .animation(.easeInOut(duration: 0.3), value: conversationState)
-            .animation(.easeInOut(duration: 0.3), value: isAwaitingResponse)
         }
+        .frame(maxHeight: .infinity)
+        .defaultScrollAnchor(.bottom)
     }
 
     private func scrollToBottom(animated: Bool = true) {

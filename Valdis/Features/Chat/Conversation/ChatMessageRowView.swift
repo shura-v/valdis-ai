@@ -46,7 +46,6 @@ struct ChatMessageRowView: View {
                     .animation(.easeInOut(duration: 0.2), value: showToolbar)
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(
             // Невидимый фон для расширения области взаимодействия
             Rectangle()
