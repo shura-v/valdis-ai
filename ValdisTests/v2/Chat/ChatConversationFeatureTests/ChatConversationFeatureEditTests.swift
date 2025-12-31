@@ -218,6 +218,7 @@ final class ChatConversationFeatureEditTests: XCTestCase {
         XCTAssertEqual(capturedStarts.first?.replyTo, messageID)
         XCTAssertEqual(capturedStarts.first?.requestID, responseRequestID)
         XCTAssertEqual(capturedStarts.first?.responseID, responseID)
+        XCTAssertEqual(capturedStarts.first?.isEdit, true)
         XCTAssertEqual(capturedStarts.first?.promptMode, .text)
         XCTAssertEqual(capturedStarts.first?.model, selection.resourceID)
     }
