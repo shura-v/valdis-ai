@@ -11,7 +11,7 @@ enum ProviderDefaults {
         enum Apple {
             static let defaultModelID: String = "apple.default"
             static let defaultModelDisplayName: String = "Default"
-            static let defaultContextWindowTokens: Int = 3_900
+            static let defaultContextWindowTokens: Int = Int(4096 * 0.85)
         }
 
         enum Ollama {
