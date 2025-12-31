@@ -31,9 +31,9 @@
   - Для других провайдеров вызываем явный метод `summarizeHistory(snapshots:)` с триммингом истории; никакого автоматического фолбэка между источниками.***
 
 - [ ] Превентивный summary до overflow:
-  - Предлагаемый подход (для обсуждения): перед отправкой хода оцениваем будущий prompt под Apple лимит (3900) через два явных метода, без фолбэков:
-    - Для Apple: метод `estimate(tokens|prompt?)` на основе живого `Transcript` stateful-сессии (system + summary + safety + хвост + текущий user). Если оценка ≥ лимита — вызываем `summarizeHistory(transcript:)` и делаем reset + отправку хода с новым summary.
-    - Для остальных провайдеров: отдельный метод `estimate` на основе снимков из БД (с последнего `summaryCheckpoint` включительно, `kind == .chat` + checkpoint, system + summary + safety + текущий user). Если ≥ лимита — `summarizeHistory(snapshots:)` и reset.
+  - Предлагаемый подход (для обсуждения): перед отправкой хода оцениваем будущий summarizer prompt под Apple лимит (3900) двумя явными методами, без фолбэков:
+    - Apple: `estimateSummarySize(transcript:)` — собираем Transcript теми же правилами, что для summarizer (system + summaryCheckpoint + safety + хвост чата после checkpoint), но добавляем текущий user-текст, чтобы оценить грядущий overflow. Если ≥ лимита — `summarizeHistory(transcript:)` + reset.
+    - Остальные провайдеры: `estimateSummarySize(snapshots:)` — строим prompt из снапшотов БД (с последнего `summaryCheckpoint` включительно, `kind == .chat` + checkpoint, system + summary + safety) и добавляем текущий user-текст только для оценки. Если ≥ лимита — `summarizeHistory(snapshots:)` + reset.
   - Зазор к лимиту не нужен — Apple лимит уже занижен до 3900 (vs 4096).***
 
 - [ ] Переиспользование summary для других провайдеров:
