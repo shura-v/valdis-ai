@@ -34,6 +34,9 @@
   - Перед отправкой хода оцениваем, вызовет ли следующий запрос overflow, двумя явными методами, без фолбэков:
     - [ ] Stateful (сейчас Apple): `estimateOverflow(transcript:)` — строим Transcript теми же правилами, что для summarizer (system + summaryCheckpoint + safety + хвост чата после checkpoint), но учитываем текущий user-текст только для оценки. Если оценка ≥ лимита (3900) — запускаем `summarizeHistory(transcript:)` и reset.
     - [ ] Stateless: `estimateOverflow(snapshots:)` — строим prompt из снапшотов БД (с последнего `summaryCheckpoint` включительно, `kind == .chat` + checkpoint, system + summary + safety) с добавленным текущим user-текстом только для оценки. Если ≥ лимита — `summarizeHistory(snapshots:)` + reset.
+  - Для stateful-ветки: работаем только при активной сессии и доступном live transcript; если `statefulContext` недоступен — пропускаем превентивную оценку.
+  - При срабатывании порога: считаем summary, сохраняем checkpoint, сбрасываем сессию и отправляем ход (аналог overflow, но до ошибки).
+  - Для оценки используем фактический объём prompt (system + summary + safety + хвост + текущий user), без `trimHistoryByTokens`; сравниваем с лимитом 3900.
   - Зазор к лимиту не нужен — Apple лимит уже занижен до 3900 (vs 4096).***
 
 - [ ] Переиспользование summary для других провайдеров:

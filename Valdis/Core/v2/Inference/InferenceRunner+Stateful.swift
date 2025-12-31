@@ -33,6 +33,19 @@ extension InferenceRunner {
             throw CancellationError()
         }
 
+        if await shouldProactivelySummarizeStateful(
+            statefulPrompt: statefulPrompt,
+            request: request
+        ) {
+            if let proactiveResult = await handleAppleOverflow(
+                request: request,
+                responseId: responseId,
+                inferenceId: inferenceId
+            ) {
+                return proactiveResult
+            }
+        }
+
         if let summary = statefulPrompt.summary {
             let trimmedSummary = summary.trimmingCharacters(in: .whitespacesAndNewlines)
             if trimmedSummary.isEmpty == false {
@@ -119,5 +132,55 @@ extension InferenceRunner {
             )
         }
         return prompts.map(\.content)
+    }
+
+    func shouldProactivelySummarizeStateful(
+        statefulPrompt: StatefulPrompt,
+        request: InferenceRequest
+    ) async -> Bool {
+        guard request.session.provider?.kind == .apple else { return false }
+
+        let statefulContext: StatefulTranscriptContext
+        do {
+            statefulContext = try await inferenceSessions.withActiveLlmSession(
+                capability: .llm
+            ) { session in
+                try await session.statefulContext(
+                    conversationID: request.conversationId,
+                    dropLastUser: false
+                )
+            }
+        } catch {
+            return false
+        }
+
+        guard let config = promptConfigResolver(request.session.provider, request.params) else {
+            return false
+        }
+
+        let summarizerSystemPrompts: [PromptChunk]
+        if let instructions = statefulContext.instructions {
+            summarizerSystemPrompts = instructions.map { PromptChunk(role: .system, content: $0) }
+        } else {
+            summarizerSystemPrompts = await makeSystemPrompts(
+                provider: request.session.provider,
+                mode: request.promptMode,
+                params: request.params
+            ) ?? []
+        }
+
+        let estimationHistory = statefulContext.history
+        let userChunk = PromptChunk(role: .user, content: statefulPrompt.userText)
+
+        let envelopeTokens = await promptOrchestrator.countTokensForEstimation(
+            mode: request.promptMode,
+            language: .appPreferred,
+            systemPrompts: summarizerSystemPrompts,
+            transcriptHistory: estimationHistory,
+            trailingPrompt: userChunk,
+            config: config
+        )
+
+        return envelopeTokens >= ProviderDefaults.LLM.Apple.defaultContextWindowTokens
     }
 }
