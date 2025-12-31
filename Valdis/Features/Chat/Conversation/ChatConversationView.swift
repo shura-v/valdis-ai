@@ -16,9 +16,7 @@ struct ChatConversationView: View {
     let editingMessageId: UUID?
     let onEdit: (MessageSnapshot) -> Void
 
-    private static let bottomAnchor = "chat-conversation-bottom-anchor"
-
-    @State private var proxy: ScrollViewProxy?
+    @State private var scrollPosition: ScrollPosition = .init()
 
     init(
         conversationId: UUID,
@@ -52,12 +50,14 @@ struct ChatConversationView: View {
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            ScrollViewReader { proxy in
+            ScrollView {
                 content
-                    .id(conversationId)
-                    .onAppear { self.proxy = proxy }
+                    .overlayScrollbars()
             }
-
+            .id(conversationId)
+            .defaultScrollAnchor(.bottom)
+            .scrollPosition($scrollPosition)
+            
             if let message = bannerMessage {
                 errorOverlay(message)
             }
@@ -68,62 +68,46 @@ struct ChatConversationView: View {
     }
 
     var content: some View {
-        ScrollView {
-            LazyVStack {
+        VStack {
+            ForEach(messages, id: \.id) { message in
                 VStack {
-                    ForEach(messages, id: \.id) { message in
-                        ChatMessageRowView(
-                            message: message,
-                            isSpeaking: isSpeaking(message.id),
-                            availableWidth: availableWidth,
-                            onToggleSpeech: { onSpeechToggle(message) },
-                            onEdit: { onEdit(message) }
-                        )
-                        .opacity(message.id == editingMessageId ? 0.3 : 1)
-                        .frame(alignment: .center)
-                        .appConversationMaxWidth()
-                        .id(message.id)
-                    }
-
-                    ChatConversationStatusIndicator(
-                        conversationState: conversationState,
-                        isAwaitingResponse: isAwaitingResponse,
-                        availableHeight: availableHeight,
-                        canRetry: canRetry,
-                        onRetry: onRetry,
-                        scrollToBottom: {
-                            scrollToBottom(animated: true)
-                        },
-                        errorMessage: errorMessage
+                    ChatMessageRowView(
+                        message: message,
+                        isSpeaking: isSpeaking(message.id),
+                        availableWidth: availableWidth,
+                        onToggleSpeech: { onSpeechToggle(message) },
+                        onEdit: { onEdit(message) }
                     )
-                    .animation(.easeInOut(duration: 0.3), value: conversationState)
-                    .animation(.easeInOut(duration: 0.3), value: isAwaitingResponse)
-                    .frame(alignment: .center)
-                    .appConversationMaxWidth()
-                    .id(Self.bottomAnchor)
+                    .opacity(message.id == editingMessageId ? 0.3 : 1)
+                    
+                    if message == messages.last {
+                        ChatConversationStatusIndicator(
+                            conversationState: conversationState,
+                            isAwaitingResponse: isAwaitingResponse,
+                            availableHeight: availableHeight,
+                            canRetry: canRetry,
+                            onRetry: onRetry,
+                            scrollToBottom: scrollToBottom,
+                            errorMessage: errorMessage
+                        )
+                        .animation(.easeInOut(duration: 0.3), value: conversationState)
+                        .animation(.easeInOut(duration: 0.3), value: isAwaitingResponse)
+                    }
                 }
-                .overlayScrollbars()
-                .appConversationPaddingHorizontal()
-                .frame(maxWidth: .infinity)
+                .appConversationMaxWidth()
+                .frame(alignment: .center)
+                .id(message.id)
             }
-        }
-        .frame(maxHeight: .infinity)
-        .defaultScrollAnchor(.bottom)
-    }
-
-    private func scrollToBottom(animated: Bool = true) {
-        guard let proxy else { return }
-        if animated {
-            withAnimation(.easeInOut(duration: 0.3)) {
-                proxy.scrollTo(Self.bottomAnchor, anchor: .bottom)
-            }
-        } else {
-            proxy.scrollTo(Self.bottomAnchor, anchor: .bottom)
+            .frame(maxWidth: .infinity)
+            .appConversationPaddingHorizontal()
+            .id(conversationId)
         }
     }
 
-    private var latestVisibleMessageID: UUID? {
-        messages.last?.id
+    private func scrollToBottom() {
+        withAnimation(.easeInOut(duration: 0.3)) {
+            scrollPosition.scrollTo(edge: .bottom)
+        }
     }
 
     private var bannerMessage: String? {
