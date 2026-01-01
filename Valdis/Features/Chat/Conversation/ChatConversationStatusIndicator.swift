@@ -35,7 +35,7 @@ struct ChatConversationStatusIndicator: View {
                     showsSpinner: false,
                     retryAction: canRetry ? onRetry : nil
                 )
-        }
+            }
         }
     }
 
