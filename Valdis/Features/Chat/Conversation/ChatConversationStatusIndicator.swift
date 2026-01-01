@@ -115,7 +115,8 @@ struct ChatConversationStatusIndicator: View {
 
     private func resolvedErrorMessage(_ error: ConversationErrorType) -> String {
         if let message = errorMessage?.trimmingCharacters(in: .whitespacesAndNewlines),
-           message.isEmpty == false {
+            message.isEmpty == false
+        {
             return message
         }
         switch error {

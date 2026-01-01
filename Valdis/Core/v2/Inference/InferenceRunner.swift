@@ -389,7 +389,8 @@ extension InferenceRunner {
         )
         await applyConversationState(
             payload.conversationID,
-            state: .error(ConversationErrorType(details: payload.error.details))
+            state: .error(ConversationErrorType(details: payload.error.details)),
+            errorMessage: payload.error.message
         )
         await eventEmitter.sendError(
             msg: payload.error.message,
@@ -436,7 +437,8 @@ extension InferenceRunner {
         let message = error.localizedDescription
         await applyConversationState(
             request.conversationId,
-            state: .error(ConversationErrorType(from: error))
+            state: .error(ConversationErrorType(from: error)),
+            errorMessage: message
         )
         await eventEmitter.sendError(
             msg: message,
@@ -455,10 +457,15 @@ extension InferenceRunner {
 
     func applyConversationState(
         _ conversationId: UUID,
-        state: ConversationState
+        state: ConversationState,
+        errorMessage: String? = nil
     ) async {
         do {
-            try await conversationRepo.updateState(conversationId: conversationId, state: state)
+            try await conversationRepo.updateState(
+                conversationId: conversationId,
+                state: state,
+                lastErrorMessage: errorMessage
+            )
             if let snapshot = try await conversationRepo.snapshot(conversationId) {
                 await eventEmitter.sendConversationStateChanged(ConversationDTO(snapshot: snapshot))
             }
