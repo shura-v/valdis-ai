@@ -3,10 +3,8 @@ import SwiftUI
 struct ChatConversationStatusIndicator: View {
     let conversationState: ConversationState
     let isAwaitingResponse: Bool
-    let availableHeight: CGFloat
     let canRetry: Bool
     let onRetry: () -> Void
-    let scrollToBottom: () -> Void
     let errorMessage: String?
 
     var body: some View {
@@ -19,8 +17,6 @@ struct ChatConversationStatusIndicator: View {
                         color: .secondary,
                         showsSpinner: true
                     )
-                    .frame(minHeight: availableHeight - 100)
-                    .transition(streamingTransition)
                 } else if canRetry {
                     retryButton()
                 } else {
@@ -32,11 +28,6 @@ struct ChatConversationStatusIndicator: View {
                     color: .secondary,
                     showsSpinner: true
                 )
-                .frame(minHeight: availableHeight - 100)
-                .transition(streamingTransition)
-                .onAppear {
-                    scrollToBottom()
-                }
             case .error(let error):
                 indicatorRow(
                     text: resolvedErrorMessage(error),
@@ -46,13 +37,6 @@ struct ChatConversationStatusIndicator: View {
                 )
         }
         }
-    }
-
-    private var streamingTransition: AnyTransition {
-        .asymmetric(
-            insertion: .opacity.combined(with: .move(edge: .bottom)),
-            removal: .opacity.combined(with: .scale(scale: 0.8))
-        )
     }
 
     @ViewBuilder
