@@ -9,32 +9,13 @@ struct ChatMessageRowView: View {
     let onEdit: (() -> Void)?
     private let userMessageMaxHeight: CGFloat = 400
 
+    @State private var isHovering = false
+
     @Environment(\.colorScheme) private var colorScheme
 
-    @State private var showToolbar: Bool = {
-        #if os(iOS)
-            return true
-        #else
-            return false
-        #endif
-    }()
     @State private var isUserHeightLimited = false
     @State private var shouldShowUserHeightToggle = false
     @State private var hasEvaluatedUserHeight = false
-
-    init(
-        message: MessageSnapshot,
-        isSpeaking: Bool,
-        availableWidth: CGFloat,
-        onToggleSpeech: (() -> Void)? = nil,
-        onEdit: (() -> Void)? = nil
-    ) {
-        self.message = message
-        self.isSpeaking = isSpeaking
-        self.availableWidth = availableWidth
-        self.onToggleSpeech = onToggleSpeech
-        self.onEdit = onEdit
-    }
 
     var body: some View {
         let isAssistant = message.role == .assistant
@@ -43,8 +24,8 @@ struct ChatMessageRowView: View {
 
             if shouldShowToolbar {
                 messageToolbar
-                    .opacity(showToolbar ? 1 : 0)
-                    .animation(.easeInOut(duration: 0.2), value: showToolbar)
+                    .opacity(showsToolbar ? 1 : 0)
+                    .animation(.easeInOut(duration: 0.2), value: showsToolbar)
             }
         }
         .background(
@@ -55,7 +36,7 @@ struct ChatMessageRowView: View {
         )
         #if os(macOS)
             .onHover { isHovering in
-                showToolbar = isHovering
+                self.isHovering = isHovering
             }
         #else
             .onAppear { showToolbar = true }
@@ -63,6 +44,14 @@ struct ChatMessageRowView: View {
         .onChange(of: message.text) { _, _ in
             resetUserHeightStateForUserMessage()
         }
+    }
+
+    private var showsToolbar: Bool {
+        #if os(iOS)
+            return true
+        #else
+            return isSpeaking || isHovering
+        #endif
     }
 
     @ViewBuilder

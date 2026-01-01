@@ -18,57 +18,33 @@ struct ChatConversationView: View {
 
     private struct ScrollMetrics: Equatable {
         var isAtBottom: Bool
+        var contentOffsetY: CGFloat
         var contentWidth: CGFloat
         var contentHeight: CGFloat
         var contentInsets: EdgeInsets
     }
-
+    
+    @State private var statusHeight: CGFloat = 0
     @State private var proxy: ScrollViewProxy?
-    @State private var isAtBottom: Bool = false
     @State private var scrollbarWidth: CGFloat = 0
-
+    @State private var autoScroll: Bool = true
+    @State private var wasStreaming: Bool = false
     @State private var latestMetrics: ScrollMetrics = .init(
         isAtBottom: false,
+        contentOffsetY: 0,
         contentWidth: 0,
         contentHeight: 0,
         contentInsets: .init()
     )
-    @State private var settleScrollToken: UUID?
-
-    init(
-        conversationId: UUID,
-        messages: [MessageSnapshot],
-        errorMessage: String?,
-        conversationState: ConversationState,
-        isAwaitingResponse: Bool,
-        availableWidth: CGFloat,
-        availableHeight: CGFloat,
-        canRetry: Bool,
-        onRetry: @escaping () -> Void,
-        isSpeaking: @escaping (UUID) -> Bool,
-        onSpeechToggle: @escaping (MessageSnapshot) -> Void,
-        editingMessageId: UUID?,
-        onEdit: @escaping (MessageSnapshot) -> Void
-    ) {
-        self.conversationId = conversationId
-        self.messages = messages
-        self.errorMessage = errorMessage
-        self.conversationState = conversationState
-        self.isAwaitingResponse = isAwaitingResponse
-        self.availableWidth = availableWidth
-        self.availableHeight = availableHeight
-        self.canRetry = canRetry
-        self.onRetry = onRetry
-        self.isSpeaking = isSpeaking
-        self.onSpeechToggle = onSpeechToggle
-        self.editingMessageId = editingMessageId
-        self.onEdit = onEdit
-    }
 
     var body: some View {
         ScrollViewReader { proxy in
             content
                 .onAppear { self.proxy = proxy }
+        }
+        .id(conversationId)
+        .onChange(of: conversationId) { _, _ in
+            wasStreaming = false
         }
         #if os(iOS)
             .hideKeyboardOnTap()
@@ -80,15 +56,13 @@ struct ChatConversationView: View {
             let contentWidth = geo.contentSize.width - geo.contentInsets.leading - geo.contentInsets.trailing
             return ScrollMetrics(
                 isAtBottom: isAtBottom,
+                contentOffsetY: geo.contentOffset.y,
                 contentWidth: contentWidth,
                 contentHeight: geo.contentSize.height,
                 contentInsets: geo.contentInsets
             )
         } action: { _, metrics in
             latestMetrics = metrics
-
-            // Width compensation (e.g. scrollbars/gutters)
-            isAtBottom = metrics.isAtBottom
             scrollbarWidth = max(0, availableWidth - metrics.contentWidth)
         }
         if let message = bannerMessage {
@@ -98,7 +72,7 @@ struct ChatConversationView: View {
 
     var content: some View {
         List {
-            ForEach(Array(messages.enumerated()), id: \.offset) { index, message in
+            ForEach(messages, id: \.id) { message in
                 VStack {
                     ChatMessageRowView(
                         message: message,
@@ -107,9 +81,8 @@ struct ChatConversationView: View {
                         onToggleSpeech: { onSpeechToggle(message) },
                         onEdit: { onEdit(message) }
                     )
-                    .opacity(message.id == editingMessageId ? 0.3 : 1)
 
-                    if message == messages.last {
+                    if message.id == messages.last?.id {
                         ChatConversationStatusIndicator(
                             conversationState: conversationState,
                             isAwaitingResponse: isAwaitingResponse,
@@ -117,116 +90,122 @@ struct ChatConversationView: View {
                             onRetry: onRetry,
                             errorMessage: errorMessage
                         )
-                        .frame(minHeight: shouldScrollToBottom ? availableHeightWithoutInsets - 100 : 0)
-                        .transition(streamingTransition)
-                        .animation(.easeInOut(duration: 0.3), value: shouldScrollToBottom)
                     }
                 }
+                .appConversationMaxWidth()
+                .opacity(message.id == editingMessageId ? 0.3 : 1)
                 .listRowSeparator(.hidden)
                 .listRowInsets(
                     .init(
                         top: 4,
-                        leading: scrollbarWidth + 8,
-                        bottom: 4,
+                        leading: 16,
+                        bottom: 0,
                         trailing: 8
                     )
                 )
-                .appConversationMaxWidth()
-                .frame(alignment: .center)
-                .id(rowID(for: message, isLast: index == messages.indices.last))
+                .frame(minHeight: rowMinHeight(message), alignment: .top)
+                .id(rowID(message))
             }
             .frame(maxWidth: .infinity)
+
+            Color.clear
+                .id(footerID)
         }
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 1).onChanged { _ in
+                autoScroll = false
+            }
+        )
         .onAppear {
-            scrollToBottomAfterSettling()
+            if isStreaming {
+                wasStreaming = true
+            }
+            scrollToBottom(animated: false)
         }
-        .onChange(of: conversationId) {
-            scrollToBottomAfterSettling()
-        }
-        .task(id: shouldScrollToBottom) {
-            scrollToBottom()
+        .task(id: isStreaming) {
+            if isStreaming {
+                wasStreaming = true
+                scrollToBottom(animated: true)
+            } else {
+                guard wasStreaming, let lastMessage = messages.last, lastMessage.role == .assistant else { return }
+                withAnimation(.easeInOut(duration: 0.3)) {
+                    proxy?.scrollTo(lastMessageId, anchor: .top)
+                }
+                wasStreaming = false
+            }
         }
         .listStyle(.plain)
     }
 
-    private func rowID(for message: MessageSnapshot, isLast: Bool) -> String {
-        if shouldScrollToBottom && isLast {
-            return "\(message.id.uuidString)-expanded"
+    private func rowID(_ snapshot: MessageSnapshot) -> String {
+        guard let lastMessage = messages.last, snapshot.id == lastMessage.id else {
+            return snapshot.id.uuidString
         }
-        return message.id.uuidString
+        return lastMessageId
+    }
+    
+    private var footerID: String {
+        "footer-\(messages.last?.id.uuidString ?? "")-\(conversationState)"
+    }
+    
+    private var lastMessageId: String {
+        "last-message-\(messages.last?.id.uuidString ?? "")-\(lastItemHeight)"
     }
 
-    private var streamingTransition: AnyTransition {
-        .asymmetric(
-            insertion: .opacity.combined(with: .move(edge: .bottom)),
-            removal: .opacity.combined(with: .scale(scale: 0.8))
-        )
+    private func rowMinHeight(_ snapshot: MessageSnapshot) -> CGFloat {
+        guard snapshot.id == messages.last?.id else { return 0 }
+        guard conversationState == .idle || conversationState == .streaming else { return 0 }
+        guard isStreaming || wasStreaming else { return 0 }
+        return lastItemHeight
     }
 
-    private var availableHeightWithoutInsets: CGFloat {
-        availableHeight - (latestMetrics.contentInsets.top + latestMetrics.contentInsets.bottom)
+    private var lastItemHeight: CGFloat {
+        availableHeight - availableHeight / 4
     }
 
-    private var shouldScrollToBottom: Bool {
+    private var isStreaming: Bool {
         isAwaitingResponse || conversationState == .streaming
     }
 
-    private var lastRowID: String? {
-        guard let last = messages.last else { return nil }
-        return rowID(for: last, isLast: true)
+    private func performAutoScroll() {
+        guard !wasStreaming else { return }
+        scrollToBottom(animated: true)
     }
 
-    private func scrollToBottom(animated: Bool = true) {
-        guard let target = lastRowID else { return }
-        if animated {
-            withAnimation(.easeInOut(duration: 0.3)) {
-                proxy?.scrollTo(target, anchor: .bottom)
-            }
-        } else {
-            proxy?.scrollTo(target, anchor: .bottom)
-        }
+    private var availableHeightWithoutInsets: CGFloat {
+        return availableHeight - (latestMetrics.contentInsets.top + latestMetrics.contentInsets.bottom)
     }
 
-    private func scrollToBottomAfterSettling(maxAttempts: Int = 8) {
-        let token = UUID()
-        settleScrollToken = token
-
+    private func scrollToBottom(
+        animated: Bool = true,
+        _ shouldScroll: @escaping () -> Bool = { true }
+    ) {
         Task { @MainActor in
-            var lastHeight: CGFloat = -1
+            guard shouldScroll() else { return }
 
-            // Try a few times while content height is still changing (Markdown/images/layout).
-            for attempt in 0..<maxAttempts {
-                guard settleScrollToken == token else { return }
-
-                // First attempt can be animated if you want, but by default we keep it non-animated to avoid jitter.
-                scrollToBottom(animated: false)
-
-                // Give SwiftUI time to finish layout; increase delay slightly for later attempts.
-                let delayMs: UInt64
-                switch attempt {
-                case 0: delayMs = 0
-                case 1: delayMs = 16
-                case 2: delayMs = 32
-                case 3: delayMs = 64
-                default: delayMs = 120
+            print("ZHOPA", "SCROLL")
+            if animated {
+                withAnimation(.easeInOut(duration: 0.3)) {
+                    proxy?.scrollTo(footerID, anchor: .bottom)
                 }
-                if delayMs > 0 {
-                    try? await Task.sleep(nanoseconds: delayMs * 1_000_000)
-                } else {
-                    await Task.yield()
-                }
-
-                let height = latestMetrics.contentHeight
-                let atBottom = latestMetrics.isAtBottom
-                let heightStable = abs(height - lastHeight) <= 0.5
-
-                if atBottom && heightStable {
-                    return
-                }
-
-                lastHeight = height
+            } else {
+                proxy?.scrollTo(footerID, anchor: .bottom)
             }
         }
+    }
+
+    private func handleMessagesChange(
+        _ previous: [MessageSnapshot],
+        _ current: [MessageSnapshot]
+    ) {
+        guard let latest = current.last else { return }
+
+        if previous.last?.id != latest.id, latest.role == .user {
+            autoScroll = false
+        }
+
+        guard autoScroll else { return }
+        scrollToBottom(animated: false)
     }
 
     private var bannerMessage: String? {
