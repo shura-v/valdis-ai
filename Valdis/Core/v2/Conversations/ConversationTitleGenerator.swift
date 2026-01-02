@@ -142,7 +142,10 @@ private extension ConversationTitleGenerator {
                 )
                 return
             }
-            config.contextWindowTokens = 512
+            config.contextWindowTokens = min(
+                config.contextWindowTokens,
+                ProviderDefaults.LLM.safeMinimumContextWindowTokens
+            )
 
             let language = await languageResolver()
             let promptEnvelope = await promptOrchestrator.makeEnvelope(

@@ -100,7 +100,7 @@ extension InferenceRunner {
             config: config
         )
 
-        return envelopeTokens >= ProviderDefaults.LLM.Apple.defaultContextWindowTokens
+        return envelopeTokens >= ProviderDefaults.LLM.safeMinimumContextWindowTokens
     }
 
     func shouldProactivelySummarizeStateless(
@@ -113,7 +113,7 @@ extension InferenceRunner {
             return false
         }
         let estimationConfig = PromptOrchestratorConfig(
-            contextWindowTokens: ProviderDefaults.LLM.Apple.defaultContextWindowTokens,
+            contextWindowTokens: ProviderDefaults.LLM.safeMinimumContextWindowTokens,
             tokenizer: baseConfig.tokenizer
         )
 
@@ -139,7 +139,7 @@ extension InferenceRunner {
             config: estimationConfig
         )
 
-        return tokenCount >= ProviderDefaults.LLM.Apple.defaultContextWindowTokens
+        return tokenCount >= ProviderDefaults.LLM.safeMinimumContextWindowTokens
     }
 
     func handleStatelessProactiveSummary(
@@ -496,7 +496,7 @@ extension InferenceRunner {
         }
         let contextWindow = min(
             config.contextWindowTokens,
-            ProviderDefaults.LLM.Apple.defaultContextWindowTokens
+            ProviderDefaults.LLM.safeMinimumContextWindowTokens
         )
         let summarizerConfig = PromptOrchestratorConfig(
             contextWindowTokens: contextWindow,
@@ -547,7 +547,7 @@ extension InferenceRunner {
         }
         let contextWindow = min(
             config.contextWindowTokens,
-            ProviderDefaults.LLM.Apple.defaultContextWindowTokens
+            ProviderDefaults.LLM.safeMinimumContextWindowTokens
         )
         let summarizerConfig = PromptOrchestratorConfig(
             contextWindowTokens: contextWindow,
