@@ -73,6 +73,7 @@ struct ChatListFeature {
         case renameConfirmed(id: UUID, title: String?)
         case deleteConfirmed(id: UUID)
         case regenerateTitle(id: UUID)
+        case titleRegenerationFailed(id: UUID, message: String)
         case _titleGenerationFinished(id: UUID)
         case _startListRequest(forceLoadingState: Bool)
         case transportDisconnected
@@ -214,7 +215,7 @@ struct ChatListFeature {
                 guard let sessionState = state.sessionState else { return .none }
                 if sessionState.conversationAuthority?.isServerBacked == true {
                     return .run { _ in
-                        try await conversationCommands.regenerateTitle(id, true)
+                        _ = try await conversationCommands.regenerateTitle(id, true)
                     }
                 }
                 guard state.regeneratingTitleIds.isEmpty else {
@@ -222,12 +223,16 @@ struct ChatListFeature {
                 }
                 state.regeneratingTitleIds.insert(id)
                 return .run { send in
-                    try await conversationCommands.regenerateTitle(id, true)
+                    _ = try await conversationCommands.regenerateTitle(id, true)
                     await send(._titleGenerationFinished(id: id))
                 } catch: { _, send in
                     await send(._titleGenerationFinished(id: id))
                 }
                 .cancellable(id: CancelID.titleGeneration(id))
+
+            case let .titleRegenerationFailed(_, message):
+                state.status = .error(message)
+                return .none
 
             case let ._titleGenerationFinished(id):
                 state.regeneratingTitleIds.remove(id)

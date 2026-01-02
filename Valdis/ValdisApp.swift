@@ -254,10 +254,6 @@ struct RealValdisApp: App {
                 languageResolver: languageResolver,
                 idGenerator: .live
             )
-            let conversationTitleGeneratorClient = ConversationTitleGeneratorClient.live(
-                generator: conversationTitleGeneratorActor
-            )
-
             let statefulPromptAssembler = AppleStatefulPromptAssembler(
                 runtimeStore: runtimeStore,
                 promptOrchestrator: promptOrchestrator,
@@ -403,7 +399,6 @@ struct RealValdisApp: App {
                 setupAggregator: .unimplemented,
                 appSettingsOpener: .live,
                 chatSelection: chatSelectionClient,
-                conversationTitleGenerator: conversationTitleGeneratorClient,
                 realtimeBlocks: realtimeBlocksClient,
                 alertClient: alertClient,
                 llmSettingsNavigator: llmSettingsNavigator
@@ -815,7 +810,6 @@ private struct AppDependencies {
     var setupAggregator: SetupAggregatorClient
     let appSettingsOpener: AppSettingsOpener
     let chatSelection: ChatSelectionClient
-    let conversationTitleGenerator: ConversationTitleGeneratorClient
     let realtimeBlocks: RealtimeBlocksClient
     let alertClient: AlertClient
     let llmSettingsNavigator: LlmSettingsNavigator
@@ -845,7 +839,6 @@ private struct AppDependencies {
         values.appSettingsOpener = appSettingsOpener
         values.setupAggregator = setupAggregator
         values.chatSelection = chatSelection
-        values.conversationTitleGenerator = conversationTitleGenerator
         values.realtimeBlocks = realtimeBlocks
         values.alertClient = alertClient
         values.llmSettingsNavigator = llmSettingsNavigator

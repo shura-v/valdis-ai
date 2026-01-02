@@ -73,7 +73,7 @@ final class HistorySyncPromotionTests: XCTestCase {
             rename: { _, _ in nil },
             delete: { _ in nil },
             markActivity: { _, _ in },
-            updateState: { _, _ in },
+            updateState: { _, _, _ in },
             setDeletionState: { _, _ in },
             deletionState: { _ in nil },
             snapshot: { _ in nil },

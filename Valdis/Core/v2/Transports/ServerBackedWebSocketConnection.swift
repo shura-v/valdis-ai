@@ -143,6 +143,14 @@ actor ServerBackedWebSocketConnection: WebSocketConnection {
                     "requestId": .string(payload.request_id.uuidString)
                 ]
             }
+        case .conversationTitleRegenerateRequest:
+            if let payload = envelope.decode(ConversationTitleRegenerateRequestEvent.self) {
+                return [
+                    "eventKind": .string("conversation.title.regenerate"),
+                    "conversationId": .string(payload.conversation_id.uuidString),
+                    "force": .stringConvertible(payload.force)
+                ]
+            }
 
         case .conversationHistoryRequest:
             if let payload = envelope.decode(ConversationHistoryRequestEvent.self) {

@@ -31,6 +31,18 @@ internal extension ChatRootFeature {
     }
 
     func handleRealtimeEvent(_ envelope: RealtimeEventEnvelope) -> Effect<Action> {
+        if envelope.type == .conversationTitleRegenerateFailed,
+           let event = envelope.decode(ConversationTitleRegenerateFailedEvent.self) {
+            return .send(
+                .list(
+                    .titleRegenerationFailed(
+                        id: event.conversation_id,
+                        message: event.message
+                    )
+                )
+            )
+        }
+
         let sessionEvent = RealtimeSessionEvent.message(envelope)
         let llmEvent = LlmSessionEvent(sessionEvent: sessionEvent)
         switch llmEvent {

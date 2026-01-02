@@ -479,6 +479,7 @@ final class ChatListFeatureTests: XCTestCase {
             regenerateTitle: { id, force in
                 captured.withValue { $0.append(id) }
                 XCTAssertTrue(force)
+                return .started
             }
         )
 
@@ -522,6 +523,7 @@ final class ChatListFeatureTests: XCTestCase {
             regenerateTitle: { _, _ in
                 var iterator = gate.stream.makeAsyncIterator()
                 _ = await iterator.next()
+                return .started
             }
         )
 
@@ -552,6 +554,7 @@ final class ChatListFeatureTests: XCTestCase {
             requestList: { _ in },
             regenerateTitle: { _, _ in
                 XCTFail("Should not be called while already regenerating")
+                return .inFlight
             }
         )
 
@@ -571,6 +574,7 @@ final class ChatListFeatureTests: XCTestCase {
             requestList: { _ in },
             regenerateTitle: { _, _ in
                 XCTFail("Should not start when any conversation is busy")
+                return .inFlight
             }
         )
 
@@ -606,12 +610,24 @@ final class ChatListFeatureTests: XCTestCase {
                 XCTAssertEqual(id, conversationID)
                 XCTAssertTrue(force)
                 invoked.fulfill()
+                return .started
             }
         )
 
         await store.send(.regenerateTitle(id: conversationID))
         XCTAssertTrue(store.state.regeneratingTitleIds.isEmpty)
         await fulfillment(of: [invoked], timeout: 0.1)
+    }
+
+    func testTitleRegenerationFailedSetsErrorStatus() async {
+        let message = "Title regeneration failed"
+        let store = TestStore(initialState: ChatListFeature.State()) {
+            ChatListFeature()
+        }
+
+        await store.send(.titleRegenerationFailed(id: UUID(), message: message)) {
+            $0.status = .error(message)
+        }
     }
 }
 
