@@ -288,7 +288,8 @@ struct RealValdisApp: App {
                 runtimeStore: runtimeStore,
                 dateProvider: .live,
                 capabilitySessions: capabilitySessionsClient,
-                inferenceSessions: inferenceSessionsClient
+                inferenceSessions: inferenceSessionsClient,
+                titleGenerator: conversationTitleGeneratorActor
             )
 
             let messagesClient = MessagesClient.live(repo: storage.messages)
@@ -298,11 +299,9 @@ struct RealValdisApp: App {
                 conversations: conversationsClient,
                 messages: messagesClient,
                 titleRegenerator: { id, force in
-                    await conversationTitleGeneratorActor.requestGeneration(
+                    await localMessageFacetActor.regenerateTitle(
                         conversationId: id,
-                        request: nil,
-                        force: force,
-                        waitForCompletion: true
+                        force: force
                     )
                 }
             )
@@ -338,8 +337,7 @@ struct RealValdisApp: App {
             let realtimeRoutes = RealtimeRoutes(
                 storage: storage,
                 realtimeDeps: realtimeDependencies,
-                localMessageFacet: .live(facet: localMessageFacetActor),
-                conversationTitleGenerator: conversationTitleGeneratorActor
+                localMessageFacet: .live(facet: localMessageFacetActor)
             )
             let realtimeServerManager = RealtimeServerManager(routes: realtimeRoutes)
             let serverRunner = RealtimeServerRunner(

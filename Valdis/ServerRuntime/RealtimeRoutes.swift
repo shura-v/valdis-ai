@@ -6,7 +6,6 @@ final class RealtimeRoutes: @unchecked Sendable {
     private let storage: Storage
     private let realtime: RealtimeDependencies
     private let localMessageFacet: LocalMessageFacetClient
-    private let conversationTitleGenerator: ConversationTitleGenerator?
     private var realtimeContext: LlmRealtimeContext { realtime.context }
     private var eventEmitter: any RealtimeEventEmitting { realtime.context.eventEmitter }
     private var runtimeStore: ConversationRuntimeStore { realtime.context.runtimeStore }
@@ -26,13 +25,11 @@ final class RealtimeRoutes: @unchecked Sendable {
     init(
         storage: Storage,
         realtimeDeps: RealtimeDependencies,
-        localMessageFacet: LocalMessageFacetClient,
-        conversationTitleGenerator: ConversationTitleGenerator? = nil
+        localMessageFacet: LocalMessageFacetClient
     ) {
         self.storage = storage
         self.realtime = realtimeDeps
         self.localMessageFacet = localMessageFacet
-        self.conversationTitleGenerator = conversationTitleGenerator
         registryEventsTask = Task { [weak self] in
             await self?.observeCapabilityRegistryEvents()
         }
@@ -897,21 +894,9 @@ final class RealtimeRoutes: @unchecked Sendable {
         _ event: ConversationTitleRegenerateRequestEvent,
         clientId: UUID
     ) async {
-        guard let conversationTitleGenerator else {
-            logger.debug(
-                "Title generator unavailable, skipping regenerate",
-                metadata: [
-                    "clientId": .string(clientId.uuidString),
-                    "conversationId": .string(event.conversation_id.uuidString)
-                ]
-            )
-            return
-        }
-
-        await conversationTitleGenerator.requestGeneration(
-            conversationId: event.conversation_id,
-            request: nil,
-            force: event.force
+        await localMessageFacet.regenerateTitle(
+            event.conversation_id,
+            event.force
         )
     }
 
