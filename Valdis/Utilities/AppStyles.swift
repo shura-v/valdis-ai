@@ -14,7 +14,7 @@ extension Color {
 
 extension View {
     func appConversationMaxWidth() -> some View {
-        self.frame(maxWidth: 944)
+        self.frame(maxWidth: 960)
     }
 
     func appComposerMaxWidth() -> some View {
@@ -40,11 +40,16 @@ enum AppSpacing {
 
 // MARK: - Fonts (namespaced)
 enum AppFonts {
-    #if os(iOS)
-        static let conversation = 18.0
-    #else
-        static let conversation = 15.0
-    #endif
+#if os(iOS)
+    static let conversation = 18.0
+#else
+    static let conversation = 15.0
+#endif
+#if os(iOS)
+    static let code = 16.0
+#else
+    static let code = 14.0
+#endif
 }
 
 // MARK: - View helpers

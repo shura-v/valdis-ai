@@ -781,6 +781,7 @@ struct ConversationDTO: Codable, Equatable, Sendable {
         case title
         case created_at
         case last_activity_at
+        case last_error_message
         case state
         case is_deleted
     }
@@ -789,6 +790,7 @@ struct ConversationDTO: Codable, Equatable, Sendable {
     let title: String?
     let created_at: Date
     let last_activity_at: Date
+    let last_error_message: String
     let state: ConversationState
     let is_deleted: Bool
 
@@ -797,6 +799,7 @@ struct ConversationDTO: Codable, Equatable, Sendable {
         title: String?,
         created_at: Date,
         last_activity_at: Date,
+        last_error_message: String = "",
         state: ConversationState,
         is_deleted: Bool = false
     ) {
@@ -804,6 +807,7 @@ struct ConversationDTO: Codable, Equatable, Sendable {
         self.title = title
         self.created_at = created_at
         self.last_activity_at = last_activity_at
+        self.last_error_message = last_error_message
         self.state = state
         self.is_deleted = is_deleted
     }
@@ -814,6 +818,7 @@ struct ConversationDTO: Codable, Equatable, Sendable {
         self.title = try container.decodeIfPresent(String.self, forKey: .title)
         self.created_at = try container.decode(Date.self, forKey: .created_at)
         self.last_activity_at = try container.decode(Date.self, forKey: .last_activity_at)
+        self.last_error_message = try container.decodeIfPresent(String.self, forKey: .last_error_message) ?? ""
         self.state = try container.decode(ConversationState.self, forKey: .state)
         self.is_deleted = try container.decodeIfPresent(Bool.self, forKey: .is_deleted) ?? false
     }
@@ -824,6 +829,7 @@ struct ConversationDTO: Codable, Equatable, Sendable {
         try container.encodeIfPresent(title, forKey: .title)
         try container.encode(created_at, forKey: .created_at)
         try container.encode(last_activity_at, forKey: .last_activity_at)
+        try container.encode(last_error_message, forKey: .last_error_message)
         try container.encode(state, forKey: .state)
         try container.encode(is_deleted, forKey: .is_deleted)
     }
@@ -834,6 +840,7 @@ struct ConversationDTO: Codable, Equatable, Sendable {
             title: snapshot.title,
             created_at: snapshot.createdAt,
             last_activity_at: snapshot.lastActivityAt,
+            last_error_message: snapshot.lastErrorMessage,
             state: snapshot.state,
             is_deleted: snapshot.isDeleted
         )

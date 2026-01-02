@@ -340,8 +340,16 @@ private extension OllamaLlmCapability {
                     try Task.checkCancellation()
 
                     let (data, response) = try await networkClient.data(chatRequest)
-                    guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+                    guard let http = response as? HTTPURLResponse else {
                         throw URLError(.badServerResponse)
+                    }
+                    guard (200..<300).contains(http.statusCode) else {
+                        let bodyText = String(data: data, encoding: .utf8)?
+                            .trimmingCharacters(in: .whitespacesAndNewlines)
+                        let message = bodyText?.isEmpty == false
+                            ? bodyText!
+                            : "HTTP \(http.statusCode)"
+                        throw ProviderError.operationFailed(message)
                     }
 
                     if logger.logLevel <= .debug,
@@ -464,8 +472,16 @@ extension OllamaLlmCapability: SummarizingLlmCapability {
         }
 
         let (data, response) = try await networkClient.data(chatRequest)
-        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+        guard let http = response as? HTTPURLResponse else {
             throw URLError(.badServerResponse)
+        }
+        guard (200..<300).contains(http.statusCode) else {
+            let bodyText = String(data: data, encoding: .utf8)?
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let message = bodyText?.isEmpty == false
+                ? bodyText!
+                : "HTTP \(http.statusCode)"
+            throw ProviderError.operationFailed(message)
         }
 
         let decoded = try JSONDecoder().decode(ChatResponse.self, from: data)

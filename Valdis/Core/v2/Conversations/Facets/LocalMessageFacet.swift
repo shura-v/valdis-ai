@@ -547,7 +547,8 @@ private extension LocalMessageFacet {
         do {
             try await conversationRepo.updateState(
                 conversationId: conversationId,
-                state: .error(.failed)
+                state: .error(.failed),
+                lastErrorMessage: message
             )
             if let snapshot = try await conversationRepo.snapshot(conversationId) {
                 await eventEmitter.sendConversationStateChanged(ConversationDTO(snapshot: snapshot))
