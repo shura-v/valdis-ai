@@ -1,0 +1,23 @@
+# Inference flow (v2)
+
+## Основной флоу
+
+- **Entry points**: Server-backed providers never hit `InferenceRunner`. They run remotely and are driven by the server's `LocalMessageFacet`; the client only proxies, while the server owns summarization and emits checkpoints. The client never builds/applies summary locally for server-backed requests.
+- **Runner modes**: `InferenceRunner` decides stateful vs stateless by provider kind (`apple` → stateful, `ollama` → stateless; whisper out of scope).
+- **Runtime store**: `ConversationRuntimeStore` tracks the active inference task per conversation and, for Apple, holds a single live `LanguageModelSession` per conversation (reused until reset/overflow). Summarizer sessions are ephemeral.
+- **Prompt assembly**:
+  - Stateful (Apple): instructions = `system + safety + summaryCheckpoint`; only the latest user text is sent to the live stateful session. If the store already has a session, we reuse it and send user text only (instructions unchanged). When creating a session and no summary checkpoint exists, we compute an initial summary from prior history (if any) before the latest user, then seed instructions with that summary; if history is empty, we start without a summary.
+  - Stateless (Ollama): `PromptOrchestrator` builds a full `PromptEnvelope` (system + history/summary + trailing user) that the capability sends as messages.
+- **Summary engine selection**: If Apple Intelligence is available, summary goes through Apple; otherwise it uses the active provider capability. Summaries are persisted as `summaryCheckpoint` messages and emitted over WS; runtime store does not duplicate or cache summaries. Summarizer sessions are not cached.
+- **History sources**: Apple paths use the live transcript from the active `LanguageModelSession`; stateless uses DB snapshots. No cross-fallback between transcript and snapshots. Server-backed uses server-side context only.
+- **Instructions guardrail**: When a summary is present, instructions append a warning to trust transcript over summary if they disagree.
+- **Proactive overflow prevention**:
+  - Apple (stateful): count tokens for the live transcript + instructions + trailing user against `ProviderDefaults.LLM.Apple.defaultContextWindowTokens`. If over: summarize the live transcript, store checkpoint, clear runtime, recreate session with new instructions, resend the last user turn.
+  - Ollama (stateless): build the would-be prompt envelope from DB snapshots (system + safety + summaryCheckpoint + tail after checkpoint + trailing user), count tokens with provider tokenizer against the Apple window. If over: summarize snapshots (`summarizeSnapshotsWithProviderChoice`), store checkpoint, rebuild instructions with summary, reset runtime, resend the last user turn as a stateless request.
+- **Overflow handling**: Apple retries with live transcript summary+reset (skips retry if live context or latest user is unavailable); other providers surface an error unless proactive summary already handled it.
+
+## Редактирование сообщений
+
+- Находим последний `summaryCheckpoint` до редактируемого сообщения и берём историю `kind == .chat` между чекпоинтом и редактируемым сообщением.
+- Поднимаем stateful session с инструкциями (`system + summaryCheckpoint + safety`) и отправляем отредактированный текст как user turn (без пересчёта старых summary).
+- Источник истории: для Apple — live transcript; для stateless (Ollama) — снапшоты из БД. Нет фолбэков между источниками.
