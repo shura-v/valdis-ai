@@ -8,13 +8,13 @@ struct ChatConversationView: View {
     let conversationState: ConversationState
     let isAwaitingResponse: Bool
     let availableWidth: CGFloat
-    let availableHeight: CGFloat
     let canRetry: Bool
     let onRetry: () -> Void
     let isSpeaking: (UUID) -> Bool
     let onSpeechToggle: (MessageSnapshot) -> Void
     let editingMessageId: UUID?
     let onEdit: (MessageSnapshot) -> Void
+    let historyPhase: ChatConversationFeature.State.HistoryPhase
 
     private struct ScrollMetrics: Equatable {
         var isAtBottom: Bool
@@ -22,19 +22,23 @@ struct ChatConversationView: View {
         var contentWidth: CGFloat
         var contentHeight: CGFloat
         var contentInsets: EdgeInsets
+        var containerWidth: CGFloat
+        var containerHeight: CGFloat
+        var scrollbarWidth: CGFloat
     }
-    
-    @State private var statusHeight: CGFloat = 0
+
     @State private var proxy: ScrollViewProxy?
-    @State private var scrollbarWidth: CGFloat = 0
-    @State private var autoScroll: Bool = true
+    @State private var autoScrollWhenHistorySyncFinished: Bool = true
     @State private var wasStreaming: Bool = false
     @State private var latestMetrics: ScrollMetrics = .init(
         isAtBottom: false,
         contentOffsetY: 0,
         contentWidth: 0,
         contentHeight: 0,
-        contentInsets: .init()
+        contentInsets: .init(),
+        containerWidth: 0,
+        containerHeight: 0,
+        scrollbarWidth: 0
     )
 
     var body: some View {
@@ -59,11 +63,15 @@ struct ChatConversationView: View {
                 contentOffsetY: geo.contentOffset.y,
                 contentWidth: contentWidth,
                 contentHeight: geo.contentSize.height,
-                contentInsets: geo.contentInsets
+                contentInsets: geo.contentInsets,
+                containerWidth: geo.containerSize.width,
+                containerHeight: geo.containerSize.height,
+                scrollbarWidth: availableWidth - contentWidth
             )
-        } action: { _, metrics in
+        } action: { previous, metrics in
             latestMetrics = metrics
-            scrollbarWidth = max(0, availableWidth - metrics.contentWidth)
+            guard shouldStickToBottom(previous: previous, current: metrics) else { return }
+            scrollToBottom(animated: false)
         }
         if let message = bannerMessage {
             errorOverlay(message)
@@ -73,16 +81,19 @@ struct ChatConversationView: View {
     var content: some View {
         List {
             ForEach(messages, id: \.id) { message in
-                VStack {
+                let isLast = message.id == messages.last?.id
+
+                VStack(spacing: 0) {
                     ChatMessageRowView(
                         message: message,
                         isSpeaking: isSpeaking(message.id),
-                        availableWidth: availableWidth,
+                        availableWidth: latestMetrics.containerWidth,
                         onToggleSpeech: { onSpeechToggle(message) },
-                        onEdit: { onEdit(message) }
+                        onEdit: { onEdit(message) },
+                        isLast: isLast
                     )
 
-                    if message.id == messages.last?.id {
+                    if isLast {
                         ChatConversationStatusIndicator(
                             conversationState: conversationState,
                             isAwaitingResponse: isAwaitingResponse,
@@ -92,28 +103,23 @@ struct ChatConversationView: View {
                         )
                     }
                 }
-                .appConversationMaxWidth()
-                .opacity(message.id == editingMessageId ? 0.3 : 1)
                 .listRowSeparator(.hidden)
-                .listRowInsets(
-                    .init(
-                        top: 4,
-                        leading: 16,
-                        bottom: 0,
-                        trailing: 8
-                    )
+                .listRowInsets(.none)
+                .frame(
+                    maxWidth: maxWidth,
+                    alignment: .top
                 )
-                .frame(minHeight: rowMinHeight(message), alignment: .top)
-                .id(rowID(message))
+                .opacity(message.id == editingMessageId ? 0.3 : 1)
+                .id(message.id)
             }
+            .padding(.leading, latestMetrics.scrollbarWidth)
+            .padding(.trailing, 0)
             .frame(maxWidth: .infinity)
-
-            Color.clear
-                .id(footerID)
         }
+        .listStyle(.plain)
         .simultaneousGesture(
             DragGesture(minimumDistance: 1).onChanged { _ in
-                autoScroll = false
+                autoScrollWhenHistorySyncFinished = false
             }
         )
         .onAppear {
@@ -122,90 +128,63 @@ struct ChatConversationView: View {
             }
             scrollToBottom(animated: false)
         }
+        .onChange(of: historyPhase) { _, current in
+            guard current == .idle else { return }
+            scrollToBottom(animated: false) {
+                autoScrollWhenHistorySyncFinished
+            }
+        }
         .task(id: isStreaming) {
             if isStreaming {
                 wasStreaming = true
                 scrollToBottom(animated: true)
             } else {
                 guard wasStreaming, let lastMessage = messages.last, lastMessage.role == .assistant else { return }
-                withAnimation(.easeInOut(duration: 0.3)) {
-                    proxy?.scrollTo(lastMessageId, anchor: .top)
-                }
+                scrollToBottom(anchor: .top)
                 wasStreaming = false
             }
         }
-        .listStyle(.plain)
-    }
-
-    private func rowID(_ snapshot: MessageSnapshot) -> String {
-        guard let lastMessage = messages.last, snapshot.id == lastMessage.id else {
-            return snapshot.id.uuidString
-        }
-        return lastMessageId
     }
     
-    private var footerID: String {
-        "footer-\(messages.last?.id.uuidString ?? "")-\(conversationState)"
-    }
-    
-    private var lastMessageId: String {
-        "last-message-\(messages.last?.id.uuidString ?? "")-\(lastItemHeight)"
-    }
-
-    private func rowMinHeight(_ snapshot: MessageSnapshot) -> CGFloat {
-        guard snapshot.id == messages.last?.id else { return 0 }
-        guard conversationState == .idle || conversationState == .streaming else { return 0 }
-        guard isStreaming || wasStreaming else { return 0 }
-        return lastItemHeight
-    }
-
-    private var lastItemHeight: CGFloat {
-        availableHeight - availableHeight / 4
+    private var maxWidth: CGFloat {
+        let scrollbarWidth = latestMetrics.scrollbarWidth
+        return 960 - (scrollbarWidth > 0 ? scrollbarWidth * 2 : 32)
     }
 
     private var isStreaming: Bool {
         isAwaitingResponse || conversationState == .streaming
     }
 
-    private func performAutoScroll() {
-        guard !wasStreaming else { return }
-        scrollToBottom(animated: true)
-    }
-
-    private var availableHeightWithoutInsets: CGFloat {
-        return availableHeight - (latestMetrics.contentInsets.top + latestMetrics.contentInsets.bottom)
-    }
-
     private func scrollToBottom(
         animated: Bool = true,
+        anchor: UnitPoint = .bottom,
         _ shouldScroll: @escaping () -> Bool = { true }
     ) {
         Task { @MainActor in
-            guard shouldScroll() else { return }
+            let lastMessageId = messages.last?.id
+            guard let id = lastMessageId, shouldScroll() else { return }
 
-            print("ZHOPA", "SCROLL")
             if animated {
                 withAnimation(.easeInOut(duration: 0.3)) {
-                    proxy?.scrollTo(footerID, anchor: .bottom)
+                    proxy?.scrollTo(id, anchor: anchor)
                 }
             } else {
-                proxy?.scrollTo(footerID, anchor: .bottom)
+                proxy?.scrollTo(id, anchor: anchor)
             }
         }
     }
 
-    private func handleMessagesChange(
-        _ previous: [MessageSnapshot],
-        _ current: [MessageSnapshot]
-    ) {
-        guard let latest = current.last else { return }
+    private func shouldStickToBottom(
+        previous: ScrollMetrics,
+        current: ScrollMetrics
+    ) -> Bool {
+        guard previous.isAtBottom else { return false }
 
-        if previous.last?.id != latest.id, latest.role == .user {
-            autoScroll = false
-        }
-
-        guard autoScroll else { return }
-        scrollToBottom(animated: false)
+        let containerChanged =
+            previous.containerHeight != current.containerHeight
+            || previous.containerWidth != current.containerWidth
+        let insetsChanged = previous.contentInsets != current.contentInsets
+        return containerChanged || insetsChanged
     }
 
     private var bannerMessage: String? {
@@ -218,7 +197,7 @@ struct ChatConversationView: View {
     private func errorOverlay(_ message: String) -> some View {
         ChatBannerView(message: message)
             .appConversationPaddingHorizontal()
-            .appConversationMaxWidth()
+            .frame(maxWidth: maxWidth)
             .padding(.bottom, 16)
             .frame(maxWidth: .infinity)
     }

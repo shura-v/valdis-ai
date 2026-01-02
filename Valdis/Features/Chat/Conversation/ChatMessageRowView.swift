@@ -7,6 +7,8 @@ struct ChatMessageRowView: View {
     let availableWidth: CGFloat
     let onToggleSpeech: (() -> Void)?
     let onEdit: (() -> Void)?
+    let isLast: Bool
+
     private let userMessageMaxHeight: CGFloat = 400
 
     @State private var isHovering = false
@@ -38,8 +40,6 @@ struct ChatMessageRowView: View {
             .onHover { isHovering in
                 self.isHovering = isHovering
             }
-        #else
-            .onAppear { showToolbar = true }
         #endif
         .onChange(of: message.text) { _, _ in
             resetUserHeightStateForUserMessage()
@@ -50,7 +50,7 @@ struct ChatMessageRowView: View {
         #if os(iOS)
             return true
         #else
-            return isSpeaking || isHovering
+            return isLast || isSpeaking || isHovering
         #endif
     }
 
