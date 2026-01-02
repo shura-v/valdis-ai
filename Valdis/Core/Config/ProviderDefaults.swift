@@ -27,5 +27,8 @@ enum ProviderDefaults {
             /// WebSocket frame ceiling used by the Vapor server.
             static let websocketMaxFrameSizeBytes: Int = 950 * 1024
         }
+
+        /// Conservative context window cap to use across providers (driven by Apple limits).
+        static let safeMinimumContextWindowTokens: Int = Apple.defaultContextWindowTokens
     }
 }

@@ -447,7 +447,7 @@ extension OllamaLlmCapability: SummarizingLlmCapability {
 
         let messages = promptBuilder.makeMessages(envelope: promptEnvelope)
         let chatOptions = Self.makeChatOptions(
-            contextTokens: ProviderDefaults.LLM.Apple.defaultContextWindowTokens,
+            contextTokens: ProviderDefaults.LLM.safeMinimumContextWindowTokens,
             numKeepTokens: promptEnvelope.numKeepTokens
         )
         let chatPayload = ChatRequest(
