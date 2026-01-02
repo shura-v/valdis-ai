@@ -1,4 +1,5 @@
 import ComposableArchitecture
+import Dependencies
 import XCTest
 @testable import Valdis
 
@@ -619,14 +620,22 @@ final class ChatListFeatureTests: XCTestCase {
         await fulfillment(of: [invoked], timeout: 0.1)
     }
 
-    func testTitleRegenerationFailedSetsErrorStatus() async {
+    func testTitleRegenerationFailedAutoDismisses() async {
+        let clock = TestClock()
         let message = "Title regeneration failed"
         let store = TestStore(initialState: ChatListFeature.State()) {
             ChatListFeature()
+        } withDependencies: {
+            $0.continuousClock = clock
         }
 
         await store.send(.titleRegenerationFailed(id: UUID(), message: message)) {
             $0.status = .error(message)
+        }
+
+        await clock.advance(by: .seconds(2))
+        await store.receive(._clearErrorIfMatching(message: message)) {
+            $0.status = .idle
         }
     }
 }

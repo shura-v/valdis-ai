@@ -75,6 +75,7 @@ struct ChatListFeature {
         case regenerateTitle(id: UUID)
         case titleRegenerationFailed(id: UUID, message: String)
         case _titleGenerationFinished(id: UUID)
+        case _clearErrorIfMatching(message: String)
         case _startListRequest(forceLoadingState: Bool)
         case transportDisconnected
         case transportReconnected
@@ -86,12 +87,14 @@ struct ChatListFeature {
     @Dependency(\.uuid) var uuid
     @Dependency(\.sessionPolicy) var sessionPolicy: SessionPolicy
     @Dependency(\.realtimeBlocks) var realtimeBlocks
+    @Dependency(\.continuousClock) var clock
 
     private let logger = Logger(label: "ChatListFeature")
 
     private enum CancelID: Hashable {
         case listRequest
         case titleGeneration(UUID)
+        case errorDismiss
     }
 
     var body: some ReducerOf<Self> {
@@ -232,6 +235,16 @@ struct ChatListFeature {
 
             case let .titleRegenerationFailed(_, message):
                 state.status = .error(message)
+                return .run { [message, clock = self.clock] send in
+                    try await clock.sleep(for: .seconds(2))
+                    await send(._clearErrorIfMatching(message: message))
+                }
+                .cancellable(id: CancelID.errorDismiss, cancelInFlight: true)
+
+            case let ._clearErrorIfMatching(message):
+                if case .error(let current) = state.status, current == message {
+                    state.status = .idle
+                }
                 return .none
 
             case let ._titleGenerationFinished(id):
