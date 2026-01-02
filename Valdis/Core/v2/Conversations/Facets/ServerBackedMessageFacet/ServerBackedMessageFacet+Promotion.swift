@@ -10,6 +10,7 @@ extension ServerBackedMessageFacet {
                 seq: event.seq,
                 isDeleted: event.isDeleted,
                 role: event.role,
+                kind: event.kind,
                 text: event.text,
                 createdAt: event.createdAt,
                 updatedAt: event.updatedAt
@@ -27,6 +28,7 @@ extension ServerBackedMessageFacet {
                 seq: message.seq,
                 isDeleted: message.is_deleted,
                 role: message.role,
+                kind: message.kind,
                 text: message.text,
                 createdAt: message.created_at,
                 updatedAt: message.updated_at
@@ -45,6 +47,7 @@ extension ServerBackedMessageFacet {
                 "conversationId": .string(payload.conversationId.uuidString),
                 "messageId": .string(payload.id.uuidString),
                 "role": .string(payload.role.rawValue),
+                "kind": .string(payload.kind.rawValue),
                 "seq": .stringConvertible(payload.seq),
                 "source": .string(source)
             ]
@@ -74,6 +77,7 @@ extension ServerBackedMessageFacet {
             seq: payload.seq,
             isDeleted: payload.isDeleted,
             role: payload.role,
+            kind: payload.kind,
             origin: origin,
             text: payload.text,
             createdAt: payload.createdAt,

@@ -67,6 +67,16 @@ actor LlmSession {
         try await capability.cancelResponse(cancellation)
     }
 
+    func summarize(
+        request: LlmInferenceRequest,
+        promptEnvelope: PromptEnvelope
+    ) async throws -> String {
+        guard let summarizing = capability as? any SummarizingLlmCapability else {
+            throw ProviderError.operationFailed("Capability does not support summarize")
+        }
+        return try await summarizing.summarize(request, promptEnvelope: promptEnvelope)
+    }
+
     func modelListError(for requestID: UUID) async -> String? {
         await capability.modelListError(for: requestID)
     }

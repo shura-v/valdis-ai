@@ -48,7 +48,7 @@ final class PromptOrchestratorTests: XCTestCase {
         let config = PromptOrchestratorConfig(
             contextWindowTokens: 400,
             tokenizer: .init { value in
-                if value.contains("VOICE MODE") { return 300 }
+                if value.lowercased().contains("voice mode") { return 300 }
                 return 10
             }
         )
@@ -65,7 +65,9 @@ final class PromptOrchestratorTests: XCTestCase {
         )
 
         XCTAssertEqual(envelope.systemPrompts.count, 1)
-        XCTAssertTrue(envelope.systemPrompts.first?.content.contains("VOICE MODE") ?? false)
+        XCTAssertTrue(
+            envelope.systemPrompts.first.map { $0.content.lowercased().contains("voice mode") } ?? false
+        )
         XCTAssertEqual(envelope.history.first?.content, "Tell me a story")
         XCTAssertEqual(envelope.numKeepTokens, 200) // min(count + padding, num_ctx / 2)
     }

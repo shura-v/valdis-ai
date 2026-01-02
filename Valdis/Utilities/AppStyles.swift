@@ -14,11 +14,11 @@ extension Color {
 
 extension View {
     func appConversationMaxWidth() -> some View {
-        self.frame(maxWidth: 952.0)
+        self.frame(maxWidth: 960)
     }
 
     func appComposerMaxWidth() -> some View {
-        self.frame(maxWidth: 960.0)
+        self.frame(maxWidth: 960)
     }
 
     func appConversationPaddingHorizontal() -> some View {
@@ -30,21 +30,26 @@ extension View {
 enum AppSpacing {
     static let conversationHorizontal: CGFloat = 24
 
-    static let composerContainerHorizontal: CGFloat = 16
+    static let composerContainerHorizontal: CGFloat = 8
     #if os(iOS)
         static let composerContainerBottom: CGFloat = 0
     #else
-        static let composerContainerBottom: CGFloat = 16
+        static let composerContainerBottom: CGFloat = 8
     #endif
 }
 
 // MARK: - Fonts (namespaced)
 enum AppFonts {
-    #if os(iOS)
-        static let conversation = 18.0
-    #else
-        static let conversation = 15.0
-    #endif
+#if os(iOS)
+    static let conversation = 18.0
+#else
+    static let conversation = 15.0
+#endif
+#if os(iOS)
+    static let code = 16.0
+#else
+    static let code = 14.0
+#endif
 }
 
 // MARK: - View helpers

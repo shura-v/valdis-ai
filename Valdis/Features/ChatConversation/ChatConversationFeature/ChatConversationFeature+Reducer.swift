@@ -524,7 +524,8 @@ extension ChatConversationFeature {
                     replyTo: messageId,
                     requestID: uuid.next(),
                     responseID: uuid.next(),
-                    promptMode: promptMode
+                    promptMode: promptMode,
+                    isEdit: true
                 )
                 Task {
                     do {
