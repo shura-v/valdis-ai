@@ -154,6 +154,7 @@ struct ChatConversationView: View {
 
     private var maxWidth: CGFloat {
         let scrollbarWidth = latestMetrics.scrollbarWidth
+        guard scrollbarWidth < 50 else { return .infinity }
         return 960 - (scrollbarWidth > 0 ? scrollbarWidth * 2 : 32)
     }
 
