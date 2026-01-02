@@ -296,7 +296,15 @@ struct RealValdisApp: App {
             let conversationCommands = ConversationCommandsClient.live(
                 capabilitySessions: capabilitySessionsClient,
                 conversations: conversationsClient,
-                messages: messagesClient
+                messages: messagesClient,
+                titleRegenerator: { id, force in
+                    await conversationTitleGeneratorActor.requestGeneration(
+                        conversationId: id,
+                        request: nil,
+                        force: force,
+                        waitForCompletion: true
+                    )
+                }
             )
             let textToSpeechClient = TextToSpeechClient.live(
                 capabilitySessions: capabilitySessionsClient,
@@ -330,7 +338,8 @@ struct RealValdisApp: App {
             let realtimeRoutes = RealtimeRoutes(
                 storage: storage,
                 realtimeDeps: realtimeDependencies,
-                localMessageFacet: .live(facet: localMessageFacetActor)
+                localMessageFacet: .live(facet: localMessageFacetActor),
+                conversationTitleGenerator: conversationTitleGeneratorActor
             )
             let realtimeServerManager = RealtimeServerManager(routes: realtimeRoutes)
             let serverRunner = RealtimeServerRunner(
