@@ -34,9 +34,9 @@
 
 - [x] Общий подсчёт: строим полный prompt envelope (system + summaryCheckpoint + safety + хвост истории после чекпоинта) и добавляем текущий user-текст только для оценки; считаем токены без trimming, лимит — Apple окно из ProviderDefaults.
 - Stateful (Apple и др.):
-  - [x] Используем live transcript; если сессия недоступна — пропускаем оценку. При превышении лимита — `summarizeHistory(transcript:)`, сохраняем checkpoint, сбрасываем сессию и отправляем ход заново.
+  - [x] Используем live transcript stateful-сессии: собираем текущие instructions (system + summaryCheckpoint + safety), live history из сессии и текущий user как trailing, считаем токены без тримминга тем же токенайзером против `ProviderDefaults.LLM.Apple.defaultContextWindowTokens`. Если сессия недоступна — оценку пропускаем. При превышении лимита запускаем `summarizeHistory(transcript:)` по live transcript, сохраняем summaryCheckpoint, очищаем runtime, пересоздаём stateful session с инструкциями (system + summary) и повторно отправляем последний user ход.
 - Stateless (Ollama и др.):
-  - [ ] `estimateOverflow(snapshots:)` + превентивный summary/reset.
+  - [x] Для единственного stateless провайдера (Ollama) используем снапшоты из БД: собираем полный prompt envelope (system + safety + summaryCheckpoint + хвост истории после чекпоинта + текущий user как trailing) без тримминга, считаем токены провайдерским токенайзером против `ProviderDefaults.LLM.Apple.defaultContextWindowTokens`. Если превышаем лимит — делаем summary по снапшотам через выбранный движок (`summarizeSnapshotsWithProviderChoice`), пишем summaryCheckpoint, пересобираем инструкции с summary, сбрасываем runtime и повторно отправляем последний user ход stateless-запросом.
 
 - [x] Выбор движка для summary (простое правило):
   - Если у пользователя **включен Apple Intelligence** в настройках системы и `SystemLanguageModel.default` доступен — summary считаем **через Apple**.
