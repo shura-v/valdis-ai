@@ -898,23 +898,46 @@ final class RealtimeRoutes: @unchecked Sendable {
             event.conversation_id,
             event.force
         )
-        guard result == .started else {
-            let failed = ConversationTitleRegenerateFailedEvent(
-                conversation_id: event.conversation_id,
+        switch result {
+        case .started:
+            return
+        case .inFlight:
+            await emitTitleRegenerateFailed(
+                conversationId: event.conversation_id,
+                clientId: clientId,
                 code: "in_flight",
                 message: "Title generation is already running."
             )
-            if let socket = await socketStore.socket(for: clientId) {
-                try? await socket.emit(
-                    failed,
-                    logger: logger,
-                    metadata: [
-                        "clientId": .string(clientId.uuidString),
-                        "conversationId": .string(event.conversation_id.uuidString)
-                    ]
-                )
-            }
-            return
+        case .skipped:
+            await emitTitleRegenerateFailed(
+                conversationId: event.conversation_id,
+                clientId: clientId,
+                code: "skipped",
+                message: "Title generation was skipped."
+            )
+        }
+    }
+
+    private func emitTitleRegenerateFailed(
+        conversationId: UUID,
+        clientId: UUID,
+        code: String,
+        message: String
+    ) async {
+        let failed = ConversationTitleRegenerateFailedEvent(
+            conversation_id: conversationId,
+            code: code,
+            message: message
+        )
+        if let socket = await socketStore.socket(for: clientId) {
+            try? await socket.emit(
+                failed,
+                logger: logger,
+                metadata: [
+                    "clientId": .string(clientId.uuidString),
+                    "conversationId": .string(conversationId.uuidString)
+                ]
+            )
         }
     }
 

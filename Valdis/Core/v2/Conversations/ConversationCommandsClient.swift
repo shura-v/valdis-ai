@@ -12,7 +12,7 @@ struct ConversationCommandsClient: Sendable {
         rename: @escaping @Sendable (_ id: UUID, _ title: String?) async throws -> Void,
         delete: @escaping @Sendable (_ id: UUID) async throws -> Void,
         requestList: @escaping @Sendable (_ requestId: UUID) async throws -> Void,
-        regenerateTitle: @escaping @Sendable (_ id: UUID, _ force: Bool) async throws -> ConversationTitleGenerator.RequestResult = { _, _ in .inFlight }
+        regenerateTitle: @escaping @Sendable (_ id: UUID, _ force: Bool) async throws -> ConversationTitleGenerator.RequestResult = { _, _ in .skipped }
     ) {
         self.rename = rename
         self.delete = delete
@@ -34,7 +34,7 @@ extension ConversationCommandsClient {
         },
         regenerateTitle: { _, _ in
             XCTFail("ConversationCommandsClient.regenerateTitle is unimplemented")
-            return .inFlight
+            return .skipped
         }
     )
 
