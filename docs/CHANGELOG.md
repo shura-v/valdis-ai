@@ -1,3 +1,7 @@
+## 2026-01-02 08:23 – Inference docs and task closure
+- Added `docs/inference.md` detailing entry points, runtime store, prompt assembly, proactive overflow, summary sources, and edit flow; clarified server-backed requests bypass the runner.
+- Closed follow-up tasks: moved `foundation-models-followup.md` and `conversation-runtime-store.md` to done after aligning docs with current behavior.
+
 ## 2025-12-30 17:40 – Message kind propagation
 - Threaded `Message.kind` through DTOs/events and local ingest so non-chat kinds (e.g., summary checkpoints) stay tagged end-to-end and UI filters them out.
 - Temp→durable promotion now updates `kind` on existing records to avoid stale chat kinds leaking into the timeline.
