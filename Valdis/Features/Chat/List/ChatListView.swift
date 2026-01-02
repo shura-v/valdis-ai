@@ -64,29 +64,43 @@ private struct ChatListTCARenderer: View {
         let listStore = store.scope(state: \.list, action: \.list)
         let conversationStore = store.scope(state: \.conversation, action: \.conversation)
 
-        VStack(spacing: 12) {
-            if case let .error(message) = listStatus {
-                ChatBannerView(message: message)
-            }
-
-            if isTransportBlocked {
-                ManualRetryBanner(
-                    message: chatListTransportRetryPrompt,
-                    isRetrying: isManualTransportRetryInFlight,
-                    action: { listStore.send(.retryTransport) }
-                )
-            }
-
-            Group {
-                if conversations.isEmpty {
-                    loadingView(listStore: listStore)
-                } else {
-                    listView(
-                        conversations: conversations,
-                        listStore: listStore,
-                        conversationStore: conversationStore
+        ZStack(alignment: .bottom) {
+            VStack(spacing: 12) {
+                if isTransportBlocked {
+                    ManualRetryBanner(
+                        message: chatListTransportRetryPrompt,
+                        isRetrying: isManualTransportRetryInFlight,
+                        action: { listStore.send(.retryTransport) }
                     )
                 }
+
+                Group {
+                    if conversations.isEmpty {
+                        loadingView(listStore: listStore)
+                    } else {
+                        listView(
+                            conversations: conversations,
+                            listStore: listStore,
+                            conversationStore: conversationStore
+                        )
+                    }
+                }
+            }
+
+            if case let .error(message) = listStatus {
+                ChatBannerView(message: message)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 12)
+                    .transition(
+                        .asymmetric(
+                            insertion: .move(edge: .bottom).combined(with: .opacity),
+                            removal: .scale(scale: 0.9).combined(with: .opacity)
+                        )
+                    )
+                    .animation(
+                        .spring(response: 0.45, dampingFraction: 0.75),
+                        value: listStatus
+                    )
             }
         }
         .task { _ = listStore.send(.onAppear) }

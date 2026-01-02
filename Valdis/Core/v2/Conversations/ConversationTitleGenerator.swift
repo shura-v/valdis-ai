@@ -44,6 +44,7 @@ actor ConversationTitleGenerator {
     enum RequestResult: Sendable, Equatable {
         case started
         case inFlight
+        case skipped
     }
 
     func requestGeneration(
@@ -55,6 +56,26 @@ actor ConversationTitleGenerator {
         if inflightTasks[conversationId] != nil {
             // Do not block on an existing run; callers need a quick signal that work is in flight.
             return .inFlight
+        }
+        do {
+            guard let snapshot = try await conversationRepo.snapshot(conversationId) else {
+                return .skipped
+            }
+            if force == false, isTitleMissing(snapshot.title) == false {
+                return .skipped
+            }
+            guard snapshot.state == .idle else {
+                return .skipped
+            }
+        } catch {
+            logger.error(
+                "title_generation_precheck_failed",
+                metadata: [
+                    "conversationId": .string(conversationId.uuidString),
+                    "error": .string(String(describing: error))
+                ]
+            )
+            return .skipped
         }
         let task = Task<Void, Never> { [weak self] in
             guard let self else { return }
