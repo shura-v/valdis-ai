@@ -4,7 +4,7 @@ import Logging
 
 private typealias MetadataValue = Logger.MetadataValue
 
-final actor AppleFoundationLlmCapability: StatefulLlmCapability {
+final actor AppleFoundationLlmCapability: StatefulLlmCapability, SummarizingLlmCapability {
     private static let isLanguageValidationEnabled = false
     private static let appleIntelligenceUnavailableMessage =
         "Go to System Settings and enable Apple Intelligence."
@@ -102,6 +102,12 @@ final actor AppleFoundationLlmCapability: StatefulLlmCapability {
         )
 
         do {
+            logger.debug(
+                "(Inference) (title) streamResponse start",
+                metadata: [
+                    "prompt": .string(latestUser.content)
+                ]
+            )
             let responseStream = session.streamResponse(
                 to: latestUser.content,
                 options: GenerationOptions()
@@ -116,6 +122,13 @@ final actor AppleFoundationLlmCapability: StatefulLlmCapability {
             guard text.isEmpty == false else {
                 throw ProviderError.operationFailed("Response stream returned no content")
             }
+            logger.debug(
+                "(Inference) (title) streamResponse completed",
+                metadata: [
+                    "prompt": .string(latestUser.content),
+                    "response": .string(text)
+                ]
+            )
 
             let added = ConversationItemAddedEvent(
                 conversation_id: request.conversationID,
@@ -142,6 +155,14 @@ final actor AppleFoundationLlmCapability: StatefulLlmCapability {
             if isContextWindowExceeded(error) {
                 throw LlmOverflowError.contextWindowExceeded
             }
+            var details: [String: String] = [
+                "providerKind": snapshot.kind.rawValue,
+                "connectionType": snapshot.connectionType.rawValue
+            ]
+            if let gen = generationError(from: error) {
+                let mapped = ConversationErrorType(from: gen)
+                details["error_type"] = mapped.rawValue
+            }
             let message = generationErrorMessage(for: error) ?? error.localizedDescription
             logger.error(
                 "Title generation failed",
@@ -156,10 +177,7 @@ final actor AppleFoundationLlmCapability: StatefulLlmCapability {
                 responseID: request.responseID,
                 error: RealtimeErrorPayload(
                     message: message,
-                    details: [
-                        "providerKind": snapshot.kind.rawValue,
-                        "connectionType": snapshot.connectionType.rawValue
-                    ]
+                    details: details
                 ),
                 updatedAt: now
             )
@@ -172,6 +190,13 @@ final actor AppleFoundationLlmCapability: StatefulLlmCapability {
         guard let transcript = makeTranscript(instructions: instructions) else {
             throw ProviderError.operationFailed("Failed to build transcript for stateful session")
         }
+        logger.debug(
+            "(Inference) (stateful-init) ensureSession",
+            metadata: [
+                "instructions": .string(instructions.joined(separator: " | ")),
+                "transcript": .string(String(describing: transcript))
+            ]
+        )
         let session = LanguageModelSession(
             model: SystemLanguageModel.default,
             transcript: transcript
@@ -223,6 +248,12 @@ final actor AppleFoundationLlmCapability: StatefulLlmCapability {
         }
 
         do {
+            logger.debug(
+                "(Inference) (stateful-turn) streamResponse start",
+                metadata: [
+                    "prompt": .string(promptText)
+                ]
+            )
             let responseStream = session.streamResponse(
                 to: promptText,
                 options: GenerationOptions()
@@ -237,6 +268,13 @@ final actor AppleFoundationLlmCapability: StatefulLlmCapability {
             guard text.isEmpty == false else {
                 throw ProviderError.operationFailed("Response stream returned no content")
             }
+            logger.debug(
+                "(Inference) (stateful-turn) streamResponse completed",
+                metadata: [
+                    "prompt": .string(promptText),
+                    "response": .string(text)
+                ]
+            )
 
             let added = ConversationItemAddedEvent(
                 conversation_id: conversationID,
@@ -263,20 +301,91 @@ final actor AppleFoundationLlmCapability: StatefulLlmCapability {
             if isContextWindowExceeded(error) {
                 throw LlmOverflowError.contextWindowExceeded
             }
+            var details: [String: String] = [
+                "providerKind": snapshot.kind.rawValue,
+                "connectionType": snapshot.connectionType.rawValue
+            ]
+            if let gen = generationError(from: error) {
+                let mapped = ConversationErrorType(from: gen)
+                details["error_type"] = mapped.rawValue
+            }
             let message = generationErrorMessage(for: error) ?? error.localizedDescription
             let failed = ConversationResponseFailedEvent(
                 conversationID: conversationID,
                 responseID: responseID,
                 error: RealtimeErrorPayload(
                     message: message,
-                    details: [
-                        "providerKind": snapshot.kind.rawValue,
-                        "connectionType": snapshot.connectionType.rawValue
-                    ]
+                    details: details
                 ),
                 updatedAt: now
             )
             return .failed(failed)
+        }
+    }
+
+    func summarize(
+        _ request: LlmInferenceRequest,
+        promptEnvelope: PromptEnvelope
+    ) async throws -> String {
+        try validateAvailability()
+
+        guard let prompt = promptEnvelope.history.last(where: { $0.role == .user }) else {
+            throw ProviderError.operationFailed("Missing summary prompt")
+        }
+
+        guard let transcript = AppleTranscriptUtils().transcript(
+            systemPrompts: promptEnvelope.systemPrompts,
+            history: Array(promptEnvelope.history.dropLast()),
+            dropLastHistoryEntry: false
+        ) else {
+            throw ProviderError.operationFailed("Failed to build transcript for summary request")
+        }
+
+        let session = LanguageModelSession(
+            model: SystemLanguageModel.default,
+            transcript: transcript
+        )
+        let context = LogMetadataContext(
+            snapshot: snapshot,
+            conversationID: request.conversationID,
+            responseID: request.responseID
+        )
+
+        do {
+            logger.debug(
+                "(Inference) (summarize) streamResponse start",
+                metadata: context.metadata([
+                    "prompt": .string(prompt.content)
+                ])
+            )
+            let responseStream = session.streamResponse(
+                to: prompt.content,
+                options: GenerationOptions()
+            )
+            var latestContent = ""
+            for try await snapshot in responseStream {
+                try Task.checkCancellation()
+                latestContent = snapshot.content
+            }
+            let trimmed = latestContent.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines)
+            guard trimmed.isEmpty == false else {
+                throw ProviderError.operationFailed("Summary stream returned no content")
+            }
+            return trimmed
+        } catch {
+            if error is CancellationError {
+                throw error
+            }
+            if isContextWindowExceeded(error) {
+                throw LlmOverflowError.contextWindowExceeded
+            }
+            logger.error(
+                "Summary generation failed",
+                metadata: context.metadata([
+                    "error": .string(String(describing: error))
+                ])
+            )
+            throw error
         }
     }
 }
@@ -460,6 +569,34 @@ private extension AppleFoundationLlmCapability {
             return preferredText(context) ?? commonFallbacks()
         @unknown default:
             return commonFallbacks()
+        }
+    }
+
+    nonisolated func generationError(from error: Error) -> GenerationError? {
+        guard let appleError = error as? LanguageModelSession.GenerationError else {
+            return nil
+        }
+        switch appleError {
+        case .unsupportedLanguageOrLocale:
+            return .unsupportedLanguage
+        case .guardrailViolation:
+            return .guardrailViolation
+        case .rateLimited:
+            return .rateLimited
+        case .concurrentRequests:
+            return .concurrentRequests
+        case .assetsUnavailable:
+            return .assetsUnavailable
+        case .decodingFailure:
+            return .decodingFailure
+        case .refusal:
+            return .refusal
+        case .unsupportedGuide:
+            return .unsupportedGuide
+        case .exceededContextWindowSize:
+            return nil
+        @unknown default:
+            return .unknown
         }
     }
 

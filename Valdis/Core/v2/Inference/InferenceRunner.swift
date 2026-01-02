@@ -48,6 +48,8 @@ struct StatefulPrompt: Sendable {
     var instructions: [String]?
     /// Current user text to send.
     var userText: String
+    /// Generated summary checkpoint applied to the session.
+    var summary: String? = nil
 }
 
 protocol StatefulPromptAssembling: Sendable {
@@ -64,6 +66,7 @@ actor InferenceRunner: InferenceRunning {
     let runtimeStore: ConversationRuntimeStore
     let eventEmitter: any RealtimeEventEmitting
     let idGenerator: IdGenerator
+    let dateProvider: DateProvider
     let logger: Logger
     let inferenceSessions: InferenceSessionsClient
     let promptOrchestrator: PromptOrchestrator
@@ -72,6 +75,7 @@ actor InferenceRunner: InferenceRunning {
     let languageResolver: @Sendable () async -> String
     let titleGenerator: ConversationTitleGenerator?
     let statefulPromptAssembler: any StatefulPromptAssembling
+    let overflowSummarizer: AppleSummarizer?
 
     enum PromptAssemblyMode {
         case stateful
@@ -84,6 +88,7 @@ actor InferenceRunner: InferenceRunning {
         runtimeStore: ConversationRuntimeStore,
         eventEmitter: any RealtimeEventEmitting,
         idGenerator: IdGenerator,
+        dateProvider: DateProvider = .live,
         logger: Logger = Logger(label: "Inference.Runner"),
         inferenceSessions: InferenceSessionsClient = .noop,
         promptOrchestrator: PromptOrchestrator,
@@ -94,13 +99,15 @@ actor InferenceRunner: InferenceRunning {
             },
         languageResolver: @escaping @Sendable () async -> String = { "en" },
         titleGenerator: ConversationTitleGenerator? = nil,
-        statefulPromptAssembler: any StatefulPromptAssembling = StatefulPromptAssemblerPassthrough()
+        statefulPromptAssembler: any StatefulPromptAssembling = StatefulPromptAssemblerPassthrough(),
+        overflowSummarizer: AppleSummarizer? = nil
     ) {
         self.conversationRepo = conversationRepo
         self.messageRepo = messageRepo
         self.runtimeStore = runtimeStore
         self.eventEmitter = eventEmitter
         self.idGenerator = idGenerator
+        self.dateProvider = dateProvider
         self.logger = logger
         self.inferenceSessions = inferenceSessions
         self.promptOrchestrator = promptOrchestrator
@@ -108,6 +115,7 @@ actor InferenceRunner: InferenceRunning {
         self.languageResolver = languageResolver
         self.titleGenerator = titleGenerator
         self.statefulPromptAssembler = statefulPromptAssembler
+        self.overflowSummarizer = overflowSummarizer
     }
 
     func run(_ request: InferenceRequest) async throws {
@@ -300,6 +308,7 @@ extension InferenceRunner {
             seq: message.seq,
             isDeleted: message.isDeleted,
             role: message.role,
+            kind: message.kind,
             text: message.text,
             createdAt: message.createdAt,
             updatedAt: message.updatedAt
@@ -380,7 +389,8 @@ extension InferenceRunner {
         )
         await applyConversationState(
             payload.conversationID,
-            state: .error(.failed)
+            state: .error(ConversationErrorType(details: payload.error.details)),
+            errorMessage: payload.error.message
         )
         await eventEmitter.sendError(
             msg: payload.error.message,
@@ -427,7 +437,8 @@ extension InferenceRunner {
         let message = error.localizedDescription
         await applyConversationState(
             request.conversationId,
-            state: .error(.failed)
+            state: .error(ConversationErrorType(from: error)),
+            errorMessage: message
         )
         await eventEmitter.sendError(
             msg: message,
@@ -446,10 +457,15 @@ extension InferenceRunner {
 
     func applyConversationState(
         _ conversationId: UUID,
-        state: ConversationState
+        state: ConversationState,
+        errorMessage: String? = nil
     ) async {
         do {
-            try await conversationRepo.updateState(conversationId: conversationId, state: state)
+            try await conversationRepo.updateState(
+                conversationId: conversationId,
+                state: state,
+                lastErrorMessage: errorMessage
+            )
             if let snapshot = try await conversationRepo.snapshot(conversationId) {
                 await eventEmitter.sendConversationStateChanged(ConversationDTO(snapshot: snapshot))
             }
@@ -484,16 +500,6 @@ extension InferenceSessionsError {
     }
 }
 
-struct StatefulPromptAssemblerPassthrough: StatefulPromptAssembling {
-    func assembleStatefulPrompt(
-        for request: InferenceRequest,
-        mode: PromptMode,
-        inferenceId: UUID
-    ) async -> StatefulPrompt? {
-        nil
-    }
-}
-
 extension InferenceRunner {
     func runMode(
         mode: PromptAssemblyMode,
@@ -503,7 +509,7 @@ extension InferenceRunner {
         responseId: UUID,
         inferenceId: UUID,
         currentState: SessionState
-    ) async throws -> LlmResponseResult {
+        ) async throws -> LlmResponseResult {
         switch mode {
         case .stateless:
             return try await runStateless(
@@ -517,9 +523,13 @@ extension InferenceRunner {
         case .stateful:
             return try await runStateful(
                 request: request,
+                requestId: requestId,
+                replyToMessageID: replyToMessageID,
                 responseId: responseId,
-                inferenceId: inferenceId
+                inferenceId: inferenceId,
+                currentState: currentState
             )
         }
     }
+
 }

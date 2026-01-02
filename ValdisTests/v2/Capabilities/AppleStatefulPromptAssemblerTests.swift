@@ -10,15 +10,25 @@ final class AppleStatefulPromptAssemblerTests: XCTestCase {
         await runtimeStore.setActive(conversationId: conversationId, inferenceId: inferenceId)
 
         let capture = SummaryCapture()
-        let assembler = AppleStatefulPromptAssembler(
-            runtimeStore: runtimeStore,
-            promptOrchestrator: .init(promptTemplates: .testValue),
-            promptConfigResolver: { _, _ in PromptOrchestratorConfig(contextWindowTokens: 1024) },
+        let promptOrchestrator = PromptOrchestrator(promptTemplates: .testValue)
+        let promptConfigResolver: @Sendable (_ provider: ProviderSnapshot?, _ params: LLMParams?) -> PromptOrchestratorConfig? = { _, _ in
+            PromptOrchestratorConfig(contextWindowTokens: 1024)
+        }
+        let summarizer = AppleSummarizer(
+            promptOrchestrator: promptOrchestrator,
+            promptConfigResolver: promptConfigResolver,
             languageResolver: { "en" },
-            summarize: { transcript, prompt in
+            summarizeClosure: { transcript, prompt in
                 await capture.record(transcript: transcript, prompt: prompt)
                 return "SUMMARY0"
             }
+        )
+        let assembler = AppleStatefulPromptAssembler(
+            runtimeStore: runtimeStore,
+            promptOrchestrator: promptOrchestrator,
+            promptConfigResolver: promptConfigResolver,
+            languageResolver: { "en" },
+            summarizer: summarizer
         )
 
         let now = Date(timeIntervalSince1970: 0)
@@ -53,8 +63,14 @@ final class AppleStatefulPromptAssemblerTests: XCTestCase {
         XCTAssertNotNil(prompt)
         XCTAssertEqual(
             prompt?.instructions,
-            ["GLOBAL_PROMPT", "TEXT_PROMPT", "SUMMARY0"]
+            [
+                "GLOBAL_PROMPT",
+                "TEXT_PROMPT",
+                "SUMMARY0",
+                "If the conversation transcript contradicts the summary, trust the transcript; the summary may be incomplete."
+            ]
         )
+        XCTAssertEqual(prompt?.summary, "SUMMARY0")
         XCTAssertEqual(prompt?.userText, "question")
         let recorded = await capture.values()
         XCTAssertEqual(recorded.prompt, AppleStatefulPromptAssembler.summarizerPrompt)
@@ -74,15 +90,25 @@ final class AppleStatefulPromptAssemblerTests: XCTestCase {
         await runtimeStore.setActive(conversationId: conversationId, inferenceId: inferenceId)
 
         let counter = CancellationRecorder()
-        let assembler = AppleStatefulPromptAssembler(
-            runtimeStore: runtimeStore,
-            promptOrchestrator: .init(promptTemplates: .testValue),
-            promptConfigResolver: { _, _ in PromptOrchestratorConfig(contextWindowTokens: 1024) },
+        let promptOrchestrator = PromptOrchestrator(promptTemplates: .testValue)
+        let promptConfigResolver: @Sendable (_ provider: ProviderSnapshot?, _ params: LLMParams?) -> PromptOrchestratorConfig? = { _, _ in
+            PromptOrchestratorConfig(contextWindowTokens: 1024)
+        }
+        let summarizer = AppleSummarizer(
+            promptOrchestrator: promptOrchestrator,
+            promptConfigResolver: promptConfigResolver,
             languageResolver: { "en" },
-            summarize: { _, _ in
+            summarizeClosure: { _, _ in
                 await counter.increment()
                 return "UNUSED"
             }
+        )
+        let assembler = AppleStatefulPromptAssembler(
+            runtimeStore: runtimeStore,
+            promptOrchestrator: promptOrchestrator,
+            promptConfigResolver: promptConfigResolver,
+            languageResolver: { "en" },
+            summarizer: summarizer
         )
 
         let now = Date(timeIntervalSince1970: 0)
@@ -117,9 +143,129 @@ final class AppleStatefulPromptAssemblerTests: XCTestCase {
             prompt?.instructions,
             ["GLOBAL_PROMPT", "TEXT_PROMPT"]
         )
+        XCTAssertNil(prompt?.summary)
         XCTAssertEqual(prompt?.userText, "only user")
         let callCount = await counter.value()
         XCTAssertEqual(callCount, 0)
+    }
+
+    func testUsesPersistedSummaryCheckpointAndSkipsSummarizer() async throws {
+        let conversationId = UUID()
+        let inferenceId = UUID()
+        let runtimeStore = ConversationRuntimeStore()
+        await runtimeStore.setActive(conversationId: conversationId, inferenceId: inferenceId)
+
+        let summarizeCalls = CancellationRecorder()
+        let promptOrchestrator = PromptOrchestrator(promptTemplates: .testValue)
+        let promptConfigResolver: @Sendable (_ provider: ProviderSnapshot?, _ params: LLMParams?) -> PromptOrchestratorConfig? = { _, _ in
+            PromptOrchestratorConfig(contextWindowTokens: 1024)
+        }
+        let summarizer = AppleSummarizer(
+            promptOrchestrator: promptOrchestrator,
+            promptConfigResolver: promptConfigResolver,
+            languageResolver: { "en" },
+            summarizeClosure: { _, _ in
+                await summarizeCalls.increment()
+                return "UNUSED"
+            }
+        )
+        let assembler = AppleStatefulPromptAssembler(
+            runtimeStore: runtimeStore,
+            promptOrchestrator: promptOrchestrator,
+            promptConfigResolver: promptConfigResolver,
+            languageResolver: { "en" },
+            summarizer: summarizer
+        )
+
+        let now = Date(timeIntervalSince1970: 0)
+        let history: [MessageSnapshot] = [
+            makeMessage(conversationId: conversationId, role: .user, text: "hi", seq: 0, date: now),
+            makeSummary(conversationId: conversationId, text: "SUMMARY_CHECKPOINT", seq: 1, date: now.addingTimeInterval(1)),
+            makeMessage(conversationId: conversationId, role: .assistant, text: "hello", seq: 2, date: now.addingTimeInterval(2)),
+            makeMessage(conversationId: conversationId, role: .user, text: " question ", seq: 3, date: now.addingTimeInterval(3))
+        ]
+
+        let request = InferenceRequest(
+            session: SessionState(
+                capability: .llm,
+                provider: makeAppleProvider(),
+                phase: .connected,
+                failure: nil,
+                inventory: [],
+                supportedLanguages: nil
+            ),
+            conversationId: conversationId,
+            model: "test",
+            params: nil,
+            history: history,
+            promptMode: .text
+        )
+
+        let prompt = await assembler.assembleStatefulPrompt(
+            for: request,
+            mode: .text,
+            inferenceId: inferenceId
+        )
+
+        XCTAssertEqual(
+            prompt?.instructions,
+            [
+                "GLOBAL_PROMPT",
+                "TEXT_PROMPT",
+                "SUMMARY_CHECKPOINT",
+                "If the conversation transcript contradicts the summary, trust the transcript; the summary may be incomplete."
+            ]
+        )
+        XCTAssertEqual(prompt?.summary, "SUMMARY_CHECKPOINT")
+        XCTAssertEqual(prompt?.userText, "question")
+        let summarizeCount = await summarizeCalls.value()
+        XCTAssertEqual(summarizeCount, 0)
+    }
+
+    func testHistoryAfterCheckpointFiltersChatTail() async {
+        let conversationId = UUID()
+        let runtimeStore = ConversationRuntimeStore()
+        let assembler = AppleStatefulPromptAssembler(
+            runtimeStore: runtimeStore,
+            promptOrchestrator: .init(promptTemplates: .testValue),
+            promptConfigResolver: { _, _ in PromptOrchestratorConfig(contextWindowTokens: 1024) },
+            languageResolver: { "en" }
+        )
+
+        let now = Date(timeIntervalSince1970: 0)
+        let history: [MessageSnapshot] = [
+            makeMessage(conversationId: conversationId, role: .user, text: "u1", seq: 0, date: now),
+            makeSummary(conversationId: conversationId, text: "S1", seq: 1, date: now.addingTimeInterval(1)),
+            makeMessage(conversationId: conversationId, role: .assistant, text: "a1", seq: 2, date: now.addingTimeInterval(2)),
+            makeMessage(conversationId: conversationId, role: .user, text: "u2", seq: 3, date: now.addingTimeInterval(3)),
+            makeSummary(conversationId: conversationId, text: "S2", seq: 4, date: now.addingTimeInterval(4)),
+            makeMessage(conversationId: conversationId, role: .assistant, text: "a2", seq: 5, date: now.addingTimeInterval(5)),
+            makeMessage(conversationId: conversationId, role: .user, text: "u3", seq: 6, date: now.addingTimeInterval(6))
+        ]
+
+        let tail = assembler.historyAfterCheckpoint(from: history)
+        XCTAssertEqual(tail.map(\.text), ["a2", "u3"])
+    }
+
+    func testHistoryWithoutCheckpointReturnsAllChat() async {
+        let conversationId = UUID()
+        let runtimeStore = ConversationRuntimeStore()
+        let assembler = AppleStatefulPromptAssembler(
+            runtimeStore: runtimeStore,
+            promptOrchestrator: .init(promptTemplates: .testValue),
+            promptConfigResolver: { _, _ in PromptOrchestratorConfig(contextWindowTokens: 1024) },
+            languageResolver: { "en" }
+        )
+
+        let now = Date(timeIntervalSince1970: 0)
+        let history: [MessageSnapshot] = [
+            makeMessage(conversationId: conversationId, role: .user, text: "u1", seq: 0, date: now),
+            makeMessage(conversationId: conversationId, role: .assistant, text: "a1", seq: 1, date: now.addingTimeInterval(1)),
+            makeMessage(conversationId: conversationId, role: .user, text: "u2", seq: 2, date: now.addingTimeInterval(2))
+        ]
+
+        let tail = assembler.historyAfterCheckpoint(from: history)
+        XCTAssertEqual(tail.map(\.text), ["u1", "a1", "u2"])
     }
 
     func testReuseSkipsSummarizerAndReturnsLatestUser() async {
@@ -130,15 +276,25 @@ final class AppleStatefulPromptAssemblerTests: XCTestCase {
         await runtimeStore.setConversationSession(FakeStatefulSession(), for: conversationId)
 
         let summarizeCalls = CancellationRecorder()
-        let assembler = AppleStatefulPromptAssembler(
-            runtimeStore: runtimeStore,
-            promptOrchestrator: .init(promptTemplates: .testValue),
-            promptConfigResolver: { _, _ in PromptOrchestratorConfig(contextWindowTokens: 1024) },
+        let promptOrchestrator = PromptOrchestrator(promptTemplates: .testValue)
+        let promptConfigResolver: @Sendable (_ provider: ProviderSnapshot?, _ params: LLMParams?) -> PromptOrchestratorConfig? = { _, _ in
+            PromptOrchestratorConfig(contextWindowTokens: 1024)
+        }
+        let summarizer = AppleSummarizer(
+            promptOrchestrator: promptOrchestrator,
+            promptConfigResolver: promptConfigResolver,
             languageResolver: { "en" },
-            summarize: { _, _ in
+            summarizeClosure: { _, _ in
                 await summarizeCalls.increment()
                 return "UNUSED"
             }
+        )
+        let assembler = AppleStatefulPromptAssembler(
+            runtimeStore: runtimeStore,
+            promptOrchestrator: promptOrchestrator,
+            promptConfigResolver: promptConfigResolver,
+            languageResolver: { "en" },
+            summarizer: summarizer
         )
 
         let now = Date(timeIntervalSince1970: 0)
@@ -171,6 +327,7 @@ final class AppleStatefulPromptAssemblerTests: XCTestCase {
         )
 
         XCTAssertNil(prompt?.instructions)
+        XCTAssertNil(prompt?.summary)
         XCTAssertEqual(prompt?.userText, "latest")
         let summarizeCount = await summarizeCalls.value()
         XCTAssertEqual(summarizeCount, 0)
@@ -204,6 +361,26 @@ private func makeMessage(
         seq: seq,
         isDeleted: false,
         role: role,
+        origin: .text,
+        text: text,
+        createdAt: date,
+        updatedAt: date
+    )
+}
+
+private func makeSummary(
+    conversationId: UUID,
+    text: String,
+    seq: Int,
+    date: Date
+) -> MessageSnapshot {
+    MessageSnapshot(
+        id: UUID(),
+        conversationId: conversationId,
+        seq: seq,
+        isDeleted: false,
+        role: .assistant,
+        kind: .summaryCheckpoint,
         origin: .text,
         text: text,
         createdAt: date,

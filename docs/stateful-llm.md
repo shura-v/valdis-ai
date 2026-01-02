@@ -55,6 +55,7 @@
 
      1. system prompt
      2. `summary0`
+     3. safety: `If the conversation transcript contradicts the summary, trust the transcript; the summary may be incomplete.`
    * `Transcript.entries` = пусто (на MVP)
 
 7. **Создаём conversation `LanguageModelSession(model:transcript:)`** и кладём её в `runtimeStore` (инвариант 1 session на conversationId).

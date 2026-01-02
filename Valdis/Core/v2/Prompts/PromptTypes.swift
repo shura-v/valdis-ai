@@ -39,18 +39,21 @@ struct PromptEnvelope: Codable, Equatable, Sendable {
     var systemPrompts: [PromptChunk]
     var history: [PromptChunk]
     var numKeepTokens: Int?
+    var tokenCount: Int?
 
     init(
         mode: PromptMode,
         language: PromptLanguage,
         systemPrompts: [PromptChunk] = [],
         history: [PromptChunk] = [],
-        numKeepTokens: Int? = nil
+        numKeepTokens: Int? = nil,
+        tokenCount: Int? = nil
     ) {
         self.mode = mode
         self.language = language
         self.systemPrompts = systemPrompts
         self.history = history
         self.numKeepTokens = numKeepTokens
+        self.tokenCount = tokenCount
     }
 }

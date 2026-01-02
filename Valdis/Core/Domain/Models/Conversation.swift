@@ -12,6 +12,23 @@ enum ConversationErrorType: String, Codable, Equatable, Sendable {
     case unfinishedResponse = "unfinished_response"
     case cancelled = "cancelled"
     case failed = "failed"
+    case unsupportedLanguage = "unsupported_language"
+    case capabilityUnavailable = "capability_unavailable"
+    case guardrailViolation = "guardrail_violation"
+    case rateLimited = "rate_limited"
+    case concurrentRequests = "concurrent_requests"
+    case assetsUnavailable = "assets_unavailable"
+    case decodingFailure = "decoding_failure"
+    case refusal = "refusal"
+    case unsupportedGuide = "unsupported_guide"
+
+    init(details: [String: String]) {
+        if let raw = details["error_type"], let mapped = ConversationErrorType(rawValue: raw) {
+            self = mapped
+            return
+        }
+        self = .failed
+    }
 }
 
 enum ConversationState: Codable, Equatable, Sendable {
@@ -74,6 +91,7 @@ final class Conversation {
 
     /// Last activity timestamp (UTC). Updated whenever a message arrives.
     var lastActivityAt: Date = Date()
+    var lastErrorMessage: String = ""
 
     /// Indicates whether the conversation has been soft-deleted locally.
     var isDeleted: Bool = false
@@ -116,6 +134,7 @@ final class Conversation {
         title: String? = nil,
         createdAt: Date = Date(),
         lastActivityAt: Date = Date(),
+        lastErrorMessage: String = "",
         state: ConversationState = .idle,
         isDeleted: Bool = false
     ) {
@@ -123,6 +142,7 @@ final class Conversation {
         self.title = title
         self.createdAt = createdAt
         self.lastActivityAt = lastActivityAt
+        self.lastErrorMessage = lastErrorMessage
         self.state = state
         self.isDeleted = isDeleted
     }
@@ -137,6 +157,7 @@ struct ConversationSnapshot: Sendable, Identifiable, Equatable, Codable {
     let title: String?
     let createdAt: Date
     let lastActivityAt: Date
+    let lastErrorMessage: String
     let state: ConversationState
     let isDeleted: Bool
 
@@ -145,6 +166,7 @@ struct ConversationSnapshot: Sendable, Identifiable, Equatable, Codable {
         title: String?,
         createdAt: Date,
         lastActivityAt: Date,
+        lastErrorMessage: String = "",
         state: ConversationState,
         isDeleted: Bool = false
     ) {
@@ -152,6 +174,7 @@ struct ConversationSnapshot: Sendable, Identifiable, Equatable, Codable {
         self.title = title
         self.createdAt = createdAt
         self.lastActivityAt = lastActivityAt
+        self.lastErrorMessage = lastErrorMessage
         self.state = state
         self.isDeleted = isDeleted
     }
@@ -164,6 +187,7 @@ extension Conversation {
             title: self.title,
             createdAt: self.createdAt,
             lastActivityAt: self.lastActivityAt,
+            lastErrorMessage: self.lastErrorMessage,
             state: self.state,
             isDeleted: self.isDeleted
         )
@@ -177,6 +201,7 @@ extension ConversationSnapshot {
             title: title,
             createdAt: createdAt,
             lastActivityAt: lastActivityAt,
+            lastErrorMessage: lastErrorMessage,
             state: state,
             isDeleted: isDeleted
         )

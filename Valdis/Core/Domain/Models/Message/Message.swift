@@ -13,6 +13,11 @@ enum MessageOrigin: String, Codable, CaseIterable, Sendable {
     case stt
 }
 
+enum MessageKind: String, Codable, CaseIterable, Sendable {
+    case chat
+    case summaryCheckpoint
+}
+
 @Model
 final class Message {
     /// Stable app-level ID (distinct from SwiftData's internal ID)public
@@ -33,6 +38,13 @@ final class Message {
     var role: MessageRole {
         get { MessageRole(rawValue: roleRaw) ?? .user }
         set { roleRaw = newValue.rawValue }
+    }
+
+    /// Backing storage for MessageKind
+    var kindRaw: String = MessageKind.chat.rawValue
+    var kind: MessageKind {
+        get { MessageKind(rawValue: kindRaw) ?? .chat }
+        set { kindRaw = newValue.rawValue }
     }
 
     /// Backing storage for MessageOrigin
@@ -58,6 +70,7 @@ final class Message {
         seq: Int = 0,
         isSoftDeleted: Bool = false,
         role: MessageRole,
+        kind: MessageKind = .chat,
         origin: MessageOrigin = .text,
         text: String,
         createdAt: Date,
@@ -68,6 +81,7 @@ final class Message {
         self.seq = seq
         self.isSoftDeleted = isSoftDeleted
         self.roleRaw = role.rawValue
+        self.kindRaw = kind.rawValue
         self.originRaw = origin.rawValue
         self.text = text
         self.createdAt = createdAt
@@ -83,6 +97,7 @@ struct MessageSnapshot: Sendable, Identifiable, Equatable, Codable {
     let seq: Int
     let isDeleted: Bool
     let role: MessageRole
+    let kind: MessageKind
     let origin: MessageOrigin
     let text: String
     let createdAt: Date
@@ -94,6 +109,7 @@ struct MessageSnapshot: Sendable, Identifiable, Equatable, Codable {
         seq: Int,
         isDeleted: Bool = false,
         role: MessageRole,
+        kind: MessageKind = .chat,
         origin: MessageOrigin = .text,
         text: String,
         createdAt: Date,
@@ -104,10 +120,52 @@ struct MessageSnapshot: Sendable, Identifiable, Equatable, Codable {
         self.seq = seq
         self.isDeleted = isDeleted
         self.role = role
+        self.kind = kind
         self.origin = origin
         self.text = text
         self.createdAt = createdAt
         self.updatedAt = updatedAt
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case conversationId
+        case seq
+        case isDeleted
+        case role
+        case kind
+        case origin
+        case text
+        case createdAt
+        case updatedAt
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try container.decode(UUID.self, forKey: .id)
+        self.conversationId = try container.decode(UUID.self, forKey: .conversationId)
+        self.seq = try container.decode(Int.self, forKey: .seq)
+        self.isDeleted = try container.decode(Bool.self, forKey: .isDeleted)
+        self.role = try container.decode(MessageRole.self, forKey: .role)
+        self.kind = try container.decodeIfPresent(MessageKind.self, forKey: .kind) ?? .chat
+        self.origin = try container.decodeIfPresent(MessageOrigin.self, forKey: .origin) ?? .text
+        self.text = try container.decode(String.self, forKey: .text)
+        self.createdAt = try container.decode(Date.self, forKey: .createdAt)
+        self.updatedAt = try container.decode(Date.self, forKey: .updatedAt)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(conversationId, forKey: .conversationId)
+        try container.encode(seq, forKey: .seq)
+        try container.encode(isDeleted, forKey: .isDeleted)
+        try container.encode(role, forKey: .role)
+        try container.encode(kind, forKey: .kind)
+        try container.encode(origin, forKey: .origin)
+        try container.encode(text, forKey: .text)
+        try container.encode(createdAt, forKey: .createdAt)
+        try container.encode(updatedAt, forKey: .updatedAt)
     }
 }
 
@@ -119,6 +177,7 @@ extension Message {
             seq: self.seq,
             isDeleted: self.isSoftDeleted,
             role: self.role,
+            kind: self.kind,
             origin: self.origin,
             text: self.text,
             createdAt: self.createdAt,
@@ -135,6 +194,7 @@ extension MessageSnapshot {
             seq: seq,
             isSoftDeleted: isDeleted,
             role: role,
+            kind: kind,
             origin: origin,
             text: text,
             createdAt: createdAt,
