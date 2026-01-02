@@ -24,6 +24,7 @@ enum RealtimeEventType: String, Codable {
 
     // outbound (server → client)
     case error = "error"
+    case conversationTitleRegenerateFailed = "conversation.title.regenerate.failed"
 
     case conversationCreated = "conversation.created"
     case conversationUpdated = "conversation.updated"
@@ -360,6 +361,14 @@ struct ConversationTitleRegenerateRequestEvent: RealtimeEvent {
 
     let conversation_id: UUID
     let force: Bool
+}
+
+struct ConversationTitleRegenerateFailedEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.conversationTitleRegenerateFailed
+
+    let conversation_id: UUID
+    let code: String
+    let message: String
 }
 
 struct ConversationDeleteRequestEvent: RealtimeEvent {

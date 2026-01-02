@@ -894,10 +894,28 @@ final class RealtimeRoutes: @unchecked Sendable {
         _ event: ConversationTitleRegenerateRequestEvent,
         clientId: UUID
     ) async {
-        await localMessageFacet.regenerateTitle(
+        let result = await localMessageFacet.regenerateTitle(
             event.conversation_id,
             event.force
         )
+        guard result == .started else {
+            let failed = ConversationTitleRegenerateFailedEvent(
+                conversation_id: event.conversation_id,
+                code: "in_flight",
+                message: "Title generation is already running."
+            )
+            if let socket = await socketStore.socket(for: clientId) {
+                try? await socket.emit(
+                    failed,
+                    logger: logger,
+                    metadata: [
+                        "clientId": .string(clientId.uuidString),
+                        "conversationId": .string(event.conversation_id.uuidString)
+                    ]
+                )
+            }
+            return
+        }
     }
 
     private func ensureConversationExists(for event: HistorySyncRequestEvent) async throws {

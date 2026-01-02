@@ -156,11 +156,11 @@ actor LocalMessageFacet {
     func regenerateTitle(
         conversationId: UUID,
         force: Bool
-    ) async {
-        guard let titleGenerator else { return }
-        guard var request = latestRequests[conversationId] else { return }
-        request.promptMode = .title
-        await titleGenerator.requestGeneration(
+    ) async -> ConversationTitleGenerator.RequestResult {
+        guard let titleGenerator else { return .inFlight }
+        var request = latestRequests[conversationId]
+        request?.promptMode = .title
+        return await titleGenerator.requestGeneration(
             conversationId: conversationId,
             request: request,
             force: force,

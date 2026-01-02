@@ -6,13 +6,13 @@ struct ConversationCommandsClient: Sendable {
     var rename: @Sendable (_ id: UUID, _ title: String?) async throws -> Void
     var delete: @Sendable (_ id: UUID) async throws -> Void
     var requestList: @Sendable (_ requestId: UUID) async throws -> Void
-    var regenerateTitle: @Sendable (_ id: UUID, _ force: Bool) async throws -> Void
+    var regenerateTitle: @Sendable (_ id: UUID, _ force: Bool) async throws -> ConversationTitleGenerator.RequestResult
 
     init(
         rename: @escaping @Sendable (_ id: UUID, _ title: String?) async throws -> Void,
         delete: @escaping @Sendable (_ id: UUID) async throws -> Void,
         requestList: @escaping @Sendable (_ requestId: UUID) async throws -> Void,
-        regenerateTitle: @escaping @Sendable (_ id: UUID, _ force: Bool) async throws -> Void = { _, _ in }
+        regenerateTitle: @escaping @Sendable (_ id: UUID, _ force: Bool) async throws -> ConversationTitleGenerator.RequestResult = { _, _ in .inFlight }
     ) {
         self.rename = rename
         self.delete = delete
@@ -34,6 +34,7 @@ extension ConversationCommandsClient {
         },
         regenerateTitle: { _, _ in
             XCTFail("ConversationCommandsClient.regenerateTitle is unimplemented")
+            return .inFlight
         }
     )
 
@@ -41,14 +42,14 @@ extension ConversationCommandsClient {
         rename: { _, _ in },
         delete: { _ in },
         requestList: { _ in },
-        regenerateTitle: { _, _ in }
+        regenerateTitle: { _, _ in .started }
     )
 
     static func live(
         capabilitySessions: CapabilitySessionsClient,
         conversations: ConversationsClient,
         messages: MessagesClient,
-        titleRegenerator: (@Sendable (_ id: UUID, _ force: Bool) async -> Void)? = nil
+        titleRegenerator: (@Sendable (_ id: UUID, _ force: Bool) async -> ConversationTitleGenerator.RequestResult)? = nil
     ) -> Self {
         Self(
             rename: { id, title in
@@ -80,9 +81,15 @@ extension ConversationCommandsClient {
                 }
             },
             regenerateTitle: { id, force in
+                let box = ResultBox<ConversationTitleGenerator.RequestResult>()
                 try await performWithSession(capabilitySessions: capabilitySessions) { session, state in
+                    let resolved: ConversationTitleGenerator.RequestResult
                     if state.conversationAuthority?.isServerBacked ?? true {
-                        guard let transport = await session.transportConnection() else { return }
+                        guard let transport = await session.transportConnection() else {
+                            resolved = .inFlight
+                            await box.store(resolved)
+                            return
+                        }
                         let requestID = UUID()
                         let envelope = try RealtimeEventEnvelope(
                             ConversationTitleRegenerateRequestEvent(
@@ -92,12 +99,20 @@ extension ConversationCommandsClient {
                         )
                         let command = TransportCommand(id: requestID, payload: .realtime(envelope))
                         try await transport.send(command)
+                        resolved = .started
+                        await box.store(resolved)
                         return
                     }
 
-                    guard let titleRegenerator else { return }
-                    await titleRegenerator(id, force)
+                    guard let titleRegenerator else {
+                        resolved = .inFlight
+                        await box.store(resolved)
+                        return
+                    }
+                    resolved = await titleRegenerator(id, force)
+                    await box.store(resolved)
                 }
+                return await box.value() ?? .inFlight
             }
         )
     }
@@ -109,6 +124,18 @@ private extension ConversationCommandsClient {
         _ operation: @escaping @Sendable (LlmSession, SessionState) async throws -> Void
     ) async throws {
         try await capabilitySessions.withLlmSession(operation)
+    }
+}
+
+private actor ResultBox<Value: Sendable> {
+    private var storage: Value?
+
+    func store(_ value: Value) {
+        storage = value
+    }
+
+    func value() -> Value? {
+        storage
     }
 }
 

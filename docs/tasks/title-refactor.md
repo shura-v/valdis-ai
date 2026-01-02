@@ -8,8 +8,8 @@
 ## План
 - [x] **UI → фасеты.** В `ChatListFeature` и контекстном меню отказаться от `ConversationTitleGeneratorClient`: ручной триггер уходит в текущий фасет (`LocalMessageFacet` напрямую, `ServerBackedMessageFacet` отправляет команду по websocket).
 - [x] **Единый хелпер в фасете.** В `LocalMessageFacet` завести приватный запускатель, который принимает готовый `InferenceRequest` + history и гоняет `.title` через существующий `InferenceRunner` (без новой сборки selection/session). Автозапуск после ответа (`finalizeCompletion`) и ручной вызов используют этот же путь.
-- [ ] **Server-backed маршрут.** Для удалённого клиента добавить команду `conversation.title.regenerate` (force) → `RealtimeRoutes` на Mac дергает локальный фасет с актуальным `InferenceRequest`/history.
-- [ ] **Чистка дублирования.** Удалить актор `ConversationTitleGenerator`/клиент из DI и тесты на iOS, оставить тесты на новый путь через фасеты (локальный и server-backed).
+- [x] **Server-backed маршрут.** Для удалённого клиента добавить команду `conversation.title.regenerate` (force) → `RealtimeRoutes` на Mac дергает локальный фасет с актуальным `InferenceRequest`/history.
+- [x] **Чистка дублирования.** Удалить актор `ConversationTitleGenerator`/клиент из DI и тесты на iOS, оставить тесты на новый путь через фасеты (локальный и server-backed).
 
 ## Позже
 - Добавить ws-ошибку/событие о повторной генерации для server-backed и UI alert на iOS; локальный путь по-прежнему полагается на disable пункта меню.

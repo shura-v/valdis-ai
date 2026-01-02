@@ -154,7 +154,8 @@ final class ChatConversationFeatureEditTests: XCTestCase {
             edit: { request in
                 editRequests.withValue { $0.append(request) }
             },
-            cancelActiveInference: { _ in }
+            cancelActiveInference: { _ in },
+            regenerateTitle: { _, _ in .started }
         )
 
         let uuidValues = LockIsolated([editRequestID, responseRequestID, responseID])

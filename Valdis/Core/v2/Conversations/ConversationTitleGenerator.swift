@@ -41,17 +41,20 @@ actor ConversationTitleGenerator {
         self.idGenerator = idGenerator
     }
 
+    enum RequestResult: Sendable, Equatable {
+        case started
+        case inFlight
+    }
+
     func requestGeneration(
         conversationId: UUID,
         request: InferenceRequest? = nil,
         force: Bool = false,
         waitForCompletion: Bool = false
-    ) async {
-        if let existing = inflightTasks[conversationId] {
-            if waitForCompletion {
-                await existing.value
-            }
-            return
+    ) async -> RequestResult {
+        if inflightTasks[conversationId] != nil {
+            // Do not block on an existing run; callers need a quick signal that work is in flight.
+            return .inFlight
         }
         let task = Task<Void, Never> { [weak self] in
             guard let self else { return }
@@ -65,6 +68,7 @@ actor ConversationTitleGenerator {
         if waitForCompletion {
             await task.value
         }
+        return .started
     }
 }
 
