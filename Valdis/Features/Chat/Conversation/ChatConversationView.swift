@@ -46,10 +46,12 @@ struct ChatConversationView: View {
             content
                 .onAppear { self.proxy = proxy }
         }
-        .id(conversationId)
-        .onChange(of: conversationId) { _, _ in
-            wasStreaming = false
+        .onAppear {
+            wasStreaming = isStreaming
+            autoScrollWhenHistorySyncFinished = true
+            resetScrollMetrics()
         }
+        .id(conversationId)
         #if os(iOS)
             .hideKeyboardOnTap()
         #endif
@@ -70,8 +72,9 @@ struct ChatConversationView: View {
             )
         } action: { previous, metrics in
             latestMetrics = metrics
-            guard shouldStickToBottom(previous: previous, current: metrics) else { return }
-            scrollToBottom(animated: false)
+            scrollToBottom(animated: false) {
+                shouldStickToBottom(previous: previous, current: metrics)
+            }
         }
         if let message = bannerMessage {
             errorOverlay(message)
@@ -123,15 +126,16 @@ struct ChatConversationView: View {
             }
         )
         .onAppear {
-            if isStreaming {
-                wasStreaming = true
-            }
             scrollToBottom(animated: false)
         }
-        .onChange(of: historyPhase) { _, current in
-            guard current == .idle else { return }
+        .task(id: historyPhase) {
             scrollToBottom(animated: false) {
-                autoScrollWhenHistorySyncFinished
+                historyPhase == .idle && autoScrollWhenHistorySyncFinished
+            }
+        }
+        .onChange(of: editingMessageId) {
+            scrollToBottom {
+                editingMessageId != nil
             }
         }
         .task(id: isStreaming) {
@@ -139,13 +143,15 @@ struct ChatConversationView: View {
                 wasStreaming = true
                 scrollToBottom(animated: true)
             } else {
-                guard wasStreaming, let lastMessage = messages.last, lastMessage.role == .assistant else { return }
-                scrollToBottom(anchor: .top)
+                guard wasStreaming else { return }
+                scrollToBottom(anchor: .top) {
+                    messages.last?.role == .assistant
+                }
                 wasStreaming = false
             }
         }
     }
-    
+
     private var maxWidth: CGFloat {
         let scrollbarWidth = latestMetrics.scrollbarWidth
         return 960 - (scrollbarWidth > 0 ? scrollbarWidth * 2 : 32)
@@ -153,6 +159,19 @@ struct ChatConversationView: View {
 
     private var isStreaming: Bool {
         isAwaitingResponse || conversationState == .streaming
+    }
+
+    private func resetScrollMetrics() {
+        latestMetrics = ScrollMetrics(
+            isAtBottom: false,
+            contentOffsetY: 0,
+            contentWidth: 0,
+            contentHeight: 0,
+            contentInsets: .init(),
+            containerWidth: 0,
+            containerHeight: 0,
+            scrollbarWidth: 0
+        )
     }
 
     private func scrollToBottom(
