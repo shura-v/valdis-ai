@@ -25,7 +25,7 @@ final class RealtimeRoutes: @unchecked Sendable {
     init(
         storage: Storage,
         realtimeDeps: RealtimeDependencies,
-        localMessageFacet: LocalMessageFacetClient,
+        localMessageFacet: LocalMessageFacetClient
     ) {
         self.storage = storage
         self.realtime = realtimeDeps
@@ -211,6 +211,9 @@ final class RealtimeRoutes: @unchecked Sendable {
         case .conversationDeleteRequest:
             guard let ev = event as? ConversationDeleteRequestEvent else { return }
             try await handleConversationDelete(ev, ws: ws, clientId: clientId)
+        case .conversationTitleRegenerateRequest:
+            guard let ev = event as? ConversationTitleRegenerateRequestEvent else { return }
+            await handleConversationTitleRegenerate(ev, clientId: clientId)
         case .providerProbeRequest:
             guard let req = event as? ProviderProbeRequestEvent else { return }
             try await handleProbe(req, ws: ws)
@@ -882,6 +885,57 @@ final class RealtimeRoutes: @unchecked Sendable {
                     "error": String(describing: error),
                     "conversation_id": event.conversation_id.uuidString,
                     "type": RealtimeEventType.conversationDeleteRequest.rawValue
+                ]
+            )
+        }
+    }
+
+    private func handleConversationTitleRegenerate(
+        _ event: ConversationTitleRegenerateRequestEvent,
+        clientId: UUID
+    ) async {
+        let result = await localMessageFacet.regenerateTitle(
+            event.conversation_id,
+            event.force
+        )
+        switch result {
+        case .started:
+            return
+        case .inFlight:
+            await emitTitleRegenerateFailed(
+                conversationId: event.conversation_id,
+                clientId: clientId,
+                code: "in_flight",
+                message: "Title generation is already running."
+            )
+        case .skipped:
+            await emitTitleRegenerateFailed(
+                conversationId: event.conversation_id,
+                clientId: clientId,
+                code: "skipped",
+                message: "Title generation was skipped."
+            )
+        }
+    }
+
+    private func emitTitleRegenerateFailed(
+        conversationId: UUID,
+        clientId: UUID,
+        code: String,
+        message: String
+    ) async {
+        let failed = ConversationTitleRegenerateFailedEvent(
+            conversation_id: conversationId,
+            code: code,
+            message: message
+        )
+        if let socket = await socketStore.socket(for: clientId) {
+            try? await socket.emit(
+                failed,
+                logger: logger,
+                metadata: [
+                    "clientId": .string(clientId.uuidString),
+                    "conversationId": .string(conversationId.uuidString)
                 ]
             )
         }

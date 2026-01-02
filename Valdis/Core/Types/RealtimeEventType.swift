@@ -15,6 +15,7 @@ enum RealtimeEventType: String, Codable {
     case conversationSubscribe = "conversation.subscribe"
     case conversationListRequest = "conversation.list.request"
     case conversationRenameRequest = "conversation.rename.request"
+    case conversationTitleRegenerateRequest = "conversation.title.regenerate"
     case conversationDeleteRequest = "conversation.delete.request"
     case providerProbeRequest = "provider.probe.request"
     case providerTagsRequest = "provider.tags.request"
@@ -23,6 +24,7 @@ enum RealtimeEventType: String, Codable {
 
     // outbound (server → client)
     case error = "error"
+    case conversationTitleRegenerateFailed = "conversation.title.regenerate.failed"
 
     case conversationCreated = "conversation.created"
     case conversationUpdated = "conversation.updated"
@@ -352,6 +354,21 @@ struct ConversationRenameRequestEvent: RealtimeEvent {
 
     let conversation_id: UUID
     let title: String?
+}
+
+struct ConversationTitleRegenerateRequestEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.conversationTitleRegenerateRequest
+
+    let conversation_id: UUID
+    let force: Bool
+}
+
+struct ConversationTitleRegenerateFailedEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.conversationTitleRegenerateFailed
+
+    let conversation_id: UUID
+    let code: String
+    let message: String
 }
 
 struct ConversationDeleteRequestEvent: RealtimeEvent {

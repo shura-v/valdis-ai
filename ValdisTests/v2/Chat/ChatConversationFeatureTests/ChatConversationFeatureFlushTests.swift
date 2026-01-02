@@ -54,7 +54,8 @@ final class ChatConversationFeatureFlushTests: XCTestCase {
             },
             submit: { _ in },
             edit: { _ in },
-            cancelActiveInference: { _ in }
+            cancelActiveInference: { _ in },
+            regenerateTitle: { _, _ in .started }
         )
 
         var messagesClient = MessagesClient.testValue

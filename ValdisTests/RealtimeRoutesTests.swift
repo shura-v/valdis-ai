@@ -653,6 +653,7 @@ private actor LocalMessageFacetStub {
     private var ingested: [LocalMessageRequest] = []
     private var started: [LocalMessageRequest] = []
     private var injectedError: Error?
+    private var regenerateTitleResult: ConversationTitleGenerator.RequestResult = .started
 
     func client() -> LocalMessageFacetClient {
         LocalMessageFacetClient(
@@ -669,12 +670,20 @@ private actor LocalMessageFacetStub {
                 try await self.handleSubmit(request)
             },
             edit: { _ in },
-            cancelActiveInference: { _ in }
+            cancelActiveInference: { _ in },
+            regenerateTitle: { [weak self] _, _ in
+                guard let self else { return .inFlight }
+                return await self.handleRegenerateTitle()
+            }
         )
     }
 
     func setError(_ error: Error?) {
         injectedError = error
+    }
+
+    func setRegenerateTitleResult(_ result: ConversationTitleGenerator.RequestResult) {
+        regenerateTitleResult = result
     }
 
     func recordedIngestRequests() -> [LocalMessageRequest] { ingested }
@@ -708,6 +717,9 @@ private actor LocalMessageFacetStub {
         try await handleStart(request)
     }
 
+    private func handleRegenerateTitle() -> ConversationTitleGenerator.RequestResult {
+        regenerateTitleResult
+    }
 }
 
 @MainActor

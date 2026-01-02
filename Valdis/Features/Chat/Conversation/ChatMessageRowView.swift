@@ -34,7 +34,7 @@ struct ChatMessageRowView: View {
             // Невидимый фон для расширения области взаимодействия
             Rectangle()
                 .fill(Color.clear)
-                .contentShape(Rectangle())
+                .contentShape(.rect)
         )
         #if os(macOS)
             .onHover { isHovering in
@@ -96,7 +96,7 @@ struct ChatMessageRowView: View {
                 }
                 .padding(0)
                 .fixedSize(horizontal: false, vertical: true)
-                .background(.gray.opacity(0.2))
+                .background(Color.accentColor.opacity(colorScheme == .dark ? 0.3 : 0.125))
                 .cornerRadius(16)
                 .frame(maxWidth: maxWidth, alignment: .trailing)
             }

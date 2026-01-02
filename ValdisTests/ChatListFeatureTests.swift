@@ -1,4 +1,5 @@
 import ComposableArchitecture
+import Dependencies
 import XCTest
 @testable import Valdis
 
@@ -41,7 +42,6 @@ final class ChatListFeatureTests: XCTestCase {
         let store = TestStore(initialState: ChatListFeature.State(sessionState: sessionState)) {
             ChatListFeature()
         }
-        store.dependencies.conversationTitleGenerator = .testValue
         let imported = LockIsolated<[ConversationDTO]?>(nil)
         let capturedRequest = LockedValue<UUID?>(nil)
 
@@ -104,7 +104,6 @@ final class ChatListFeatureTests: XCTestCase {
         let store = TestStore(initialState: ChatListFeature.State(sessionState: sessionState)) {
             ChatListFeature()
         }
-        store.dependencies.conversationTitleGenerator = .testValue
 
         store.dependencies.conversationCommands = .init(
             rename: { _, _ in },
@@ -452,17 +451,38 @@ final class ChatListFeatureTests: XCTestCase {
         XCTAssertEqual(capture.get(), conversationID)
     }
 
-    func testRegenerateTitleUsesGenerator() async {
+    func testRegenerateTitleUsesConversationCommands() async {
         let conversationID = UUID()
         let captured = LockIsolated<[UUID]>([])
+        let provider = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .apple,
+            label: "Provider",
+            baseURL: ""
+        )
+        let connectedState = SessionState(
+            capability: .llm,
+            provider: provider,
+            phase: .connected,
+            failure: nil
+        )
 
-        let store = TestStore(initialState: ChatListFeature.State()) {
+        let store = TestStore(
+            initialState: ChatListFeature.State(sessionState: connectedState)
+        ) {
             ChatListFeature()
         }
-        store.dependencies.conversationTitleGenerator = .init { id, force in
-            captured.withValue { $0.append(id) }
-            XCTAssertTrue(force)
-        }
+        store.dependencies.conversationCommands = .init(
+            rename: { _, _ in },
+            delete: { _ in },
+            requestList: { _ in },
+            regenerateTitle: { id, force in
+                captured.withValue { $0.append(id) }
+                XCTAssertTrue(force)
+                return .started
+            }
+        )
 
         await store.send(.regenerateTitle(id: conversationID)) {
             $0.regeneratingTitleIds.insert(conversationID)
@@ -477,15 +497,36 @@ final class ChatListFeatureTests: XCTestCase {
 
     func testRegenerateTitleStaysBusyUntilGeneratorCompletes() async {
         let conversationID = UUID()
+        let provider = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .apple,
+            label: "Provider",
+            baseURL: ""
+        )
+        let connectedState = SessionState(
+            capability: .llm,
+            provider: provider,
+            phase: .connected,
+            failure: nil
+        )
         let gate = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
 
-        let store = TestStore(initialState: ChatListFeature.State()) {
+        let store = TestStore(
+            initialState: ChatListFeature.State(sessionState: connectedState)
+        ) {
             ChatListFeature()
         }
-        store.dependencies.conversationTitleGenerator = .init { _, _ in
-            var iterator = gate.stream.makeAsyncIterator()
-            _ = await iterator.next()
-        }
+        store.dependencies.conversationCommands = .init(
+            rename: { _, _ in },
+            delete: { _ in },
+            requestList: { _ in },
+            regenerateTitle: { _, _ in
+                var iterator = gate.stream.makeAsyncIterator()
+                _ = await iterator.next()
+                return .started
+            }
+        )
 
         await store.send(.regenerateTitle(id: conversationID)) {
             $0.regeneratingTitleIds.insert(conversationID)
@@ -508,9 +549,15 @@ final class ChatListFeatureTests: XCTestCase {
         ) {
             ChatListFeature()
         }
-        store.dependencies.conversationTitleGenerator = .init { _, _ in
-            XCTFail("Should not be called while already regenerating")
-        }
+        store.dependencies.conversationCommands = .init(
+            rename: { _, _ in },
+            delete: { _ in },
+            requestList: { _ in },
+            regenerateTitle: { _, _ in
+                XCTFail("Should not be called while already regenerating")
+                return .inFlight
+            }
+        )
 
         await store.send(.regenerateTitle(id: conversationID))
     }
@@ -522,11 +569,74 @@ final class ChatListFeatureTests: XCTestCase {
         ) {
             ChatListFeature()
         }
-        store.dependencies.conversationTitleGenerator = .init { _, _ in
-            XCTFail("Should not start when any conversation is busy")
-        }
+        store.dependencies.conversationCommands = .init(
+            rename: { _, _ in },
+            delete: { _ in },
+            requestList: { _ in },
+            regenerateTitle: { _, _ in
+                XCTFail("Should not start when any conversation is busy")
+                return .inFlight
+            }
+        )
 
         await store.send(.regenerateTitle(id: UUID()))
+    }
+
+    func testServerBackedRegenerateDoesNotTrackBusy() async {
+        let conversationID = UUID()
+        let invoked = expectation(description: "regenerateTitle called")
+
+        let provider = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .serverBacked,
+            label: "Provider",
+            baseURL: "https://example.com"
+        )
+        let connectedState = SessionState(
+            capability: .llm,
+            provider: provider,
+            phase: .connected,
+            failure: nil
+        )
+
+        let store = TestStore(initialState: ChatListFeature.State(sessionState: connectedState)) {
+            ChatListFeature()
+        }
+        store.dependencies.conversationCommands = .init(
+            rename: { _, _ in },
+            delete: { _ in },
+            requestList: { _ in },
+            regenerateTitle: { id, force in
+                XCTAssertEqual(id, conversationID)
+                XCTAssertTrue(force)
+                invoked.fulfill()
+                return .started
+            }
+        )
+
+        await store.send(.regenerateTitle(id: conversationID))
+        XCTAssertTrue(store.state.regeneratingTitleIds.isEmpty)
+        await fulfillment(of: [invoked], timeout: 0.1)
+    }
+
+    func testTitleRegenerationFailedAutoDismisses() async {
+        let clock = TestClock()
+        let message = "Title regeneration failed"
+        let store = TestStore(initialState: ChatListFeature.State()) {
+            ChatListFeature()
+        } withDependencies: {
+            $0.continuousClock = clock
+        }
+
+        await store.send(.titleRegenerationFailed(id: UUID(), message: message)) {
+            $0.status = .error(message)
+        }
+
+        await clock.advance(by: .seconds(2))
+        await store.receive(._clearErrorIfMatching(message: message)) {
+            $0.status = .idle
+        }
     }
 }
 

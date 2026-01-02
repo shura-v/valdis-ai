@@ -88,7 +88,8 @@ extension ChatConversationFeatureHistoryTests {
                 },
                 submit: { _ in },
                 edit: { _ in },
-                cancelActiveInference: { _ in }
+                cancelActiveInference: { _ in },
+                regenerateTitle: { _, _ in .started }
             )
             $0.uuid = IdGenerator {
                 uuidValues.withValue { $0.removeFirst() }
@@ -322,7 +323,7 @@ extension ChatConversationFeatureHistoryTests {
             rename: { _, _ in nil },
             delete: { _ in nil },
             markActivity: { _, _ in },
-            updateState: { _, _ in },
+            updateState: { _, _, _ in },
             setDeletionState: { _, _ in },
             deletionState: { _ in nil },
             snapshot: { id in
@@ -489,7 +490,7 @@ extension ChatConversationFeatureHistoryTests {
             rename: { _, _ in nil },
             delete: { _ in nil },
             markActivity: { _, _ in },
-            updateState: { id, state in
+            updateState: { id, state, _ in
                 XCTAssertEqual(id, conversationID)
                 _ = state
             },
@@ -707,7 +708,7 @@ extension ChatConversationFeatureHistoryTests {
             rename: { _, _ in nil },
             delete: { _ in nil },
             markActivity: { _, _ in },
-            updateState: { _, _ in },
+            updateState: { _, _, _ in },
             setDeletionState: { _, _ in },
             deletionState: { _ in nil },
             snapshot: { _ in
@@ -833,7 +834,7 @@ extension ChatConversationFeatureHistoryTests {
             rename: { _, _ in nil },
             delete: { _ in nil },
             markActivity: { _, _ in },
-            updateState: { _, _ in },
+            updateState: { _, _, _ in },
             setDeletionState: { _, _ in },
             deletionState: { _ in nil },
             snapshot: { _ in
@@ -952,7 +953,7 @@ extension ChatConversationFeatureHistoryTests {
             rename: { _, _ in nil },
             delete: { _ in nil },
             markActivity: { _, _ in },
-            updateState: { _, _ in },
+            updateState: { _, _, _ in },
             setDeletionState: { _, _ in },
             deletionState: { _ in nil },
             snapshot: { _ in
