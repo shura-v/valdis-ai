@@ -67,12 +67,53 @@ actor LlmSession {
         try await capability.cancelResponse(cancellation)
     }
 
+    func summarize(
+        request: LlmInferenceRequest,
+        promptEnvelope: PromptEnvelope
+    ) async throws -> String {
+        guard let summarizing = capability as? any SummarizingLlmCapability else {
+            throw ProviderError.operationFailed("Capability does not support summarize")
+        }
+        return try await summarizing.summarize(request, promptEnvelope: promptEnvelope)
+    }
+
     func modelListError(for requestID: UUID) async -> String? {
         await capability.modelListError(for: requestID)
     }
 
     func unloadModel(_ modelID: String) async throws {
         try await capability.unloadModel(modelID)
+    }
+
+    func ensureStatefulSession(
+        conversationID: UUID,
+        instructions: [String]
+    ) async throws {
+        guard let stateful = capability as? any StatefulLlmCapability else {
+            throw ProviderError.operationFailed("Capability is not stateful")
+        }
+        try await stateful.ensureSession(conversationID: conversationID, instructions: instructions)
+    }
+
+    func sendStatefulTurn(
+        conversationID: UUID,
+        responseID: UUID,
+        userText: String
+    ) async throws -> LlmResponseResult {
+        guard let stateful = capability as? any StatefulLlmCapability else {
+            throw ProviderError.operationFailed("Capability is not stateful")
+        }
+        return try await stateful.sendTurn(conversationID: conversationID, responseID: responseID, userText: userText)
+    }
+
+    func statefulContext(
+        conversationID: UUID,
+        dropLastUser: Bool
+    ) async throws -> StatefulTranscriptContext {
+        guard let stateful = capability as? any StatefulLlmCapability else {
+            throw ProviderError.operationFailed("Capability is not stateful")
+        }
+        return try await stateful.statefulContext(conversationID: conversationID, dropLastUser: dropLastUser)
     }
 
     func enqueueConversationOperation(_ operation: ConversationOp) async {

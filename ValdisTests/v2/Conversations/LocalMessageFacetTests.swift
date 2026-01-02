@@ -382,6 +382,114 @@ final class LocalMessageFacetTests: XCTestCase {
         XCTAssertEqual(recorded.first?.session, session)
     }
 
+    func testEditUsesHistoryFromCheckpointToEditedMessage() async throws {
+        let storage = try Valdis.Storage.makeInMemoryTestStorage()
+        let conversationRepo = storage.conversations
+        let messageRepo = storage.messages
+        let eventEmitter = TestEventEmitter()
+        let runner = InferenceRunnerStub()
+        let runtimeStore = ConversationRuntimeStore()
+        let provider = makeProviderSnapshot(kind: .apple, baseURL: "")
+        let session = makeSessionState(provider: provider)
+        let facet = LocalMessageFacet(
+            conversationRepo: conversationRepo,
+            messageRepo: messageRepo,
+            inferenceRunner: runner,
+            eventEmitter: eventEmitter,
+            runtimeStore: runtimeStore,
+            dateProvider: DateProvider(now: { localFacetFixedDate }),
+            inferenceSessions: makeInferenceSessionsStub(session: session)
+        )
+
+        let conversationID = UUID()
+        try await conversationRepo.create(id: conversationID, createdAt: localFacetFixedDate, state: .idle)
+
+        let user0 = MessageSnapshot(
+            id: UUID(),
+            conversationId: conversationID,
+            seq: 0,
+            isDeleted: false,
+            role: .user,
+            text: "u0",
+            createdAt: localFacetFixedDate,
+            updatedAt: localFacetFixedDate
+        )
+        try await messageRepo.upsert(user0)
+
+        let assistant0 = MessageSnapshot(
+            id: UUID(),
+            conversationId: conversationID,
+            seq: 1,
+            isDeleted: false,
+            role: .assistant,
+            text: "a0",
+            createdAt: localFacetFixedDate.addingTimeInterval(1),
+            updatedAt: localFacetFixedDate.addingTimeInterval(1)
+        )
+        try await messageRepo.upsert(assistant0)
+
+        let summary = MessageSnapshot(
+            id: UUID(),
+            conversationId: conversationID,
+            seq: 2,
+            isDeleted: false,
+            role: .assistant,
+            kind: .summaryCheckpoint,
+            text: "SUMMARY_BEFORE",
+            createdAt: localFacetFixedDate.addingTimeInterval(2),
+            updatedAt: localFacetFixedDate.addingTimeInterval(2)
+        )
+        try await messageRepo.upsert(summary)
+
+        let editedUserId = UUID()
+        let editedUser = MessageSnapshot(
+            id: editedUserId,
+            conversationId: conversationID,
+            seq: 3,
+            isDeleted: false,
+            role: .user,
+            text: "edited user text",
+            createdAt: localFacetFixedDate.addingTimeInterval(3),
+            updatedAt: localFacetFixedDate.addingTimeInterval(3)
+        )
+        try await messageRepo.upsert(editedUser)
+
+        let laterAssistant = MessageSnapshot(
+            id: UUID(),
+            conversationId: conversationID,
+            seq: 4,
+            isDeleted: false,
+            role: .assistant,
+            text: "later response",
+            createdAt: localFacetFixedDate.addingTimeInterval(4),
+            updatedAt: localFacetFixedDate.addingTimeInterval(4)
+        )
+        try await messageRepo.upsert(laterAssistant)
+
+        let request = LocalMessageRequest(
+            session: session,
+            conversationID: conversationID,
+            items: [],
+            model: ProviderDefaults.LLM.Apple.defaultModelID,
+            params: nil,
+            source: .ui,
+            replyTo: editedUserId,
+            requestID: UUID(),
+            responseID: UUID(),
+            isEdit: true
+        )
+
+        try await facet.startResponse(request)
+
+        let recorded = await runner.recordedRequests()
+        XCTAssertEqual(recorded.count, 1)
+        XCTAssertEqual(
+            recorded.first?.history.map(\.text),
+            ["SUMMARY_BEFORE", "edited user text"]
+        )
+        XCTAssertEqual(recorded.first?.replyToMessageID, editedUserId)
+    }
+
     func testSubmitAcceptsServerBackedProvider() async throws {
         let storage = try Valdis.Storage.makeInMemoryTestStorage()
         let provider = makeProviderSnapshot(

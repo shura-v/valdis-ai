@@ -41,6 +41,7 @@ extension ConversationItemAddedEvent {
         messageID: UUID,
         seq: Int,
         role: MessageRole,
+        kind: MessageKind = .chat,
         text: String,
         createdAt: Date,
         updatedAt: Date,
@@ -54,6 +55,7 @@ extension ConversationItemAddedEvent {
                 seq: seq,
                 is_deleted: isDeleted,
                 role: role,
+                kind: kind,
                 text: text,
                 created_at: ISO8601DateNormalizer.normalized(createdAt),
                 updated_at: ISO8601DateNormalizer.normalized(updatedAt)
@@ -65,6 +67,7 @@ extension ConversationItemAddedEvent {
     var messageID: UUID { message.id }
     var seq: Int { message.seq }
     var role: MessageRole { message.role }
+    var kind: MessageKind { message.kind }
     var text: String { message.text }
     var createdAt: Date { message.created_at }
     var updatedAt: Date { message.updated_at }
@@ -76,10 +79,21 @@ extension ConversationItemUpdatedEvent {
     var messageID: UUID { message.id }
     var seq: Int { message.seq }
     var role: MessageRole { message.role }
+    var kind: MessageKind { message.kind }
     var text: String { message.text }
     var createdAt: Date { message.created_at }
     var updatedAt: Date { message.updated_at }
     var isDeleted: Bool { message.is_deleted }
+
+    init(
+        conversationID: UUID,
+        message: MessageDTO
+    ) {
+        self.init(
+            conversation_id: conversationID,
+            message: message
+        )
+    }
 }
 
 extension ConversationResponseCreatedEvent {

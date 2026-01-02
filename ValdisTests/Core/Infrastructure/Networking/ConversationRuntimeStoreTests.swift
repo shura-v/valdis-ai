@@ -28,7 +28,7 @@ final class ConversationRuntimeStoreTests: XCTestCase {
             inferenceId: UUID()
         )
 
-        await store.cancel(conversationId: conversationId)
+        await store.cancelInference(conversationId: conversationId)
 
         let hasActive = await store.hasActiveInference(for: conversationId)
         XCTAssertFalse(hasActive)
@@ -62,5 +62,60 @@ final class ConversationRuntimeStoreTests: XCTestCase {
         XCTAssertTrue(removed)
         let cleared = await store.activeInferenceId(for: conversationId)
         XCTAssertNil(cleared)
+    }
+
+    func testStoresLanguageModelSessionsPerConversation() async {
+        let store = ConversationRuntimeStore()
+        let conversationId = UUID()
+        let conversationSession = makeSession(instructions: "conversation")
+
+        await store.setConversationSession(conversationSession, for: conversationId)
+
+        let storedConversation = await store.conversationSession(for: conversationId)
+
+        XCTAssertTrue(storedConversation === conversationSession)
+    }
+
+    func testCancelClearsInferenceButKeepsSessions() async {
+        let store = ConversationRuntimeStore()
+        let conversationId = UUID()
+        let inferenceId = UUID()
+        let session = makeSession(instructions: "reuse")
+
+        await store.setConversationSession(session, for: conversationId)
+        await store.setActive(conversationId: conversationId, inferenceId: inferenceId)
+
+        await store.cancelInference(conversationId: conversationId)
+
+        let activeInference = await store.activeInferenceId(for: conversationId)
+        XCTAssertNil(activeInference)
+        let storedSession = await store.conversationSession(for: conversationId)
+        XCTAssertTrue(storedSession === session)
+    }
+
+    func testClearSessionsRemovesStoredSessions() async {
+        let store = ConversationRuntimeStore()
+        let conversationId = UUID()
+        let session = makeSession(instructions: "conversation")
+
+        await store.setConversationSession(session, for: conversationId)
+
+        await store.clearSessions(for: conversationId)
+
+        let storedConversation = await store.conversationSession(for: conversationId)
+        XCTAssertNil(storedConversation)
+        let clearedInference = await store.activeInferenceId(for: conversationId)
+        XCTAssertNil(clearedInference)
+    }
+}
+
+private func makeSession(instructions: String) -> StatefulSession {
+    FakeStatefulSession(label: instructions)
+}
+
+private final class FakeStatefulSession: StatefulSession, @unchecked Sendable {
+    let label: String
+    init(label: String) {
+        self.label = label
     }
 }

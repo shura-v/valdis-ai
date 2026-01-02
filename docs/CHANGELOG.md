@@ -1,3 +1,22 @@
+## 2025-12-30 17:40 – Message kind propagation
+- Threaded `Message.kind` through DTOs/events and local ingest so non-chat kinds (e.g., summary checkpoints) stay tagged end-to-end and UI filters them out.
+- Temp→durable promotion now updates `kind` on existing records to avoid stale chat kinds leaking into the timeline.
+- Prompt orchestrator voice-mode test adjusted for the new prompt copy to keep coverage green.
+
+## 2025-12-29 22:42 – Apple stateful prompt/config fixes
+- Made prompt config resolver provider-aware (Apple/Ollama) via `PromptConfigResolverFactory`, removing provider logic from `ValdisApp` wiring.
+- Stateful inference refactor: split `InferenceRunner` into stateless/stateful/overflow paths, instructions now arrays, Apple Transcript helpers centralized; Apple stateful overflow retry via transcript + summary rebuild; runtime store holds opaque sessions only.
+- Overflow retry now rebuilds Apple sessions with base system prompts (provider-aware) plus fresh summary, and stale cancellations no longer clobber active inference state.
+- Apple stateful path now validates Apple Intelligence availability, accumulates streamed deltas, and builds stateful instructions/summary0 via the new assembler without storing checkpoints.
+- Conversation runtime remains provider-agnostic; Apple capability no longer keeps per-conversation seq state (persisted ordering relies on timestamps).
+- Summary init checkbox closed in the runtime task; summarizer creation now guarded on model availability.
+- Apple stateful summarizer path is now testable (injectable summary generator) with coverage for initial summary0 building and empty-history skip.
+
+## 2025-12-27 22:50 – Stateful runtime summary + reuse guardrails
+- Added summary checkpoints to `ConversationRuntimeStore` and stateful prompt assembly in `InferenceRunner`, reusing Apple `LanguageModelSession` across turns without replaying history.
+- Ensured inference runs register/cancel correctly with late-task guards, stateful prompts skip redundant orchestrator work, and summaries clear on conversation delete.
+- Noted instruction static assumption and flagged instruction-refresh follow-up in backlog.
+
 ## 2025-12-27 20:14 – Rename inference runtime store
 - Renamed `InferenceContextStore` to `ConversationRuntimeStore` across app/runtime/tests to reflect its per-conversation runtime role.
 

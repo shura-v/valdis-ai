@@ -7,33 +7,17 @@ struct ChatMessageRowView: View {
     let availableWidth: CGFloat
     let onToggleSpeech: (() -> Void)?
     let onEdit: (() -> Void)?
+    let isLast: Bool
+
     private let userMessageMaxHeight: CGFloat = 400
 
-    @State private var showToolbar: Bool = {
-        #if os(iOS)
-            return true
-        #else
-            return false
-        #endif
-    }()
-    @State private var showCopyToast = false
+    @State private var isHovering = false
+
+    @Environment(\.colorScheme) private var colorScheme
+
     @State private var isUserHeightLimited = false
     @State private var shouldShowUserHeightToggle = false
     @State private var hasEvaluatedUserHeight = false
-
-    init(
-        message: MessageSnapshot,
-        isSpeaking: Bool,
-        availableWidth: CGFloat,
-        onToggleSpeech: (() -> Void)? = nil,
-        onEdit: (() -> Void)? = nil
-    ) {
-        self.message = message
-        self.isSpeaking = isSpeaking
-        self.availableWidth = availableWidth
-        self.onToggleSpeech = onToggleSpeech
-        self.onEdit = onEdit
-    }
 
     var body: some View {
         let isAssistant = message.role == .assistant
@@ -42,11 +26,10 @@ struct ChatMessageRowView: View {
 
             if shouldShowToolbar {
                 messageToolbar
-                    .opacity(showToolbar ? 1 : 0)
-                    .animation(.easeInOut(duration: 0.2), value: showToolbar)
+                    .opacity(showsToolbar ? 1 : 0)
+                    .animation(.easeInOut(duration: 0.2), value: showsToolbar)
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(
             // Невидимый фон для расширения области взаимодействия
             Rectangle()
@@ -55,14 +38,20 @@ struct ChatMessageRowView: View {
         )
         #if os(macOS)
             .onHover { isHovering in
-                showToolbar = isHovering
+                self.isHovering = isHovering
             }
-        #else
-            .onAppear { showToolbar = true }
         #endif
         .onChange(of: message.text) { _, _ in
             resetUserHeightStateForUserMessage()
         }
+    }
+
+    private var showsToolbar: Bool {
+        #if os(iOS)
+            return true
+        #else
+            return isLast || isSpeaking || isHovering
+        #endif
     }
 
     @ViewBuilder
@@ -80,15 +69,17 @@ struct ChatMessageRowView: View {
 
                 VStack {
                     markdown(message.text)
-                        .padding(.vertical, 8)
-                        .padding(.horizontal, 12)
+                        .padding(.vertical, 10)
+                        .padding(.horizontal, 16)
                         .background(
                             GeometryReader { proxy in
                                 Color.clear
                                     .preference(key: UserMessageSizePreferenceKey.self, value: proxy.size)
                             }
                         )
-                        .modifier(UserHeightLimitModifier(isLimited: isUserHeightLimited, maxHeight: userMessageMaxHeight))
+                        .modifier(
+                            UserHeightLimitModifier(isLimited: isUserHeightLimited, maxHeight: userMessageMaxHeight)
+                        )
                         .onPreferenceChange(UserMessageSizePreferenceKey.self) { size in
                             guard !hasEvaluatedUserHeight else { return }
                             guard size.width.isFinite, size.height.isFinite, size.width >= 80 else { return }
@@ -106,7 +97,7 @@ struct ChatMessageRowView: View {
                 .padding(0)
                 .fixedSize(horizontal: false, vertical: true)
                 .background(.gray.opacity(0.2))
-                .cornerRadius(12)
+                .cornerRadius(16)
                 .frame(maxWidth: maxWidth, alignment: .trailing)
             }
         }
@@ -152,7 +143,6 @@ struct ChatMessageRowView: View {
         .frame(maxWidth: .infinity)
     }
 
-
     // Определяем, нужно ли показывать тулбар
     private var shouldShowToolbar: Bool {
         return !message.text.isEmpty
@@ -183,27 +173,59 @@ struct ChatMessageRowView: View {
 }
 
 extension ChatMessageRowView {
+    private static var codeFont =
+        Font
+        .system(size: AppFonts.code)
+        .monospaced()
+
     fileprivate func markdown(_ text: String) -> some View {
-        Markdown(message.text)
-            .markdownTheme(.docC)
+        Markdown(text)
             .markdownTextStyle { FontSize(AppFonts.conversation) }
+            .markdownBlockStyle(\.codeBlock) { (configuration: CodeBlockConfiguration) in
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack {
+                        if let language = configuration.language, !language.isEmpty {
+                            Text(language)
+                                .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                                .foregroundStyle(.secondary)
+                        }
 
-            //            .markdownBlockStyle(\.blockquote) { configuration in
-            //                configuration.label
-            //                    .padding()
-            //                    .markdownTextStyle {
-            //                        FontCapsVariant(.lowercaseSmallCaps)
-            //                        FontWeight(.semibold)
-            //                        BackgroundColor(nil)
-            //                    }
-            //                    .overlay(alignment: .leading) {
-            //                        Rectangle()
-            //                            .fill(Color.teal)
-            //                            .frame(width: 4)
-            //                    }
-            //                    .background(Color.teal.opacity(0.5))
-            //            }
+                        Spacer()
 
+                        CopyToClipboardButton(
+                            text: configuration.content,
+                            systemImage: "doc.on.doc",
+                            help: "Copy code",
+                            font: .system(size: 12, weight: .semibold),
+                            frame: CGSize(width: 16, height: 16)
+                        )
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                    .padding(.horizontal, 16)
+                    .background(
+                        colorScheme == .light
+                            ? Color.black.opacity(0.06)
+                            : Color.black.opacity(0.12)
+                    )
+
+                    Text(configuration.content)
+                        .font(Self.codeFont)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .textSelection(.enabled)
+                        .padding(.vertical, 12)
+                        .padding(.horizontal, 16)
+                }
+                .background(
+                    colorScheme == .light
+                        ? Color.black.opacity(0.05)
+                        : Color.white.opacity(0.05)
+                )
+                .clipShape(.rect(cornerRadius: 16))
+                .padding(.top, 12)
+            }
+            .markdownTheme(.docC)
             .textSelection(.enabled)
     }
 }
@@ -224,19 +246,13 @@ extension ChatMessageRowView {
 
     @ViewBuilder
     fileprivate var copyButton: some View {
-        toolbarButton(
-            systemName: "list.clipboard",
+        CopyToClipboardButton(
+            text: message.text,
+            systemImage: "list.clipboard",
             help: "Copy to clipboard",
-            action: copyToClipboard
+            font: .system(size: 12),
+            frame: CGSize(width: 20, height: 20)
         )
-        .overlay {
-            if showCopyToast {
-                Image(systemName: "checkmark.circle.fill")
-                    .transition(.scale.combined(with: .opacity))
-                    .animation(.spring(response: 0.35, dampingFraction: 0.9), value: showCopyToast)
-                    .allowsHitTesting(false)
-            }
-        }
     }
 
     @ViewBuilder
@@ -250,22 +266,6 @@ extension ChatMessageRowView {
         } else {
             EmptyView()
         }
-    }
-
-    fileprivate func copyToClipboard() {
-        #if os(macOS)
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(message.text, forType: .string)
-        #elseif os(iOS)
-            UIPasteboard.general.string = message.text
-            let generator = UINotificationFeedbackGenerator()
-            generator.notificationOccurred(.success)
-            withAnimation { showCopyToast = true }
-            Task { @MainActor in
-                try? await Task.sleep(nanoseconds: 1_200_000_000)
-                withAnimation { showCopyToast = false }
-            }
-        #endif
     }
 
     @ViewBuilder

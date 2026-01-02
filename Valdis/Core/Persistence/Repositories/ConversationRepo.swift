@@ -46,6 +46,7 @@ actor ConversationRepo: Sendable {
             existing.title = value.title
             existing.createdAt = value.createdAt
             existing.lastActivityAt = value.lastActivityAt
+            existing.lastErrorMessage = value.lastErrorMessage
             existing.state = value.state
             existing.isDeleted = value.isDeleted
             try modelContext.save()
@@ -55,6 +56,7 @@ actor ConversationRepo: Sendable {
                 title: value.title,
                 createdAt: value.createdAt,
                 lastActivityAt: value.lastActivityAt,
+                lastErrorMessage: value.lastErrorMessage,
                 state: value.state,
                 isDeleted: value.isDeleted
             )
@@ -75,6 +77,7 @@ actor ConversationRepo: Sendable {
                 existing.title = durable.title
                 existing.createdAt = durable.createdAt
                 existing.lastActivityAt = durable.lastActivityAt
+                existing.lastErrorMessage = durable.lastErrorMessage
                 existing.state = durable.state
                 existing.isDeleted = durable.isDeleted
             } else {
@@ -103,6 +106,7 @@ actor ConversationRepo: Sendable {
             title: title,
             createdAt: createdAt,
             lastActivityAt: createdAt,
+            lastErrorMessage: "",
             state: state,
             isDeleted: false
         )
@@ -126,6 +130,7 @@ actor ConversationRepo: Sendable {
             title: title,
             createdAt: createdAt,
             lastActivityAt: createdAt,
+            lastErrorMessage: "",
             state: state,
             isDeleted: false
         )
@@ -202,12 +207,24 @@ actor ConversationRepo: Sendable {
         }
     }
 
-    func updateState(conversationId: UUID, state: ConversationState) async throws {
+    func updateState(
+        conversationId: UUID,
+        state: ConversationState,
+        lastErrorMessage: String? = nil
+    ) async throws {
         let fetch = FetchDescriptor<Conversation>(
             predicate: #Predicate { $0.id == conversationId && $0.isDeleted == false }
         )
         if let existing = try modelContext.fetch(fetch).first {
             existing.state = state
+            switch state {
+            case .error:
+                if let message = lastErrorMessage?.trimmingCharacters(in: .whitespacesAndNewlines) {
+                    existing.lastErrorMessage = message
+                }
+            case .idle, .streaming:
+                existing.lastErrorMessage = ""
+            }
             try modelContext.save()
         }
     }
@@ -223,6 +240,7 @@ actor ConversationRepo: Sendable {
         guard conversations.isEmpty == false else { return }
         for conversation in conversations {
             conversation.state = .error(.unfinishedResponse)
+            conversation.lastErrorMessage = ""
         }
         try modelContext.save()
     }
@@ -261,6 +279,10 @@ actor ConversationRepo: Sendable {
                 existing.lastActivityAt = dto.last_activity_at
                 didChange = true
             }
+            if existing.lastErrorMessage != dto.last_error_message {
+                existing.lastErrorMessage = dto.last_error_message
+                didChange = true
+            }
             if existing.state != dto.state {
                 existing.state = dto.state
                 didChange = true
@@ -277,6 +299,7 @@ actor ConversationRepo: Sendable {
             title: dto.title,
             createdAt: dto.created_at,
             lastActivityAt: dto.last_activity_at,
+            lastErrorMessage: dto.last_error_message,
             state: dto.state,
             isDeleted: dto.is_deleted
         )
