@@ -14,7 +14,7 @@ extension Color {
 
 extension View {
     func appConversationMaxWidth() -> some View {
-        self.frame(maxWidth: 944)
+        self.frame(maxWidth: 960)
     }
 
     func appComposerMaxWidth() -> some View {
