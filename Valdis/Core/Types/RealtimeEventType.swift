@@ -15,6 +15,7 @@ enum RealtimeEventType: String, Codable {
     case conversationSubscribe = "conversation.subscribe"
     case conversationListRequest = "conversation.list.request"
     case conversationRenameRequest = "conversation.rename.request"
+    case conversationTitleRegenerateRequest = "conversation.title.regenerate"
     case conversationDeleteRequest = "conversation.delete.request"
     case providerProbeRequest = "provider.probe.request"
     case providerTagsRequest = "provider.tags.request"
@@ -352,6 +353,13 @@ struct ConversationRenameRequestEvent: RealtimeEvent {
 
     let conversation_id: UUID
     let title: String?
+}
+
+struct ConversationTitleRegenerateRequestEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.conversationTitleRegenerateRequest
+
+    let conversation_id: UUID
+    let force: Bool
 }
 
 struct ConversationDeleteRequestEvent: RealtimeEvent {

@@ -82,7 +82,6 @@ struct ChatListFeature {
 
     @Dependency(\.conversationCommands) var conversationCommands
     @Dependency(\.conversations) var conversations
-    @Dependency(\.conversationTitleGenerator) var conversationTitleGenerator
     @Dependency(\.uuid) var uuid
     @Dependency(\.sessionPolicy) var sessionPolicy: SessionPolicy
     @Dependency(\.realtimeBlocks) var realtimeBlocks
@@ -212,12 +211,18 @@ struct ChatListFeature {
                 }
 
             case let .regenerateTitle(id):
+                guard let sessionState = state.sessionState else { return .none }
+                if sessionState.conversationAuthority?.isServerBacked == true {
+                    return .run { _ in
+                        try await conversationCommands.regenerateTitle(id, true)
+                    }
+                }
                 guard state.regeneratingTitleIds.isEmpty else {
                     return .none
                 }
                 state.regeneratingTitleIds.insert(id)
                 return .run { send in
-                    await conversationTitleGenerator.generate(id, true)
+                    try await conversationCommands.regenerateTitle(id, true)
                     await send(._titleGenerationFinished(id: id))
                 } catch: { _, send in
                     await send(._titleGenerationFinished(id: id))

@@ -6,6 +6,7 @@ final class RealtimeRoutes: @unchecked Sendable {
     private let storage: Storage
     private let realtime: RealtimeDependencies
     private let localMessageFacet: LocalMessageFacetClient
+    private let conversationTitleGenerator: ConversationTitleGenerator?
     private var realtimeContext: LlmRealtimeContext { realtime.context }
     private var eventEmitter: any RealtimeEventEmitting { realtime.context.eventEmitter }
     private var runtimeStore: ConversationRuntimeStore { realtime.context.runtimeStore }
@@ -26,10 +27,12 @@ final class RealtimeRoutes: @unchecked Sendable {
         storage: Storage,
         realtimeDeps: RealtimeDependencies,
         localMessageFacet: LocalMessageFacetClient,
+        conversationTitleGenerator: ConversationTitleGenerator? = nil
     ) {
         self.storage = storage
         self.realtime = realtimeDeps
         self.localMessageFacet = localMessageFacet
+        self.conversationTitleGenerator = conversationTitleGenerator
         registryEventsTask = Task { [weak self] in
             await self?.observeCapabilityRegistryEvents()
         }
@@ -211,6 +214,9 @@ final class RealtimeRoutes: @unchecked Sendable {
         case .conversationDeleteRequest:
             guard let ev = event as? ConversationDeleteRequestEvent else { return }
             try await handleConversationDelete(ev, ws: ws, clientId: clientId)
+        case .conversationTitleRegenerateRequest:
+            guard let ev = event as? ConversationTitleRegenerateRequestEvent else { return }
+            await handleConversationTitleRegenerate(ev, clientId: clientId)
         case .providerProbeRequest:
             guard let req = event as? ProviderProbeRequestEvent else { return }
             try await handleProbe(req, ws: ws)
@@ -885,6 +891,28 @@ final class RealtimeRoutes: @unchecked Sendable {
                 ]
             )
         }
+    }
+
+    private func handleConversationTitleRegenerate(
+        _ event: ConversationTitleRegenerateRequestEvent,
+        clientId: UUID
+    ) async {
+        guard let conversationTitleGenerator else {
+            logger.debug(
+                "Title generator unavailable, skipping regenerate",
+                metadata: [
+                    "clientId": .string(clientId.uuidString),
+                    "conversationId": .string(event.conversation_id.uuidString)
+                ]
+            )
+            return
+        }
+
+        await conversationTitleGenerator.requestGeneration(
+            conversationId: event.conversation_id,
+            request: nil,
+            force: event.force
+        )
     }
 
     private func ensureConversationExists(for event: HistorySyncRequestEvent) async throws {
