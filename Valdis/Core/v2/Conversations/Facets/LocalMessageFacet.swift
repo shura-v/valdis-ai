@@ -18,9 +18,11 @@ actor LocalMessageFacet {
     private let capabilitySessions: CapabilitySessionsClient
     private let inferenceSessions: InferenceSessionsClient
     private let idGenerator: IdGenerator
+    private let titleGenerator: ConversationTitleGenerator?
     private var activeInferences: [UUID: ActiveInference] = [:]
     private var latestSessionState: SessionState?
     private var sessionObservationTask: Task<Void, Never>?
+    private var latestRequests: [UUID: InferenceRequest] = [:]
 
     private struct ActiveInference {
         var responseID: UUID
@@ -37,7 +39,8 @@ actor LocalMessageFacet {
         logger: Logger = Logger(label: "Conversations.LocalMessageFacet"),
         capabilitySessions: CapabilitySessionsClient = .noop,
         inferenceSessions: InferenceSessionsClient = .noop,
-        idGenerator: IdGenerator = .live
+        idGenerator: IdGenerator = .live,
+        titleGenerator: ConversationTitleGenerator? = nil
     ) {
         self.conversationRepo = conversationRepo
         self.messageRepo = messageRepo
@@ -49,6 +52,7 @@ actor LocalMessageFacet {
         self.capabilitySessions = capabilitySessions
         self.inferenceSessions = inferenceSessions
         self.idGenerator = idGenerator
+        self.titleGenerator = titleGenerator
         Task { [weak self] in
             await self?.startSessionObservation()
         }
@@ -147,6 +151,21 @@ actor LocalMessageFacet {
             metadata: ["conversationId": .string(conversationId.uuidString)]
         )
         await cancelActiveInferenceIfNeeded(for: conversationId)
+    }
+
+    func regenerateTitle(
+        conversationId: UUID,
+        force: Bool
+    ) async -> ConversationTitleGenerator.RequestResult {
+        guard let titleGenerator else { return .inFlight }
+        var request = latestRequests[conversationId]
+        request?.promptMode = .title
+        return await titleGenerator.requestGeneration(
+            conversationId: conversationId,
+            request: request,
+            force: force,
+            waitForCompletion: true
+        )
     }
 
     func startResponse(_ request: LocalMessageRequest) async throws {
@@ -446,19 +465,19 @@ private extension LocalMessageFacet {
         )
 
         do {
-            try await inferenceRunner.run(
-                InferenceRequest(
-                    session: sessionState,
-                    conversationId: conversationId,
-                    model: model,
-                    params: enrichedRequest.params,
-                    requestID: enrichedRequest.requestID,
-                    responseID: enrichedRequest.responseID,
-                    replyToMessageID: enrichedRequest.replyTo ?? enrichedRequest.items.last?.id ?? enrichedRequest.requestID,
-                    history: history,
-                    promptMode: enrichedRequest.promptMode
-                )
+            let inferenceRequest = InferenceRequest(
+                session: sessionState,
+                conversationId: conversationId,
+                model: model,
+                params: enrichedRequest.params,
+                requestID: enrichedRequest.requestID,
+                responseID: enrichedRequest.responseID,
+                replyToMessageID: enrichedRequest.replyTo ?? enrichedRequest.items.last?.id ?? enrichedRequest.requestID,
+                history: history,
+                promptMode: enrichedRequest.promptMode
             )
+            latestRequests[conversationId] = inferenceRequest
+            try await inferenceRunner.run(inferenceRequest)
         } catch {
             logger.error(
                 "Inference runner failed",

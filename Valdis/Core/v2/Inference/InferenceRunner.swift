@@ -371,7 +371,7 @@ extension InferenceRunner {
         )
 
         if let titleGenerator {
-            await titleGenerator.requestGeneration(
+            _ = await titleGenerator.requestGeneration(
                 conversationId: payload.conversationID,
                 request: request
             )

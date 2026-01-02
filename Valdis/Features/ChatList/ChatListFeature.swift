@@ -73,7 +73,9 @@ struct ChatListFeature {
         case renameConfirmed(id: UUID, title: String?)
         case deleteConfirmed(id: UUID)
         case regenerateTitle(id: UUID)
+        case titleRegenerationFailed(id: UUID, message: String)
         case _titleGenerationFinished(id: UUID)
+        case _clearErrorIfMatching(message: String)
         case _startListRequest(forceLoadingState: Bool)
         case transportDisconnected
         case transportReconnected
@@ -82,16 +84,17 @@ struct ChatListFeature {
 
     @Dependency(\.conversationCommands) var conversationCommands
     @Dependency(\.conversations) var conversations
-    @Dependency(\.conversationTitleGenerator) var conversationTitleGenerator
     @Dependency(\.uuid) var uuid
     @Dependency(\.sessionPolicy) var sessionPolicy: SessionPolicy
     @Dependency(\.realtimeBlocks) var realtimeBlocks
+    @Dependency(\.continuousClock) var clock
 
     private let logger = Logger(label: "ChatListFeature")
 
     private enum CancelID: Hashable {
         case listRequest
         case titleGeneration(UUID)
+        case errorDismiss
     }
 
     var body: some ReducerOf<Self> {
@@ -212,17 +215,37 @@ struct ChatListFeature {
                 }
 
             case let .regenerateTitle(id):
+                guard let sessionState = state.sessionState else { return .none }
+                if sessionState.conversationAuthority?.isServerBacked == true {
+                    return .run { _ in
+                        _ = try await conversationCommands.regenerateTitle(id, true)
+                    }
+                }
                 guard state.regeneratingTitleIds.isEmpty else {
                     return .none
                 }
                 state.regeneratingTitleIds.insert(id)
                 return .run { send in
-                    await conversationTitleGenerator.generate(id, true)
+                    _ = try await conversationCommands.regenerateTitle(id, true)
                     await send(._titleGenerationFinished(id: id))
                 } catch: { _, send in
                     await send(._titleGenerationFinished(id: id))
                 }
                 .cancellable(id: CancelID.titleGeneration(id))
+
+            case let .titleRegenerationFailed(_, message):
+                state.status = .error(message)
+                return .run { [message, clock = self.clock] send in
+                    try await clock.sleep(for: .seconds(2))
+                    await send(._clearErrorIfMatching(message: message))
+                }
+                .cancellable(id: CancelID.errorDismiss, cancelInFlight: true)
+
+            case let ._clearErrorIfMatching(message):
+                if case .error(let current) = state.status, current == message {
+                    state.status = .idle
+                }
+                return .none
 
             case let ._titleGenerationFinished(id):
                 state.regeneratingTitleIds.remove(id)

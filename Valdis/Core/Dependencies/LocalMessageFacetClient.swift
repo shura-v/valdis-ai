@@ -60,6 +60,7 @@ struct LocalMessageFacetClient: Sendable {
     var submit: @Sendable (_ request: LocalMessageRequest) async throws -> Void
     var edit: @Sendable (_ request: LocalMessageEditRequest) async throws -> Void
     var cancelActiveInference: @Sendable (_ conversationID: UUID) async -> Void
+    var regenerateTitle: @Sendable (_ conversationID: UUID, _ force: Bool) async -> ConversationTitleGenerator.RequestResult
 }
 
 extension LocalMessageFacetClient {
@@ -78,6 +79,10 @@ extension LocalMessageFacetClient {
         },
         cancelActiveInference: { _ in
             XCTFail("LocalMessageFacetClient.cancelActiveInference is unimplemented")
+        },
+        regenerateTitle: { _, _ in
+            XCTFail("LocalMessageFacetClient.regenerateTitle is unimplemented")
+            return .inFlight
         }
     )
 
@@ -86,7 +91,8 @@ extension LocalMessageFacetClient {
         startResponse: { _ in },
         submit: { _ in },
         edit: { _ in },
-        cancelActiveInference: { _ in }
+        cancelActiveInference: { _ in },
+        regenerateTitle: { _, _ in .started }
     )
 
     static func live(facet: LocalMessageFacet) -> Self {
@@ -105,6 +111,12 @@ extension LocalMessageFacetClient {
             },
             cancelActiveInference: { conversationID in
                 await facet.cancelActiveInference(conversationId: conversationID)
+            },
+            regenerateTitle: { conversationID, force in
+                await facet.regenerateTitle(
+                    conversationId: conversationID,
+                    force: force
+                )
             }
         )
     }

@@ -41,17 +41,41 @@ actor ConversationTitleGenerator {
         self.idGenerator = idGenerator
     }
 
+    enum RequestResult: Sendable, Equatable {
+        case started
+        case inFlight
+        case skipped
+    }
+
     func requestGeneration(
         conversationId: UUID,
         request: InferenceRequest? = nil,
         force: Bool = false,
         waitForCompletion: Bool = false
-    ) async {
-        if let existing = inflightTasks[conversationId] {
-            if waitForCompletion {
-                await existing.value
+    ) async -> RequestResult {
+        if inflightTasks[conversationId] != nil {
+            // Do not block on an existing run; callers need a quick signal that work is in flight.
+            return .inFlight
+        }
+        do {
+            guard let snapshot = try await conversationRepo.snapshot(conversationId) else {
+                return .skipped
             }
-            return
+            if force == false, isTitleMissing(snapshot.title) == false {
+                return .skipped
+            }
+            guard snapshot.state == .idle else {
+                return .skipped
+            }
+        } catch {
+            logger.error(
+                "title_generation_precheck_failed",
+                metadata: [
+                    "conversationId": .string(conversationId.uuidString),
+                    "error": .string(String(describing: error))
+                ]
+            )
+            return .skipped
         }
         let task = Task<Void, Never> { [weak self] in
             guard let self else { return }
@@ -65,6 +89,7 @@ actor ConversationTitleGenerator {
         if waitForCompletion {
             await task.value
         }
+        return .started
     }
 }
 
@@ -142,7 +167,10 @@ private extension ConversationTitleGenerator {
                 )
                 return
             }
-            config.contextWindowTokens = 512
+            config.contextWindowTokens = min(
+                config.contextWindowTokens,
+                ProviderDefaults.LLM.safeMinimumContextWindowTokens
+            )
 
             let language = await languageResolver()
             let promptEnvelope = await promptOrchestrator.makeEnvelope(
