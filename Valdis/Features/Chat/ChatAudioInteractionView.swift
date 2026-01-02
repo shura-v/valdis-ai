@@ -79,6 +79,24 @@ struct ChatAudioInteractionView: View {
                     return "Unfinished response"
                 case .cancelled:
                     return "Response was cancelled"
+                case .unsupportedLanguage:
+                    return "Unsupported language."
+                case .capabilityUnavailable:
+                    return "Capability unavailable."
+                case .guardrailViolation:
+                    return "Response blocked by guardrails."
+                case .rateLimited:
+                    return "Too many requests. Try again."
+                case .concurrentRequests:
+                    return "Another request is in progress."
+                case .assetsUnavailable:
+                    return "Required assets are unavailable."
+                case .decodingFailure:
+                    return "Failed to decode response."
+                case .refusal:
+                    return "The model refused to answer."
+                case .unsupportedGuide:
+                    return "Unsupported guide."
                 case .failed:
                     return "Something went wrong."
                 }

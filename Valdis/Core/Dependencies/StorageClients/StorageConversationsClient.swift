@@ -18,7 +18,7 @@ struct StorageConversationsClient: Sendable {
     var rename: @Sendable (UUID, String?) async throws -> ConversationSnapshot?
     var delete: @Sendable (UUID) async throws -> ConversationSnapshot?
     var markActivity: @Sendable (UUID, Date) async throws -> Void
-    var updateState: @Sendable (UUID, ConversationState) async throws -> Void
+    var updateState: @Sendable (UUID, ConversationState, String?) async throws -> Void
     var setDeletionState: @Sendable (Bool, [UUID]) async throws -> Void
     var deletionState: @Sendable (UUID) async throws -> Bool?
     var snapshot: @Sendable (UUID) async throws -> ConversationSnapshot?
@@ -40,7 +40,13 @@ extension StorageConversationsClient {
             rename: { id, title in try await storage.conversations.rename(id, title: title) },
             delete: { id in try await storage.conversations.delete(id) },
             markActivity: { id, date in try await storage.conversations.markActivity(conversationId: id, at: date) },
-            updateState: { id, state in try await storage.conversations.updateState(conversationId: id, state: state) },
+            updateState: { id, state, lastError in
+                try await storage.conversations.updateState(
+                    conversationId: id,
+                    state: state,
+                    lastErrorMessage: lastError
+                )
+            },
             setDeletionState: { isDeleted, ids in try await storage.conversations.setDeletionState(isDeleted, for: ids) },
             deletionState: { id in try await storage.conversations.deletionState(for: id) },
             snapshot: { id in try await storage.conversations.snapshot(id) },

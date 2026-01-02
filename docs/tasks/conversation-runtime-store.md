@@ -9,6 +9,8 @@
 - **Одна модель:** используем только `SystemLanguageModel.default` (Apple не даёт выбора моделей в этом MVP). Никаких Apple adapters.
 - **Одна session на conversation:** на один `conversationId` в момент времени существует ровно одна `LanguageModelSession`.
 - **Без "на всякий случай":** не добавлять `RuntimeKey`, `sessionConfigSnapshot/hash`, multi-session и лишние методы/ветки логики "на будущее".
+- **Ollama/прочие runtime провайдеры вне скоупа:** эта задача не добавляет runtime для Ollama или другие модели.
+- **Единственный источник транскрипта/инструкций:** берём их из актуальной Apple `LanguageModelSession` (conversation session) на момент пересчёта; не дублируем transcript/instructions в сторе/чекпоинтах “на всякий случай”.
 
 ## MVP флоу summary (без лишнего)
 
@@ -29,7 +31,7 @@
 Когда отправка `user message` в conversation session упала с overflow:
 1) В **summarizer session**:
    - берём **текущие instructions** (то есть `SystemPrompt + previousSummary`)
-   - берём из transcript conversation session **все entries, кроме последнего user message**, на котором упали
+   - берём из transcript conversation session **все entries, кроме последнего user message**, на котором упали (транскрипт читаем из живой Apple session, не из копии в сторе)
    - просим сгенерировать **новый summary**, учитывая текущие instructions и переданную историю
 2) Получаем `summary1` и сохраняем его (как новый checkpoint).
 3) Создаём новую **conversation session** (или реинициализируем runtime) с:
@@ -48,7 +50,15 @@
 - Нет второго источника истины для active inference.
 - Сборка/тесты зелёные.
 
-## Риски
-- Гонки между RealtimeRoutes и Facet при cancel/start — нужен единый супервизор (Facet).
-- Type-erasure на `AnyObject` — касты держать строго внутри провайдера.
-- Summary может галлюцинировать — исходные сообщения сохраняются всегда, summary только как memory.
+## Подзадачи
+- [x] Расширить `ConversationRuntimeStore` под Apple Foundation: хранить per-conversation `LanguageModelSession` (conversation + summarizer) без лишних ключей/хэшей, с явными путями reuse/clear.
+- [x] Встроить store в `AppleFoundationLlmCapability`/`InferenceRunner`: перестать создавать `LanguageModelSession` на каждый запрос, брать/сбрасывать сессии через store и очистки `LocalMessageFacet`/`RealtimeRoutes`.
+- [x] Режимы в `InferenceRunner`: stateful vs stateless (capability не строит промпты).
+  - Stateful (Apple `LanguageModelSession`): оркестратор нужен только для `instructions = system + summary` (тримминг внутри оркестратора). В `streamResponse(to:)` уходит **только текущий user text**, без ролей и без истории, как при новой, так и при реюзе сессии.
+  - Stateless (Ollama): оркестратор строит полный `PromptEnvelope` с history/summary (тримминг), capability конвертирует его в массив сообщений и шлёт целиком.
+- [x] Summary init (stateful): первый user turn → summary0 в summarizer session (PromptOrchestrator, role-префиксы, trimming), новая conversation session с `system + summary0`, шлём только новый user text. Источник history/instructions — живая Apple session; не держим отдельные копии.
+- [x] Overflow: детект и ветка в runner/capability (exceededContextWindowSize) без пересчёта.
+- [x] Контракт stateful session (reuse): при reuse отправляем **только новый текст user** (без `User:`/`Assistant:` и без реплея history), инструкции задают контекст; reuse только при совпадении instructions, иначе новая session.
+  - Reuse в store: одна session на conversationId; если меняем инструкции — явно делаем `clearRuntime` перед пересозданием. Summarizer session не кешируется, создаётся заново при каждом summary.
+- [x] Summary checkpoint не храним: память/инструкции живут в Apple session; стор не дублирует summary.
+- [ ] Follow-up: редактирование/стратегия summary — отдельная задача (`docs/tasks/foundation-models-followup.md`).

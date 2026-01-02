@@ -48,9 +48,8 @@ extension LlmCapabilityFactory {
         policy: SessionPolicy = SessionPolicy(),
         dateProvider: @escaping @Sendable () -> Date = Date.init,
         uuidProvider: @escaping @Sendable () -> UUID = UUID.init,
-        applePromptOrchestrator: PromptOrchestrator = .unimplemented,
-        applePromptConfig: PromptOrchestratorConfig = PromptOrchestratorConfig(contextWindowTokens: 0),
-        appleLanguageResolver: @escaping @Sendable () async -> String = { "en" }
+        appleLanguageResolver: @escaping @Sendable () async -> String = { "en" },
+        runtimeStore: ConversationRuntimeStore = ConversationRuntimeStore()
     ) -> Self {
         let ollamaHTTPFactory = Self.ollamaHTTP(
             keychain: keychain,
@@ -95,11 +94,10 @@ extension LlmCapabilityFactory {
                 case .apple:
                     let capability = AppleFoundationLlmCapability(
                         snapshot: snapshot,
-                        promptOrchestrator: applePromptOrchestrator,
-                        promptConfig: applePromptConfig,
                         languageResolver: appleLanguageResolver,
                         dateProvider: dateProvider,
-                        uuidProvider: uuidProvider
+                        uuidProvider: uuidProvider,
+                        runtimeStore: runtimeStore
                     )
                     return (capability, nil)
                 default:

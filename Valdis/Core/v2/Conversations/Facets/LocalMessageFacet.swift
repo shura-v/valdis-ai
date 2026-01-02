@@ -5,6 +5,7 @@ actor LocalMessageFacet {
     private struct NormalizedItem: Sendable {
         var id: UUID
         var text: String
+        var kind: MessageKind
     }
 
     private let conversationRepo: ConversationRepo
@@ -155,7 +156,16 @@ actor LocalMessageFacet {
             throw LocalMessageFacetError.missingModel
         }
 
-        let history = try await messageRepo.orderedMessages(conversationId: enrichedRequest.conversationID)
+        let history: [MessageSnapshot]
+        if enrichedRequest.isEdit, let replyTo = enrichedRequest.replyTo,
+           let editedHistory = try await editReplayHistory(
+               conversationId: enrichedRequest.conversationID,
+               targetMessageId: replyTo
+           ) {
+            history = editedHistory
+        } else {
+            history = try await messageRepo.orderedMessages(conversationId: enrichedRequest.conversationID)
+        }
 
         do {
             try await inferenceSessions.withActiveSession(
@@ -194,6 +204,26 @@ actor LocalMessageFacet {
 }
 
 private extension LocalMessageFacet {
+    func editReplayHistory(
+        conversationId: UUID,
+        targetMessageId: UUID
+    ) async throws -> [MessageSnapshot]? {
+        let history = try await messageRepo.orderedMessages(conversationId: conversationId)
+        guard let targetIndex = history.firstIndex(where: { $0.id == targetMessageId }) else {
+            return nil
+        }
+        let prefix = Array(history.prefix(targetIndex + 1))
+        let checkpointIndex = prefix.lastIndex(where: { $0.kind == .summaryCheckpoint })
+        let sliceStart = checkpointIndex ?? 0
+        let sliced = prefix[sliceStart...]
+        return sliced.filter { snapshot in
+            if snapshot.kind == .summaryCheckpoint {
+                return true
+            }
+            return snapshot.kind == .chat && snapshot.isDeleted == false
+        }
+    }
+
     func startSessionObservation() async {
         guard sessionObservationTask == nil else { return }
         await observeSessionStateChanges()
@@ -291,7 +321,7 @@ private extension LocalMessageFacet {
                     "Clearing orphaned inference before ingest",
                     metadata: ["conversationId": .string(conversationId.uuidString)]
                 )
-                await runtimeStore.cancel(conversationId: conversationId)
+                await runtimeStore.cancelInference(conversationId: conversationId)
             }
             return
         }
@@ -319,7 +349,7 @@ private extension LocalMessageFacet {
     private func normalize(items: [ConversationItemsCreateEvent.Item]) -> [NormalizedItem] {
         items.map { payload in
             let trimmed = payload.text.trimmingCharacters(in: .whitespacesAndNewlines)
-            return NormalizedItem(id: payload.id, text: trimmed)
+            return NormalizedItem(id: payload.id, text: trimmed, kind: payload.kind)
         }
     }
 
@@ -360,6 +390,7 @@ private extension LocalMessageFacet {
                 seq: 0,
                 isDeleted: false,
                 role: .user,
+                kind: message.kind,
                 origin: origin,
                 text: message.text,
                 createdAt: timestamp,
@@ -516,7 +547,8 @@ private extension LocalMessageFacet {
         do {
             try await conversationRepo.updateState(
                 conversationId: conversationId,
-                state: .error(.failed)
+                state: .error(.failed),
+                lastErrorMessage: message
             )
             if let snapshot = try await conversationRepo.snapshot(conversationId) {
                 await eventEmitter.sendConversationStateChanged(ConversationDTO(snapshot: snapshot))
@@ -584,7 +616,7 @@ private extension LocalMessageFacet {
             )
         }
 
-        await runtimeStore.cancel(conversationId: conversationId)
+        await runtimeStore.cancelInference(conversationId: conversationId)
         return didCancel
     }
 

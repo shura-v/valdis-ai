@@ -1,6 +1,34 @@
 import Dependencies
 import Foundation
 
+enum PromptConfigResolverFactory {
+    static func make(
+        tokenCounter: TokenCounterClient
+    ) -> @Sendable (_ provider: ProviderSnapshot?, _ params: LLMParams?) -> PromptOrchestratorConfig? {
+        { provider, params in
+            guard let provider else { return nil }
+            let defaultTokens: Int?
+            switch provider.kind {
+            case .apple:
+                defaultTokens = ProviderDefaults.LLM.Apple.defaultContextWindowTokens
+            case .ollama:
+                defaultTokens = ProviderDefaults.LLM.Ollama.defaultContextWindowTokens
+            default:
+                defaultTokens = nil
+            }
+            guard let resolvedTokens = params?.contextWindowTokens.flatMap({ $0 > 0 ? $0 : nil }) ?? defaultTokens else {
+                return nil
+            }
+            return PromptOrchestratorConfig(
+                contextWindowTokens: resolvedTokens,
+                tokenizer: .init { value in
+                    await tokenCounter.count(value)
+                }
+            )
+        }
+    }
+}
+
 struct PromptOrchestratorConfig: Sendable {
     struct TokenCounter: Sendable {
         var count: @Sendable (_ value: String) async -> Int?
@@ -61,12 +89,92 @@ struct PromptOrchestrator: Sendable {
             params: params,
             config: config
         )
+        let systemTokenCount = await totalTokens(
+            for: systemPrompts,
+            tokenizer: config.tokenizer
+        )
+        let historyTokenCount = await totalTokens(
+            for: historyChunks,
+            tokenizer: config.tokenizer
+        )
         return PromptEnvelope(
             mode: mode,
             language: .appPreferred,
             systemPrompts: systemPrompts,
             history: historyChunks,
-            numKeepTokens: numKeep
+            numKeepTokens: numKeep,
+            tokenCount: systemTokenCount + historyTokenCount
+        )
+    }
+
+    func countTokensForEstimation(
+        mode: PromptMode,
+        language: PromptLanguage,
+        systemPrompts: [PromptChunk],
+        transcriptHistory: [PromptChunk],
+        trailingPrompt: PromptChunk? = nil,
+        config: PromptOrchestratorConfig
+    ) async -> Int {
+        let envelope = await makeEnvelopeForEstimation(
+            mode: mode,
+            language: language,
+            systemPrompts: systemPrompts,
+            historyChunks: transcriptHistory,
+            trailingPrompt: trailingPrompt,
+            config: config
+        )
+        return envelope.tokenCount ?? 0
+    }
+
+    func countTokensForEstimation(
+        mode: PromptMode,
+        language: PromptLanguage,
+        systemPrompts: [PromptChunk],
+        snapshots: [MessageSnapshot],
+        trailingPrompt: PromptChunk? = nil,
+        config: PromptOrchestratorConfig
+    ) async -> Int {
+        let historyChunks = makeHistoryChunksForEstimation(snapshots)
+        let envelope = await makeEnvelopeForEstimation(
+            mode: mode,
+            language: language,
+            systemPrompts: systemPrompts,
+            historyChunks: historyChunks,
+            trailingPrompt: trailingPrompt,
+            config: config
+        )
+        return envelope.tokenCount ?? 0
+    }
+
+    private func makeEnvelopeForEstimation(
+        mode: PromptMode,
+        language: PromptLanguage,
+        systemPrompts: [PromptChunk],
+        historyChunks: [PromptChunk],
+        trailingPrompt: PromptChunk?,
+        config: PromptOrchestratorConfig
+    ) async -> PromptEnvelope {
+        var promptHistory = historyChunks
+        if let trailingPrompt {
+            promptHistory.append(trailingPrompt)
+        }
+
+        let systemTokenCount = await totalTokens(
+            for: systemPrompts,
+            tokenizer: config.tokenizer
+        )
+        let historyTokenCount = await totalTokens(
+            for: promptHistory,
+            tokenizer: config.tokenizer
+        )
+
+        return PromptEnvelope(
+            mode: mode,
+            language: language,
+            systemPrompts: systemPrompts,
+            history: promptHistory,
+            numKeepTokens: nil,
+            tokenCount: systemTokenCount + historyTokenCount
         )
     }
 }
@@ -155,6 +263,7 @@ extension PromptOrchestrator {
         chunks.reserveCapacity(history.count)
 
         for snapshot in history {
+            guard snapshot.kind == .chat else { continue }
             let trimmed = snapshot.text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard trimmed.isEmpty == false else { continue }
             switch snapshot.role {
@@ -162,6 +271,22 @@ extension PromptOrchestrator {
                 chunks.append(PromptChunk(role: .user, content: trimmed))
             case .assistant:
                 chunks.append(PromptChunk(role: .assistant, content: trimmed))
+            }
+        }
+
+        return chunks
+    }
+
+    func makeHistoryChunksForEstimation(_ history: [MessageSnapshot]) -> [PromptChunk] {
+        var chunks: [PromptChunk] = []
+        chunks.reserveCapacity(history.count)
+
+        for snapshot in history {
+            switch snapshot.role {
+            case .user:
+                chunks.append(PromptChunk(role: .user, content: snapshot.text))
+            case .assistant:
+                chunks.append(PromptChunk(role: .assistant, content: snapshot.text))
             }
         }
 

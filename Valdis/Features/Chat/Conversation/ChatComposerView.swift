@@ -45,8 +45,8 @@ struct ChatComposerView: View {
         }
         .appComposerPadding()
         .appComposerMaxWidth()
-        .appComposerBackground()
-        .cornerRadius(16)
+       .glassEffect(in: .rect(cornerRadius: 20))
+//        .appComposerBackground()
     }
 
     private var spacing: CGFloat {

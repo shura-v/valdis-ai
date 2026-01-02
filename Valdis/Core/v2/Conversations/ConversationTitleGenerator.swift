@@ -240,6 +240,7 @@ private extension ConversationTitleGenerator {
         snapshots
             .sorted { $0.createdAt < $1.createdAt }
             .filter { snapshot in
+                guard snapshot.kind == .chat else { return false }
                 guard snapshot.role == .user || snapshot.role == .assistant else { return false }
                 let trimmed = snapshot.text.trimmingCharacters(in: .whitespacesAndNewlines)
                 return trimmed.isEmpty == false
