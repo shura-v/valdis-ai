@@ -16,6 +16,16 @@ struct TTSSelectionFeature {
         var isBusy: Bool = false
         var error: String?
         var isSelectionValid: Bool = false
+        var languageMismatchMessage: String? {
+            guard let languageCode = languageCode?.nonEmpty else { return nil }
+            guard let selectedVoiceID,
+                  let selectedVoice = voices.first(where: { $0.id == selectedVoiceID })
+            else { return nil }
+            let targetBase = Self.baseLanguageCode(languageCode)
+            let voiceBase = Self.baseLanguageCode(selectedVoice.language)
+            guard targetBase != voiceBase else { return nil }
+            return "Voice language \(selectedVoice.language) does not match \(languageCode)"
+        }
         var unsupportedLanguageError: String? {
             guard let languageCode else { return nil }
             let hasMatch = voices.contains { State.baseLanguageCode($0.language) == State.baseLanguageCode(languageCode) }
@@ -26,7 +36,13 @@ struct TTSSelectionFeature {
             guard let language = languageCode?.nonEmpty else {
                 return voices
             }
-            return voices.filter { State.baseLanguageCode($0.language) == State.baseLanguageCode(language) }
+            var filtered = voices.filter { State.baseLanguageCode($0.language) == State.baseLanguageCode(language) }
+            if let selectedVoiceID,
+               let selectedVoice = voices.first(where: { $0.id == selectedVoiceID }),
+               filtered.contains(where: { $0.id == selectedVoiceID }) == false {
+                filtered.insert(selectedVoice, at: 0)
+            }
+            return filtered
         }
 
         var hasValidSelection: Bool {

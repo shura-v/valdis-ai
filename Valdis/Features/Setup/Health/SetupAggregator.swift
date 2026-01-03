@@ -265,20 +265,22 @@ private extension SetupAggregator {
         guard entry.provider != nil else {
             return (.missing("Provider unavailable"), resourceID)
         }
-        guard let session else {
-            return (.unavailable("Session unavailable"), resourceID)
+        if let session, session.phase == .failed {
+            let message = session.failure?.displayMessage ?? "Session failed"
+            return (.unavailable(message), resourceID)
         }
-        guard let sessionProvider = session.provider,
-              sessionProvider.id == selection.instanceId
-        else {
+        guard let session else {
+            return (.ok, resourceID)
+        }
+        if let sessionProvider = session.provider,
+           sessionProvider.id != selection.instanceId {
             return (.unavailable("Session mismatch"), resourceID)
         }
         guard session.phase == .connected else {
-            if session.phase == .failed {
-                let message = session.failure?.displayMessage ?? "Session failed"
-                return (.unavailable(message), resourceID)
-            }
-            return (.unavailable("Session not connected (\(session.phase.rawValue))"), resourceID)
+            return (.ok, resourceID)
+        }
+        guard session.provider?.id == selection.instanceId else {
+            return (.unavailable("Session mismatch"), resourceID)
         }
         guard inventoryContains(
             capability: .llm,
@@ -305,16 +307,22 @@ private extension SetupAggregator {
         guard let provider = entry.provider else {
             return (.missing("Provider unavailable"), resourceID)
         }
-        guard let session else {
-            return (.unavailable("Session unavailable"), resourceID)
+        if let session, session.phase == .failed {
+            let message = session.failure?.displayMessage ?? "Session failed"
+            return (.unavailable(message), resourceID)
         }
-        guard let sessionProvider = session.provider,
-              sessionProvider.id == selection.instanceId
-        else {
+        guard let session else {
+            return (.ok, resourceID)
+        }
+        if let sessionProvider = session.provider,
+           sessionProvider.id != selection.instanceId {
             return (.unavailable("Session mismatch"), resourceID)
         }
         guard session.phase == .connected else {
-            return (.unavailable("Session not connected (\(session.phase.rawValue))"), resourceID)
+            return (.ok, resourceID)
+        }
+        guard session.provider?.id == selection.instanceId else {
+            return (.unavailable("Session mismatch"), resourceID)
         }
         guard inventoryContains(
             capability: .stt,
@@ -357,16 +365,22 @@ private extension SetupAggregator {
         guard entry.provider != nil else {
             return (.missing("Provider unavailable"), resolvedVoiceID)
         }
-        guard let session else {
-            return (.unavailable("Session unavailable"), resolvedVoiceID)
+        if let session, session.phase == .failed {
+            let message = session.failure?.displayMessage ?? "Session failed"
+            return (.unavailable(message), resolvedVoiceID)
         }
-        guard let sessionProvider = session.provider,
-              sessionProvider.id == selection.instanceId
-        else {
+        guard let session else {
+            return (.ok, resolvedVoiceID)
+        }
+        if let sessionProvider = session.provider,
+           sessionProvider.id != selection.instanceId {
             return (.unavailable("Session mismatch"), resolvedVoiceID)
         }
         guard session.phase == .connected else {
-            return (.unavailable("Session not connected (\(session.phase.rawValue))"), resolvedVoiceID)
+            return (.ok, resolvedVoiceID)
+        }
+        guard session.provider?.id == selection.instanceId else {
+            return (.unavailable("Session mismatch"), resolvedVoiceID)
         }
         guard let voice = voice(withID: resolvedVoiceID, in: session.inventory) else {
             return (.missing("Voice unavailable"), resolvedVoiceID)

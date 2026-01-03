@@ -163,20 +163,15 @@ extension TTSSelectionFeature {
             let didChange = state.languageCode != normalized
             state.languageCode = normalized
             var effects: [Effect<Action>] = []
-            if state.voices.isEmpty == false {
-                let didMutate = state.coerceSelections()
-                if didMutate {
-                    effects.append(.send(.applySelection))
-                }
-            }
-            effects.append(.send(.validateSelection))
             if let unsupported = state.unsupportedLanguageError {
                 state.error = unsupported
                 state.isSelectionValid = false
             }
+            effects.append(.send(.validateSelection))
+
+            guard didChange else { return .merge(effects) }
 
             guard
-                didChange,
                 let instanceId = state.instanceId,
                 let provider = state.provider,
                 let voiceId = state.selectedVoiceID
