@@ -56,7 +56,11 @@ final class AppleFoundationLlmCapabilityTests: XCTestCase {
         )
 
         let conversationID = UUID()
-        try await capability.ensureSession(conversationID: conversationID, instructions: ["instr"])
+        try await capability.ensureSession(
+            conversationID: conversationID,
+            instructions: ["instr"],
+            history: []
+        )
 
         let responseID = UUID()
         let result = try await capability.sendTurn(conversationID: conversationID, responseID: responseID, userText: "  ")
@@ -94,7 +98,11 @@ final class AppleFoundationLlmCapabilityTests: XCTestCase {
         )
 
         let conversationID = UUID()
-        try await capability.ensureSession(conversationID: conversationID, instructions: ["instr"])
+        try await capability.ensureSession(
+            conversationID: conversationID,
+            instructions: ["instr"],
+            history: []
+        )
 
         let responseID = UUID()
         let result = try await capability.sendTurn(conversationID: conversationID, responseID: responseID, userText: "Hi")
@@ -108,7 +116,7 @@ final class AppleFoundationLlmCapabilityTests: XCTestCase {
         XCTAssertEqual(completion.updatedAt, fixedDate)
     }
 
-    func testEnsureSessionStoresInstructionsOnly() async throws {
+    func testEnsureSessionStoresInstructionsAndHistory() async throws {
         let conversationID = UUID()
         let runtimeStore = ConversationRuntimeStore()
         let capability = AppleFoundationLlmCapability(
@@ -125,9 +133,14 @@ final class AppleFoundationLlmCapabilityTests: XCTestCase {
         )
 
         let instructions = ["SYS", "SUMMARY0"]
+        let history = [
+            PromptChunk(role: .assistant, content: "Hi"),
+            PromptChunk(role: .user, content: "You?")
+        ]
         try await capability.ensureSession(
             conversationID: conversationID,
-            instructions: instructions
+            instructions: instructions,
+            history: history
         )
 
         let stored = await runtimeStore.existingConversationSession(
@@ -142,7 +155,7 @@ final class AppleFoundationLlmCapabilityTests: XCTestCase {
             dropLastUser: false
         )
         XCTAssertEqual(parsed.instructions, instructions)
-        XCTAssertTrue(parsed.history.isEmpty)
+        XCTAssertEqual(parsed.history, history)
     }
 
     func testPromptHistoryPassesThroughEnvelope() {
