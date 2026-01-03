@@ -353,7 +353,7 @@ final class OverflowRetryTests: XCTestCase {
                 let session = LlmSession(
                     snapshot: makeAppleProvider(),
                     capability: capability,
-                    policy: .default
+                    policy: SessionPolicy()
                 )
                 let state = SessionState(
                     capability: .llm,

@@ -1,6 +1,7 @@
 import XCTest
 @testable import Valdis
 import FoundationModels
+import Vapor
 
 final class StatelessPromptAssemblyTests: XCTestCase {
     func testStatelessPromptIncludesSummaryAndAnchoredTail() async throws {
@@ -20,11 +21,11 @@ final class StatelessPromptAssemblyTests: XCTestCase {
             runtimeStore: ConversationRuntimeStore(),
             eventEmitter: NoopEventEmitter(),
             idGenerator: .deterministic,
+            inferenceSessions: capture.client(),
             promptOrchestrator: promptOrchestrator,
             promptConfigResolver: configResolver,
             languageResolver: { "en" },
-            statefulPromptAssembler: StatefulPromptAssemblerPassthrough(),
-            inferenceSessions: capture.client()
+            statefulPromptAssembler: StatefulPromptAssemblerPassthrough()
         )
 
         let conversationId = UUID()
