@@ -13,14 +13,6 @@ extension Color {
 }
 
 extension View {
-    func appConversationMaxWidth() -> some View {
-        self.frame(maxWidth: 960)
-    }
-
-    func appComposerMaxWidth() -> some View {
-        self.frame(maxWidth: 960)
-    }
-
     func appConversationPaddingHorizontal() -> some View {
         self.padding(.horizontal, 24)
     }
@@ -36,6 +28,10 @@ enum AppSpacing {
     #else
         static let composerContainerBottom: CGFloat = 8
     #endif
+}
+
+enum AppStyles {
+    static let mainContainerMaxWidth: CGFloat = 960
 }
 
 // MARK: - Fonts (namespaced)
@@ -60,12 +56,6 @@ extension View {
         Backdrop {
             self.modifier(AutoAppBackground())
         }
-    }
-
-    /// Uses environment color scheme automatically.
-    @ViewBuilder
-    func appComposerBackground() -> some View {
-        self.modifier(AutoComposerBackground())
     }
 
     /// Applies app-specific padding based on platform.
@@ -105,15 +95,5 @@ private struct AutoAppBackground: ViewModifier {
     private var gradient: [Color] {
         scheme == .dark
             ? [Color.monochrome(32), Color.monochrome(22)] : [Color.monochrome(255), Color.monochrome(235)]
-    }
-}
-
-private struct AutoComposerBackground: ViewModifier {
-    @Environment(\.colorScheme) private var scheme
-
-    func body(content: Content) -> some View {
-        content
-            .background(.ultraThinMaterial)
-            .brightness(scheme == .light ? 0.02 : 0.02)
     }
 }
