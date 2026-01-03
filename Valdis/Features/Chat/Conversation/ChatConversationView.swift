@@ -60,7 +60,11 @@ struct ChatConversationView: View {
             let isAtBottom = bottomGap <= 8
 
             let contentWidth = geo.contentSize.width - geo.contentInsets.leading - geo.contentInsets.trailing
-            let scrollbarWidth = availableWidth - contentWidth
+            #if os(macOS)
+                let scrollbarWidth = max(0, availableWidth - contentWidth)
+            #else
+                let scrollbarWidth: CGFloat = 0
+            #endif
             return ScrollMetrics(
                 isAtBottom: isAtBottom,
                 contentOffsetY: geo.contentOffset.y,
