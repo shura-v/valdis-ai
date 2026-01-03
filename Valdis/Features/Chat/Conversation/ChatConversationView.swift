@@ -60,6 +60,7 @@ struct ChatConversationView: View {
             let isAtBottom = bottomGap <= 8
 
             let contentWidth = geo.contentSize.width - geo.contentInsets.leading - geo.contentInsets.trailing
+            let scrollbarWidth = availableWidth - contentWidth
             return ScrollMetrics(
                 isAtBottom: isAtBottom,
                 contentOffsetY: geo.contentOffset.y,
@@ -68,7 +69,7 @@ struct ChatConversationView: View {
                 contentInsets: geo.contentInsets,
                 containerWidth: geo.containerSize.width,
                 containerHeight: geo.containerSize.height,
-                scrollbarWidth: availableWidth - contentWidth
+                scrollbarWidth: scrollbarWidth
             )
         } action: { previous, metrics in
             latestMetrics = metrics
@@ -84,40 +85,40 @@ struct ChatConversationView: View {
     var content: some View {
         List {
             ForEach(messages, id: \.id) { message in
-                let isLast = message.id == messages.last?.id
-
-                VStack(spacing: 0) {
-                    ChatMessageRowView(
-                        message: message,
-                        isSpeaking: isSpeaking(message.id),
-                        availableWidth: latestMetrics.containerWidth,
-                        onToggleSpeech: { onSpeechToggle(message) },
-                        onEdit: { onEdit(message) },
-                        isLast: isLast
-                    )
-
-                    if isLast {
-                        ChatConversationStatusIndicator(
-                            conversationState: conversationState,
-                            isAwaitingResponse: isAwaitingResponse,
-                            canRetry: canRetry,
-                            onRetry: onRetry,
-                            errorMessage: errorMessage
-                        )
-                    }
-                }
+                ChatMessageRowView(
+                    message: message,
+                    isSpeaking: isSpeaking(message.id),
+                    availableWidth: latestMetrics.containerWidth,
+                    onToggleSpeech: { onSpeechToggle(message) },
+                    onEdit: { onEdit(message) },
+                    isLast: message.id == messages.last?.id
+                )
                 .listRowSeparator(.hidden)
                 .listRowInsets(.none)
-                .frame(
-                    maxWidth: maxWidth,
-                    alignment: .top
-                )
+                .frame(maxWidth: maxWidth)
                 .opacity(message.id == editingMessageId ? 0.3 : 1)
                 .id(message.id)
             }
             .padding(.leading, latestMetrics.scrollbarWidth)
             .padding(.trailing, 0)
             .frame(maxWidth: .infinity)
+
+            VStack {
+                ChatConversationStatusIndicator(
+                    conversationState: conversationState,
+                    isAwaitingResponse: isAwaitingResponse,
+                    canRetry: canRetry,
+                    onRetry: onRetry,
+                    errorMessage: errorMessage
+                )
+                .frame(maxWidth: maxWidth)
+            }
+            .listRowSeparator(.hidden)
+            .listRowInsets(.none)
+            .padding(.leading, latestMetrics.scrollbarWidth)
+            .padding(.trailing, 0)
+            .frame(maxWidth: .infinity)
+            .id(footerID)
         }
         .listStyle(.plain)
         .simultaneousGesture(
@@ -152,10 +153,20 @@ struct ChatConversationView: View {
         }
     }
 
+    private var footerID: String {
+        let lastMessageId = messages.last?.id.uuidString ?? ""
+        return "\(lastMessageId)-\(conversationState)"
+    }
+
     private var maxWidth: CGFloat {
+        let initial: CGFloat = 960
+        #if os(macOS)
         let scrollbarWidth = latestMetrics.scrollbarWidth
         guard scrollbarWidth < 50, latestMetrics.contentWidth > 50 else { return .infinity }
-        return min(960, latestMetrics.contentWidth) - (scrollbarWidth > 0 ? scrollbarWidth * 2 : 34)
+        return min(initial, latestMetrics.contentWidth) - (scrollbarWidth > 0 ? scrollbarWidth * 2 : 34)
+        #else
+        return initial
+        #endif
     }
 
     private var isStreaming: Bool {
@@ -181,15 +192,14 @@ struct ChatConversationView: View {
         _ shouldScroll: @escaping () -> Bool = { true }
     ) {
         Task { @MainActor in
-            let lastMessageId = messages.last?.id
-            guard let id = lastMessageId, shouldScroll() else { return }
+            guard let p = proxy, shouldScroll() else { return }
 
             if animated {
                 withAnimation(.easeInOut(duration: 0.3)) {
-                    proxy?.scrollTo(id, anchor: anchor)
+                    p.scrollTo(footerID, anchor: anchor)
                 }
             } else {
-                proxy?.scrollTo(id, anchor: anchor)
+                p.scrollTo(footerID, anchor: anchor)
             }
         }
     }
