@@ -176,7 +176,8 @@ actor MessageRepo {
     
     func orderedMessages(
         conversationId: UUID,
-        tailLimit: Int? = nil
+        tailLimit: Int? = nil,
+        includeLatestSummary: Bool = false
     ) async throws -> [MessageSnapshot] {
         if let tailLimit, tailLimit > 0 {
             var fetch = FetchDescriptor<Message>(
@@ -185,7 +186,26 @@ actor MessageRepo {
             )
             fetch.fetchLimit = tailLimit
             let records = try modelContext.fetch(fetch)
-            return records.reversed().map { $0.toSnapshot() }
+            var snapshots = Array(records.reversed().map { $0.toSnapshot() })
+
+            if includeLatestSummary {
+                let summaryKindRaw = MessageKind.summaryCheckpoint.rawValue
+                var summaryFetch = FetchDescriptor<Message>(
+                    predicate: #Predicate {
+                        $0.conversationId == conversationId &&
+                        $0.isSoftDeleted == false &&
+                        $0.kindRaw == summaryKindRaw
+                    },
+                    sortBy: Self.reverseTimelineSortDescriptors
+                )
+                summaryFetch.fetchLimit = 1
+                if let summary = try modelContext.fetch(summaryFetch).first?.toSnapshot(),
+                   snapshots.contains(where: { $0.id == summary.id }) == false {
+                    snapshots.append(summary)
+                }
+            }
+
+            return snapshots.sorted(by: Self.timelineSort)
         }
 
         let fetch = FetchDescriptor<Message>(
@@ -193,6 +213,16 @@ actor MessageRepo {
             sortBy: Self.timelineSortDescriptors
         )
         return try modelContext.fetch(fetch).map { $0.toSnapshot() }
+    }
+
+    private static func timelineSort(_ lhs: MessageSnapshot, _ rhs: MessageSnapshot) -> Bool {
+        if lhs.createdAt != rhs.createdAt {
+            return lhs.createdAt < rhs.createdAt
+        }
+        if lhs.seq != rhs.seq {
+            return lhs.seq < rhs.seq
+        }
+        return lhs.id.uuidString.lowercased() < rhs.id.uuidString.lowercased()
     }
     
     func latestMessages(conversationId: UUID, limit: Int) async throws -> [MessageSnapshot] {
