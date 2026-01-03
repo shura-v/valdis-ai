@@ -155,7 +155,7 @@ private actor CapturingInferenceSessions {
 
     nonisolated func client() -> InferenceSessionsClient {
         let actor = self
-        InferenceSessionsClient(
+        return InferenceSessionsClient(
             current: { _ in nil },
             observeStream: { _, _ in AsyncStream { $0.finish() } },
             withSession: { _, _ in },
