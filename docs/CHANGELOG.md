@@ -1,3 +1,8 @@
+## 2026-01-02 22:45 – Title regeneration cleanup
+- Added `skipped` result to title generator with prechecks and server-backed failures emitted for in-flight/invalid requests (`conversation.title.regenerate.failed`).
+- Chat list shows auto-dismissing bottom error banner for regen failures with spring animation and safe insets.
+- Task `title-refactor.md` moved to done after wiring UI→facets and server route updates.
+
 ## 2026-01-02 08:23 – Inference docs and task closure
 - Added `docs/inference.md` detailing entry points, runtime store, prompt assembly, proactive overflow, summary sources, and edit flow; clarified server-backed requests bypass the runner.
 - Closed follow-up tasks: moved `foundation-models-followup.md` and `conversation-runtime-store.md` to done after aligning docs with current behavior.
