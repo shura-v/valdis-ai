@@ -151,6 +151,7 @@ actor LocalMessageFacet {
             metadata: ["conversationId": .string(conversationId.uuidString)]
         )
         await cancelActiveInferenceIfNeeded(for: conversationId)
+        await resetStreamingStateIfNeeded(conversationId: conversationId)
     }
 
     func regenerateTitle(
@@ -641,6 +642,22 @@ private extension LocalMessageFacet {
 
     private enum CancellationReason: String {
         case userMessage = "user_message"
+    }
+
+    private func resetStreamingStateIfNeeded(conversationId: UUID) async {
+        do {
+            guard let snapshot = try await conversationRepo.snapshot(conversationId),
+                  snapshot.state == .streaming else { return }
+            await updateConversationState(conversationId: conversationId, state: .idle)
+        } catch {
+            logger.error(
+                "Failed to reset streaming state after cancel",
+                metadata: [
+                    "conversationId": .string(conversationId.uuidString),
+                    "error": .string(String(describing: error))
+                ]
+            )
+        }
     }
 }
 

@@ -115,34 +115,46 @@ extension ServerBackedMessageFacet {
     }
 
     internal func cancelActiveInference(conversationId: UUID) async {
-        guard let active = activeInferencesByConversation[conversationId] else { return }
-        logger.info(
-            "Stop inference requested",
-            metadata: conversationMetadata(
-                conversationId,
-                extra: ["responseId": uuidMetadata(active.responseID)]
-            )
-        )
-        do {
-            try await inferenceSessions.cancelInference(
-                InferenceCancellation(
-                    sessionState: active.sessionState,
-                    conversationID: conversationId,
-                    responseID: active.responseID
-                )
-            )
-        } catch {
-            logger.warning(
-                "Failed to cancel inference",
+        if let active = activeInferencesByConversation[conversationId] {
+            logger.info(
+                "Stop inference requested",
                 metadata: conversationMetadata(
                     conversationId,
-                    extra: [
-                        "responseId": uuidMetadata(active.responseID),
-                        "error": .string(String(describing: error))
-                    ]
+                    extra: ["responseId": uuidMetadata(active.responseID)]
+                )
+            )
+            do {
+                try await inferenceSessions.cancelInference(
+                    InferenceCancellation(
+                        sessionState: active.sessionState,
+                        conversationID: conversationId,
+                        responseID: active.responseID
+                    )
+                )
+                return
+            } catch {
+                logger.warning(
+                    "Failed to cancel inference; falling back to blind cancel",
+                    metadata: conversationMetadata(
+                        conversationId,
+                        extra: [
+                            "responseId": uuidMetadata(active.responseID),
+                            "error": .string(String(describing: error))
+                        ]
+                    )
+                )
+            }
+        } else {
+            logger.info(
+                "Stop inference requested without tracked response",
+                metadata: conversationMetadata(
+                    conversationId,
+                    extra: ["reason": .string("missing_tracking")]
                 )
             )
         }
+
+        await sendBlindCancel(conversationId: conversationId)
     }
 
     internal func submit(_ request: ServerBackedMessageSubmitRequest) async throws -> ServerBackedMessageSubmitResult {
@@ -445,5 +457,41 @@ extension ServerBackedMessageFacet {
         }
         let fallback = String(describing: error).trimmingCharacters(in: .whitespacesAndNewlines)
         return fallback.isEmpty ? "Provider request failed" : fallback
+    }
+
+    private func sendBlindCancel(conversationId: UUID) async {
+        let logger = self.logger
+        let baseMetadata = conversationMetadata(conversationId)
+        do {
+            try await capabilitySessions.withLlmSession { session, _ in
+                guard let transport = await session.transportConnection() else {
+                    logger.warning(
+                        "Cannot dispatch blind cancel without transport",
+                        metadata: baseMetadata.merging(
+                            ["reason": .string("missing_transport")]
+                        ) { _, new in new }
+                    )
+                    return
+                }
+                let requestId = UUID()
+                let cancelEvent = ConversationResponseCancelRequestEvent(conversation_id: conversationId)
+                let envelope = try RealtimeEventEnvelope(cancelEvent)
+                let command = TransportCommand(id: requestId, payload: .realtime(envelope))
+                try await transport.send(command)
+                logger.info(
+                    "Blind cancel dispatched",
+                    metadata: baseMetadata.merging(
+                        ["requestId": .string(requestId.uuidString.lowercased())]
+                    ) { _, new in new }
+                )
+            }
+        } catch {
+            logger.warning(
+                "Failed to dispatch blind cancel",
+                metadata: baseMetadata.merging(
+                    ["error": .string(String(describing: error))]
+                ) { _, new in new }
+            )
+        }
     }
 }
