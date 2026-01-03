@@ -153,13 +153,14 @@ final class StatelessPromptAssemblyTests: XCTestCase {
 private actor CapturingInferenceSessions {
     private(set) var lastRequest: LlmInferenceRequest?
 
-    func client() -> InferenceSessionsClient {
+    nonisolated func client() -> InferenceSessionsClient {
+        let actor = self
         InferenceSessionsClient(
             current: { _ in nil },
             observeStream: { _, _ in AsyncStream { $0.finish() } },
             withSession: { _, _ in },
             runInference: { command in
-                await self.record(command.request)
+                await actor.record(command.request)
                 return .completed(
                     message: ConversationItemAddedEvent(
                         conversation_id: command.request.conversationID,
