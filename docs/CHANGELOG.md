@@ -1,3 +1,8 @@
+## 2026-01-03 13:39 – Fix inference stop
+- Stop now forces conversations out of `.streaming` after user cancel even if provider cancellation fails, keeping UI idle/error states consistent.
+- Server-backed stop no longer no-ops after reconnect; falls back to blind cancel over transport when response tracking is missing, with structured logging.
+- Full test suite runs green after the cancel changes; task `fix-inference-stop.md` moved to done.
+
 ## 2026-01-02 22:45 – Title regeneration cleanup
 - Added `skipped` result to title generator with prechecks and server-backed failures emitted for in-flight/invalid requests (`conversation.title.regenerate.failed`).
 - Chat list shows auto-dismissing bottom error banner for regen failures with spring animation and safe insets.

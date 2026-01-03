@@ -92,7 +92,6 @@ struct ChatConversationView: View {
                 ChatMessageRowView(
                     message: message,
                     isSpeaking: isSpeaking(message.id),
-                    availableWidth: latestMetrics.containerWidth,
                     onToggleSpeech: { onSpeechToggle(message) },
                     onEdit: { onEdit(message) },
                     isLast: message.id == messages.last?.id
@@ -106,6 +105,7 @@ struct ChatConversationView: View {
             .padding(.leading, latestMetrics.scrollbarWidth)
             .padding(.trailing, 0)
             .frame(maxWidth: .infinity)
+            .padding(.horizontal, 8)
 
             VStack {
                 ChatConversationStatusIndicator(
@@ -122,6 +122,7 @@ struct ChatConversationView: View {
             .padding(.leading, latestMetrics.scrollbarWidth)
             .padding(.trailing, 0)
             .frame(maxWidth: .infinity)
+            .padding(.horizontal, 8)
             .id(bottomID)
         }
         .listStyle(.plain)
@@ -163,11 +164,11 @@ struct ChatConversationView: View {
     }
 
     private var maxWidth: CGFloat {
-        let initial: CGFloat = 960
+        let initial: CGFloat = AppStyles.mainContainerMaxWidth
         #if os(macOS)
             let scrollbarWidth = latestMetrics.scrollbarWidth
             guard scrollbarWidth < 50, latestMetrics.contentWidth > 50 else { return .infinity }
-            return min(initial, latestMetrics.contentWidth) - (scrollbarWidth > 0 ? scrollbarWidth * 2 : 34)
+            return min(initial, latestMetrics.contentWidth) - (scrollbarWidth > 0 ? scrollbarWidth * 2 : 32)
         #else
             return initial
         #endif
