@@ -82,15 +82,7 @@ extension InferenceRunner {
     private func makeStatelessPromptEnvelope(
         for request: InferenceRequest
     ) async -> PromptEnvelope? {
-        guard
-            let config = promptConfigResolver(request.session.provider, request.params),
-            let baseSystemPrompts = await makeSystemPrompts(
-                provider: request.session.provider,
-                mode: request.promptMode,
-                params: request.params
-            ),
-            let trailingUser = latestUserChunk(from: request.history)
-        else {
+        guard let trailingUser = latestUserChunk(from: request.history) else {
             logger.error(
                 "Missing stateless prompt prerequisites",
                 metadata: [
@@ -100,6 +92,17 @@ extension InferenceRunner {
             )
             return nil
         }
+
+        let config = promptConfigResolver(request.session.provider, request.params)
+            ?? PromptOrchestratorConfig(
+                contextWindowTokens: ProviderDefaults.LLM.safeMinimumContextWindowTokens,
+                tokenizer: .noOp
+            )
+        let baseSystemPrompts = await makeSystemPrompts(
+            provider: request.session.provider,
+            mode: request.promptMode,
+            params: request.params
+        ) ?? []
 
         let summaryText = latestSummaryCheckpoint(from: request.history)
         let instructions = makeInstructions(
