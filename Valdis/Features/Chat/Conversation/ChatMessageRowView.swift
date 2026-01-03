@@ -1,6 +1,10 @@
 import MarkdownUI
 import SwiftUI
 
+#if os(iOS)
+    import UIKit
+#endif
+
 struct ChatMessageRowView: View {
     let message: MessageSnapshot
     let isSpeaking: Bool
@@ -20,7 +24,12 @@ struct ChatMessageRowView: View {
 
     var body: some View {
         let isAssistant = message.role == .assistant
-        VStack(alignment: isAssistant ? .leading : .trailing, spacing: isAssistant ? 4 : 0) {
+        #if os(iOS)
+        let spacing: CGFloat = 6
+        #else
+        let spacing: CGFloat = 2
+        #endif
+        VStack(alignment: isAssistant ? .leading : .trailing, spacing: spacing) {
             messageContent
 
             if shouldShowToolbar {
@@ -51,6 +60,32 @@ struct ChatMessageRowView: View {
         #else
             return isLast || isSpeaking || isHovering
         #endif
+    }
+
+    // Определяем, нужно ли показывать тулбар
+    private var shouldShowToolbar: Bool {
+        #if os(iOS)
+            if message.role == .user {
+                return false
+            }
+        #endif
+        return !message.text.isEmpty
+    }
+
+    // Мини-тулбар с кнопками
+    @ViewBuilder
+    private var messageToolbar: some View {
+        HStack(spacing: 4) {
+            if message.role == .assistant {
+                copyButton
+                speechButton
+                Spacer()
+            } else {
+                Spacer()
+                copyButton
+                editButton
+            }
+        }
     }
 
     @ViewBuilder
@@ -87,13 +122,29 @@ struct ChatMessageRowView: View {
                             isUserHeightLimited = exceedsLimit
                             shouldShowUserHeightToggle = exceedsLimit
                         }
+                        #if os(iOS)
+                            .contextMenu {
+                                Button {
+                                    copyUserMessage()
+                                } label: {
+                                    Label("Copy", systemImage: "doc.on.doc")
+                                }
+
+                                if let onEdit {
+                                    Button {
+                                        onEdit()
+                                    } label: {
+                                        Label("Edit", systemImage: "pencil")
+                                    }
+                                }
+                            }
+                        #endif
 
                     if shouldShowUserHeightToggle {
                         userHeightToggleButton
                             .frame(maxWidth: .infinity)
                     }
                 }
-                .padding(0)
                 .fixedSize(horizontal: false, vertical: true)
                 .background(Color.accentColor.opacity(colorScheme == .dark ? 0.3 : 0.125))
                 .cornerRadius(16)
@@ -142,27 +193,6 @@ struct ChatMessageRowView: View {
         .frame(maxWidth: .infinity)
     }
 
-    // Определяем, нужно ли показывать тулбар
-    private var shouldShowToolbar: Bool {
-        return !message.text.isEmpty
-    }
-
-    // Мини-тулбар с кнопками
-    @ViewBuilder
-    private var messageToolbar: some View {
-        HStack {
-            if message.role == .assistant {
-                copyButton
-                speechButton
-                Spacer()
-            } else {
-                Spacer()
-                copyButton
-                editButton
-            }
-        }
-    }
-
     private func resetUserHeightStateForUserMessage() {
         guard message.role == .user else { return }
         hasEvaluatedUserHeight = false
@@ -193,15 +223,14 @@ extension ChatMessageRowView {
 
                         CopyToClipboardButton(
                             text: configuration.content,
-                            systemImage: "doc.on.doc",
                             help: "Copy code",
-                            font: .system(size: 12, weight: .semibold),
-                            frame: CGSize(width: 16, height: 16)
+                            buttonStyle: .plain
                         )
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 8)
-                    .padding(.horizontal, 16)
+                    .padding(.leading, 16)
+                    .padding(.trailing, 16)
                     .background(
                         colorScheme == .light
                             ? Color.black.opacity(0.06)
@@ -229,6 +258,16 @@ extension ChatMessageRowView {
     }
 }
 
+#if os(iOS)
+    extension ChatMessageRowView {
+        fileprivate func copyUserMessage() {
+            UIPasteboard.general.string = message.text
+            let generator = UINotificationFeedbackGenerator()
+            generator.notificationOccurred(.success)
+        }
+    }
+#endif
+
 extension ChatMessageRowView {
     @ViewBuilder
     fileprivate var speechButton: some View {
@@ -247,10 +286,7 @@ extension ChatMessageRowView {
     fileprivate var copyButton: some View {
         CopyToClipboardButton(
             text: message.text,
-            systemImage: "list.clipboard",
             help: "Copy to clipboard",
-            font: .system(size: 12),
-            frame: CGSize(width: 20, height: 20)
         )
     }
 
@@ -275,12 +311,10 @@ extension ChatMessageRowView {
     ) -> some View {
         Button(action: action) {
             Image(systemName: systemName)
-                .font(.system(size: 12))
-                .foregroundStyle(.secondary)
-                .frame(width: 20, height: 20)
+                .smallButtonImage()
         }
-        .buttonStyle(.plain)
-        .contentShape(Rectangle())
+        .smallButton()
         .help(help)
+        .buttonStyle(.bordered)
     }
 }
