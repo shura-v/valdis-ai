@@ -7,38 +7,55 @@ import SwiftUI
 #endif
 
 struct CopyToClipboardButton: View {
-    let text: String
-    let systemImage: String
-    let help: String
-    var font: Font = .system(size: 12)
-    var frame: CGSize? = nil
+    enum Style {
+        case bordered
+        case borderless
+        case plain
+    }
+
+    var text: String
+    var help: String
+    var buttonStyle: Style = .bordered
 
     @State private var showCheckmark = false
 
     var body: some View {
+        styledButton
+            .overlay {
+                if showCheckmark {
+                    Image(systemName: "checkmark.circle.fill")
+                        .transition(.scale.combined(with: .opacity))
+                        .animation(.spring(response: 0.35, dampingFraction: 0.9), value: showCheckmark)
+                        .allowsHitTesting(false)
+                }
+            }
+    }
+
+    private func baseButton() -> some View {
         Button(action: copy) {
-            Image(systemName: systemImage)
-                .font(font)
-                .foregroundStyle(.secondary)
-                .frame(width: frame?.width, height: frame?.height)
+            Image(systemName: "document.on.document")
+                .smallButtonImage()
                 .opacity(showCheckmark ? 0 : 1)
         }
-        .buttonStyle(.plain)
-        .contentShape(Rectangle())
+        .smallButton()
         .help(help)
-        .overlay {
-            if showCheckmark {
-                Image(systemName: "checkmark.circle.fill")
-                    .transition(.scale.combined(with: .opacity))
-                    .animation(.spring(response: 0.35, dampingFraction: 0.9), value: showCheckmark)
-                    .allowsHitTesting(false)
-            }
+    }
+
+    @ViewBuilder
+    private var styledButton: some View {
+        switch buttonStyle {
+        case .bordered:
+            baseButton().buttonStyle(.bordered)
+        case .borderless:
+            baseButton().buttonStyle(.borderless)
+        case .plain:
+            baseButton().buttonStyle(.plain)
         }
     }
 }
 
-private extension CopyToClipboardButton {
-    func copy() {
+extension CopyToClipboardButton {
+    fileprivate func copy() {
         #if os(macOS)
             let pasteboard = NSPasteboard.general
             pasteboard.clearContents()

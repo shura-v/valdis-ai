@@ -143,19 +143,19 @@ private extension SetupHealthCheckFeature {
         from session: SessionState?,
         issueMessage: String?
     ) -> (SetupHealthStatus, String?) {
-        guard let session else {
-            return (.error("Not configured"), "Not configured")
+        if let issue = issueMessage {
+            return (.error(issue), issue)
         }
 
-        if session.provider == nil {
-            return (.error("Not configured"), "Not configured")
+        guard let session else {
+            return (.checking, "Connecting…")
         }
 
         let trimmedProvider = session.provider?.displayName.trimmingCharacters(in: .whitespacesAndNewlines)
         let providerName = (trimmedProvider?.isEmpty == false) ? trimmedProvider : nil
 
-        if let issue = issueMessage {
-            return (.error(issue), issue)
+        if session.provider == nil {
+            return (.checking, providerName ?? "Connecting…")
         }
 
         switch session.phase {

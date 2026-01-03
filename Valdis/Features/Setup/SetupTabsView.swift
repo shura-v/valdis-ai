@@ -86,7 +86,7 @@ extension SetupTabsView {
         switch step {
         case .server:
             ServerSetupView(store: serverSetupStore)
-                .tabItem { tabLabel(for: .server, title: "Server", systemImage: "macmini.fill") }
+                .tabItem { tabLabel(for: .server, title: "Server", systemImage: "macstudio.fill") }
                 .setupTitle()
         case .llm:
             CapabilitySetupView(store: capabilitySetupStores.llm)
@@ -146,23 +146,22 @@ extension SetupTabsView {
 
 extension View {
     func setupTitle() -> some View {
-        self
-            .navigationTitle("Assemble the squad")
+        self.navigationTitle("Assemble the squad")
     }
 }
 
-private extension SetupAggregator.ChannelStatus {
-    var hasIssue: Bool {
+extension SetupAggregator.ChannelStatus {
+    fileprivate var hasIssue: Bool {
         issueMessage != nil
     }
 
-    func accessibilityDescription(fallbackTitle title: String) -> String {
+    fileprivate func accessibilityDescription(fallbackTitle title: String) -> String {
         switch self {
         case .ok, .notApplicable:
             return title
-        case let .missing(message),
-             let .unavailable(message),
-             let .languageMismatch(message):
+        case .missing(let message),
+            .unavailable(let message),
+            .languageMismatch(let message):
             return "\(title) – \(message)"
         }
     }
