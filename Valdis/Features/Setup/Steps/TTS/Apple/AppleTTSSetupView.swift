@@ -54,6 +54,10 @@ struct AppleTTSSetupView: View {
     private var content: some View {
         Group {
             voiceSelection
+            if let mismatch = store.languageMismatchMessage {
+                Label(mismatch, systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.red)
+            }
             if let languageError = store.unsupportedLanguageError {
                 Label(languageError, systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(.red)

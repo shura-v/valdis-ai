@@ -96,16 +96,11 @@ struct ChatConversationView: View {
                     onEdit: { onEdit(message) },
                     isLast: message.id == messages.last?.id
                 )
-                .listRowSeparator(.hidden)
-                .listRowInsets(.none)
                 .frame(maxWidth: maxWidth)
                 .opacity(message.id == editingMessageId ? 0.3 : 1)
                 .id(message.id)
             }
-            .padding(.leading, latestMetrics.scrollbarWidth)
-            .padding(.trailing, 0)
-            .frame(maxWidth: .infinity)
-            .padding(.horizontal, 8)
+            .rowChrome(scrollbarWidth: latestMetrics.scrollbarWidth)
 
             VStack {
                 ChatConversationStatusIndicator(
@@ -117,12 +112,7 @@ struct ChatConversationView: View {
                 )
                 .frame(maxWidth: maxWidth)
             }
-            .listRowSeparator(.hidden)
-            .listRowInsets(.none)
-            .padding(.leading, latestMetrics.scrollbarWidth)
-            .padding(.trailing, 0)
-            .frame(maxWidth: .infinity)
-            .padding(.horizontal, 8)
+            .rowChrome(scrollbarWidth: latestMetrics.scrollbarWidth)
             .id(bottomID)
         }
         .listStyle(.plain)
@@ -168,7 +158,7 @@ struct ChatConversationView: View {
         #if os(macOS)
             let scrollbarWidth = latestMetrics.scrollbarWidth
             guard scrollbarWidth < 50, latestMetrics.contentWidth > 50 else { return .infinity }
-            return min(initial, latestMetrics.contentWidth) - (scrollbarWidth > 0 ? scrollbarWidth * 2 : 32)
+            return min(initial, latestMetrics.contentWidth) - (scrollbarWidth > 0 ? scrollbarWidth * 2 : 40)
         #else
             return initial
         #endif
@@ -256,5 +246,21 @@ struct ChatConversationView: View {
             .frame(maxWidth: maxWidth)
             .padding(.bottom, 16)
             .frame(maxWidth: .infinity)
+    }
+}
+
+private extension View {
+    func rowChrome(scrollbarWidth: CGFloat) -> some View {
+        self
+            .listRowSeparator(.hidden)
+        #if os(iOS)
+            .listRowInsets(.init(top: 4, leading: 0, bottom: 4, trailing: 0))
+        #else
+            .listRowInsets(.init(top: 0, leading: 0, bottom: 0, trailing: 0))
+        #endif
+            .padding(.leading, scrollbarWidth)
+            .padding(.trailing, 0)
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 8)
     }
 }
