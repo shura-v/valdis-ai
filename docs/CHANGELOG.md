@@ -1,3 +1,7 @@
+## 2026-01-03 23:30 – Stateless prompt summary guard
+- Stateless inference now always injects the latest summary checkpoint as system instructions and trims the chat tail (~25% window) with the current user turn as anchor, preventing context loss after restarts/provider switches.
+- Updated `docs/inference.md` and `docs/tasks/sensible-context.md` to document the summary+tail contract and the larger tail budget for stateful init.
+
 ## 2026-01-03 13:39 – Fix inference stop
 - Stop now forces conversations out of `.streaming` after user cancel even if provider cancellation fails, keeping UI idle/error states consistent.
 - Server-backed stop no longer no-ops after reconnect; falls back to blind cancel over transport when response tracking is missing, with structured logging.
