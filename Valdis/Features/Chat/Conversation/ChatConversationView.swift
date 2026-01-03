@@ -122,7 +122,7 @@ struct ChatConversationView: View {
             .padding(.leading, latestMetrics.scrollbarWidth)
             .padding(.trailing, 0)
             .frame(maxWidth: .infinity)
-            .id(footerID)
+            .id(bottomID)
         }
         .listStyle(.plain)
         .simultaneousGesture(
@@ -149,7 +149,7 @@ struct ChatConversationView: View {
                 scrollToBottom(animated: true)
             } else {
                 guard wasStreaming else { return }
-                scrollToBottom(anchor: .top) {
+                scrollToLastMessage(anchor: .top) {
                     messages.last?.role == .assistant
                 }
                 wasStreaming = false
@@ -157,7 +157,7 @@ struct ChatConversationView: View {
         }
     }
 
-    private var footerID: String {
+    private var bottomID: String {
         let lastMessageId = messages.last?.id.uuidString ?? ""
         return "\(lastMessageId)-\(conversationState)"
     }
@@ -165,11 +165,11 @@ struct ChatConversationView: View {
     private var maxWidth: CGFloat {
         let initial: CGFloat = 960
         #if os(macOS)
-        let scrollbarWidth = latestMetrics.scrollbarWidth
-        guard scrollbarWidth < 50, latestMetrics.contentWidth > 50 else { return .infinity }
-        return min(initial, latestMetrics.contentWidth) - (scrollbarWidth > 0 ? scrollbarWidth * 2 : 34)
+            let scrollbarWidth = latestMetrics.scrollbarWidth
+            guard scrollbarWidth < 50, latestMetrics.contentWidth > 50 else { return .infinity }
+            return min(initial, latestMetrics.contentWidth) - (scrollbarWidth > 0 ? scrollbarWidth * 2 : 34)
         #else
-        return initial
+            return initial
         #endif
     }
 
@@ -190,6 +190,27 @@ struct ChatConversationView: View {
         )
     }
 
+    private func scrollToLastMessage(
+        animated: Bool = true,
+        anchor: UnitPoint = .bottom,
+        _ shouldScroll: @escaping () -> Bool = { true }
+    ) {
+        Task { @MainActor in
+            guard let lastMessage = messages.last,
+                let p = proxy,
+                shouldScroll()
+            else { return }
+
+            if animated {
+                withAnimation(.easeInOut(duration: 0.3)) {
+                    p.scrollTo(lastMessage.id, anchor: anchor)
+                }
+            } else {
+                p.scrollTo(lastMessage.id, anchor: anchor)
+            }
+        }
+    }
+
     private func scrollToBottom(
         animated: Bool = true,
         anchor: UnitPoint = .bottom,
@@ -200,10 +221,10 @@ struct ChatConversationView: View {
 
             if animated {
                 withAnimation(.easeInOut(duration: 0.3)) {
-                    p.scrollTo(footerID, anchor: anchor)
+                    p.scrollTo(bottomID, anchor: anchor)
                 }
             } else {
-                p.scrollTo(footerID, anchor: anchor)
+                p.scrollTo(bottomID, anchor: anchor)
             }
         }
     }
