@@ -125,7 +125,11 @@ protocol SummarizingLlmCapability: LlmCapability {
 
 protocol StatefulLlmCapability: LlmCapability {
     /// Create or reset a stateful session with given instructions.
-    func ensureSession(conversationID: UUID, instructions: [String]) async throws
+    func ensureSession(
+        conversationID: UUID,
+        instructions: [String],
+        history: [PromptChunk]
+    ) async throws
     /// Send a single user turn to the active stateful session.
     func sendTurn(conversationID: UUID, responseID: UUID, userText: String) async throws -> LlmResponseResult
     /// Returns current instructions and transcript history for a stateful session.

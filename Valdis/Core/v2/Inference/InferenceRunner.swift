@@ -50,6 +50,8 @@ struct StatefulPrompt: Sendable {
     var userText: String
     /// Generated summary checkpoint applied to the session.
     var summary: String? = nil
+    /// Transcript history used when creating a new stateful session (not reused).
+    var transcriptHistory: [PromptChunk] = []
 }
 
 protocol StatefulPromptAssembling: Sendable {

@@ -428,7 +428,11 @@ private final class FakeOverflowCapability: StatefulLlmCapability, SummarizingLl
         _ = modelID
     }
 
-    func ensureSession(conversationID: UUID, instructions: [String]) async throws {
+    func ensureSession(
+        conversationID: UUID,
+        instructions: [String],
+        history: [PromptChunk]
+    ) async throws {
         _ = conversationID
         ensuredInstructions = instructions
     }
