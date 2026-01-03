@@ -319,6 +319,130 @@ final class OverflowRetryTests: XCTestCase {
             ]
         )
     }
+
+    func testOverflowSeedsTranscriptHistory() async throws {
+        let conversationId = UUID()
+        let inferenceId = UUID()
+        let responseId = UUID()
+        let runtimeStore = ConversationRuntimeStore()
+        await runtimeStore.setActive(conversationId: conversationId, inferenceId: inferenceId)
+
+        let promptOrchestrator = PromptOrchestrator(promptTemplates: .testValue)
+        let promptConfigResolver: @Sendable (_ provider: ProviderSnapshot?, _ params: LLMParams?) -> PromptOrchestratorConfig? = { provider, _ in
+            guard provider != nil else { return nil }
+            return PromptOrchestratorConfig(
+                contextWindowTokens: 40,
+                tokenizer: .init { _ in 1 }
+            )
+        }
+        let capability = FakeOverflowCapability(
+            context: StatefulTranscriptContext(
+                instructions: ["CTX_SYS"],
+                history: [
+                    PromptChunk(role: .user, content: "u1"),
+                    PromptChunk(role: .assistant, content: "a1"),
+                    PromptChunk(role: .user, content: "u2")
+                ]
+            ),
+            failContext: false
+        )
+        let inferenceSessions = InferenceSessionsClient(
+            current: { _ in nil },
+            observeStream: { _, _ in AsyncStream { $0.finish() } },
+            withSession: { _, body in
+                let session = LlmSession(
+                    snapshot: makeAppleProvider(),
+                    capability: capability,
+                    policy: .default
+                )
+                let state = SessionState(
+                    capability: .llm,
+                    provider: makeAppleProvider(),
+                    phase: .connected
+                )
+                try await body(session, state)
+            },
+            runInference: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
+            resumeInference: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
+            cancelInference: { _ in }
+        )
+
+        let runner = InferenceRunner(
+            conversationRepo: makeConversationRepo(),
+            messageRepo: makeMessageRepo(),
+            runtimeStore: runtimeStore,
+            eventEmitter: NoopEventEmitter(),
+            idGenerator: .deterministic,
+            inferenceSessions: inferenceSessions,
+            promptOrchestrator: promptOrchestrator,
+            promptConfigResolver: promptConfigResolver,
+            languageResolver: { "en" },
+            statefulPromptAssembler: StatefulPromptAssemblerPassthrough()
+        )
+
+        let now = Date(timeIntervalSince1970: 0)
+        let history: [MessageSnapshot] = [
+            MessageSnapshot(
+                id: UUID(),
+                conversationId: conversationId,
+                seq: 0,
+                isDeleted: false,
+                role: .user,
+                text: "u1",
+                createdAt: now,
+                updatedAt: now
+            ),
+            MessageSnapshot(
+                id: UUID(),
+                conversationId: conversationId,
+                seq: 1,
+                isDeleted: false,
+                role: .assistant,
+                text: "a1",
+                createdAt: now.addingTimeInterval(1),
+                updatedAt: now.addingTimeInterval(1)
+            ),
+            MessageSnapshot(
+                id: UUID(),
+                conversationId: conversationId,
+                seq: 2,
+                isDeleted: false,
+                role: .user,
+                text: "u2",
+                createdAt: now.addingTimeInterval(2),
+                updatedAt: now.addingTimeInterval(2)
+            )
+        ]
+
+        let request = InferenceRequest(
+            session: SessionState(
+                capability: .llm,
+                provider: makeAppleProvider(),
+                phase: .connected
+            ),
+            conversationId: conversationId,
+            model: "test",
+            params: nil,
+            responseID: responseId,
+            history: history,
+            promptMode: .text
+        )
+
+        let result = await runner.handleAppleOverflow(
+            request: request,
+            responseId: responseId,
+            inferenceId: inferenceId
+        )
+
+        XCTAssertNotNil(result)
+        XCTAssertEqual(
+            capability.ensureHistory(),
+            [
+                PromptChunk(role: .user, content: "u1"),
+                PromptChunk(role: .assistant, content: "a1")
+            ]
+        )
+    }
 }
 
 private func makeTranscript(system: [String], history: [PromptChunk]) throws -> Transcript {
@@ -388,6 +512,7 @@ private final class FakeOverflowCapability: StatefulLlmCapability, SummarizingLl
     private var context: StatefulTranscriptContext?
     private var failContext: Bool
     private var ensuredInstructions: [String]?
+    private var ensuredHistory: [PromptChunk]?
     private let transcriptCapture: TranscriptCapture?
 
     init(
@@ -435,6 +560,7 @@ private final class FakeOverflowCapability: StatefulLlmCapability, SummarizingLl
     ) async throws {
         _ = conversationID
         ensuredInstructions = instructions
+        ensuredHistory = history
     }
 
     func sendTurn(
@@ -506,6 +632,10 @@ private final class FakeOverflowCapability: StatefulLlmCapability, SummarizingLl
 
     func ensureInstructions() -> [String]? {
         ensuredInstructions
+    }
+
+    func ensureHistory() -> [PromptChunk]? {
+        ensuredHistory
     }
 
     func setFailContext(_ value: Bool) {
