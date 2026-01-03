@@ -268,6 +268,72 @@ final class AppleStatefulPromptAssemblerTests: XCTestCase {
         XCTAssertEqual(tail.map(\.text), ["u1", "a1", "u2"])
     }
 
+    func testInitTranscriptUsesTrimmedTailWithoutTrailingUser() async {
+        let conversationId = UUID()
+        let runtimeStore = ConversationRuntimeStore()
+        let assembler = AppleStatefulPromptAssembler(
+            runtimeStore: runtimeStore,
+            promptOrchestrator: .init(promptTemplates: .testValue),
+            promptConfigResolver: { _, _ in
+                PromptOrchestratorConfig(
+                    contextWindowTokens: 40,
+                    tokenizer: .init { _ in 1 }
+                )
+            },
+            languageResolver: { "en" }
+        )
+
+        let now = Date(timeIntervalSince1970: 0)
+        let history: [MessageSnapshot] = [
+            makeSummary(conversationId: conversationId, text: "SUMMARY", seq: 0, date: now),
+            makeMessage(conversationId: conversationId, role: .assistant, text: "a1", seq: 1, date: now.addingTimeInterval(1)),
+            makeMessage(conversationId: conversationId, role: .user, text: "u1", seq: 2, date: now.addingTimeInterval(2)),
+            makeMessage(conversationId: conversationId, role: .assistant, text: "a2", seq: 3, date: now.addingTimeInterval(3)),
+            makeMessage(conversationId: conversationId, role: .user, text: "latest user", seq: 4, date: now.addingTimeInterval(4))
+        ]
+
+        let request = InferenceRequest(
+            session: SessionState(
+                capability: .llm,
+                provider: makeAppleProvider(),
+                phase: .connected,
+                failure: nil,
+                inventory: [],
+                supportedLanguages: nil
+            ),
+            conversationId: conversationId,
+            model: "test",
+            params: nil,
+            history: history,
+            promptMode: .text
+        )
+
+        let prompt = await assembler.assembleStatefulPrompt(
+            for: request,
+            mode: .text,
+            inferenceId: UUID()
+        )
+
+        XCTAssertEqual(
+            prompt?.instructions,
+            [
+                "GLOBAL_PROMPT",
+                "TEXT_PROMPT",
+                "SUMMARY",
+                "If the conversation transcript contradicts the summary, trust the transcript; the summary may be incomplete."
+            ]
+        )
+        XCTAssertEqual(
+            prompt?.transcriptHistory,
+            [
+                PromptChunk(role: .assistant, content: "a1"),
+                PromptChunk(role: .user, content: "u1"),
+                PromptChunk(role: .assistant, content: "a2")
+            ]
+        )
+        XCTAssertEqual(prompt?.userText, "latest user")
+    }
+
     func testReuseSkipsSummarizerAndReturnsLatestUser() async {
         let conversationId = UUID()
         let inferenceId = UUID()
