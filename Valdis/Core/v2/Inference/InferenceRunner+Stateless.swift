@@ -116,7 +116,12 @@ extension InferenceRunner {
             tokenizer: config.tokenizer
         )
 
-        var historyChunks = promptOrchestrator.makeHistoryChunks(request.history)
+        let chatTail = Array(
+            request.history
+                .filter { $0.kind == .chat }
+                .suffix(100)
+        )
+        var historyChunks = promptOrchestrator.makeHistoryChunks(chatTail)
         if let lastUserIndex = historyChunks.lastIndex(where: { $0.role == .user }) {
             historyChunks.remove(at: lastUserIndex)
         }
