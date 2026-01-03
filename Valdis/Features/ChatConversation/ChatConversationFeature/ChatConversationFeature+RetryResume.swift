@@ -24,7 +24,7 @@ extension ChatConversationFeature {
             conversationId
         ] send in
             do {
-                let ordered = try await messages.orderedMessages(conversationId, nil)
+                let ordered = try await messages.orderedMessages(conversationId, nil, false)
                 guard let replyTo = ordered.last(where: { $0.role == .user })?.id else {
                     retryLogger.debug(
                         "local_retry_skipped_no_user_tail",
@@ -124,7 +124,7 @@ extension ChatConversationFeature {
                     }
                 }
 
-                let ordered = try await messages.orderedMessages(conversationId, nil)
+                let ordered = try await messages.orderedMessages(conversationId, nil, false)
                 guard ordered.last?.role == .user else { return }
 
                 let selectionContext = await chatSelection.llmContext()

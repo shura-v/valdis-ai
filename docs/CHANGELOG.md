@@ -1,3 +1,8 @@
+## 2026-01-04 02:57 – Summary + tail alignment
+- Stateful prompt assembly now always seeds Apple sessions with the last 100 chat messages (trimmed with the current user as anchor) alongside summary/safety, instead of dropping everything before the latest summary checkpoint.
+- Stateless/stateful docs and prompt tests refreshed to lock in the “summary + anchored tail” contract and keep context consistent across overflows and resets.
+- Full test suite remains green after the prompt/tail updates.
+
 ## 2026-01-03 23:30 – Stateless/stateful prompt summary guard
 - Stateless inference now always injects the latest summary checkpoint as system instructions and trims the chat tail (~25% window) with the current user turn as anchor, preventing context loss after restarts/provider switches.
 - Stateful session creation now seeds Apple transcripts with a trimmed tail (up to 100 chat messages, ~25% window) anchored by the current user, while still sending that user turn separately to avoid duplication.

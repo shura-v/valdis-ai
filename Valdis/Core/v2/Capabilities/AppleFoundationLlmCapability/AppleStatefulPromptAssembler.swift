@@ -48,8 +48,7 @@ struct AppleStatefulPromptAssembler: StatefulPromptAssembling {
         mode: PromptMode,
         inferenceId: UUID
     ) async -> StatefulPrompt? {
-        let replayHistory = historyAfterCheckpoint(from: request.history)
-        let cappedHistory = Array(replayHistory.suffix(100))
+        let cappedHistory = historyAfterCheckpoint(from: request.history)
 
         if await runtimeStore.existingConversationSession(for: request.conversationId) != nil {
             guard let latestUser = latestUserChunk(from: cappedHistory) else {
@@ -189,19 +188,8 @@ extension AppleStatefulPromptAssembler {
     }
 
     func historyAfterCheckpoint(from history: [MessageSnapshot]) -> [MessageSnapshot] {
-        guard let checkpoint = history.reversed().first(where: { $0.kind == .summaryCheckpoint }) else {
-            return history.filter { $0.kind == .chat }
-        }
-        return history.filter { snapshot in
-            guard snapshot.kind == .chat else { return false }
-            if snapshot.createdAt != checkpoint.createdAt {
-                return snapshot.createdAt > checkpoint.createdAt
-            }
-            if snapshot.seq != checkpoint.seq {
-                return snapshot.seq > checkpoint.seq
-            }
-            return snapshot.id.uuidString.lowercased() > checkpoint.id.uuidString.lowercased()
-        }
+        let chats = history.filter { $0.kind == .chat }
+        return Array(chats.suffix(100))
     }
 
     func latestSummaryCheckpoint(from history: [MessageSnapshot]) -> String? {

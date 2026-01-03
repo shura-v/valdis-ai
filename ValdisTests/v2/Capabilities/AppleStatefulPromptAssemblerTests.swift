@@ -222,7 +222,7 @@ final class AppleStatefulPromptAssemblerTests: XCTestCase {
         XCTAssertEqual(summarizeCount, 0)
     }
 
-    func testHistoryAfterCheckpointFiltersChatTail() async {
+    func testHistoryTailIncludesChatsBeforeLatestSummary() async {
         let conversationId = UUID()
         let runtimeStore = ConversationRuntimeStore()
         let assembler = AppleStatefulPromptAssembler(
@@ -244,10 +244,10 @@ final class AppleStatefulPromptAssemblerTests: XCTestCase {
         ]
 
         let tail = assembler.historyAfterCheckpoint(from: history)
-        XCTAssertEqual(tail.map(\.text), ["a2", "u3"])
+        XCTAssertEqual(tail.map(\.text), ["u1", "a1", "u2", "a2", "u3"])
     }
 
-    func testHistoryWithoutCheckpointReturnsAllChat() async {
+    func testHistoryWithoutCheckpointReturnsChatTail() async {
         let conversationId = UUID()
         let runtimeStore = ConversationRuntimeStore()
         let assembler = AppleStatefulPromptAssembler(
