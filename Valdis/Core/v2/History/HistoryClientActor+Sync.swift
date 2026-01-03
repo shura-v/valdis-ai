@@ -402,7 +402,7 @@ extension HistoryClientActor {
             conversationSnapshot = nil
         }
 
-        let durableMessages = try await messages.orderedMessages(conversationID)
+        let durableMessages = try await messages.orderedMessages(conversationID, nil)
         let filteredMessages = durableMessages.filter { message in
             let messageCursor = HistorySyncCursor(
                 lastUpdatedAt: message.updatedAt,

@@ -2,6 +2,7 @@
 - Stateless inference now always injects the latest summary checkpoint as system instructions and trims the chat tail (~25% window) with the current user turn as anchor, preventing context loss after restarts/provider switches.
 - Stateful session creation now seeds Apple transcripts with a trimmed tail (up to 100 chat messages, ~25% window) anchored by the current user, while still sending that user turn separately to avoid duplication.
 - Updated `docs/inference.md` and `docs/tasks/sensible-context.md` to document the summary+tail contract and the larger tail budget for stateful init.
+- Conversation history fetch now supports tail-only loads (used for inference to avoid pulling full timelines) while keeping summary checkpoints in view.
 
 ## 2026-01-03 13:39 – Fix inference stop
 - Stop now forces conversations out of `.streaming` after user cancel even if provider cancellation fails, keeping UI idle/error states consistent.

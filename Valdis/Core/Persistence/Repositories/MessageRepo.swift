@@ -174,7 +174,20 @@ actor MessageRepo {
         }
     }
     
-    func orderedMessages(conversationId: UUID) async throws -> [MessageSnapshot] {
+    func orderedMessages(
+        conversationId: UUID,
+        tailLimit: Int? = nil
+    ) async throws -> [MessageSnapshot] {
+        if let tailLimit, tailLimit > 0 {
+            var fetch = FetchDescriptor<Message>(
+                predicate: #Predicate { $0.conversationId == conversationId && $0.isSoftDeleted == false },
+                sortBy: Self.reverseTimelineSortDescriptors
+            )
+            fetch.fetchLimit = tailLimit
+            let records = try modelContext.fetch(fetch)
+            return records.reversed().map { $0.toSnapshot() }
+        }
+
         let fetch = FetchDescriptor<Message>(
             predicate: #Predicate { $0.conversationId == conversationId && $0.isSoftDeleted == false },
             sortBy: Self.timelineSortDescriptors
