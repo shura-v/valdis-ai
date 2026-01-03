@@ -7,4 +7,16 @@ extension InferenceRunner {
         guard trimmed.isEmpty == false else { return nil }
         return PromptChunk(role: .user, content: trimmed)
     }
+
+    func latestSummaryCheckpoint(
+        from history: [MessageSnapshot]
+    ) -> String? {
+        let trimmed = history
+            .reversed()
+            .first(where: { $0.kind == .summaryCheckpoint })?
+            .text
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let trimmed, trimmed.isEmpty == false else { return nil }
+        return trimmed
+    }
 }
