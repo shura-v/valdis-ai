@@ -4,7 +4,6 @@ import SwiftUI
 struct ChatMessageRowView: View {
     let message: MessageSnapshot
     let isSpeaking: Bool
-    let availableWidth: CGFloat
     let onToggleSpeech: (() -> Void)?
     let onEdit: (() -> Void)?
     let isLast: Bool
@@ -62,7 +61,7 @@ struct ChatMessageRowView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
         case .user:
-            let maxWidth = min(960.0, availableWidth) * 2 / 3
+            let maxWidth = AppStyles.mainContainerMaxWidth * 2 / 3
 
             HStack {
                 Spacer()
