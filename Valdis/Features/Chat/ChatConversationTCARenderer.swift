@@ -57,10 +57,8 @@ struct ChatConversationTCARenderer: View {
     var body: some View {
         let conversationState = conversation.first?.state ?? .idle
         let storedErrorMessage = conversation.first?.lastErrorMessage
-            .trimmingCharacters(in: .whitespacesAndNewlines)
         let resolvedErrorMessage: String? = {
-            if let message = errorMessage?.trimmingCharacters(in: .whitespacesAndNewlines),
-               message.isEmpty == false {
+            if let message = errorMessage, message.isEmpty == false {
                 return message
             }
             if case .error = conversationState,
@@ -69,6 +67,11 @@ struct ChatConversationTCARenderer: View {
                 return storedErrorMessage
             }
             return nil
+        }()
+        let bannerMessage: String? = {
+            guard let message = errorMessage,
+                  message.isEmpty == false else { return nil }
+            return message
         }()
         let snapshots = mergeChatMessages(
             durable: messages,
@@ -99,6 +102,7 @@ struct ChatConversationTCARenderer: View {
         return ChatConversationView(
             conversationId: conversationId,
             messages: visibleMessages,
+            bannerMessage: bannerMessage,
             errorMessage: resolvedErrorMessage,
             conversationState: conversationState,
             isAwaitingResponse: isAwaitingResponse,
