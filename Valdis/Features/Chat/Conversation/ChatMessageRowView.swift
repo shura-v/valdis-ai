@@ -92,7 +92,7 @@ struct ChatMessageRowView: View {
     private var messageContent: some View {
         switch message.role {
         case .assistant:
-            markdown(message.text)
+            MarkdownText(message.text)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
         case .user:
@@ -102,7 +102,7 @@ struct ChatMessageRowView: View {
                 Spacer()
 
                 VStack {
-                    markdown(message.text)
+                    MarkdownText(message.text)
                         .padding(.vertical, 10)
                         .padding(.horizontal, 16)
                         .background(
@@ -198,63 +198,6 @@ struct ChatMessageRowView: View {
         hasEvaluatedUserHeight = false
         isUserHeightLimited = false
         shouldShowUserHeightToggle = false
-    }
-}
-
-extension ChatMessageRowView {
-    private static var codeFont =
-        Font
-        .system(size: AppFonts.code)
-        .monospaced()
-
-    fileprivate func markdown(_ text: String) -> some View {
-        Markdown(text)
-            .markdownTextStyle { FontSize(AppFonts.conversation) }
-            .markdownBlockStyle(\.codeBlock) { (configuration: CodeBlockConfiguration) in
-                VStack(alignment: .leading, spacing: 0) {
-                    HStack {
-                        if let language = configuration.language, !language.isEmpty {
-                            Text(language)
-                                .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                                .foregroundStyle(.secondary)
-                        }
-
-                        Spacer()
-
-                        CopyToClipboardButton(
-                            text: configuration.content,
-                            help: "Copy code",
-                            buttonStyle: .plain
-                        )
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 8)
-                    .padding(.leading, 16)
-                    .padding(.trailing, 16)
-                    .background(
-                        colorScheme == .light
-                            ? Color.black.opacity(0.06)
-                            : Color.black.opacity(0.12)
-                    )
-
-                    Text(configuration.content)
-                        .font(Self.codeFont)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .textSelection(.enabled)
-                        .padding(.vertical, 12)
-                        .padding(.horizontal, 16)
-                }
-                .background(
-                    colorScheme == .light
-                        ? Color.black.opacity(0.05)
-                        : Color.white.opacity(0.05)
-                )
-                .clipShape(.rect(cornerRadius: 16))
-                .padding(.top, 12)
-            }
-            .markdownTheme(.docC)
-            .textSelection(.enabled)
     }
 }
 
