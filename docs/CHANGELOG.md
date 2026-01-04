@@ -1,6 +1,7 @@
 ## 2026-01-04 02:57 – Summary + tail alignment
 - Stateful prompt assembly now always seeds Apple sessions with the last 100 chat messages (trimmed with the current user as anchor) alongside summary/safety, instead of dropping everything before the latest summary checkpoint.
 - Stateless/stateful docs and prompt tests refreshed to lock in the “summary + anchored tail” contract and keep context consistent across overflows and resets.
+- Apple LLM prompts now use an Apple-safe base instruction (no product persona) to avoid tripping safety guards while keeping language and brevity rules.
 - Full test suite remains green after the prompt/tail updates.
 
 ## 2026-01-03 23:30 – Stateless/stateful prompt summary guard

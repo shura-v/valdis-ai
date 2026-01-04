@@ -11,7 +11,8 @@ extension InferenceRunner {
         return promptOrchestrator.makeSystemPrompts(
             mode: mode,
             language: language,
-            userCustomPrompt: params?.userCustomPrompt
+            userCustomPrompt: params?.userCustomPrompt,
+            provider: provider
         )
     }
 }

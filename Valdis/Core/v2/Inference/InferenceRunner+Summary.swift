@@ -528,7 +528,8 @@ extension InferenceRunner {
             language: language,
             history: augmentedHistory,
             params: request.params,
-            config: summarizerConfig
+            config: summarizerConfig,
+            provider: provider
         )
 
         return (envelope, adjustedSnapshots)

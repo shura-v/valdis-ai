@@ -242,7 +242,8 @@ extension InferenceRunner {
             language: language,
             history: request.history,
             params: request.params,
-            config: config
+            config: config,
+            provider: request.session.provider
         )
     }
 
