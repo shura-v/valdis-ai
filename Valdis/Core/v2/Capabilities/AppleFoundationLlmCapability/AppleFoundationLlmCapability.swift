@@ -185,11 +185,18 @@ final actor AppleFoundationLlmCapability: StatefulLlmCapability, SummarizingLlmC
         }
     }
 
-    func ensureSession(conversationID: UUID, instructions: [String]) async throws {
+    func ensureSession(
+        conversationID: UUID,
+        instructions: [String],
+        history: [PromptChunk]
+    ) async throws {
         try validateAvailability()
-        guard let transcript = makeTranscript(instructions: instructions) else {
-            throw ProviderError.operationFailed("Failed to build transcript for stateful session")
-        }
+        guard let transcript = makeTranscript(
+            instructions: instructions,
+            history: history
+        ) else {
+                throw ProviderError.operationFailed("Failed to build transcript for stateful session")
+            }
         logger.debug(
             "(Inference) (stateful-init) ensureSession",
             metadata: [
@@ -616,7 +623,10 @@ private extension AppleFoundationLlmCapability {
         }
     }
 
-    func makeTranscript(instructions: [String]) -> Transcript? {
+    func makeTranscript(
+        instructions: [String],
+        history: [PromptChunk]
+    ) -> Transcript? {
         let instructionEntries: [[String: Any]] = instructions.map { text in
             [
                 "role": "instructions",
@@ -630,11 +640,15 @@ private extension AppleFoundationLlmCapability {
                 ]
             ]
         }
+        let historyEntries = AppleTranscriptUtils().makeHistoryEntries(
+            from: history,
+            dropLast: false
+        )
         let json: [String: Any] = [
             "version": 1,
             "type": "FoundationModels.Transcript",
             "transcript": [
-                "entries": instructionEntries
+                "entries": instructionEntries + historyEntries
             ]
         ]
         guard JSONSerialization.isValidJSONObject(json) else {

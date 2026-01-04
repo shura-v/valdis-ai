@@ -196,6 +196,13 @@ extension InferenceRunner {
             summaryText: trimmedSummary.isEmpty ? summaryText : trimmedSummary
         )
 
+        let transcriptHistory = await makeStatefulTranscriptHistory(
+            instructions: instructionsText,
+            contextHistory: context.history,
+            latestUser: latestUser,
+            request: request
+        )
+
         await runtimeStore.clearRuntime(conversationId: request.conversationId)
         await runtimeStore.setActive(
             conversationId: request.conversationId,
@@ -207,7 +214,8 @@ extension InferenceRunner {
         ) { session in
             try await session.ensureStatefulSession(
                 conversationID: request.conversationId,
-                instructions: instructionsText
+                instructions: instructionsText,
+                history: transcriptHistory
             )
             return try await session.sendStatefulTurn(
                 conversationID: request.conversationId,
@@ -215,5 +223,41 @@ extension InferenceRunner {
                 userText: latestUser.content
             )
         }
+    }
+
+    private func makeStatefulTranscriptHistory(
+        instructions: [String],
+        contextHistory: [PromptChunk],
+        latestUser: PromptChunk,
+        request: InferenceRequest
+    ) async -> [PromptChunk] {
+        guard let config = promptConfigResolver(
+            request.session.provider,
+            request.params
+        ) else {
+            return []
+        }
+
+        let tailBudget = max(1, config.contextWindowTokens / 4)
+        let trimmingConfig = PromptOrchestratorConfig(
+            contextWindowTokens: tailBudget,
+            tokenizer: config.tokenizer
+        )
+        let instructionChunks = instructions.map { PromptChunk(role: .system, content: $0) }
+
+        let trimmed = await promptOrchestrator.trimHistoryByTokens(
+            systemPrompts: instructionChunks,
+            history: contextHistory,
+            trailingPrompt: latestUser,
+            params: request.params,
+            config: trimmingConfig
+        )
+
+        if let last = trimmed.last,
+           last.role == .user,
+           last.content == latestUser.content {
+            return Array(trimmed.dropLast())
+        }
+        return trimmed
     }
 }

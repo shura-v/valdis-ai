@@ -834,7 +834,8 @@ private extension ChatConversationFeature {
         let systemPrompts = promptOrchestrator.makeSystemPrompts(
             mode: promptMode,
             language: "en",
-            userCustomPrompt: params?.userCustomPrompt
+            userCustomPrompt: params?.userCustomPrompt,
+            provider: nil
         )
         let systemTokens = await promptOrchestrator.totalTokens(
             for: systemPrompts,

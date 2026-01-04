@@ -16,7 +16,7 @@ struct MessagesClient: Sendable {
     var snapshot: @Sendable (_ id: UUID) async throws -> MessageSnapshot?
     var updateText: @Sendable (_ id: UUID, _ text: String, _ updatedAt: Date) async throws -> MessageSnapshot?
     var markDeletedAfter: @Sendable (_ reference: MessageSnapshot, _ updatedAt: Date) async throws -> [MessageSnapshot]
-    var orderedMessages: @Sendable (_ conversationId: UUID) async throws -> [MessageSnapshot]
+    var orderedMessages: @Sendable (_ conversationId: UUID, _ tailLimit: Int?, _ includeLatestSummary: Bool) async throws -> [MessageSnapshot]
     var latestMessages: @Sendable (_ conversationId: UUID, _ limit: Int) async throws -> [MessageSnapshot]
     var deleteConversation: @Sendable (_ conversationId: UUID) async throws -> Void
     var delete: @Sendable (_ id: UUID) async throws -> Void
@@ -45,7 +45,7 @@ extension MessagesClient {
             XCTFail("MessagesClient.markDeletedAfter is unimplemented")
             return []
         },
-        orderedMessages: { _ in
+        orderedMessages: { _, _, _ in
             XCTFail("MessagesClient.orderedMessages is unimplemented")
             return []
         },
@@ -70,7 +70,7 @@ extension MessagesClient {
         snapshot: { _ in nil },
         updateText: { _, _, _ in nil },
         markDeletedAfter: { _, _ in [] },
-        orderedMessages: { _ in [] },
+        orderedMessages: { _, _, _ in [] },
         latestMessages: { _, _ in [] },
         deleteConversation: { _ in },
         delete: { _ in }
@@ -90,7 +90,13 @@ extension MessagesClient {
             markDeletedAfter: { reference, updatedAt in
                 try await repo.markDeletedAfter(reference: reference, updatedAt: updatedAt)
             },
-            orderedMessages: { conversationId in try await repo.orderedMessages(conversationId: conversationId) },
+            orderedMessages: { conversationId, tailLimit, includeLatestSummary in
+                try await repo.orderedMessages(
+                    conversationId: conversationId,
+                    tailLimit: tailLimit,
+                    includeLatestSummary: includeLatestSummary
+                )
+            },
             latestMessages: { conversationId, limit in try await repo.latestMessages(conversationId: conversationId, limit: limit) },
             deleteConversation: { conversationId in try await repo.deleteConversation(conversationId) },
             delete: { id in try await repo.delete(id) }

@@ -46,7 +46,7 @@ extension ChatConversationFeatureHistoryTests {
             snapshot: { _ in nil },
             updateText: { _, _, _ in nil },
             markDeletedAfter: { _, _ in [] },
-            orderedMessages: { _ in
+            orderedMessages: { _ , _, _ in
                 [
                     MessageSnapshot(
                         id: userMessageID,
@@ -196,7 +196,7 @@ extension ChatConversationFeatureHistoryTests {
             snapshot: { _ in nil },
             updateText: { _, _, _ in nil },
             markDeletedAfter: { _, _ in [] },
-            orderedMessages: { _ in [] },
+            orderedMessages: { _ , _, _ in [] },
             latestMessages: { _, _ in [] },
             deleteConversation: { _ in },
             delete: { _ in }
@@ -305,7 +305,7 @@ extension ChatConversationFeatureHistoryTests {
             snapshot: { _ in nil },
             updateText: { _, _, _ in nil },
             markDeletedAfter: { _, _ in [] },
-            orderedMessages: { id in
+            orderedMessages: { id , _, _ in
                 XCTAssertEqual(id, conversationID)
                 return [initialUser, assistantMessage, userTrailing]
             },
@@ -455,7 +455,7 @@ extension ChatConversationFeatureHistoryTests {
             snapshot: { _ in nil },
             updateText: { _, _, _ in nil },
             markDeletedAfter: { _, _ in [] },
-            orderedMessages: { id in
+            orderedMessages: { id , _, _ in
                 XCTAssertEqual(id, conversationID)
                 return [userMessage]
             },
@@ -584,7 +584,7 @@ extension ChatConversationFeatureHistoryTests {
             snapshot: { _ in nil },
             updateText: { _, _, _ in nil },
             markDeletedAfter: { _, _ in [] },
-            orderedMessages: { id in
+            orderedMessages: { id , _, _ in
                 XCTAssertEqual(id, conversationID)
                 return [userMessage]
             },
@@ -693,7 +693,7 @@ extension ChatConversationFeatureHistoryTests {
             snapshot: { _ in nil },
             updateText: { _, _, _ in nil },
             markDeletedAfter: { _, _ in [] },
-            orderedMessages: { _ in [userMessage, assistantTrailing] },
+            orderedMessages: { _ , _, _ in [userMessage, assistantTrailing] },
             latestMessages: { _, _ in [] },
             deleteConversation: { _ in },
             delete: { _ in }
@@ -819,7 +819,7 @@ extension ChatConversationFeatureHistoryTests {
             snapshot: { _ in nil },
             updateText: { _, _, _ in nil },
             markDeletedAfter: { _, _ in [] },
-            orderedMessages: { _ in [pendingUser] },
+            orderedMessages: { _, _, _ in [pendingUser] },
             latestMessages: { _, _ in [] },
             deleteConversation: { _ in },
             delete: { _ in }
@@ -938,7 +938,7 @@ extension ChatConversationFeatureHistoryTests {
             snapshot: { _ in nil },
             updateText: { _, _, _ in nil },
             markDeletedAfter: { _, _ in [] },
-            orderedMessages: { _ in [pendingUser] },
+            orderedMessages: { _, _, _ in [pendingUser] },
             latestMessages: { _, _ in [] },
             deleteConversation: { _ in },
             delete: { _ in }

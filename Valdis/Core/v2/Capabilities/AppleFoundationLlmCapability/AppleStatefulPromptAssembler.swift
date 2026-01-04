@@ -48,10 +48,10 @@ struct AppleStatefulPromptAssembler: StatefulPromptAssembling {
         mode: PromptMode,
         inferenceId: UUID
     ) async -> StatefulPrompt? {
-        let replayHistory = historyAfterCheckpoint(from: request.history)
+        let cappedHistory = historyAfterCheckpoint(from: request.history)
 
         if await runtimeStore.existingConversationSession(for: request.conversationId) != nil {
-            guard let latestUser = latestUserChunk(from: replayHistory) else {
+            guard let latestUser = latestUserChunk(from: cappedHistory) else {
                 logger.error(
                     "Missing latest user message for stateful reuse",
                     metadata: [
@@ -70,7 +70,7 @@ struct AppleStatefulPromptAssembler: StatefulPromptAssembling {
         guard let baseEnvelope = await makeBasePromptEnvelope(
             for: request,
             mode: mode,
-            history: replayHistory
+            history: cappedHistory
         ) else { return nil }
         let summaryText: String?
         if let persisted = latestSummaryCheckpoint(from: request.history) {
@@ -83,7 +83,7 @@ struct AppleStatefulPromptAssembler: StatefulPromptAssembling {
                 inferenceId: inferenceId
             )
         }
-        guard let latestUser = latestUserChunk(from: replayHistory) else {
+        guard let latestUser = latestUserChunk(from: cappedHistory) else {
             logger.error(
                 "Missing latest user message for stateful init",
                 metadata: [
@@ -97,10 +97,17 @@ struct AppleStatefulPromptAssembler: StatefulPromptAssembling {
             systemPrompts: baseEnvelope.systemPrompts,
             summaryText: summaryText
         )
+        let transcriptHistory = await makeTranscriptHistory(
+            for: request,
+            instructions: instructionsText,
+            history: cappedHistory,
+            latestUser: latestUser
+        )
         return StatefulPrompt(
             instructions: instructionsText,
             userText: latestUser.content,
-            summary: summaryText
+            summary: summaryText,
+            transcriptHistory: transcriptHistory
         )
     }
 }
@@ -132,7 +139,8 @@ extension AppleStatefulPromptAssembler {
             language: language,
             history: history,
             params: request.params,
-            config: config
+            config: config,
+            provider: request.session.provider
         )
     }
 
@@ -181,19 +189,8 @@ extension AppleStatefulPromptAssembler {
     }
 
     func historyAfterCheckpoint(from history: [MessageSnapshot]) -> [MessageSnapshot] {
-        guard let checkpoint = history.reversed().first(where: { $0.kind == .summaryCheckpoint }) else {
-            return history.filter { $0.kind == .chat }
-        }
-        return history.filter { snapshot in
-            guard snapshot.kind == .chat else { return false }
-            if snapshot.createdAt != checkpoint.createdAt {
-                return snapshot.createdAt > checkpoint.createdAt
-            }
-            if snapshot.seq != checkpoint.seq {
-                return snapshot.seq > checkpoint.seq
-            }
-            return snapshot.id.uuidString.lowercased() > checkpoint.id.uuidString.lowercased()
-        }
+        let chats = history.filter { $0.kind == .chat }
+        return Array(chats.suffix(100))
     }
 
     func latestSummaryCheckpoint(from history: [MessageSnapshot]) -> String? {
@@ -221,6 +218,48 @@ extension AppleStatefulPromptAssembler {
             )
         }
         return prompts.map(\.content)
+    }
+
+    func makeTranscriptHistory(
+        for request: InferenceRequest,
+        instructions: [String],
+        history: [MessageSnapshot],
+        latestUser: PromptChunk
+    ) async -> [PromptChunk] {
+        guard let config = resolveConfig(
+            provider: request.session.provider,
+            params: request.params,
+            context: "Apple stateful transcript"
+        ) else {
+            return []
+        }
+
+        let tailBudget = max(1, config.contextWindowTokens / 4)
+        let trimmingConfig = PromptOrchestratorConfig(
+            contextWindowTokens: tailBudget,
+            tokenizer: config.tokenizer
+        )
+
+        var historyChunks = promptOrchestrator.makeHistoryChunks(history)
+        if let lastUserIndex = historyChunks.lastIndex(where: { $0.role == .user }) {
+            historyChunks.remove(at: lastUserIndex)
+        }
+
+        let instructionChunks = instructions.map { PromptChunk(role: .system, content: $0) }
+        let trimmed = await promptOrchestrator.trimHistoryByTokens(
+            systemPrompts: instructionChunks,
+            history: historyChunks,
+            trailingPrompt: latestUser,
+            params: request.params,
+            config: trimmingConfig
+        )
+
+        if let last = trimmed.last,
+           last.role == .user,
+           last.content == latestUser.content {
+            return Array(trimmed.dropLast())
+        }
+        return trimmed
     }
 
     func resolveConfig(

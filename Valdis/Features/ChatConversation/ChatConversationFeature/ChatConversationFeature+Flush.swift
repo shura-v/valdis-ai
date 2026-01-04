@@ -20,7 +20,7 @@ extension ChatConversationFeature {
         ] send in
             var pendingItems = items
             let requestedCount = items.count
-            if let stored = try? await messages.orderedMessages(conversationId) {
+            if let stored = try? await messages.orderedMessages(conversationId, nil, false) {
                 let persistedIds = Set(stored.map(\.id))
                 pendingItems = pendingItems.filter { persistedIds.contains($0.id) == false }
             }

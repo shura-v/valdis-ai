@@ -22,10 +22,11 @@ extension InferenceRunner {
             return proactiveResult
         }
 
-        let promptEnvelope = await makeBasePromptEnvelope(
-            for: request,
-            mode: request.promptMode
-        )
+        guard let promptEnvelope = await makeStatelessPromptEnvelope(
+            for: request
+        ) else {
+            throw ProviderError.operationFailed("Missing stateless prompt")
+        }
 
         guard await runtimeStore.matches(
             conversationId: request.conversationId,
@@ -51,12 +52,10 @@ extension InferenceRunner {
         if let params = request.params {
             startMetadata.merge(loggerMetadata(for: params)) { current, _ in current }
         }
-        if let promptEnvelope {
-            startMetadata["systemPromptCount"] = .stringConvertible(promptEnvelope.systemPrompts.count)
-            startMetadata["historyCount"] = .stringConvertible(promptEnvelope.history.count)
-            if let numKeep = promptEnvelope.numKeepTokens {
-                startMetadata["numKeepTokens"] = .stringConvertible(numKeep)
-            }
+        startMetadata["systemPromptCount"] = .stringConvertible(promptEnvelope.systemPrompts.count)
+        startMetadata["historyCount"] = .stringConvertible(promptEnvelope.history.count)
+        if let numKeep = promptEnvelope.numKeepTokens {
+            startMetadata["numKeepTokens"] = .stringConvertible(numKeep)
         }
         logger.debug(
             "Starting inference",
@@ -79,4 +78,68 @@ extension InferenceRunner {
             InferenceCommand(sessionState: currentState, request: inferenceRequest)
         )
     }
+
+    private func makeStatelessPromptEnvelope(
+        for request: InferenceRequest
+    ) async -> PromptEnvelope? {
+        guard let trailingUser = latestUserChunk(from: request.history) else {
+            logger.error(
+                "Missing stateless prompt prerequisites",
+                metadata: [
+                    "conversationId": .string(request.conversationId.uuidString),
+                    "responseId": .string(request.responseID?.uuidString ?? "")
+                ]
+            )
+            return nil
+        }
+
+        let config = promptConfigResolver(request.session.provider, request.params)
+            ?? PromptOrchestratorConfig(
+                contextWindowTokens: ProviderDefaults.LLM.safeMinimumContextWindowTokens,
+                tokenizer: .noOp
+            )
+        let baseSystemPrompts = await makeSystemPrompts(
+            provider: request.session.provider,
+            mode: request.promptMode,
+            params: request.params
+        ) ?? []
+
+        let summaryText = latestSummaryCheckpoint(from: request.history)
+        let instructions = makeInstructions(
+            systemPrompts: baseSystemPrompts,
+            summaryText: summaryText
+        ).map { PromptChunk(role: .system, content: $0) }
+
+        let tailBudget = max(1, config.contextWindowTokens / 4)
+        let trimmingConfig = PromptOrchestratorConfig(
+            contextWindowTokens: tailBudget,
+            tokenizer: config.tokenizer
+        )
+
+        let chatTail = Array(
+            request.history
+                .filter { $0.kind == .chat }
+                .suffix(100)
+        )
+        var historyChunks = promptOrchestrator.makeHistoryChunks(chatTail)
+        if let lastUserIndex = historyChunks.lastIndex(where: { $0.role == .user }) {
+            historyChunks.remove(at: lastUserIndex)
+        }
+        let trimmedHistory = await promptOrchestrator.trimHistoryByTokens(
+            systemPrompts: instructions,
+            history: historyChunks,
+            trailingPrompt: trailingUser,
+            params: request.params,
+            config: trimmingConfig
+        )
+
+        return PromptEnvelope(
+            mode: request.promptMode,
+            language: .appPreferred,
+            systemPrompts: instructions,
+            history: trimmedHistory,
+            numKeepTokens: nil
+        )
+    }
+
 }
