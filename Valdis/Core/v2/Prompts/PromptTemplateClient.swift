@@ -5,6 +5,7 @@ import XCTestDynamicOverlay
 struct PromptTemplateClient: Sendable {
     var globalPrompt: @Sendable (_ language: String) -> String
     var textPrompt: @Sendable (_ language: String) -> String
+    var appleTextPrompt: @Sendable (_ language: String) -> String
     var voicePrompt: @Sendable (_ language: String) -> String
     var titlePrompt: @Sendable (_ language: String) -> String
 }
@@ -32,6 +33,13 @@ extension PromptTemplateClient {
                 \(languageLine(language))
                 - Keep answers concise and honest; ask a clarifying question when unsure.
                 """},
+            appleTextPrompt: { language in
+                """
+                Provide helpful, concise answers as a chat assistant.
+                \(languageLine(language))
+                - Keep answers concise and honest; ask a clarifying question when unsure.
+                """
+            },
             voicePrompt: { language in
                 """
                 You are \(appName) in voice mode. The user will listen to your answer.
@@ -63,6 +71,10 @@ extension PromptTemplateClient {
             XCTFail("PromptTemplateClient.textPrompt is unimplemented")
             return ""
         },
+        appleTextPrompt: { _ in
+            XCTFail("PromptTemplateClient.appleTextPrompt is unimplemented")
+            return ""
+        },
         voicePrompt: { _ in
             XCTFail("PromptTemplateClient.voicePrompt is unimplemented")
             return ""
@@ -76,6 +88,7 @@ extension PromptTemplateClient {
     static let testValue = Self(
         globalPrompt: { _ in "GLOBAL_PROMPT" },
         textPrompt: { _ in "TEXT_PROMPT" },
+        appleTextPrompt: { _ in "APPLE_TEXT_PROMPT" },
         voicePrompt: { _ in "VOICE_PROMPT" },
         titlePrompt: { _ in "TITLE_PROMPT" }
     )

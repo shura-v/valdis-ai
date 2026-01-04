@@ -184,7 +184,11 @@ actor LocalMessageFacet {
            ) {
             history = editedHistory
         } else {
-            history = try await messageRepo.orderedMessages(conversationId: enrichedRequest.conversationID)
+            history = try await messageRepo.orderedMessages(
+                conversationId: enrichedRequest.conversationID,
+                tailLimit: 200,
+                includeLatestSummary: true
+            )
         }
 
         do {
@@ -228,7 +232,11 @@ private extension LocalMessageFacet {
         conversationId: UUID,
         targetMessageId: UUID
     ) async throws -> [MessageSnapshot]? {
-        let history = try await messageRepo.orderedMessages(conversationId: conversationId)
+        let history = try await messageRepo.orderedMessages(
+            conversationId: conversationId,
+            tailLimit: 200,
+            includeLatestSummary: true
+        )
         guard let targetIndex = history.firstIndex(where: { $0.id == targetMessageId }) else {
             return nil
         }

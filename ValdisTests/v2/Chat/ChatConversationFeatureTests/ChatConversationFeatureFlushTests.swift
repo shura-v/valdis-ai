@@ -59,7 +59,7 @@ final class ChatConversationFeatureFlushTests: XCTestCase {
         )
 
         var messagesClient = MessagesClient.testValue
-        messagesClient.orderedMessages = { _ in [] }
+        messagesClient.orderedMessages = { _, _, _ in [] }
 
         let sessionState = SessionState(
             capability: .llm,
@@ -133,7 +133,7 @@ final class ChatConversationFeatureFlushTests: XCTestCase {
         )
 
         var messagesClient = MessagesClient.testValue
-        messagesClient.orderedMessages = { _ in [] }
+        messagesClient.orderedMessages = { _, _, _ in [] }
 
         let facetClient = ServerBackedMessageFacetClient(
             stage: { _ in },
@@ -225,7 +225,7 @@ final class ChatConversationFeatureFlushTests: XCTestCase {
         )
 
         var messagesClient = MessagesClient.testValue
-        messagesClient.orderedMessages = { _ in [] }
+        messagesClient.orderedMessages = { _, _, _ in [] }
 
         let submissions = LockIsolated<[ServerBackedMessageSubmitRequest]>([])
         var serverFacet = ServerBackedMessageFacetClient.testValue
@@ -334,7 +334,7 @@ final class ChatConversationFeatureFlushTests: XCTestCase {
         )
 
         var messagesClient = MessagesClient.testValue
-        messagesClient.orderedMessages = { _ in [storedSnapshot] }
+        messagesClient.orderedMessages = { _, _, _ in [storedSnapshot] }
 
         let facetClient = ServerBackedMessageFacetClient(
             stage: { _ in },
@@ -425,7 +425,7 @@ final class ChatConversationFeatureFlushTests: XCTestCase {
         )
 
         var messagesClient = MessagesClient.testValue
-        messagesClient.orderedMessages = { _ in [] }
+        messagesClient.orderedMessages = { _, _, _ in [] }
 
         let submissions = LockIsolated<[ServerBackedMessageSubmitRequest]>([])
         var serverFacet = ServerBackedMessageFacetClient.testValue

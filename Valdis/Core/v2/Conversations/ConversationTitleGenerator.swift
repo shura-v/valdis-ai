@@ -178,7 +178,8 @@ private extension ConversationTitleGenerator {
                 language: language,
                 history: preparedHistory,
                 params: baseRequest.params,
-                config: config
+                config: config,
+                provider: baseRequest.session.provider
             )
 
             guard let generatedTitle = try await inferTitle(

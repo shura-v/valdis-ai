@@ -4,6 +4,7 @@ import SwiftUI
 struct ChatConversationView: View {
     let conversationId: UUID
     let messages: [MessageSnapshot]
+    let bannerMessage: String?
     let errorMessage: String?
     let conversationState: ConversationState
     let isAwaitingResponse: Bool
@@ -81,7 +82,7 @@ struct ChatConversationView: View {
                 shouldStickToBottom(previous: previous, current: metrics)
             }
         }
-        if let message = bannerMessage {
+        if let message = bannerMessage, message.isEmpty == false {
             errorOverlay(message)
         }
     }
@@ -233,15 +234,9 @@ struct ChatConversationView: View {
         return containerChanged || insetsChanged
     }
 
-    private var bannerMessage: String? {
-        guard let errorMessage, errorMessage.isEmpty == false else {
-            return nil
-        }
-        return errorMessage
-    }
-
     private func errorOverlay(_ message: String) -> some View {
         ChatBannerView(message: message)
+            .textSelection(.enabled)
             .appConversationPaddingHorizontal()
             .frame(maxWidth: maxWidth)
             .padding(.bottom, 16)
