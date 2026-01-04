@@ -134,9 +134,18 @@ struct OllamaModelSetupView: View {
                 }
                 .disabled(store.isLoading || store.provider == nil)
 
-                refreshButtonSmall
-            }
+                Spacer(minLength: 8)
 
+                Button(action: {
+                    store.send(.refreshModels(forceRefresh: true))
+                }) {
+                    Image(systemName: "arrow.clockwise")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .disabled(store.isLoading)
+            }
+            
             if store.missingPreviouslySelectedModel == store.selectedModel {
                 Label(
                     "“\(store.currentSelection)” isn’t available on this Ollama host. Install it or pick another model, then Refresh.",
@@ -157,17 +166,6 @@ struct OllamaModelSetupView: View {
                     .progressViewStyle(.circular)
                     .controlSize(.small)
             }
-        }
-    }
-
-    private var refreshButtonSmall: some View {
-        HStack(spacing: 8) {
-            Button(action: {
-                store.send(.refreshModels(forceRefresh: true))
-            }) {
-                Image(systemName: "arrow.clockwise")
-            }
-            .disabled(store.isLoading)
         }
     }
 

@@ -139,7 +139,8 @@ extension AppleStatefulPromptAssembler {
             language: language,
             history: history,
             params: request.params,
-            config: config
+            config: config,
+            provider: request.session.provider
         )
     }
 

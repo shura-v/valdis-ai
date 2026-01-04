@@ -65,7 +65,7 @@ final class AppleStatefulPromptAssemblerTests: XCTestCase {
             prompt?.instructions,
             [
                 "GLOBAL_PROMPT",
-                "TEXT_PROMPT",
+                "APPLE_TEXT_PROMPT",
                 "SUMMARY0",
                 "If the conversation transcript contradicts the summary, trust the transcript; the summary may be incomplete."
             ]
@@ -80,7 +80,7 @@ final class AppleStatefulPromptAssemblerTests: XCTestCase {
             entries.map(\.role),
             ["instructions", "instructions", "user", "response"]
         )
-        XCTAssertEqual(entries.map(\.text), ["GLOBAL_PROMPT", "TEXT_PROMPT", "hi", "hello"])
+        XCTAssertEqual(entries.map(\.text), ["GLOBAL_PROMPT", "APPLE_TEXT_PROMPT", "hi", "hello"])
     }
 
     func testInitialSummarySkippedWhenHistoryEmpty() async {
@@ -141,7 +141,7 @@ final class AppleStatefulPromptAssemblerTests: XCTestCase {
         XCTAssertNotNil(prompt)
         XCTAssertEqual(
             prompt?.instructions,
-            ["GLOBAL_PROMPT", "TEXT_PROMPT"]
+            ["GLOBAL_PROMPT", "APPLE_TEXT_PROMPT"]
         )
         XCTAssertNil(prompt?.summary)
         XCTAssertEqual(prompt?.userText, "only user")
@@ -211,7 +211,7 @@ final class AppleStatefulPromptAssemblerTests: XCTestCase {
             prompt?.instructions,
             [
                 "GLOBAL_PROMPT",
-                "TEXT_PROMPT",
+                "APPLE_TEXT_PROMPT",
                 "SUMMARY_CHECKPOINT",
                 "If the conversation transcript contradicts the summary, trust the transcript; the summary may be incomplete."
             ]
@@ -318,7 +318,7 @@ final class AppleStatefulPromptAssemblerTests: XCTestCase {
             prompt?.instructions,
             [
                 "GLOBAL_PROMPT",
-                "TEXT_PROMPT",
+                "APPLE_TEXT_PROMPT",
                 "SUMMARY",
                 "If the conversation transcript contradicts the summary, trust the transcript; the summary may be incomplete."
             ]

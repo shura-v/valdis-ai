@@ -144,7 +144,8 @@ private extension AppleSummarizer {
             language: language,
             history: augmentedHistory,
             params: params,
-            config: config
+            config: config,
+            provider: provider
         )
     }
 

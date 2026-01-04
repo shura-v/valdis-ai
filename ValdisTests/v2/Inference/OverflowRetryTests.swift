@@ -66,7 +66,7 @@ final class OverflowRetryTests: XCTestCase {
         )
         XCTAssertEqual(systemPrompts, [
             PromptChunk(role: .system, content: "GLOBAL_PROMPT"),
-            PromptChunk(role: .system, content: "TEXT_PROMPT")
+            PromptChunk(role: .system, content: "APPLE_TEXT_PROMPT")
         ])
 
         let instructions = await runner.makeInstructions(
@@ -77,7 +77,7 @@ final class OverflowRetryTests: XCTestCase {
             instructions,
             [
                 "GLOBAL_PROMPT",
-                "TEXT_PROMPT",
+                "APPLE_TEXT_PROMPT",
                 "SUMMARY_NEW",
                 "If the conversation transcript contradicts the summary, trust the transcript; the summary may be incomplete."
             ]
@@ -313,7 +313,7 @@ final class OverflowRetryTests: XCTestCase {
             ensured,
             [
                 "GLOBAL_PROMPT",
-                "TEXT_PROMPT",
+                "APPLE_TEXT_PROMPT",
                 "SUMMARY_LIVE",
                 "If the conversation transcript contradicts the summary, trust the transcript; the summary may be incomplete."
             ]

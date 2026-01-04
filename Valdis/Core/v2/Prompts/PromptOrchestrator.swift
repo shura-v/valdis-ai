@@ -66,12 +66,14 @@ struct PromptOrchestrator: Sendable {
         language: String,
         history: [MessageSnapshot],
         params: LLMParams?,
-        config: PromptOrchestratorConfig
+        config: PromptOrchestratorConfig,
+        provider: ProviderSnapshot? = nil
     ) async -> PromptEnvelope {
         let systemPrompts = makeSystemPrompts(
             mode: mode,
             language: language,
-            userCustomPrompt: params?.userCustomPrompt
+            userCustomPrompt: params?.userCustomPrompt,
+            provider: provider
         )
         let trailingPrompt = trailingPromptChunk(
             mode: mode,
@@ -201,7 +203,8 @@ extension PromptOrchestrator {
     func makeSystemPrompts(
         mode: PromptMode,
         language: String,
-        userCustomPrompt: String?
+        userCustomPrompt: String?,
+        provider: ProviderSnapshot?
     ) -> [PromptChunk] {
         var prompts: [PromptChunk] = []
 
@@ -209,7 +212,7 @@ extension PromptOrchestrator {
             prompts.append(PromptChunk(role: .system, content: global))
         }
 
-        if let modePrompt = modePrompt(mode: mode, language: language) {
+        if let modePrompt = modePrompt(mode: mode, language: language, provider: provider) {
             prompts.append(PromptChunk(role: .system, content: modePrompt))
         }
 
@@ -221,9 +224,12 @@ extension PromptOrchestrator {
         return prompts
     }
 
-    func modePrompt(mode: PromptMode, language: String) -> String? {
+    func modePrompt(mode: PromptMode, language: String, provider: ProviderSnapshot?) -> String? {
         switch mode {
         case .text:
+            if provider?.kind == .apple {
+                return sanitized(promptTemplates.appleTextPrompt(language))
+            }
             return sanitized(promptTemplates.textPrompt(language))
         case .voice:
             return sanitized(promptTemplates.voicePrompt(language))
