@@ -1,5 +1,5 @@
 {
-  "originHash" : "e16b8a89eee96e50d9ee18d98b0406e9709738fc4c93874de3a282a1911d7438",
+  "originHash" : "9f8323f5d8f493b821ecbcc8c90a08da573b3c6cd62033297e75f270be3625de",
   "pins" : [
     {
       "identity" : "async-http-client",
@@ -395,6 +395,15 @@
       "state" : {
         "revision" : "d363e83a77bafe144808a3d01556139fe67cd8bc",
         "version" : "1.1.2"
+      }
+    },
+    {
+      "identity" : "textual",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/gonzalezreal/textual",
+      "state" : {
+        "revision" : "675933ec315767ad3deacff33fcc46eb2b25ae4c",
+        "version" : "0.1.1"
       }
     },
     {
