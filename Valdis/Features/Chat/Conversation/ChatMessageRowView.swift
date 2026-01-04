@@ -92,7 +92,7 @@ struct ChatMessageRowView: View {
     private var messageContent: some View {
         switch message.role {
         case .assistant:
-            StructuredMarkdown(markdown: message.text)
+            MarkdownText(message.text)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
         case .user:
@@ -102,7 +102,7 @@ struct ChatMessageRowView: View {
                 Spacer()
 
                 VStack {
-                    StructuredMarkdown(markdown: message.text)
+                    MarkdownText(message.text)
                         .padding(.vertical, 10)
                         .padding(.horizontal, 16)
                         .background(
