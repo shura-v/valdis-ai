@@ -57,6 +57,7 @@ struct ChatConversationStatusIndicator: View {
                 Text(text)
                     .font(.system(size: 15))
                     .foregroundStyle(color)
+                    .textSelection(.enabled)
 
                 if let retryAction {
                     Button(action: retryAction) {
