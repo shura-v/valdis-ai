@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		BF0B08C82F0DA1340024FAE0 /* OpenAI in Frameworks */ = {isa = PBXBuildFile; productRef = BF0B08C72F0DA1340024FAE0 /* OpenAI */; };
 		BF0BA9342E7F0B6500DCC37D /* WhisperKit in Frameworks */ = {isa = PBXBuildFile; productRef = BF0BA9332E7F0B6500DCC37D /* WhisperKit */; };
 		BF0BA93A2E7F0BF500DCC37D /* Vapor in Frameworks */ = {isa = PBXBuildFile; productRef = BF0BA9392E7F0BF500DCC37D /* Vapor */; };
 		BF30B0D82EFD2C4F007C4ABC /* ValdisRealityContent in Frameworks */ = {isa = PBXBuildFile; productRef = BF30B0D72EFD2C4F007C4ABC /* ValdisRealityContent */; };
@@ -82,6 +83,7 @@
 			files = (
 				BF3EF8432EDB946F0022B306 /* TikTokenSwift in Frameworks */,
 				BFDF16D42EA3B18100E5B2EB /* ComposableArchitecture in Frameworks */,
+				BF0B08C82F0DA1340024FAE0 /* OpenAI in Frameworks */,
 				BF30B0D82EFD2C4F007C4ABC /* ValdisRealityContent in Frameworks */,
 				BF0BA93A2E7F0BF500DCC37D /* Vapor in Frameworks */,
 				BF0BA9342E7F0B6500DCC37D /* WhisperKit in Frameworks */,
@@ -157,6 +159,7 @@
 				BF3EF8422EDB946F0022B306 /* TikTokenSwift */,
 				BF30B0D72EFD2C4F007C4ABC /* ValdisRealityContent */,
 				BF89E6762F09F2E3005B0A7D /* Textual */,
+				BF0B08C72F0DA1340024FAE0 /* OpenAI */,
 			);
 			productName = Valdis;
 			productReference = BF2078EC2E2BC46200801105 /* Valdis.app */;
@@ -244,6 +247,7 @@
 				BF3EF8412EDB946F0022B306 /* XCRemoteSwiftPackageReference "TikTokenSwift" */,
 				BF30B0D62EFD2C4F007C4ABC /* XCLocalSwiftPackageReference "Packages/ValdisRealityContent" */,
 				BF89E6752F09F2E3005B0A7D /* XCRemoteSwiftPackageReference "textual" */,
+				BF0B08C62F0DA1340024FAE0 /* XCRemoteSwiftPackageReference "OpenAI" */,
 			);
 			preferredProjectObjectVersion = 90;
 			productRefGroup = BF2078ED2E2BC46200801105 /* Products */;
@@ -716,6 +720,14 @@
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCRemoteSwiftPackageReference section */
+		BF0B08C62F0DA1340024FAE0 /* XCRemoteSwiftPackageReference "OpenAI" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/MacPaw/OpenAI.git";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 0.4.7;
+			};
+		};
 		BF0BA9322E7F0B6500DCC37D /* XCRemoteSwiftPackageReference "WhisperKit" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/argmaxinc/WhisperKit.git";
@@ -767,6 +779,11 @@
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		BF0B08C72F0DA1340024FAE0 /* OpenAI */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = BF0B08C62F0DA1340024FAE0 /* XCRemoteSwiftPackageReference "OpenAI" */;
+			productName = OpenAI;
+		};
 		BF0BA9332E7F0B6500DCC37D /* WhisperKit */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = BF0BA9322E7F0B6500DCC37D /* XCRemoteSwiftPackageReference "WhisperKit" */;

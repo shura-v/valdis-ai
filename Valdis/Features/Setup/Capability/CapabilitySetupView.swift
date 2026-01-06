@@ -355,8 +355,7 @@ extension CapabilitySetupView {
     fileprivate var ollamaFooter: some View {
         let appName = AppEnvironment.shared.appName
         return SetupFooterView {
-            SetupFooterText("\(appName) needs an OpenAI-compatible API server.")
-            SetupFooterText("Today, \(appName) supports Ollama.")
+            SetupFooterText("Requires Ollama running locally or on your network.")
             #if os(macOS)
                 SetupFooterText("On this Mac: install and run Ollama, then press “Poke”.")
             #endif
