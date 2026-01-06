@@ -18,7 +18,8 @@ let package = Package(
         .package(url: "https://github.com/vapor/vapor.git", from: "4.117.0"),
         .package(url: "https://github.com/argmaxinc/WhisperKit.git", from: "0.15.0"),
         .package(url: "https://github.com/lawallet/TikTokenSwift", branch: "main"),
-        .package(url: "https://github.com/gonzalezreal/textual", from: "0.1.1")
+        .package(url: "https://github.com/gonzalezreal/textual", from: "0.1.1"),
+        .package(url: "https://github.com/MacPaw/OpenAI.git", from: "0.4.7")
     ],
     targets: [
         .target(
@@ -29,7 +30,8 @@ let package = Package(
                 .product(name: "Vapor", package: "vapor"),
                 .product(name: "WhisperKit", package: "whisperkit"),
                 .product(name: "TikTokenSwift", package: "tiktokenswift"),
-                .product(name: "Textual", package: "textual")
+                .product(name: "Textual", package: "textual"),
+                .product(name: "OpenAI", package: "openai")
             ],
             path: "Valdis",
             exclude: [
