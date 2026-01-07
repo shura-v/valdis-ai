@@ -23,6 +23,7 @@ struct ContextBudgetControl: View {
             Text("Limits how much chat history is included with each request.")
             Text("More memory can improve continuity, but may be slower or cost more.")
         }
+        .frame(maxWidth: 280)
         .padding(16)
     }
 
