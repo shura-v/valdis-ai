@@ -15,6 +15,7 @@ Bootstrap & storage
 Capability wiring
 - `LlmCapabilityFactory.live` already maps `.openAICompatible` to `OpenAICompatibleLlmCapability`; no extra factory changes are needed beyond having a seeded `ProviderSnapshot` with the correct `openAICompatibleKind`, base URL + path, and a stored bearer token.
 - `OpenAICompatibleLlmCapability` builds an `OpenAI.Configuration` from the snapshot. Keep the path in the base URL; only bearer auth is supported. Parsing is relaxed automatically for `openrouter`.
+- Parsing options: any `openAICompatibleKind` other than `openai` must set `Configuration.parsingOptions = .relaxed`; keep `openai` on strict parsing.
 
 Setup UI
 - `CapabilitySetupFeature` drives `.openAICompatible` mode; the form lives in `OpenAICompatibleSetupFeature/View`. It expects: existing provider instance id/kind, base URL/path from defaults, and a bearer key entered by the user. Context budget uses the shared LLM slider bounds.
