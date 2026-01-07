@@ -174,18 +174,18 @@ struct OllamaModelSetupView: View {
             Slider(
                 value: Binding(
                     get: { Double(store.contextSliderValue) },
-                    set: { store.send(.updateContextWindowTokens(Int($0.rounded()))) }
+                    set: { store.send(.updateContextBudgetTokens(Int($0.rounded()))) }
                 ),
                 in: Double(
-                    LLMSelectionFeature.State.minContextWindowTokens
-                )...Double(LLMSelectionFeature.State.maxContextWindowTokens),
+                    LLMSelectionFeature.State.minContextBudgetTokens
+                )...Double(LLMSelectionFeature.State.maxContextBudgetTokens),
                 step: Double(LLMSelectionFeature.State.contextWindowStep),
                 label: {
                     Text("Context length")
                 },
                 onEditingChanged: { isEditing in
                     if !isEditing {
-                        store.send(.commitContextWindowTokens)
+                        store.send(.commitContextBudgetTokens)
                     }
                 }
             )
@@ -211,6 +211,8 @@ struct OllamaModelSetupView: View {
         switch providerKind {
         case .ollama:
             return "No response from your llama. Maybe it’s chewing grass… 🦙🌱 \(message)"
+        case .openAICompatible:
+            return "No response from your provider. \(message)"
         case .apple:
             if showsAppleIntelligenceHelp {
                 return Self.appleIntelligenceHelpMessage
@@ -227,6 +229,8 @@ struct OllamaModelSetupView: View {
         switch providerKind {
         case .ollama:
             return "Try `ollama pull` and press Refresh."
+        case .openAICompatible:
+            return "No models available yet. Please check API key."
         case .apple:
             return "No Apple Foundation models available yet. Try Refresh."
         case .serverBacked:

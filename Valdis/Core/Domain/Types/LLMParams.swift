@@ -7,14 +7,14 @@
 import Foundation
 
 struct LLMParams: Codable, Equatable, Sendable {
-    var contextWindowTokens: Int?
+    var contextBudgetTokens: Int?
     var userCustomPrompt: String?
 
     init(
-        contextWindowTokens: Int? = nil,
+        contextBudgetTokens: Int? = nil,
         userCustomPrompt: String? = nil
     ) {
-        self.contextWindowTokens = contextWindowTokens
+        self.contextBudgetTokens = contextBudgetTokens
         self.userCustomPrompt = userCustomPrompt
     }
 }

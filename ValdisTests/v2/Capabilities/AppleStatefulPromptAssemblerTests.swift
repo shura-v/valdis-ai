@@ -12,7 +12,7 @@ final class AppleStatefulPromptAssemblerTests: XCTestCase {
         let capture = SummaryCapture()
         let promptOrchestrator = PromptOrchestrator(promptTemplates: .testValue)
         let promptConfigResolver: @Sendable (_ provider: ProviderSnapshot?, _ params: LLMParams?) -> PromptOrchestratorConfig? = { _, _ in
-            PromptOrchestratorConfig(contextWindowTokens: 1024)
+            PromptOrchestratorConfig(contextBudgetTokens: 1024)
         }
         let summarizer = AppleSummarizer(
             promptOrchestrator: promptOrchestrator,
@@ -92,7 +92,7 @@ final class AppleStatefulPromptAssemblerTests: XCTestCase {
         let counter = CancellationRecorder()
         let promptOrchestrator = PromptOrchestrator(promptTemplates: .testValue)
         let promptConfigResolver: @Sendable (_ provider: ProviderSnapshot?, _ params: LLMParams?) -> PromptOrchestratorConfig? = { _, _ in
-            PromptOrchestratorConfig(contextWindowTokens: 1024)
+            PromptOrchestratorConfig(contextBudgetTokens: 1024)
         }
         let summarizer = AppleSummarizer(
             promptOrchestrator: promptOrchestrator,
@@ -158,7 +158,7 @@ final class AppleStatefulPromptAssemblerTests: XCTestCase {
         let summarizeCalls = CancellationRecorder()
         let promptOrchestrator = PromptOrchestrator(promptTemplates: .testValue)
         let promptConfigResolver: @Sendable (_ provider: ProviderSnapshot?, _ params: LLMParams?) -> PromptOrchestratorConfig? = { _, _ in
-            PromptOrchestratorConfig(contextWindowTokens: 1024)
+            PromptOrchestratorConfig(contextBudgetTokens: 1024)
         }
         let summarizer = AppleSummarizer(
             promptOrchestrator: promptOrchestrator,
@@ -228,7 +228,7 @@ final class AppleStatefulPromptAssemblerTests: XCTestCase {
         let assembler = AppleStatefulPromptAssembler(
             runtimeStore: runtimeStore,
             promptOrchestrator: .init(promptTemplates: .testValue),
-            promptConfigResolver: { _, _ in PromptOrchestratorConfig(contextWindowTokens: 1024) },
+            promptConfigResolver: { _, _ in PromptOrchestratorConfig(contextBudgetTokens: 1024) },
             languageResolver: { "en" }
         )
 
@@ -253,7 +253,7 @@ final class AppleStatefulPromptAssemblerTests: XCTestCase {
         let assembler = AppleStatefulPromptAssembler(
             runtimeStore: runtimeStore,
             promptOrchestrator: .init(promptTemplates: .testValue),
-            promptConfigResolver: { _, _ in PromptOrchestratorConfig(contextWindowTokens: 1024) },
+            promptConfigResolver: { _, _ in PromptOrchestratorConfig(contextBudgetTokens: 1024) },
             languageResolver: { "en" }
         )
 
@@ -276,7 +276,7 @@ final class AppleStatefulPromptAssemblerTests: XCTestCase {
             promptOrchestrator: .init(promptTemplates: .testValue),
             promptConfigResolver: { _, _ in
                 PromptOrchestratorConfig(
-                    contextWindowTokens: 40,
+                    contextBudgetTokens: 40,
                     tokenizer: .init { _ in 1 }
                 )
             },
@@ -344,7 +344,7 @@ final class AppleStatefulPromptAssemblerTests: XCTestCase {
         let summarizeCalls = CancellationRecorder()
         let promptOrchestrator = PromptOrchestrator(promptTemplates: .testValue)
         let promptConfigResolver: @Sendable (_ provider: ProviderSnapshot?, _ params: LLMParams?) -> PromptOrchestratorConfig? = { _, _ in
-            PromptOrchestratorConfig(contextWindowTokens: 1024)
+            PromptOrchestratorConfig(contextBudgetTokens: 1024)
         }
         let summarizer = AppleSummarizer(
             promptOrchestrator: promptOrchestrator,

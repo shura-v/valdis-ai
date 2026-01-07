@@ -10,17 +10,17 @@ enum PromptConfigResolverFactory {
             let defaultTokens: Int?
             switch provider.kind {
             case .apple:
-                defaultTokens = ProviderDefaults.LLM.Apple.defaultContextWindowTokens
+                defaultTokens = ProviderDefaults.LLM.Apple.defaultContextBudgetTokens
             case .ollama:
-                defaultTokens = ProviderDefaults.LLM.Ollama.defaultContextWindowTokens
+                defaultTokens = ProviderDefaults.LLM.Ollama.defaultContextBudgetTokens
             default:
-                defaultTokens = nil
+                defaultTokens = ProviderDefaults.LLM.safeMinimumContextBudgetTokens
             }
-            guard let resolvedTokens = params?.contextWindowTokens.flatMap({ $0 > 0 ? $0 : nil }) ?? defaultTokens else {
+            guard let resolvedTokens = params?.contextBudgetTokens.flatMap({ $0 > 0 ? $0 : nil }) ?? defaultTokens else {
                 return nil
             }
             return PromptOrchestratorConfig(
-                contextWindowTokens: resolvedTokens,
+                contextBudgetTokens: resolvedTokens,
                 tokenizer: .init { value in
                     await tokenCounter.count(value)
                 }
@@ -38,14 +38,14 @@ struct PromptOrchestratorConfig: Sendable {
         }
     }
 
-    var contextWindowTokens: Int
+    var contextBudgetTokens: Int
     var tokenizer: TokenCounter
 
     init(
-        contextWindowTokens: Int,
+        contextBudgetTokens: Int,
         tokenizer: TokenCounter = .noOp
     ) {
-        self.contextWindowTokens = contextWindowTokens
+        self.contextBudgetTokens = contextBudgetTokens
         self.tokenizer = tokenizer
     }
 }
@@ -304,9 +304,9 @@ extension PromptOrchestrator {
         params: LLMParams?,
         config: PromptOrchestratorConfig
     ) async -> Int? {
-        guard let contextTokens = resolvedContextWindowTokens(
+        guard let contextTokens = resolvedContextBudgetTokens(
             params: params,
-            transportContextTokens: config.contextWindowTokens
+            transportContextTokens: config.contextBudgetTokens
         ), contextTokens > 0 else {
             return nil
         }
@@ -316,11 +316,11 @@ extension PromptOrchestrator {
         return min(padded, contextTokens / 2)
     }
 
-    func resolvedContextWindowTokens(
+    func resolvedContextBudgetTokens(
         params: LLMParams?,
         transportContextTokens: Int
     ) -> Int? {
-        if let override = params?.contextWindowTokens, override > 0 {
+        if let override = params?.contextBudgetTokens, override > 0 {
             return override
         }
         return transportContextTokens > 0 ? transportContextTokens : nil
@@ -333,9 +333,9 @@ extension PromptOrchestrator {
         params: LLMParams?,
         config: PromptOrchestratorConfig
     ) async -> [PromptChunk] {
-        guard let contextTokens = resolvedContextWindowTokens(
+        guard let contextTokens = resolvedContextBudgetTokens(
             params: params,
-            transportContextTokens: config.contextWindowTokens
+            transportContextTokens: config.contextBudgetTokens
         ), contextTokens > 0 else {
             var passthrough = history
             if let trailingPrompt {

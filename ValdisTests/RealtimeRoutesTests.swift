@@ -194,7 +194,7 @@ final class RealtimeRoutesTests: XCTestCase {
             reply_to: UUID(),
             response_id: responseId,
             model: "llama",
-            params: LLMParams(contextWindowTokens: 16)
+            params: LLMParams(contextBudgetTokens: 16)
         )
 
         await system.selection.setProvider(kind: .ollama)
@@ -856,6 +856,8 @@ private final class SelectionHarness {
         switch kind {
         case .ollama:
             return "http://localhost"
+        case .openAICompatible:
+            return ProviderDefaults.LLM.OpenAICompatible.openAIBaseURL
         case .serverBacked:
             return "https://example.invalid"
         case .apple, .whisper:
@@ -1049,7 +1051,7 @@ private func defaultBaseURL(for kind: ProviderKind) -> String {
     switch kind {
     case .serverBacked:
         return "https://example.invalid"
-    case .ollama, .apple, .whisper:
+    case .ollama, .openAICompatible, .apple, .whisper:
         return "http://localhost"
     }
 }

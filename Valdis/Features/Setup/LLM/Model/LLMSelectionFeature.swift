@@ -13,8 +13,8 @@ import Logging
 struct LLMSelectionFeature {
     @ObservableState
     struct State: Equatable {
-        static let minContextWindowTokens = 4_096
-        static let maxContextWindowTokens = 262_144
+        static let minContextBudgetTokens = 4_096
+        static let maxContextBudgetTokens = 262_144
         static let contextWindowStep = 4_096
 
         var instanceId: UUID?
@@ -36,7 +36,7 @@ struct LLMSelectionFeature {
         }
 
         var contextSliderValue: Int {
-            params.contextWindowTokens ?? Self.minContextWindowTokens
+            params.contextBudgetTokens ?? Self.minContextBudgetTokens
         }
 
         var contextLengthDisplay: String {
@@ -48,8 +48,8 @@ struct LLMSelectionFeature {
         }
     }
 
-    private static func sanitizeContextWindowTokens(_ value: Int) -> Int {
-        let clamped = max(State.minContextWindowTokens, min(value, State.maxContextWindowTokens))
+    private static func sanitizeContextBudgetTokens(_ value: Int) -> Int {
+        let clamped = max(State.minContextBudgetTokens, min(value, State.maxContextBudgetTokens))
         let remainder = clamped % State.contextWindowStep
         return clamped - remainder
     }
@@ -60,8 +60,8 @@ struct LLMSelectionFeature {
         case capabilityEntryUpdated(CapabilityStore.State.Entry)
         case refreshModels(forceRefresh: Bool)
         case selectModel(String?)
-        case updateContextWindowTokens(Int)
-        case commitContextWindowTokens
+        case updateContextBudgetTokens(Int)
+        case commitContextBudgetTokens
         case validateSelection
         case response(Response)
     }
@@ -166,9 +166,9 @@ struct LLMSelectionFeature {
             state.params = LLMParams.from(data: selection?.paramsJSON) ?? LLMParams()
             switch entry.provider?.kind {
             case .ollama:
-                state.params.contextWindowTokens = state.params.contextWindowTokens.map(Self.sanitizeContextWindowTokens)
+                state.params.contextBudgetTokens = state.params.contextBudgetTokens.map(Self.sanitizeContextBudgetTokens)
             case .apple:
-                state.params.contextWindowTokens = ProviderDefaults.LLM.Apple.defaultContextWindowTokens
+                state.params.contextBudgetTokens = ProviderDefaults.LLM.Apple.defaultContextBudgetTokens
             default:
                 break
             }
@@ -238,16 +238,16 @@ struct LLMSelectionFeature {
                 .send(.validateSelection)
             )
 
-        case let .updateContextWindowTokens(rawValue):
+        case let .updateContextBudgetTokens(rawValue):
             guard state.provider?.kind == .ollama else { return .none }
-            let sanitized = Self.sanitizeContextWindowTokens(rawValue)
-            if state.params.contextWindowTokens == sanitized {
+            let sanitized = Self.sanitizeContextBudgetTokens(rawValue)
+            if state.params.contextBudgetTokens == sanitized {
                 return .none
             }
-            state.params.contextWindowTokens = sanitized
+            state.params.contextBudgetTokens = sanitized
             return .none
 
-        case .commitContextWindowTokens:
+        case .commitContextBudgetTokens:
             guard
                 let instanceId = state.instanceId,
                 let provider = state.provider,
@@ -255,8 +255,8 @@ struct LLMSelectionFeature {
             else {
                 return .none
             }
-            if state.params.contextWindowTokens == nil {
-                state.params.contextWindowTokens = State.minContextWindowTokens
+            if state.params.contextBudgetTokens == nil {
+                state.params.contextBudgetTokens = State.minContextBudgetTokens
             }
             return runPersistParams(
                 instanceId: instanceId,

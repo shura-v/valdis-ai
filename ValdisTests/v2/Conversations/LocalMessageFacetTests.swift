@@ -240,7 +240,7 @@ final class LocalMessageFacetTests: XCTestCase {
         )
         try await facet.ingest(ingestRequest)
 
-        let responseParams = LLMParams(contextWindowTokens: 8)
+        let responseParams = LLMParams(contextBudgetTokens: 8)
         let startRequest = LocalMessageRequest(
             session: session,
             conversationID: conversationID,

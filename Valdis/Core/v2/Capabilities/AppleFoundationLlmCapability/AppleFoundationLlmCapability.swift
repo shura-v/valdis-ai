@@ -491,7 +491,7 @@ extension AppleFoundationLlmCapability {
 
     static func appleParams(from params: LLMParams?) -> LLMParams {
         var resolved = params ?? LLMParams()
-        resolved.contextWindowTokens = ProviderDefaults.LLM.Apple.defaultContextWindowTokens
+        resolved.contextBudgetTokens = ProviderDefaults.LLM.Apple.defaultContextBudgetTokens
         return resolved
     }
 }

@@ -143,7 +143,7 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             replyToMessageID: messageID,
             items: [ConversationItemsCreateEvent.Item(text: "Hi", id: messageID)],
             modelID: "llama",
-            params: LLMParams(contextWindowTokens: 32_768),
+            params: LLMParams(contextBudgetTokens: 32_768),
             history: history,
             promptEnvelope: envelope
         )

@@ -812,9 +812,9 @@ private extension ChatConversationFeature {
         guard provider.kind == .ollama else { return .accepted }
 
         let params = selectionContext.selection?.params
-        guard let contextTokens = promptOrchestrator.resolvedContextWindowTokens(
+        guard let contextTokens = promptOrchestrator.resolvedContextBudgetTokens(
             params: params,
-            transportContextTokens: ProviderDefaults.LLM.Ollama.defaultContextWindowTokens
+            transportContextTokens: params?.contextBudgetTokens ?? 0
         ), contextTokens > 0 else {
             return .accepted
         }
@@ -827,7 +827,7 @@ private extension ChatConversationFeature {
             await tokenCounter.count(value)
         }
         let config = PromptOrchestratorConfig(
-            contextWindowTokens: contextTokens,
+            contextBudgetTokens: contextTokens,
             tokenizer: tokenizer
         )
 

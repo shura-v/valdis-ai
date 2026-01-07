@@ -11,12 +11,21 @@ enum ProviderDefaults {
         enum Apple {
             static let defaultModelID: String = "apple.default"
             static let defaultModelDisplayName: String = "Default"
-            static let defaultContextWindowTokens: Int = Int(4096 * 0.85)
+            static let defaultContextBudgetTokens: Int = Int(4096 * 0.85)
         }
 
         enum Ollama {
             static let localBaseURL: String = "http://localhost:11434"
-            static let defaultContextWindowTokens: Int = 8 * 1024
+            static let defaultContextBudgetTokens: Int = 8 * 1024
+        }
+
+        enum OpenAICompatible {
+            static let openAIBaseURL: String = "https://api.openai.com/v1"
+            static let openAIBasePath: String = "/v1"
+
+            static let openRouterBaseURL: String = "https://openrouter.ai/api/v1"
+            static let openRouterBasePath: String = "/api/v1"
+            static let attributionURL: String = AppEnvironment.shared.siteURL
         }
 
         enum ServerBacked {
@@ -29,6 +38,6 @@ enum ProviderDefaults {
         }
 
         /// Conservative context window cap to use across providers (driven by Apple limits).
-        static let safeMinimumContextWindowTokens: Int = Apple.defaultContextWindowTokens
+        static let safeMinimumContextBudgetTokens: Int = Apple.defaultContextBudgetTokens
     }
 }
