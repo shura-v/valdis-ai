@@ -38,8 +38,7 @@ struct InitialSetupFeature {
         }
 
         var currentIsValid: Bool {
-            let fallback = currentStep == .llm
-            return stepValidity[currentStep] ?? fallback
+            stepValidity[currentStep] ?? false
         }
     }
 
@@ -88,6 +87,19 @@ struct InitialSetupFeature {
                     state.currentIndex = max(newSteps.count - 1, 0)
                 }
 
+                var validity: [SetupStep: Bool] = [:]
+                for step in newSteps {
+                    switch step {
+                    case .server:
+                        validity[step] = true
+                    case .llm:
+                        validity[step] = false
+                    case .stt, .tts:
+                        validity[step] = true
+                    }
+                }
+                state.stepValidity = validity
+
                 state.navDirection = .forward
                 return .none
 
@@ -133,9 +145,8 @@ private extension InitialSetupFeature {
             let kind = SetupHealthCheckKind(capability: capability)
             let channel = snapshot.channels[kind]
             let isValid = channel.map { $0.issueMessage == nil } ?? false
-            let normalizedValid = (step == .stt || step == .tts) ? true : isValid
-            if state.stepValidity[step] != normalizedValid {
-                state.stepValidity[step] = normalizedValid
+            if state.stepValidity[step] != isValid {
+                state.stepValidity[step] = isValid
             }
         }
     }
