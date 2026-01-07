@@ -49,11 +49,7 @@ struct SetupTabsView: View {
             setupPresentation.handleDismiss()
         }
         .onAppear {
-            store.send(.refreshPreferredStep)
             applyPendingStepIfNeeded()
-        }
-        .onChange(of: appSettingsStore.isLocalRealtimeServerEnabled) { _, _ in
-            store.send(.refreshPreferredStep)
         }
         .onChange(of: setupPresentation.pendingStep) { _, _ in
             applyPendingStepIfNeeded()
