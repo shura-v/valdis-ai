@@ -38,7 +38,8 @@ struct InitialSetupFeature {
         }
 
         var currentIsValid: Bool {
-            stepValidity[currentStep] ?? false
+            let fallback = currentStep == .llm
+            return stepValidity[currentStep] ?? fallback
         }
     }
 
@@ -132,8 +133,9 @@ private extension InitialSetupFeature {
             let kind = SetupHealthCheckKind(capability: capability)
             let channel = snapshot.channels[kind]
             let isValid = channel.map { $0.issueMessage == nil } ?? false
-            if state.stepValidity[step] != isValid {
-                state.stepValidity[step] = isValid
+            let normalizedValid = (step == .stt || step == .tts) ? true : isValid
+            if state.stepValidity[step] != normalizedValid {
+                state.stepValidity[step] = normalizedValid
             }
         }
     }
