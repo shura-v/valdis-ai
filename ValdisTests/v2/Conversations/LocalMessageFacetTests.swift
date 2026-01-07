@@ -920,7 +920,7 @@ private struct TestLlmCapability: LlmCapability {
     var modelProvisioning: ModelProvisioning? { nil }
     var conversationsFacet: LlmConversationsFacet? { nil }
 
-    func listModels(_ request: LlmModelListRequest) async throws -> [String] {
+    func listModels(_ request: LlmModelListRequest) async throws -> [LlmModel] {
         _ = request
         return []
     }

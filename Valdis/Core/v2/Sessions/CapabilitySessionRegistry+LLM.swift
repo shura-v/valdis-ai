@@ -156,11 +156,11 @@ extension CapabilitySessionRegistry {
                 "LLM handshake marking connection ready",
                 metadata: ["providerID": .string(snapshot.id.uuidString)]
             )
-            let inventory = models.map { modelID in
+            let inventory = models.map { model in
                 CapabilityInventoryItem.llmModel(
-                    id: modelID,
-                    displayName: displayNameForLlmModel(
-                        modelID,
+                    id: model.id,
+                    displayName: model.displayName ?? displayNameForLlmModel(
+                        model.id,
                         provider: snapshot
                     )
                 )

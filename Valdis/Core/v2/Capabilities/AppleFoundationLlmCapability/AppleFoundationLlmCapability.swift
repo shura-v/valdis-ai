@@ -61,7 +61,7 @@ final actor AppleFoundationLlmCapability: StatefulLlmCapability, SummarizingLlmC
     nonisolated var modelProvisioning: ModelProvisioning? { nil }
     nonisolated var conversationsFacet: LlmConversationsFacet? { NoopConversationsFacet() }
 
-    nonisolated func listModels(_ request: LlmModelListRequest) async throws -> [String] {
+    nonisolated func listModels(_ request: LlmModelListRequest) async throws -> [LlmModel] {
         try await performListModels(request)
     }
 
@@ -396,7 +396,7 @@ final actor AppleFoundationLlmCapability: StatefulLlmCapability, SummarizingLlmC
 }
 
 extension AppleFoundationLlmCapability {
-    func performListModels(_ request: LlmModelListRequest) async throws -> [String] {
+    func performListModels(_ request: LlmModelListRequest) async throws -> [LlmModel] {
         try Task.checkCancellation()
         let context = LogMetadataContext(snapshot: snapshot)
         logger.debug(
@@ -412,7 +412,12 @@ extension AppleFoundationLlmCapability {
             if Self.isLanguageValidationEnabled {
                 try await validateLanguageSupport(using: model, context: context)
             }
-            return [ProviderDefaults.LLM.Apple.defaultModelID]
+            return [
+                LlmModel(
+                    id: ProviderDefaults.LLM.Apple.defaultModelID,
+                    displayName: ProviderDefaults.LLM.Apple.defaultModelDisplayName
+                )
+            ]
         case .unavailable(let reason):
             let description = String(describing: reason)
             logger.info(

@@ -771,8 +771,8 @@ private struct TestLlmCapability: LlmCapability {
 
     var models: [String]
 
-    func listModels(_ request: LlmModelListRequest) async throws -> [String] {
-        models
+    func listModels(_ request: LlmModelListRequest) async throws -> [LlmModel] {
+        models.map { LlmModel(id: $0) }
     }
 
     func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
@@ -1085,8 +1085,8 @@ private struct IntegrationTestLlmCapability: LlmCapability {
 
     let handler: IntegrationTestLlmCapabilityHandler
 
-    func listModels(_ request: LlmModelListRequest) async throws -> [String] {
-        ["integration-model"]
+    func listModels(_ request: LlmModelListRequest) async throws -> [LlmModel] {
+        [LlmModel(id: "integration-model")]
     }
 
     func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
