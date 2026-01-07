@@ -1,3 +1,8 @@
+## 2026-01-07 20:30 – Anthropic Claude provider
+- Added Anthropic LLM provider defaults (base URL/models), seeding, and dedicated setup flow with Claude key link.
+- New Anthropic capability wraps SwiftAnthropic Messages API with logging and model listing; factory/routes now handle the kind and skip missing credentials.
+- Added coverage for Anthropic seeding/skip logic and updated OpenAI-compatible tests; all tests pass (3 Apple Intelligence skips).
+
 ## 2026-01-07 19:30 – DeepSeek OpenAI-compatible seed
 - Added DeepSeek defaults (`openAICompatibleKind = "deepseek"`) with base URL, bearer auth, and automatic seeding alongside OpenAI/OpenRouter.
 - OpenAI-compatible setup now picks base URLs via kind mapping and shows DeepSeek-specific footer copy; parsing options relax for any non-OpenAI kind.
