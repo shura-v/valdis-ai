@@ -1,5 +1,5 @@
 //
-//  ContextBudgetControl.swift
+//  PromptTokensControl.swift
 //  Valdis
 //
 //  Created by OpenAI Assistant on 2026-01-07.
@@ -7,7 +7,7 @@
 
 import SwiftUI
 
-struct ContextBudgetControl: View {
+struct PromptTokensControl: View {
     @Binding var value: Int
     var min: Int
     var max: Int
@@ -20,11 +20,11 @@ struct ContextBudgetControl: View {
 
     var helpContent: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Limits how much chat history is included with each request.")
+            Text("Caps how many tokens of instructions and history we send with each request.")
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
 
-            Text("More memory can improve continuity, but may be slower or cost more.")
+            Text("Higher values keep more context but may be slower or cost more.")
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -38,7 +38,7 @@ struct ContextBudgetControl: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
                 HStack(spacing: 6) {
-                    Text("Conversation memory")
+                    Text("Max prompt tokens")
                     Button {
                         showingHelp.toggle()
                     } label: {

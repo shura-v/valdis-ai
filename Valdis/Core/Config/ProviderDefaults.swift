@@ -10,7 +10,7 @@ enum ProviderDefaults {
         enum Apple {
             static let defaultModelID: String = "apple.default"
             static let defaultModelDisplayName: String = "Default"
-            static let defaultContextBudgetTokens: Int = Int(4096 * 0.75)
+            static let defaultMaxPromptTokens: Int = Int(4096 * 0.75)
             #if os(macOS)
                 static let unavailableErrorMessage: String =
                     "Apple Intelligence is taking a nap — turn it on in System Settings and try again"
@@ -26,7 +26,7 @@ enum ProviderDefaults {
             #else
                 static let localBaseURL: String = ""
             #endif
-            static let defaultContextBudgetTokens: Int = 8 * 1024
+            static let defaultMaxPromptTokens: Int = 8 * 1024
             static let maxOutputTokens: Int = 5_000
         }
 
@@ -35,7 +35,7 @@ enum ProviderDefaults {
 
             static let openRouterBaseURL: String = "https://openrouter.ai/api/v1"
             static let deepSeekBaseURL: String = "https://api.deepseek.com"
-            static let defaultContextBudgetTokens: Int = Ollama.defaultContextBudgetTokens
+            static let defaultMaxPromptTokens: Int = Ollama.defaultMaxPromptTokens
             static let attributionURL: String = AppEnvironment.shared.siteURL
             static let maxOutputTokens: Int = 5_000
 
@@ -53,7 +53,7 @@ enum ProviderDefaults {
 
         enum Anthropic {
             static let baseURL: String = "https://api.anthropic.com"
-            static let defaultContextBudgetTokens: Int = safeMinimumContextBudgetTokens
+            static let defaultMaxPromptTokens: Int = safeMinimumPromptTokens
             static let defaultModel: String = "claude-3-5-sonnet-latest"
             static let models: [String] = [
                 "claude-3-5-sonnet-latest",
@@ -72,7 +72,7 @@ enum ProviderDefaults {
             static let websocketMaxFrameSizeBytes: Int = 950 * 1024
         }
 
-        /// Conservative context budget cap to use across providers (driven by Apple limits).
-        static let safeMinimumContextBudgetTokens: Int = Apple.defaultContextBudgetTokens
+        /// Conservative prompt token cap to use across providers (driven by Apple limits).
+        static let safeMinimumPromptTokens: Int = Apple.defaultMaxPromptTokens
     }
 }
