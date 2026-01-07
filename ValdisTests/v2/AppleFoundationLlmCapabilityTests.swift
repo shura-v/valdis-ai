@@ -40,6 +40,8 @@ final class AppleFoundationLlmCapabilityTests: XCTestCase {
     }
 
     func testSendTurnFailsWithEmptyPrompt() async throws {
+        try requireAppleIntelligence()
+
         let fixedDate = Date(timeIntervalSince1970: 0)
         let snapshot = ProviderSnapshot(
             id: UUID(),
@@ -83,6 +85,8 @@ final class AppleFoundationLlmCapabilityTests: XCTestCase {
     }
 
     func testSendTurnCompletes() async throws {
+        try requireAppleIntelligence()
+
         let fixedDate = Date(timeIntervalSince1970: 0)
         let capability = AppleFoundationLlmCapability(
             snapshot: ProviderSnapshot(
@@ -117,6 +121,8 @@ final class AppleFoundationLlmCapabilityTests: XCTestCase {
     }
 
     func testEnsureSessionStoresInstructionsAndHistory() async throws {
+        try requireAppleIntelligence()
+
         let conversationID = UUID()
         let runtimeStore = ConversationRuntimeStore()
         let capability = AppleFoundationLlmCapability(
@@ -171,5 +177,14 @@ final class AppleFoundationLlmCapabilityTests: XCTestCase {
             envelope.history,
             [PromptChunk(role: .user, content: "OnlyUser")]
         )
+    }
+
+    private func requireAppleIntelligence(
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) throws {
+        if case let .unavailable(reason) = SystemLanguageModel.default.availability {
+            throw XCTSkip("Apple Intelligence unavailable: \(reason)", file: file, line: line)
+        }
     }
 }

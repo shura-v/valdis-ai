@@ -297,6 +297,7 @@ private extension OllamaLlmCapability {
                     }
 
                     let chatOptions = Self.makeChatOptions(
+                        // TODO: propagate num_ctx once exposed in Ollama settings; keep it nil for now to avoid leaking internal budgets.
                         contextTokens: nil,
                         numKeepTokens: promptEnvelope.numKeepTokens
                     )
@@ -444,7 +445,8 @@ extension OllamaLlmCapability: SummarizingLlmCapability {
 
         let messages = promptBuilder.makeMessages(envelope: promptEnvelope)
         let chatOptions = Self.makeChatOptions(
-            contextTokens: ProviderDefaults.LLM.safeMinimumContextBudgetTokens,
+            // TODO: propagate num_ctx once exposed in Ollama settings; keep it nil for now to avoid leaking internal budgets.
+            contextTokens: nil,
             numKeepTokens: promptEnvelope.numKeepTokens
         )
         let chatPayload = ChatRequest(
@@ -524,11 +526,11 @@ private extension OllamaLlmCapability {
         contextTokens: Int?,
         numKeepTokens: Int?
     ) -> ChatOptions? {
-        if numKeepTokens == nil {
+        if contextTokens == nil, numKeepTokens == nil {
             return nil
         }
         return ChatOptions(
-            num_ctx: nil,
+            num_ctx: contextTokens,
             num_keep: numKeepTokens
         )
     }

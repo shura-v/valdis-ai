@@ -1,3 +1,9 @@
+## 2026-01-07 16:30 – Setup tabs badges & Ollama options
+- SetupTabsView now uses SwiftUI `Tab(title:systemImage:value:)` with conditional badge-based issue indicators and shared tab builder; onboarding keeps STT/TTS always valid despite snapshot churn.
+- Removed unused SetupTabs preferredStep helper and rewrote tests to assert channel status mapping and reducer updates.
+- Ollama chat requests stop sending `num_ctx` (only `num_keep` remains); test coverage adjusted.
+- Apple Foundation capability tests now skip when Apple Intelligence is unavailable instead of failing the suite.
+
 ## 2026-01-07 02:40 – LLM setup UI + keyboard polish
 - Unified LLM resource setup into a shared “Summon your llama” section with a reusable conversation-memory control (tokens) and a provider-agnostic missing-model warning; server-backed payload limit now lives alongside model/memory instead of the provider form.
 - OpenAI-compatible setup gains the conversation-memory slider; server-backed/initial setup footers and chevrons hide when the keyboard is shown; setup forms on iOS now allow interactive swipe-to-dismiss keyboard.

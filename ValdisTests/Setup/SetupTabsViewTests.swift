@@ -1,79 +1,71 @@
 @testable import Valdis
+import ComposableArchitecture
 import XCTest
 
 @MainActor
 final class SetupTabsViewTests: XCTestCase {
-    func testPreferredStepPrefersLLMWhenInvalid() {
-        let steps: [SetupStep] = [.server, .llm, .stt, .tts]
-        let statuses = self.statuses(
+    func testStatusesMapsChannelResources() {
+        let snapshot = self.snapshot(
             llm: .missing("selection"),
-            stt: .missing("pending"),
-            tts: .missing("pending")
-        )
-
-        let result = SetupTabsFeature.preferredStep(steps: steps, statuses: statuses, fallback: .server)
-        XCTAssertEqual(result, .llm)
-    }
-
-    func testPreferredStepPrefersSTTWhenLLMValid() {
-        let steps: [SetupStep] = [.server, .llm, .stt, .tts]
-        let statuses = self.statuses(
-            llm: .ok,
-            stt: .missing("pending"),
-            tts: .missing("pending")
-        )
-
-        let result = SetupTabsFeature.preferredStep(steps: steps, statuses: statuses, fallback: .server)
-        XCTAssertEqual(result, .stt)
-    }
-
-    func testPreferredStepPrefersTTSWhenOthersValid() {
-        let steps: [SetupStep] = [.server, .llm, .stt, .tts]
-        let statuses = self.statuses(
-            llm: .ok,
             stt: .ok,
-            tts: .missing("pending")
+            tts: .languageMismatch("lang")
         )
 
-        let result = SetupTabsFeature.preferredStep(steps: steps, statuses: statuses, fallback: .server)
-        XCTAssertEqual(result, .tts)
+        let result = SetupTabsFeature.statuses(from: snapshot)
+        XCTAssertEqual(result[.llm], .missing("selection"))
+        XCTAssertEqual(result[.stt], .ok)
+        XCTAssertEqual(result[.tts], .languageMismatch("lang"))
     }
 
-    func testPreferredStepFallsBackWhenAllValid() {
-        let steps: [SetupStep] = [.server, .llm, .stt, .tts]
-        let statuses = self.statuses(
+    func testSnapshotUpdatedStoresChannelStatuses() async {
+        let store = TestStore(initialState: SetupTabsFeature.State()) {
+            SetupTabsFeature()
+        }
+
+        let snapshot = self.snapshot(
             llm: .ok,
-            stt: .ok,
-            tts: .ok
+            stt: .unavailable("offline"),
+            tts: .missing("install")
         )
 
-        let result = SetupTabsFeature.preferredStep(steps: steps, statuses: statuses, fallback: .stt)
-        XCTAssertEqual(result, .stt)
-    }
-
-    func testPreferredStepUsesFirstWhenFallbackMissing() {
-        let steps: [SetupStep] = [.llm, .stt]
-        let statuses = self.statuses(
-            llm: .ok,
-            stt: .ok,
-            tts: .ok
-        )
-
-        let result = SetupTabsFeature.preferredStep(steps: steps, statuses: statuses, fallback: .server)
-        XCTAssertEqual(result, .llm)
+        await store.send(.snapshotUpdated(snapshot)) {
+            $0.channelStatuses[.llm] = .ok
+            $0.channelStatuses[.stt] = .unavailable("offline")
+            $0.channelStatuses[.tts] = .missing("install")
+        }
     }
 }
 
 private extension SetupTabsViewTests {
-    func statuses(
+    func snapshot(
         llm: SetupAggregator.ChannelStatus,
         stt: SetupAggregator.ChannelStatus,
         tts: SetupAggregator.ChannelStatus
-    ) -> [Capability: SetupAggregator.ChannelStatus] {
-        [
-            .llm: llm,
-            .stt: stt,
-            .tts: tts
-        ]
+    ) -> SetupAggregator.Snapshot {
+        SetupAggregator.Snapshot(
+            channels: [
+                .llm: .init(
+                    kind: .llm,
+                    session: nil,
+                    resourceID: nil,
+                    resource: llm,
+                    params: .ok
+                ),
+                .stt: .init(
+                    kind: .stt,
+                    session: nil,
+                    resourceID: nil,
+                    resource: stt,
+                    params: .ok
+                ),
+                .tts: .init(
+                    kind: .tts,
+                    session: nil,
+                    resourceID: nil,
+                    resource: tts,
+                    params: .ok
+                )
+            ]
+        )
     }
 }
