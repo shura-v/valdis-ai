@@ -13,10 +13,10 @@ enum ProviderDefaults {
             static let defaultContextBudgetTokens: Int = Int(4096 * 0.75)
             #if os(macOS)
                 static let unavailableErrorMessage: String =
-                    "Apple Intelligence is taking a nap — turn it on in System Settings and try again."
+                    "Apple Intelligence is taking a nap — turn it on in System Settings and try again"
             #else
                 static let unavailableErrorMessage: String =
-                    "Apple Intelligence is taking a nap — turn it on in Settings and try again."
+                    "Apple Intelligence is taking a nap — turn it on in Settings and try again"
             #endif
         }
 
