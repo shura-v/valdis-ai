@@ -106,7 +106,7 @@ final class OllamaLlmCapabilityTests: XCTestCase {
                     XCTAssertEqual(payload.messages.first?.role, "system")
                     XCTAssertEqual(payload.messages.first?.content, "GLOBAL_PROMPT")
                     XCTAssertFalse(payload.stream)
-                    XCTAssertEqual(payload.options?.num_ctx, 32_768)
+                    XCTAssertNil(payload.options?.num_ctx)
                     XCTAssertEqual(payload.options?.num_keep, 128)
                     let response = HTTPURLResponse(
                         url: request.url!,

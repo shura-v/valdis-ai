@@ -1451,6 +1451,10 @@ private actor InvocationRecorder<Value: Sendable> {
     func values() -> [Value] {
         storage
     }
+
+    var recordedValues: [Value] {
+        storage
+    }
 }
 
 private actor SessionStateStreamProbe {
