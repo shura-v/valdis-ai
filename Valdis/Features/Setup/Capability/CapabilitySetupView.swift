@@ -423,9 +423,17 @@ extension CapabilitySetupView {
         let isOpenRouter = provider?.baseURL.contains("openrouter") == true
         return SetupFooterView {
             if isOpenRouter {
-                SetupFooterText("OpenRouter is preconfigured. Just add your API key; parsing is already adjusted.")
+                SetupFooterText("OpenRouter is ready. Just add your API key to start chatting.")
+                SetupFooterLink(
+                    title: "Get an OpenRouter API key",
+                    url: URL(string: "https://openrouter.ai")!
+                )
             } else {
-                SetupFooterText("OpenAI is preconfigured. Just add your API key.")
+                SetupFooterText("OpenAI is ready. Just add your API key to start chatting.")
+                SetupFooterLink(
+                    title: "Get an OpenAI API key",
+                    url: URL(string: "https://platform.openai.com")!
+                )
             }
         }
     }
@@ -516,7 +524,7 @@ private struct AppleProviderSection: View {
         case .llm:
             return "Llama is awake and ready 🍏🦙"
         case .tts:
-            return "Apple Speech is ready"
+            return "Text-to-Speech is ready 🍎"
         case .stt:
             return "Apple provider is ready"
         }
@@ -539,7 +547,7 @@ private struct WhisperProviderSection: View {
 
     var body: some View {
         if isConfigured {
-            Text("On-device Whisper is ready")
+            Text("On-device Whisper is ready 🤫")
         } else {
             Text("No Whisper provider found")
                 .foregroundStyle(.secondary)

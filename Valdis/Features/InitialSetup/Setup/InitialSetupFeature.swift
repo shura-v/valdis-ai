@@ -141,6 +141,13 @@ private extension InitialSetupFeature {
 
     func updateStepValidity(state: inout State, snapshot: SetupAggregator.Snapshot) {
         for step in state.steps {
+            switch step {
+            case .stt, .tts:
+                state.stepValidity[step] = true
+                continue
+            case .server, .llm:
+                break
+            }
             guard let capability = step.capability else { continue }
             let kind = SetupHealthCheckKind(capability: capability)
             let channel = snapshot.channels[kind]

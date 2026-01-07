@@ -36,9 +36,9 @@ actor SelectionBootstrapper {
         let hasOpenAISeed = existingOpenAICompatible.contains { $0.params.openAICompatibleKind?.lowercased() == "openai" }
         let hasOpenRouterSeed = existingOpenAICompatible.contains { $0.params.openAICompatibleKind?.lowercased() == "openrouter" }
         #if os(macOS)
-            let requiredKinds: [ProviderKind] = [.ollama, .serverBacked, .apple]
+            let requiredKinds: [ProviderKind] = [.ollama, .apple, .serverBacked]
         #else
-            let requiredKinds: [ProviderKind] = [.serverBacked, .apple]
+            let requiredKinds: [ProviderKind] = [.serverBacked, .apple, .ollama]
         #endif
 
         for kind in requiredKinds where existingKinds.contains(kind) == false {
@@ -118,17 +118,7 @@ actor SelectionBootstrapper {
         guard hasProvider == false else { return }
 
         #if os(macOS)
-            let instanceId: UUID
-            if let existingId = await providerInstanceId(capability: .llm, kind: .ollama) {
-                instanceId = existingId
-            } else {
-                instanceId = await storage.providerInstances.create(
-                    capability: .llm,
-                    providerKind: .ollama,
-                    baseURL: ProviderDefaults.LLM.Ollama.localBaseURL,
-                    authKind: AuthKind.bearer
-                )
-            }
+            guard let instanceId = await providerInstanceId(capability: .llm, kind: .ollama) else { return }
             await storage.applySelection(
                 capability: .llm,
                 providerKind: .ollama,
@@ -138,19 +128,7 @@ actor SelectionBootstrapper {
                 )
             )
         #else
-            let instanceId: UUID
-            if let existingId = await providerInstanceId(capability: .llm, kind: .serverBacked) {
-                instanceId = existingId
-            } else {
-                instanceId = await storage.providerInstances.create(
-                    capability: .llm,
-                    providerKind: .serverBacked,
-                    baseURL: "",
-                    params: ProviderInstanceParams(
-                        realtimePayloadLimitBytes: ProviderDefaults.LLM.ServerBacked.maxPayloadSizeBytes
-                    )
-                )
-            }
+            guard let instanceId = await providerInstanceId(capability: .llm, kind: .serverBacked) else { return }
             await storage.applySelection(
                 capability: .llm,
                 providerKind: .serverBacked,

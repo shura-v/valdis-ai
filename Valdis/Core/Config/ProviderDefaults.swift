@@ -15,7 +15,11 @@ enum ProviderDefaults {
         }
 
         enum Ollama {
+            #if os(macOS)
             static let localBaseURL: String = "http://localhost:11434"
+            #else
+            static let localBaseURL: String = ""
+            #endif
             static let defaultContextBudgetTokens: Int = 8 * 1024
         }
 

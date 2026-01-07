@@ -21,7 +21,8 @@ import Foundation
 /// Принцип работы:
 /// - UI может предзаполнять выбор через LastInstance/LastResource, но RoleSelection меняется
 ///   только по явному действию пользователя (Apply/Start).
-@Model final class RoleSelection {
+@Model
+final class RoleSelection {
     var id: UUID = IdGenerator.null
     var capabilityRaw: String = Capability.llm.rawValue   // одна запись на роль
     var instanceId: UUID = IdGenerator.null                      // ProviderInstance.id
@@ -74,5 +75,48 @@ import Foundation
         self.resourceID = ""
         self.paramsJSON = Data()
         self.touch()
+    }
+}
+
+
+struct RoleSelectionSnapshot<P: Codable & Sendable & Equatable>: Sendable, Equatable {
+    let instanceId: UUID
+    let resourceID: String
+    let params: P?
+    let updatedAt: Date
+
+    init(
+        instanceId: UUID,
+        resourceID: String,
+        params: P?,
+        updatedAt: Date
+    ) {
+        self.instanceId = instanceId
+        self.resourceID = resourceID
+        self.params = params
+        self.updatedAt = updatedAt
+    }
+}
+
+
+struct RoleSelectionRecord: Equatable, Sendable {
+    let capability: Capability
+    let instanceId: UUID
+    let resourceID: String
+    let paramsJSON: Data
+    let updatedAt: Date
+
+    init(
+        capability: Capability,
+        instanceId: UUID,
+        resourceID: String,
+        paramsJSON: Data,
+        updatedAt: Date
+    ) {
+        self.capability = capability
+        self.instanceId = instanceId
+        self.resourceID = resourceID
+        self.paramsJSON = paramsJSON
+        self.updatedAt = updatedAt
     }
 }

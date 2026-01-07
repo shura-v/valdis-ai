@@ -9,9 +9,7 @@ struct InitialSetupView: View {
     private let serverSetupStore: StoreOf<ServerSetupFeature>
     @State private var renderedStep: SetupStep = .server
     @State private var transitionDirection: InitialSetupFeature.State.NavDirection = .forward
-    #if os(iOS)
-        @State private var keyboardVisible = false
-    #endif
+    @State private var keyboardVisible = false
 
     private var stepTransition: AnyTransition {
         switch transitionDirection {
