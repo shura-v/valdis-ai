@@ -488,6 +488,9 @@ extension InferenceRunner {
         if let contextTokens = params.contextBudgetTokens {
             metadata["contextBudgetTokens"] = .stringConvertible(contextTokens)
         }
+        if let maxTokens = params.maxOutputTokens {
+            metadata["maxOutputTokens"] = .stringConvertible(maxTokens)
+        }
         return metadata
     }
 }

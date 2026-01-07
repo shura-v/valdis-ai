@@ -134,7 +134,8 @@ actor SelectionBootstrapper {
                 providerKind: .ollama,
                 instanceId: instanceId,
                 params: LLMParams(
-                    contextBudgetTokens: ProviderDefaults.LLM.Ollama.defaultContextBudgetTokens
+                    contextBudgetTokens: ProviderDefaults.LLM.Ollama.defaultContextBudgetTokens,
+                    maxOutputTokens: ProviderDefaults.LLM.defaultMaxOutputTokens
                 )
             )
         #else
@@ -144,7 +145,8 @@ actor SelectionBootstrapper {
                 providerKind: .serverBacked,
                 instanceId: instanceId,
                 params: LLMParams(
-                    contextBudgetTokens: ProviderDefaults.LLM.Ollama.defaultContextBudgetTokens
+                    contextBudgetTokens: ProviderDefaults.LLM.Ollama.defaultContextBudgetTokens,
+                    maxOutputTokens: ProviderDefaults.LLM.defaultMaxOutputTokens
                 )
             )
         #endif
@@ -224,15 +226,24 @@ actor SelectionBootstrapper {
             defaultTokens = ProviderDefaults.LLM.Ollama.defaultContextBudgetTokens
         }
         let snapshot = await storage.lastResource.snapshot(instanceId: instanceId)
-        let params = snapshot?.decodeParams(LLMParams.self)
-        guard params?.contextBudgetTokens == nil else { return }
+        var params = snapshot?.decodeParams(LLMParams.self) ?? LLMParams()
+        let needsContext = params.contextBudgetTokens == nil
+        let needsOutput = params.maxOutputTokens == nil
+        guard needsContext || needsOutput else { return }
         let resourceID = snapshot?.resourceID ?? ""
+        if params.contextBudgetTokens == nil {
+            params.contextBudgetTokens = defaultTokens
+        }
+        if params.maxOutputTokens == nil {
+            params.maxOutputTokens = params.sanitizedMaxOutputTokens(
+                contextBudgetTokens: params.contextBudgetTokens,
+                defaultContextBudgetTokens: defaultTokens
+            )
+        }
         await storage.lastResource.upsert(
             instanceId: instanceId,
             resourceID: resourceID,
-            params: LLMParams(
-                contextBudgetTokens: defaultTokens
-            )
+            params: params
         )
     }
 }

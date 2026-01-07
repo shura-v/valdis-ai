@@ -13,9 +13,13 @@ import Logging
 struct LLMSelectionFeature {
     @ObservableState
     struct State: Equatable {
-        static let minContextBudgetTokens = 4_096
-        static let maxContextBudgetTokens = 262_144
-        static let contextBudgetStep = 4_096
+        static let minContextBudgetTokens = 4_000
+        static let maxContextBudgetTokens = 250_000
+        static let contextBudgetStep = 1000
+        static let minOutputTokens = LLMParams.minMaxOutputTokens
+        static let defaultOutputTokens = LLMParams.defaultMaxOutputTokens
+        static let maxOutputTokens = LLMParams.maxOutputTokensCap
+        static let outputTokensStep = LLMParams.outputTokensStep
 
         var instanceId: UUID?
         var provider: ProviderSnapshot?
@@ -37,21 +41,55 @@ struct LLMSelectionFeature {
         }
 
         var contextSliderValue: Int {
-            params.contextBudgetTokens ?? Self.minContextBudgetTokens
+            LLMSelectionFeature.sanitizeContextBudgetTokens(params.contextBudgetTokens ?? Self.minContextBudgetTokens)
         }
 
         var contextLengthDisplay: String {
-            "\(contextSliderValue / 1024)k"
+            let kValue = Double(contextSliderValue) / 1_000.0
+            let isFractional = kValue.rounded(.down) != kValue
+            return String(format: isFractional ? "%.2fk" : "%.0fk", kValue)
         }
 
         var isContextSliderEnabled: Bool {
             showsContextControls && instanceId != nil && !isLoading
         }
+
+        var outputTokensSliderValue: Int {
+            LLMSelectionFeature.sanitizeMaxOutputTokens(
+                params.maxOutputTokens ?? Self.defaultOutputTokens,
+                contextBudgetTokens: contextSliderValue
+            )
+        }
+
+        var outputTokensMax: Int {
+            LLMSelectionFeature.maxOutputCeiling(for: contextSliderValue)
+        }
+
+        var isOutputSliderEnabled: Bool {
+            showsContextControls && instanceId != nil && !isLoading
+        }
     }
 
-    private static func sanitizeContextBudgetTokens(_ value: Int) -> Int {
+    static func sanitizeContextBudgetTokens(_ value: Int) -> Int {
         let clamped = max(State.minContextBudgetTokens, min(value, State.maxContextBudgetTokens))
         let remainder = clamped % State.contextBudgetStep
+        return clamped - remainder
+    }
+
+    private static func maxOutputCeiling(for contextBudgetTokens: Int) -> Int {
+        let available = max(State.minOutputTokens, contextBudgetTokens - LLMParams.outputTokensHeadroom)
+        return min(State.maxOutputTokens, available)
+    }
+
+    private static func sanitizeMaxOutputTokens(
+        _ value: Int,
+        contextBudgetTokens: Int
+    ) -> Int {
+        let clamped = max(
+            State.minOutputTokens,
+            min(value, maxOutputCeiling(for: contextBudgetTokens))
+        )
+        let remainder = clamped % State.outputTokensStep
         return clamped - remainder
     }
 
@@ -63,6 +101,8 @@ struct LLMSelectionFeature {
         case selectModel(String?)
         case updateContextBudgetTokens(Int)
         case commitContextBudgetTokens
+        case updateMaxOutputTokens(Int)
+        case commitMaxOutputTokens
         case validateSelection
         case response(Response)
     }
@@ -169,10 +209,16 @@ struct LLMSelectionFeature {
             case .ollama:
                 state.params.contextBudgetTokens = state.params.contextBudgetTokens.map(Self.sanitizeContextBudgetTokens)
             case .apple:
-                state.params.contextBudgetTokens = ProviderDefaults.LLM.Apple.defaultContextBudgetTokens
+                state.params.contextBudgetTokens = Self.sanitizeContextBudgetTokens(
+                    ProviderDefaults.LLM.Apple.defaultContextBudgetTokens
+                )
             default:
                 break
             }
+            state.params.maxOutputTokens = Self.sanitizeMaxOutputTokens(
+                state.params.maxOutputTokens ?? State.defaultOutputTokens,
+                contextBudgetTokens: state.contextSliderValue
+            )
             if previousInstance != nextInstance {
                 state.models = []
             }
@@ -240,25 +286,62 @@ struct LLMSelectionFeature {
             )
 
         case let .updateContextBudgetTokens(rawValue):
-            guard state.provider?.kind == .ollama else { return .none }
+            guard state.showsContextControls else { return .none }
             let sanitized = Self.sanitizeContextBudgetTokens(rawValue)
             if state.params.contextBudgetTokens == sanitized {
                 return .none
             }
             state.params.contextBudgetTokens = sanitized
+            state.params.maxOutputTokens = Self.sanitizeMaxOutputTokens(
+                state.params.maxOutputTokens ?? State.defaultOutputTokens,
+                contextBudgetTokens: sanitized
+            )
             return .none
 
         case .commitContextBudgetTokens:
             guard
                 let instanceId = state.instanceId,
                 let provider = state.provider,
-                provider.kind == .ollama
+                state.showsContextControls
             else {
                 return .none
             }
             if state.params.contextBudgetTokens == nil {
                 state.params.contextBudgetTokens = State.minContextBudgetTokens
             }
+            return runPersistParams(
+                instanceId: instanceId,
+                providerKind: provider.kind,
+                params: state.params
+            )
+
+        case let .updateMaxOutputTokens(rawValue):
+            guard state.showsContextControls else { return .none }
+            let sanitized = Self.sanitizeMaxOutputTokens(
+                rawValue,
+                contextBudgetTokens: state.contextSliderValue
+            )
+            if state.params.maxOutputTokens == sanitized {
+                return .none
+            }
+            state.params.maxOutputTokens = sanitized
+            return .none
+
+        case .commitMaxOutputTokens:
+            guard
+                let instanceId = state.instanceId,
+                let provider = state.provider,
+                state.showsContextControls
+            else {
+                return .none
+            }
+            if state.params.contextBudgetTokens == nil {
+                state.params.contextBudgetTokens = State.minContextBudgetTokens
+            }
+            state.params.maxOutputTokens = Self.sanitizeMaxOutputTokens(
+                state.params.maxOutputTokens ?? State.defaultOutputTokens,
+                contextBudgetTokens: state.contextSliderValue
+            )
             return runPersistParams(
                 instanceId: instanceId,
                 providerKind: provider.kind,

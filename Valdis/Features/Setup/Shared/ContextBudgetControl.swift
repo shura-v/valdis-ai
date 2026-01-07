@@ -21,9 +21,16 @@ struct ContextBudgetControl: View {
     var helpContent: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Limits how much chat history is included with each request.")
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+
             Text("More memory can improve continuity, but may be slower or cost more.")
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
         }
-        .frame(maxWidth: 280)
+        #if os(macOS)
+            .frame(width: 280, alignment: .leading)
+        #endif
         .padding(16)
     }
 
@@ -44,7 +51,7 @@ struct ContextBudgetControl: View {
 
                 Spacer()
 
-                Text("\(value / 1024)k tokens")
+                Text(kDisplay(for: value))
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
             }
@@ -80,5 +87,12 @@ struct ContextBudgetControl: View {
         ) {
             helpContent
         }
+    }
+
+    private func kDisplay(for tokens: Int) -> String {
+        let kValue = Double(tokens) / 1_000.0
+        let isFractional = kValue.rounded(.down) != kValue
+        let format = isFractional ? "%.2fk tokens" : "%.0fk tokens"
+        return String(format: format, kValue)
     }
 }

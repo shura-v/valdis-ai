@@ -1,3 +1,8 @@
+## 2026-01-07 23:20 – LLM max output tokens control
+- Added `maxOutputTokens` to `LLMParams` with setup UI slider (250–2000, default 1000) alongside context memory, persisted per provider.
+- OpenAI-compatible, Anthropic, and Ollama capabilities now send the capped max output tokens (`max_completion_tokens`/`max_tokens`, `max_tokens`, `num_predict`) instead of reusing context budgets.
+- Selection bootstrapping seeds max output defaults; setup flows sanitize stored params, and tests cover the new slider plus Ollama payload.
+
 ## 2026-01-07 22:20 – LLM model inventory display names
 - `listModels` now returns `LlmModel` (id + displayName) across all LLM capabilities; inventory and routing updated accordingly.
 - OpenAI-compatible lists filter to `owned_by == "system"` for OpenAI kind and fetch relaxed provider `name` fields for display labels; Ollama display names include family/size/quantization details.

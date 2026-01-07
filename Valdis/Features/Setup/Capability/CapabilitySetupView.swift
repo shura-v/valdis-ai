@@ -503,16 +503,9 @@ extension CapabilitySetupView {
 
     fileprivate var appleLlmFooter: some View {
         SetupFooterView {
-            SetupFooterText("Apple Foundation models run on this Mac.")
-#if os(macOS)
-            SetupFooterText(
-                "Use Apple Foundation Models for quick, private interactions. For longer chats, switch to an Ollama model (on this device or another Mac) for better continuity."
-            )
-#else
-            SetupFooterText(
-                "Use Apple Foundation Models for quick, private interactions. For longer chats, switch to an Ollama model on your Mac for better continuity."
-            )
-#endif
+            SetupFooterText("Apple Foundation Models support in Valdis is beta.")
+            SetupFooterText("Valdis is still taming the Apple llama 🦙🍏")
+            SetupFooterText("If you’re not sure, use Ollama or an API provider instead.")
         }
     }
 

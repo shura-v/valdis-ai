@@ -187,7 +187,15 @@ struct OpenAICompatibleSetupFeature {
                             providerKind: providerKind,
                             instanceId: instanceId,
                             resourceID: nil,
-                            params: .llm(LLMParams(contextBudgetTokens: contextBudget)),
+                            params: .llm(
+                                LLMParams(
+                                    contextBudgetTokens: contextBudget,
+                                    maxOutputTokens: LLMParams().sanitizedMaxOutputTokens(
+                                        contextBudgetTokens: contextBudget,
+                                        defaultContextBudgetTokens: contextBudget
+                                    )
+                                )
+                            ),
                             clearParams: false
                         )
                     )
