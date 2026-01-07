@@ -43,7 +43,7 @@ final class OllamaLlmCapabilityTests: XCTestCase {
         )
 
         let models = try await capability.listModels(LlmModelListRequest(requestID: UUID()))
-        XCTAssertEqual(models, ["llama", "mistral"])
+        XCTAssertEqual(models.map(\.id), ["llama", "mistral"])
     }
 
     func testCreateResponseReturnsCompletedResult() async throws {

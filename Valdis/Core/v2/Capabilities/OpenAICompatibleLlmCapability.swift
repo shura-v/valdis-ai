@@ -67,7 +67,7 @@ final actor OpenAICompatibleLlmCapability: LlmCapability {
     nonisolated var modelProvisioning: ModelProvisioning? { nil }
     nonisolated var conversationsFacet: LlmConversationsFacet? { NoopConversationsFacet() }
 
-    nonisolated func listModels(_ request: LlmModelListRequest) async throws -> [String] {
+    nonisolated func listModels(_ request: LlmModelListRequest) async throws -> [LlmModel] {
         try await performListModels(request)
     }
 
@@ -81,16 +81,36 @@ final actor OpenAICompatibleLlmCapability: LlmCapability {
 }
 
 private extension OpenAICompatibleLlmCapability {
-    func performListModels(_ request: LlmModelListRequest) async throws -> [String] {
+    func performListModels(_ request: LlmModelListRequest) async throws -> [LlmModel] {
         try Task.checkCancellation()
 
         let client = try makeClient()
         let logger = logger
         let snapshot = snapshot
+        let kind = snapshot.params.openAICompatibleKind?.lowercased() ?? ""
+        let usesRelaxedParsing = Self.parsingOptions(for: kind).contains(.relaxed)
 
         do {
             let result = try await client.models()
-            let models = prioritizeModels(result.data.map(\.id).sorted())
+            let filteredModels: [ModelResult]
+            if kind == "openai" {
+                let systemOnly = result.data.filter { $0.ownedBy == "system" }
+                filteredModels = systemOnly.isEmpty ? result.data : systemOnly
+            } else {
+                filteredModels = result.data
+            }
+
+            let prioritized = prioritizeModels(filteredModels.map(\.id).sorted())
+            let displayNames: [String: String?]
+            if usesRelaxedParsing, let fetched = try? await fetchModelsWithNames(token: resolvedToken()) {
+                displayNames = Dictionary(uniqueKeysWithValues: fetched.map { ($0.id, $0.name) })
+            } else {
+                displayNames = [:]
+            }
+
+            let models = prioritized.map { id in
+                LlmModel(id: id, displayName: displayNames[id] ?? nil)
+            }
             logger.debug(
                 "Listing models",
                 metadata: LogMetadataContext(snapshot: snapshot).metadata([
@@ -325,11 +345,7 @@ private extension OpenAICompatibleLlmCapability {
 
 private extension OpenAICompatibleLlmCapability {
     func makeClient() throws -> OpenAI {
-        let resolvedAuth = try snapshot.authCredentials.resolved(using: keychain)
-        guard case let .bearer(token) = resolvedAuth else {
-            throw ProviderError.operationFailed("Missing API key")
-        }
-
+        let token = try resolvedToken()
         guard let components = URLComponents(string: snapshot.baseURL), let host = components.host else {
             throw URLError(.badURL)
         }
@@ -386,7 +402,62 @@ extension OpenAICompatibleLlmCapability {
     nonisolated static func parsingOptions(for kind: String) -> ParsingOptions {
         kind.lowercased() == "openai" ? [] : .relaxed
     }
+
+    func resolvedToken() throws -> String {
+        let resolvedAuth = try snapshot.authCredentials.resolved(using: keychain)
+        guard case let .bearer(token) = resolvedAuth else {
+            throw ProviderError.operationFailed("Missing API key")
+        }
+        return token
+    }
+
+    private func fetchModelsWithNames(token: String) async throws -> [OpenAIModel] {
+        try Task.checkCancellation()
+
+        let basePath = snapshot.baseURL.nonEmpty ?? ProviderDefaults.LLM.OpenAICompatible.openAIBaseURL
+        var trimmed = basePath.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.hasSuffix("/") {
+            trimmed.removeLast()
+        }
+        guard let url = URL(string: "\(trimmed)/models") else {
+            throw ProviderError.operationFailed("Invalid base URL")
+        }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "content-type")
+        if let referer = AppEnvironment.shared.siteURL.nonEmpty {
+            request.setValue(referer, forHTTPHeaderField: "HTTP-Referer")
+        }
+        if let appTitle = AppEnvironment.shared.appName.nonEmpty {
+            request.setValue(appTitle, forHTTPHeaderField: "X-Title")
+        }
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse else {
+            throw ProviderError.operationFailed("Invalid response")
+        }
+        guard (200..<300).contains(http.statusCode) else {
+            throw ProviderError.operationFailed("Model list failed (\(http.statusCode))")
+        }
+
+        let decoder = JSONDecoder()
+        let decoded = try decoder.decode(OpenAIModelListResponse.self, from: data)
+        return decoded.data
+    }
 }
+
+private struct OpenAIModelListResponse: Decodable, Sendable {
+    struct Model: Decodable, Sendable {
+        let id: String
+        let name: String?
+    }
+
+    let data: [Model]
+}
+
+private typealias OpenAIModel = OpenAIModelListResponse.Model
 
 private extension DecodingError {
     var codingPathDescription: String {

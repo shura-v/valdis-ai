@@ -54,7 +54,16 @@ final actor OllamaLlmCapability: LlmCapability {
     }
 
     private struct TagsResponse: Decodable, Sendable {
-        struct Tag: Decodable, Sendable { let name: String }
+        struct Tag: Decodable, Sendable {
+            struct Details: Decodable, Sendable {
+                let family: String?
+                let parameterSize: String?
+                let quantizationLevel: String?
+            }
+
+            let name: String
+            let details: Details?
+        }
         let models: [Tag]
     }
 
@@ -133,7 +142,7 @@ final actor OllamaLlmCapability: LlmCapability {
     nonisolated var modelProvisioning: ModelProvisioning? { nil }
     nonisolated var conversationsFacet: LlmConversationsFacet? { NoopConversationsFacet() }
 
-    nonisolated func listModels(_ request: LlmModelListRequest) async throws -> [String] {
+    nonisolated func listModels(_ request: LlmModelListRequest) async throws -> [LlmModel] {
         try await performListModels(request)
     }
 
@@ -151,7 +160,7 @@ final actor OllamaLlmCapability: LlmCapability {
 }
 
 private extension OllamaLlmCapability {
-    func performListModels(_ request: LlmModelListRequest) async throws -> [String] {
+    func performListModels(_ request: LlmModelListRequest) async throws -> [LlmModel] {
         try Task.checkCancellation()
         let context = LogMetadataContext(snapshot: snapshot)
         logger.debug("Listing models", metadata: context.metadata())
@@ -171,8 +180,17 @@ private extension OllamaLlmCapability {
             throw URLError(.badServerResponse)
         }
 
-        let decoded = try JSONDecoder().decode(TagsResponse.self, from: data)
-        let models = decoded.models.map(\.name).sorted()
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        let decoded = try decoder.decode(TagsResponse.self, from: data)
+        let models = decoded.models
+            .sorted(by: { $0.name < $1.name })
+            .map { tag in
+                LlmModel(
+                    id: tag.name,
+                    displayName: displayName(for: tag)
+                )
+            }
         logger.debug(
             "Models received",
             metadata: context.metadata([
@@ -180,6 +198,35 @@ private extension OllamaLlmCapability {
             ])
         )
         return models
+    }
+
+    private func displayName(for tag: TagsResponse.Tag) -> String? {
+        guard let details = tag.details else { return nil }
+
+        let family = details.family?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let size = details.parameterSize?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let quant = details.quantizationLevel?.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        var infoParts: [String] = []
+        if let size, size.isEmpty == false {
+            infoParts.append(size)
+        }
+        if let quant, quant.isEmpty == false {
+            infoParts.append(quant)
+        }
+
+        if (family == nil || family?.isEmpty == true), infoParts.isEmpty {
+            return nil
+        }
+
+        var components: [String] = []
+        if let family, family.isEmpty == false {
+            components.append(family)
+        }
+        if infoParts.isEmpty == false {
+            components.append("(\(infoParts.joined(separator: ", ")))")
+        }
+        return components.joined(separator: " ")
     }
 
     func performUnloadModel(_ modelID: String) async throws {

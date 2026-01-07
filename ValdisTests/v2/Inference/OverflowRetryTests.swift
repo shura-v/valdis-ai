@@ -525,7 +525,7 @@ private final class FakeOverflowCapability: StatefulLlmCapability, SummarizingLl
         self.transcriptCapture = transcriptCapture
     }
 
-    func listModels(_ request: LlmModelListRequest) async throws -> [String] {
+    func listModels(_ request: LlmModelListRequest) async throws -> [LlmModel] {
         _ = request
         return []
     }

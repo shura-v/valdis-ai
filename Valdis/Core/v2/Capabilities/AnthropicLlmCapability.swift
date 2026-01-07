@@ -64,7 +64,7 @@ final actor AnthropicLlmCapability: LlmCapability {
     nonisolated var modelProvisioning: ModelProvisioning? { nil }
     nonisolated var conversationsFacet: LlmConversationsFacet? { NoopConversationsFacet() }
 
-    nonisolated func listModels(_ request: LlmModelListRequest) async throws -> [String] {
+    nonisolated func listModels(_ request: LlmModelListRequest) async throws -> [LlmModel] {
         try Task.checkCancellation()
 
         let logger = logger
@@ -354,7 +354,7 @@ private extension AnthropicLlmCapability {
         return apiError.displayDescription
     }
 
-    nonisolated func fetchModels(basePath: String, token: String) async throws -> [String] {
+    nonisolated func fetchModels(basePath: String, token: String) async throws -> [LlmModel] {
         try Task.checkCancellation()
 
         guard let url = makeModelsURL(basePath: basePath) else {
@@ -381,7 +381,9 @@ private extension AnthropicLlmCapability {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         let modelsResponse = try decoder.decode(AnthropicModelsResponse.self, from: data)
-        return modelsResponse.data.map(\.id)
+        return modelsResponse.data.map { model in
+            LlmModel(id: model.id, displayName: model.displayName)
+        }
     }
 
     nonisolated func makeModelsURL(basePath: String) -> URL? {
@@ -406,6 +408,7 @@ private extension AnthropicLlmCapability {
 private struct AnthropicModelsResponse: Decodable, Sendable {
     struct Model: Decodable, Sendable {
         let id: String
+        let displayName: String?
     }
 
     let data: [Model]

@@ -1,3 +1,8 @@
+## 2026-01-07 22:20 – LLM model inventory display names
+- `listModels` now returns `LlmModel` (id + displayName) across all LLM capabilities; inventory and routing updated accordingly.
+- OpenAI-compatible lists filter to `owned_by == "system"` for OpenAI kind and fetch relaxed provider `name` fields for display labels; Ollama display names include family/size/quantization details.
+- Anthropic model list uses `/v1/models` with display names; tests updated and manifest restored to `Package.swift`.
+
 ## 2026-01-07 20:30 – Anthropic Claude provider
 - Added Anthropic LLM provider defaults (base URL/models), seeding, and dedicated setup flow with Claude key link.
 - New Anthropic capability wraps SwiftAnthropic Messages API with logging and model listing; factory/routes now handle the kind and skip missing credentials.

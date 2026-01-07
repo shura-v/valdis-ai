@@ -305,7 +305,7 @@ private actor QueueTestLlmCapability: LlmCapability {
     nonisolated var modelProvisioning: ModelProvisioning? { nil }
     nonisolated var conversationsFacet: LlmConversationsFacet? { facet }
 
-    func listModels(_ request: LlmModelListRequest) async throws -> [String] {
+    func listModels(_ request: LlmModelListRequest) async throws -> [LlmModel] {
         _ = request
         return []
     }

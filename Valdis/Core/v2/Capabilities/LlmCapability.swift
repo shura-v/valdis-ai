@@ -8,6 +8,16 @@ struct LlmModelListRequest: Equatable, Sendable {
     }
 }
 
+struct LlmModel: Equatable, Sendable {
+    var id: String
+    var displayName: String?
+
+    init(id: String, displayName: String? = nil) {
+        self.id = id
+        self.displayName = displayName
+    }
+}
+
 struct LlmInferenceRequest: Equatable, Sendable {
     var conversationID: UUID
     var responseID: UUID
@@ -107,7 +117,7 @@ protocol LlmCapability: Sendable {
     var conversationsFacet: LlmConversationsFacet? { get }
     var transportConnection: (any TransportConnection)? { get }
 
-    func listModels(_ request: LlmModelListRequest) async throws -> [String]
+    func listModels(_ request: LlmModelListRequest) async throws -> [LlmModel]
     func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult
     func resumeResponse(_ request: LlmResponseResumeRequest) async throws -> LlmResponseResult
     func cancelResponse(_ cancellation: LlmResponseCancellation) async throws
