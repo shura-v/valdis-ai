@@ -762,7 +762,7 @@ final class CapabilitySessionRegistryTests: XCTestCase {
 
     func testAppleHandshakeFailureSetsSessionFailed() async throws {
         let error = ProviderError.capabilityUnavailable(
-            "Go to System Settings and enable Apple Intelligence"
+            ProviderDefaults.LLM.Apple.unavailableErrorMessage
         )
         let capability = FailingLlmCapability(error: error)
         let sessionRegistry = CapabilitySessionStateRegistry()
