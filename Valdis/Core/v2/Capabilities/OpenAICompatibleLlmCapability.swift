@@ -340,9 +340,7 @@ private extension OpenAICompatibleLlmCapability {
             throw ProviderError.operationFailed("Missing OpenAI-compatible provider kind")
         }
         let isOpenRouter = kindRaw == "openrouter"
-        guard let basePath = URLComponents(string: snapshot.baseURL)?.path.nonEmpty else {
-            throw ProviderError.operationFailed("Missing base path for OpenAI-compatible provider")
-        }
+        let basePath = URLComponents(string: snapshot.baseURL)?.path.nonEmpty ?? "/"
 
         var headers: [String: String] = [:]
         if let referer = AppEnvironment.shared.siteURL.nonEmpty {
@@ -352,7 +350,7 @@ private extension OpenAICompatibleLlmCapability {
             headers["X-Title"] = appTitle
         }
 
-        let parsingOptions: ParsingOptions = isOpenRouter ? .relaxed : []
+        let parsingOptions = Self.parsingOptions(for: kindRaw)
 
         let configuration = OpenAI.Configuration(
             token: token,
@@ -381,6 +379,12 @@ private extension OpenAICompatibleLlmCapability {
         @unknown default:
             return "decodingError: \(decodingError.localizedDescription); path=\(codingPath)"
         }
+    }
+}
+
+extension OpenAICompatibleLlmCapability {
+    nonisolated static func parsingOptions(for kind: String) -> ParsingOptions {
+        kind.lowercased() == "openai" ? [] : .relaxed
     }
 }
 

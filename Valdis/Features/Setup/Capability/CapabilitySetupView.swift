@@ -420,15 +420,22 @@ extension CapabilitySetupView {
     }
 
     fileprivate func openAICompatibleFooter(provider: ProviderSnapshot?) -> some View {
-        let isOpenRouter = provider?.baseURL.contains("openrouter") == true
+        let kind = provider?.params.openAICompatibleKind?.lowercased() ?? "openai"
         return SetupFooterView {
-            if isOpenRouter {
+            switch kind {
+            case "openrouter":
                 SetupFooterText("OpenRouter is ready. Just add your API key to start chatting.")
                 SetupFooterLink(
                     title: "Get an OpenRouter API key",
                     url: URL(string: "https://openrouter.ai")!
                 )
-            } else {
+            case "deepseek":
+                SetupFooterText("DeepSeek is ready. Add your API key to start chatting.")
+                SetupFooterLink(
+                    title: "Get a DeepSeek API key",
+                    url: URL(string: "https://platform.deepseek.com")!
+                )
+            default:
                 SetupFooterText("OpenAI is ready. Just add your API key to start chatting.")
                 SetupFooterLink(
                     title: "Get an OpenAI API key",

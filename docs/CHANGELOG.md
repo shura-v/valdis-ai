@@ -1,3 +1,8 @@
+## 2026-01-07 19:30 – DeepSeek OpenAI-compatible seed
+- Added DeepSeek defaults (`openAICompatibleKind = "deepseek"`) with base URL, bearer auth, and automatic seeding alongside OpenAI/OpenRouter.
+- OpenAI-compatible setup now picks base URLs via kind mapping and shows DeepSeek-specific footer copy; parsing options relax for any non-OpenAI kind.
+- OpenAI-compatible client tolerates empty base paths (defaults to "/") and keeps relaxed parsing for future OpenAI-style providers; coverage added for seeding/parsing rules.
+
 ## 2026-01-07 18:50 – OpenAI-compatible docs & port fix
 - Added `docs/new-openai-providers.md` describing how we seed OpenAI-compatible providers with full base URLs (path included) and bearer auth defaults.
 - Dropped unused base path defaults in provider config and keep the stored base URL only.

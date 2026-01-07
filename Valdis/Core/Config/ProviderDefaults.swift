@@ -33,8 +33,20 @@ enum ProviderDefaults {
             static let openAIBaseURL: String = "https://api.openai.com/v1"
 
             static let openRouterBaseURL: String = "https://openrouter.ai/api/v1"
+            static let deepSeekBaseURL: String = "https://api.deepseek.com"
             static let defaultContextBudgetTokens: Int = Ollama.defaultContextBudgetTokens
             static let attributionURL: String = AppEnvironment.shared.siteURL
+
+            static func baseURL(for kind: String) -> String {
+                switch kind.lowercased() {
+                case "openrouter":
+                    return openRouterBaseURL
+                case "deepseek":
+                    return deepSeekBaseURL
+                default:
+                    return openAIBaseURL
+                }
+            }
         }
 
         enum ServerBacked {
