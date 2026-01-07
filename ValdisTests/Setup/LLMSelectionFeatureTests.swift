@@ -184,7 +184,9 @@ final class LLMSelectionFeatureTests: XCTestCase {
             provider: provider,
             providers: [provider]
         )
-        let expectedTokens = ProviderDefaults.LLM.Apple.defaultContextBudgetTokens
+        let expectedTokens = LLMSelectionFeature.sanitizeContextBudgetTokens(
+            ProviderDefaults.LLM.Apple.defaultContextBudgetTokens
+        )
 
         let store = TestStore(initialState: LLMSelectionFeature.State()) {
             LLMSelectionFeature()
@@ -223,7 +225,9 @@ final class LLMSelectionFeatureTests: XCTestCase {
         )
         let models = ["apple.default", "apple.alt"]
         let inventory = models.map { CapabilityInventoryItem.llmModel(id: $0) }
-        let expectedTokens = ProviderDefaults.LLM.Apple.defaultContextBudgetTokens
+        let expectedTokens = LLMSelectionFeature.sanitizeContextBudgetTokens(
+            ProviderDefaults.LLM.Apple.defaultContextBudgetTokens
+        )
         let selectionRecorder = SelectionWriteRecorder()
 
         var initialState = LLMSelectionFeature.State(
@@ -336,7 +340,7 @@ final class LLMSelectionFeatureTests: XCTestCase {
             lastResource: .init(snapshot: { _ in nil })
         )
 
-        let expectedTokens = 8_192
+        let expectedTokens = LLMSelectionFeature.sanitizeContextBudgetTokens(8_192)
         await store.send(.updateContextBudgetTokens(expectedTokens)) { state in
             state.params.contextBudgetTokens = expectedTokens
         }
@@ -348,6 +352,62 @@ final class LLMSelectionFeatureTests: XCTestCase {
         XCTAssertEqual(writes.count, 1)
         let write = try XCTUnwrap(writes.first)
         XCTAssertEqual(write.params, .llm(LLMParams(contextBudgetTokens: expectedTokens)))
+        XCTAssertFalse(write.clearParams)
+    }
+
+    func testOutputTokensSliderPersistsParams() async throws {
+        let instanceId = UUID()
+        let provider = ProviderSnapshot(
+            id: instanceId,
+            capability: .llm,
+            kind: .ollama,
+            label: "Ollama",
+            baseURL: "http://localhost:11434",
+            authKind: .none
+        )
+        let selectionRecorder = SelectionWriteRecorder()
+
+        var initialState = LLMSelectionFeature.State(
+            instanceId: instanceId,
+            provider: provider,
+            selectedModel: "llama",
+            isSelectionValid: true,
+            lastPersistedModel: "llama"
+        )
+        initialState.params = LLMParams(contextBudgetTokens: LLMSelectionFeature.State.minContextBudgetTokens)
+
+        let store = TestStore(initialState: initialState) {
+            LLMSelectionFeature()
+        }
+        store.exhaustivity = .off
+
+        store.dependencies.storageClient = StorageClient(
+            selections: StorageSelectionClient(
+                apply: { write in
+                    await selectionRecorder.record(write)
+                },
+                snapshot: { _ in nil },
+                observe: { _, _ in AsyncStream { $0.finish() } }
+            ),
+            providerInstances: .unimplemented,
+            installables: .unimplemented,
+            conversations: .unimplemented,
+            tempHistory: .unimplemented,
+            lastResource: .init(snapshot: { _ in nil })
+        )
+
+        let expectedTokens = 1_750
+        await store.send(.updateMaxOutputTokens(expectedTokens)) { state in
+            state.params.maxOutputTokens = expectedTokens
+        }
+
+        await store.send(.commitMaxOutputTokens)
+        await store.finish()
+
+        let writes = await selectionRecorder.snapshot()
+        XCTAssertEqual(writes.count, 1)
+        let write = try XCTUnwrap(writes.first)
+        XCTAssertEqual(write.params, .llm(LLMParams(contextBudgetTokens: LLMSelectionFeature.State.minContextBudgetTokens, maxOutputTokens: expectedTokens)))
         XCTAssertFalse(write.clearParams)
     }
 

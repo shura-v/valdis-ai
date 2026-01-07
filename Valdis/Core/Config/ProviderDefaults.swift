@@ -71,5 +71,6 @@ enum ProviderDefaults {
 
         /// Conservative context budget cap to use across providers (driven by Apple limits).
         static let safeMinimumContextBudgetTokens: Int = Apple.defaultContextBudgetTokens
+        static let defaultMaxOutputTokens: Int = 1_000
     }
 }

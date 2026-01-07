@@ -108,6 +108,7 @@ final class OllamaLlmCapabilityTests: XCTestCase {
                     XCTAssertFalse(payload.stream)
                     XCTAssertNil(payload.options?.num_ctx)
                     XCTAssertEqual(payload.options?.num_keep, 128)
+                    XCTAssertEqual(payload.options?.num_predict, 1_000)
                     let response = HTTPURLResponse(
                         url: request.url!,
                         statusCode: 200,
@@ -429,6 +430,7 @@ private struct TestChatRequest: Decodable {
     struct Options: Decodable {
         let num_ctx: Int?
         let num_keep: Int?
+        let num_predict: Int?
     }
 
     let model: String

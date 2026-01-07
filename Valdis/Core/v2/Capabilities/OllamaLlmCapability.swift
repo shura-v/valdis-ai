@@ -84,10 +84,12 @@ final actor OllamaLlmCapability: LlmCapability {
     private struct ChatOptions: Encodable, Sendable {
         let num_ctx: Int?
         let num_keep: Int?
+        let num_predict: Int?
 
         private enum CodingKeys: String, CodingKey {
             case num_ctx = "num_ctx"
             case num_keep = "num_keep"
+            case num_predict = "num_predict"
         }
     }
 
@@ -343,10 +345,12 @@ private extension OllamaLlmCapability {
                         throw ProviderError.operationFailed("Empty chat payload")
                     }
 
+                    let maxOutputTokens = self.maxOutputTokens(from: request.params)
                     let chatOptions = Self.makeChatOptions(
                         // TODO: propagate num_ctx once exposed in Ollama settings; keep it nil for now to avoid leaking internal budgets.
                         contextTokens: nil,
-                        numKeepTokens: promptEnvelope.numKeepTokens
+                        numKeepTokens: promptEnvelope.numKeepTokens,
+                        maxOutputTokens: maxOutputTokens
                     )
                     let chatPayload = ChatRequest(
                         model: request.modelID,
@@ -491,10 +495,12 @@ extension OllamaLlmCapability: SummarizingLlmCapability {
         )
 
         let messages = promptBuilder.makeMessages(envelope: promptEnvelope)
+        let maxOutputTokens = maxOutputTokens(from: request.params)
         let chatOptions = Self.makeChatOptions(
             // TODO: propagate num_ctx once exposed in Ollama settings; keep it nil for now to avoid leaking internal budgets.
             contextTokens: nil,
-            numKeepTokens: promptEnvelope.numKeepTokens
+            numKeepTokens: promptEnvelope.numKeepTokens,
+            maxOutputTokens: maxOutputTokens
         )
         let chatPayload = ChatRequest(
             model: request.modelID,
@@ -569,16 +575,26 @@ private extension OllamaLlmCapability {
         )
     }
 
+    nonisolated func maxOutputTokens(from params: LLMParams?) -> Int {
+        let defaultBudget = ProviderDefaults.LLM.Ollama.defaultContextBudgetTokens
+        return (params ?? LLMParams()).sanitizedMaxOutputTokens(
+            contextBudgetTokens: params?.contextBudgetTokens ?? defaultBudget,
+            defaultContextBudgetTokens: defaultBudget
+        )
+    }
+
     private static func makeChatOptions(
         contextTokens: Int?,
-        numKeepTokens: Int?
+        numKeepTokens: Int?,
+        maxOutputTokens: Int?
     ) -> ChatOptions? {
-        if contextTokens == nil, numKeepTokens == nil {
+        if contextTokens == nil, numKeepTokens == nil, maxOutputTokens == nil {
             return nil
         }
         return ChatOptions(
             num_ctx: contextTokens,
-            num_keep: numKeepTokens
+            num_keep: numKeepTokens,
+            num_predict: maxOutputTokens
         )
     }
 }

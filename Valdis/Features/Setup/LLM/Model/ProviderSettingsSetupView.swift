@@ -61,6 +61,7 @@ struct ProviderSettingsSetupView: View {
                 modelPicker
                 if store.showsContextControls {
                     contextLengthControl
+                    outputTokensControl
                 }
             }
         }
@@ -184,6 +185,24 @@ struct ProviderSettingsSetupView: View {
             onEditingChanged: { isEditing in
                 if !isEditing {
                     store.send(.commitContextBudgetTokens)
+                }
+            }
+        )
+    }
+
+    private var outputTokensControl: some View {
+        OutputTokensControl(
+            value: Binding(
+                get: { store.outputTokensSliderValue },
+                set: { store.send(.updateMaxOutputTokens($0)) }
+            ),
+            min: LLMSelectionFeature.State.minOutputTokens,
+            max: store.outputTokensMax,
+            step: LLMSelectionFeature.State.outputTokensStep,
+            isEnabled: store.isOutputSliderEnabled,
+            onEditingChanged: { isEditing in
+                if !isEditing {
+                    store.send(.commitMaxOutputTokens)
                 }
             }
         )
