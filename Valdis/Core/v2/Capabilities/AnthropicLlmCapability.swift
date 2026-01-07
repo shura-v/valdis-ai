@@ -65,15 +65,36 @@ final actor AnthropicLlmCapability: LlmCapability {
     nonisolated var conversationsFacet: LlmConversationsFacet? { NoopConversationsFacet() }
 
     nonisolated func listModels(_ request: LlmModelListRequest) async throws -> [String] {
-        let models = ProviderDefaults.LLM.Anthropic.models
-        logger.info(
-            "Listing models",
-            metadata: LogMetadataContext(snapshot: snapshot).metadata([
-                "modelCount": MetadataValue.stringConvertible(models.count),
-                "requestId": .string(request.requestID.uuidString)
-            ])
-        )
-        return models
+        try Task.checkCancellation()
+
+        let logger = logger
+        let snapshot = snapshot
+        let basePath = snapshot.baseURL.nonEmpty ?? ProviderDefaults.LLM.Anthropic.baseURL
+        let auth = try snapshot.authCredentials.resolved(using: keychain)
+        guard case let .bearer(token) = auth else {
+            throw ProviderError.operationFailed("Missing API key")
+        }
+
+        do {
+            let models = try await fetchModels(basePath: basePath, token: token)
+            logger.info(
+                "Listing models",
+                metadata: LogMetadataContext(snapshot: snapshot).metadata([
+                    "modelCount": MetadataValue.stringConvertible(models.count),
+                    "requestId": .string(request.requestID.uuidString)
+                ])
+            )
+            return models
+        } catch {
+            logger.error(
+                "List models failed",
+                metadata: LogMetadataContext(snapshot: snapshot).metadata([
+                    "requestId": .string(request.requestID.uuidString),
+                    "error": .string(error.localizedDescription)
+                ])
+            )
+            throw error
+        }
     }
 
     nonisolated func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
@@ -332,6 +353,70 @@ private extension AnthropicLlmCapability {
 
         return apiError.displayDescription
     }
+
+    nonisolated func fetchModels(basePath: String, token: String) async throws -> [String] {
+        try Task.checkCancellation()
+
+        guard let url = makeModelsURL(basePath: basePath) else {
+            throw ProviderError.operationFailed("Invalid base URL")
+        }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.setValue("application/json", forHTTPHeaderField: "content-type")
+        request.setValue(token, forHTTPHeaderField: "x-api-key")
+        request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let httpResponse = response as? HTTPURLResponse else {
+            throw ProviderError.operationFailed("Invalid response")
+        }
+
+        guard httpResponse.statusCode == 200 else {
+            let message = decodeAnthropicErrorMessage(from: data)
+            let description = message ?? "Model list failed (\(httpResponse.statusCode))"
+            throw ProviderError.operationFailed(description)
+        }
+
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        let modelsResponse = try decoder.decode(AnthropicModelsResponse.self, from: data)
+        return modelsResponse.data.map(\.id)
+    }
+
+    nonisolated func makeModelsURL(basePath: String) -> URL? {
+        var trimmed = basePath.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.hasSuffix("/") {
+            trimmed.removeLast()
+        }
+        let urlString = "\(trimmed)/v1/models"
+        return URL(string: urlString)
+    }
+
+    nonisolated func decodeAnthropicErrorMessage(from data: Data) -> String? {
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        guard let errorResponse = try? decoder.decode(AnthropicModelsErrorResponse.self, from: data) else {
+            return nil
+        }
+        return errorResponse.error.message
+    }
+}
+
+private struct AnthropicModelsResponse: Decodable, Sendable {
+    struct Model: Decodable, Sendable {
+        let id: String
+    }
+
+    let data: [Model]
+}
+
+private struct AnthropicModelsErrorResponse: Decodable, Sendable {
+    struct APIError: Decodable, Sendable {
+        let message: String
+    }
+
+    let error: APIError
 }
 
 private struct AnthropicPromptBuilder: LlmPromptBuilder {
