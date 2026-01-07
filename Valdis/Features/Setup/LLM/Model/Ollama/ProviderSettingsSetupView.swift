@@ -15,8 +15,6 @@ private struct SessionTaskKey: Equatable {
 }
 
 struct ProviderSettingsSetupView: View {
-    private static let appleIntelligenceHelpMessage =
-        "Go to System Settings and enable Apple Intelligence."
     private var store: StoreOf<LLMSelectionFeature>
     @EnvironmentObject private var capabilityStore: StoreOf<CapabilityStore>
     @EnvironmentObject private var sessionStateStore: StoreOf<SessionStateFeature>
@@ -208,7 +206,7 @@ struct ProviderSettingsSetupView: View {
             return "No response from your provider. \(message)"
         case .apple:
             if showsAppleIntelligenceHelp {
-                return Self.appleIntelligenceHelpMessage
+                return ProviderDefaults.LLM.Apple.unavailableErrorMessage
             }
             return message
         case .serverBacked:

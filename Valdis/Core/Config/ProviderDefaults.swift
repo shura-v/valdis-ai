@@ -1,34 +1,38 @@
-// q    
+// q
 //  ProviderDefaults.swift
 //  Valdis
 //
 //  Created by Alexander Vlasov on 17. 8. 2025..
 //
 
-
 enum ProviderDefaults {
     enum LLM {
         enum Apple {
             static let defaultModelID: String = "apple.default"
             static let defaultModelDisplayName: String = "Default"
-            static let defaultContextBudgetTokens: Int = Int(4096 * 0.85)
+            static let defaultContextBudgetTokens: Int = Int(4096 * 0.75)
+            #if os(macOS)
+                static let unavailableErrorMessage: String =
+                    "Apple Intelligence is taking a nap — turn it on in System Settings and try again."
+            #else
+                static let unavailableErrorMessage: String =
+                    "Apple Intelligence is taking a nap — turn it on in Settings and try again."
+            #endif
         }
 
         enum Ollama {
             #if os(macOS)
-            static let localBaseURL: String = "http://localhost:11434"
+                static let localBaseURL: String = "http://localhost:11434"
             #else
-            static let localBaseURL: String = ""
+                static let localBaseURL: String = ""
             #endif
             static let defaultContextBudgetTokens: Int = 8 * 1024
         }
 
         enum OpenAICompatible {
             static let openAIBaseURL: String = "https://api.openai.com/v1"
-            static let openAIBasePath: String = "/v1"
 
             static let openRouterBaseURL: String = "https://openrouter.ai/api/v1"
-            static let openRouterBasePath: String = "/api/v1"
             static let defaultContextBudgetTokens: Int = Ollama.defaultContextBudgetTokens
             static let attributionURL: String = AppEnvironment.shared.siteURL
         }

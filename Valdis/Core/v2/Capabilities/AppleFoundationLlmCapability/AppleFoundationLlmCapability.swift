@@ -6,8 +6,6 @@ private typealias MetadataValue = Logger.MetadataValue
 
 final actor AppleFoundationLlmCapability: StatefulLlmCapability, SummarizingLlmCapability {
     private static let isLanguageValidationEnabled = false
-    private static let appleIntelligenceUnavailableMessage =
-        "Go to System Settings and enable Apple Intelligence."
     private struct LogMetadataContext: Sendable {
         let snapshot: ProviderSnapshot
         let conversationID: UUID?
@@ -423,7 +421,7 @@ extension AppleFoundationLlmCapability {
                     "reason": .string(description)
                 ])
             )
-            throw ProviderError.capabilityUnavailable(Self.appleIntelligenceUnavailableMessage)
+            throw ProviderError.capabilityUnavailable(ProviderDefaults.LLM.Apple.unavailableErrorMessage)
         }
     }
 
@@ -619,7 +617,7 @@ private extension AppleFoundationLlmCapability {
                     "reason": .string(String(describing: reason))
                 ]
             )
-            throw ProviderError.capabilityUnavailable(Self.appleIntelligenceUnavailableMessage)
+            throw ProviderError.capabilityUnavailable(ProviderDefaults.LLM.Apple.unavailableErrorMessage)
         }
     }
 

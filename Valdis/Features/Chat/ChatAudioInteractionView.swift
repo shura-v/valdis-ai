@@ -122,13 +122,17 @@ private struct ChatAudioInteractionControls: View {
     var onCancelTap: () -> Void
 
     var body: some View {
-        HStack(spacing: 12) {
-            micButton
-            stopButton
-            closeButton
+        VStack {
+            HStack(spacing: 12) {
+                micButton
+                stopButton
+                closeButton
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .glassEffect()
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
+        .padding(.bottom, 16)
     }
 
     var micButton: some View {

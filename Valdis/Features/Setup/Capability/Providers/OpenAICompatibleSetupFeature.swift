@@ -34,12 +34,6 @@ struct OpenAICompatibleSetupFeature {
             return isSubmitting == false
         }
 
-        var basePath: String {
-            openAICompatibleKind.lowercased() == "openrouter"
-                ? ProviderDefaults.LLM.OpenAICompatible.openRouterBasePath
-                : ProviderDefaults.LLM.OpenAICompatible.openAIBasePath
-        }
-
         var referer: String { Self.defaultReferer }
 
         var configBaseURL: String {
@@ -113,7 +107,6 @@ struct OpenAICompatibleSetupFeature {
             state.isSubmitting = true
 
             let normalizedBaseURL = state.configBaseURL.normalizedURL(defaultScheme: "https")
-            let normalizedBasePath = state.basePath
             let kind = state.openAICompatibleKind.nonEmpty ?? "openai"
             let contextBudget = Self.sanitizeContextBudget(state.contextBudgetTokens)
 
@@ -133,7 +126,6 @@ struct OpenAICompatibleSetupFeature {
                 instanceId,
                 providerKind,
                 normalizedBaseURL,
-                normalizedBasePath,
                 kind,
                 secret,
                 storageClient,
@@ -157,8 +149,7 @@ struct OpenAICompatibleSetupFeature {
                         "openai_compatible_submit_provider_update",
                         metadata: [
                             "instanceId": .string(instanceId.uuidString),
-                            "baseURL": .string(normalizedBaseURL),
-                            "basePath": .string(normalizedBasePath)
+                            "baseURL": .string(normalizedBaseURL)
                         ]
                     )
                     _ = await storageClient.providerInstances.edit(

@@ -31,7 +31,7 @@ final class AppleFoundationLlmCapabilityTests: XCTestCase {
             } catch let error as ProviderError {
                 XCTAssertEqual(
                     error,
-                    .capabilityUnavailable("Go to System Settings and enable Apple Intelligence.")
+                    .capabilityUnavailable(ProviderDefaults.LLM.Apple.unavailabilityMessage)
                 )
             } catch {
                 XCTFail("Unexpected error: \(error)")
