@@ -42,9 +42,9 @@ extension CapabilitySessionRegistry {
                 return
             }
             let resolvedAuth = (try? snapshot.authCredentials.resolved(using: .live)) ?? .none
-            if snapshot.kind == .openAICompatible, resolvedAuth == .none {
+            if (snapshot.kind == .openAICompatible || snapshot.kind == .anthropic), resolvedAuth == .none {
                 logger.info(
-                    "Skipping LLM connection: OpenAI-compatible provider has no credentials",
+                    "Skipping LLM connection: HTTP provider has no credentials",
                     metadata: ["providerID": .string(snapshot.id.uuidString)]
                 )
                 await teardownLlmConnection(reason: .selectionChanged, transitioningToNewProvider: true)

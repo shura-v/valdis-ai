@@ -33,7 +33,7 @@ let package = Package(
                 .product(name: "TikTokenSwift", package: "tiktokenswift"),
                 .product(name: "Textual", package: "textual"),
                 .product(name: "OpenAI", package: "openai"),
-                .product(name: "SwiftAnthropic", package: "swift-anthropic")
+                .product(name: "SwiftAnthropic", package: "SwiftAnthropic")
             ],
             path: "Valdis",
             exclude: [

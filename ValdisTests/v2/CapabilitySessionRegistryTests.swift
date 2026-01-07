@@ -127,6 +127,43 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         XCTAssertTrue(invocations.isEmpty)
     }
 
+    func testAnthropicSkippedWhenMissingCredentials() async throws {
+        let llmRecorder = InvocationRecorder<ProviderSnapshot>()
+        let sessionRegistry = CapabilitySessionStateRegistry()
+        let providerStore = ProviderSnapshotStore()
+
+        let registry = CapabilitySessionRegistry(
+            sessionRegistry: sessionRegistry,
+            llmFactory: LlmCapabilityFactory { snapshot in
+                await llmRecorder.record(snapshot)
+                return (TestLlmCapability(), nil)
+            },
+            sttFactory: .unsupported,
+            ttsFactory: .unsupported,
+            policy: SessionPolicy(),
+            providerInstances: .test(store: providerStore),
+            storageSelections: .noop
+        )
+
+        let llmSelection = makeSnapshot(
+            capability: .llm,
+            kind: .anthropic,
+            baseURL: ProviderDefaults.LLM.Anthropic.baseURL,
+            authKind: .bearer,
+            keychainRef: "",
+            credentials: nil
+        )
+
+        try await registry.ensureLlmConnection(snapshot: llmSelection)
+
+        let state = await sessionRegistry.currentState(for: .llm)
+        XCTAssertEqual(state.phase, .idle)
+        XCTAssertEqual(state.provider?.id, llmSelection.id)
+        XCTAssertNil(state.failure)
+        let invocations = await llmRecorder.recordedValues
+        XCTAssertTrue(invocations.isEmpty)
+    }
+
     func testClearingSelectionResetsCapability() async throws {
         let recorder = InvocationRecorder<ProviderSnapshot>()
         let policy = SessionPolicy()

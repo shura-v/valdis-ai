@@ -31,4 +31,21 @@ final class SelectionBootstrapperOpenAICompatibleTests: XCTestCase {
         XCTAssertEqual(OpenAICompatibleLlmCapability.parsingOptions(for: "openrouter"), .relaxed)
         XCTAssertEqual(OpenAICompatibleLlmCapability.parsingOptions(for: "deepseek"), .relaxed)
     }
+
+    func testAnthropicSeedCreated() async throws {
+        let storage = try Storage.makeInMemoryTestStorage()
+        let bootstrapper = SelectionBootstrapper(storage: storage)
+
+        await bootstrapper.bootstrapSelectionsIfNeeded()
+
+        let anthropicProviders = await storage.providerInstances.list(
+            capability: .llm,
+            providerKind: .anthropic
+        )
+
+        XCTAssertEqual(anthropicProviders.count, 1)
+        let snapshot = try XCTUnwrap(anthropicProviders.first)
+        XCTAssertEqual(snapshot.baseURL, ProviderDefaults.LLM.Anthropic.baseURL)
+        XCTAssertEqual(snapshot.authKind, .bearer)
+    }
 }

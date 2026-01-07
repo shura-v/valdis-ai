@@ -33,7 +33,7 @@ struct LLMSelectionFeature {
 
         var showsContextControls: Bool {
             guard let kind = provider?.kind else { return false }
-            return kind == .ollama || kind == .openAICompatible
+            return kind == .ollama || kind == .openAICompatible || kind == .anthropic
         }
 
         var contextSliderValue: Int {

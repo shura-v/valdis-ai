@@ -49,6 +49,17 @@ enum ProviderDefaults {
             }
         }
 
+        enum Anthropic {
+            static let baseURL: String = "https://api.anthropic.com"
+            static let defaultContextBudgetTokens: Int = safeMinimumContextBudgetTokens
+            static let defaultModel: String = "claude-3-5-sonnet-latest"
+            static let models: [String] = [
+                "claude-3-5-sonnet-latest",
+                "claude-3-5-haiku-latest",
+                "claude-3-7-sonnet-latest"
+            ]
+        }
+
         enum ServerBacked {
             /// Общий дефолтный порт для локального или удалённого Realtime-сервера.
             static let defaultPort: Int = 11_303

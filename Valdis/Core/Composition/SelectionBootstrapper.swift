@@ -36,6 +36,7 @@ actor SelectionBootstrapper {
         let hasOpenAISeed = existingOpenAICompatible.contains { $0.params.openAICompatibleKind?.lowercased() == "openai" }
         let hasOpenRouterSeed = existingOpenAICompatible.contains { $0.params.openAICompatibleKind?.lowercased() == "openrouter" }
         let hasDeepSeekSeed = existingOpenAICompatible.contains { $0.params.openAICompatibleKind?.lowercased() == "deepseek" }
+        let hasAnthropicSeed = existing.contains { $0.kind == .anthropic }
         #if os(macOS)
             let requiredKinds: [ProviderKind] = [.ollama, .apple, .serverBacked]
         #else
@@ -63,6 +64,8 @@ actor SelectionBootstrapper {
             case .openAICompatible:
                 // handled below per-kind seeds
                 break
+            case .anthropic:
+                break
             case .apple:
                 let appleId = await storage.providerInstances.create(
                     capability: .llm,
@@ -83,6 +86,9 @@ actor SelectionBootstrapper {
         }
         if hasDeepSeekSeed == false {
             await createDeepSeekSeed(storage: storage)
+        }
+        if hasAnthropicSeed == false {
+            await createAnthropicSeed(storage: storage)
         }
 
         for instanceId in appleInstanceIds {
@@ -212,7 +218,7 @@ actor SelectionBootstrapper {
         switch instance?.kind {
         case .apple:
             defaultTokens = ProviderDefaults.LLM.Apple.defaultContextBudgetTokens
-        case .openAICompatible:
+        case .openAICompatible, .anthropic:
             defaultTokens = ProviderDefaults.LLM.safeMinimumContextBudgetTokens
         default:
             defaultTokens = ProviderDefaults.LLM.Ollama.defaultContextBudgetTokens

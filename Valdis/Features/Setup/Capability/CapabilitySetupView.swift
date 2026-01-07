@@ -242,6 +242,11 @@ extension CapabilitySetupView {
                 OpenAICompatibleSetupView(store: providerStore, sessionState: sessionState)
             }
 
+        case .anthropic:
+            if let providerStore = modeStore.scope(state: \.anthropic, action: \.anthropic) {
+                AnthropicSetupView(store: providerStore, sessionState: sessionState)
+            }
+
         case .serverBacked:
             if let providerStore = modeStore.scope(state: \.serverBacked, action: \.serverBacked) {
                 ServerBackedSetupView(store: providerStore, sessionState: sessionState)
@@ -368,6 +373,8 @@ extension CapabilitySetupView {
             ollamaFooter
         case (.llm, .openAICompatible):
             openAICompatibleFooter(provider: provider)
+        case (.llm, .anthropic):
+            anthropicFooter
         case (.llm, .serverBacked):
             serverBackedFooter
         case (.llm, .apple):
@@ -442,6 +449,16 @@ extension CapabilitySetupView {
                     url: URL(string: "https://platform.openai.com")!
                 )
             }
+        }
+    }
+
+    fileprivate var anthropicFooter: some View {
+        SetupFooterView {
+            SetupFooterText("Anthropic Claude is ready. Add your API key to start chatting.")
+            SetupFooterLink(
+                title: "Get an Anthropic API key",
+                url: URL(string: "https://platform.claude.com/settings/keys")!
+            )
         }
     }
 
