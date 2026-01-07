@@ -334,6 +334,7 @@ private extension OpenAICompatibleLlmCapability {
             throw URLError(.badURL)
         }
         let scheme = components.scheme ?? "https"
+        let port = components.port ?? (scheme == "http" ? 80 : 443)
         guard let kindRaw = snapshot.params.openAICompatibleKind?.lowercased(),
               kindRaw.isEmpty == false else {
             throw ProviderError.operationFailed("Missing OpenAI-compatible provider kind")
@@ -356,6 +357,7 @@ private extension OpenAICompatibleLlmCapability {
         let configuration = OpenAI.Configuration(
             token: token,
             host: host,
+            port: port,
             scheme: scheme,
             basePath: basePath.hasPrefix("/") ? basePath : "/" + basePath,
             customHeaders: headers,

@@ -31,7 +31,7 @@ final class AppleFoundationLlmCapabilityTests: XCTestCase {
             } catch let error as ProviderError {
                 XCTAssertEqual(
                     error,
-                    .capabilityUnavailable(ProviderDefaults.LLM.Apple.unavailabilityMessage)
+                    .capabilityUnavailable(ProviderDefaults.LLM.Apple.unavailableErrorMessage)
                 )
             } catch {
                 XCTFail("Unexpected error: \(error)")

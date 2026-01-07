@@ -1,3 +1,9 @@
+## 2026-01-07 18:50 – OpenAI-compatible docs & port fix
+- Added `docs/new-openai-providers.md` describing how we seed OpenAI-compatible providers with full base URLs (path included) and bearer auth defaults.
+- Dropped unused base path defaults in provider config and keep the stored base URL only.
+- Preserved custom ports when building OpenAI-compatible clients so non-443 endpoints stay reachable.
+- Tweaked Apple Intelligence unavailability copy (no trailing period) and kept tests aligned.
+
 ## 2026-01-07 16:30 – Setup tabs badges & Ollama options
 - SetupTabsView now uses SwiftUI `Tab(title:systemImage:value:)` with conditional badge-based issue indicators and shared tab builder; onboarding keeps STT/TTS always valid despite snapshot churn.
 - Removed unused SetupTabs preferredStep helper and rewrote tests to assert channel status mapping and reducer updates.
