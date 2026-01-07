@@ -191,8 +191,7 @@ struct OpenAICompatibleSetupFeature {
                                 LLMParams(
                                     contextBudgetTokens: contextBudget,
                                     maxOutputTokens: LLMParams().sanitizedMaxOutputTokens(
-                                        contextBudgetTokens: contextBudget,
-                                        defaultContextBudgetTokens: contextBudget
+                                        maxCap: ProviderDefaults.LLM.OpenAICompatible.maxOutputTokens
                                     )
                                 )
                             ),

@@ -576,10 +576,8 @@ private extension OllamaLlmCapability {
     }
 
     nonisolated func maxOutputTokens(from params: LLMParams?) -> Int {
-        let defaultBudget = ProviderDefaults.LLM.Ollama.defaultContextBudgetTokens
         return (params ?? LLMParams()).sanitizedMaxOutputTokens(
-            contextBudgetTokens: params?.contextBudgetTokens ?? defaultBudget,
-            defaultContextBudgetTokens: defaultBudget
+            maxCap: ProviderDefaults.LLM.Ollama.maxOutputTokens
         )
     }
 

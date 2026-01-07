@@ -25,8 +25,6 @@ struct LLMParams: Codable, Equatable, Sendable {
 extension LLMParams {
     static let minMaxOutputTokens = 250
     static let defaultMaxOutputTokens = 1_000
-    static let maxOutputTokensCap = 2_000
-    static let outputTokensHeadroom = 250
     static let outputTokensStep = 250
 
     static func from(data: Data?) -> LLMParams? {
@@ -36,25 +34,9 @@ extension LLMParams {
 
     func toData() -> Data? { try? JSONEncoder().encode(self) }
 
-    static func maxOutputCeiling(
-        contextBudgetTokens: Int?,
-        defaultContextBudgetTokens: Int = ProviderDefaults.LLM.safeMinimumContextBudgetTokens
-    ) -> Int {
-        let budget = contextBudgetTokens ?? defaultContextBudgetTokens
-        let available = max(Self.minMaxOutputTokens, budget - Self.outputTokensHeadroom)
-        return min(Self.maxOutputTokensCap, available)
-    }
-
-    func sanitizedMaxOutputTokens(
-        contextBudgetTokens: Int?,
-        defaultContextBudgetTokens: Int = ProviderDefaults.LLM.safeMinimumContextBudgetTokens
-    ) -> Int {
-        let ceiling = Self.maxOutputCeiling(
-            contextBudgetTokens: contextBudgetTokens,
-            defaultContextBudgetTokens: defaultContextBudgetTokens
-        )
+    func sanitizedMaxOutputTokens(maxCap: Int) -> Int {
         let raw = maxOutputTokens ?? Self.defaultMaxOutputTokens
-        let clamped = max(Self.minMaxOutputTokens, min(raw, ceiling))
+        let clamped = max(Self.minMaxOutputTokens, min(raw, maxCap))
         let remainder = clamped % Self.outputTokensStep
         return clamped - remainder
     }
