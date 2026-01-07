@@ -402,10 +402,8 @@ private extension OpenAICompatibleLlmCapability {
 
 extension OpenAICompatibleLlmCapability {
     nonisolated func maxOutputTokens(from params: LLMParams?) -> Int {
-        let defaultBudget = ProviderDefaults.LLM.OpenAICompatible.defaultContextBudgetTokens
         return (params ?? LLMParams()).sanitizedMaxOutputTokens(
-            contextBudgetTokens: params?.contextBudgetTokens ?? defaultBudget,
-            defaultContextBudgetTokens: defaultBudget
+            maxCap: ProviderDefaults.LLM.OpenAICompatible.maxOutputTokens
         )
     }
 

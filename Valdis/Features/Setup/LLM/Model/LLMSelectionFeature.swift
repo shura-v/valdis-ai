@@ -14,11 +14,10 @@ struct LLMSelectionFeature {
     @ObservableState
     struct State: Equatable {
         static let minContextBudgetTokens = 4_000
-        static let maxContextBudgetTokens = 250_000
-        static let contextBudgetStep = 1000
+        static let maxContextBudgetTokens = 260_000
+        static let contextBudgetStep = 500
         static let minOutputTokens = LLMParams.minMaxOutputTokens
         static let defaultOutputTokens = LLMParams.defaultMaxOutputTokens
-        static let maxOutputTokens = LLMParams.maxOutputTokensCap
         static let outputTokensStep = LLMParams.outputTokensStep
 
         var instanceId: UUID?
@@ -57,12 +56,12 @@ struct LLMSelectionFeature {
         var outputTokensSliderValue: Int {
             LLMSelectionFeature.sanitizeMaxOutputTokens(
                 params.maxOutputTokens ?? Self.defaultOutputTokens,
-                contextBudgetTokens: contextSliderValue
+                maxCap: outputTokensMax
             )
         }
 
         var outputTokensMax: Int {
-            LLMSelectionFeature.maxOutputCeiling(for: contextSliderValue)
+            LLMSelectionFeature.outputTokensCap(for: provider?.kind)
         }
 
         var isOutputSliderEnabled: Bool {
@@ -76,18 +75,26 @@ struct LLMSelectionFeature {
         return clamped - remainder
     }
 
-    private static func maxOutputCeiling(for contextBudgetTokens: Int) -> Int {
-        let available = max(State.minOutputTokens, contextBudgetTokens - LLMParams.outputTokensHeadroom)
-        return min(State.maxOutputTokens, available)
+    private static func outputTokensCap(for kind: ProviderKind?) -> Int {
+        switch kind {
+        case .ollama:
+            return ProviderDefaults.LLM.Ollama.maxOutputTokens
+        case .openAICompatible:
+            return ProviderDefaults.LLM.OpenAICompatible.maxOutputTokens
+        case .anthropic:
+            return ProviderDefaults.LLM.Anthropic.maxOutputTokens
+        default:
+            return ProviderDefaults.LLM.OpenAICompatible.maxOutputTokens
+        }
     }
 
     private static func sanitizeMaxOutputTokens(
         _ value: Int,
-        contextBudgetTokens: Int
+        maxCap: Int
     ) -> Int {
         let clamped = max(
             State.minOutputTokens,
-            min(value, maxOutputCeiling(for: contextBudgetTokens))
+            min(value, maxCap)
         )
         let remainder = clamped % State.outputTokensStep
         return clamped - remainder
@@ -217,7 +224,7 @@ struct LLMSelectionFeature {
             }
             state.params.maxOutputTokens = Self.sanitizeMaxOutputTokens(
                 state.params.maxOutputTokens ?? State.defaultOutputTokens,
-                contextBudgetTokens: state.contextSliderValue
+                maxCap: Self.outputTokensCap(for: state.provider?.kind)
             )
             if previousInstance != nextInstance {
                 state.models = []
@@ -292,10 +299,6 @@ struct LLMSelectionFeature {
                 return .none
             }
             state.params.contextBudgetTokens = sanitized
-            state.params.maxOutputTokens = Self.sanitizeMaxOutputTokens(
-                state.params.maxOutputTokens ?? State.defaultOutputTokens,
-                contextBudgetTokens: sanitized
-            )
             return .none
 
         case .commitContextBudgetTokens:
@@ -319,7 +322,7 @@ struct LLMSelectionFeature {
             guard state.showsContextControls else { return .none }
             let sanitized = Self.sanitizeMaxOutputTokens(
                 rawValue,
-                contextBudgetTokens: state.contextSliderValue
+                maxCap: Self.outputTokensCap(for: state.provider?.kind)
             )
             if state.params.maxOutputTokens == sanitized {
                 return .none
@@ -340,7 +343,7 @@ struct LLMSelectionFeature {
             }
             state.params.maxOutputTokens = Self.sanitizeMaxOutputTokens(
                 state.params.maxOutputTokens ?? State.defaultOutputTokens,
-                contextBudgetTokens: state.contextSliderValue
+                maxCap: Self.outputTokensCap(for: state.provider?.kind)
             )
             return runPersistParams(
                 instanceId: instanceId,

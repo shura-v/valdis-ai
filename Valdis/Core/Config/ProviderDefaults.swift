@@ -27,6 +27,7 @@ enum ProviderDefaults {
                 static let localBaseURL: String = ""
             #endif
             static let defaultContextBudgetTokens: Int = 8 * 1024
+            static let maxOutputTokens: Int = 5_000
         }
 
         enum OpenAICompatible {
@@ -36,6 +37,7 @@ enum ProviderDefaults {
             static let deepSeekBaseURL: String = "https://api.deepseek.com"
             static let defaultContextBudgetTokens: Int = Ollama.defaultContextBudgetTokens
             static let attributionURL: String = AppEnvironment.shared.siteURL
+            static let maxOutputTokens: Int = 5_000
 
             static func baseURL(for kind: String) -> String {
                 switch kind.lowercased() {
@@ -58,6 +60,7 @@ enum ProviderDefaults {
                 "claude-3-5-haiku-latest",
                 "claude-3-7-sonnet-latest"
             ]
+            static let maxOutputTokens: Int = 5_000
         }
 
         enum ServerBacked {
@@ -71,6 +74,5 @@ enum ProviderDefaults {
 
         /// Conservative context budget cap to use across providers (driven by Apple limits).
         static let safeMinimumContextBudgetTokens: Int = Apple.defaultContextBudgetTokens
-        static let defaultMaxOutputTokens: Int = 1_000
     }
 }

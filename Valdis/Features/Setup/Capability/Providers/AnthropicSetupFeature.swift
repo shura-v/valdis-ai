@@ -182,8 +182,7 @@ struct AnthropicSetupFeature {
                                 LLMParams(
                                     contextBudgetTokens: contextBudget,
                                     maxOutputTokens: LLMParams().sanitizedMaxOutputTokens(
-                                        contextBudgetTokens: contextBudget,
-                                        defaultContextBudgetTokens: contextBudget
+                                        maxCap: ProviderDefaults.LLM.Anthropic.maxOutputTokens
                                     )
                                 )
                             ),

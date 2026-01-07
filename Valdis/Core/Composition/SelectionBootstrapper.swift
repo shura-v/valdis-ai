@@ -135,7 +135,7 @@ actor SelectionBootstrapper {
                 instanceId: instanceId,
                 params: LLMParams(
                     contextBudgetTokens: ProviderDefaults.LLM.Ollama.defaultContextBudgetTokens,
-                    maxOutputTokens: ProviderDefaults.LLM.defaultMaxOutputTokens
+                    maxOutputTokens: LLMParams.defaultMaxOutputTokens
                 )
             )
         #else
@@ -146,7 +146,7 @@ actor SelectionBootstrapper {
                 instanceId: instanceId,
                 params: LLMParams(
                     contextBudgetTokens: ProviderDefaults.LLM.Ollama.defaultContextBudgetTokens,
-                    maxOutputTokens: ProviderDefaults.LLM.defaultMaxOutputTokens
+                    maxOutputTokens: LLMParams.defaultMaxOutputTokens
                 )
             )
         #endif
@@ -217,13 +217,20 @@ actor SelectionBootstrapper {
     private func ensureLlmDefaults(for instanceId: UUID) async {
         let instance = await storage.providerInstances.snapshot(id: instanceId)
         let defaultTokens: Int
+        let maxOutputTokens: Int
         switch instance?.kind {
         case .apple:
             defaultTokens = ProviderDefaults.LLM.Apple.defaultContextBudgetTokens
-        case .openAICompatible, .anthropic:
+            maxOutputTokens = LLMParams.defaultMaxOutputTokens
+        case .openAICompatible:
             defaultTokens = ProviderDefaults.LLM.safeMinimumContextBudgetTokens
+            maxOutputTokens = ProviderDefaults.LLM.OpenAICompatible.maxOutputTokens
+        case .anthropic:
+            defaultTokens = ProviderDefaults.LLM.safeMinimumContextBudgetTokens
+            maxOutputTokens = ProviderDefaults.LLM.Anthropic.maxOutputTokens
         default:
             defaultTokens = ProviderDefaults.LLM.Ollama.defaultContextBudgetTokens
+            maxOutputTokens = ProviderDefaults.LLM.Ollama.maxOutputTokens
         }
         let snapshot = await storage.lastResource.snapshot(instanceId: instanceId)
         var params = snapshot?.decodeParams(LLMParams.self) ?? LLMParams()
@@ -235,10 +242,7 @@ actor SelectionBootstrapper {
             params.contextBudgetTokens = defaultTokens
         }
         if params.maxOutputTokens == nil {
-            params.maxOutputTokens = params.sanitizedMaxOutputTokens(
-                contextBudgetTokens: params.contextBudgetTokens,
-                defaultContextBudgetTokens: defaultTokens
-            )
+            params.maxOutputTokens = params.sanitizedMaxOutputTokens(maxCap: maxOutputTokens)
         }
         await storage.lastResource.upsert(
             instanceId: instanceId,
