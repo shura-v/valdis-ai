@@ -19,7 +19,7 @@ struct OpenAICompatibleSetupView: View {
     }
 
     var body: some View {
-        Group {
+        VStack(spacing: 16) {
             apiKeyField
             actionRow
         }
@@ -42,7 +42,7 @@ struct OpenAICompatibleSetupView: View {
 
             Spacer()
 
-            Button("Save") {
+            Button("Poke") {
                 store.send(.submit)
             }
             .buttonStyle(.borderedProminent)
@@ -58,7 +58,7 @@ struct OpenAICompatibleSetupView: View {
                 checkingView("Connecting…")
             case .connected:
                 Label(
-                    "Ready to chat",
+                    "Llama is awake and ready 🦙✨",
                     systemImage: "checkmark.circle.fill"
                 )
                 .foregroundStyle(.green)

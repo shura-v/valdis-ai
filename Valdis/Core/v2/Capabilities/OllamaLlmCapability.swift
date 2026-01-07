@@ -240,7 +240,6 @@ private extension OllamaLlmCapability {
             throw ProviderError.operationFailed("Response already in flight for \(request.responseID)")
         }
 
-        let contextTokens = request.params?.contextBudgetTokens
         let promptEnvelope = request.promptEnvelope
 
         var startMetadata: Logger.Metadata = [

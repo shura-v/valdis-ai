@@ -1,3 +1,8 @@
+## 2026-01-07 02:40 – LLM setup UI + keyboard polish
+- Unified LLM resource setup into a shared “Summon your llama” section with a reusable conversation-memory control (tokens) and a provider-agnostic missing-model warning; server-backed payload limit now lives alongside model/memory instead of the provider form.
+- OpenAI-compatible setup gains the conversation-memory slider; server-backed/initial setup footers and chevrons hide when the keyboard is shown; setup forms on iOS now allow interactive swipe-to-dismiss keyboard.
+- Kept playful copy (“Poke”, llama status) while adding clearer token wording and consistent defaults (context budget, payload limits).
+
 ## 2026-01-04 02:57 – Summary + tail alignment
 - Stateful prompt assembly now always seeds Apple sessions with the last 100 chat messages (trimmed with the current user as anchor) alongside summary/safety, instead of dropping everything before the latest summary checkpoint.
 - Stateless/stateful docs and prompt tests refreshed to lock in the “summary + anchored tail” contract and keep context consistent across overflows and resets.

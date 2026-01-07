@@ -15,7 +15,7 @@ struct LLMSelectionFeature {
     struct State: Equatable {
         static let minContextBudgetTokens = 4_096
         static let maxContextBudgetTokens = 262_144
-        static let contextWindowStep = 4_096
+        static let contextBudgetStep = 4_096
 
         var instanceId: UUID?
         var provider: ProviderSnapshot?
@@ -32,7 +32,8 @@ struct LLMSelectionFeature {
         var currentSelection: String { selectedModel ?? "" }
 
         var showsContextControls: Bool {
-            provider?.kind == .ollama
+            guard let kind = provider?.kind else { return false }
+            return kind == .ollama || kind == .openAICompatible
         }
 
         var contextSliderValue: Int {
@@ -50,7 +51,7 @@ struct LLMSelectionFeature {
 
     private static func sanitizeContextBudgetTokens(_ value: Int) -> Int {
         let clamped = max(State.minContextBudgetTokens, min(value, State.maxContextBudgetTokens))
-        let remainder = clamped % State.contextWindowStep
+        let remainder = clamped % State.contextBudgetStep
         return clamped - remainder
     }
 

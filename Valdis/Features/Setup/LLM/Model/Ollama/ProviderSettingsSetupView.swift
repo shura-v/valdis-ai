@@ -1,5 +1,5 @@
 //
-//  OllamaModelSetupView.swift
+//  ProviderSettingsSetupView.swift
 //  Valdis
 //
 //  Created by Alexander Vlasov on 17. 8. 2025..
@@ -14,7 +14,7 @@ private struct SessionTaskKey: Equatable {
     var inventoryIDs: [String]
 }
 
-struct OllamaModelSetupView: View {
+struct ProviderSettingsSetupView: View {
     private static let appleIntelligenceHelpMessage =
         "Go to System Settings and enable Apple Intelligence."
     private var store: StoreOf<LLMSelectionFeature>
@@ -117,22 +117,33 @@ struct OllamaModelSetupView: View {
 
     private var modelPicker: some View {
         Group {
-            HStack {
-                Picker(
-                    "Model",
-                    selection: Binding(
-                        get: { store.currentSelection },
-                        set: { store.send(.selectModel($0.nonEmpty)) }
-                    )
-                ) {
-                    if let missing = store.missingPreviouslySelectedModel {
-                        Text(missing).tag(missing)
+            HStack(alignment: .firstTextBaseline) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Picker(
+                        "Model",
+                        selection: Binding(
+                            get: { store.currentSelection },
+                            set: { store.send(.selectModel($0.nonEmpty)) }
+                        )
+                    ) {
+                        if let missing = store.missingPreviouslySelectedModel {
+                            Text(missing).tag(missing)
+                        }
+                        ForEach(store.models, id: \.id) { model in
+                            Text(model.displayName).tag(model.id)
+                        }
                     }
-                    ForEach(store.models, id: \.id) { model in
-                        Text(model.displayName).tag(model.id)
+                    .disabled(store.isLoading || store.provider == nil)
+
+                    if store.missingPreviouslySelectedModel == store.selectedModel {
+                        Label(
+                            "“\(store.currentSelection)” isn’t available. Install/enable it or pick another model, then Refresh.",
+                            systemImage: "exclamationmark.triangle.fill"
+                        )
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                     }
                 }
-                .disabled(store.isLoading || store.provider == nil)
 
                 Spacer(minLength: 8)
 
@@ -144,13 +155,6 @@ struct OllamaModelSetupView: View {
                 .buttonStyle(.bordered)
                 .controlSize(.small)
                 .disabled(store.isLoading)
-            }
-            
-            if store.missingPreviouslySelectedModel == store.selectedModel {
-                Label(
-                    "“\(store.currentSelection)” isn’t available on this Ollama host. Install it or pick another model, then Refresh.",
-                    systemImage: "exclamationmark.triangle.fill"
-                )
             }
         }
     }
@@ -170,32 +174,21 @@ struct OllamaModelSetupView: View {
     }
 
     private var contextLengthControl: some View {
-        HStack {
-            Slider(
-                value: Binding(
-                    get: { Double(store.contextSliderValue) },
-                    set: { store.send(.updateContextBudgetTokens(Int($0.rounded()))) }
-                ),
-                in: Double(
-                    LLMSelectionFeature.State.minContextBudgetTokens
-                )...Double(LLMSelectionFeature.State.maxContextBudgetTokens),
-                step: Double(LLMSelectionFeature.State.contextWindowStep),
-                label: {
-                    Text("Context length")
-                },
-                onEditingChanged: { isEditing in
-                    if !isEditing {
-                        store.send(.commitContextBudgetTokens)
-                    }
+        ContextBudgetControl(
+            value: Binding(
+                get: { store.contextSliderValue },
+                set: { store.send(.updateContextBudgetTokens($0)) }
+            ),
+            min: LLMSelectionFeature.State.minContextBudgetTokens,
+            max: LLMSelectionFeature.State.maxContextBudgetTokens,
+            step: LLMSelectionFeature.State.contextBudgetStep,
+            isEnabled: store.isContextSliderEnabled,
+            onEditingChanged: { isEditing in
+                if !isEditing {
+                    store.send(.commitContextBudgetTokens)
                 }
-            )
-            .disabled(!store.isContextSliderEnabled)
-
-            Text(store.contextLengthDisplay)
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .frame(minWidth: 40)
-        }
+            }
+        )
     }
 
     private var providerKind: ProviderKind? {

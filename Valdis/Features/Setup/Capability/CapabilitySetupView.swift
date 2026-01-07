@@ -129,6 +129,39 @@ extension CapabilitySetupView {
     }
 }
 
+// MARK: - Inline payload settings
+
+private struct ServerBackedPayloadSettingsView: View {
+    var store: StoreOf<ServerBackedSetupFeature>
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Payload limit")
+                Spacer()
+                Text("\(store.payloadLimitSlider) KiB")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
+
+            Slider(
+                value: Binding(
+                    get: { Double(store.payloadLimitSlider) },
+                    set: { store.send(.setPayloadLimitSlider(Int($0.rounded()))) }
+                ),
+                in: Double(ServerBackedSetupFeature.minPayloadLimitKiB)...Double(ServerBackedSetupFeature.maxPayloadLimitKiB),
+                step: 10,
+                onEditingChanged: { isEditing in
+                    if isEditing == false {
+                        store.send(.commitPayloadLimitSlider)
+                    }
+                }
+            )
+        }
+    }
+}
+
 // MARK: - Provider selection
 
 extension CapabilitySetupView {
@@ -236,11 +269,20 @@ extension CapabilitySetupView {
     fileprivate func resourceSection() -> some View {
         switch store.capability {
         case .llm:
+            let modeStore = store.scope(state: \.mode, action: \.mode)
             let resourceStore = capabilitySelectionStore.scope(
                 state: \.llm,
                 action: \.llm
             )
-            OllamaModelSetupView(store: resourceStore)
+            if store.providerKind == .serverBacked,
+               let serverBackedStore = modeStore.scope(state: \.serverBacked, action: \.serverBacked) {
+                VStack(spacing: 16) {
+                    ProviderSettingsSetupView(store: resourceStore)
+                    ServerBackedPayloadSettingsView(store: serverBackedStore)
+                }
+            } else {
+                ProviderSettingsSetupView(store: resourceStore)
+            }
 
         case .stt:
             let resourceStore = capabilitySelectionStore.scope(
@@ -342,16 +384,7 @@ extension CapabilitySetupView {
     fileprivate func resourceHeader(for capability: Capability, providerKind: ProviderKind?) -> String {
         switch capability {
         case .llm:
-            switch providerKind {
-            case .ollama:
-                return "Summon your llama"
-            case .openAICompatible:
-                return "Model"
-            case .apple:
-                return "Model"
-            default:
-                return ""
-            }
+            return "Summon your llama"
         case .stt:
             switch providerKind {
             case .whisper:
@@ -481,7 +514,7 @@ private struct AppleProviderSection: View {
     private var readyText: String {
         switch capability {
         case .llm:
-            return "Apple Foundation is ready"
+            return "Llama is awake and ready 🍏🦙"
         case .tts:
             return "Apple Speech is ready"
         case .stt:

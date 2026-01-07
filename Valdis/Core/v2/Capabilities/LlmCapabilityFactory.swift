@@ -29,6 +29,9 @@ extension LlmCapabilityFactory {
                     "Ollama HTTP capability requires kind .ollama"
                 )
             }
+            guard snapshot.baseURL.nonEmpty != nil else {
+                throw ProviderError.capabilityUnavailable("Ollama base URL is missing")
+            }
 
             let capability = OllamaLlmCapability(
                 snapshot: snapshot,
