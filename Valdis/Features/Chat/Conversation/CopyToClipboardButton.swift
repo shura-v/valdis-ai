@@ -1,5 +1,4 @@
 import SwiftUI
-
 #if os(macOS)
     import AppKit
 #elseif os(iOS)

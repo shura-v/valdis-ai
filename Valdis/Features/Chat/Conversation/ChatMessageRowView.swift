@@ -1,10 +1,6 @@
 import MarkdownUI
 import SwiftUI
 
-#if os(iOS)
-    import UIKit
-#endif
-
 struct ChatMessageRowView: View {
     let message: MessageSnapshot
     let isSpeaking: Bool

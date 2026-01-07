@@ -48,7 +48,11 @@ struct CapabilitySetupFeature {
 
                 switch mode {
                 case .ollama(let childState):
-                    return childState.instanceId == selectedInstanceId
+                    #if os(iOS)
+                        return false
+                    #else
+                        return childState.instanceId == selectedInstanceId
+                    #endif
                 case .openAICompatible(let childState):
                     return childState.instanceId == selectedInstanceId
                 case .serverBacked(let childState):
@@ -285,7 +289,8 @@ extension CapabilitySetupFeature {
                         keychainRef: provider.keychainRef,
                         hasStoredSecret: hasSecret,
                         authKind: provider.authKind,
-                        openAICompatibleKind: kind
+                        openAICompatibleKind: kind,
+                        contextBudgetTokens: ProviderDefaults.LLM.OpenAICompatible.defaultContextBudgetTokens
                     )
                 )
 

@@ -9,6 +9,9 @@ struct InitialSetupView: View {
     private let serverSetupStore: StoreOf<ServerSetupFeature>
     @State private var renderedStep: SetupStep = .server
     @State private var transitionDirection: InitialSetupFeature.State.NavDirection = .forward
+    #if os(iOS)
+        @State private var keyboardVisible = false
+    #endif
 
     private var stepTransition: AnyTransition {
         switch transitionDirection {
@@ -38,21 +41,31 @@ struct InitialSetupView: View {
 
             VStack {
                 Spacer()
-                HStack {
-                    NavChevronButton(direction: .left) { goPrev() }
+                if !keyboardVisible {
+                    HStack {
+                        NavChevronButton(direction: .left) { goPrev() }
 
-                    Spacer()
+                        Spacer()
 
-                    NavChevronButton(direction: .right) { goNext() }
-                        .disabled(!initialSetupStore.currentIsValid)
+                        NavChevronButton(direction: .right) { goNext() }
+                            .disabled(!initialSetupStore.currentIsValid)
+                    }
+                    .padding(.vertical, 24)
+                    .padding(.horizontal)
+                    .frame(height: SetupFooterStyle.height)
                 }
-                .padding(.vertical, 24)
-                .padding(.horizontal)
-                .frame(height: SetupFooterStyle.height)
             }
         }
         #if os(macOS)
             .frame(minWidth: 600, minHeight: 400)
+        #endif
+        #if os(iOS)
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+                keyboardVisible = true
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+                keyboardVisible = false
+            }
         #endif
         .onAppear {
             renderedStep = initialSetupStore.currentStep

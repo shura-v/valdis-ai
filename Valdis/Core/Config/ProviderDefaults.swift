@@ -25,6 +25,7 @@ enum ProviderDefaults {
 
             static let openRouterBaseURL: String = "https://openrouter.ai/api/v1"
             static let openRouterBasePath: String = "/api/v1"
+            static let defaultContextBudgetTokens: Int = Ollama.defaultContextBudgetTokens
             static let attributionURL: String = AppEnvironment.shared.siteURL
         }
 
@@ -37,7 +38,7 @@ enum ProviderDefaults {
             static let websocketMaxFrameSizeBytes: Int = 950 * 1024
         }
 
-        /// Conservative context window cap to use across providers (driven by Apple limits).
+        /// Conservative context budget cap to use across providers (driven by Apple limits).
         static let safeMinimumContextBudgetTokens: Int = Apple.defaultContextBudgetTokens
     }
 }

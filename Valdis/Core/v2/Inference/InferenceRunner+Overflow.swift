@@ -40,7 +40,7 @@ extension InferenceRunner {
             state: .error(.failed)
         )
         await eventEmitter.sendError(
-            msg: "Context window exceeded",
+            msg: "Context budget exceeded",
             ws: nil,
             conversationId: request.conversationId,
             details: [

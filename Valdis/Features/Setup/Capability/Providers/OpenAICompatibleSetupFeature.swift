@@ -27,6 +27,7 @@ struct OpenAICompatibleSetupFeature {
         var hasStoredSecret: Bool = false
         var isSubmitting: Bool = false
         var openAICompatibleKind: String = "openai"
+        var contextBudgetTokens: Int = ProviderDefaults.LLM.OpenAICompatible.defaultContextBudgetTokens
 
         var canSubmit: Bool {
             guard instanceId != nil, providerKind != nil else { return false }
@@ -52,6 +53,7 @@ struct OpenAICompatibleSetupFeature {
         case reset
         case loadInitial(InitialPayload)
         case setBearer(String)
+        case updateContextBudget(Int)
         case submit
         case response(Response)
     }
@@ -64,6 +66,7 @@ struct OpenAICompatibleSetupFeature {
         var hasStoredSecret: Bool
         var authKind: AuthKind
         var openAICompatibleKind: String
+        var contextBudgetTokens: Int
     }
 
     enum Response: Equatable {
@@ -89,6 +92,7 @@ struct OpenAICompatibleSetupFeature {
             state.baseURL = state.configBaseURL
             state.keychainRef = payload.keychainRef
             state.hasStoredSecret = payload.hasStoredSecret
+            state.contextBudgetTokens = Self.sanitizeContextBudget(payload.contextBudgetTokens)
             return .cancel(id: CancelID.configure)
 
         case let .setBearer(raw):
@@ -111,6 +115,7 @@ struct OpenAICompatibleSetupFeature {
             let normalizedBaseURL = state.configBaseURL.normalizedURL(defaultScheme: "https")
             let normalizedBasePath = state.basePath
             let kind = state.openAICompatibleKind.nonEmpty ?? "openai"
+            let contextBudget = Self.sanitizeContextBudget(state.contextBudgetTokens)
 
             let secret: String?
             if state.bearer.isEmpty {
@@ -193,7 +198,7 @@ struct OpenAICompatibleSetupFeature {
                             providerKind: providerKind,
                             instanceId: instanceId,
                             resourceID: nil,
-                            params: .llm(nil),
+                            params: .llm(LLMParams(contextBudgetTokens: contextBudget)),
                             clearParams: false
                         )
                     )
@@ -235,7 +240,8 @@ struct OpenAICompatibleSetupFeature {
                                 keychainRef: resolvedKeychainRef,
                                 hasStoredSecret: hasSecret,
                                 authKind: .bearer,
-                                openAICompatibleKind: params.openAICompatibleKind ?? "openai"
+                                openAICompatibleKind: params.openAICompatibleKind ?? "openai",
+                                contextBudgetTokens: contextBudget
                             )
                         )
                     )
@@ -257,7 +263,21 @@ struct OpenAICompatibleSetupFeature {
             state.hasStoredSecret = payload.hasStoredSecret
             state.openAICompatibleKind = payload.openAICompatibleKind
             state.bearer = ""
+            state.contextBudgetTokens = payload.contextBudgetTokens
+            return .none
+
+        case let .updateContextBudget(raw):
+            state.contextBudgetTokens = Self.sanitizeContextBudget(raw)
             return .none
         }
+    }
+
+    private static func sanitizeContextBudget(_ value: Int) -> Int {
+        let minTokens = LLMSelectionFeature.State.minContextBudgetTokens
+        let maxTokens = LLMSelectionFeature.State.maxContextBudgetTokens
+        let step = LLMSelectionFeature.State.contextBudgetStep
+        let clamped = max(minTokens, min(value, maxTokens))
+        let remainder = clamped % step
+        return clamped - remainder
     }
 }

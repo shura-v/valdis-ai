@@ -19,10 +19,7 @@ struct ServerBackedSetupView: View {
     }
 
     var body: some View {
-        Group {
-            connectionSection
-            payloadLimitSection
-        }
+        connectionSection
     }
 
     private var endpointBinding: Binding<String> {
@@ -97,39 +94,6 @@ struct ServerBackedSetupView: View {
         }
     }
 
-    @ViewBuilder
-    private var payloadLimitSection: some View {
-        Section(header: Text("Payload limit")) {
-            HStack(spacing: 8) {
-                Slider(
-                    value: Binding(
-                        get: { Double(store.payloadLimitSlider) },
-                        set: { store.send(.setPayloadLimitSlider(Int($0.rounded()))) }
-                    ),
-                    in: Double(ServerBackedSetupFeature.minPayloadLimitKiB)...Double(ServerBackedSetupFeature.maxPayloadLimitKiB),
-                    step: 10,
-                    onEditingChanged: { isEditing in
-                        if isEditing == false {
-                            store.send(.commitPayloadLimitSlider)
-                        }
-                    }
-                )
-                Text("\(store.payloadLimitSlider) KiB")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-
-                if store.payloadLimit != ServerBackedSetupFeature.maxPayloadLimitKiB {
-                    Button("Set default") {
-                        store.send(.setPayloadLimitToDefault)
-                    }
-                    .font(.caption)
-                    .controlSize(.small)
-                    .foregroundStyle(.secondary)
-                }
-            }
-        }
-    }
-
     private var actionRow: some View {
         HStack(spacing: 8) {
             statusMessage
@@ -151,7 +115,7 @@ struct ServerBackedSetupView: View {
             case .connecting, .disconnecting:
                 checkingView("Checking if server is awake…")
             case .connected:
-                Label("Server is awake ✨", systemImage: "checkmark.circle.fill")
+                Label("Mac is awake and ready ✨", systemImage: "checkmark.circle.fill")
                     .foregroundStyle(.green)
             case .failed:
                 Label(
