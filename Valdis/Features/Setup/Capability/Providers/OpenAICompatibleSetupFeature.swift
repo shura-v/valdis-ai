@@ -27,7 +27,7 @@ struct OpenAICompatibleSetupFeature {
         var hasStoredSecret: Bool = false
         var isSubmitting: Bool = false
         var openAICompatibleKind: String = "openai"
-        var maxPromptTokens: Int = ProviderDefaults.LLM.OpenAICompatible.defaultMaxPromptTokens
+        var maxPromptTokens: Int = ProviderDefaults.LLM.OpenAICompatible.maxPromptTokens
 
         var canSubmit: Bool {
             guard instanceId != nil, providerKind != nil else { return false }
