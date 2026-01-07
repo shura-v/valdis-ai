@@ -41,7 +41,8 @@ extension CapabilitySessionRegistry {
                 periodicProbeTasks.removeValue(forKey: .llm)
                 return
             }
-            if snapshot.kind == .openAICompatible, snapshot.authCredentials == .none {
+            let resolvedAuth = (try? snapshot.authCredentials.resolved(using: .live)) ?? .none
+            if snapshot.kind == .openAICompatible, resolvedAuth == .none {
                 logger.info(
                     "Skipping LLM connection: OpenAI-compatible provider has no credentials",
                     metadata: ["providerID": .string(snapshot.id.uuidString)]
