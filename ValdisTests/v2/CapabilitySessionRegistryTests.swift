@@ -56,6 +56,77 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         await assertRecorderCount(ttsRecorder, equals: 1)
     }
 
+    func testOllamaSkippedWhenBaseURLMissing() async throws {
+        let llmRecorder = InvocationRecorder<ProviderSnapshot>()
+        let sessionRegistry = CapabilitySessionStateRegistry()
+        let providerStore = ProviderSnapshotStore()
+
+        let registry = CapabilitySessionRegistry(
+            sessionRegistry: sessionRegistry,
+            llmFactory: LlmCapabilityFactory { snapshot in
+                await llmRecorder.record(snapshot)
+                return (TestLlmCapability(), nil)
+            },
+            sttFactory: .unsupported,
+            ttsFactory: .unsupported,
+            policy: SessionPolicy(),
+            providerInstances: .test(store: providerStore),
+            storageSelections: .noop
+        )
+
+        let llmSelection = makeSnapshot(
+            capability: .llm,
+            kind: .ollama,
+            baseURL: ""
+        )
+
+        try await registry.ensureLlmConnection(snapshot: llmSelection)
+
+        let state = await sessionRegistry.currentState(for: .llm)
+        XCTAssertEqual(state.phase, .idle)
+        XCTAssertEqual(state.provider?.id, llmSelection.id)
+        XCTAssertNil(state.failure)
+        let invocations = await llmRecorder.recordedValues
+        XCTAssertTrue(invocations.isEmpty)
+    }
+
+    func testOpenAICompatibleSkippedWhenMissingCredentials() async throws {
+        let llmRecorder = InvocationRecorder<ProviderSnapshot>()
+        let sessionRegistry = CapabilitySessionStateRegistry()
+        let providerStore = ProviderSnapshotStore()
+
+        let registry = CapabilitySessionRegistry(
+            sessionRegistry: sessionRegistry,
+            llmFactory: LlmCapabilityFactory { snapshot in
+                await llmRecorder.record(snapshot)
+                return (TestLlmCapability(), nil)
+            },
+            sttFactory: .unsupported,
+            ttsFactory: .unsupported,
+            policy: SessionPolicy(),
+            providerInstances: .test(store: providerStore),
+            storageSelections: .noop
+        )
+
+        let llmSelection = makeSnapshot(
+            capability: .llm,
+            kind: .openAICompatible,
+            baseURL: ProviderDefaults.LLM.OpenAICompatible.openAIBaseURL,
+            authKind: .bearer,
+            keychainRef: "",
+            credentials: nil
+        )
+
+        try await registry.ensureLlmConnection(snapshot: llmSelection)
+
+        let state = await sessionRegistry.currentState(for: .llm)
+        XCTAssertEqual(state.phase, .idle)
+        XCTAssertEqual(state.provider?.id, llmSelection.id)
+        XCTAssertNil(state.failure)
+        let invocations = await llmRecorder.recordedValues
+        XCTAssertTrue(invocations.isEmpty)
+    }
+
     func testClearingSelectionResetsCapability() async throws {
         let recorder = InvocationRecorder<ProviderSnapshot>()
         let policy = SessionPolicy()
