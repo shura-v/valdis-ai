@@ -13,9 +13,9 @@ import Logging
 struct LLMSelectionFeature {
     @ObservableState
     struct State: Equatable {
-        static let minContextBudgetTokens = 4_000
-        static let maxContextBudgetTokens = 260_000
-        static let contextBudgetStep = 500
+        static let minPromptTokens = 4_000
+        static let maxPromptTokens = 260_000
+        static let promptTokensStep = 500
         static let minOutputTokens = LLMParams.minMaxOutputTokens
         static let defaultOutputTokens = LLMParams.defaultMaxOutputTokens
         static let outputTokensStep = LLMParams.outputTokensStep
@@ -34,23 +34,23 @@ struct LLMSelectionFeature {
         var params: LLMParams = LLMParams()
         var currentSelection: String { selectedModel ?? "" }
 
-        var showsContextControls: Bool {
+        var showsPromptControls: Bool {
             guard let kind = provider?.kind else { return false }
             return kind == .ollama || kind == .openAICompatible || kind == .anthropic
         }
 
-        var contextSliderValue: Int {
-            LLMSelectionFeature.sanitizeContextBudgetTokens(params.contextBudgetTokens ?? Self.minContextBudgetTokens)
+        var promptTokensSliderValue: Int {
+            LLMSelectionFeature.sanitizeMaxPromptTokens(params.maxPromptTokens ?? Self.minPromptTokens)
         }
 
-        var contextLengthDisplay: String {
-            let kValue = Double(contextSliderValue) / 1_000.0
+        var promptTokensDisplay: String {
+            let kValue = Double(promptTokensSliderValue) / 1_000.0
             let isFractional = kValue.rounded(.down) != kValue
             return String(format: isFractional ? "%.2fk" : "%.0fk", kValue)
         }
 
-        var isContextSliderEnabled: Bool {
-            showsContextControls && instanceId != nil && !isLoading
+        var isPromptSliderEnabled: Bool {
+            showsPromptControls && instanceId != nil && !isLoading
         }
 
         var outputTokensSliderValue: Int {
@@ -65,13 +65,13 @@ struct LLMSelectionFeature {
         }
 
         var isOutputSliderEnabled: Bool {
-            showsContextControls && instanceId != nil && !isLoading
+            showsPromptControls && instanceId != nil && !isLoading
         }
     }
 
-    static func sanitizeContextBudgetTokens(_ value: Int) -> Int {
-        let clamped = max(State.minContextBudgetTokens, min(value, State.maxContextBudgetTokens))
-        let remainder = clamped % State.contextBudgetStep
+    static func sanitizeMaxPromptTokens(_ value: Int) -> Int {
+        let clamped = max(State.minPromptTokens, min(value, State.maxPromptTokens))
+        let remainder = clamped % State.promptTokensStep
         return clamped - remainder
     }
 
@@ -106,8 +106,8 @@ struct LLMSelectionFeature {
         case capabilityEntryUpdated(CapabilityStore.State.Entry)
         case refreshModels(forceRefresh: Bool)
         case selectModel(String?)
-        case updateContextBudgetTokens(Int)
-        case commitContextBudgetTokens
+        case updateMaxPromptTokens(Int)
+        case commitMaxPromptTokens
         case updateMaxOutputTokens(Int)
         case commitMaxOutputTokens
         case validateSelection
@@ -214,10 +214,10 @@ struct LLMSelectionFeature {
             state.params = LLMParams.from(data: selection?.paramsJSON) ?? LLMParams()
             switch entry.provider?.kind {
             case .ollama:
-                state.params.contextBudgetTokens = state.params.contextBudgetTokens.map(Self.sanitizeContextBudgetTokens)
+                state.params.maxPromptTokens = state.params.maxPromptTokens.map(Self.sanitizeMaxPromptTokens)
             case .apple:
-                state.params.contextBudgetTokens = Self.sanitizeContextBudgetTokens(
-                    ProviderDefaults.LLM.Apple.defaultContextBudgetTokens
+                state.params.maxPromptTokens = Self.sanitizeMaxPromptTokens(
+                    ProviderDefaults.LLM.Apple.defaultMaxPromptTokens
                 )
             default:
                 break
@@ -292,25 +292,25 @@ struct LLMSelectionFeature {
                 .send(.validateSelection)
             )
 
-        case let .updateContextBudgetTokens(rawValue):
-            guard state.showsContextControls else { return .none }
-            let sanitized = Self.sanitizeContextBudgetTokens(rawValue)
-            if state.params.contextBudgetTokens == sanitized {
+        case let .updateMaxPromptTokens(rawValue):
+            guard state.showsPromptControls else { return .none }
+            let sanitized = Self.sanitizeMaxPromptTokens(rawValue)
+            if state.params.maxPromptTokens == sanitized {
                 return .none
             }
-            state.params.contextBudgetTokens = sanitized
+            state.params.maxPromptTokens = sanitized
             return .none
 
-        case .commitContextBudgetTokens:
+        case .commitMaxPromptTokens:
             guard
                 let instanceId = state.instanceId,
                 let provider = state.provider,
-                state.showsContextControls
+                state.showsPromptControls
             else {
                 return .none
             }
-            if state.params.contextBudgetTokens == nil {
-                state.params.contextBudgetTokens = State.minContextBudgetTokens
+            if state.params.maxPromptTokens == nil {
+                state.params.maxPromptTokens = State.minPromptTokens
             }
             return runPersistParams(
                 instanceId: instanceId,
@@ -319,7 +319,7 @@ struct LLMSelectionFeature {
             )
 
         case let .updateMaxOutputTokens(rawValue):
-            guard state.showsContextControls else { return .none }
+            guard state.showsPromptControls else { return .none }
             let sanitized = Self.sanitizeMaxOutputTokens(
                 rawValue,
                 maxCap: Self.outputTokensCap(for: state.provider?.kind)
@@ -334,12 +334,12 @@ struct LLMSelectionFeature {
             guard
                 let instanceId = state.instanceId,
                 let provider = state.provider,
-                state.showsContextControls
+                state.showsPromptControls
             else {
                 return .none
             }
-            if state.params.contextBudgetTokens == nil {
-                state.params.contextBudgetTokens = State.minContextBudgetTokens
+            if state.params.maxPromptTokens == nil {
+                state.params.maxPromptTokens = State.minPromptTokens
             }
             state.params.maxOutputTokens = Self.sanitizeMaxOutputTokens(
                 state.params.maxOutputTokens ?? State.defaultOutputTokens,

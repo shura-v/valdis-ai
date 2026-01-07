@@ -485,8 +485,8 @@ extension InferenceRunner {
 
     func loggerMetadata(for params: LLMParams) -> Logger.Metadata {
         var metadata: Logger.Metadata = [:]
-        if let contextTokens = params.contextBudgetTokens {
-            metadata["contextBudgetTokens"] = .stringConvertible(contextTokens)
+        if let promptTokens = params.maxPromptTokens {
+            metadata["maxPromptTokens"] = .stringConvertible(promptTokens)
         }
         if let maxTokens = params.maxOutputTokens {
             metadata["maxOutputTokens"] = .stringConvertible(maxTokens)

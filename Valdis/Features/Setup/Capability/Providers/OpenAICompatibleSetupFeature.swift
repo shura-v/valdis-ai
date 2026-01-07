@@ -27,7 +27,7 @@ struct OpenAICompatibleSetupFeature {
         var hasStoredSecret: Bool = false
         var isSubmitting: Bool = false
         var openAICompatibleKind: String = "openai"
-        var contextBudgetTokens: Int = ProviderDefaults.LLM.OpenAICompatible.defaultContextBudgetTokens
+        var maxPromptTokens: Int = ProviderDefaults.LLM.OpenAICompatible.defaultMaxPromptTokens
 
         var canSubmit: Bool {
             guard instanceId != nil, providerKind != nil else { return false }
@@ -45,7 +45,7 @@ struct OpenAICompatibleSetupFeature {
         case reset
         case loadInitial(InitialPayload)
         case setBearer(String)
-        case updateContextBudget(Int)
+        case updateMaxPromptTokens(Int)
         case submit
         case response(Response)
     }
@@ -58,7 +58,7 @@ struct OpenAICompatibleSetupFeature {
         var hasStoredSecret: Bool
         var authKind: AuthKind
         var openAICompatibleKind: String
-        var contextBudgetTokens: Int
+        var maxPromptTokens: Int
     }
 
     enum Response: Equatable {
@@ -84,7 +84,7 @@ struct OpenAICompatibleSetupFeature {
             state.baseURL = state.configBaseURL
             state.keychainRef = payload.keychainRef
             state.hasStoredSecret = payload.hasStoredSecret
-            state.contextBudgetTokens = Self.sanitizeContextBudget(payload.contextBudgetTokens)
+            state.maxPromptTokens = Self.sanitizeMaxPromptTokens(payload.maxPromptTokens)
             return .cancel(id: CancelID.configure)
 
         case let .setBearer(raw):
@@ -106,7 +106,7 @@ struct OpenAICompatibleSetupFeature {
 
             let normalizedBaseURL = state.configBaseURL.normalizedURL(defaultScheme: "https")
             let kind = state.openAICompatibleKind.nonEmpty ?? "openai"
-            let contextBudget = Self.sanitizeContextBudget(state.contextBudgetTokens)
+            let promptTokens = Self.sanitizeMaxPromptTokens(state.maxPromptTokens)
 
             let secret: String?
             if state.bearer.isEmpty {
@@ -189,7 +189,7 @@ struct OpenAICompatibleSetupFeature {
                             resourceID: nil,
                             params: .llm(
                                 LLMParams(
-                                    contextBudgetTokens: contextBudget,
+                                    maxPromptTokens: promptTokens,
                                     maxOutputTokens: LLMParams().sanitizedMaxOutputTokens(
                                         maxCap: ProviderDefaults.LLM.OpenAICompatible.maxOutputTokens
                                     )
@@ -237,7 +237,7 @@ struct OpenAICompatibleSetupFeature {
                                 hasStoredSecret: hasSecret,
                                 authKind: .bearer,
                                 openAICompatibleKind: params.openAICompatibleKind ?? "openai",
-                                contextBudgetTokens: contextBudget
+                                maxPromptTokens: promptTokens
                             )
                         )
                     )
@@ -259,19 +259,19 @@ struct OpenAICompatibleSetupFeature {
             state.hasStoredSecret = payload.hasStoredSecret
             state.openAICompatibleKind = payload.openAICompatibleKind
             state.bearer = ""
-            state.contextBudgetTokens = payload.contextBudgetTokens
+            state.maxPromptTokens = payload.maxPromptTokens
             return .none
 
-        case let .updateContextBudget(raw):
-            state.contextBudgetTokens = Self.sanitizeContextBudget(raw)
+        case let .updateMaxPromptTokens(raw):
+            state.maxPromptTokens = Self.sanitizeMaxPromptTokens(raw)
             return .none
         }
     }
 
-    private static func sanitizeContextBudget(_ value: Int) -> Int {
-        let minTokens = LLMSelectionFeature.State.minContextBudgetTokens
-        let maxTokens = LLMSelectionFeature.State.maxContextBudgetTokens
-        let step = LLMSelectionFeature.State.contextBudgetStep
+    private static func sanitizeMaxPromptTokens(_ value: Int) -> Int {
+        let minTokens = LLMSelectionFeature.State.minPromptTokens
+        let maxTokens = LLMSelectionFeature.State.maxPromptTokens
+        let step = LLMSelectionFeature.State.promptTokensStep
         let clamped = max(minTokens, min(value, maxTokens))
         let remainder = clamped % step
         return clamped - remainder
