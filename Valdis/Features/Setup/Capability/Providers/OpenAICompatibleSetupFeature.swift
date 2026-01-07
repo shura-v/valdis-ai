@@ -37,9 +37,7 @@ struct OpenAICompatibleSetupFeature {
         var referer: String { Self.defaultReferer }
 
         var configBaseURL: String {
-            openAICompatibleKind.lowercased() == "openrouter"
-                ? ProviderDefaults.LLM.OpenAICompatible.openRouterBaseURL
-                : ProviderDefaults.LLM.OpenAICompatible.openAIBaseURL
+            ProviderDefaults.LLM.OpenAICompatible.baseURL(for: openAICompatibleKind)
         }
     }
 

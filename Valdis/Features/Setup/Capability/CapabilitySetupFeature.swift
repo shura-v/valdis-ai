@@ -277,10 +277,7 @@ extension CapabilitySetupFeature {
             case .openAICompatible:
                 let hasSecret = hasStoredSecret(keychainRef: provider.keychainRef)
                 let kind = provider.params.openAICompatibleKind ?? "openai"
-                let defaultBase =
-                    kind == "openrouter"
-                    ? ProviderDefaults.LLM.OpenAICompatible.openRouterBaseURL
-                    : ProviderDefaults.LLM.OpenAICompatible.openAIBaseURL
+                let defaultBase = ProviderDefaults.LLM.OpenAICompatible.baseURL(for: kind)
                 return .openAICompatible(
                     .init(
                         instanceId: provider.id,
