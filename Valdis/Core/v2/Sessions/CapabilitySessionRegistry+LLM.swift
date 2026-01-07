@@ -25,6 +25,38 @@ extension CapabilitySessionRegistry {
                 periodicProbeTasks.removeValue(forKey: .llm)
                 return
             }
+            if snapshot.kind == .ollama, snapshot.baseURL.nonEmpty == nil {
+                logger.info(
+                    "Skipping LLM connection: ollama provider has no endpoint",
+                    metadata: ["providerID": .string(snapshot.id.uuidString)]
+                )
+                await teardownLlmConnection(reason: .selectionChanged, transitioningToNewProvider: true)
+                emitEvent(.activeProviderChanged(capability: .llm, provider: snapshot))
+                await sessionStateRegistry.updateState(for: .llm) { state in
+                    state.provider = snapshot
+                    state.phase = .idle
+                    state.failure = nil
+                }
+                periodicProbeTasks[.llm]?.cancel()
+                periodicProbeTasks.removeValue(forKey: .llm)
+                return
+            }
+            if snapshot.kind == .openAICompatible, snapshot.authCredentials == .none {
+                logger.info(
+                    "Skipping LLM connection: OpenAI-compatible provider has no credentials",
+                    metadata: ["providerID": .string(snapshot.id.uuidString)]
+                )
+                await teardownLlmConnection(reason: .selectionChanged, transitioningToNewProvider: true)
+                emitEvent(.activeProviderChanged(capability: .llm, provider: snapshot))
+                await sessionStateRegistry.updateState(for: .llm) { state in
+                    state.provider = snapshot
+                    state.phase = .idle
+                    state.failure = nil
+                }
+                periodicProbeTasks[.llm]?.cancel()
+                periodicProbeTasks.removeValue(forKey: .llm)
+                return
+            }
 
             if let current = llmConnection, current.snapshot == snapshot {
                 return

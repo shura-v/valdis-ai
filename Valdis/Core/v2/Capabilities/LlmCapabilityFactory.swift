@@ -30,7 +30,7 @@ extension LlmCapabilityFactory {
                 )
             }
             guard snapshot.baseURL.nonEmpty != nil else {
-                throw ProviderError.capabilityUnavailable("Ollama base URL is missing")
+                throw ProviderError.capabilityUnavailable("Ollama base URL is missing (not configured)")
             }
 
             let capability = OllamaLlmCapability(
