@@ -24,7 +24,7 @@ struct AnthropicSetupFeature {
         var bearer: String = ""
         var hasStoredSecret: Bool = false
         var isSubmitting: Bool = false
-        var maxPromptTokens: Int = ProviderDefaults.LLM.Anthropic.defaultMaxPromptTokens
+        var maxPromptTokens: Int = ProviderDefaults.LLM.Anthropic.maxPromptTokens
 
         var canSubmit: Bool {
             guard instanceId != nil, providerKind != nil else { return false }

@@ -10,9 +10,9 @@ enum PromptConfigResolverFactory {
             let defaultTokens: Int?
             switch provider.kind {
             case .apple:
-                defaultTokens = ProviderDefaults.LLM.Apple.defaultMaxPromptTokens
+                defaultTokens = ProviderDefaults.LLM.Apple.maxPromptTokens
             case .ollama:
-                defaultTokens = ProviderDefaults.LLM.Ollama.defaultMaxPromptTokens
+                defaultTokens = ProviderDefaults.LLM.Ollama.maxPromptTokens
             default:
                 defaultTokens = ProviderDefaults.LLM.safeMinimumPromptTokens
             }

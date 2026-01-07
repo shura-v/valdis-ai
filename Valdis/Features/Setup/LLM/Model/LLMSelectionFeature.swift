@@ -217,7 +217,7 @@ struct LLMSelectionFeature {
                 state.params.maxPromptTokens = state.params.maxPromptTokens.map(Self.sanitizeMaxPromptTokens)
             case .apple:
                 state.params.maxPromptTokens = Self.sanitizeMaxPromptTokens(
-                    ProviderDefaults.LLM.Apple.defaultMaxPromptTokens
+                    ProviderDefaults.LLM.Apple.maxPromptTokens
                 )
             default:
                 break

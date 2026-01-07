@@ -295,7 +295,7 @@ extension CapabilitySetupFeature {
                         hasStoredSecret: hasSecret,
                         authKind: provider.authKind,
                         openAICompatibleKind: kind,
-                        maxPromptTokens: ProviderDefaults.LLM.OpenAICompatible.defaultMaxPromptTokens
+                        maxPromptTokens: ProviderDefaults.LLM.OpenAICompatible.maxPromptTokens
                     )
                 )
 
@@ -309,7 +309,7 @@ extension CapabilitySetupFeature {
                         keychainRef: provider.keychainRef,
                         hasStoredSecret: hasSecret,
                         authKind: provider.authKind,
-                        maxPromptTokens: ProviderDefaults.LLM.Anthropic.defaultMaxPromptTokens
+                        maxPromptTokens: ProviderDefaults.LLM.Anthropic.maxPromptTokens
                     )
                 )
 
