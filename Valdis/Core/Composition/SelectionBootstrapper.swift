@@ -32,6 +32,9 @@ actor SelectionBootstrapper {
         var appleInstanceIds = existing.compactMap { snapshot in
             snapshot.kind == .apple ? snapshot.id : nil
         }
+        let existingOpenAICompatible = existing.filter { $0.kind == .openAICompatible }
+        let hasOpenAISeed = existingOpenAICompatible.contains { $0.params.openAICompatibleKind?.lowercased() == "openai" }
+        let hasOpenRouterSeed = existingOpenAICompatible.contains { $0.params.openAICompatibleKind?.lowercased() == "openrouter" }
         #if os(macOS)
             let requiredKinds: [ProviderKind] = [.ollama, .serverBacked, .apple]
         #else
@@ -56,6 +59,9 @@ actor SelectionBootstrapper {
                         realtimePayloadLimitBytes: ProviderDefaults.LLM.ServerBacked.maxPayloadSizeBytes
                     )
                 )
+            case .openAICompatible:
+                // handled below per-kind seeds
+                break
             case .apple:
                 let appleId = await storage.providerInstances.create(
                     capability: .llm,
@@ -66,6 +72,13 @@ actor SelectionBootstrapper {
             case .whisper:
                 break
             }
+        }
+
+        if hasOpenAISeed == false {
+            await createOpenAISeed(storage: storage)
+        }
+        if hasOpenRouterSeed == false {
+            await createOpenRouterSeed(storage: storage)
         }
 
         for instanceId in appleInstanceIds {
@@ -121,7 +134,7 @@ actor SelectionBootstrapper {
                 providerKind: .ollama,
                 instanceId: instanceId,
                 params: LLMParams(
-                    contextWindowTokens: ProviderDefaults.LLM.Ollama.defaultContextWindowTokens
+                    contextBudgetTokens: ProviderDefaults.LLM.Ollama.defaultContextBudgetTokens
                 )
             )
         #else
@@ -143,7 +156,7 @@ actor SelectionBootstrapper {
                 providerKind: .serverBacked,
                 instanceId: instanceId,
                 params: LLMParams(
-                    contextWindowTokens: ProviderDefaults.LLM.Ollama.defaultContextWindowTokens
+                    contextBudgetTokens: ProviderDefaults.LLM.Ollama.defaultContextBudgetTokens
                 )
             )
         #endif
@@ -216,19 +229,21 @@ actor SelectionBootstrapper {
         let defaultTokens: Int
         switch instance?.kind {
         case .apple:
-            defaultTokens = ProviderDefaults.LLM.Apple.defaultContextWindowTokens
+            defaultTokens = ProviderDefaults.LLM.Apple.defaultContextBudgetTokens
+        case .openAICompatible:
+            defaultTokens = ProviderDefaults.LLM.safeMinimumContextBudgetTokens
         default:
-            defaultTokens = ProviderDefaults.LLM.Ollama.defaultContextWindowTokens
+            defaultTokens = ProviderDefaults.LLM.Ollama.defaultContextBudgetTokens
         }
         let snapshot = await storage.lastResource.snapshot(instanceId: instanceId)
         let params = snapshot?.decodeParams(LLMParams.self)
-        guard params?.contextWindowTokens == nil else { return }
+        guard params?.contextBudgetTokens == nil else { return }
         let resourceID = snapshot?.resourceID ?? ""
         await storage.lastResource.upsert(
             instanceId: instanceId,
             resourceID: resourceID,
             params: LLMParams(
-                contextWindowTokens: defaultTokens
+                contextBudgetTokens: defaultTokens
             )
         )
     }

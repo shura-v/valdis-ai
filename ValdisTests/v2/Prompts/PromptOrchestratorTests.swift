@@ -15,7 +15,7 @@ final class PromptOrchestratorTests: XCTestCase {
             return total
         }
         let config = PromptOrchestratorConfig(
-            contextWindowTokens: 9,
+            contextBudgetTokens: 9,
             tokenizer: tokenCounter
         )
         let params = LLMParams(userCustomPrompt: "  stay short ")
@@ -46,7 +46,7 @@ final class PromptOrchestratorTests: XCTestCase {
     func testVoiceModeAddsVoicePromptAndClampNumKeep() async {
         let orchestrator = PromptOrchestrator(promptTemplates: .live(appName: "TestApp"))
         let config = PromptOrchestratorConfig(
-            contextWindowTokens: 400,
+            contextBudgetTokens: 400,
             tokenizer: .init { value in
                 if value.lowercased().contains("voice mode") { return 300 }
                 return 10
@@ -75,7 +75,7 @@ final class PromptOrchestratorTests: XCTestCase {
     func testTitleModeOmitsCustomPrompt() async {
         let orchestrator = PromptOrchestrator(promptTemplates: .testValue)
         let config = PromptOrchestratorConfig(
-            contextWindowTokens: 2_048,
+            contextBudgetTokens: 2_048,
             tokenizer: .init { value in
                 if value.contains("TITLE_PROMPT") { return 256 }
                 if value.contains("GLOBAL_PROMPT") { return 256 }
@@ -103,7 +103,7 @@ final class PromptOrchestratorTests: XCTestCase {
     func testKeepsAtLeastOneHistoryMessageWhenWindowIsTooSmall() async {
         let orchestrator = PromptOrchestrator(promptTemplates: .testValue)
         let config = PromptOrchestratorConfig(
-            contextWindowTokens: 1,
+            contextBudgetTokens: 1,
             tokenizer: .init { _ in 10 }
         )
         let history = makeHistory([

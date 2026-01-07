@@ -238,9 +238,9 @@ extension InferenceRunner {
             return []
         }
 
-        let tailBudget = max(1, config.contextWindowTokens / 4)
+        let tailBudget = max(1, config.contextBudgetTokens / 4)
         let trimmingConfig = PromptOrchestratorConfig(
-            contextWindowTokens: tailBudget,
+            contextBudgetTokens: tailBudget,
             tokenizer: config.tokenizer
         )
         let instructionChunks = instructions.map { PromptChunk(role: .system, content: $0) }

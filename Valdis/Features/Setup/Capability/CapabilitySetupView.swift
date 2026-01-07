@@ -53,7 +53,11 @@ struct CapabilitySetupView: View {
             }
             .padding(.top, 4)
             .styledForm()
-            footer(for: store.capability, providerKind: store.providerKind)
+            footer(
+                for: store.capability,
+                providerKind: store.providerKind,
+                provider: capabilityEntry.provider
+            )
         }
         .task {
             await store.send(.task).finish()
@@ -200,6 +204,11 @@ extension CapabilitySetupView {
                 OllamaSetupView(store: providerStore, sessionState: sessionState)
             }
 
+        case .openAICompatible:
+            if let providerStore = modeStore.scope(state: \.openAICompatible, action: \.openAICompatible) {
+                OpenAICompatibleSetupView(store: providerStore, sessionState: sessionState)
+            }
+
         case .serverBacked:
             if let providerStore = modeStore.scope(state: \.serverBacked, action: \.serverBacked) {
                 ServerBackedSetupView(store: providerStore, sessionState: sessionState)
@@ -307,10 +316,16 @@ extension CapabilitySetupView {
     }
 
     @ViewBuilder
-    fileprivate func footer(for capability: Capability, providerKind: ProviderKind?) -> some View {
+    fileprivate func footer(
+        for capability: Capability,
+        providerKind: ProviderKind?,
+        provider: ProviderSnapshot?
+    ) -> some View {
         switch (capability, providerKind) {
         case (.llm, .ollama):
             ollamaFooter
+        case (.llm, .openAICompatible):
+            openAICompatibleFooter(provider: provider)
         case (.llm, .serverBacked):
             serverBackedFooter
         case (.llm, .apple):
@@ -330,6 +345,8 @@ extension CapabilitySetupView {
             switch providerKind {
             case .ollama:
                 return "Summon your llama"
+            case .openAICompatible:
+                return "Model"
             case .apple:
                 return "Model"
             default:
@@ -353,7 +370,6 @@ extension CapabilitySetupView {
     }
 
     fileprivate var ollamaFooter: some View {
-        let appName = AppEnvironment.shared.appName
         return SetupFooterView {
             SetupFooterText("Requires Ollama running locally or on your network.")
             #if os(macOS)
@@ -367,6 +383,17 @@ extension CapabilitySetupView {
                     url: URL(string: "https://ollama.com/download/mac")!
                 )
             #endif
+        }
+    }
+
+    fileprivate func openAICompatibleFooter(provider: ProviderSnapshot?) -> some View {
+        let isOpenRouter = provider?.baseURL.contains("openrouter") == true
+        return SetupFooterView {
+            if isOpenRouter {
+                SetupFooterText("OpenRouter is preconfigured. Just add your API key; parsing is already adjusted.")
+            } else {
+                SetupFooterText("OpenAI is preconfigured. Just add your API key.")
+            }
         }
     }
 

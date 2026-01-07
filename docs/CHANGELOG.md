@@ -461,7 +461,7 @@
 ## 2025-12-08 21:46 – Token-based prompt trimming
 
 - Dropped the `maxContextMessages` knob; Ollama now relies solely on the context window setting.
-- Prompt orchestrator counts tokens (system + trailing prompt + history) and keeps only the newest messages that fit `contextWindowTokens`, passing the same window to `num_ctx/num_keep`.
+- Prompt orchestrator counts tokens (system + trailing prompt + history) and keeps only the newest messages that fit `contextBudgetTokens`, passing the same window to `num_ctx/num_keep`.
 - Refreshed prompt orchestrator tests for the new trimming rules and parameter shape.
 - Default Ollama selections now fall back to an 8192 token window (in `ProviderDefaults`) so fresh installs and legacy params don’t disable trimming.
 
@@ -965,7 +965,7 @@
 
 ## 2025-11-23 17:47 – Ollama context length control
 - Stopped clearing selection params across setup flows so LLM/STT/TTS remember their language/voice/context tweaks instead of silently resetting them.
-- Extended `LLMParams` with an optional `contextWindowTokens` knob that the Ollama capability now forwards as `num_ctx` and exposed an Ollama-only slider (4k–256k, 4k steps) in the LLM setup UI.
+- Extended `LLMParams` with an optional `contextBudgetTokens` knob that the Ollama capability now forwards as `num_ctx` and exposed an Ollama-only slider (4k–256k, 4k steps) in the LLM setup UI.
 - Kept existing `maxContextMessages` history trimming while letting the new slider persist independently, so history limits and token window tuning no longer fight each other.
 - `InferenceRunner` now logs the concrete context settings alongside the “Starting inference” metadata so debugging param mismatches is straightforward.
 

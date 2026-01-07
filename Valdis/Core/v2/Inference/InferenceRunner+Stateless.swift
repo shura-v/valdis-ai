@@ -95,7 +95,7 @@ extension InferenceRunner {
 
         let config = promptConfigResolver(request.session.provider, request.params)
             ?? PromptOrchestratorConfig(
-                contextWindowTokens: ProviderDefaults.LLM.safeMinimumContextWindowTokens,
+                contextBudgetTokens: ProviderDefaults.LLM.safeMinimumContextBudgetTokens,
                 tokenizer: .noOp
             )
         let baseSystemPrompts = await makeSystemPrompts(
@@ -110,9 +110,9 @@ extension InferenceRunner {
             summaryText: summaryText
         ).map { PromptChunk(role: .system, content: $0) }
 
-        let tailBudget = max(1, config.contextWindowTokens / 4)
+        let tailBudget = max(1, config.contextBudgetTokens / 4)
         let trimmingConfig = PromptOrchestratorConfig(
-            contextWindowTokens: tailBudget,
+            contextBudgetTokens: tailBudget,
             tokenizer: config.tokenizer
         )
 

@@ -171,7 +171,7 @@ final class LLMSelectionFeatureTests: XCTestCase {
             label: "Apple",
             baseURL: ""
         )
-        let params = LLMParams(contextWindowTokens: 8_192)
+        let params = LLMParams(contextBudgetTokens: 8_192)
         let record = RoleSelectionRecord(
             capability: .llm,
             instanceId: instanceId,
@@ -184,7 +184,7 @@ final class LLMSelectionFeatureTests: XCTestCase {
             provider: provider,
             providers: [provider]
         )
-        let expectedTokens = ProviderDefaults.LLM.Apple.defaultContextWindowTokens
+        let expectedTokens = ProviderDefaults.LLM.Apple.defaultContextBudgetTokens
 
         let store = TestStore(initialState: LLMSelectionFeature.State()) {
             LLMSelectionFeature()
@@ -203,7 +203,7 @@ final class LLMSelectionFeatureTests: XCTestCase {
             state.errorMessage = nil
             state.missingPreviouslySelectedModel = nil
             state.pendingSelection = nil
-            state.params = LLMParams(contextWindowTokens: expectedTokens)
+            state.params = LLMParams(contextBudgetTokens: expectedTokens)
         }
 
         await store.receive(.validateSelection) { state in
@@ -223,7 +223,7 @@ final class LLMSelectionFeatureTests: XCTestCase {
         )
         let models = ["apple.default", "apple.alt"]
         let inventory = models.map { CapabilityInventoryItem.llmModel(id: $0) }
-        let expectedTokens = ProviderDefaults.LLM.Apple.defaultContextWindowTokens
+        let expectedTokens = ProviderDefaults.LLM.Apple.defaultContextBudgetTokens
         let selectionRecorder = SelectionWriteRecorder()
 
         var initialState = LLMSelectionFeature.State(
@@ -235,7 +235,7 @@ final class LLMSelectionFeatureTests: XCTestCase {
             isSelectionValid: true,
             lastPersistedModel: models[0]
         )
-        initialState.params = LLMParams(contextWindowTokens: expectedTokens)
+        initialState.params = LLMParams(contextBudgetTokens: expectedTokens)
 
         let store = TestStore(initialState: initialState) {
             LLMSelectionFeature()
@@ -292,7 +292,7 @@ final class LLMSelectionFeatureTests: XCTestCase {
         XCTAssertEqual(write.providerKind, provider.kind)
         XCTAssertEqual(write.instanceId, instanceId)
         XCTAssertEqual(write.resourceID, models[1])
-        XCTAssertEqual(write.params, .llm(LLMParams(contextWindowTokens: expectedTokens)))
+        XCTAssertEqual(write.params, .llm(LLMParams(contextBudgetTokens: expectedTokens)))
         XCTAssertFalse(write.clearParams)
     }
 
@@ -337,17 +337,17 @@ final class LLMSelectionFeatureTests: XCTestCase {
         )
 
         let expectedTokens = 8_192
-        await store.send(.updateContextWindowTokens(expectedTokens)) { state in
-            state.params.contextWindowTokens = expectedTokens
+        await store.send(.updateContextBudgetTokens(expectedTokens)) { state in
+            state.params.contextBudgetTokens = expectedTokens
         }
 
-        await store.send(.commitContextWindowTokens)
+        await store.send(.commitContextBudgetTokens)
         await store.finish()
 
         let writes = await selectionRecorder.snapshot()
         XCTAssertEqual(writes.count, 1)
         let write = try XCTUnwrap(writes.first)
-        XCTAssertEqual(write.params, .llm(LLMParams(contextWindowTokens: expectedTokens)))
+        XCTAssertEqual(write.params, .llm(LLMParams(contextBudgetTokens: expectedTokens)))
         XCTAssertFalse(write.clearParams)
     }
 
@@ -380,7 +380,7 @@ final class LLMSelectionFeatureTests: XCTestCase {
         store.dependencies.storageClient = .testNoop
         store.dependencies.capabilitySessions = .noop
 
-        let params = LLMParams(contextWindowTokens: 64)
+        let params = LLMParams(contextBudgetTokens: 64)
         let paramsData = params.toData() ?? Data()
         let record = RoleSelectionRecord(
             capability: .llm,

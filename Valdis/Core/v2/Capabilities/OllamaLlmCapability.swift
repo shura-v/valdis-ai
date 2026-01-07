@@ -240,16 +240,14 @@ private extension OllamaLlmCapability {
             throw ProviderError.operationFailed("Response already in flight for \(request.responseID)")
         }
 
-        let contextTokens = request.params?.contextWindowTokens
+        let contextTokens = request.params?.contextBudgetTokens
         let promptEnvelope = request.promptEnvelope
 
         var startMetadata: Logger.Metadata = [
             "model": MetadataValue.string(request.modelID),
             "historyCount": MetadataValue.stringConvertible(request.history.count)
         ]
-        if let contextTokens {
-            startMetadata["contextTokens"] = MetadataValue.stringConvertible(contextTokens)
-        }
+        // TODO: pass user-configured num_ctx once a dedicated UI setting exists.
         if let promptEnvelope {
             startMetadata["systemPromptCount"] = MetadataValue.stringConvertible(promptEnvelope.systemPrompts.count)
             startMetadata["historyCount"] = MetadataValue.stringConvertible(promptEnvelope.history.count)
@@ -300,7 +298,7 @@ private extension OllamaLlmCapability {
                     }
 
                     let chatOptions = Self.makeChatOptions(
-                        contextTokens: contextTokens,
+                        contextTokens: nil,
                         numKeepTokens: promptEnvelope.numKeepTokens
                     )
                     let chatPayload = ChatRequest(
@@ -447,7 +445,7 @@ extension OllamaLlmCapability: SummarizingLlmCapability {
 
         let messages = promptBuilder.makeMessages(envelope: promptEnvelope)
         let chatOptions = Self.makeChatOptions(
-            contextTokens: ProviderDefaults.LLM.safeMinimumContextWindowTokens,
+            contextTokens: ProviderDefaults.LLM.safeMinimumContextBudgetTokens,
             numKeepTokens: promptEnvelope.numKeepTokens
         )
         let chatPayload = ChatRequest(
@@ -527,11 +525,11 @@ private extension OllamaLlmCapability {
         contextTokens: Int?,
         numKeepTokens: Int?
     ) -> ChatOptions? {
-        if contextTokens == nil && numKeepTokens == nil {
+        if numKeepTokens == nil {
             return nil
         }
         return ChatOptions(
-            num_ctx: contextTokens,
+            num_ctx: nil,
             num_keep: numKeepTokens
         )
     }
