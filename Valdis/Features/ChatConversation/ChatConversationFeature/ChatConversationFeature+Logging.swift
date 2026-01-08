@@ -45,6 +45,17 @@ extension Logger.MetadataValue {
 }
 
 func userFacingErrorMessage(_ error: Error) -> String {
+    if let registryError = error as? CapabilitySessionRegistryError {
+        switch registryError {
+        case .capabilityNotConfigured(.llm):
+            return "Provider error. Your llama is chewing grass — check your provider settings and try again."
+        case .capabilityNotConfigured(.stt):
+            return "Speech-to-Text isn’t set up yet. Check your STT settings ☝️"
+        case .capabilityNotConfigured(.tts):
+            return "Text-to-Speech isn’t set up yet. Pick a voice in Settings and try again."
+        }
+    }
+
     if let localized = (error as? LocalizedError)?
         .errorDescription?
         .trimmingCharacters(in: .whitespacesAndNewlines),

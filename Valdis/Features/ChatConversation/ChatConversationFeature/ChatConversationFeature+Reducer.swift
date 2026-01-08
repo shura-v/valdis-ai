@@ -780,17 +780,12 @@ extension ChatConversationFeature {
             if state.activeConversationId == conversationId {
                 state.isSending = false
                 state.lastSentMessageId = nil
-                state.activeConversationId = nil
                 state.presentedError = message
                 state.isSessionConnected = false
                 state.hasRequestedPrimarySync = false
                 state.connectionState = .failed
-                return .merge([
-                    .cancel(id: CancelID.sessionStream),
-                    .run { [chatSettings] _ in
-                        await chatSettings.setActiveConversationId(nil)
-                    }
-                ])
+                state.isFlushInFlight = false
+                return .cancel(id: CancelID.sessionStream)
             }
             return .none
 
