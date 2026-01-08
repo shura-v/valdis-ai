@@ -40,7 +40,7 @@ extension InferenceRunner {
             state: .error(.failed)
         )
         await eventEmitter.sendError(
-            msg: "Context window exceeded",
+            msg: "Prompt token limit exceeded",
             ws: nil,
             conversationId: request.conversationId,
             details: [
@@ -238,9 +238,9 @@ extension InferenceRunner {
             return []
         }
 
-        let tailBudget = max(1, config.contextWindowTokens / 4)
+        let tailBudget = max(1, config.maxPromptTokens / 4)
         let trimmingConfig = PromptOrchestratorConfig(
-            contextWindowTokens: tailBudget,
+            maxPromptTokens: tailBudget,
             tokenizer: config.tokenizer
         )
         let instructionChunks = instructions.map { PromptChunk(role: .system, content: $0) }

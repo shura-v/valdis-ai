@@ -228,7 +228,7 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
         await transport.yield(.message(responseEnvelope))
 
         let result = try await list
-        XCTAssertEqual(result, models)
+        XCTAssertEqual(result.map(\.id), models)
 
         let commands = await transport.recordedCommands()
         XCTAssertEqual(commands.count, 1)

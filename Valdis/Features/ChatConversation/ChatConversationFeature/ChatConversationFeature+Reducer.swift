@@ -812,10 +812,10 @@ private extension ChatConversationFeature {
         guard provider.kind == .ollama else { return .accepted }
 
         let params = selectionContext.selection?.params
-        guard let contextTokens = promptOrchestrator.resolvedContextWindowTokens(
+        guard let promptTokenLimit = promptOrchestrator.resolvedMaxPromptTokens(
             params: params,
-            transportContextTokens: ProviderDefaults.LLM.Ollama.defaultContextWindowTokens
-        ), contextTokens > 0 else {
+            transportPromptTokens: params?.maxPromptTokens ?? 0
+        ), promptTokenLimit > 0 else {
             return .accepted
         }
 
@@ -827,7 +827,7 @@ private extension ChatConversationFeature {
             await tokenCounter.count(value)
         }
         let config = PromptOrchestratorConfig(
-            contextWindowTokens: contextTokens,
+            maxPromptTokens: promptTokenLimit,
             tokenizer: tokenizer
         )
 
@@ -843,8 +843,8 @@ private extension ChatConversationFeature {
         )
         let totalTokens = systemTokens + messageTokens
 
-        guard totalTokens <= contextTokens else {
-            let message = "Message is too long for the selected model (\(totalTokens)/\(contextTokens) tokens). Shorten it and try again."
+        guard totalTokens <= promptTokenLimit else {
+            let message = "Message is too long for the selected model (\(totalTokens)/\(promptTokenLimit) tokens). Shorten it and try again."
             return .rejected(message)
         }
 

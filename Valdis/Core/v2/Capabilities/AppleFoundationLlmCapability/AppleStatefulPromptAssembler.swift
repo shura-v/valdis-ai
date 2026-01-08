@@ -234,9 +234,9 @@ extension AppleStatefulPromptAssembler {
             return []
         }
 
-        let tailBudget = max(1, config.contextWindowTokens / 4)
+        let tailBudget = max(1, config.maxPromptTokens / 4)
         let trimmingConfig = PromptOrchestratorConfig(
-            contextWindowTokens: tailBudget,
+            maxPromptTokens: tailBudget,
             tokenizer: config.tokenizer
         )
 

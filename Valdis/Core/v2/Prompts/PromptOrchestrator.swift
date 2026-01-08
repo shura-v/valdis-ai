@@ -10,17 +10,17 @@ enum PromptConfigResolverFactory {
             let defaultTokens: Int?
             switch provider.kind {
             case .apple:
-                defaultTokens = ProviderDefaults.LLM.Apple.defaultContextWindowTokens
+                defaultTokens = ProviderDefaults.LLM.Apple.maxPromptTokens
             case .ollama:
-                defaultTokens = ProviderDefaults.LLM.Ollama.defaultContextWindowTokens
+                defaultTokens = ProviderDefaults.LLM.Ollama.maxPromptTokens
             default:
-                defaultTokens = nil
+                defaultTokens = ProviderDefaults.LLM.safeMinimumPromptTokens
             }
-            guard let resolvedTokens = params?.contextWindowTokens.flatMap({ $0 > 0 ? $0 : nil }) ?? defaultTokens else {
+            guard let resolvedTokens = params?.maxPromptTokens.flatMap({ $0 > 0 ? $0 : nil }) ?? defaultTokens else {
                 return nil
             }
             return PromptOrchestratorConfig(
-                contextWindowTokens: resolvedTokens,
+                maxPromptTokens: resolvedTokens,
                 tokenizer: .init { value in
                     await tokenCounter.count(value)
                 }
@@ -38,14 +38,14 @@ struct PromptOrchestratorConfig: Sendable {
         }
     }
 
-    var contextWindowTokens: Int
+    var maxPromptTokens: Int
     var tokenizer: TokenCounter
 
     init(
-        contextWindowTokens: Int,
+        maxPromptTokens: Int,
         tokenizer: TokenCounter = .noOp
     ) {
-        self.contextWindowTokens = contextWindowTokens
+        self.maxPromptTokens = maxPromptTokens
         self.tokenizer = tokenizer
     }
 }
@@ -304,26 +304,26 @@ extension PromptOrchestrator {
         params: LLMParams?,
         config: PromptOrchestratorConfig
     ) async -> Int? {
-        guard let contextTokens = resolvedContextWindowTokens(
+        guard let promptTokenLimit = resolvedMaxPromptTokens(
             params: params,
-            transportContextTokens: config.contextWindowTokens
-        ), contextTokens > 0 else {
+            transportPromptTokens: config.maxPromptTokens
+        ), promptTokenLimit > 0 else {
             return nil
         }
         let text = systemPrompts.map(\.content).joined(separator: "\n\n")
         let tokenCount = await config.tokenizer.count(text) ?? 0
         let padded = tokenCount > 0 ? tokenCount + 64 : tokenCount
-        return min(padded, contextTokens / 2)
+        return min(padded, promptTokenLimit / 2)
     }
 
-    func resolvedContextWindowTokens(
+    func resolvedMaxPromptTokens(
         params: LLMParams?,
-        transportContextTokens: Int
+        transportPromptTokens: Int
     ) -> Int? {
-        if let override = params?.contextWindowTokens, override > 0 {
+        if let override = params?.maxPromptTokens, override > 0 {
             return override
         }
-        return transportContextTokens > 0 ? transportContextTokens : nil
+        return transportPromptTokens > 0 ? transportPromptTokens : nil
     }
 
     func trimHistoryByTokens(
@@ -333,10 +333,10 @@ extension PromptOrchestrator {
         params: LLMParams?,
         config: PromptOrchestratorConfig
     ) async -> [PromptChunk] {
-        guard let contextTokens = resolvedContextWindowTokens(
+        guard let promptTokenLimit = resolvedMaxPromptTokens(
             params: params,
-            transportContextTokens: config.contextWindowTokens
-        ), contextTokens > 0 else {
+            transportPromptTokens: config.maxPromptTokens
+        ), promptTokenLimit > 0 else {
             var passthrough = history
             if let trailingPrompt {
                 passthrough.append(trailingPrompt)
@@ -357,8 +357,8 @@ extension PromptOrchestrator {
 
         for chunk in history.reversed() {
             let chunkTokens = await tokenCount(for: chunk, tokenizer: config.tokenizer)
-            if total + chunkTokens > contextTokens {
-                // Keep at least one history message even if it exceeds the local budget;
+            if total + chunkTokens > promptTokenLimit {
+                // Keep at least one history message even if it exceeds the local prompt limit;
                 // Ollama will apply its own truncation rules afterward.
                 if trimmedHistory.isEmpty {
                     trimmedHistory.append(chunk)

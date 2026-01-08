@@ -6,8 +6,6 @@ private typealias MetadataValue = Logger.MetadataValue
 
 final actor AppleFoundationLlmCapability: StatefulLlmCapability, SummarizingLlmCapability {
     private static let isLanguageValidationEnabled = false
-    private static let appleIntelligenceUnavailableMessage =
-        "Go to System Settings and enable Apple Intelligence."
     private struct LogMetadataContext: Sendable {
         let snapshot: ProviderSnapshot
         let conversationID: UUID?
@@ -63,7 +61,7 @@ final actor AppleFoundationLlmCapability: StatefulLlmCapability, SummarizingLlmC
     nonisolated var modelProvisioning: ModelProvisioning? { nil }
     nonisolated var conversationsFacet: LlmConversationsFacet? { NoopConversationsFacet() }
 
-    nonisolated func listModels(_ request: LlmModelListRequest) async throws -> [String] {
+    nonisolated func listModels(_ request: LlmModelListRequest) async throws -> [LlmModel] {
         try await performListModels(request)
     }
 
@@ -398,7 +396,7 @@ final actor AppleFoundationLlmCapability: StatefulLlmCapability, SummarizingLlmC
 }
 
 extension AppleFoundationLlmCapability {
-    func performListModels(_ request: LlmModelListRequest) async throws -> [String] {
+    func performListModels(_ request: LlmModelListRequest) async throws -> [LlmModel] {
         try Task.checkCancellation()
         let context = LogMetadataContext(snapshot: snapshot)
         logger.debug(
@@ -414,7 +412,12 @@ extension AppleFoundationLlmCapability {
             if Self.isLanguageValidationEnabled {
                 try await validateLanguageSupport(using: model, context: context)
             }
-            return [ProviderDefaults.LLM.Apple.defaultModelID]
+            return [
+                LlmModel(
+                    id: ProviderDefaults.LLM.Apple.defaultModelID,
+                    displayName: ProviderDefaults.LLM.Apple.defaultModelDisplayName
+                )
+            ]
         case .unavailable(let reason):
             let description = String(describing: reason)
             logger.info(
@@ -423,7 +426,7 @@ extension AppleFoundationLlmCapability {
                     "reason": .string(description)
                 ])
             )
-            throw ProviderError.capabilityUnavailable(Self.appleIntelligenceUnavailableMessage)
+            throw ProviderError.capabilityUnavailable(ProviderDefaults.LLM.Apple.unavailableErrorMessage)
         }
     }
 
@@ -491,7 +494,8 @@ extension AppleFoundationLlmCapability {
 
     static func appleParams(from params: LLMParams?) -> LLMParams {
         var resolved = params ?? LLMParams()
-        resolved.contextWindowTokens = ProviderDefaults.LLM.Apple.defaultContextWindowTokens
+        resolved.maxPromptTokens = ProviderDefaults.LLM.Apple.maxPromptTokens
+        resolved.maxOutputTokens = ProviderDefaults.LLM.Apple.maxOutputTokens
         return resolved
     }
 }
@@ -619,7 +623,7 @@ private extension AppleFoundationLlmCapability {
                     "reason": .string(String(describing: reason))
                 ]
             )
-            throw ProviderError.capabilityUnavailable(Self.appleIntelligenceUnavailableMessage)
+            throw ProviderError.capabilityUnavailable(ProviderDefaults.LLM.Apple.unavailableErrorMessage)
         }
     }
 

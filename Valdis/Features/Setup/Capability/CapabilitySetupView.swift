@@ -53,7 +53,11 @@ struct CapabilitySetupView: View {
             }
             .padding(.top, 4)
             .styledForm()
-            footer(for: store.capability, providerKind: store.providerKind)
+            footer(
+                for: store.capability,
+                providerKind: store.providerKind,
+                provider: capabilityEntry.provider
+            )
         }
         .task {
             await store.send(.task).finish()
@@ -122,6 +126,39 @@ extension CapabilitySetupView {
 
     private func localizedLanguageName(for code: String) -> String {
         Locale.current.localizedString(forLanguageCode: code) ?? code
+    }
+}
+
+// MARK: - Inline payload settings
+
+private struct ServerBackedPayloadSettingsView: View {
+    var store: StoreOf<ServerBackedSetupFeature>
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Payload limit")
+                Spacer()
+                Text("\(store.payloadLimitSlider) KiB")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
+
+            Slider(
+                value: Binding(
+                    get: { Double(store.payloadLimitSlider) },
+                    set: { store.send(.setPayloadLimitSlider(Int($0.rounded()))) }
+                ),
+                in: Double(ServerBackedSetupFeature.minPayloadLimitKiB)...Double(ServerBackedSetupFeature.maxPayloadLimitKiB),
+                step: 10,
+                onEditingChanged: { isEditing in
+                    if isEditing == false {
+                        store.send(.commitPayloadLimitSlider)
+                    }
+                }
+            )
+        }
     }
 }
 
@@ -200,6 +237,16 @@ extension CapabilitySetupView {
                 OllamaSetupView(store: providerStore, sessionState: sessionState)
             }
 
+        case .openAICompatible:
+            if let providerStore = modeStore.scope(state: \.openAICompatible, action: \.openAICompatible) {
+                OpenAICompatibleSetupView(store: providerStore, sessionState: sessionState)
+            }
+
+        case .anthropic:
+            if let providerStore = modeStore.scope(state: \.anthropic, action: \.anthropic) {
+                AnthropicSetupView(store: providerStore, sessionState: sessionState)
+            }
+
         case .serverBacked:
             if let providerStore = modeStore.scope(state: \.serverBacked, action: \.serverBacked) {
                 ServerBackedSetupView(store: providerStore, sessionState: sessionState)
@@ -227,11 +274,20 @@ extension CapabilitySetupView {
     fileprivate func resourceSection() -> some View {
         switch store.capability {
         case .llm:
+            let modeStore = store.scope(state: \.mode, action: \.mode)
             let resourceStore = capabilitySelectionStore.scope(
                 state: \.llm,
                 action: \.llm
             )
-            OllamaModelSetupView(store: resourceStore)
+            if store.providerKind == .serverBacked,
+               let serverBackedStore = modeStore.scope(state: \.serverBacked, action: \.serverBacked) {
+                VStack(spacing: 16) {
+                    ProviderSettingsSetupView(store: resourceStore)
+                    ServerBackedPayloadSettingsView(store: serverBackedStore)
+                }
+            } else {
+                ProviderSettingsSetupView(store: resourceStore)
+            }
 
         case .stt:
             let resourceStore = capabilitySelectionStore.scope(
@@ -307,10 +363,18 @@ extension CapabilitySetupView {
     }
 
     @ViewBuilder
-    fileprivate func footer(for capability: Capability, providerKind: ProviderKind?) -> some View {
+    fileprivate func footer(
+        for capability: Capability,
+        providerKind: ProviderKind?,
+        provider: ProviderSnapshot?
+    ) -> some View {
         switch (capability, providerKind) {
         case (.llm, .ollama):
             ollamaFooter
+        case (.llm, .openAICompatible):
+            openAICompatibleFooter(provider: provider)
+        case (.llm, .anthropic):
+            anthropicFooter
         case (.llm, .serverBacked):
             serverBackedFooter
         case (.llm, .apple):
@@ -327,14 +391,7 @@ extension CapabilitySetupView {
     fileprivate func resourceHeader(for capability: Capability, providerKind: ProviderKind?) -> String {
         switch capability {
         case .llm:
-            switch providerKind {
-            case .ollama:
-                return "Summon your llama"
-            case .apple:
-                return "Model"
-            default:
-                return ""
-            }
+            return "Summon your llama"
         case .stt:
             switch providerKind {
             case .whisper:
@@ -353,10 +410,8 @@ extension CapabilitySetupView {
     }
 
     fileprivate var ollamaFooter: some View {
-        let appName = AppEnvironment.shared.appName
         return SetupFooterView {
-            SetupFooterText("\(appName) needs an OpenAI-compatible API server.")
-            SetupFooterText("Today, \(appName) supports Ollama.")
+            SetupFooterText("Requires Ollama running locally or on your network.")
             #if os(macOS)
                 SetupFooterText("On this Mac: install and run Ollama, then press “Poke”.")
             #endif
@@ -368,6 +423,42 @@ extension CapabilitySetupView {
                     url: URL(string: "https://ollama.com/download/mac")!
                 )
             #endif
+        }
+    }
+
+    fileprivate func openAICompatibleFooter(provider: ProviderSnapshot?) -> some View {
+        let kind = provider?.params.openAICompatibleKind?.lowercased() ?? "openai"
+        return SetupFooterView {
+            switch kind {
+            case "openrouter":
+                SetupFooterText("OpenRouter is ready. Just add your API key to start chatting.")
+                SetupFooterLink(
+                    title: "Get an OpenRouter API key",
+                    url: URL(string: "https://openrouter.ai")!
+                )
+            case "deepseek":
+                SetupFooterText("DeepSeek is ready. Add your API key to start chatting.")
+                SetupFooterLink(
+                    title: "Get a DeepSeek API key",
+                    url: URL(string: "https://platform.deepseek.com")!
+                )
+            default:
+                SetupFooterText("OpenAI is ready. Just add your API key to start chatting.")
+                SetupFooterLink(
+                    title: "Get an OpenAI API key",
+                    url: URL(string: "https://platform.openai.com")!
+                )
+            }
+        }
+    }
+
+    fileprivate var anthropicFooter: some View {
+        SetupFooterView {
+            SetupFooterText("Anthropic Claude is ready. Add your API key to start chatting.")
+            SetupFooterLink(
+                title: "Get an Anthropic API key",
+                url: URL(string: "https://platform.claude.com/settings/keys")!
+            )
         }
     }
 
@@ -412,16 +503,9 @@ extension CapabilitySetupView {
 
     fileprivate var appleLlmFooter: some View {
         SetupFooterView {
-            SetupFooterText("Apple Foundation models run on this Mac.")
-#if os(macOS)
-            SetupFooterText(
-                "Use Apple Foundation Models for quick, private interactions. For longer chats, switch to an Ollama model (on this device or another Mac) for better continuity."
-            )
-#else
-            SetupFooterText(
-                "Use Apple Foundation Models for quick, private interactions. For longer chats, switch to an Ollama model on your Mac for better continuity."
-            )
-#endif
+            SetupFooterText("Apple Foundation Models support in Valdis is beta.")
+            SetupFooterText("Valdis is still taming the Apple llama 🦙🍏")
+            SetupFooterText("If you’re not sure, use Ollama or an API provider instead.")
         }
     }
 
@@ -455,9 +539,9 @@ private struct AppleProviderSection: View {
     private var readyText: String {
         switch capability {
         case .llm:
-            return "Apple Foundation is ready"
+            return "Llama is awake and ready 🍏🦙"
         case .tts:
-            return "Apple Speech is ready"
+            return "Text-to-Speech is ready 🍎"
         case .stt:
             return "Apple provider is ready"
         }
@@ -480,7 +564,7 @@ private struct WhisperProviderSection: View {
 
     var body: some View {
         if isConfigured {
-            Text("On-device Whisper is ready")
+            Text("On-device Whisper is ready 🤫")
         } else {
             Text("No Whisper provider found")
                 .foregroundStyle(.secondary)

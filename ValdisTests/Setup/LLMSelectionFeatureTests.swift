@@ -162,7 +162,7 @@ final class LLMSelectionFeatureTests: XCTestCase {
         XCTAssertFalse(write.clearParams)
     }
 
-    func testAppleEntryForcesDefaultContextTokens() async throws {
+    func testAppleEntryForcesDefaultPromptTokens() async throws {
         let instanceId = UUID()
         let provider = ProviderSnapshot(
             id: instanceId,
@@ -171,7 +171,7 @@ final class LLMSelectionFeatureTests: XCTestCase {
             label: "Apple",
             baseURL: ""
         )
-        let params = LLMParams(contextWindowTokens: 8_192)
+        let params = LLMParams(maxPromptTokens: 8_192)
         let record = RoleSelectionRecord(
             capability: .llm,
             instanceId: instanceId,
@@ -184,7 +184,9 @@ final class LLMSelectionFeatureTests: XCTestCase {
             provider: provider,
             providers: [provider]
         )
-        let expectedTokens = ProviderDefaults.LLM.Apple.defaultContextWindowTokens
+        let expectedTokens = LLMSelectionFeature.sanitizeMaxPromptTokens(
+            ProviderDefaults.LLM.Apple.maxPromptTokens
+        )
 
         let store = TestStore(initialState: LLMSelectionFeature.State()) {
             LLMSelectionFeature()
@@ -203,16 +205,16 @@ final class LLMSelectionFeatureTests: XCTestCase {
             state.errorMessage = nil
             state.missingPreviouslySelectedModel = nil
             state.pendingSelection = nil
-            state.params = LLMParams(contextWindowTokens: expectedTokens)
+            state.params = LLMParams(maxPromptTokens: expectedTokens)
         }
 
         await store.receive(.validateSelection) { state in
             state.isSelectionValid = true
         }
-        XCTAssertFalse(store.state.showsContextControls)
+        XCTAssertFalse(store.state.showsPromptControls)
     }
 
-    func testAppleSelectModelPersistsDefaultContextTokens() async throws {
+    func testAppleSelectModelPersistsDefaultPromptTokens() async throws {
         let instanceId = UUID()
         let provider = ProviderSnapshot(
             id: instanceId,
@@ -223,7 +225,9 @@ final class LLMSelectionFeatureTests: XCTestCase {
         )
         let models = ["apple.default", "apple.alt"]
         let inventory = models.map { CapabilityInventoryItem.llmModel(id: $0) }
-        let expectedTokens = ProviderDefaults.LLM.Apple.defaultContextWindowTokens
+        let expectedTokens = LLMSelectionFeature.sanitizeMaxPromptTokens(
+            ProviderDefaults.LLM.Apple.maxPromptTokens
+        )
         let selectionRecorder = SelectionWriteRecorder()
 
         var initialState = LLMSelectionFeature.State(
@@ -235,7 +239,7 @@ final class LLMSelectionFeatureTests: XCTestCase {
             isSelectionValid: true,
             lastPersistedModel: models[0]
         )
-        initialState.params = LLMParams(contextWindowTokens: expectedTokens)
+        initialState.params = LLMParams(maxPromptTokens: expectedTokens)
 
         let store = TestStore(initialState: initialState) {
             LLMSelectionFeature()
@@ -292,11 +296,11 @@ final class LLMSelectionFeatureTests: XCTestCase {
         XCTAssertEqual(write.providerKind, provider.kind)
         XCTAssertEqual(write.instanceId, instanceId)
         XCTAssertEqual(write.resourceID, models[1])
-        XCTAssertEqual(write.params, .llm(LLMParams(contextWindowTokens: expectedTokens)))
+        XCTAssertEqual(write.params, .llm(LLMParams(maxPromptTokens: expectedTokens)))
         XCTAssertFalse(write.clearParams)
     }
 
-    func testContextLengthSliderPersistsParams() async throws {
+    func testPromptTokensSliderPersistsParams() async throws {
         let instanceId = UUID()
         let provider = ProviderSnapshot(
             id: instanceId,
@@ -336,18 +340,74 @@ final class LLMSelectionFeatureTests: XCTestCase {
             lastResource: .init(snapshot: { _ in nil })
         )
 
-        let expectedTokens = 8_192
-        await store.send(.updateContextWindowTokens(expectedTokens)) { state in
-            state.params.contextWindowTokens = expectedTokens
+        let expectedTokens = LLMSelectionFeature.sanitizeMaxPromptTokens(8_192)
+        await store.send(.updateMaxPromptTokens(expectedTokens)) { state in
+            state.params.maxPromptTokens = expectedTokens
         }
 
-        await store.send(.commitContextWindowTokens)
+        await store.send(.commitMaxPromptTokens)
         await store.finish()
 
         let writes = await selectionRecorder.snapshot()
         XCTAssertEqual(writes.count, 1)
         let write = try XCTUnwrap(writes.first)
-        XCTAssertEqual(write.params, .llm(LLMParams(contextWindowTokens: expectedTokens)))
+        XCTAssertEqual(write.params, .llm(LLMParams(maxPromptTokens: expectedTokens)))
+        XCTAssertFalse(write.clearParams)
+    }
+
+    func testOutputTokensSliderPersistsParams() async throws {
+        let instanceId = UUID()
+        let provider = ProviderSnapshot(
+            id: instanceId,
+            capability: .llm,
+            kind: .ollama,
+            label: "Ollama",
+            baseURL: "http://localhost:11434",
+            authKind: .none
+        )
+        let selectionRecorder = SelectionWriteRecorder()
+
+        var initialState = LLMSelectionFeature.State(
+            instanceId: instanceId,
+            provider: provider,
+            selectedModel: "llama",
+            isSelectionValid: true,
+            lastPersistedModel: "llama"
+        )
+        initialState.params = LLMParams(maxPromptTokens: LLMSelectionFeature.State.minPromptTokens)
+
+        let store = TestStore(initialState: initialState) {
+            LLMSelectionFeature()
+        }
+        store.exhaustivity = .off
+
+        store.dependencies.storageClient = StorageClient(
+            selections: StorageSelectionClient(
+                apply: { write in
+                    await selectionRecorder.record(write)
+                },
+                snapshot: { _ in nil },
+                observe: { _, _ in AsyncStream { $0.finish() } }
+            ),
+            providerInstances: .unimplemented,
+            installables: .unimplemented,
+            conversations: .unimplemented,
+            tempHistory: .unimplemented,
+            lastResource: .init(snapshot: { _ in nil })
+        )
+
+        let expectedTokens = 1_750
+        await store.send(.updateMaxOutputTokens(expectedTokens)) { state in
+            state.params.maxOutputTokens = expectedTokens
+        }
+
+        await store.send(.commitMaxOutputTokens)
+        await store.finish()
+
+        let writes = await selectionRecorder.snapshot()
+        XCTAssertEqual(writes.count, 1)
+        let write = try XCTUnwrap(writes.first)
+        XCTAssertEqual(write.params, .llm(LLMParams(maxPromptTokens: LLMSelectionFeature.State.minPromptTokens, maxOutputTokens: expectedTokens)))
         XCTAssertFalse(write.clearParams)
     }
 
@@ -380,7 +440,7 @@ final class LLMSelectionFeatureTests: XCTestCase {
         store.dependencies.storageClient = .testNoop
         store.dependencies.capabilitySessions = .noop
 
-        let params = LLMParams(contextWindowTokens: 64)
+        let params = LLMParams(maxPromptTokens: 64)
         let paramsData = params.toData() ?? Data()
         let record = RoleSelectionRecord(
             capability: .llm,

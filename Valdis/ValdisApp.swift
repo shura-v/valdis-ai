@@ -589,14 +589,13 @@ struct RealValdisApp: App {
     static func reset(context: ModelContext, historyOnly: Bool = false) {
         // Wipe all SwiftData models (will sync deletions via CloudKit for the "cloud" configuration)
         do {
-            // Delete child/leaf entities first, then parents
-            for x in try context.fetch(FetchDescriptor<Message>()) { context.delete(x) }
-            for x in try context.fetch(FetchDescriptor<TempMessage>()) { context.delete(x) }
-            for x in try context.fetch(FetchDescriptor<Conversation>()) { context.delete(x) }
-            for x in try context.fetch(FetchDescriptor<TempConversation>()) { context.delete(x) }
-            for x in try context.fetch(FetchDescriptor<HistoryState>()) { context.delete(x) }
-
-            if !historyOnly {
+            if historyOnly {
+                for x in try context.fetch(FetchDescriptor<Message>()) { context.delete(x) }
+                for x in try context.fetch(FetchDescriptor<TempMessage>()) { context.delete(x) }
+                for x in try context.fetch(FetchDescriptor<Conversation>()) { context.delete(x) }
+                for x in try context.fetch(FetchDescriptor<TempConversation>()) { context.delete(x) }
+                for x in try context.fetch(FetchDescriptor<HistoryState>()) { context.delete(x) }
+            } else {
                 for x in try context.fetch(FetchDescriptor<ProviderInstance>()) { context.delete(x) }
                 for x in try context.fetch(FetchDescriptor<RoleSelection>()) { context.delete(x) }
                 for x in try context.fetch(FetchDescriptor<InstallableResource>()) { context.delete(x) }

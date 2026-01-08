@@ -29,6 +29,9 @@ extension LlmCapabilityFactory {
                     "Ollama HTTP capability requires kind .ollama"
                 )
             }
+            guard snapshot.baseURL.nonEmpty != nil else {
+                throw ProviderError.capabilityUnavailable("Ollama base URL is missing (not configured)")
+            }
 
             let capability = OllamaLlmCapability(
                 snapshot: snapshot,
@@ -64,6 +67,22 @@ extension LlmCapabilityFactory {
                 switch snapshot.kind {
                 case .ollama:
                     return try await ollamaHTTPFactory.make(snapshot)
+                case .openAICompatible:
+                    let capability = OpenAICompatibleLlmCapability(
+                        snapshot: snapshot,
+                        keychain: keychain,
+                        dateProvider: dateProvider,
+                        uuidProvider: uuidProvider
+                    )
+                    return (capability, nil)
+                case .anthropic:
+                    let capability = AnthropicLlmCapability(
+                        snapshot: snapshot,
+                        keychain: keychain,
+                        dateProvider: dateProvider,
+                        uuidProvider: uuidProvider
+                    )
+                    return (capability, nil)
                 default:
                     throw ProviderError.capabilityUnavailable(
                         "No HTTP LLM capability registered for kind \(snapshot.kind.rawValue)"

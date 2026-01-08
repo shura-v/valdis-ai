@@ -12,7 +12,6 @@ struct SetupTabsFeature {
     enum Action: Equatable {
         case task
         case setSelected(SetupStep)
-        case refreshPreferredStep
         case snapshotUpdated(SetupAggregator.Snapshot)
     }
 
@@ -32,15 +31,14 @@ struct SetupTabsFeature {
                 state.selectedStep = step
                 return .none
 
-            case .refreshPreferredStep:
-                enforcePreferredStep(for: &state)
-                return .none
-
             case let .snapshotUpdated(snapshot):
                 let statuses = Self.statuses(from: snapshot)
                 guard state.channelStatuses != statuses else { return .none }
                 state.channelStatuses = statuses
-                enforcePreferredStep(for: &state)
+                let steps = SetupStep.ordered()
+                if steps.contains(state.selectedStep) == false, let first = steps.first {
+                    state.selectedStep = first
+                }
                 return .none
             }
         }
@@ -65,34 +63,6 @@ extension SetupTabsFeature {
         snapshot.channels.reduce(into: [:]) { result, entry in
             result[entry.key.capability] = entry.value.resource
         }
-    }
-
-    static func preferredStep(
-        steps: [SetupStep],
-        statuses: [Capability: SetupAggregator.ChannelStatus],
-        fallback: SetupStep
-    ) -> SetupStep {
-        for step in steps {
-            guard let capability = step.capability else { continue }
-            let status = statuses[capability]
-            if status?.isHealthyStatus != true {
-                return step
-            }
-        }
-
-        if steps.contains(fallback) {
-            return fallback
-        }
-
-        return steps.first ?? fallback
-    }
-
-    func enforcePreferredStep(for state: inout State) {
-        let steps = SetupStep.ordered()
-        guard let first = steps.first else { return }
-        let fallback = steps.contains(state.selectedStep) ? state.selectedStep : first
-        let preferred = Self.preferredStep(steps: steps, statuses: state.channelStatuses, fallback: fallback)
-        state.selectedStep = preferred
     }
 }
 

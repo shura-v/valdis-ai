@@ -18,6 +18,11 @@ enum MessageKind: String, Codable, CaseIterable, Sendable {
     case summaryCheckpoint
 }
 
+enum MessageRole: String, Codable, CaseIterable, Sendable {
+    case user
+    case assistant
+}
+
 @Model
 final class Message {
     /// Stable app-level ID (distinct from SwiftData's internal ID)public

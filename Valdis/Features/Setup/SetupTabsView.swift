@@ -33,9 +33,32 @@ struct SetupTabsView: View {
     var body: some View {
         VStack(spacing: 0) {
             TabView(selection: selectionBinding) {
-                ForEach(availableSteps, id: \.self) { step in
-                    tab(for: step)
-                        .tag(step)
+                if availableSteps.contains(.server) {
+                    tab(.server, title: "Server", systemImage: "macstudio.fill") {
+                        ServerSetupView(store: serverSetupStore)
+                            .setupTitle()
+                    }
+                }
+                if availableSteps.contains(.llm) {
+                    tab(.llm, title: "LLM", systemImage: "brain") {
+                        CapabilitySetupView(store: capabilitySetupStores.llm)
+                            .environmentObject(appSettingsStore)
+                            .setupTitle()
+                    }
+                }
+                if availableSteps.contains(.stt) {
+                    tab(.stt, title: "STT", systemImage: "waveform") {
+                        CapabilitySetupView(store: capabilitySetupStores.stt)
+                            .environmentObject(appSettingsStore)
+                            .setupTitle()
+                    }
+                }
+                if availableSteps.contains(.tts) {
+                    tab(.tts, title: "TTS", systemImage: "mouth.fill") {
+                        CapabilitySetupView(store: capabilitySetupStores.tts)
+                            .environmentObject(appSettingsStore)
+                            .setupTitle()
+                    }
                 }
             }
             .tabViewStyle(.automatic)
@@ -49,11 +72,7 @@ struct SetupTabsView: View {
             setupPresentation.handleDismiss()
         }
         .onAppear {
-            store.send(.refreshPreferredStep)
             applyPendingStepIfNeeded()
-        }
-        .onChange(of: appSettingsStore.isLocalRealtimeServerEnabled) { _, _ in
-            store.send(.refreshPreferredStep)
         }
         .onChange(of: setupPresentation.pendingStep) { _, _ in
             applyPendingStepIfNeeded()
@@ -81,47 +100,23 @@ extension SetupTabsView {
         )
     }
 
-    @ViewBuilder
-    private func tab(for step: SetupStep) -> some View {
-        switch step {
-        case .server:
-            ServerSetupView(store: serverSetupStore)
-                .tabItem { tabLabel(for: .server, title: "Server", systemImage: "macstudio.fill") }
-                .setupTitle()
-        case .llm:
-            CapabilitySetupView(store: capabilitySetupStores.llm)
-                .environmentObject(appSettingsStore)
-                .tabItem { tabLabel(for: .llm, title: "LLM", systemImage: "brain") }
-                .setupTitle()
-        case .stt:
-            CapabilitySetupView(store: capabilitySetupStores.stt)
-                .environmentObject(appSettingsStore)
-                .tabItem { tabLabel(for: .stt, title: "STT", systemImage: "waveform") }
-                .setupTitle()
-        case .tts:
-            CapabilitySetupView(store: capabilitySetupStores.tts)
-                .environmentObject(appSettingsStore)
-                .tabItem { tabLabel(for: .tts, title: "TTS", systemImage: "mouth.fill") }
-                .setupTitle()
+    private func tab<Content: View>(
+        _ step: SetupStep,
+        title: String,
+        systemImage: String,
+        @ViewBuilder content: @escaping () -> Content
+    ) -> some TabContent<SetupStep> {
+        Tab(title, systemImage: systemImage, value: step) {
+            content()
         }
+        .badge(badgeLabel(for: step))
+        .accessibilityLabel(accessibilityLabel(for: step, title: title))
     }
 
-    @ViewBuilder
-    private func tabLabel(for step: SetupStep, title: String, systemImage: String) -> some View {
-        Label {
-            HStack(spacing: 4) {
-                Text(title)
-                if hasIssue(for: step) {
-                    Image(systemName: "exclamationmark.circle.fill")
-                        .foregroundStyle(.red)
-                }
-            }
-        } icon: {
-            Image(systemName: systemImage)
-                .symbolRenderingMode(.hierarchical)
-                .foregroundStyle(hasIssue(for: step) ? .red : .primary)
-        }
-        .accessibilityLabel(accessibilityLabel(for: step, title: title))
+    private func badgeLabel(for step: SetupStep) -> Text? {
+        hasIssue(for: step)
+            ? Text("!")
+            : nil
     }
 
     private func hasIssue(for step: SetupStep) -> Bool {

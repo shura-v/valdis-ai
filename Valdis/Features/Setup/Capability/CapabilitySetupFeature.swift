@@ -47,24 +47,32 @@ struct CapabilitySetupFeature {
                 }
 
                 switch mode {
-                case let .ollama(childState):
+                case .ollama(let childState):
+                    #if os(iOS)
+                        return false
+                    #else
+                        return childState.instanceId == selectedInstanceId
+                    #endif
+                case .openAICompatible(let childState):
                     return childState.instanceId == selectedInstanceId
-                case let .serverBacked(childState):
+                case .anthropic(let childState):
                     return childState.instanceId == selectedInstanceId
-                case let .apple(childState):
+                case .serverBacked(let childState):
+                    return childState.instanceId == selectedInstanceId
+                case .apple(let childState):
                     return childState.instanceId == selectedInstanceId
                 default:
                     return false
                 }
 
             case .stt:
-                if case let .whisper(childState) = mode {
+                if case .whisper(let childState) = mode {
                     return childState.isValid
                 }
                 return false
 
             case .tts:
-                if case let .apple(childState) = mode {
+                if case .apple(let childState) = mode {
                     return childState.isValid
                 }
                 return false
@@ -75,6 +83,8 @@ struct CapabilitySetupFeature {
     enum ProviderHydration: Equatable {
         case none
         case ollama(OllamaSetupFeature.InitialPayload)
+        case openAICompatible(OpenAICompatibleSetupFeature.InitialPayload)
+        case anthropic(AnthropicSetupFeature.InitialPayload)
         case serverBacked(ServerBackedSetupFeature.InitialPayload)
         case apple(UUID?)
         case whisper(UUID?)
@@ -120,7 +130,7 @@ struct CapabilitySetupFeature {
                 let loadLanguages = state.availableLanguages.isEmpty ? Effect<Action>.send(.loadLanguages) : .none
                 return .merge(hydrateLanguage, loadLanguages)
 
-            case let .capabilityEntryUpdated(entry):
+            case .capabilityEntryUpdated(let entry):
                 state.capabilityEntry = entry
                 if state.pendingProviderId == entry.selection?.instanceId {
                     state.pendingProviderId = nil
@@ -128,7 +138,7 @@ struct CapabilitySetupFeature {
                 let target = state.pendingProviderId ?? entry.selection?.instanceId
                 return applySelectionTarget(target, state: &state)
 
-            case let .selectProvider(selection):
+            case .selectProvider(let selection):
                 guard let instanceId = selection else { return .none }
 
                 guard let snapshot = state.capabilityEntry.providers.first(where: { $0.id == instanceId }) else {
@@ -152,29 +162,39 @@ struct CapabilitySetupFeature {
                 }
                 return .concatenate(selectionEffect, applyEffect)
 
-            case let .hydrate(payload):
+            case .hydrate(let payload):
                 switch payload {
                 case .none:
                     state.providerKind = nil
                     state.mode = .idle
                     return .none
 
-                case let .ollama(initial):
+                case .ollama(let initial):
                     state.providerKind = .ollama
                     state.mode = .ollama(OllamaSetupFeature.State())
                     return .send(.mode(.ollama(.loadInitial(initial))))
 
-                case let .serverBacked(initial):
+                case .openAICompatible(let initial):
+                    state.providerKind = .openAICompatible
+                    state.mode = .openAICompatible(OpenAICompatibleSetupFeature.State())
+                    return .send(.mode(.openAICompatible(.loadInitial(initial))))
+
+                case .anthropic(let initial):
+                    state.providerKind = .anthropic
+                    state.mode = .anthropic(AnthropicSetupFeature.State())
+                    return .send(.mode(.anthropic(.loadInitial(initial))))
+
+                case .serverBacked(let initial):
                     state.providerKind = .serverBacked
                     state.mode = .serverBacked(ServerBackedSetupFeature.State())
                     return .send(.mode(.serverBacked(.loadInitial(initial))))
 
-                case let .apple(instanceId):
+                case .apple(let instanceId):
                     state.providerKind = .apple
                     state.mode = .apple(AppleProviderSetupFeature.State())
                     return .send(.mode(.apple(.loadInitial(instanceId))))
 
-                case let .whisper(instanceId):
+                case .whisper(let instanceId):
                     state.providerKind = .whisper
                     state.mode = .whisper(WhisperProviderSetupFeature.State())
                     return .send(.mode(.whisper(.loadInitial(instanceId))))
@@ -194,11 +214,11 @@ struct CapabilitySetupFeature {
                 }
                 .cancellable(id: CancelID.languages, cancelInFlight: true)
 
-            case let .languagesResponse(response):
+            case .languagesResponse(let response):
                 guard state.capability == .llm else { return .none }
                 state.isLoadingLanguages = false
                 switch response {
-                case let .loaded(codes):
+                case .loaded(let codes):
                     state.availableLanguages = codes
                     if state.selectedLanguageCode.isEmpty, let first = codes.first {
                         state.selectedLanguageCode = first
@@ -206,14 +226,14 @@ struct CapabilitySetupFeature {
                     return .none
                 }
 
-            case let .selectLanguage(code):
+            case .selectLanguage(let code):
                 guard state.capability == .llm else { return .none }
                 state.selectedLanguageCode = code
                 return .run { [appSettingsClient, code] _ in
                     await appSettingsClient.setLanguageCode(code)
                 }
 
-            case let .setLanguageFromSettings(code):
+            case .setLanguageFromSettings(let code):
                 guard state.capability == .llm else { return .none }
                 state.selectedLanguageCode = code
                 return .none
@@ -225,8 +245,8 @@ struct CapabilitySetupFeature {
     }
 }
 
-private extension CapabilitySetupFeature {
-    func applySelectionTarget(_ target: UUID?, state: inout State) -> Effect<Action> {
+extension CapabilitySetupFeature {
+    fileprivate func applySelectionTarget(_ target: UUID?, state: inout State) -> Effect<Action> {
         state.selectedProviderId = target
         let snapshot = target.flatMap { id in
             state.capabilityEntry.providers.first { $0.id == id }
@@ -242,7 +262,7 @@ private extension CapabilitySetupFeature {
         return .send(.hydrate(hydration))
     }
 
-    func providerHydration(
+    fileprivate func providerHydration(
         for capability: Capability,
         snapshot: ProviderSnapshot?
     ) -> ProviderHydration {
@@ -260,6 +280,36 @@ private extension CapabilitySetupFeature {
                         keychainRef: provider.keychainRef,
                         hasStoredSecret: hasSecret,
                         authKind: provider.authKind
+                    )
+                )
+            case .openAICompatible:
+                let hasSecret = hasStoredSecret(keychainRef: provider.keychainRef)
+                let kind = provider.params.openAICompatibleKind ?? "openai"
+                let defaultBase = ProviderDefaults.LLM.OpenAICompatible.baseURL(for: kind)
+                return .openAICompatible(
+                    .init(
+                        instanceId: provider.id,
+                        providerKind: provider.kind,
+                        baseURL: provider.baseURL.nonEmpty ?? defaultBase,
+                        keychainRef: provider.keychainRef,
+                        hasStoredSecret: hasSecret,
+                        authKind: provider.authKind,
+                        openAICompatibleKind: kind,
+                        maxPromptTokens: ProviderDefaults.LLM.OpenAICompatible.maxPromptTokens
+                    )
+                )
+
+            case .anthropic:
+                let hasSecret = hasStoredSecret(keychainRef: provider.keychainRef)
+                return .anthropic(
+                    .init(
+                        instanceId: provider.id,
+                        providerKind: provider.kind,
+                        baseURL: provider.baseURL.nonEmpty ?? ProviderDefaults.LLM.Anthropic.baseURL,
+                        keychainRef: provider.keychainRef,
+                        hasStoredSecret: hasSecret,
+                        authKind: provider.authKind,
+                        maxPromptTokens: ProviderDefaults.LLM.Anthropic.maxPromptTokens
                     )
                 )
 
@@ -288,13 +338,13 @@ private extension CapabilitySetupFeature {
         }
     }
 
-    func hasStoredSecret(keychainRef: String) -> Bool {
+    fileprivate func hasStoredSecret(keychainRef: String) -> Bool {
         guard keychainRef.isEmpty == false else { return false }
         let stored = try? SecretRepo.shared.get(for: keychainRef)
         return stored?.isEmpty == false
     }
 
-    func selectionWrite(
+    fileprivate func selectionWrite(
         capability: Capability,
         providerKind: ProviderKind,
         instanceId: UUID,
@@ -343,7 +393,7 @@ private extension CapabilitySetupFeature {
         }
     }
 
-    static func extractLanguages(from voices: [TTSVoice]) -> [String] {
+    fileprivate static func extractLanguages(from voices: [TTSVoice]) -> [String] {
         var baseCodes: Set<String> = []
         for voice in voices {
             baseCodes.insert(baseLanguageCode(voice.language))
@@ -353,7 +403,7 @@ private extension CapabilitySetupFeature {
         }
     }
 
-    static func baseLanguageCode(_ code: String) -> String {
+    fileprivate static func baseLanguageCode(_ code: String) -> String {
         let lowercased = code.lowercased()
         if let dash = lowercased.firstIndex(of: "-") {
             return String(lowercased[..<dash])
@@ -371,6 +421,8 @@ struct ModeReducer {
     enum State: Equatable {
         case idle
         case ollama(OllamaSetupFeature.State)
+        case openAICompatible(OpenAICompatibleSetupFeature.State)
+        case anthropic(AnthropicSetupFeature.State)
         case serverBacked(ServerBackedSetupFeature.State)
         case apple(AppleProviderSetupFeature.State)
         case whisper(WhisperProviderSetupFeature.State)
@@ -379,6 +431,8 @@ struct ModeReducer {
     @CasePathable
     enum Action: Equatable {
         case ollama(OllamaSetupFeature.Action)
+        case openAICompatible(OpenAICompatibleSetupFeature.Action)
+        case anthropic(AnthropicSetupFeature.Action)
         case serverBacked(ServerBackedSetupFeature.Action)
         case apple(AppleProviderSetupFeature.Action)
         case whisper(WhisperProviderSetupFeature.Action)
@@ -387,6 +441,14 @@ struct ModeReducer {
     var body: some ReducerOf<Self> {
         Scope(state: \.ollama, action: \.ollama) {
             OllamaSetupFeature()
+        }
+
+        Scope(state: \.openAICompatible, action: \.openAICompatible) {
+            OpenAICompatibleSetupFeature()
+        }
+
+        Scope(state: \.anthropic, action: \.anthropic) {
+            AnthropicSetupFeature()
         }
 
         Scope(state: \.serverBacked, action: \.serverBacked) {
