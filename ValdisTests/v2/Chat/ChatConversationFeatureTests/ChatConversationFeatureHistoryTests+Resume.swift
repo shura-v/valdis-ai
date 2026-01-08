@@ -115,6 +115,151 @@ extension ChatConversationFeatureHistoryTests {
         XCTAssertEqual(capturedRequests.first?.model, "llama3")
     }
 
+    func testRetryActiveInferenceIgnoresTempHistoryForLocalProvider() async {
+        let conversationID = UUID()
+        let userMessageID = UUID()
+        let pendingID = UUID()
+        let provider = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .ollama,
+            label: "Local",
+            baseURL: "http://localhost"
+        )
+        let selection = RoleSelectionSnapshot<LLMParams>(
+            instanceId: provider.id,
+            resourceID: "llama3",
+            params: nil,
+            updatedAt: Date()
+        )
+        let selectionClient = ChatSelectionClient(
+            llmSelection: { selection },
+            llmProvider: { provider },
+            llmContext: {
+                LlmSelectionContext(selection: selection, provider: provider)
+            }
+        )
+        let startRequests = LockIsolated<[LocalMessageRequest]>([])
+        let timestamp = Date()
+        let sessionState = SessionState(
+            capability: .llm,
+            provider: provider,
+            phase: .connected,
+            failure: nil,
+            inventory: []
+        )
+
+        let messagesClient = MessagesClient(
+            importMessage: { _ in },
+            importMessages: { _ in },
+            upsert: { _ in },
+            snapshot: { _ in nil },
+            updateText: { _, _, _ in nil },
+            markDeletedAfter: { _, _ in [] },
+            orderedMessages: { _ , _, _ in
+                [
+                    MessageSnapshot(
+                        id: userMessageID,
+                        conversationId: conversationID,
+                        seq: 1,
+                        isDeleted: false,
+                        role: .user,
+                        text: "Hello",
+                        createdAt: timestamp,
+                        updatedAt: timestamp
+                    )
+                ]
+            },
+            latestMessages: { _, _ in [] },
+            deleteConversation: { _ in },
+            delete: { _ in }
+        )
+
+        let tempHistory = StorageTempHistoryClient(
+            createConversation: { _ in },
+            createMessage: { _ in },
+            promoteConversation: { _, _ in },
+            promoteMessage: { _, _ in
+                MessagePromotionResult(
+                    promotedMessageIDs: [],
+                    cursor: MessagePromotionCursor(),
+                    didAdvanceCursor: false
+                )
+            },
+            hasPendingMessages: { _ in true },
+            pendingMessages: { conversationId in
+                XCTAssertEqual(conversationId, conversationID)
+                return [
+                    TempMessageSnapshot(
+                        id: pendingID,
+                        conversationId: conversationID,
+                        role: .user,
+                        text: "Pending temp",
+                        createdAt: timestamp,
+                        updatedAt: timestamp
+                    )
+                ]
+            },
+            markMessagesAcknowledged: { _ in },
+            deleteConversation: { _ in },
+            deleteMessage: { _ in }
+        )
+
+        let storageClient = StorageClient(
+            selections: .unimplemented,
+            providerInstances: .unimplemented,
+            installables: .unimplemented,
+            conversations: .unimplemented,
+            tempHistory: tempHistory,
+            lastResource: .unimplemented
+        )
+
+        let store = TestStore(
+            initialState: ChatConversationFeature.State(
+
+                presentedError: "Failure",
+                activeConversationId: conversationID,
+                historyPhase: .idle,
+                sessionState: sessionState
+            )
+        ) {
+            ChatConversationFeature()
+        } withDependencies: {
+            $0.chatSelection = selectionClient
+            $0.chatSettings = .testValue
+            $0.serverBackedMessageFacet = .testValue
+            $0.messages = messagesClient
+            $0.storageClient = storageClient
+            $0.localMessageFacet = LocalMessageFacetClient(
+                ingest: { _ in },
+                startResponse: { request in
+                    startRequests.withValue { $0.append(request) }
+                },
+                submit: { _ in },
+                edit: { _ in },
+                cancelActiveInference: { _ in },
+                regenerateTitle: { _, _ in .started }
+            )
+        }
+
+        await store.send(.retryActiveInference) {
+            $0.presentedError = nil
+        }
+
+        await store.receive(._retryActiveInferenceNoPending)
+
+        await store.finish()
+
+        let capturedRequests = startRequests.withValue { value -> [LocalMessageRequest] in
+            value
+        }
+        XCTAssertEqual(capturedRequests.count, 1)
+        XCTAssertEqual(capturedRequests.first?.conversationID, conversationID)
+        XCTAssertEqual(capturedRequests.first?.replyTo, userMessageID)
+        XCTAssertEqual(capturedRequests.first?.items.count, 0)
+        XCTAssertEqual(capturedRequests.first?.model, "llama3")
+    }
+
     func testRetryActiveInferenceFlushesTempHistory() async {
         let conversationID = UUID()
         let messageID = UUID()

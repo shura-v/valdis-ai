@@ -324,6 +324,11 @@ struct ChatListFeature {
                 return .merge(effects)
 
             case .transportDisconnected:
+                guard state.shouldSyncConversations else {
+                    state.isTransportBlocked = false
+                    state.isManualTransportRetryInFlight = false
+                    return .none
+                }
                 if state.isTransportBlocked {
                     if state.isManualTransportRetryInFlight {
                         state.status = .error(ChatListFeatureCopy.listLoadFailure)
@@ -345,12 +350,14 @@ struct ChatListFeature {
                 return .cancel(id: CancelID.listRequest)
 
             case .transportReconnected:
+                guard state.shouldSyncConversations else { return .none }
                 guard state.isTransportBlocked else { return .none }
                 state.isTransportBlocked = false
                 state.isManualTransportRetryInFlight = false
                 return .none
 
             case .retryTransport:
+                guard state.shouldSyncConversations else { return .none }
                 guard state.isTransportBlocked else { return .none }
                 guard state.isManualTransportRetryInFlight == false else { return .none }
                 state.isManualTransportRetryInFlight = true
