@@ -106,7 +106,6 @@ final class OllamaLlmCapabilityTests: XCTestCase {
                     XCTAssertEqual(payload.messages.first?.role, "system")
                     XCTAssertEqual(payload.messages.first?.content, "GLOBAL_PROMPT")
                     XCTAssertFalse(payload.stream)
-                    XCTAssertNil(payload.options?.num_ctx)
                     XCTAssertEqual(payload.options?.num_keep, 128)
                     XCTAssertEqual(payload.options?.num_predict, 1_000)
                     let response = HTTPURLResponse(
@@ -144,7 +143,7 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             replyToMessageID: messageID,
             items: [ConversationItemsCreateEvent.Item(text: "Hi", id: messageID)],
             modelID: "llama",
-            params: LLMParams(contextBudgetTokens: 32_768),
+            params: LLMParams(maxPromptTokens: 32_768),
             history: history,
             promptEnvelope: envelope
         )
@@ -428,7 +427,6 @@ private struct TestChatRequest: Decodable {
     }
 
     struct Options: Decodable {
-        let num_ctx: Int?
         let num_keep: Int?
         let num_predict: Int?
     }

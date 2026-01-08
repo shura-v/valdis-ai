@@ -7,16 +7,16 @@
 import Foundation
 
 struct LLMParams: Codable, Equatable, Sendable {
-    var contextBudgetTokens: Int?
+    var maxPromptTokens: Int?
     var maxOutputTokens: Int?
     var userCustomPrompt: String?
 
     init(
-        contextBudgetTokens: Int? = nil,
+        maxPromptTokens: Int? = nil,
         maxOutputTokens: Int? = LLMParams.defaultMaxOutputTokens,
         userCustomPrompt: String? = nil
     ) {
-        self.contextBudgetTokens = contextBudgetTokens
+        self.maxPromptTokens = maxPromptTokens
         self.maxOutputTokens = maxOutputTokens
         self.userCustomPrompt = userCustomPrompt
     }

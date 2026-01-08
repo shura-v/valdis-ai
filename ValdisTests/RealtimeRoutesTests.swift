@@ -194,7 +194,7 @@ final class RealtimeRoutesTests: XCTestCase {
             reply_to: UUID(),
             response_id: responseId,
             model: "llama",
-            params: LLMParams(contextBudgetTokens: 16)
+            params: LLMParams(maxPromptTokens: 16)
         )
 
         await system.selection.setProvider(kind: .ollama)

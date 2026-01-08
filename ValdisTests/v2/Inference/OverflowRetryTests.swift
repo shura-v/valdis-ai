@@ -33,7 +33,7 @@ final class OverflowRetryTests: XCTestCase {
         let resolver: @Sendable (ProviderSnapshot?, LLMParams?) -> PromptOrchestratorConfig? = { provider, _ in
             guard provider != nil else { return nil }
             return PromptOrchestratorConfig(
-                contextBudgetTokens: 8,
+                maxPromptTokens: 8,
                 tokenizer: .init { _ in 1 }
             )
         }
@@ -134,7 +134,7 @@ final class OverflowRetryTests: XCTestCase {
             promptConfigResolver: { provider, _ in
                 guard provider != nil else { return nil }
                 return PromptOrchestratorConfig(
-                    contextBudgetTokens: 8,
+                    maxPromptTokens: 8,
                     tokenizer: .init { _ in 1 }
                 )
             },
@@ -178,7 +178,7 @@ final class OverflowRetryTests: XCTestCase {
         let promptOrchestrator = PromptOrchestrator(promptTemplates: .testValue)
         let promptConfigResolver: @Sendable (_ provider: ProviderSnapshot?, _ params: LLMParams?) -> PromptOrchestratorConfig? = { provider, _ in
             guard provider != nil else { return nil }
-            return PromptOrchestratorConfig(contextBudgetTokens: 1024)
+            return PromptOrchestratorConfig(maxPromptTokens: 1024)
         }
         let transcriptCapture = TranscriptCapture()
         let summarizer = AppleSummarizer(
@@ -331,7 +331,7 @@ final class OverflowRetryTests: XCTestCase {
         let promptConfigResolver: @Sendable (_ provider: ProviderSnapshot?, _ params: LLMParams?) -> PromptOrchestratorConfig? = { provider, _ in
             guard provider != nil else { return nil }
             return PromptOrchestratorConfig(
-                contextBudgetTokens: 40,
+                maxPromptTokens: 40,
                 tokenizer: .init { _ in 1 }
             )
         }

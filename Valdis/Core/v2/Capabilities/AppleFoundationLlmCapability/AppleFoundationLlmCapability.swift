@@ -494,7 +494,8 @@ extension AppleFoundationLlmCapability {
 
     static func appleParams(from params: LLMParams?) -> LLMParams {
         var resolved = params ?? LLMParams()
-        resolved.contextBudgetTokens = ProviderDefaults.LLM.Apple.defaultContextBudgetTokens
+        resolved.maxPromptTokens = ProviderDefaults.LLM.Apple.maxPromptTokens
+        resolved.maxOutputTokens = ProviderDefaults.LLM.Apple.maxOutputTokens
         return resolved
     }
 }
