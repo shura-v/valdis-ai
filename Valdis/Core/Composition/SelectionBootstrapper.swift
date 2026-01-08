@@ -134,7 +134,7 @@ actor SelectionBootstrapper {
                 providerKind: .ollama,
                 instanceId: instanceId,
                 params: LLMParams(
-                    contextBudgetTokens: ProviderDefaults.LLM.Ollama.defaultContextBudgetTokens,
+                    maxPromptTokens: ProviderDefaults.LLM.Ollama.maxPromptTokens,
                     maxOutputTokens: LLMParams.defaultMaxOutputTokens
                 )
             )
@@ -145,7 +145,7 @@ actor SelectionBootstrapper {
                 providerKind: .serverBacked,
                 instanceId: instanceId,
                 params: LLMParams(
-                    contextBudgetTokens: ProviderDefaults.LLM.Ollama.defaultContextBudgetTokens,
+                    maxPromptTokens: ProviderDefaults.LLM.Ollama.maxPromptTokens,
                     maxOutputTokens: LLMParams.defaultMaxOutputTokens
                 )
             )
@@ -220,26 +220,26 @@ actor SelectionBootstrapper {
         let maxOutputTokens: Int
         switch instance?.kind {
         case .apple:
-            defaultTokens = ProviderDefaults.LLM.Apple.defaultContextBudgetTokens
+            defaultTokens = ProviderDefaults.LLM.Apple.maxPromptTokens
             maxOutputTokens = LLMParams.defaultMaxOutputTokens
         case .openAICompatible:
-            defaultTokens = ProviderDefaults.LLM.safeMinimumContextBudgetTokens
+            defaultTokens = ProviderDefaults.LLM.safeMinimumPromptTokens
             maxOutputTokens = ProviderDefaults.LLM.OpenAICompatible.maxOutputTokens
         case .anthropic:
-            defaultTokens = ProviderDefaults.LLM.safeMinimumContextBudgetTokens
+            defaultTokens = ProviderDefaults.LLM.safeMinimumPromptTokens
             maxOutputTokens = ProviderDefaults.LLM.Anthropic.maxOutputTokens
         default:
-            defaultTokens = ProviderDefaults.LLM.Ollama.defaultContextBudgetTokens
+            defaultTokens = ProviderDefaults.LLM.Ollama.maxPromptTokens
             maxOutputTokens = ProviderDefaults.LLM.Ollama.maxOutputTokens
         }
         let snapshot = await storage.lastResource.snapshot(instanceId: instanceId)
         var params = snapshot?.decodeParams(LLMParams.self) ?? LLMParams()
-        let needsContext = params.contextBudgetTokens == nil
+        let needsPromptTokens = params.maxPromptTokens == nil
         let needsOutput = params.maxOutputTokens == nil
-        guard needsContext || needsOutput else { return }
+        guard needsPromptTokens || needsOutput else { return }
         let resourceID = snapshot?.resourceID ?? ""
-        if params.contextBudgetTokens == nil {
-            params.contextBudgetTokens = defaultTokens
+        if params.maxPromptTokens == nil {
+            params.maxPromptTokens = defaultTokens
         }
         if params.maxOutputTokens == nil {
             params.maxOutputTokens = params.sanitizedMaxOutputTokens(maxCap: maxOutputTokens)

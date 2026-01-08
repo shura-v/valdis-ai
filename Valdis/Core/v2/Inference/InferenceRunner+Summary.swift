@@ -100,7 +100,7 @@ extension InferenceRunner {
             config: config
         )
 
-        return envelopeTokens >= ProviderDefaults.LLM.safeMinimumContextBudgetTokens
+        return envelopeTokens >= ProviderDefaults.LLM.safeMinimumPromptTokens
     }
 
     func shouldProactivelySummarizeStateless(
@@ -113,7 +113,7 @@ extension InferenceRunner {
             return false
         }
         let estimationConfig = PromptOrchestratorConfig(
-            contextBudgetTokens: ProviderDefaults.LLM.safeMinimumContextBudgetTokens,
+            maxPromptTokens: ProviderDefaults.LLM.safeMinimumPromptTokens,
             tokenizer: baseConfig.tokenizer
         )
 
@@ -139,7 +139,7 @@ extension InferenceRunner {
             config: estimationConfig
         )
 
-        return tokenCount >= ProviderDefaults.LLM.safeMinimumContextBudgetTokens
+        return tokenCount >= ProviderDefaults.LLM.safeMinimumPromptTokens
     }
 
     func handleStatelessProactiveSummary(
@@ -495,11 +495,11 @@ extension InferenceRunner {
             return nil
         }
         let contextWindow = min(
-            config.contextBudgetTokens,
-            ProviderDefaults.LLM.safeMinimumContextBudgetTokens
+            config.maxPromptTokens,
+            ProviderDefaults.LLM.safeMinimumPromptTokens
         )
         let summarizerConfig = PromptOrchestratorConfig(
-            contextBudgetTokens: contextWindow,
+            maxPromptTokens: contextWindow,
             tokenizer: tokenizerOverride ?? config.tokenizer
         )
         let language = await languageResolver()
@@ -547,11 +547,11 @@ extension InferenceRunner {
             return nil
         }
         let contextWindow = min(
-            config.contextBudgetTokens,
-            ProviderDefaults.LLM.safeMinimumContextBudgetTokens
+            config.maxPromptTokens,
+            ProviderDefaults.LLM.safeMinimumPromptTokens
         )
         let summarizerConfig = PromptOrchestratorConfig(
-            contextBudgetTokens: contextWindow,
+            maxPromptTokens: contextWindow,
             tokenizer: tokenizerOverride ?? config.tokenizer
         )
         let trailingPrompt = PromptChunk(

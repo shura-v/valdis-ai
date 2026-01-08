@@ -15,7 +15,7 @@ final class PromptOrchestratorTests: XCTestCase {
             return total
         }
         let config = PromptOrchestratorConfig(
-            contextBudgetTokens: 9,
+            maxPromptTokens: 9,
             tokenizer: tokenCounter
         )
         let params = LLMParams(userCustomPrompt: "  stay short ")
@@ -46,7 +46,7 @@ final class PromptOrchestratorTests: XCTestCase {
     func testVoiceModeAddsVoicePromptAndClampNumKeep() async {
         let orchestrator = PromptOrchestrator(promptTemplates: .live(appName: "TestApp"))
         let config = PromptOrchestratorConfig(
-            contextBudgetTokens: 400,
+            maxPromptTokens: 400,
             tokenizer: .init { value in
                 if value.lowercased().contains("voice mode") { return 300 }
                 return 10
@@ -69,13 +69,13 @@ final class PromptOrchestratorTests: XCTestCase {
             envelope.systemPrompts.first.map { $0.content.lowercased().contains("voice mode") } ?? false
         )
         XCTAssertEqual(envelope.history.first?.content, "Tell me a story")
-        XCTAssertEqual(envelope.numKeepTokens, 200) // min(count + padding, num_ctx / 2)
+        XCTAssertEqual(envelope.numKeepTokens, 200) // min(count + padding, prompt limit / 2)
     }
 
     func testTitleModeOmitsCustomPrompt() async {
         let orchestrator = PromptOrchestrator(promptTemplates: .testValue)
         let config = PromptOrchestratorConfig(
-            contextBudgetTokens: 2_048,
+            maxPromptTokens: 2_048,
             tokenizer: .init { value in
                 if value.contains("TITLE_PROMPT") { return 256 }
                 if value.contains("GLOBAL_PROMPT") { return 256 }
@@ -103,7 +103,7 @@ final class PromptOrchestratorTests: XCTestCase {
     func testKeepsAtLeastOneHistoryMessageWhenWindowIsTooSmall() async {
         let orchestrator = PromptOrchestrator(promptTemplates: .testValue)
         let config = PromptOrchestratorConfig(
-            contextBudgetTokens: 1,
+            maxPromptTokens: 1,
             tokenizer: .init { _ in 10 }
         )
         let history = makeHistory([

@@ -12,7 +12,7 @@
 - **History sources**: Apple paths use the live transcript from the active `LanguageModelSession`; stateless uses DB snapshots. No cross-fallback between transcript and snapshots. Server-backed uses server-side context only.
 - **Instructions guardrail**: When a summary is present, instructions append a warning to trust transcript over summary if they disagree.
 - **Proactive overflow prevention**:
-  - Apple (stateful): count tokens for the live transcript + instructions + trailing user against `ProviderDefaults.LLM.Apple.defaultContextBudgetTokens`. If over: summarize the live transcript, store checkpoint, clear runtime, recreate session with new instructions, resend the last user turn.
+  - Apple (stateful): count tokens for the live transcript + instructions + trailing user against `ProviderDefaults.LLM.Apple.maxPromptTokens`. If over: summarize the live transcript, store checkpoint, clear runtime, recreate session with new instructions, resend the last user turn.
   - Ollama (stateless): build the would-be prompt envelope from DB snapshots (system + safety + summaryCheckpoint + tail after checkpoint + trailing user), count tokens with provider tokenizer against the Apple window. If over: summarize snapshots (`summarizeSnapshotsWithProviderChoice`), store checkpoint, rebuild instructions with summary, reset runtime, resend the last user turn as a stateless request.
 - **Overflow handling**: Apple retries with live transcript summary+reset (skips retry if live context or latest user is unavailable); other providers surface an error unless proactive summary already handled it.
 
