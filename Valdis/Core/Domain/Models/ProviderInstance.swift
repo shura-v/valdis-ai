@@ -141,7 +141,7 @@ struct ProviderSnapshot: Identifiable, Equatable, Sendable {
         switch kind {
         case .serverBacked:
             return .remote
-        case .ollama, .openAICompatible, .apple, .whisper:
+        case .ollama, .openAICompatible, .anthropic, .apple, .whisper:
             return .local
         }
     }
@@ -221,7 +221,7 @@ extension ProviderSnapshot {
 
 struct ProviderInstanceParams: Codable, Equatable, Sendable {
     var realtimePayloadLimitBytes: Int = 0
-    /// Marker for OpenAI-compatible providers (e.g., "openai", "openrouter").
+    /// Marker for OpenAI-compatible providers (e.g., "openai", "openrouter", "deepseek").
     var openAICompatibleKind: String?
 
     static let `default` = ProviderInstanceParams()

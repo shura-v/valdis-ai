@@ -6,7 +6,7 @@ final class PromptOrchestratorTrimmingTests: XCTestCase {
     func testSummarizerTrimmingKeepsLastTurnAndDropsTrailingPrompt() async {
         let orchestrator = PromptOrchestrator(promptTemplates: .testValue)
         let config = PromptOrchestratorConfig(
-            contextBudgetTokens: 4,
+            maxPromptTokens: 4,
             tokenizer: .init { _ in 1 } // force token = 1 per chunk for deterministic trimming
         )
 
@@ -14,7 +14,7 @@ final class PromptOrchestratorTrimmingTests: XCTestCase {
             PromptChunk(role: .system, content: "SYS")
         ]
         // 5 history chunks => 5 tokens, plus system (1), summarizer prompt (1) => total 7.
-        // With contextBudgetTokens=4, we keep only the last two history chunks + trailing prompt,
+        // With maxPromptTokens=4, we keep only the last two history chunks + trailing prompt,
         // then transcript builder will drop the trailing prompt.
         let history = [
             PromptChunk(role: .user, content: "u1"),

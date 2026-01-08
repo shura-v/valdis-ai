@@ -23,7 +23,7 @@ final class AppleFoundationLlmCapabilityTests: XCTestCase {
         switch SystemLanguageModel.default.availability {
         case .available:
             let models = try await capability.listModels(request)
-            XCTAssertEqual(models, [ProviderDefaults.LLM.Apple.defaultModelID])
+            XCTAssertEqual(models.map(\.id), [ProviderDefaults.LLM.Apple.defaultModelID])
         case let .unavailable(reason):
             do {
                 _ = try await capability.listModels(request)
