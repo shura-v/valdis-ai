@@ -1071,7 +1071,7 @@ final class RealtimeRoutes: @unchecked Sendable {
 
     @MainActor
     private func handleTagsRequest(_ req: ProviderTagsRequestEvent, ws: WebSocket) async throws {
-        let models: [String]
+        let models: [LlmModel]
         var warning: String?
         if let state = await fetchConnectedLlmState(), let provider = state.provider {
             let requestID = UUID(uuidString: req.request_id) ?? UUID()
@@ -1095,7 +1095,7 @@ final class RealtimeRoutes: @unchecked Sendable {
         }
         let out = ProviderTagsResponseEvent(
             request_id: req.request_id,
-            data: models.map { TagInfo(id: $0) },
+            data: models.map { TagInfo(id: $0.id) },
             error: warning
         )
         var metadata: Logger.Metadata = [
@@ -1196,7 +1196,7 @@ final class RealtimeRoutes: @unchecked Sendable {
     private func fetchModelList(
         for provider: ProviderSnapshot,
         requestID: UUID
-    ) async throws -> ([String], String?) {
+    ) async throws -> ([LlmModel], String?) {
         try await withCheckedThrowingContinuation { continuation in
             Task {
                 do {

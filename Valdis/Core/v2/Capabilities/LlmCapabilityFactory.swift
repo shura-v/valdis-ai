@@ -75,6 +75,14 @@ extension LlmCapabilityFactory {
                         uuidProvider: uuidProvider
                     )
                     return (capability, nil)
+                case .anthropic:
+                    let capability = AnthropicLlmCapability(
+                        snapshot: snapshot,
+                        keychain: keychain,
+                        dateProvider: dateProvider,
+                        uuidProvider: uuidProvider
+                    )
+                    return (capability, nil)
                 default:
                     throw ProviderError.capabilityUnavailable(
                         "No HTTP LLM capability registered for kind \(snapshot.kind.rawValue)"

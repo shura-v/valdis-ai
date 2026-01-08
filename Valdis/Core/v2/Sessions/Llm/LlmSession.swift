@@ -51,7 +51,7 @@ actor LlmSession {
         }
     }
 
-    func listModels(_ request: LlmModelListRequest) async throws -> [String] {
+    func listModels(_ request: LlmModelListRequest) async throws -> [LlmModel] {
         try await capability.listModels(request)
     }
 

@@ -1,5 +1,5 @@
 {
-  "originHash" : "aeb66c9a40947afc4be47780920b5e2b2e3406c6ba5a62c20164eed681aebb99",
+  "originHash" : "7a1756f65bfd59d5711f028ff73071dc1b66c4c90ff9f0640bf9f83e50c9309c",
   "pins" : [
     {
       "identity" : "async-http-client",
@@ -413,6 +413,15 @@
       "state" : {
         "revision" : "d363e83a77bafe144808a3d01556139fe67cd8bc",
         "version" : "1.1.2"
+      }
+    },
+    {
+      "identity" : "swiftanthropic",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/jamesrochabrun/SwiftAnthropic",
+      "state" : {
+        "revision" : "7262ced65e890ea5311193b849786344432d8fa7",
+        "version" : "1.8.6"
       }
     },
     {

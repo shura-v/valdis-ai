@@ -242,6 +242,11 @@ extension CapabilitySetupView {
                 OpenAICompatibleSetupView(store: providerStore, sessionState: sessionState)
             }
 
+        case .anthropic:
+            if let providerStore = modeStore.scope(state: \.anthropic, action: \.anthropic) {
+                AnthropicSetupView(store: providerStore, sessionState: sessionState)
+            }
+
         case .serverBacked:
             if let providerStore = modeStore.scope(state: \.serverBacked, action: \.serverBacked) {
                 ServerBackedSetupView(store: providerStore, sessionState: sessionState)
@@ -368,6 +373,8 @@ extension CapabilitySetupView {
             ollamaFooter
         case (.llm, .openAICompatible):
             openAICompatibleFooter(provider: provider)
+        case (.llm, .anthropic):
+            anthropicFooter
         case (.llm, .serverBacked):
             serverBackedFooter
         case (.llm, .apple):
@@ -420,21 +427,38 @@ extension CapabilitySetupView {
     }
 
     fileprivate func openAICompatibleFooter(provider: ProviderSnapshot?) -> some View {
-        let isOpenRouter = provider?.baseURL.contains("openrouter") == true
+        let kind = provider?.params.openAICompatibleKind?.lowercased() ?? "openai"
         return SetupFooterView {
-            if isOpenRouter {
+            switch kind {
+            case "openrouter":
                 SetupFooterText("OpenRouter is ready. Just add your API key to start chatting.")
                 SetupFooterLink(
                     title: "Get an OpenRouter API key",
                     url: URL(string: "https://openrouter.ai")!
                 )
-            } else {
+            case "deepseek":
+                SetupFooterText("DeepSeek is ready. Add your API key to start chatting.")
+                SetupFooterLink(
+                    title: "Get a DeepSeek API key",
+                    url: URL(string: "https://platform.deepseek.com")!
+                )
+            default:
                 SetupFooterText("OpenAI is ready. Just add your API key to start chatting.")
                 SetupFooterLink(
                     title: "Get an OpenAI API key",
                     url: URL(string: "https://platform.openai.com")!
                 )
             }
+        }
+    }
+
+    fileprivate var anthropicFooter: some View {
+        SetupFooterView {
+            SetupFooterText("Anthropic Claude is ready. Add your API key to start chatting.")
+            SetupFooterLink(
+                title: "Get an Anthropic API key",
+                url: URL(string: "https://platform.claude.com/settings/keys")!
+            )
         }
     }
 
@@ -479,16 +503,9 @@ extension CapabilitySetupView {
 
     fileprivate var appleLlmFooter: some View {
         SetupFooterView {
-            SetupFooterText("Apple Foundation models run on this Mac.")
-#if os(macOS)
-            SetupFooterText(
-                "Use Apple Foundation Models for quick, private interactions. For longer chats, switch to an Ollama model (on this device or another Mac) for better continuity."
-            )
-#else
-            SetupFooterText(
-                "Use Apple Foundation Models for quick, private interactions. For longer chats, switch to an Ollama model on your Mac for better continuity."
-            )
-#endif
+            SetupFooterText("Apple Foundation Models support in Valdis is beta.")
+            SetupFooterText("Valdis is still taming the Apple llama 🦙🍏")
+            SetupFooterText("If you’re not sure, use Ollama or an API provider instead.")
         }
     }
 

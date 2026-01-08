@@ -13,9 +13,12 @@ import Logging
 struct LLMSelectionFeature {
     @ObservableState
     struct State: Equatable {
-        static let minContextBudgetTokens = 4_096
-        static let maxContextBudgetTokens = 262_144
-        static let contextBudgetStep = 4_096
+        static let minPromptTokens = 4_000
+        static let maxPromptTokens = 260_000
+        static let promptTokensStep = 500
+        static let minOutputTokens = LLMParams.minMaxOutputTokens
+        static let defaultOutputTokens = LLMParams.defaultMaxOutputTokens
+        static let outputTokensStep = LLMParams.outputTokensStep
 
         var instanceId: UUID?
         var provider: ProviderSnapshot?
@@ -31,27 +34,69 @@ struct LLMSelectionFeature {
         var params: LLMParams = LLMParams()
         var currentSelection: String { selectedModel ?? "" }
 
-        var showsContextControls: Bool {
+        var showsPromptControls: Bool {
             guard let kind = provider?.kind else { return false }
-            return kind == .ollama || kind == .openAICompatible
+            return kind == .ollama || kind == .openAICompatible || kind == .anthropic
         }
 
-        var contextSliderValue: Int {
-            params.contextBudgetTokens ?? Self.minContextBudgetTokens
+        var promptTokensSliderValue: Int {
+            LLMSelectionFeature.sanitizeMaxPromptTokens(params.maxPromptTokens ?? Self.minPromptTokens)
         }
 
-        var contextLengthDisplay: String {
-            "\(contextSliderValue / 1024)k"
+        var promptTokensDisplay: String {
+            let kValue = Double(promptTokensSliderValue) / 1_000.0
+            let isFractional = kValue.rounded(.down) != kValue
+            return String(format: isFractional ? "%.2fk" : "%.0fk", kValue)
         }
 
-        var isContextSliderEnabled: Bool {
-            showsContextControls && instanceId != nil && !isLoading
+        var isPromptSliderEnabled: Bool {
+            showsPromptControls && instanceId != nil && !isLoading
+        }
+
+        var outputTokensSliderValue: Int {
+            LLMSelectionFeature.sanitizeMaxOutputTokens(
+                params.maxOutputTokens ?? Self.defaultOutputTokens,
+                maxCap: outputTokensMax
+            )
+        }
+
+        var outputTokensMax: Int {
+            LLMSelectionFeature.outputTokensCap(for: provider?.kind)
+        }
+
+        var isOutputSliderEnabled: Bool {
+            showsPromptControls && instanceId != nil && !isLoading
         }
     }
 
-    private static func sanitizeContextBudgetTokens(_ value: Int) -> Int {
-        let clamped = max(State.minContextBudgetTokens, min(value, State.maxContextBudgetTokens))
-        let remainder = clamped % State.contextBudgetStep
+    static func sanitizeMaxPromptTokens(_ value: Int) -> Int {
+        let clamped = max(State.minPromptTokens, min(value, State.maxPromptTokens))
+        let remainder = clamped % State.promptTokensStep
+        return clamped - remainder
+    }
+
+    private static func outputTokensCap(for kind: ProviderKind?) -> Int {
+        switch kind {
+        case .ollama:
+            return ProviderDefaults.LLM.Ollama.maxOutputTokens
+        case .openAICompatible:
+            return ProviderDefaults.LLM.OpenAICompatible.maxOutputTokens
+        case .anthropic:
+            return ProviderDefaults.LLM.Anthropic.maxOutputTokens
+        default:
+            return ProviderDefaults.LLM.OpenAICompatible.maxOutputTokens
+        }
+    }
+
+    private static func sanitizeMaxOutputTokens(
+        _ value: Int,
+        maxCap: Int
+    ) -> Int {
+        let clamped = max(
+            State.minOutputTokens,
+            min(value, maxCap)
+        )
+        let remainder = clamped % State.outputTokensStep
         return clamped - remainder
     }
 
@@ -61,8 +106,10 @@ struct LLMSelectionFeature {
         case capabilityEntryUpdated(CapabilityStore.State.Entry)
         case refreshModels(forceRefresh: Bool)
         case selectModel(String?)
-        case updateContextBudgetTokens(Int)
-        case commitContextBudgetTokens
+        case updateMaxPromptTokens(Int)
+        case commitMaxPromptTokens
+        case updateMaxOutputTokens(Int)
+        case commitMaxOutputTokens
         case validateSelection
         case response(Response)
     }
@@ -167,12 +214,18 @@ struct LLMSelectionFeature {
             state.params = LLMParams.from(data: selection?.paramsJSON) ?? LLMParams()
             switch entry.provider?.kind {
             case .ollama:
-                state.params.contextBudgetTokens = state.params.contextBudgetTokens.map(Self.sanitizeContextBudgetTokens)
+                state.params.maxPromptTokens = state.params.maxPromptTokens.map(Self.sanitizeMaxPromptTokens)
             case .apple:
-                state.params.contextBudgetTokens = ProviderDefaults.LLM.Apple.defaultContextBudgetTokens
+                state.params.maxPromptTokens = Self.sanitizeMaxPromptTokens(
+                    ProviderDefaults.LLM.Apple.maxPromptTokens
+                )
             default:
                 break
             }
+            state.params.maxOutputTokens = Self.sanitizeMaxOutputTokens(
+                state.params.maxOutputTokens ?? State.defaultOutputTokens,
+                maxCap: Self.outputTokensCap(for: state.provider?.kind)
+            )
             if previousInstance != nextInstance {
                 state.models = []
             }
@@ -239,26 +292,59 @@ struct LLMSelectionFeature {
                 .send(.validateSelection)
             )
 
-        case let .updateContextBudgetTokens(rawValue):
-            guard state.provider?.kind == .ollama else { return .none }
-            let sanitized = Self.sanitizeContextBudgetTokens(rawValue)
-            if state.params.contextBudgetTokens == sanitized {
+        case let .updateMaxPromptTokens(rawValue):
+            guard state.showsPromptControls else { return .none }
+            let sanitized = Self.sanitizeMaxPromptTokens(rawValue)
+            if state.params.maxPromptTokens == sanitized {
                 return .none
             }
-            state.params.contextBudgetTokens = sanitized
+            state.params.maxPromptTokens = sanitized
             return .none
 
-        case .commitContextBudgetTokens:
+        case .commitMaxPromptTokens:
             guard
                 let instanceId = state.instanceId,
                 let provider = state.provider,
-                provider.kind == .ollama
+                state.showsPromptControls
             else {
                 return .none
             }
-            if state.params.contextBudgetTokens == nil {
-                state.params.contextBudgetTokens = State.minContextBudgetTokens
+            if state.params.maxPromptTokens == nil {
+                state.params.maxPromptTokens = State.minPromptTokens
             }
+            return runPersistParams(
+                instanceId: instanceId,
+                providerKind: provider.kind,
+                params: state.params
+            )
+
+        case let .updateMaxOutputTokens(rawValue):
+            guard state.showsPromptControls else { return .none }
+            let sanitized = Self.sanitizeMaxOutputTokens(
+                rawValue,
+                maxCap: Self.outputTokensCap(for: state.provider?.kind)
+            )
+            if state.params.maxOutputTokens == sanitized {
+                return .none
+            }
+            state.params.maxOutputTokens = sanitized
+            return .none
+
+        case .commitMaxOutputTokens:
+            guard
+                let instanceId = state.instanceId,
+                let provider = state.provider,
+                state.showsPromptControls
+            else {
+                return .none
+            }
+            if state.params.maxPromptTokens == nil {
+                state.params.maxPromptTokens = State.minPromptTokens
+            }
+            state.params.maxOutputTokens = Self.sanitizeMaxOutputTokens(
+                state.params.maxOutputTokens ?? State.defaultOutputTokens,
+                maxCap: Self.outputTokensCap(for: state.provider?.kind)
+            )
             return runPersistParams(
                 instanceId: instanceId,
                 providerKind: provider.kind,

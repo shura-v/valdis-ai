@@ -1,0 +1,479 @@
+import Foundation
+import Logging
+@preconcurrency import SwiftAnthropic
+
+private typealias MetadataValue = Logger.MetadataValue
+
+/// Stateless LLM capability for Anthropic Claude via SwiftAnthropic SDK.
+final actor AnthropicLlmCapability: LlmCapability {
+    private struct LogMetadataContext: Sendable {
+        let snapshot: ProviderSnapshot
+        let conversationID: UUID?
+        let responseID: UUID?
+
+        init(
+            snapshot: ProviderSnapshot,
+            conversationID: UUID? = nil,
+            responseID: UUID? = nil
+        ) {
+            self.snapshot = snapshot
+            self.conversationID = conversationID
+            self.responseID = responseID
+        }
+
+        func metadata(_ extra: Logger.Metadata = [:]) -> Logger.Metadata {
+            var metadata = extra
+            if let conversationID {
+                metadata["conversationId"] = .string(conversationID.uuidString)
+            }
+            if let responseID {
+                metadata["responseId"] = .string(responseID.uuidString)
+            }
+            metadata["providerKind"] = .string(snapshot.kind.rawValue)
+            metadata["connectionType"] = .string(snapshot.connectionType.rawValue)
+            if snapshot.baseURL.isEmpty == false {
+                metadata["baseURL"] = .string(snapshot.baseURL)
+            }
+            return metadata
+        }
+    }
+
+    private let snapshot: ProviderSnapshot
+    private let keychain: KeychainClient
+    private let dateProvider: @Sendable () -> Date
+    private let uuidProvider: @Sendable () -> UUID
+    private let logger = Logger(label: "Capabilities.AnthropicLlmCapability")
+    private let promptBuilder = AnthropicPromptBuilder()
+
+    private var conversationSequences: [UUID: Int] = [:]
+    private var responseTasks: [UUID: Task<LlmResponseResult, Never>] = [:]
+    private var pendingCancellations: Set<UUID> = []
+
+    init(
+        snapshot: ProviderSnapshot,
+        keychain: KeychainClient = .live,
+        dateProvider: @escaping @Sendable () -> Date = Date.init,
+        uuidProvider: @escaping @Sendable () -> UUID = UUID.init
+    ) {
+        self.snapshot = snapshot
+        self.keychain = keychain
+        self.dateProvider = dateProvider
+        self.uuidProvider = uuidProvider
+    }
+
+    nonisolated var modelProvisioning: ModelProvisioning? { nil }
+    nonisolated var conversationsFacet: LlmConversationsFacet? { NoopConversationsFacet() }
+
+    nonisolated func listModels(_ request: LlmModelListRequest) async throws -> [LlmModel] {
+        try Task.checkCancellation()
+
+        let logger = logger
+        let snapshot = snapshot
+        let basePath = snapshot.baseURL.nonEmpty ?? ProviderDefaults.LLM.Anthropic.baseURL
+        let auth = try snapshot.authCredentials.resolved(using: keychain)
+        guard case let .bearer(token) = auth else {
+            throw ProviderError.operationFailed("Missing API key")
+        }
+
+        do {
+            let models = try await fetchModels(basePath: basePath, token: token)
+            logger.info(
+                "Listing models",
+                metadata: LogMetadataContext(snapshot: snapshot).metadata([
+                    "modelCount": MetadataValue.stringConvertible(models.count),
+                    "requestId": .string(request.requestID.uuidString)
+                ])
+            )
+            return models
+        } catch {
+            logger.error(
+                "List models failed",
+                metadata: LogMetadataContext(snapshot: snapshot).metadata([
+                    "requestId": .string(request.requestID.uuidString),
+                    "error": .string(error.localizedDescription)
+                ])
+            )
+            throw error
+        }
+    }
+
+    nonisolated func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
+        try await performCreateResponse(request)
+    }
+
+    nonisolated func resumeResponse(_ request: LlmResponseResumeRequest) async throws -> LlmResponseResult {
+        throw ProviderError.operationFailed("Response resume not supported for Anthropic")
+    }
+
+    nonisolated func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {
+        await cancel(taskFor: cancellation.responseID)
+    }
+}
+
+private extension AnthropicLlmCapability {
+    func performCreateResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
+        try Task.checkCancellation()
+        let promptEnvelope = request.promptEnvelope
+
+        var startMetadata: Logger.Metadata = [
+            "model": .string(request.modelID),
+            "historyCount": .stringConvertible(request.history.count)
+        ]
+        if let promptEnvelope {
+            startMetadata["systemPromptCount"] = .stringConvertible(promptEnvelope.systemPrompts.count)
+            startMetadata["historyCount"] = .stringConvertible(promptEnvelope.history.count)
+            if let numKeep = promptEnvelope.numKeepTokens {
+                startMetadata["numKeepTokens"] = .stringConvertible(numKeep)
+            }
+        }
+        logger.info(
+            "Starting completion",
+            metadata: LogMetadataContext(
+                snapshot: snapshot,
+                conversationID: request.conversationID,
+                responseID: request.responseID
+            ).metadata(startMetadata)
+        )
+
+        let snapshot = snapshot
+        let dateProvider = dateProvider
+        let uuidProvider = uuidProvider
+        let promptBuilder = promptBuilder
+        let logger = logger
+        let errorDetails = [
+            "providerKind": snapshot.kind.rawValue,
+            "connectionType": snapshot.connectionType.rawValue
+        ]
+        let nextSequence: @Sendable (UUID) async -> Int = { [self] conversationID in
+            await self.nextSequence(for: conversationID)
+        }
+
+        let task = Task<LlmResponseResult, Never> { () async -> LlmResponseResult in
+            let errorPayloadProvider: LlmResponseResultCollector.ErrorPayloadProvider = { message in
+                RealtimeErrorPayload(message: message, details: errorDetails)
+            }
+
+            guard let promptEnvelope else {
+                let failure = ConversationResponseFailedEvent(
+                    conversationID: request.conversationID,
+                    responseID: request.responseID,
+                    error: errorPayloadProvider("Prompt envelope missing"),
+                    updatedAt: dateProvider()
+                )
+                return .failed(failure)
+            }
+
+            let responseTextProvider: LlmResponseEventStreamBuilder.ResponseTextProvider = { request, promptEnvelope in
+                try await self.makeCompletionText(
+                    request: request,
+                    promptEnvelope: promptEnvelope,
+                    promptBuilder: promptBuilder,
+                    logger: logger
+                )
+            }
+
+            let streamErrorPayloadProvider: LlmResponseEventStreamBuilder.ErrorPayloadProvider = { error in
+                RealtimeErrorPayload(message: error.localizedDescription, details: errorDetails)
+            }
+
+            let builder = LlmResponseEventStreamBuilder(
+                dateProvider: dateProvider,
+                uuidProvider: uuidProvider,
+                nextSequence: nextSequence,
+                responseTextProvider: responseTextProvider,
+                errorPayloadProvider: streamErrorPayloadProvider
+            )
+            let events = builder.streamResponseEvents(
+                request: request,
+                promptEnvelope: promptEnvelope
+            )
+            let collector = LlmResponseResultCollector(
+                dateProvider: dateProvider,
+                errorPayloadProvider: errorPayloadProvider
+            )
+            return await collector.collectResponse(from: events, request: request)
+        }
+
+        responseTasks[request.responseID] = task
+        let result = await task.value
+        responseTasks.removeValue(forKey: request.responseID)
+
+        switch result {
+        case .completed:
+            return result
+
+        case .cancelled:
+            let cancelled = ConversationResponseCancelledEvent(
+                conversationID: request.conversationID,
+                responseID: request.responseID,
+                updatedAt: dateProvider()
+            )
+            logger.info(
+                "Completion cancelled",
+                metadata: LogMetadataContext(
+                    snapshot: snapshot,
+                    conversationID: request.conversationID,
+                    responseID: request.responseID
+                ).metadata()
+            )
+            return .cancelled(cancelled)
+
+        case let .failed(payload):
+            logger.error(
+                "Completion failed",
+                metadata: LogMetadataContext(
+                    snapshot: snapshot,
+                    conversationID: request.conversationID,
+                    responseID: request.responseID
+                ).metadata([
+                    "error": .string(payload.error.message)
+                ])
+            )
+            return .failed(payload)
+        }
+    }
+
+    func makeCompletionText(
+        request: LlmInferenceRequest,
+        promptEnvelope: PromptEnvelope,
+        promptBuilder: AnthropicPromptBuilder,
+        logger: Logger
+    ) async throws -> String {
+        try Task.checkCancellation()
+
+        let maxTokens = sanitizedMaxTokens(from: request.params)
+        let parameter = promptBuilder.makeParameter(
+            envelope: promptEnvelope,
+            model: request.modelID,
+            maxTokens: maxTokens
+        )
+        guard parameter.messages.isEmpty == false else {
+            throw ProviderError.operationFailed("Empty chat payload")
+        }
+
+        let service = try makeService()
+        let response: MessageResponse
+        do {
+            response = try await service.createMessage(parameter)
+        } catch {
+            let message = describeAnthropicError(error)
+            logger.error(
+                "Chat completion failed",
+                metadata: LogMetadataContext(
+                    snapshot: snapshot,
+                    conversationID: request.conversationID,
+                    responseID: request.responseID
+                ).metadata([
+                    "error": .string(message)
+                ])
+            )
+            throw ProviderError.operationFailed(message)
+        }
+
+        let answer = extractText(from: response).trimmingCharacters(in: .whitespacesAndNewlines)
+        logger.info(
+            "Completion finished",
+            metadata: LogMetadataContext(
+                snapshot: snapshot,
+                conversationID: request.conversationID,
+                responseID: request.responseID
+            ).metadata([
+                "outputTokens": MetadataValue.stringConvertible(response.usage.outputTokens),
+                "inputTokens": MetadataValue.stringConvertible(response.usage.inputTokens ?? 0)
+            ])
+        )
+
+        guard answer.isEmpty == false else {
+            throw ProviderError.operationFailed("Assistant returned empty content")
+        }
+        return answer
+    }
+
+    func extractText(from response: MessageResponse) -> String {
+        response.content.compactMap { content in
+            if case let .text(text) = content {
+                return text
+            }
+            return nil
+        }
+        .joined(separator: "\n\n")
+    }
+
+    func cancel(taskFor responseID: UUID) async {
+        if let task = responseTasks[responseID] {
+            task.cancel()
+        } else {
+            pendingCancellations.insert(responseID)
+        }
+    }
+
+    func nextSequence(for conversationID: UUID) -> Int {
+        let next = conversationSequences[conversationID, default: 0] + 1
+        conversationSequences[conversationID] = next
+        return next
+    }
+}
+
+private extension AnthropicLlmCapability {
+    func makeService() throws -> AnthropicService {
+        let resolvedAuth = try snapshot.authCredentials.resolved(using: keychain)
+        guard case let .bearer(token) = resolvedAuth else {
+            throw ProviderError.operationFailed("Missing API key")
+        }
+
+        let basePath = snapshot.baseURL.nonEmpty ?? ProviderDefaults.LLM.Anthropic.baseURL
+        return AnthropicServiceFactory.service(
+            apiKey: token,
+            basePath: basePath,
+            betaHeaders: nil,
+            debugEnabled: false
+        )
+    }
+
+    func sanitizedMaxTokens(from params: LLMParams?) -> Int {
+        let tokens = (params ?? LLMParams()).sanitizedMaxOutputTokens(
+            maxCap: ProviderDefaults.LLM.Anthropic.maxOutputTokens
+        )
+        return max(1, tokens)
+    }
+
+    func describeAnthropicError(_ error: Error) -> String {
+        guard let apiError = error as? APIError else {
+            return error.localizedDescription
+        }
+
+        if case let .responseUnsuccessful(description) = apiError {
+            let prefix = "status code"
+            if description.lowercased().hasPrefix(prefix) {
+                var trimmed = description.dropFirst(prefix.count).trimmingCharacters(in: .whitespacesAndNewlines)
+                while let first = trimmed.first, first.isNumber || first.isWhitespace {
+                    trimmed = trimmed.dropFirst().trimmingCharacters(in: .whitespacesAndNewlines)
+                }
+                if trimmed.isEmpty == false { return trimmed }
+            }
+        }
+
+        return apiError.displayDescription
+    }
+
+    nonisolated func fetchModels(basePath: String, token: String) async throws -> [LlmModel] {
+        try Task.checkCancellation()
+
+        guard let url = makeModelsURL(basePath: basePath) else {
+            throw ProviderError.operationFailed("Invalid base URL")
+        }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.setValue("application/json", forHTTPHeaderField: "content-type")
+        request.setValue(token, forHTTPHeaderField: "x-api-key")
+        request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let httpResponse = response as? HTTPURLResponse else {
+            throw ProviderError.operationFailed("Invalid response")
+        }
+
+        guard httpResponse.statusCode == 200 else {
+            let message = decodeAnthropicErrorMessage(from: data)
+            let description = message ?? "Model list failed (\(httpResponse.statusCode))"
+            throw ProviderError.operationFailed(description)
+        }
+
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        let modelsResponse = try decoder.decode(AnthropicModelsResponse.self, from: data)
+        return modelsResponse.data.map { model in
+            LlmModel(id: model.id, displayName: model.displayName)
+        }
+    }
+
+    nonisolated func makeModelsURL(basePath: String) -> URL? {
+        var trimmed = basePath.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.hasSuffix("/") {
+            trimmed.removeLast()
+        }
+        let urlString = "\(trimmed)/v1/models"
+        return URL(string: urlString)
+    }
+
+    nonisolated func decodeAnthropicErrorMessage(from data: Data) -> String? {
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        guard let errorResponse = try? decoder.decode(AnthropicModelsErrorResponse.self, from: data) else {
+            return nil
+        }
+        return errorResponse.error.message
+    }
+}
+
+private struct AnthropicModelsResponse: Decodable, Sendable {
+    struct Model: Decodable, Sendable {
+        let id: String
+        let displayName: String?
+    }
+
+    let data: [Model]
+}
+
+private struct AnthropicModelsErrorResponse: Decodable, Sendable {
+    struct APIError: Decodable, Sendable {
+        let message: String
+    }
+
+    let error: APIError
+}
+
+private struct AnthropicPromptBuilder: LlmPromptBuilder {
+    struct Message: @unchecked Sendable {
+        var role: MessageParameter.Message.Role
+        var content: String
+    }
+
+    func makeMessages(envelope: PromptEnvelope) -> [Message] {
+        buildComponents(envelope: envelope).messages
+    }
+
+    func makeParameter(
+        envelope: PromptEnvelope,
+        model: String,
+        maxTokens: Int
+    ) -> MessageParameter {
+        let components = buildComponents(envelope: envelope)
+        let apiMessages = components.messages.map { message in
+            MessageParameter.Message(
+                role: message.role,
+                content: .text(message.content)
+            )
+        }
+
+        return MessageParameter(
+            model: .other(model),
+            messages: apiMessages,
+            maxTokens: maxTokens,
+            system: components.system
+        )
+    }
+
+    private func buildComponents(envelope: PromptEnvelope) -> (messages: [Message], system: MessageParameter.System?) {
+        var systemSegments: [String] = envelope.systemPrompts.map(\.content)
+        var messages: [Message] = []
+
+        for chunk in envelope.history {
+            switch chunk.role {
+            case .system:
+                systemSegments.append(chunk.content)
+            case .user:
+                messages.append(.init(role: .user, content: chunk.content))
+            case .assistant:
+                messages.append(.init(role: .assistant, content: chunk.content))
+            }
+        }
+
+        let system: MessageParameter.System? = systemSegments.isEmpty
+            ? nil
+            : .text(systemSegments.joined(separator: "\n\n"))
+
+        return (messages, system)
+    }
+}

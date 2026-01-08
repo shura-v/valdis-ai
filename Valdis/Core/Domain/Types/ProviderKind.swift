@@ -11,6 +11,7 @@ enum ProviderKind: String, Codable, Hashable, Sendable, CaseIterable {
     case serverBacked
     case ollama
     case openAICompatible
+    case anthropic
     case apple
     case whisper
 
@@ -19,6 +20,7 @@ enum ProviderKind: String, Codable, Hashable, Sendable, CaseIterable {
         case .serverBacked: return "\(AppEnvironment.shared.appName) on your Mac"
         case .ollama:       return "Ollama"
         case .openAICompatible: return "OpenAI-compatible"
+        case .anthropic: return "Anthropic (Claude)"
         case .apple:        return "Apple"
         case .whisper:      return "Whisper"
         }
@@ -30,7 +32,7 @@ enum ProviderKind: String, Codable, Hashable, Sendable, CaseIterable {
             return .serverBacked
         case .ollama:
             return .http
-        case .openAICompatible:
+        case .openAICompatible, .anthropic:
             return .http
         case .apple, .whisper:
             return .onDevice
@@ -43,7 +45,7 @@ enum ProviderKind: String, Codable, Hashable, Sendable, CaseIterable {
             return .remote
         case .ollama:
             return .providerLocal
-        case .openAICompatible:
+        case .openAICompatible, .anthropic:
             return .remote
         case .apple:
             return .system

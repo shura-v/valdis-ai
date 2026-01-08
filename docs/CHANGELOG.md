@@ -1,3 +1,28 @@
+## 2026-01-08 00:45 – Prompt token terminology
+- Renamed the “context budget” setting to “max prompt tokens” across params, setup reducers, UI sliders, and prompt assembly helpers (new `PromptTokensControl` view).
+- Updated provider defaults/seeding, setup flows, and validation tests to use `maxPromptTokens` naming; overflow/error copy now references prompt token limits.
+- Refreshed docs for OpenAI-compatible onboarding and output-token task notes to reflect the new prompt token terminology.
+
+## 2026-01-07 23:20 – LLM max output tokens control
+- Added `maxOutputTokens` to `LLMParams` with setup UI slider (250–5000, default 1000) alongside max prompt tokens, persisted per provider.
+- OpenAI-compatible, Anthropic, and Ollama capabilities now send max output tokens (`max_completion_tokens`/`max_tokens`, `max_tokens`, `num_predict`) with fixed 5k caps instead of tying to prompt token limits.
+- Selection bootstrapping seeds max output defaults; setup flows sanitize stored params, and tests cover the new slider plus Ollama payload.
+
+## 2026-01-07 22:20 – LLM model inventory display names
+- `listModels` now returns `LlmModel` (id + displayName) across all LLM capabilities; inventory and routing updated accordingly.
+- OpenAI-compatible lists filter to `owned_by == "system"` for OpenAI kind and fetch relaxed provider `name` fields for display labels; Ollama display names include family/size/quantization details.
+- Anthropic model list uses `/v1/models` with display names; tests updated and manifest restored to `Package.swift`.
+
+## 2026-01-07 20:30 – Anthropic Claude provider
+- Added Anthropic LLM provider defaults (base URL/models), seeding, and dedicated setup flow with Claude key link.
+- New Anthropic capability wraps SwiftAnthropic Messages API with logging and model listing; factory/routes now handle the kind and skip missing credentials.
+- Added coverage for Anthropic seeding/skip logic and updated OpenAI-compatible tests; all tests pass (3 Apple Intelligence skips).
+
+## 2026-01-07 19:30 – DeepSeek OpenAI-compatible seed
+- Added DeepSeek defaults (`openAICompatibleKind = "deepseek"`) with base URL, bearer auth, and automatic seeding alongside OpenAI/OpenRouter.
+- OpenAI-compatible setup now picks base URLs via kind mapping and shows DeepSeek-specific footer copy; parsing options relax for any non-OpenAI kind.
+- OpenAI-compatible client tolerates empty base paths (defaults to "/") and keeps relaxed parsing for future OpenAI-style providers; coverage added for seeding/parsing rules.
+
 ## 2026-01-07 18:50 – OpenAI-compatible docs & port fix
 - Added `docs/new-openai-providers.md` describing how we seed OpenAI-compatible providers with full base URLs (path included) and bearer auth defaults.
 - Dropped unused base path defaults in provider config and keep the stored base URL only.
@@ -11,9 +36,9 @@
 - Apple Foundation capability tests now skip when Apple Intelligence is unavailable instead of failing the suite.
 
 ## 2026-01-07 02:40 – LLM setup UI + keyboard polish
-- Unified LLM resource setup into a shared “Summon your llama” section with a reusable conversation-memory control (tokens) and a provider-agnostic missing-model warning; server-backed payload limit now lives alongside model/memory instead of the provider form.
-- OpenAI-compatible setup gains the conversation-memory slider; server-backed/initial setup footers and chevrons hide when the keyboard is shown; setup forms on iOS now allow interactive swipe-to-dismiss keyboard.
-- Kept playful copy (“Poke”, llama status) while adding clearer token wording and consistent defaults (context budget, payload limits).
+- Unified LLM resource setup into a shared “Summon your llama” section with a reusable prompt token control and a provider-agnostic missing-model warning; server-backed payload limit now lives alongside model/memory instead of the provider form.
+- OpenAI-compatible setup gains the prompt token slider; server-backed/initial setup footers and chevrons hide when the keyboard is shown; setup forms on iOS now allow interactive swipe-to-dismiss keyboard.
+- Kept playful copy (“Poke”, llama status) while adding clearer token wording and consistent defaults (prompt tokens, payload limits).
 
 ## 2026-01-04 02:57 – Summary + tail alignment
 - Stateful prompt assembly now always seeds Apple sessions with the last 100 chat messages (trimmed with the current user as anchor) alongside summary/safety, instead of dropping everything before the latest summary checkpoint.
@@ -478,7 +503,7 @@
 ## 2025-12-08 21:46 – Token-based prompt trimming
 
 - Dropped the `maxContextMessages` knob; Ollama now relies solely on the context window setting.
-- Prompt orchestrator counts tokens (system + trailing prompt + history) and keeps only the newest messages that fit `contextBudgetTokens`, passing the same window to `num_ctx/num_keep`.
+- Prompt orchestrator counts tokens (system + trailing prompt + history) and keeps only the newest messages that fit `maxPromptTokens`, passing the same window to `num_keep`.
 - Refreshed prompt orchestrator tests for the new trimming rules and parameter shape.
 - Default Ollama selections now fall back to an 8192 token window (in `ProviderDefaults`) so fresh installs and legacy params don’t disable trimming.
 
@@ -982,7 +1007,7 @@
 
 ## 2025-11-23 17:47 – Ollama context length control
 - Stopped clearing selection params across setup flows so LLM/STT/TTS remember their language/voice/context tweaks instead of silently resetting them.
-- Extended `LLMParams` with an optional `contextBudgetTokens` knob that the Ollama capability now forwards as `num_ctx` and exposed an Ollama-only slider (4k–256k, 4k steps) in the LLM setup UI.
+- Extended `LLMParams` with an optional `maxPromptTokens` knob that the Ollama capability now uses for trimming/`num_keep`, and exposed an Ollama-only slider (4k–256k, 4k steps) in the LLM setup UI.
 - Kept existing `maxContextMessages` history trimming while letting the new slider persist independently, so history limits and token window tuning no longer fight each other.
 - `InferenceRunner` now logs the concrete context settings alongside the “Starting inference” metadata so debugging param mismatches is straightforward.
 

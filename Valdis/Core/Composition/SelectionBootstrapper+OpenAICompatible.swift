@@ -24,4 +24,16 @@ extension SelectionBootstrapper {
             params: openRouterParams
         )
     }
+
+    func createDeepSeekSeed(storage: Storage) async {
+        let deepSeekParams = ProviderInstanceParams(openAICompatibleKind: "deepseek")
+        _ = await storage.providerInstances.create(
+            capability: .llm,
+            providerKind: .openAICompatible,
+            label: "DeepSeek",
+            baseURL: ProviderDefaults.LLM.OpenAICompatible.deepSeekBaseURL,
+            authKind: AuthKind.bearer,
+            params: deepSeekParams
+        )
+    }
 }
