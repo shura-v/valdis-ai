@@ -57,6 +57,70 @@ final class ChatConversationFeatureErrorTests: XCTestCase {
         await store.finish()
     }
 
+    func testLocalMissingBaseURLSurfacesErrorOnSend() async {
+        let conversationID = UUID()
+        let provider = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .ollama,
+            label: "Local",
+            baseURL: ""
+        )
+        let sessionState = SessionState(
+            capability: .llm,
+            provider: provider,
+            phase: .idle,
+            failure: nil
+        )
+        let selectionClient = ChatSelectionClient(
+            llmSelection: { nil },
+            llmProvider: { provider },
+            llmContext: { LlmSelectionContext(selection: nil, provider: provider) }
+        )
+
+        let ingestCalled = LockIsolated(false)
+        let localFacet = LocalMessageFacetClient(
+            ingest: { _ in ingestCalled.setValue(true) },
+            startResponse: { _ in },
+            submit: { _ in },
+            edit: { _ in },
+            cancelActiveInference: { _ in },
+            regenerateTitle: { _, _ in .started }
+        )
+
+        let store = TestStore(
+            initialState: ChatConversationFeature.State(
+
+                activeConversationId: conversationID,
+                sessionState: sessionState
+            )
+        ) {
+            ChatConversationFeature()
+        } withDependencies: {
+            $0.chatSelection = selectionClient
+            $0.serverBackedMessageFacet = .unimplemented
+            $0.localMessageFacet = localFacet
+            $0.chatSettings = .testValue
+        }
+
+        await store.send(.sendText("Hello")) {
+            $0.sendValidationState = .validating
+        }
+
+        let expectedMessage = "Endpoint is not configured. Add a Base URL and try again."
+
+        await store.receive(._sendTextValidated("Hello")) {
+            $0.sendValidationState = .rejected
+            $0.presentedError = expectedMessage
+            $0.isSending = false
+            $0.lastSentMessageId = nil
+        }
+
+        await store.finish()
+
+        XCTAssertFalse(ingestCalled.value, "Local facet should not be invoked when endpoint is missing")
+    }
+
     func testServerBackedSubmitFailureSurfacesError() async {
         struct HandshakeError: Error, CustomStringConvertible {
             var description: String { "Handshake failed" }

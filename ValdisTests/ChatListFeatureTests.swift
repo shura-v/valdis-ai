@@ -219,6 +219,32 @@ final class ChatListFeatureTests: XCTestCase {
         await store.finish()
     }
 
+    func testLocalProviderIgnoresTransportDisconnect() async {
+        let provider = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .openAICompatible,
+            label: "Local HTTP",
+            baseURL: ""
+        )
+        let sessionState = SessionState(
+            capability: .llm,
+            provider: provider,
+            phase: .connected,
+            failure: nil
+        )
+
+        let store = TestStore(initialState: ChatListFeature.State(sessionState: sessionState)) {
+            ChatListFeature()
+        }
+
+        await store.send(.transportDisconnected)
+
+        XCTAssertEqual(store.state.status, .idle)
+        XCTAssertFalse(store.state.isTransportBlocked)
+        XCTAssertFalse(store.state.isManualTransportRetryInFlight)
+    }
+
     func testLoadConversationsSendsRealtimeRequestWhenConnected() async {
         let expectedRequestId = UUID(uuidString: "30000000-0000-0000-0000-000000000000")!
         let store = TestStore(initialState: ChatListFeature.State()) {

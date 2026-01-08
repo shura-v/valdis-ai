@@ -182,7 +182,7 @@ extension ChatConversationFeature {
             state.presentedError = nil
 
             if let provider = state.provider,
-               provider.conversationAuthority.isServerBacked,
+               provider.requiresConnection,
                provider.hasConfiguredEndpoint == false {
                 state.sendValidationState = .rejected
                 state.presentedError = "Endpoint is not configured. Add a Base URL and try again."
@@ -576,20 +576,25 @@ extension ChatConversationFeature {
 
         case .retryActiveInference:
             guard let conversationId = state.activeConversationId else { return .none }
+            let isLocalProvider = state.isLocalProvider
 
             if state.presentedError != nil {
                 state.presentedError = nil
             }
-            return .run { [storageClient, conversationId] send in
+            return .run { [storageClient, conversationId, isLocalProvider] send in
                 do {
                     let pending = try await storageClient.tempHistory.pendingMessages(conversationId)
-                    if pending.isEmpty {
+                    if pending.isEmpty || isLocalProvider {
                         await send(._retryActiveInferenceNoPending)
                     } else {
                         await send(.flushBufferedMessages)
                     }
                 } catch {
-                    await send(.flushBufferedMessages)
+                    if isLocalProvider {
+                        await send(._retryActiveInferenceNoPending)
+                    } else {
+                        await send(.flushBufferedMessages)
+                    }
                 }
             }
 
