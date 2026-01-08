@@ -185,7 +185,7 @@ final class LLMSelectionFeatureTests: XCTestCase {
             providers: [provider]
         )
         let expectedTokens = LLMSelectionFeature.sanitizeMaxPromptTokens(
-            ProviderDefaults.LLM.Apple.defaultMaxPromptTokens
+            ProviderDefaults.LLM.Apple.maxPromptTokens
         )
 
         let store = TestStore(initialState: LLMSelectionFeature.State()) {
@@ -226,7 +226,7 @@ final class LLMSelectionFeatureTests: XCTestCase {
         let models = ["apple.default", "apple.alt"]
         let inventory = models.map { CapabilityInventoryItem.llmModel(id: $0) }
         let expectedTokens = LLMSelectionFeature.sanitizeMaxPromptTokens(
-            ProviderDefaults.LLM.Apple.defaultMaxPromptTokens
+            ProviderDefaults.LLM.Apple.maxPromptTokens
         )
         let selectionRecorder = SelectionWriteRecorder()
 

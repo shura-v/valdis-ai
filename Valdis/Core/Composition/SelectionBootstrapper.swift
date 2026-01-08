@@ -134,7 +134,7 @@ actor SelectionBootstrapper {
                 providerKind: .ollama,
                 instanceId: instanceId,
                 params: LLMParams(
-                    maxPromptTokens: ProviderDefaults.LLM.Ollama.defaultMaxPromptTokens,
+                    maxPromptTokens: ProviderDefaults.LLM.Ollama.maxPromptTokens,
                     maxOutputTokens: LLMParams.defaultMaxOutputTokens
                 )
             )
@@ -145,7 +145,7 @@ actor SelectionBootstrapper {
                 providerKind: .serverBacked,
                 instanceId: instanceId,
                 params: LLMParams(
-                    maxPromptTokens: ProviderDefaults.LLM.Ollama.defaultMaxPromptTokens,
+                    maxPromptTokens: ProviderDefaults.LLM.Ollama.maxPromptTokens,
                     maxOutputTokens: LLMParams.defaultMaxOutputTokens
                 )
             )
@@ -220,7 +220,7 @@ actor SelectionBootstrapper {
         let maxOutputTokens: Int
         switch instance?.kind {
         case .apple:
-            defaultTokens = ProviderDefaults.LLM.Apple.defaultMaxPromptTokens
+            defaultTokens = ProviderDefaults.LLM.Apple.maxPromptTokens
             maxOutputTokens = LLMParams.defaultMaxOutputTokens
         case .openAICompatible:
             defaultTokens = ProviderDefaults.LLM.safeMinimumPromptTokens
@@ -229,7 +229,7 @@ actor SelectionBootstrapper {
             defaultTokens = ProviderDefaults.LLM.safeMinimumPromptTokens
             maxOutputTokens = ProviderDefaults.LLM.Anthropic.maxOutputTokens
         default:
-            defaultTokens = ProviderDefaults.LLM.Ollama.defaultMaxPromptTokens
+            defaultTokens = ProviderDefaults.LLM.Ollama.maxPromptTokens
             maxOutputTokens = ProviderDefaults.LLM.Ollama.maxOutputTokens
         }
         let snapshot = await storage.lastResource.snapshot(instanceId: instanceId)
