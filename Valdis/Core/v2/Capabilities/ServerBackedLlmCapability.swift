@@ -82,7 +82,7 @@ final actor ServerBackedLlmCapability: LlmCapability {
     private let conversations: LlmConversationsFacet?
 
     private var responseCommands: [UUID: UUID] = [:]
-    private var modelContinuations: [UUID: CheckedContinuation<[String], Error>] = [:]
+    private var modelContinuations: [UUID: CheckedContinuation<[LlmModel], Error>] = [:]
     private var modelErrors: [UUID: String?] = [:]
     private var responseContinuations: [UUID: CheckedContinuation<LlmResponseResult, Error>] = [:]
     private var responseContexts: [UUID: ResponseContext] = [:]
@@ -119,7 +119,7 @@ final actor ServerBackedLlmCapability: LlmCapability {
     nonisolated var modelProvisioning: ModelProvisioning? { provisioning }
     nonisolated var conversationsFacet: LlmConversationsFacet? { conversations }
 
-    nonisolated func listModels(_ request: LlmModelListRequest) async throws -> [String] {
+    nonisolated func listModels(_ request: LlmModelListRequest) async throws -> [LlmModel] {
         try await performListModels(request)
     }
 
@@ -141,7 +141,7 @@ final actor ServerBackedLlmCapability: LlmCapability {
 }
 
 private extension ServerBackedLlmCapability {
-    func performListModels(_ request: LlmModelListRequest) async throws -> [String] {
+    func performListModels(_ request: LlmModelListRequest) async throws -> [LlmModel] {
         try Task.checkCancellation()
 
         if modelContinuations[request.requestID] != nil {
@@ -385,7 +385,8 @@ private extension ServerBackedLlmCapability {
             guard let requestID = UUID(uuidString: response.requestID) else { return }
             modelErrors[requestID] = response.warningMessage
             if let continuation = modelContinuations.removeValue(forKey: requestID) {
-                continuation.resume(returning: response.models.map(\.id))
+                let models = response.models.map { LlmModel(id: $0.id) }
+                continuation.resume(returning: models)
             }
 
         case .conversationListResponse:
