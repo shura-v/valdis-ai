@@ -179,8 +179,19 @@ extension ChatConversationFeature {
             }
 
         case let ._sendTextValidated(normalized):
-            state.sendValidationState = .accepted
             state.presentedError = nil
+
+            if let provider = state.provider,
+               provider.conversationAuthority.isServerBacked,
+               provider.hasConfiguredEndpoint == false {
+                state.sendValidationState = .rejected
+                state.presentedError = "Endpoint is not configured. Add a Base URL and try again."
+                state.isSending = false
+                state.lastSentMessageId = nil
+                return .none
+            }
+
+            state.sendValidationState = .accepted
 
             var conversationId = state.activeConversationId
             var createdConversationId: UUID?
@@ -405,7 +416,7 @@ extension ChatConversationFeature {
                                 extra: ["error": .string(String(describing: error))]
                             )
                         )
-                        let payload = RealtimeErrorPayload(message: String(describing: error))
+                        let payload = RealtimeErrorPayload(message: userFacingErrorMessage(error))
                         await send(.sessionEvent(.error(payload)))
                         await send(._localSubmissionFailed(resolvedConversationID))
                     }

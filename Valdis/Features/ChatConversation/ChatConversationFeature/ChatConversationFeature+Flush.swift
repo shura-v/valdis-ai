@@ -124,7 +124,7 @@ extension ChatConversationFeature {
                             extra: ["error": .string(error.localizedDescription)]
                         )
                     )
-                    let payload = RealtimeErrorPayload(message: error.localizedDescription)
+                    let payload = RealtimeErrorPayload(message: userFacingErrorMessage(error))
                     await send(.sessionEvent(.error(payload)))
                     await send(._localSubmissionFailed(conversationId))
                 }
@@ -202,7 +202,7 @@ extension ChatConversationFeature {
                             ]
                         )
                     )
-                    let payload = RealtimeErrorPayload(message: String(describing: error))
+                    let payload = RealtimeErrorPayload(message: userFacingErrorMessage(error))
                     await send(.sessionEvent(.error(payload)))
                 }
             } catch {
@@ -216,7 +216,7 @@ extension ChatConversationFeature {
                         ]
                     )
                 )
-                let payload = RealtimeErrorPayload(message: String(describing: error))
+                let payload = RealtimeErrorPayload(message: userFacingErrorMessage(error))
                 await send(.sessionEvent(.error(payload)))
             }
         }
