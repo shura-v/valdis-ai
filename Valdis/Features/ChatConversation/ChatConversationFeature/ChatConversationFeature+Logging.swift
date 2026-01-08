@@ -44,6 +44,17 @@ extension Logger.MetadataValue {
     }
 }
 
+func userFacingErrorMessage(_ error: Error) -> String {
+    if let localized = (error as? LocalizedError)?
+        .errorDescription?
+        .trimmingCharacters(in: .whitespacesAndNewlines),
+       localized.isEmpty == false {
+        return localized
+    }
+    let fallback = String(describing: error).trimmingCharacters(in: .whitespacesAndNewlines)
+    return fallback.isEmpty ? "Something went wrong" : fallback
+}
+
 extension ChatConversationFeature.State.HistoryPhase {
     var logValue: String {
         switch self {

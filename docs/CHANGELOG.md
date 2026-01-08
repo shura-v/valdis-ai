@@ -1,3 +1,8 @@
+## 2026-01-08 18:05 – Chat error handling polish
+- Server-backed send blocks with a clear Base URL error instead of hanging on “Sending…”.
+- Chat errors now use localized descriptions (no raw enum cases), and the duplicate overlay banner is hidden to reduce noise.
+- Added regression coverage for missing server-backed endpoints during send.
+
 ## 2026-01-08 00:45 – Prompt token terminology
 - Renamed the “context budget” setting to “max prompt tokens” across params, setup reducers, UI sliders, and prompt assembly helpers (new `PromptTokensControl` view).
 - Updated provider defaults/seeding, setup flows, and validation tests to use `maxPromptTokens` naming; overflow/error copy now references prompt token limits.

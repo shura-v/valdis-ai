@@ -79,7 +79,7 @@ extension ChatConversationFeature {
                         "error": .string(String(describing: error))
                     ]
                 )
-                let payload = RealtimeErrorPayload(message: String(describing: error))
+                let payload = RealtimeErrorPayload(message: userFacingErrorMessage(error))
                 await send(.sessionEvent(.error(payload)))
             }
         }
@@ -180,7 +180,7 @@ extension ChatConversationFeature {
                             "error": .string(String(describing: error))
                         ]
                     )
-                    let payload = RealtimeErrorPayload(message: String(describing: error))
+                    let payload = RealtimeErrorPayload(message: userFacingErrorMessage(error))
                     await send(.sessionEvent(.error(payload)))
                 }
             } catch {
@@ -191,7 +191,7 @@ extension ChatConversationFeature {
                         "error": .string(String(describing: error))
                     ]
                 )
-                let payload = RealtimeErrorPayload(message: String(describing: error))
+                let payload = RealtimeErrorPayload(message: userFacingErrorMessage(error))
                 await send(.sessionEvent(.error(payload)))
             }
         }
