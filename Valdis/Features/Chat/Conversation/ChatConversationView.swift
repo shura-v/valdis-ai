@@ -82,9 +82,10 @@ struct ChatConversationView: View {
                 shouldStickToBottom(previous: previous, current: metrics)
             }
         }
-        if let message = bannerMessage, message.isEmpty == false {
-            errorOverlay(message)
-        }
+        // Banner duplicating the status indicator below; hide for now.
+        // if let message = bannerMessage, message.isEmpty == false {
+        //     errorOverlay(message)
+        // }
     }
 
     var content: some View {
@@ -134,6 +135,10 @@ struct ChatConversationView: View {
             scrollToBottom {
                 editingMessageId != nil
             }
+        }
+        .task(id: errorMessage) {
+            guard let msg = errorMessage, msg.isEmpty == false else { return }
+            scrollToBottom()
         }
         .task(id: isStreaming) {
             if isStreaming {
