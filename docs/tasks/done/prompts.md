@@ -4,7 +4,6 @@
 
 ```
 "options": {
-  "num_ctx": 8192,
   "num_keep": ... // use TiktokenSwift
 }
 ```
@@ -110,4 +109,3 @@ Core rules:
 - The response must be plain continuous text only.
 - Do not add meta-comments about the format of your answer. Just speak naturally and go straight to the point.
 ```
-

@@ -55,6 +55,8 @@ struct CapabilitySetupFeature {
                     #endif
                 case .openAICompatible(let childState):
                     return childState.instanceId == selectedInstanceId
+                case .anthropic(let childState):
+                    return childState.instanceId == selectedInstanceId
                 case .serverBacked(let childState):
                     return childState.instanceId == selectedInstanceId
                 case .apple(let childState):
@@ -82,6 +84,7 @@ struct CapabilitySetupFeature {
         case none
         case ollama(OllamaSetupFeature.InitialPayload)
         case openAICompatible(OpenAICompatibleSetupFeature.InitialPayload)
+        case anthropic(AnthropicSetupFeature.InitialPayload)
         case serverBacked(ServerBackedSetupFeature.InitialPayload)
         case apple(UUID?)
         case whisper(UUID?)
@@ -175,6 +178,11 @@ struct CapabilitySetupFeature {
                     state.providerKind = .openAICompatible
                     state.mode = .openAICompatible(OpenAICompatibleSetupFeature.State())
                     return .send(.mode(.openAICompatible(.loadInitial(initial))))
+
+                case .anthropic(let initial):
+                    state.providerKind = .anthropic
+                    state.mode = .anthropic(AnthropicSetupFeature.State())
+                    return .send(.mode(.anthropic(.loadInitial(initial))))
 
                 case .serverBacked(let initial):
                     state.providerKind = .serverBacked
@@ -287,7 +295,21 @@ extension CapabilitySetupFeature {
                         hasStoredSecret: hasSecret,
                         authKind: provider.authKind,
                         openAICompatibleKind: kind,
-                        contextBudgetTokens: ProviderDefaults.LLM.OpenAICompatible.defaultContextBudgetTokens
+                        maxPromptTokens: ProviderDefaults.LLM.OpenAICompatible.maxPromptTokens
+                    )
+                )
+
+            case .anthropic:
+                let hasSecret = hasStoredSecret(keychainRef: provider.keychainRef)
+                return .anthropic(
+                    .init(
+                        instanceId: provider.id,
+                        providerKind: provider.kind,
+                        baseURL: provider.baseURL.nonEmpty ?? ProviderDefaults.LLM.Anthropic.baseURL,
+                        keychainRef: provider.keychainRef,
+                        hasStoredSecret: hasSecret,
+                        authKind: provider.authKind,
+                        maxPromptTokens: ProviderDefaults.LLM.Anthropic.maxPromptTokens
                     )
                 )
 
@@ -400,6 +422,7 @@ struct ModeReducer {
         case idle
         case ollama(OllamaSetupFeature.State)
         case openAICompatible(OpenAICompatibleSetupFeature.State)
+        case anthropic(AnthropicSetupFeature.State)
         case serverBacked(ServerBackedSetupFeature.State)
         case apple(AppleProviderSetupFeature.State)
         case whisper(WhisperProviderSetupFeature.State)
@@ -409,6 +432,7 @@ struct ModeReducer {
     enum Action: Equatable {
         case ollama(OllamaSetupFeature.Action)
         case openAICompatible(OpenAICompatibleSetupFeature.Action)
+        case anthropic(AnthropicSetupFeature.Action)
         case serverBacked(ServerBackedSetupFeature.Action)
         case apple(AppleProviderSetupFeature.Action)
         case whisper(WhisperProviderSetupFeature.Action)
@@ -421,6 +445,10 @@ struct ModeReducer {
 
         Scope(state: \.openAICompatible, action: \.openAICompatible) {
             OpenAICompatibleSetupFeature()
+        }
+
+        Scope(state: \.anthropic, action: \.anthropic) {
+            AnthropicSetupFeature()
         }
 
         Scope(state: \.serverBacked, action: \.serverBacked) {

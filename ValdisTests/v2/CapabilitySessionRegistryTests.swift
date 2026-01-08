@@ -127,6 +127,43 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         XCTAssertTrue(invocations.isEmpty)
     }
 
+    func testAnthropicSkippedWhenMissingCredentials() async throws {
+        let llmRecorder = InvocationRecorder<ProviderSnapshot>()
+        let sessionRegistry = CapabilitySessionStateRegistry()
+        let providerStore = ProviderSnapshotStore()
+
+        let registry = CapabilitySessionRegistry(
+            sessionRegistry: sessionRegistry,
+            llmFactory: LlmCapabilityFactory { snapshot in
+                await llmRecorder.record(snapshot)
+                return (TestLlmCapability(), nil)
+            },
+            sttFactory: .unsupported,
+            ttsFactory: .unsupported,
+            policy: SessionPolicy(),
+            providerInstances: .test(store: providerStore),
+            storageSelections: .noop
+        )
+
+        let llmSelection = makeSnapshot(
+            capability: .llm,
+            kind: .anthropic,
+            baseURL: ProviderDefaults.LLM.Anthropic.baseURL,
+            authKind: .bearer,
+            keychainRef: "",
+            credentials: nil
+        )
+
+        try await registry.ensureLlmConnection(snapshot: llmSelection)
+
+        let state = await sessionRegistry.currentState(for: .llm)
+        XCTAssertEqual(state.phase, .idle)
+        XCTAssertEqual(state.provider?.id, llmSelection.id)
+        XCTAssertNil(state.failure)
+        let invocations = await llmRecorder.recordedValues
+        XCTAssertTrue(invocations.isEmpty)
+    }
+
     func testClearingSelectionResetsCapability() async throws {
         let recorder = InvocationRecorder<ProviderSnapshot>()
         let policy = SessionPolicy()
@@ -1518,7 +1555,7 @@ private final actor RecordingUnloadLlmCapability: LlmCapability, @unchecked Send
 
     private var unloadedModels: [String] = []
 
-    func listModels(_ request: LlmModelListRequest) async throws -> [String] {
+    func listModels(_ request: LlmModelListRequest) async throws -> [LlmModel] {
         _ = request
         return []
     }
@@ -1591,7 +1628,7 @@ private final class CountingLlmCapability: LlmCapability, @unchecked Sendable {
         storage = Storage(failureIndices: failureIndices)
     }
 
-    func listModels(_ request: LlmModelListRequest) async throws -> [String] {
+    func listModels(_ request: LlmModelListRequest) async throws -> [LlmModel] {
         try await storage.registerCall()
         return []
     }
@@ -1621,9 +1658,9 @@ private struct StaticModelsLlmCapability: LlmCapability {
     var modelProvisioning: ModelProvisioning? { nil }
     var conversationsFacet: LlmConversationsFacet? { nil }
 
-    func listModels(_ request: LlmModelListRequest) async throws -> [String] {
+    func listModels(_ request: LlmModelListRequest) async throws -> [LlmModel] {
         _ = request
-        return models
+        return models.map { LlmModel(id: $0) }
     }
 
     func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
@@ -1647,7 +1684,7 @@ private struct FailingLlmCapability: LlmCapability {
     var modelProvisioning: ModelProvisioning? { nil }
     var conversationsFacet: LlmConversationsFacet? { nil }
 
-    func listModels(_ request: LlmModelListRequest) async throws -> [String] {
+    func listModels(_ request: LlmModelListRequest) async throws -> [LlmModel] {
         _ = request
         throw error
     }
@@ -1680,9 +1717,9 @@ private final actor WarningLlmCapability: LlmCapability, @unchecked Sendable {
         self.warning = warning
     }
 
-    func listModels(_ request: LlmModelListRequest) async throws -> [String] {
+    func listModels(_ request: LlmModelListRequest) async throws -> [LlmModel] {
         warnings[request.requestID] = warning
-        return models
+        return models.map { LlmModel(id: $0) }
     }
 
     func modelListError(for requestID: UUID) async -> String? {
@@ -1747,9 +1784,10 @@ private final class GatedFailingLlmCapability: LlmCapability, @unchecked Sendabl
     var modelProvisioning: ModelProvisioning? { nil }
     var conversationsFacet: LlmConversationsFacet? { nil }
 
-    func listModels(_ request: LlmModelListRequest) async throws -> [String] {
+    func listModels(_ request: LlmModelListRequest) async throws -> [LlmModel] {
         _ = request
-        return try await gate.wait(for: snapshot.id)
+        let models = try await gate.wait(for: snapshot.id)
+        return models.map { LlmModel(id: $0) }
     }
 
     func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
@@ -1782,9 +1820,9 @@ private final class InventoryReportingLlmCapability: LlmCapability, @unchecked S
         self.models = models
     }
 
-    func listModels(_ request: LlmModelListRequest) async throws -> [String] {
+    func listModels(_ request: LlmModelListRequest) async throws -> [LlmModel] {
         _ = request
-        return models
+        return models.map { LlmModel(id: $0) }
     }
 
     func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
@@ -1813,14 +1851,14 @@ private final actor FlakyLlmCapability: LlmCapability, @unchecked Sendable {
         self.failuresRemaining = failuresBeforeSuccess
     }
 
-    func listModels(_ request: LlmModelListRequest) async throws -> [String] {
+    func listModels(_ request: LlmModelListRequest) async throws -> [LlmModel] {
         _ = request
         attempts += 1
         if failuresRemaining > 0 {
             failuresRemaining -= 1
             throw ProviderError.operationFailed("handshake failed")
         }
-        return ["llama3"]
+        return [LlmModel(id: "llama3")]
     }
 
     func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
@@ -2098,7 +2136,7 @@ private struct TestLlmCapability: LlmCapability {
     var modelProvisioning: ModelProvisioning? { nil }
     var conversationsFacet: LlmConversationsFacet? { nil }
 
-    func listModels(_ request: LlmModelListRequest) async throws -> [String] {
+    func listModels(_ request: LlmModelListRequest) async throws -> [LlmModel] {
         _ = request
         return []
     }

@@ -141,7 +141,7 @@ struct ProviderSnapshot: Identifiable, Equatable, Sendable {
         switch kind {
         case .serverBacked:
             return .remote
-        case .ollama, .openAICompatible, .apple, .whisper:
+        case .ollama, .openAICompatible, .anthropic, .apple, .whisper:
             return .local
         }
     }
