@@ -29,7 +29,7 @@ extension InferenceRunner {
                 inferenceId: inferenceId,
                 currentState: currentState
             )
-        case .ollama:
+        case .ollama, .openAICompatible, .anthropic:
             guard await shouldProactivelySummarizeStateless(request: request) else {
                 return nil
             }
@@ -100,7 +100,7 @@ extension InferenceRunner {
             config: config
         )
 
-        return envelopeTokens >= ProviderDefaults.LLM.safeMinimumContextWindowTokens
+        return envelopeTokens >= ProviderDefaults.LLM.safeMinimumPromptTokens
     }
 
     func shouldProactivelySummarizeStateless(
@@ -113,7 +113,7 @@ extension InferenceRunner {
             return false
         }
         let estimationConfig = PromptOrchestratorConfig(
-            contextWindowTokens: ProviderDefaults.LLM.safeMinimumContextWindowTokens,
+            maxPromptTokens: ProviderDefaults.LLM.safeMinimumPromptTokens,
             tokenizer: baseConfig.tokenizer
         )
 
@@ -139,7 +139,7 @@ extension InferenceRunner {
             config: estimationConfig
         )
 
-        return tokenCount >= ProviderDefaults.LLM.safeMinimumContextWindowTokens
+        return tokenCount >= ProviderDefaults.LLM.safeMinimumPromptTokens
     }
 
     func handleStatelessProactiveSummary(
@@ -267,7 +267,7 @@ extension InferenceRunner {
                 responseId: responseId,
                 inferenceId: inferenceId
             )
-        case .ollama:
+        case .ollama, .openAICompatible, .anthropic:
             return await handleStatelessProactiveSummary(
                 request: request,
                 requestId: requestId,
@@ -405,7 +405,7 @@ extension InferenceRunner {
         let (envelope, adjustedSnapshots) = envelopeParts
 
         switch provider.kind {
-        case .apple, .ollama:
+        case .apple, .ollama, .openAICompatible, .anthropic:
             return await summarizeWithProviderSession(
                 request: request,
                 provider: provider,
@@ -495,11 +495,11 @@ extension InferenceRunner {
             return nil
         }
         let contextWindow = min(
-            config.contextWindowTokens,
-            ProviderDefaults.LLM.safeMinimumContextWindowTokens
+            config.maxPromptTokens,
+            ProviderDefaults.LLM.safeMinimumPromptTokens
         )
         let summarizerConfig = PromptOrchestratorConfig(
-            contextWindowTokens: contextWindow,
+            maxPromptTokens: contextWindow,
             tokenizer: tokenizerOverride ?? config.tokenizer
         )
         let language = await languageResolver()
@@ -547,11 +547,11 @@ extension InferenceRunner {
             return nil
         }
         let contextWindow = min(
-            config.contextWindowTokens,
-            ProviderDefaults.LLM.safeMinimumContextWindowTokens
+            config.maxPromptTokens,
+            ProviderDefaults.LLM.safeMinimumPromptTokens
         )
         let summarizerConfig = PromptOrchestratorConfig(
-            contextWindowTokens: contextWindow,
+            maxPromptTokens: contextWindow,
             tokenizer: tokenizerOverride ?? config.tokenizer
         )
         let trailingPrompt = PromptChunk(

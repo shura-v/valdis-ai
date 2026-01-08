@@ -87,6 +87,19 @@ struct InitialSetupFeature {
                     state.currentIndex = max(newSteps.count - 1, 0)
                 }
 
+                var validity: [SetupStep: Bool] = [:]
+                for step in newSteps {
+                    switch step {
+                    case .server:
+                        validity[step] = true
+                    case .llm:
+                        validity[step] = false
+                    case .stt, .tts:
+                        validity[step] = true
+                    }
+                }
+                state.stepValidity = validity
+
                 state.navDirection = .forward
                 return .none
 
@@ -128,6 +141,13 @@ private extension InitialSetupFeature {
 
     func updateStepValidity(state: inout State, snapshot: SetupAggregator.Snapshot) {
         for step in state.steps {
+            switch step {
+            case .stt, .tts:
+                state.stepValidity[step] = true
+                continue
+            case .server, .llm:
+                break
+            }
             guard let capability = step.capability else { continue }
             let kind = SetupHealthCheckKind(capability: capability)
             let channel = snapshot.channels[kind]

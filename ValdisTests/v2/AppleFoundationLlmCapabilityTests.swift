@@ -23,7 +23,7 @@ final class AppleFoundationLlmCapabilityTests: XCTestCase {
         switch SystemLanguageModel.default.availability {
         case .available:
             let models = try await capability.listModels(request)
-            XCTAssertEqual(models, [ProviderDefaults.LLM.Apple.defaultModelID])
+            XCTAssertEqual(models.map(\.id), [ProviderDefaults.LLM.Apple.defaultModelID])
         case let .unavailable(reason):
             do {
                 _ = try await capability.listModels(request)
@@ -31,7 +31,7 @@ final class AppleFoundationLlmCapabilityTests: XCTestCase {
             } catch let error as ProviderError {
                 XCTAssertEqual(
                     error,
-                    .capabilityUnavailable("Go to System Settings and enable Apple Intelligence.")
+                    .capabilityUnavailable(ProviderDefaults.LLM.Apple.unavailableErrorMessage)
                 )
             } catch {
                 XCTFail("Unexpected error: \(error)")
@@ -40,6 +40,8 @@ final class AppleFoundationLlmCapabilityTests: XCTestCase {
     }
 
     func testSendTurnFailsWithEmptyPrompt() async throws {
+        try requireAppleIntelligence()
+
         let fixedDate = Date(timeIntervalSince1970: 0)
         let snapshot = ProviderSnapshot(
             id: UUID(),
@@ -83,6 +85,8 @@ final class AppleFoundationLlmCapabilityTests: XCTestCase {
     }
 
     func testSendTurnCompletes() async throws {
+        try requireAppleIntelligence()
+
         let fixedDate = Date(timeIntervalSince1970: 0)
         let capability = AppleFoundationLlmCapability(
             snapshot: ProviderSnapshot(
@@ -117,6 +121,8 @@ final class AppleFoundationLlmCapabilityTests: XCTestCase {
     }
 
     func testEnsureSessionStoresInstructionsAndHistory() async throws {
+        try requireAppleIntelligence()
+
         let conversationID = UUID()
         let runtimeStore = ConversationRuntimeStore()
         let capability = AppleFoundationLlmCapability(
@@ -171,5 +177,14 @@ final class AppleFoundationLlmCapabilityTests: XCTestCase {
             envelope.history,
             [PromptChunk(role: .user, content: "OnlyUser")]
         )
+    }
+
+    private func requireAppleIntelligence(
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) throws {
+        if case let .unavailable(reason) = SystemLanguageModel.default.availability {
+            throw XCTSkip("Apple Intelligence unavailable: \(reason)", file: file, line: line)
+        }
     }
 }

@@ -194,7 +194,7 @@ final class RealtimeRoutesTests: XCTestCase {
             reply_to: UUID(),
             response_id: responseId,
             model: "llama",
-            params: LLMParams(contextWindowTokens: 16)
+            params: LLMParams(maxPromptTokens: 16)
         )
 
         await system.selection.setProvider(kind: .ollama)
@@ -771,8 +771,8 @@ private struct TestLlmCapability: LlmCapability {
 
     var models: [String]
 
-    func listModels(_ request: LlmModelListRequest) async throws -> [String] {
-        models
+    func listModels(_ request: LlmModelListRequest) async throws -> [LlmModel] {
+        models.map { LlmModel(id: $0) }
     }
 
     func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
@@ -856,6 +856,10 @@ private final class SelectionHarness {
         switch kind {
         case .ollama:
             return "http://localhost"
+        case .openAICompatible:
+            return ProviderDefaults.LLM.OpenAICompatible.openAIBaseURL
+        case .anthropic:
+            return ProviderDefaults.LLM.Anthropic.baseURL
         case .serverBacked:
             return "https://example.invalid"
         case .apple, .whisper:
@@ -1049,7 +1053,7 @@ private func defaultBaseURL(for kind: ProviderKind) -> String {
     switch kind {
     case .serverBacked:
         return "https://example.invalid"
-    case .ollama, .apple, .whisper:
+    case .ollama, .openAICompatible, .anthropic, .apple, .whisper:
         return "http://localhost"
     }
 }
@@ -1081,8 +1085,8 @@ private struct IntegrationTestLlmCapability: LlmCapability {
 
     let handler: IntegrationTestLlmCapabilityHandler
 
-    func listModels(_ request: LlmModelListRequest) async throws -> [String] {
-        ["integration-model"]
+    func listModels(_ request: LlmModelListRequest) async throws -> [LlmModel] {
+        [LlmModel(id: "integration-model")]
     }
 
     func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {

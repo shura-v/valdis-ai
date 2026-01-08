@@ -25,6 +25,39 @@ extension CapabilitySessionRegistry {
                 periodicProbeTasks.removeValue(forKey: .llm)
                 return
             }
+            if snapshot.kind == .ollama, snapshot.baseURL.nonEmpty == nil {
+                logger.info(
+                    "Skipping LLM connection: ollama provider has no endpoint",
+                    metadata: ["providerID": .string(snapshot.id.uuidString)]
+                )
+                await teardownLlmConnection(reason: .selectionChanged, transitioningToNewProvider: true)
+                emitEvent(.activeProviderChanged(capability: .llm, provider: snapshot))
+                await sessionStateRegistry.updateState(for: .llm) { state in
+                    state.provider = snapshot
+                    state.phase = .idle
+                    state.failure = nil
+                }
+                periodicProbeTasks[.llm]?.cancel()
+                periodicProbeTasks.removeValue(forKey: .llm)
+                return
+            }
+            let resolvedAuth = (try? snapshot.authCredentials.resolved(using: .live)) ?? .none
+            if (snapshot.kind == .openAICompatible || snapshot.kind == .anthropic), resolvedAuth == .none {
+                logger.info(
+                    "Skipping LLM connection: HTTP provider has no credentials",
+                    metadata: ["providerID": .string(snapshot.id.uuidString)]
+                )
+                await teardownLlmConnection(reason: .selectionChanged, transitioningToNewProvider: true)
+                emitEvent(.activeProviderChanged(capability: .llm, provider: snapshot))
+                await sessionStateRegistry.updateState(for: .llm) { state in
+                    state.provider = snapshot
+                    state.phase = .idle
+                    state.failure = nil
+                }
+                periodicProbeTasks[.llm]?.cancel()
+                periodicProbeTasks.removeValue(forKey: .llm)
+                return
+            }
 
             if let current = llmConnection, current.snapshot == snapshot {
                 return
@@ -123,11 +156,11 @@ extension CapabilitySessionRegistry {
                 "LLM handshake marking connection ready",
                 metadata: ["providerID": .string(snapshot.id.uuidString)]
             )
-            let inventory = models.map { modelID in
+            let inventory = models.map { model in
                 CapabilityInventoryItem.llmModel(
-                    id: modelID,
-                    displayName: displayNameForLlmModel(
-                        modelID,
+                    id: model.id,
+                    displayName: model.displayName ?? displayNameForLlmModel(
+                        model.id,
                         provider: snapshot
                     )
                 )

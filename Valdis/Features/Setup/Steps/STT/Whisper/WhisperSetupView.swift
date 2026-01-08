@@ -162,7 +162,7 @@ struct WhisperSetupView: View {
                     Text(store.statusText).monospaced()
                 }
                 if store.errorMessage == nil {
-                    Text("Downloads continue only while the app is open")
+                    Text("Please don’t leave this screen while the model is downloading")
                 }
             } else {
                 Button("Download") {

@@ -9,7 +9,7 @@ final class StatelessPromptAssemblyTests: XCTestCase {
         let configResolver: @Sendable (ProviderSnapshot?, LLMParams?) -> PromptOrchestratorConfig? = { provider, _ in
             guard provider != nil else { return nil }
             return PromptOrchestratorConfig(
-                contextWindowTokens: 40,
+                maxPromptTokens: 40,
                 tokenizer: .init { _ in 1 }
             )
         }

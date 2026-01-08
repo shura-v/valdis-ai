@@ -32,10 +32,15 @@ actor SelectionBootstrapper {
         var appleInstanceIds = existing.compactMap { snapshot in
             snapshot.kind == .apple ? snapshot.id : nil
         }
+        let existingOpenAICompatible = existing.filter { $0.kind == .openAICompatible }
+        let hasOpenAISeed = existingOpenAICompatible.contains { $0.params.openAICompatibleKind?.lowercased() == "openai" }
+        let hasOpenRouterSeed = existingOpenAICompatible.contains { $0.params.openAICompatibleKind?.lowercased() == "openrouter" }
+        let hasDeepSeekSeed = existingOpenAICompatible.contains { $0.params.openAICompatibleKind?.lowercased() == "deepseek" }
+        let hasAnthropicSeed = existing.contains { $0.kind == .anthropic }
         #if os(macOS)
-            let requiredKinds: [ProviderKind] = [.ollama, .serverBacked, .apple]
+            let requiredKinds: [ProviderKind] = [.ollama, .apple, .serverBacked]
         #else
-            let requiredKinds: [ProviderKind] = [.serverBacked, .apple]
+            let requiredKinds: [ProviderKind] = [.serverBacked, .apple, .ollama]
         #endif
 
         for kind in requiredKinds where existingKinds.contains(kind) == false {
@@ -56,6 +61,11 @@ actor SelectionBootstrapper {
                         realtimePayloadLimitBytes: ProviderDefaults.LLM.ServerBacked.maxPayloadSizeBytes
                     )
                 )
+            case .openAICompatible:
+                // handled below per-kind seeds
+                break
+            case .anthropic:
+                break
             case .apple:
                 let appleId = await storage.providerInstances.create(
                     capability: .llm,
@@ -66,6 +76,19 @@ actor SelectionBootstrapper {
             case .whisper:
                 break
             }
+        }
+
+        if hasOpenAISeed == false {
+            await createOpenAISeed(storage: storage)
+        }
+        if hasOpenRouterSeed == false {
+            await createOpenRouterSeed(storage: storage)
+        }
+        if hasDeepSeekSeed == false {
+            await createDeepSeekSeed(storage: storage)
+        }
+        if hasAnthropicSeed == false {
+            await createAnthropicSeed(storage: storage)
         }
 
         for instanceId in appleInstanceIds {
@@ -105,45 +128,25 @@ actor SelectionBootstrapper {
         guard hasProvider == false else { return }
 
         #if os(macOS)
-            let instanceId: UUID
-            if let existingId = await providerInstanceId(capability: .llm, kind: .ollama) {
-                instanceId = existingId
-            } else {
-                instanceId = await storage.providerInstances.create(
-                    capability: .llm,
-                    providerKind: .ollama,
-                    baseURL: ProviderDefaults.LLM.Ollama.localBaseURL,
-                    authKind: AuthKind.bearer
-                )
-            }
+            guard let instanceId = await providerInstanceId(capability: .llm, kind: .ollama) else { return }
             await storage.applySelection(
                 capability: .llm,
                 providerKind: .ollama,
                 instanceId: instanceId,
                 params: LLMParams(
-                    contextWindowTokens: ProviderDefaults.LLM.Ollama.defaultContextWindowTokens
+                    maxPromptTokens: ProviderDefaults.LLM.Ollama.maxPromptTokens,
+                    maxOutputTokens: LLMParams.defaultMaxOutputTokens
                 )
             )
         #else
-            let instanceId: UUID
-            if let existingId = await providerInstanceId(capability: .llm, kind: .serverBacked) {
-                instanceId = existingId
-            } else {
-                instanceId = await storage.providerInstances.create(
-                    capability: .llm,
-                    providerKind: .serverBacked,
-                    baseURL: "",
-                    params: ProviderInstanceParams(
-                        realtimePayloadLimitBytes: ProviderDefaults.LLM.ServerBacked.maxPayloadSizeBytes
-                    )
-                )
-            }
+            guard let instanceId = await providerInstanceId(capability: .llm, kind: .serverBacked) else { return }
             await storage.applySelection(
                 capability: .llm,
                 providerKind: .serverBacked,
                 instanceId: instanceId,
                 params: LLMParams(
-                    contextWindowTokens: ProviderDefaults.LLM.Ollama.defaultContextWindowTokens
+                    maxPromptTokens: ProviderDefaults.LLM.Ollama.maxPromptTokens,
+                    maxOutputTokens: LLMParams.defaultMaxOutputTokens
                 )
             )
         #endif
@@ -214,22 +217,37 @@ actor SelectionBootstrapper {
     private func ensureLlmDefaults(for instanceId: UUID) async {
         let instance = await storage.providerInstances.snapshot(id: instanceId)
         let defaultTokens: Int
+        let maxOutputTokens: Int
         switch instance?.kind {
         case .apple:
-            defaultTokens = ProviderDefaults.LLM.Apple.defaultContextWindowTokens
+            defaultTokens = ProviderDefaults.LLM.Apple.maxPromptTokens
+            maxOutputTokens = LLMParams.defaultMaxOutputTokens
+        case .openAICompatible:
+            defaultTokens = ProviderDefaults.LLM.safeMinimumPromptTokens
+            maxOutputTokens = ProviderDefaults.LLM.OpenAICompatible.maxOutputTokens
+        case .anthropic:
+            defaultTokens = ProviderDefaults.LLM.safeMinimumPromptTokens
+            maxOutputTokens = ProviderDefaults.LLM.Anthropic.maxOutputTokens
         default:
-            defaultTokens = ProviderDefaults.LLM.Ollama.defaultContextWindowTokens
+            defaultTokens = ProviderDefaults.LLM.Ollama.maxPromptTokens
+            maxOutputTokens = ProviderDefaults.LLM.Ollama.maxOutputTokens
         }
         let snapshot = await storage.lastResource.snapshot(instanceId: instanceId)
-        let params = snapshot?.decodeParams(LLMParams.self)
-        guard params?.contextWindowTokens == nil else { return }
+        var params = snapshot?.decodeParams(LLMParams.self) ?? LLMParams()
+        let needsPromptTokens = params.maxPromptTokens == nil
+        let needsOutput = params.maxOutputTokens == nil
+        guard needsPromptTokens || needsOutput else { return }
         let resourceID = snapshot?.resourceID ?? ""
+        if params.maxPromptTokens == nil {
+            params.maxPromptTokens = defaultTokens
+        }
+        if params.maxOutputTokens == nil {
+            params.maxOutputTokens = params.sanitizedMaxOutputTokens(maxCap: maxOutputTokens)
+        }
         await storage.lastResource.upsert(
             instanceId: instanceId,
             resourceID: resourceID,
-            params: LLMParams(
-                contextWindowTokens: defaultTokens
-            )
+            params: params
         )
     }
 }

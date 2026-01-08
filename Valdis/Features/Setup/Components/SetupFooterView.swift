@@ -25,21 +25,41 @@ enum SetupFooterStyle {
 /// Use inside a Form/ScrollView; it will expand to the container width with nice insets.
 struct SetupFooterView<Content: View>: View {
     let content: () -> Content
-    @Environment(\.verticalSizeClass) var verticalSizeClass
     @Environment(\.setupDisplayContext) private var displayContext
+    #if os(iOS)
+        @State private var keyboardVisible = false
+    #endif
 
     init(@ViewBuilder content: @escaping () -> Content) {
         self.content = content
     }
 
     var body: some View {
-        if verticalSizeClass == .compact {
-            Color.clear
-        } else {
-            Group {
-                Divider()
-                main
+        Group {
+            #if os(iOS)
+                if keyboardVisible {
+                    EmptyView()
+                } else {
+                    footerContent
+                }
+            #else
+                footerContent
+            #endif
+        }
+        #if os(iOS)
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+                keyboardVisible = true
             }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+                keyboardVisible = false
+            }
+        #endif
+    }
+
+    private var footerContent: some View {
+        Group {
+            Divider()
+            main
         }
     }
 
