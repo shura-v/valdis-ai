@@ -10,7 +10,8 @@ enum ProviderDefaults {
         enum Apple {
             static let defaultModelID: String = "apple.default"
             static let defaultModelDisplayName: String = "Default"
-            static let defaultContextBudgetTokens: Int = Int(4096 * 0.75)
+            static let maxPromptTokens: Int = 3_250
+            static let maxOutputTokens: Int = 500
             #if os(macOS)
                 static let unavailableErrorMessage: String =
                     "Apple Intelligence is taking a nap — turn it on in System Settings and try again"
@@ -26,7 +27,8 @@ enum ProviderDefaults {
             #else
                 static let localBaseURL: String = ""
             #endif
-            static let defaultContextBudgetTokens: Int = 8 * 1024
+            static let maxPromptTokens: Int = 8 * 1024
+            static let maxOutputTokens: Int = 5_000
         }
 
         enum OpenAICompatible {
@@ -34,8 +36,9 @@ enum ProviderDefaults {
 
             static let openRouterBaseURL: String = "https://openrouter.ai/api/v1"
             static let deepSeekBaseURL: String = "https://api.deepseek.com"
-            static let defaultContextBudgetTokens: Int = Ollama.defaultContextBudgetTokens
+            static let maxPromptTokens: Int = Ollama.maxPromptTokens
             static let attributionURL: String = AppEnvironment.shared.siteURL
+            static let maxOutputTokens: Int = 5_000
 
             static func baseURL(for kind: String) -> String {
                 switch kind.lowercased() {
@@ -51,13 +54,14 @@ enum ProviderDefaults {
 
         enum Anthropic {
             static let baseURL: String = "https://api.anthropic.com"
-            static let defaultContextBudgetTokens: Int = safeMinimumContextBudgetTokens
+            static let maxPromptTokens: Int = safeMinimumPromptTokens
             static let defaultModel: String = "claude-3-5-sonnet-latest"
             static let models: [String] = [
                 "claude-3-5-sonnet-latest",
                 "claude-3-5-haiku-latest",
                 "claude-3-7-sonnet-latest"
             ]
+            static let maxOutputTokens: Int = 5_000
         }
 
         enum ServerBacked {
@@ -69,7 +73,7 @@ enum ProviderDefaults {
             static let websocketMaxFrameSizeBytes: Int = 950 * 1024
         }
 
-        /// Conservative context budget cap to use across providers (driven by Apple limits).
-        static let safeMinimumContextBudgetTokens: Int = Apple.defaultContextBudgetTokens
+        /// Conservative prompt token cap to use across providers (driven by Apple limits).
+        static let safeMinimumPromptTokens: Int = Apple.maxPromptTokens
     }
 }

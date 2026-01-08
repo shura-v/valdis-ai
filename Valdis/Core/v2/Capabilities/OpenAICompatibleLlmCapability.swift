@@ -264,11 +264,13 @@ private extension OpenAICompatibleLlmCapability {
         }
 
         let client = try makeClient()
-        let query = ChatQuery(
+        let maxOutputTokens = maxOutputTokens(from: request.params)
+        var query = ChatQuery(
             messages: messages,
             model: request.modelID,
-            stream: false
+            maxCompletionTokens: maxOutputTokens
         )
+        query.maxTokens = maxOutputTokens
 
         let result: ChatResult
         do {
@@ -399,6 +401,12 @@ private extension OpenAICompatibleLlmCapability {
 }
 
 extension OpenAICompatibleLlmCapability {
+    nonisolated func maxOutputTokens(from params: LLMParams?) -> Int {
+        return (params ?? LLMParams()).sanitizedMaxOutputTokens(
+            maxCap: ProviderDefaults.LLM.OpenAICompatible.maxOutputTokens
+        )
+    }
+
     nonisolated static func parsingOptions(for kind: String) -> ParsingOptions {
         kind.lowercased() == "openai" ? [] : .relaxed
     }

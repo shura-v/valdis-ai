@@ -331,8 +331,10 @@ private extension AnthropicLlmCapability {
     }
 
     func sanitizedMaxTokens(from params: LLMParams?) -> Int {
-        let value = params?.contextBudgetTokens ?? ProviderDefaults.LLM.Anthropic.defaultContextBudgetTokens
-        return max(1, value)
+        let tokens = (params ?? LLMParams()).sanitizedMaxOutputTokens(
+            maxCap: ProviderDefaults.LLM.Anthropic.maxOutputTokens
+        )
+        return max(1, tokens)
     }
 
     func describeAnthropicError(_ error: Error) -> String {
