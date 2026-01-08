@@ -125,6 +125,63 @@ final class LlmSessionTests: XCTestCase {
         let recordedDeletes = await facet.deletedConversationIDs()
         XCTAssertTrue(recordedDeletes.isEmpty)
     }
+
+    func testDeleteFallsBackWhenSessionMissing() async throws {
+        let storage = try Storage.makeInMemoryTestStorage()
+        let storageClient = StorageClient.live(storage: storage)
+        let conversationsClient = ConversationsClient.live(storageClient: storageClient)
+        let messagesClient = MessagesClient.live(repo: storage.messages)
+
+        let conversationID = UUID()
+        let baseline = Date()
+        try await storage.conversations.create(
+            id: conversationID,
+            title: "Offline",
+            createdAt: baseline,
+            state: .idle
+        )
+
+        try await storage.messages.insert(
+            MessageSnapshot(
+                id: UUID(),
+                conversationId: conversationID,
+                seq: 0,
+                role: .user,
+                text: "Hello",
+                createdAt: baseline,
+                updatedAt: baseline
+            )
+        )
+
+        let capabilitySessions = CapabilitySessionsClient(
+            current: { _ in nil },
+            observeStream: { _, _ in AsyncStream { $0.finish() } },
+            observeHistory: { _ in AsyncStream { $0.finish() } },
+            withLlmSession: { _ in
+                throw CapabilitySessionRegistryError.capabilityNotConfigured(.llm)
+            },
+            withSttSession: { _ in },
+            withTtsSession: { _ in },
+            withHistorySession: { _ in },
+            historySessionSnapshot: { nil },
+            updateInventory: { _, _ in },
+            refreshInventory: { _ in }
+        )
+
+        let commands = ConversationCommandsClient.live(
+            capabilitySessions: capabilitySessions,
+            conversations: conversationsClient,
+            messages: messagesClient
+        )
+
+        try await commands.delete(conversationID)
+
+        let conversationSnapshot = try await storage.conversations.snapshot(conversationID)
+        XCTAssertNil(conversationSnapshot)
+
+        let remainingMessages = try await storage.messages.orderedMessages(conversationId: conversationID)
+        XCTAssertTrue(remainingMessages.isEmpty)
+    }
 }
 
 private actor TestLlmCapability: LlmCapability {

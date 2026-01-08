@@ -336,7 +336,7 @@ extension CapabilitySetupView {
         case (.llm, .serverBacked):
             return "Connect to your Mac"
         case (.llm, _):
-            return "Language model"
+            return "Poke your llama"
         case (.stt, _):
             return "Teach it to listen"
         case (.tts, _):

@@ -76,15 +76,16 @@ extension ChatConversationFeature {
                 }
             } catch is CancellationError {
             } catch {
+                let message = userFacingErrorMessage(error)
                 if let recovery {
                     await send(
                         ._conversationCreationFailed(
                             recovery.conversationId,
-                            "Cannot create conversation. Provider error."
+                            message
                         )
                     )
                 } else {
-                    let payload = RealtimeErrorPayload(message: "Provider error.")
+                    let payload = RealtimeErrorPayload(message: message)
                     await send(.sessionEvent(.error(payload)))
                 }
                 return

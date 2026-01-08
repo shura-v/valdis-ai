@@ -11,7 +11,14 @@ struct ChatConversationStatusIndicator: View {
         Group {
             switch conversationState {
             case .idle:
-                if isAwaitingResponse {
+                if let errorMessage, errorMessage.isEmpty == false {
+                    indicatorRow(
+                        text: errorMessage,
+                        color: .red,
+                        showsSpinner: false,
+                        retryAction: canRetry ? onRetry : nil
+                    )
+                } else if isAwaitingResponse {
                     indicatorRow(
                         text: "Sending…",
                         color: .secondary,
