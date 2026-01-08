@@ -5,6 +5,58 @@ import XCTest
 
 @MainActor
 final class ChatConversationFeatureErrorTests: XCTestCase {
+    func testServerBackedMissingBaseURLSurfacesErrorOnSend() async {
+        let conversationID = UUID()
+        let provider = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .serverBacked,
+            label: "Server",
+            baseURL: ""
+        )
+        let sessionState = SessionState(
+            capability: .llm,
+            provider: provider,
+            phase: .idle,
+            failure: nil
+        )
+        let selectionClient = ChatSelectionClient(
+            llmSelection: { nil },
+            llmProvider: { provider },
+            llmContext: { LlmSelectionContext(selection: nil, provider: provider) }
+        )
+
+        let store = TestStore(
+            initialState: ChatConversationFeature.State(
+
+                activeConversationId: conversationID,
+                sessionState: sessionState
+            )
+        ) {
+            ChatConversationFeature()
+        } withDependencies: {
+            $0.chatSelection = selectionClient
+            $0.serverBackedMessageFacet = .unimplemented
+            $0.localMessageFacet = .testValue
+            $0.chatSettings = .testValue
+        }
+
+        await store.send(.sendText("Hello")) {
+            $0.sendValidationState = .validating
+        }
+
+        let expectedMessage = "Endpoint is not configured. Add a Base URL and try again."
+
+        await store.receive(._sendTextValidated("Hello")) {
+            $0.sendValidationState = .rejected
+            $0.presentedError = expectedMessage
+            $0.isSending = false
+            $0.lastSentMessageId = nil
+        }
+
+        await store.finish()
+    }
+
     func testServerBackedSubmitFailureSurfacesError() async {
         struct HandshakeError: Error, CustomStringConvertible {
             var description: String { "Handshake failed" }
