@@ -167,9 +167,9 @@ private extension ConversationTitleGenerator {
                 )
                 return
             }
-            config.contextBudgetTokens = min(
-                config.contextBudgetTokens,
-                ProviderDefaults.LLM.safeMinimumContextBudgetTokens
+            config.maxPromptTokens = min(
+                config.maxPromptTokens,
+                ProviderDefaults.LLM.safeMinimumPromptTokens
             )
 
             let language = await languageResolver()

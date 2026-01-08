@@ -18,7 +18,7 @@ Capability wiring
 - Parsing options: any `openAICompatibleKind` other than `openai` must set `Configuration.parsingOptions = .relaxed`; keep `openai` on strict parsing.
 
 Setup UI
-- `CapabilitySetupFeature` drives `.openAICompatible` mode; the form lives in `OpenAICompatibleSetupFeature/View`. It expects: existing provider instance id/kind, base URL/path from defaults, and a bearer key entered by the user. Context budget uses the shared LLM slider bounds.
+- `CapabilitySetupFeature` drives `.openAICompatible` mode; the form lives in `OpenAICompatibleSetupFeature/View`. It expects: existing provider instance id/kind, base URL/path from defaults, and a bearer key entered by the user. The max prompt tokens slider uses the shared LLM bounds.
 - If you add a new provider kind value, make sure it surfaces in setup by seeding the instance; the UI reads instances from storage, not from hardcoded lists.
 
 Testing

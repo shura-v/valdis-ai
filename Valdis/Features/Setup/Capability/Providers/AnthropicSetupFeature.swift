@@ -24,7 +24,7 @@ struct AnthropicSetupFeature {
         var bearer: String = ""
         var hasStoredSecret: Bool = false
         var isSubmitting: Bool = false
-        var contextBudgetTokens: Int = ProviderDefaults.LLM.Anthropic.defaultContextBudgetTokens
+        var maxPromptTokens: Int = ProviderDefaults.LLM.Anthropic.maxPromptTokens
 
         var canSubmit: Bool {
             guard instanceId != nil, providerKind != nil else { return false }
@@ -40,7 +40,7 @@ struct AnthropicSetupFeature {
         case reset
         case loadInitial(InitialPayload)
         case setBearer(String)
-        case updateContextBudget(Int)
+        case updateMaxPromptTokens(Int)
         case submit
         case response(Response)
     }
@@ -52,7 +52,7 @@ struct AnthropicSetupFeature {
         var keychainRef: String
         var hasStoredSecret: Bool
         var authKind: AuthKind
-        var contextBudgetTokens: Int
+        var maxPromptTokens: Int
     }
 
     enum Response: Equatable {
@@ -77,7 +77,7 @@ struct AnthropicSetupFeature {
             state.baseURL = payload.baseURL.nonEmpty ?? State().baseURL
             state.keychainRef = payload.keychainRef
             state.hasStoredSecret = payload.hasStoredSecret
-            state.contextBudgetTokens = Self.sanitizeContextBudget(payload.contextBudgetTokens)
+            state.maxPromptTokens = Self.sanitizeMaxPromptTokens(payload.maxPromptTokens)
             return .cancel(id: CancelID.configure)
 
         case let .setBearer(raw):
@@ -88,8 +88,8 @@ struct AnthropicSetupFeature {
             }
             return .none
 
-        case let .updateContextBudget(raw):
-            state.contextBudgetTokens = Self.sanitizeContextBudget(raw)
+        case let .updateMaxPromptTokens(raw):
+            state.maxPromptTokens = Self.sanitizeMaxPromptTokens(raw)
             return .none
 
         case .submit:
@@ -102,7 +102,7 @@ struct AnthropicSetupFeature {
             state.isSubmitting = true
 
             let normalizedBaseURL = state.configBaseURL.normalizedURL(defaultScheme: "https")
-            let contextBudget = Self.sanitizeContextBudget(state.contextBudgetTokens)
+            let promptTokens = Self.sanitizeMaxPromptTokens(state.maxPromptTokens)
 
             let secret: String?
             if state.bearer.isEmpty {
@@ -178,7 +178,14 @@ struct AnthropicSetupFeature {
                             providerKind: providerKind,
                             instanceId: instanceId,
                             resourceID: nil,
-                            params: .llm(LLMParams(contextBudgetTokens: contextBudget)),
+                            params: .llm(
+                                LLMParams(
+                                    maxPromptTokens: promptTokens,
+                                    maxOutputTokens: LLMParams().sanitizedMaxOutputTokens(
+                                        maxCap: ProviderDefaults.LLM.Anthropic.maxOutputTokens
+                                    )
+                                )
+                            ),
                             clearParams: false
                         )
                     )
@@ -220,7 +227,7 @@ struct AnthropicSetupFeature {
                                 keychainRef: resolvedKeychainRef,
                                 hasStoredSecret: hasSecret,
                                 authKind: .bearer,
-                                contextBudgetTokens: contextBudget
+                                maxPromptTokens: promptTokens
                             )
                         )
                     )
@@ -241,15 +248,15 @@ struct AnthropicSetupFeature {
             state.keychainRef = payload.keychainRef
             state.hasStoredSecret = payload.hasStoredSecret
             state.bearer = ""
-            state.contextBudgetTokens = payload.contextBudgetTokens
+            state.maxPromptTokens = payload.maxPromptTokens
             return .none
         }
     }
 
-    private static func sanitizeContextBudget(_ value: Int) -> Int {
-        let minTokens = LLMSelectionFeature.State.minContextBudgetTokens
-        let maxTokens = LLMSelectionFeature.State.maxContextBudgetTokens
-        let step = LLMSelectionFeature.State.contextBudgetStep
+    private static func sanitizeMaxPromptTokens(_ value: Int) -> Int {
+        let minTokens = LLMSelectionFeature.State.minPromptTokens
+        let maxTokens = LLMSelectionFeature.State.maxPromptTokens
+        let step = LLMSelectionFeature.State.promptTokensStep
         let clamped = max(minTokens, min(value, maxTokens))
         let remainder = clamped % step
         return clamped - remainder

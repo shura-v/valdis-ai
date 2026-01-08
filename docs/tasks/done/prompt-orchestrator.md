@@ -27,7 +27,7 @@
 - [x] Методы:
   - [x] `func makeEnvelope(mode: PromptMode, language: String, history: [MessageSnapshot], params: LLMParams?, config: PromptOrchestratorConfig) -> PromptEnvelope`
   - [x] внутри: добавляет `GLOBAL_PROMPT` → mode prompt (title/text/voice) → optional user prompt → history (user/assistant) с нужным лимитом.
-- [x] Счётчик токенов: вычисляет `num_keep` как описано в доке (количество токенов глобального/модового текста + запас + clamp к половине `num_ctx`). Orchestrator возвращает готовое значение, чтобы Ollama клиент просто подставлял его в `options`.
+- [x] Счётчик токенов: вычисляет `num_keep` как описано в доке (количество токенов глобального/модового текста + запас + clamp к половине лимита prompt tokens). Orchestrator возвращает готовое значение, чтобы Ollama клиент просто подставлял его в `options`.
 
 ### 3. Provider-специфичный маппинг
 - [x] `OllamaPromptBuilder` переезжает на вход `PromptEnvelope` (использует `envelope.history` и `envelope.systemPrompts`); временный fallback для `MessageSnapshot` удаляем сразу после завершения шага 5 (когда все вызовы будут собирать envelope).
@@ -36,7 +36,7 @@
 
 ### 4. Тесты
 - [x] Unit-тесты для orchestrator: проверяют комбинации Title/Text/Voice (набор системных сообщений соответствует `docs/tasks/prompts.md`), отбрасывание пустого `userCustomPrompt`, правильно считаемый `num_keep`. В тестах используем реальные строки глобального/модовых промптов, а не плейсхолдеры.
-- [x] Для `num_keep` тестируем обе ветки `min(count + запас, num_ctx / 2)` на разных `num_ctx`, чтобы гарантировать, что системные промпты никогда не ужимаются при стандартных 4k+ контекстах.
+- [x] Для `num_keep` тестируем обе ветки `min(count + запас, limit / 2)` на разных лимитах, чтобы гарантировать, что системные промпты никогда не ужимаются при стандартных 4k+ контекстах.
 - [x] Тесты для `OllamaPromptBuilderTests`: ожидать системный chunk + история, убедиться, что лимиты по `maxContextMessages` сохраняются.
 
 ### 5. Миграция/интеграция

@@ -59,8 +59,9 @@ struct ProviderSettingsSetupView: View {
         } else {
             Group {
                 modelPicker
-                if store.showsContextControls {
-                    contextLengthControl
+                if store.showsPromptControls {
+                    promptTokensControl
+                    outputTokensControl
                 }
             }
         }
@@ -171,19 +172,37 @@ struct ProviderSettingsSetupView: View {
         }
     }
 
-    private var contextLengthControl: some View {
-        ContextBudgetControl(
+    private var promptTokensControl: some View {
+        PromptTokensControl(
             value: Binding(
-                get: { store.contextSliderValue },
-                set: { store.send(.updateContextBudgetTokens($0)) }
+                get: { store.promptTokensSliderValue },
+                set: { store.send(.updateMaxPromptTokens($0)) }
             ),
-            min: LLMSelectionFeature.State.minContextBudgetTokens,
-            max: LLMSelectionFeature.State.maxContextBudgetTokens,
-            step: LLMSelectionFeature.State.contextBudgetStep,
-            isEnabled: store.isContextSliderEnabled,
+            min: LLMSelectionFeature.State.minPromptTokens,
+            max: LLMSelectionFeature.State.maxPromptTokens,
+            step: LLMSelectionFeature.State.promptTokensStep,
+            isEnabled: store.isPromptSliderEnabled,
             onEditingChanged: { isEditing in
                 if !isEditing {
-                    store.send(.commitContextBudgetTokens)
+                    store.send(.commitMaxPromptTokens)
+                }
+            }
+        )
+    }
+
+    private var outputTokensControl: some View {
+        OutputTokensControl(
+            value: Binding(
+                get: { store.outputTokensSliderValue },
+                set: { store.send(.updateMaxOutputTokens($0)) }
+            ),
+            min: LLMSelectionFeature.State.minOutputTokens,
+            max: store.outputTokensMax,
+            step: LLMSelectionFeature.State.outputTokensStep,
+            isEnabled: store.isOutputSliderEnabled,
+            onEditingChanged: { isEditing in
+                if !isEditing {
+                    store.send(.commitMaxOutputTokens)
                 }
             }
         )
