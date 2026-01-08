@@ -5,6 +5,43 @@ import XCTest
 
 @MainActor
 final class ChatConversationFeatureErrorTests: XCTestCase {
+    func testCapabilityNotConfiguredProducesFriendlyMessage() {
+        let message = userFacingErrorMessage(CapabilitySessionRegistryError.capabilityNotConfigured(.llm))
+        XCTAssertEqual(message, "Provider error. Your llama is chewing grass — check your provider settings and try again.")
+    }
+
+    func testConversationCreationFailedKeepsActiveConversation() async {
+        let conversationID = UUID()
+        let store = TestStore(
+            initialState: ChatConversationFeature.State(
+
+                activeConversationId: conversationID,
+                isSending: true,
+                connectionState: .connecting
+            )
+        ) {
+            ChatConversationFeature()
+        }
+
+        await store.send(
+            ._conversationCreationFailed(
+                conversationID,
+                "Provider not configured"
+            )
+        ) {
+            $0.isSending = false
+            $0.lastSentMessageId = nil
+            $0.activeConversationId = conversationID
+            $0.presentedError = "Provider not configured"
+            $0.isSessionConnected = false
+            $0.hasRequestedPrimarySync = false
+            $0.connectionState = .failed
+            $0.isFlushInFlight = false
+        }
+
+        await store.finish()
+    }
+
     func testServerBackedMissingBaseURLSurfacesErrorOnSend() async {
         let conversationID = UUID()
         let provider = ProviderSnapshot(
