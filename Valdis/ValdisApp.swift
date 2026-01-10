@@ -479,7 +479,8 @@ struct RealValdisApp: App {
                 initialState: ChatRootFeature.State(
                     conversation: .init(
                         activeConversationId: initialSettingsState.activeConversationId
-                    )
+                    ),
+                    interaction: initialSettingsState.isAudioInteractionEnabled ? .audio : .text
                 )
             ) {
                 ChatRootFeature()

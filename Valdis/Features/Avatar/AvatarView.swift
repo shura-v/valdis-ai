@@ -86,6 +86,7 @@ struct AvatarView: View {
 
     @State private var loadError: String?
     @State private var bundleEntries: [String] = []
+    @State private var loadRetryNonce = 0
 
     var body: some View {
         let activeAvatarName = control.avatarName ?? fallbackAvatarName
@@ -127,6 +128,15 @@ struct AvatarView: View {
                         anchor.addChild(camera)
 
                         content.add(anchor)
+                    } catch is CancellationError {
+                        logger.debug(
+                            "Avatar load cancelled",
+                            metadata: ["asset": "\(activeAvatarName)"]
+                        )
+                        await MainActor.run {
+                            guard loadRetryNonce < 3 else { return }
+                            loadRetryNonce += 1
+                        }
                     } catch {
                         await MainActor.run {
                             logger.error(
@@ -139,11 +149,12 @@ struct AvatarView: View {
                 }
             }
         }
-        .id(activeAvatarName)
+        .id("\(activeAvatarName)-\(loadRetryNonce)")
         .frame(maxHeight: .infinity)
         .onChange(of: activeAvatarName) { _, _ in
             loadError = nil
             bundleEntries = []
+            loadRetryNonce = 0
         }
         .onChange(of: speakLevel) { _, newValue in
             control.setSpeak(level: newValue)

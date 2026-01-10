@@ -73,6 +73,13 @@ struct ChatRootFeature {
                         }
                         await send(.conversation(.setActiveConversation(activeConversationId)))
                     },
+                    .run { [chatSettings] send in
+                        let isAudioInteractionEnabled = await MainActor.run {
+                            chatSettings.isAudioInteractionEnabled()
+                        }
+                        let interaction: ChatInteractionMode = isAudioInteractionEnabled ? .audio : .text
+                        await send(.setInteraction(interaction))
+                    },
                     .send(.session(.bootstrap(conversationID: nil))),
                     .send(.realtimeObserver(.start)),
                     .send(.speech(.onAppear)),
@@ -174,10 +181,14 @@ struct ChatRootFeature {
             case let .setInteraction(interaction):
                 let previousInteraction = state.interaction
                 state.interaction = interaction
+                let isAudioInteractionEnabled = interaction == .audio
                 var effects: [Effect<Action>] = [
                     .send(.conversation(.setPromptMode(interaction.promptMode)))
                 ]
                 if previousInteraction != interaction {
+                    effects.append(.run { [chatSettings, isAudioInteractionEnabled] _ in
+                        await chatSettings.setAudioInteractionEnabled(isAudioInteractionEnabled)
+                    })
                     effects.append(.send(.speech(.stop)))
                 }
                 return .merge(effects)
