@@ -9,6 +9,7 @@ struct AppSettingsFeature {
         var isFirstLaunch: Bool
         var isInitialSetupComplete: Bool
         var isLocalRealtimeServerEnabled: Bool
+        var isAudioInteractionEnabled: Bool
         var realtimeLocalServerPort: Int
         var activeConversationId: UUID?
         var languageCode: String
@@ -17,6 +18,7 @@ struct AppSettingsFeature {
             isFirstLaunch: Bool = true,
             isInitialSetupComplete: Bool = false,
             isLocalRealtimeServerEnabled: Bool = false,
+            isAudioInteractionEnabled: Bool = false,
             realtimeLocalServerPort: Int = ProviderDefaults.LLM.ServerBacked.defaultPort,
             activeConversationId: UUID? = nil,
             languageCode: String = AppSettingsFeature.defaultLanguageCode()
@@ -24,6 +26,7 @@ struct AppSettingsFeature {
             self.isFirstLaunch = isFirstLaunch
             self.isInitialSetupComplete = isInitialSetupComplete
             self.isLocalRealtimeServerEnabled = isLocalRealtimeServerEnabled
+            self.isAudioInteractionEnabled = isAudioInteractionEnabled
             self.realtimeLocalServerPort = realtimeLocalServerPort
             self.activeConversationId = activeConversationId
             self.languageCode = languageCode
@@ -34,6 +37,7 @@ struct AppSettingsFeature {
                 isFirstLaunch: defaults.get(Bool.self, forKey: .isFirstLaunch) ?? true,
                 isInitialSetupComplete: defaults.get(Bool.self, forKey: .isInitialSetupComplete) ?? false,
                 isLocalRealtimeServerEnabled: defaults.get(Bool.self, forKey: .isLocalRealtimeServerEnabled) ?? false,
+                isAudioInteractionEnabled: defaults.get(Bool.self, forKey: .isAudioInteractionEnabled) ?? false,
                 realtimeLocalServerPort: defaults.get(Int.self, forKey: .realtimeLocalServerPort)
                     ?? ProviderDefaults.LLM.ServerBacked.defaultPort,
                 activeConversationId: defaults.get(UUID.self, forKey: .activeConversationId),
@@ -49,12 +53,14 @@ struct AppSettingsFeature {
         case setFirstLaunch(Bool)
         case setInitialSetupComplete(Bool)
         case setLocalRealtimeServerEnabled(Bool)
+        case setAudioInteractionEnabled(Bool)
         case setRealtimeLocalServerPort(Int)
         case setActiveConversationId(UUID?)
         case setLanguageCode(String)
         case defaultsFirstLaunchChanged(Bool?)
         case defaultsInitialSetupChanged(Bool?)
         case defaultsLocalRealtimeServerEnabledChanged(Bool?)
+        case defaultsAudioInteractionEnabledChanged(Bool?)
         case defaultsRealtimeLocalServerPortChanged(Int?)
         case defaultsActiveConversationChanged(UUID?)
         case defaultsLanguageChanged(String?)
@@ -83,6 +89,8 @@ struct AppSettingsFeature {
                             isInitialSetupComplete: defaults.getBool(.isInitialSetupComplete) ?? false,
                             isLocalRealtimeServerEnabled: defaults
                                 .getBool(.isLocalRealtimeServerEnabled) ?? false,
+                            isAudioInteractionEnabled: defaults
+                                .getBool(.isAudioInteractionEnabled) ?? false,
                             realtimeLocalServerPort: defaults
                                 .getInt(.realtimeLocalServerPort)
                                 ?? ProviderDefaults.LLM.ServerBacked.defaultPort,
@@ -117,6 +125,13 @@ struct AppSettingsFeature {
                 state.isLocalRealtimeServerEnabled = value
                 return .run { [defaults] _ in
                     defaults.setBool(value, .isLocalRealtimeServerEnabled)
+                }
+
+            case let .setAudioInteractionEnabled(value):
+                guard state.isAudioInteractionEnabled != value else { return .none }
+                state.isAudioInteractionEnabled = value
+                return .run { [defaults] _ in
+                    defaults.setBool(value, .isAudioInteractionEnabled)
                 }
 
             case let .setRealtimeLocalServerPort(port):
@@ -161,6 +176,13 @@ struct AppSettingsFeature {
                 }
                 return .none
 
+            case let .defaultsAudioInteractionEnabledChanged(value):
+                let resolved = value ?? false
+                if state.isAudioInteractionEnabled != resolved {
+                    state.isAudioInteractionEnabled = resolved
+                }
+                return .none
+
             case let .defaultsRealtimeLocalServerPortChanged(value):
                 let resolved = value ?? ProviderDefaults.LLM.ServerBacked.defaultPort
                 if state.realtimeLocalServerPort != resolved {
@@ -190,6 +212,7 @@ extension AppSettingsFeature {
         defaults.remove(.isFirstLaunch)
         defaults.remove(.isInitialSetupComplete)
         defaults.remove(.isLocalRealtimeServerEnabled)
+        defaults.remove(.isAudioInteractionEnabled)
         defaults.remove(.realtimeLocalServerPort)
         defaults.remove(.activeConversationId)
         defaults.remove(.languageCode)
@@ -232,6 +255,11 @@ private extension AppSettingsFeature {
             .run { [defaults] send in
                 for await value in defaults.observeBool(.isLocalRealtimeServerEnabled) {
                     await send(.defaultsLocalRealtimeServerEnabledChanged(value))
+                }
+            },
+            .run { [defaults] send in
+                for await value in defaults.observeBool(.isAudioInteractionEnabled) {
+                    await send(.defaultsAudioInteractionEnabledChanged(value))
                 }
             },
             .run { [defaults] send in
