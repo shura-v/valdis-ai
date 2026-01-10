@@ -36,4 +36,16 @@ extension SelectionBootstrapper {
             params: deepSeekParams
         )
     }
+
+    func createGrokSeed(storage: Storage) async {
+        let grokParams = ProviderInstanceParams(openAICompatibleKind: "grok")
+        _ = await storage.providerInstances.create(
+            capability: .llm,
+            providerKind: .openAICompatible,
+            label: "Grok",
+            baseURL: ProviderDefaults.LLM.OpenAICompatible.grokBaseURL,
+            authKind: AuthKind.bearer,
+            params: grokParams
+        )
+    }
 }

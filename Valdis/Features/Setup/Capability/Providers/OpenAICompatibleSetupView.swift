@@ -64,10 +64,11 @@ struct OpenAICompatibleSetupView: View {
                 .foregroundStyle(.green)
             case .failed:
                 let message = sessionState.failure?.displayMessage.nonEmpty ?? "Provider unreachable."
-                Label(
-                    message,
-                    systemImage: "xmark.octagon.fill"
-                )
+                HStack(spacing: 8) {
+                    Image(systemName: "xmark.octagon.fill")
+                    Text(message)
+                        .textSelection(.enabled)
+                }
                 .foregroundStyle(.red)
             case .idle, .noop:
                 EmptyView()
