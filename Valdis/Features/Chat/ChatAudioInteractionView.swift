@@ -1,6 +1,8 @@
 import SwiftUI
 
 struct ChatAudioInteractionView: View {
+    @Environment(\.colorScheme) private var colorScheme
+
     var avatarGender: AvatarGender?
     var avatarControl: AvatarControl
     var isRecording: Bool
@@ -15,12 +17,16 @@ struct ChatAudioInteractionView: View {
 
     var body: some View {
         ZStack {
-            AudioChatBackgroundView()
-                .opacity(0.5)
+            WavyBackground(
+                backgroundShadeIntensity: 0.1,
+                waveSpeedMultiplier: 0.25
+            )
+                .opacity(0.2)
             AvatarView(
                 gender: avatarGender,
                 speakLevel: clampedSpeakLevel,
-                control: avatarControl
+                control: avatarControl,
+                lightIntensityMultiplier: colorScheme == .dark ? 1 : 1.5
             )
 
             VStack(spacing: 16) {
@@ -112,142 +118,6 @@ struct ChatAudioInteractionView: View {
             return true
         }
         return conversationState == .streaming
-    }
-}
-
-private struct AudioChatBackgroundView: View {
-    @Environment(\.colorScheme) private var colorScheme
-
-    private let backgroundShadeIntensity: Double = 0.75
-
-    private let gradientStops: [Gradient.Stop] = [
-        .init(
-            color: Color(red: 101 / 255.0, green: 0 / 255.0, blue: 94 / 255.0, opacity: 1),
-            location: 0.03
-        ),
-        .init(
-            color: Color(red: 60 / 255.0, green: 132 / 255.0, blue: 206 / 255.0, opacity: 1),
-            location: 0.38
-        ),
-        .init(
-            color: Color(red: 48 / 255.0, green: 238 / 255.0, blue: 226 / 255.0, opacity: 1),
-            location: 0.68
-        ),
-        .init(
-            color: Color(red: 255 / 255.0, green: 25 / 255.0, blue: 25 / 255.0, opacity: 1),
-            location: 0.98
-        )
-    ]
-
-    var body: some View {
-        TimelineView(.animation) { timeline in
-            let time = timeline.date.timeIntervalSinceReferenceDate
-            let progress = loopingProgress(time: time, cycle: 15)
-            ZStack {
-                animatedGradient(progress: progress)
-
-                VStack {
-                    Spacer()
-                    waveStack(time: time)
-                        .frame(height: 280)
-                        .scaleEffect(x: 2.0, y: 1, anchor: .bottom)
-                        .offset(y: -8)
-                }
-
-                themeShade
-            }
-        }
-        .allowsHitTesting(false)
-    }
-
-    private func animatedGradient(progress: Double) -> some View {
-        let offset = 0.45 * sin(progress * 2 * .pi)
-        return LinearGradient(
-            gradient: Gradient(stops: gradientStops),
-            startPoint: .init(x: -0.5 + offset, y: -0.5 + offset),
-            endPoint: .init(x: 1.5 - offset, y: 1.5 - offset)
-        )
-        .rotationEffect(.degrees(-45))
-        .scaleEffect(2.6)
-    }
-
-    private func waveStack(time: TimeInterval) -> some View {
-        ZStack {
-            wave(
-                time: time,
-                amplitude: 110,
-                duration: 10,
-                direction: 1,
-                opacity: 0.45,
-                verticalOffset: -10
-            )
-            wave(
-                time: time,
-                amplitude: 125,
-                duration: 18,
-                direction: -1,
-                opacity: 0.55,
-                verticalOffset: -30
-            )
-            wave(
-                time: time,
-                amplitude: 140,
-                duration: 20,
-                direction: -1,
-                opacity: 0.65,
-                verticalOffset: -50
-            )
-        }
-    }
-
-    private func wave(
-        time: TimeInterval,
-        amplitude: CGFloat,
-        duration: TimeInterval,
-        direction: Double,
-        opacity: Double,
-        verticalOffset: CGFloat
-    ) -> some View {
-        Canvas { context, size in
-            var path = Path()
-            let baseline = size.height * 0.45 + verticalOffset
-            let wavelength = size.width / 0.95
-            let phase = direction * (2 * .pi / duration) * time
-            path.move(to: .init(x: 0, y: baseline))
-            for x in stride(from: 0, through: size.width, by: 2) {
-                let relative = x / wavelength
-                let y = baseline - amplitude * CGFloat(sin(relative + phase))
-                path.addLine(to: .init(x: x, y: y))
-            }
-            path.addLine(to: .init(x: size.width, y: size.height))
-            path.addLine(to: .init(x: 0, y: size.height))
-            path.closeSubpath()
-            context.fill(path, with: .color(.white.opacity(opacity)))
-        }
-    }
-
-    private func loopingProgress(time: TimeInterval, cycle: TimeInterval) -> Double {
-        let t = (time.truncatingRemainder(dividingBy: cycle)) / cycle
-        if t < 0.5 {
-            return t * 2
-        } else {
-            return (1 - t) * 2
-        }
-    }
-
-    private var themeShade: some View {
-        let shade: Color
-        switch colorScheme {
-        case .dark:
-            shade = .black.opacity(backgroundShadeIntensity)
-        case .light:
-            shade = .white.opacity(backgroundShadeIntensity)
-        @unknown default:
-            shade = .black.opacity(backgroundShadeIntensity)
-        }
-        return shade
-            .ignoresSafeArea()
-            .allowsHitTesting(false)
     }
 }
 
