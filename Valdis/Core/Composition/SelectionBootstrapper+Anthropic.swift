@@ -5,7 +5,7 @@ extension SelectionBootstrapper {
         _ = await storage.providerInstances.create(
             capability: .llm,
             providerKind: .anthropic,
-            label: "Anthropic",
+            label: "Anthropic (Claude)",
             baseURL: ProviderDefaults.LLM.Anthropic.baseURL,
             authKind: AuthKind.bearer
         )

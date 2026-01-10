@@ -149,16 +149,53 @@ private extension ServerBackedLlmCapability {
         }
 
         let context = LogMetadataContext(snapshot: snapshot, commandID: request.requestID)
+        let logger = self.logger
+        let requestID = request.requestID
 
         await ServerBackedLlmListModelsCounter.shared.increment()
 
-        return try await withCheckedThrowingContinuation { continuation in
-            modelContinuations[request.requestID] = continuation
-
-            Task {
-                await self.dispatchModelList(request: request, context: context)
+        let waitForResponse: @Sendable () async throws -> [LlmModel] = {
+            try await withCheckedThrowingContinuation { continuation in
+                Task { [request, context] in
+                    await self.storeModelContinuation(id: request.requestID, continuation: continuation)
+                    await self.dispatchModelList(request: request, context: context)
+                }
             }
         }
+
+        if policy.requestTimeout > .zero {
+            return try await withThrowingTaskGroup(of: [LlmModel].self) { group in
+                defer { group.cancelAll() }
+
+                group.addTask {
+                    try await waitForResponse()
+                }
+
+                group.addTask { [policy, requestID, logger] in
+                    try await Task.sleep(for: policy.requestTimeout)
+                    logger.warning(
+                        "server_backed_tags_timeout",
+                        metadata: [
+                            "requestId": .string(requestID.uuidString),
+                            "timeoutSeconds": .stringConvertible(policy.requestTimeout.components.seconds)
+                        ]
+                    )
+                    await self.failModelRequest(
+                        id: requestID,
+                        error: ProviderError.operationFailed("Model list timed out")
+                    )
+                    throw ProviderError.operationFailed("Model list timed out")
+                }
+
+                guard let result = try await group.next() else {
+                    throw ProviderError.operationFailed("Model list cancelled")
+                }
+
+                return result
+            }
+        }
+
+        return try await waitForResponse()
     }
 
     func performCreateResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
@@ -280,6 +317,10 @@ private extension ServerBackedLlmCapability {
     ) async {
         do {
             let envelope = ProviderTagsRequestEvent(request_id: request.requestID.uuidString)
+            logger.info(
+                "server_backed_tags_request_dispatched",
+                metadata: context.metadata(["requestId": .string(request.requestID.uuidString)])
+            )
             try await sendCommand(id: request.requestID, event: envelope, context: context)
         } catch {
             await failModelRequest(id: request.requestID, error: error)
@@ -384,9 +425,22 @@ private extension ServerBackedLlmCapability {
         case let .providerTagsResponse(response):
             guard let requestID = UUID(uuidString: response.requestID) else { return }
             modelErrors[requestID] = response.warningMessage
+            logger.info(
+                "server_backed_tags_response_received",
+                metadata: [
+                    "requestId": .string(requestID.uuidString),
+                    "modelCount": .stringConvertible(response.models.count),
+                    "warning": .string(response.warningMessage ?? "")
+                ]
+            )
             if let continuation = modelContinuations.removeValue(forKey: requestID) {
                 let models = response.models.map { LlmModel(id: $0.id) }
                 continuation.resume(returning: models)
+            } else {
+                logger.warning(
+                    "server_backed_tags_response_untracked",
+                    metadata: ["requestId": .string(requestID.uuidString)]
+                )
             }
 
         case .conversationListResponse:
@@ -483,7 +537,21 @@ private extension ServerBackedLlmCapability {
         }
     }
 
+    private func storeModelContinuation(
+        id: UUID,
+        continuation: CheckedContinuation<[LlmModel], Error>
+    ) {
+        modelContinuations[id] = continuation
+    }
+
     func failModelRequest(id: UUID, error: Error) async {
+        logger.warning(
+            "server_backed_tags_failed",
+            metadata: [
+                "requestId": .string(id.uuidString),
+                "error": .string(String(describing: error))
+            ]
+        )
         guard let continuation = modelContinuations.removeValue(forKey: id) else { return }
         continuation.resume(throwing: error)
     }

@@ -254,7 +254,7 @@ private extension View {
         self
             .listRowSeparator(.hidden)
         #if os(iOS)
-            .listRowInsets(.init(top: 4, leading: 0, bottom: 4, trailing: 0))
+            .listRowInsets(.init(top: 8, leading: 0, bottom: 8, trailing: 0))
         #else
             .listRowInsets(.init(top: 0, leading: 0, bottom: 0, trailing: 0))
         #endif

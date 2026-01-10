@@ -35,7 +35,6 @@ struct ChatConversationFeature {
         var connectionState: ConnectionState
         var historyPhase: HistoryPhase
         var sessionState: SessionState?
-        var lastSentMessageId: UUID?
         var sendValidationState: SendValidationState
         var editingMessageId: UUID?
         var editingDraftBackup: String
@@ -51,7 +50,6 @@ struct ChatConversationFeature {
             connectionState: ConnectionState? = nil,
             historyPhase: HistoryPhase = .idle,
             sessionState: SessionState? = nil,
-            lastSentMessageId: UUID? = nil,
             sendValidationState: SendValidationState = .idle,
             editingMessageId: UUID? = nil,
             editingDraftBackup: String = ""
@@ -73,7 +71,6 @@ struct ChatConversationFeature {
             }
             self.historyPhase = historyPhase
             self.sessionState = sessionState
-            self.lastSentMessageId = lastSentMessageId
             self.sendValidationState = sendValidationState
             self.editingMessageId = editingMessageId
             self.editingDraftBackup = editingDraftBackup
