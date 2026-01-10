@@ -1,6 +1,8 @@
 import SwiftUI
 
 struct ChatAudioInteractionView: View {
+    @Environment(\.colorScheme) private var colorScheme
+
     var avatarGender: AvatarGender?
     var avatarControl: AvatarControl
     var isRecording: Bool
@@ -15,13 +17,19 @@ struct ChatAudioInteractionView: View {
 
     var body: some View {
         ZStack {
+            WavyBackground(
+                backgroundShadeIntensity: 0.1,
+                waveSpeedMultiplier: 0.25
+            )
+                .opacity(0.2)
             AvatarView(
                 gender: avatarGender,
                 speakLevel: clampedSpeakLevel,
-                control: avatarControl
+                control: avatarControl,
+                lightIntensityMultiplier: colorScheme == .dark ? 1 : 1.5
             )
 
-            VStack(spacing: 0) {
+            VStack(spacing: 16) {
                 Spacer()
 
                 if let status = statusContent {

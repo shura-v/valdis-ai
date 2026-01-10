@@ -72,12 +72,16 @@ struct ChatAudioInteractionRenderer: View {
         .onAppear {
             store.send(.onAppear)
             updateAvatarForVoice()
+            applyAvatarAnimation(isPreparing: store.withState(\.isPreparing))
         }
         .onDisappear {
             store.send(.onDisappear)
         }
         .onChange(of: currentConversationState) { oldState, newState in
             handleConversationStateChange(oldState: oldState, newState: newState)
+        }
+        .onReceive(store.publisher.isPreparing.removeDuplicates()) { isPreparing in
+            applyAvatarAnimation(isPreparing: isPreparing)
         }
         .onReceive(speechStore.publisher.status.removeDuplicates()) { status in
             speechStatus = status
@@ -122,6 +126,14 @@ struct ChatAudioInteractionRenderer: View {
         avatarVoiceID = resolvedVoiceID
         avatarGender = resolvedGender
         avatarControl.setRandomAvatar(for: resolvedGender)
+    }
+
+    private func applyAvatarAnimation(isPreparing: Bool) {
+        if isPreparing {
+            avatarControl.playAnimation(.happy)
+        } else {
+            avatarControl.playAnimation(.idle)
+        }
     }
 
     private func handleConversationStateChange(

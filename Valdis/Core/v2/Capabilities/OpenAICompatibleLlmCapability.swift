@@ -263,6 +263,7 @@ private extension OpenAICompatibleLlmCapability {
             throw ProviderError.operationFailed("Empty chat payload")
         }
 
+        let isOpenAI = snapshot.params.openAICompatibleKind?.lowercased() == "openai"
         let client = try makeClient()
         let maxOutputTokens = maxOutputTokens(from: request.params)
         var query = ChatQuery(
@@ -270,7 +271,9 @@ private extension OpenAICompatibleLlmCapability {
             model: request.modelID,
             maxCompletionTokens: maxOutputTokens
         )
-        query.maxTokens = maxOutputTokens
+        if isOpenAI == false {
+            query.maxTokens = maxOutputTokens
+        }
 
         let result: ChatResult
         do {
