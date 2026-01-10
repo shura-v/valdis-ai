@@ -100,12 +100,6 @@ extension ChatConversationFeature {
             if state.activeConversationId == item.conversationID {
                 state.presentedError = nil
             }
-            if item.conversationID == state.activeConversationId,
-               let lastSentMessageId = state.lastSentMessageId,
-               lastSentMessageId == item.messageID {
-                state.isSending = false
-                state.lastSentMessageId = nil
-            }
             let effects: [Effect<Action>] = [
                 .run { [serverBackedMessageFacet] _ in
                     conversationEventLogger.info(

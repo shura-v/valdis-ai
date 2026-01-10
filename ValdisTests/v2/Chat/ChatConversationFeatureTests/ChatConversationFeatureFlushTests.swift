@@ -469,7 +469,6 @@ final class ChatConversationFeatureFlushTests: XCTestCase {
         ) {
             $0.historyPhase = .idle
             $0.isSending = false
-            $0.lastSentMessageId = nil
             $0.presentedError = nil
             $0.isFlushInFlight = true
         }

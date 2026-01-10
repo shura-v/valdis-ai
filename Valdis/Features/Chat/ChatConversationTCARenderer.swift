@@ -83,6 +83,7 @@ struct ChatConversationTCARenderer: View {
         let lastVisibleMessage = visibleSnapshots.last
         let isLastUserMessage = lastVisibleMessage?.role == .user
         let allowsPlaceholderRetry: Bool = {
+            guard isAwaitingResponse == false else { return false }
             switch conversationState {
             case .streaming:
                 return false

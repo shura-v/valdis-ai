@@ -30,7 +30,6 @@ final class ChatConversationFeatureErrorTests: XCTestCase {
             )
         ) {
             $0.isSending = false
-            $0.lastSentMessageId = nil
             $0.activeConversationId = conversationID
             $0.presentedError = "Provider not configured"
             $0.isSessionConnected = false
@@ -88,7 +87,6 @@ final class ChatConversationFeatureErrorTests: XCTestCase {
             $0.sendValidationState = .rejected
             $0.presentedError = expectedMessage
             $0.isSending = false
-            $0.lastSentMessageId = nil
         }
 
         await store.finish()
@@ -150,7 +148,6 @@ final class ChatConversationFeatureErrorTests: XCTestCase {
             $0.sendValidationState = .rejected
             $0.presentedError = expectedMessage
             $0.isSending = false
-            $0.lastSentMessageId = nil
         }
 
         await store.finish()

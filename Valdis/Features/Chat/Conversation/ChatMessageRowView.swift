@@ -21,9 +21,9 @@ struct ChatMessageRowView: View {
     var body: some View {
         let isAssistant = message.role == .assistant
         #if os(iOS)
-        let spacing: CGFloat = 6
+        let spacing: CGFloat = 12
         #else
-        let spacing: CGFloat = 2
+        let spacing: CGFloat = 4
         #endif
         VStack(alignment: isAssistant ? .leading : .trailing, spacing: spacing) {
             messageContent

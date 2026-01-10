@@ -50,9 +50,10 @@ extension ChatConversationFeature {
                 return .none
             }
 
-            if previousConversationId != id {
+            if id == nil {
                 state.isSending = false
-                state.lastSentMessageId = nil
+            } else if let previousConversationId, previousConversationId != id {
+                state.isSending = false
             }
 
             state.activeConversationId = id
@@ -187,7 +188,6 @@ extension ChatConversationFeature {
                 state.sendValidationState = .rejected
                 state.presentedError = "Endpoint is not configured. Add a Base URL and try again."
                 state.isSending = false
-                state.lastSentMessageId = nil
                 return .none
             }
 
@@ -212,13 +212,9 @@ extension ChatConversationFeature {
 
             let messageId = uuid.next()
             let now = date()
-            let shouldTrackSending = state.shouldSyncHistory
-            if shouldTrackSending {
+
+            if state.provider?.conversationAuthority == .remote {
                 state.isSending = true
-                state.lastSentMessageId = messageId
-            } else {
-                state.isSending = false
-                state.lastSentMessageId = nil
             }
 
             let resolvedConversationID = conversationId
@@ -657,8 +653,6 @@ extension ChatConversationFeature {
             switch status {
             case .success:
                 state.historyPhase = .idle
-                state.isSending = false
-                state.lastSentMessageId = nil
                 state.presentedError = nil
                 let flushEffect: Effect<Action> = state.isLocalProvider
                     ? .none
@@ -678,8 +672,6 @@ extension ChatConversationFeature {
 
             case .skipped:
                 state.historyPhase = .idle
-                state.isSending = false
-                state.lastSentMessageId = nil
                 state.isFlushInFlight = false
                 guard let provider = state.provider else { return .none }
                 if provider.conversationAuthority.isServerBacked {
@@ -704,8 +696,6 @@ extension ChatConversationFeature {
             var effects: [Effect<Action>] = []
             if provider.conversationAuthority.isServerBacked == false {
                 state.historyPhase = .idle
-                state.isSending = false
-                state.lastSentMessageId = nil
                 effects.append(.cancel(id: CancelID.historySync(conversationId)))
             }
             effects.append(
@@ -717,26 +707,16 @@ extension ChatConversationFeature {
             )
             return .merge(effects)
 
-        case let ._localSubmissionFinished(conversationId, messageIds):
+        case let ._localSubmissionFinished(conversationId, _):
             state.isFlushInFlight = false
             guard state.activeConversationId == conversationId else { return .none }
             state.presentedError = nil
-            if let lastSentMessageId = state.lastSentMessageId,
-               messageIds.contains(lastSentMessageId) {
-                state.isSending = false
-                state.lastSentMessageId = nil
-            }
             return .none
 
-        case let ._serverSubmissionFinished(conversationId, messageIds):
+        case let ._serverSubmissionFinished(conversationId, _):
             state.isFlushInFlight = false
             guard state.activeConversationId == conversationId else { return .none }
             state.presentedError = nil
-            if let lastSentMessageId = state.lastSentMessageId,
-               messageIds.contains(lastSentMessageId) {
-                state.isSending = false
-                state.lastSentMessageId = nil
-            }
             return .none
 
         case let ._flushDeferred(conversationId):
@@ -779,7 +759,6 @@ extension ChatConversationFeature {
         case let ._conversationCreationFailed(conversationId, message):
             if state.activeConversationId == conversationId {
                 state.isSending = false
-                state.lastSentMessageId = nil
                 state.presentedError = message
                 state.isSessionConnected = false
                 state.hasRequestedPrimarySync = false
