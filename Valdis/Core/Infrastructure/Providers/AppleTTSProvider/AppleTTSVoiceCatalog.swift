@@ -39,11 +39,17 @@ actor AppleTTSVoiceCatalog {
         ongoingTask = task
 
         let result = await task.value
+        let sorted = result.sorted { lhs, rhs in
+            if lhs.quality != rhs.quality { return lhs.quality < rhs.quality }
+            let nameOrder = lhs.name.localizedCaseInsensitiveCompare(rhs.name)
+            if nameOrder != .orderedSame { return nameOrder == .orderedAscending }
+            return lhs.id < rhs.id
+        }
         if generation == currentGeneration {
-            cachedVoices = result
+            cachedVoices = sorted
             ongoingTask = nil
         }
-        return result
+        return sorted
     }
 
     func invalidate() {

@@ -16,12 +16,14 @@ struct AvatarView: View {
         gender: AvatarGender? = nil,
         avatarName: String? = nil,
         speakLevel: Float = 0,
-        control: AvatarControl = AvatarControl()
+        control: AvatarControl = AvatarControl(),
+        lightIntensityMultiplier: Float = 1.5
     ) {
         _ = gender
         _ = avatarName
         _ = speakLevel
         _ = control
+        _ = lightIntensityMultiplier
         logger.debug("AvatarView stub used (ValdisRealityContent unavailable)")
     }
 
@@ -37,6 +39,7 @@ struct AvatarView: View {
     private let fallbackAvatarName: String
     private let logger: Logger
     private let speakLevel: Float
+    private let lightIntensityMultiplier: Float
     @StateObject private var control: AvatarControl
 
     private enum Constants {
@@ -59,14 +62,15 @@ struct AvatarView: View {
         /// Minimal: keep mouth slightly open (0...1). Works because idle export no longer writes blendshape channels.
         static let defaultMouthOpenWeight: Float = 0.05
         static let lightIntensity: Float = 1_000
-        static let lightPosition: SIMD3<Float> = [0, 2, 2]
+        static let lightPosition: SIMD3<Float> = [0, 0.5, 2]
     }
 
     init(
         gender: AvatarGender? = nil,
         avatarName: String? = nil,
         speakLevel: Float = Constants.defaultMouthOpenWeight,
-        control: AvatarControl = AvatarControl()
+        control: AvatarControl = AvatarControl(),
+        lightIntensityMultiplier: Float = 1.5
     ) {
         let logger = Logger(label: "Avatar.AvatarView")
         self.logger = logger
@@ -76,6 +80,7 @@ struct AvatarView: View {
             logger: logger
         )
         self.speakLevel = speakLevel
+        self.lightIntensityMultiplier = lightIntensityMultiplier
         _control = StateObject(wrappedValue: control)
     }
 
@@ -190,7 +195,7 @@ struct AvatarView: View {
 
     private func makeDefaultDirectionalLight(relativeTo reference: Entity) -> DirectionalLight {
         let light = DirectionalLight()
-        light.light.intensity = Constants.lightIntensity
+        light.light.intensity = Constants.lightIntensity * lightIntensityMultiplier
         light.position = Constants.lightPosition
         light.look(at: .zero, from: light.position, relativeTo: reference)
         return light
