@@ -130,9 +130,9 @@ struct ChatAudioInteractionRenderer: View {
 
     private func applyAvatarAnimation(isPreparing: Bool) {
         if isPreparing {
-            avatarControl.playAnimation(.happy)
+//            avatarControl.playAnimation(.happy)
         } else {
-            avatarControl.playAnimation(.idle)
+//            avatarControl.playAnimation(.idle)
         }
     }
 

@@ -69,6 +69,7 @@ final class ServerSetupFeatureTests: XCTestCase {
                 setFirstLaunch: { _ in },
                 setInitialSetupComplete: { _ in },
                 setLocalRealtimeServerEnabled: { _ in },
+                setAudioInteractionEnabled: { _ in },
                 setRealtimeLocalServerPort: { port in
                     recordedPorts.withValue { $0.append(port) }
                 },
@@ -113,6 +114,7 @@ final class ServerSetupFeatureTests: XCTestCase {
                 setLocalRealtimeServerEnabled: { value in
                     recordedToggles.withValue { $0.append(value) }
                 },
+                setAudioInteractionEnabled: { _ in },
                 setRealtimeLocalServerPort: { _ in },
                 setActiveConversationId: { _ in },
                 setLanguageCode: { _ in }

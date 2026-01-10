@@ -1,7 +1,7 @@
 import ComposableArchitecture
 import SwiftUI
 
-enum ChatInteractionMode: Equatable {
+enum ChatInteractionMode: Equatable, Sendable {
     case text
     case audio
 }
