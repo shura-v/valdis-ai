@@ -36,6 +36,7 @@ enum ProviderDefaults {
 
             static let openRouterBaseURL: String = "https://openrouter.ai/api/v1"
             static let deepSeekBaseURL: String = "https://api.deepseek.com"
+            static let grokBaseURL: String = "https://api.x.ai/v1"
             static let maxPromptTokens: Int = Ollama.maxPromptTokens
             static let attributionURL: String = AppEnvironment.shared.siteURL
             static let maxOutputTokens: Int = 5_000
@@ -46,6 +47,8 @@ enum ProviderDefaults {
                     return openRouterBaseURL
                 case "deepseek":
                     return deepSeekBaseURL
+                case "grok":
+                    return grokBaseURL
                 default:
                     return openAIBaseURL
                 }
