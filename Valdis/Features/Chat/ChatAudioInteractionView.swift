@@ -26,7 +26,7 @@ struct ChatAudioInteractionView: View {
                 gender: avatarGender,
                 speakLevel: clampedSpeakLevel,
                 control: avatarControl,
-                lightIntensityMultiplier: colorScheme == .dark ? 1 : 1.5
+                lightIntensityMultiplier: colorScheme == .dark ? 2.5 : 4
             )
 
             VStack(spacing: 16) {
@@ -132,13 +132,17 @@ private struct ChatAudioInteractionControls: View {
     var body: some View {
         VStack {
             HStack(spacing: 12) {
-                micButton
-                stopButton
-                closeButton
+              micButton
+              stopButton
+              closeButton
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
-            .glassEffect()
+            .background {
+              RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .glassEffect(.regular)
+                .opacity(0.5)
+            }
         }
         .padding(.bottom, 16)
     }
