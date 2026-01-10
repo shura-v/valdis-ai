@@ -2,14 +2,12 @@ import Foundation
 import Logging
 import OpenAI
 
-private typealias MetadataValue = Logger.MetadataValue
-
 /// Stateless LLM capability for OpenAI-compatible HTTP providers (OpenAI, OpenRouter, etc.).
 ///
 /// Uses Chat Completions (`/chat/completions`) with message history and supports relaxed parsing
 /// for non-OpenAI hosts.
 final actor OpenAICompatibleLlmCapability: LlmCapability {
-    private struct LogMetadataContext: Sendable {
+    struct LogMetadataContext: Sendable {
         let snapshot: ProviderSnapshot
         let conversationID: UUID?
         let responseID: UUID?
@@ -41,16 +39,16 @@ final actor OpenAICompatibleLlmCapability: LlmCapability {
         }
     }
 
-    private let snapshot: ProviderSnapshot
-    private let keychain: KeychainClient
-    private let dateProvider: @Sendable () -> Date
-    private let uuidProvider: @Sendable () -> UUID
-    private let logger = Logger(label: "Capabilities.OpenAICompatibleLlmCapability")
-    private let promptBuilder = OpenAIPromptBuilder()
+    let snapshot: ProviderSnapshot
+    let keychain: KeychainClient
+    let dateProvider: @Sendable () -> Date
+    let uuidProvider: @Sendable () -> UUID
+    let logger = Logger(label: "Capabilities.OpenAICompatibleLlmCapability")
+    let promptBuilder = OpenAIPromptBuilder()
 
-    private var conversationSequences: [UUID: Int] = [:]
-    private var responseTasks: [UUID: Task<LlmResponseResult, Never>] = [:]
-    private var pendingCancellations: Set<UUID> = []
+    var conversationSequences: [UUID: Int] = [:]
+    var responseTasks: [UUID: Task<LlmResponseResult, Never>] = [:]
+    var pendingCancellations: Set<UUID> = []
 
     init(
         snapshot: ProviderSnapshot,
@@ -80,53 +78,12 @@ final actor OpenAICompatibleLlmCapability: LlmCapability {
     }
 }
 
-private extension OpenAICompatibleLlmCapability {
+extension OpenAICompatibleLlmCapability {
     func performListModels(_ request: LlmModelListRequest) async throws -> [LlmModel] {
         try Task.checkCancellation()
 
-        let client = try makeClient()
-        let logger = logger
-        let snapshot = snapshot
         let kind = snapshot.params.openAICompatibleKind?.lowercased() ?? ""
-        let usesRelaxedParsing = Self.parsingOptions(for: kind).contains(.relaxed)
-
-        do {
-            let result = try await client.models()
-            let filteredModels: [ModelResult]
-            if kind == "openai" {
-                let systemOnly = result.data.filter { $0.ownedBy == "system" }
-                filteredModels = systemOnly.isEmpty ? result.data : systemOnly
-            } else {
-                filteredModels = result.data
-            }
-
-            let prioritized = prioritizeModels(filteredModels.map(\.id).sorted())
-            let displayNames: [String: String?]
-            if usesRelaxedParsing, let fetched = try? await fetchModelsWithNames(token: resolvedToken()) {
-                displayNames = Dictionary(uniqueKeysWithValues: fetched.map { ($0.id, $0.name) })
-            } else {
-                displayNames = [:]
-            }
-
-            let models = prioritized.map { id in
-                LlmModel(id: id, displayName: displayNames[id] ?? nil)
-            }
-            logger.debug(
-                "Listing models",
-                metadata: LogMetadataContext(snapshot: snapshot).metadata([
-                    "modelCount": MetadataValue.stringConvertible(models.count)
-                ])
-            )
-            return models
-        } catch {
-            logger.error(
-                "List models failed",
-                metadata: LogMetadataContext(snapshot: snapshot).metadata([
-                    "error": .string(String(describing: error))
-                ])
-            )
-            throw error
-        }
+        return try await listModels(for: kind)
     }
 
     func performCreateResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
@@ -134,14 +91,14 @@ private extension OpenAICompatibleLlmCapability {
         let promptEnvelope = request.promptEnvelope
 
         var startMetadata: Logger.Metadata = [
-            "model": MetadataValue.string(request.modelID),
-            "historyCount": MetadataValue.stringConvertible(request.history.count)
+            "model": Logger.MetadataValue.string(request.modelID),
+            "historyCount": Logger.MetadataValue.stringConvertible(request.history.count)
         ]
         if let promptEnvelope {
-            startMetadata["systemPromptCount"] = MetadataValue.stringConvertible(promptEnvelope.systemPrompts.count)
-            startMetadata["historyCount"] = MetadataValue.stringConvertible(promptEnvelope.history.count)
+            startMetadata["systemPromptCount"] = Logger.MetadataValue.stringConvertible(promptEnvelope.systemPrompts.count)
+            startMetadata["historyCount"] = Logger.MetadataValue.stringConvertible(promptEnvelope.history.count)
             if let numKeep = promptEnvelope.numKeepTokens {
-                startMetadata["numKeepTokens"] = MetadataValue.stringConvertible(numKeep)
+                startMetadata["numKeepTokens"] = Logger.MetadataValue.stringConvertible(numKeep)
             }
         }
         logger.info(
@@ -263,17 +220,15 @@ private extension OpenAICompatibleLlmCapability {
             throw ProviderError.operationFailed("Empty chat payload")
         }
 
-        let isOpenAI = snapshot.params.openAICompatibleKind?.lowercased() == "openai"
+        let kind = snapshot.params.openAICompatibleKind?.lowercased() ?? ""
         let client = try makeClient()
         let maxOutputTokens = maxOutputTokens(from: request.params)
-        var query = ChatQuery(
+        let query = makeChatQuery(
+            kind: kind,
+            request: request,
             messages: messages,
-            model: request.modelID,
-            maxCompletionTokens: maxOutputTokens
+            maxOutputTokens: maxOutputTokens
         )
-        if isOpenAI == false {
-            query.maxTokens = maxOutputTokens
-        }
 
         let result: ChatResult
         do {
@@ -323,7 +278,7 @@ private extension OpenAICompatibleLlmCapability {
                 conversationID: request.conversationID,
                 responseID: request.responseID
             ).metadata([
-                "tokenCount": MetadataValue.stringConvertible(result.usage?.totalTokens ?? 0)
+                "tokenCount": Logger.MetadataValue.stringConvertible(result.usage?.totalTokens ?? 0)
             ])
         )
 
@@ -348,7 +303,7 @@ private extension OpenAICompatibleLlmCapability {
     }
 }
 
-private extension OpenAICompatibleLlmCapability {
+extension OpenAICompatibleLlmCapability {
     func makeClient() throws -> OpenAI {
         let token = try resolvedToken()
         guard let components = URLComponents(string: snapshot.baseURL), let host = components.host else {
@@ -360,7 +315,6 @@ private extension OpenAICompatibleLlmCapability {
               kindRaw.isEmpty == false else {
             throw ProviderError.operationFailed("Missing OpenAI-compatible provider kind")
         }
-        let isOpenRouter = kindRaw == "openrouter"
         let basePath = URLComponents(string: snapshot.baseURL)?.path.nonEmpty ?? "/"
 
         var headers: [String: String] = [:]
@@ -382,8 +336,8 @@ private extension OpenAICompatibleLlmCapability {
             customHeaders: headers,
             parsingOptions: parsingOptions
         )
-        let middleware = OpenAICompatibleMiddleware(logger: logger, isOpenRouter: isOpenRouter)
-        return OpenAI(configuration: configuration, middlewares: [middleware])
+        let middlewares = middlewares(for: kindRaw)
+        return OpenAI(configuration: configuration, middlewares: middlewares)
     }
 
     func describe(decodingError: DecodingError) -> String {
@@ -421,56 +375,9 @@ extension OpenAICompatibleLlmCapability {
         }
         return token
     }
-
-    private func fetchModelsWithNames(token: String) async throws -> [OpenAIModel] {
-        try Task.checkCancellation()
-
-        let basePath = snapshot.baseURL.nonEmpty ?? ProviderDefaults.LLM.OpenAICompatible.openAIBaseURL
-        var trimmed = basePath.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.hasSuffix("/") {
-            trimmed.removeLast()
-        }
-        guard let url = URL(string: "\(trimmed)/models") else {
-            throw ProviderError.operationFailed("Invalid base URL")
-        }
-
-        var request = URLRequest(url: url)
-        request.httpMethod = "GET"
-        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        request.setValue("application/json", forHTTPHeaderField: "content-type")
-        if let referer = AppEnvironment.shared.siteURL.nonEmpty {
-            request.setValue(referer, forHTTPHeaderField: "HTTP-Referer")
-        }
-        if let appTitle = AppEnvironment.shared.appName.nonEmpty {
-            request.setValue(appTitle, forHTTPHeaderField: "X-Title")
-        }
-
-        let (data, response) = try await URLSession.shared.data(for: request)
-        guard let http = response as? HTTPURLResponse else {
-            throw ProviderError.operationFailed("Invalid response")
-        }
-        guard (200..<300).contains(http.statusCode) else {
-            throw ProviderError.operationFailed("Model list failed (\(http.statusCode))")
-        }
-
-        let decoder = JSONDecoder()
-        let decoded = try decoder.decode(OpenAIModelListResponse.self, from: data)
-        return decoded.data
-    }
 }
 
-private struct OpenAIModelListResponse: Decodable, Sendable {
-    struct Model: Decodable, Sendable {
-        let id: String
-        let name: String?
-    }
-
-    let data: [Model]
-}
-
-private typealias OpenAIModel = OpenAIModelListResponse.Model
-
-private extension DecodingError {
+extension DecodingError {
     var codingPathDescription: String {
         switch self {
         case let .dataCorrupted(context),
@@ -484,151 +391,14 @@ private extension DecodingError {
     }
 }
 
-private extension Array where Element == CodingKey {
+extension Array where Element == CodingKey {
     var codingPathDescription: String {
         guard isEmpty == false else { return "<root>" }
         return map { $0.stringValue }.joined(separator: ".")
     }
 }
 
-private extension OpenAICompatibleLlmCapability {
-    func prioritizeModels(_ models: [String]) -> [String] {
-        let preferred: [String] = [
-            "openai/gpt-5.1-chat",
-            "gpt-5.1-chat"
-        ]
-        let preferredInList = preferred.compactMap { candidate in
-            models.first { $0.caseInsensitiveCompare(candidate) == .orderedSame }
-        }
-        let remaining = models.filter { model in
-            preferredInList.contains { $0.caseInsensitiveCompare(model) == .orderedSame } == false
-        }
-        return preferredInList + remaining
-    }
-}
-
-private struct OpenAICompatibleMiddleware: OpenAIMiddleware {
-    let logger: Logger
-    let isOpenRouter: Bool
-
-    func intercept(response: URLResponse?, request: URLRequest, data: Data?) -> (response: URLResponse?, data: Data?) {
-        guard
-            isOpenRouter,
-            let data,
-            let url = request.url,
-            url.path.hasSuffix("/chat/completions")
-        else { return (response, data) }
-
-        do {
-            guard var json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-                logger.debug(
-                    "openai_compatible_response_non_json",
-                    metadata: [
-                        "path": .string(url.path),
-                        "body": .string(data.safeString)
-                    ]
-                )
-                return (response, data)
-            }
-
-            let statusCode = (response as? HTTPURLResponse)?.statusCode
-            if
-                let errorPayload = json["error"] as? [String: Any],
-                let message = (errorPayload["message"] as? String)?.nonEmpty
-            {
-                let patched = try makeErrorChatResult(
-                    original: json,
-                    message: message,
-                    statusCode: statusCode,
-                    errorPayload: errorPayload
-                )
-                logger.error(
-                    "openai_compatible_response_error",
-                    metadata: [
-                        "path": .string(url.path),
-                        "status": .stringConvertible(statusCode ?? 0),
-                        "message": .string(message),
-                        "body": .string(data.safeString)
-                    ]
-                )
-                return (response, patched)
-            }
-
-            if json["created"] == nil {
-                json["created"] = Int(Date().timeIntervalSince1970)
-                let patched = try JSONSerialization.data(withJSONObject: json)
-                logger.debug(
-                    "openai_compatible_response_patched_created",
-                    metadata: [
-                        "path": .string(url.path),
-                        "body": .string(patched.safeString)
-                    ]
-                )
-                return (response, patched)
-            }
-
-            return (response, data)
-        } catch {
-            logger.error(
-                "openai_compatible_response_patch_failed",
-                metadata: [
-                    "path": .string(request.url?.path ?? ""),
-                    "error": .string(String(describing: error)),
-                    "body": .string(data.safeString)
-                ]
-            )
-            return (response, data)
-        }
-    }
-
-    private func makeErrorChatResult(
-        original: [String: Any],
-        message: String,
-        statusCode: Int?,
-        errorPayload: [String: Any]
-    ) throws -> Data {
-        var envelope: [String: Any] = [:]
-        envelope["id"] = original["id"] ?? UUID().uuidString
-        envelope["object"] = original["object"] ?? "chat.completion"
-        envelope["created"] = original["created"] ?? Int(Date().timeIntervalSince1970)
-        envelope["model"] = original["model"] ?? ""
-
-        var parts: [String] = [message]
-        if let code = errorPayload["code"] {
-            parts.append("code=\(code)")
-        }
-        if let metadata = errorPayload["metadata"] as? [String: Any] {
-            if let provider = metadata["provider_name"] as? String {
-                parts.append("provider=\(provider)")
-            }
-            if let detail = metadata["detail"] as? String, detail.isEmpty == false {
-                parts.append(detail)
-                if detail.lowercased().contains("access denied for this feature") {
-                    parts.append("Model may not be enabled for this key; try another model")
-                }
-            } else if let raw = metadata["raw"] as? String, raw.isEmpty == false {
-                parts.append(raw)
-            }
-        }
-        let userMessage = "Error: " + parts.joined(separator: " | ")
-
-        let choice: [String: Any] = [
-            "index": 0,
-            "message": [
-                "role": "assistant",
-                "content": userMessage
-            ],
-            "finish_reason": "error"
-        ]
-
-        envelope["choices"] = [choice]
-        envelope["usage"] = original["usage"] ?? NSNull()
-
-        return try JSONSerialization.data(withJSONObject: envelope)
-    }
-}
-
-private extension Data {
+extension Data {
     var safeString: String {
         let text = String(data: self, encoding: .utf8) ?? "<non-utf8>"
         let maxLength = 2048
@@ -640,7 +410,7 @@ private extension Data {
 
 // MARK: - Prompt builder
 
-private struct OpenAIPromptBuilder: LlmPromptBuilder {
+struct OpenAIPromptBuilder: LlmPromptBuilder {
     func makeMessages(envelope: PromptEnvelope) -> [ChatQuery.ChatCompletionMessageParam] {
         var messages: [ChatQuery.ChatCompletionMessageParam] = []
 

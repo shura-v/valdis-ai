@@ -8,7 +8,7 @@ struct SessionPolicy: Equatable, Sendable {
         var maximumAttempts: Int?
 
         init(
-            delay: Duration = .seconds(2),
+            delay: Duration = .seconds(10),
             maximumAttempts: Int? = nil
         ) {
             self.delay = delay
@@ -28,7 +28,7 @@ struct SessionPolicy: Equatable, Sendable {
 
     init(
         eventBufferLimit: Int = 128,
-        reconnectDelay: Duration = .seconds(30),
+        reconnectDelay: Duration = .seconds(10),
         pingInterval: Duration? = .seconds(120),
         missedPingLimit: Int = 2,
         requestTimeout: Duration = .seconds(10),
