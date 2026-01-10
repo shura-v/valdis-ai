@@ -12,6 +12,8 @@ import XCTestDynamicOverlay
 struct ChatSettingsClient: Sendable {
     var activeConversationId: @Sendable @MainActor () -> UUID?
     var setActiveConversationId: @Sendable @MainActor (_ id: UUID?) async -> Void
+    var isAudioInteractionEnabled: @Sendable @MainActor () -> Bool
+    var setAudioInteractionEnabled: @Sendable @MainActor (_ enabled: Bool) async -> Void
 }
 
 extension ChatSettingsClient {
@@ -22,6 +24,13 @@ extension ChatSettingsClient {
         },
         setActiveConversationId: { _ in
             XCTFail("ChatSettingsClient.setActiveConversationId is unimplemented")
+        },
+        isAudioInteractionEnabled: {
+            XCTFail("ChatSettingsClient.isAudioInteractionEnabled is unimplemented")
+            return false
+        },
+        setAudioInteractionEnabled: { _ in
+            XCTFail("ChatSettingsClient.setAudioInteractionEnabled is unimplemented")
         }
     )
 }
@@ -29,7 +38,9 @@ extension ChatSettingsClient {
 extension ChatSettingsClient {
     static let testValue = Self(
         activeConversationId: { nil },
-        setActiveConversationId: { _ in }
+        setActiveConversationId: { _ in },
+        isAudioInteractionEnabled: { false },
+        setAudioInteractionEnabled: { _ in }
     )
 }
 
@@ -41,6 +52,12 @@ extension ChatSettingsClient {
             },
             setActiveConversationId: { id in
                 store.send(.setActiveConversationId(id))
+            },
+            isAudioInteractionEnabled: {
+                store.withState(\.isAudioInteractionEnabled)
+            },
+            setAudioInteractionEnabled: { enabled in
+                store.send(.setAudioInteractionEnabled(enabled))
             }
         )
     }
