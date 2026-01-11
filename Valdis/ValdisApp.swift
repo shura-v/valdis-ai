@@ -91,10 +91,11 @@ struct RealValdisApp: App {
 
             if CommandLine.arguments.contains("--reset-data") {
                 let ctx = ModelContext(container)
-                RealValdisApp.reset(context: ctx)
-            } else if CommandLine.arguments.contains("--reset-history") {
+                RealValdisApp.resetData(context: ctx)
+            }
+            if CommandLine.arguments.contains("--reset-history") {
                 let ctx = ModelContext(container)
-                RealValdisApp.reset(context: ctx, historyOnly: true)
+                RealValdisApp.resetHistory(context: ctx)
             }
 
             let initialSettingsState = AppSettingsFeature.State.defaultsSnapshot(from: defaults)
@@ -587,26 +588,29 @@ struct RealValdisApp: App {
         }
     }
 
-    static func reset(context: ModelContext, historyOnly: Bool = false) {
-        // Wipe all SwiftData models (will sync deletions via CloudKit for the "cloud" configuration)
+    static func resetData(context: ModelContext) {
         do {
-            if historyOnly {
-                for x in try context.fetch(FetchDescriptor<Message>()) { context.delete(x) }
-                for x in try context.fetch(FetchDescriptor<TempMessage>()) { context.delete(x) }
-                for x in try context.fetch(FetchDescriptor<Conversation>()) { context.delete(x) }
-                for x in try context.fetch(FetchDescriptor<TempConversation>()) { context.delete(x) }
-                for x in try context.fetch(FetchDescriptor<HistoryState>()) { context.delete(x) }
-            } else {
-                for x in try context.fetch(FetchDescriptor<ProviderInstance>()) { context.delete(x) }
-                for x in try context.fetch(FetchDescriptor<RoleSelection>()) { context.delete(x) }
-                for x in try context.fetch(FetchDescriptor<InstallableResource>()) { context.delete(x) }
-                for x in try context.fetch(FetchDescriptor<LastResource>()) { context.delete(x) }
-                for x in try context.fetch(FetchDescriptor<LastInstance>()) { context.delete(x) }
-            }
-
+            for x in try context.fetch(FetchDescriptor<ProviderInstance>()) { context.delete(x) }
+            for x in try context.fetch(FetchDescriptor<RoleSelection>()) { context.delete(x) }
+            for x in try context.fetch(FetchDescriptor<InstallableResource>()) { context.delete(x) }
+            for x in try context.fetch(FetchDescriptor<LastResource>()) { context.delete(x) }
+            for x in try context.fetch(FetchDescriptor<LastInstance>()) { context.delete(x) }
             try context.save()
         } catch {
             assertionFailure("--reset-data failed: \(error)")
+        }
+    }
+
+    static func resetHistory(context: ModelContext) {
+        do {
+            for x in try context.fetch(FetchDescriptor<Message>()) { context.delete(x) }
+            for x in try context.fetch(FetchDescriptor<TempMessage>()) { context.delete(x) }
+            for x in try context.fetch(FetchDescriptor<Conversation>()) { context.delete(x) }
+            for x in try context.fetch(FetchDescriptor<TempConversation>()) { context.delete(x) }
+            for x in try context.fetch(FetchDescriptor<HistoryState>()) { context.delete(x) }
+            try context.save()
+        } catch {
+            assertionFailure("--reset-history failed: \(error)")
         }
     }
 
