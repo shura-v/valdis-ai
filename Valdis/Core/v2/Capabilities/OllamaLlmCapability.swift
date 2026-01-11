@@ -203,26 +203,16 @@ private extension OllamaLlmCapability {
     private func displayName(for tag: TagsResponse.Tag) -> String? {
         guard let details = tag.details else { return nil }
 
-        let family = details.family?.trimmingCharacters(in: .whitespacesAndNewlines)
         let size = details.parameterSize?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let quant = details.quantizationLevel?.trimmingCharacters(in: .whitespacesAndNewlines)
 
         var infoParts: [String] = []
         if let size, size.isEmpty == false {
             infoParts.append(size)
         }
-        if let quant, quant.isEmpty == false {
-            infoParts.append(quant)
-        }
 
-        if (family == nil || family?.isEmpty == true), infoParts.isEmpty {
-            return nil
-        }
-
-        var components: [String] = []
-        if let family, family.isEmpty == false {
-            components.append(family)
-        }
+        var components: [String] = [
+            tag.name
+        ]
         if infoParts.isEmpty == false {
             components.append("(\(infoParts.joined(separator: ", ")))")
         }
