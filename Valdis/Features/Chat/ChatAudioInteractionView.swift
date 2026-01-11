@@ -51,6 +51,7 @@ struct ChatAudioInteractionView: View {
                 .frame(maxWidth: .infinity, alignment: .center)
             }
         }
+        .toolbarBackgroundVisibility(.hidden)
     }
 
     private var trimmedError: String? {

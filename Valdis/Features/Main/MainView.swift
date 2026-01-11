@@ -111,7 +111,6 @@ struct MainView: View {
                     ChatSidebarView(onSidebarClose: {
                         setSidebarPresented(false)
                     })
-                    .background(Color.clear)
                 #else
                     ChatSidebarView(onSidebarClose: {
                         setSidebarPresented(false)
