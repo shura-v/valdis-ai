@@ -74,7 +74,7 @@ protocol AvatarControlling: AnyObject, Sendable {
 @MainActor
 final class AvatarControl: ObservableObject, AvatarControlling, @unchecked Sendable {
     private enum Constants {
-        static let speakSmoothingFactor: Float = 0.1
+        static let speakSmoothingFactor: Float = 0.3
         static let speakLevelMultiplier: Float = 0.8
         static let speakMouthSensitivity: Float = 0.12
         static let speakSensitivityCenter: Float = 0.5
@@ -83,6 +83,7 @@ final class AvatarControl: ObservableObject, AvatarControlling, @unchecked Senda
         static let mouthOpenBlendShapeNames: Set<String> = ["mouthOpen", "mouthOpen2", "mouthOpen3"]
         static let teethBlendShapeNames: Set<String> = ["mouthOpen4", "mouthSmile4"]
         static let speakLogThreshold: Float = 0
+        static let speakSmileBoostFactor: Float = 0.15
     }
 
     private struct BlendShapeTarget {
@@ -229,7 +230,8 @@ final class AvatarControl: ObservableObject, AvatarControlling, @unchecked Senda
 
         let scaledSpeakLevel = clamp(speakLevel * Constants.speakLevelMultiplier)
         let adjustedMouthSpeakLevel = adjustMouthSpeakLevel(scaledSpeakLevel)
-        let baseSmileLevel = smileLevel
+        let speakSmileBoost = clamp(adjustedMouthSpeakLevel * Constants.speakSmileBoostFactor)
+        let baseSmileLevel = clamp(smileLevel + speakSmileBoost)
         let grouped = Dictionary(grouping: blendShapeTargets, by: { ObjectIdentifier($0.entity) })
 
         for group in grouped.values {
