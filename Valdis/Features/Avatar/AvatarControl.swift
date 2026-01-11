@@ -93,8 +93,15 @@ final class AvatarControl: ObservableObject, AvatarControlling, @unchecked Senda
     }
 
     nonisolated private static let avatarsByGender: [AvatarGender: [String]] = [
-        .female: ["f-asian-dress"],
-        .male: ["m-casual-glasses"],
+        .female: [
+//            "f-asian-dress",
+            "f-pink-hair"
+        ],
+        .male: [
+//            "m-casual-glasses",
+//            "m-valdis-black-jacket",
+            "m-valdis-yellow-jacket",
+        ],
         .unknown: ["n-bear"]
     ]
 
