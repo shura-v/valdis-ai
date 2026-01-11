@@ -15,6 +15,7 @@
     "ValdisRealityContent\/Sources\/ValdisRealityContent\/ValdisRealityContent.rkassets\/f asian office.usdc" : "6961D32C-E581-4DBB-A4D8-78BFC72A8153",
     "ValdisRealityContent\/Sources\/ValdisRealityContent\/ValdisRealityContent.rkassets\/f-asian-dress\/f-asian-dress.usdc" : "E7EFED76-4FF4-4E51-B7E9-B46A0AB2D37A",
     "ValdisRealityContent\/Sources\/ValdisRealityContent\/ValdisRealityContent.rkassets\/f-asian-dress\/main.usdc" : "3284D7C1-8C6D-466B-97F5-830F72E494F0",
+    "ValdisRealityContent\/Sources\/ValdisRealityContent\/ValdisRealityContent.rkassets\/f-pink-hair\/main.usdc" : "EEA7EA88-A83C-4A0C-9544-E9279FE56F34",
     "ValdisRealityContent\/Sources\/ValdisRealityContent\/ValdisRealityContent.rkassets\/full idle.usdc" : "889BA571-0B1E-4EC7-9869-F1ACC06C8D83",
     "ValdisRealityContent\/Sources\/ValdisRealityContent\/ValdisRealityContent.rkassets\/happy.usdc" : "80C52F01-3D73-4AA1-A9E5-6E35FC673EB2",
     "ValdisRealityContent\/Sources\/ValdisRealityContent\/ValdisRealityContent.rkassets\/idle.usdc" : "64151739-A5A0-4D5E-9616-77D5933C63EF",
@@ -24,12 +25,17 @@
     "ValdisRealityContent\/Sources\/ValdisRealityContent\/ValdisRealityContent.rkassets\/m-casual-glasses\/m-casual-glasses.usdc" : "627F2C9E-3C77-4AB6-9862-BF03F435ACF4",
     "ValdisRealityContent\/Sources\/ValdisRealityContent\/ValdisRealityContent.rkassets\/m-casual-glasses\/main.usdc" : "9865AF50-A551-4712-9AA6-68AA82E265B4",
     "ValdisRealityContent\/Sources\/ValdisRealityContent\/ValdisRealityContent.rkassets\/m-casual-glasses\/standing.usdc" : "72CE1F82-6255-44B5-AE8E-252CAF9F9E73",
+    "ValdisRealityContent\/Sources\/ValdisRealityContent\/ValdisRealityContent.rkassets\/m-valdis-black-jacket\/anim.usdc" : "C9F4ECE0-0080-4A53-A68F-24588A282753",
+    "ValdisRealityContent\/Sources\/ValdisRealityContent\/ValdisRealityContent.rkassets\/m-valdis-black-jacket\/main.usdc" : "AA1F982A-01AF-4AD2-9DF8-C3FD0CCBB45D",
+    "ValdisRealityContent\/Sources\/ValdisRealityContent\/ValdisRealityContent.rkassets\/m-valdis-yellow-jacket\/main.usdc" : "0150A9C5-4D1F-42C7-A183-0287ED946E7C",
     "ValdisRealityContent\/Sources\/ValdisRealityContent\/ValdisRealityContent.rkassets\/n-bear\/main.usdc" : "1E3D3C14-57AE-474B-8467-9FDF51D6CFFF",
+    "ValdisRealityContent\/Sources\/ValdisRealityContent\/ValdisRealityContent.rkassets\/n-valdis-black-jacket\/main.usdc" : "5B0F7768-514D-4EE1-B150-D94E41A67D51",
     "ValdisRealityContent\/Sources\/ValdisRealityContent\/ValdisRealityContent.rkassets\/smile.usdc" : "99AE5500-0405-4E4C-A23A-E58E65B3C649",
     "ValdisRealityContent\/Sources\/ValdisRealityContent\/ValdisRealityContent.rkassets\/speak.usdc" : "34A77E3A-252A-4F3A-A8B4-4559EEB22006"
   },
   "projectID" : 5475537266552776302,
   "uuidToIntID" : {
+    "0150A9C5-4D1F-42C7-A183-0287ED946E7C" : -9136195772761961797,
     "11900165-5BAD-4D0C-9BCF-F0765726610D" : -2615789143021805092,
     "17CC5D72-BCEC-4D31-92FD-00E922328F9E" : -6988567358465725874,
     "19F39342-2997-4C80-A873-7B514415E0DC" : 5247070252889236454,
@@ -39,6 +45,7 @@
     "3284D7C1-8C6D-466B-97F5-830F72E494F0" : -6433251532772131376,
     "34A77E3A-252A-4F3A-A8B4-4559EEB22006" : -6421676782234978172,
     "3C82030F-C930-466E-82AB-AAB0C5DE75CA" : -2710035506297494510,
+    "5B0F7768-514D-4EE1-B150-D94E41A67D51" : -938345386875254283,
     "5D2CF50F-CE96-47F6-BB9A-44F0243A7C72" : -6260353721823408867,
     "627F2C9E-3C77-4AB6-9862-BF03F435ACF4" : -8295816271301079892,
     "64151739-A5A0-4D5E-9616-77D5933C63EF" : 6252678491402991737,
@@ -49,13 +56,16 @@
     "889BA571-0B1E-4EC7-9869-F1ACC06C8D83" : 262938269879289090,
     "9865AF50-A551-4712-9AA6-68AA82E265B4" : -1499433684134555228,
     "99AE5500-0405-4E4C-A23A-E58E65B3C649" : 773202322444533213,
+    "AA1F982A-01AF-4AD2-9DF8-C3FD0CCBB45D" : 4804856742412602436,
     "AB58AE54-7ACB-4192-9AD1-E8A80CE5F65F" : -4555810810576688217,
     "C4452AC8-1223-495E-BED9-2237F8854FAA" : -8083955512800920271,
     "C61B2FF6-02BA-4469-83D4-75864FFD228C" : 5210325444230326789,
+    "C9F4ECE0-0080-4A53-A68F-24588A282753" : -5045368743388903596,
     "CF09F476-DFBF-400B-B669-A6259C4644B2" : -5409228368700955049,
     "D7B01CD9-9FA9-4E3C-82EC-BD8FFC07972C" : 5951924747829830200,
     "D862E8C3-476D-47C0-B310-23D7D82F58D4" : 5064084020380655178,
     "E1E78317-105D-45AC-B6BF-7E9C7E1A3788" : -4946958497713237425,
-    "E7EFED76-4FF4-4E51-B7E9-B46A0AB2D37A" : -2573484524071991342
+    "E7EFED76-4FF4-4E51-B7E9-B46A0AB2D37A" : -2573484524071991342,
+    "EEA7EA88-A83C-4A0C-9544-E9279FE56F34" : -360346199827357860
   }
 }
