@@ -17,17 +17,8 @@ struct ChatAudioInteractionView: View {
 
     var body: some View {
         ZStack {
-            WavyBackground(
-                backgroundShadeIntensity: 0.1,
-                waveSpeedMultiplier: 0.25
-            )
-                .opacity(0.2)
-            AvatarView(
-                gender: avatarGender,
-                speakLevel: clampedSpeakLevel,
-                control: avatarControl,
-                lightIntensityMultiplier: colorScheme == .dark ? 2.5 : 4
-            )
+            backgroundLayer
+            avatarLayer
 
             VStack(spacing: 16) {
                 Spacer()
@@ -51,6 +42,45 @@ struct ChatAudioInteractionView: View {
                 .frame(maxWidth: .infinity, alignment: .center)
             }
         }
+        .toolbarBackgroundVisibility(.hidden)
+    }
+
+    @ViewBuilder
+    private var backgroundLayer: some View {
+#if os(iOS)
+        WavyBackground(
+            backgroundShadeIntensity: 0.1,
+            waveSpeedMultiplier: 0.25
+        )
+        .opacity(0.2)
+        .ignoresSafeArea(edges: .bottom)
+#else
+        WavyBackground(
+            backgroundShadeIntensity: 0.1,
+            waveSpeedMultiplier: 0.25
+        )
+        .opacity(0.2)
+#endif
+    }
+
+    @ViewBuilder
+    private var avatarLayer: some View {
+#if os(iOS)
+        AvatarView(
+            gender: avatarGender,
+            speakLevel: clampedSpeakLevel,
+            control: avatarControl,
+            lightIntensityMultiplier: colorScheme == .dark ? 2.5 : 4
+        )
+        .ignoresSafeArea(edges: .bottom)
+#else
+        AvatarView(
+            gender: avatarGender,
+            speakLevel: clampedSpeakLevel,
+            control: avatarControl,
+            lightIntensityMultiplier: colorScheme == .dark ? 2.5 : 4
+        )
+#endif
     }
 
     private var trimmedError: String? {
@@ -139,7 +169,7 @@ private struct ChatAudioInteractionControls: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
             .background {
-              RoundedRectangle(cornerRadius: 24, style: .continuous)
+                Color.clear
                 .glassEffect(.regular)
                 .opacity(0.5)
             }
