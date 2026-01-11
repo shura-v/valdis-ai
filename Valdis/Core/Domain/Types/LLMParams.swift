@@ -23,7 +23,7 @@ struct LLMParams: Codable, Equatable, Sendable {
 }
 
 extension LLMParams {
-    static let minMaxOutputTokens = 250
+    static let minMaxOutputTokens = 500
     static let defaultMaxOutputTokens = 1_000
     static let outputTokensStep = 250
 
