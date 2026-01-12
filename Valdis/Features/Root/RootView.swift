@@ -3,10 +3,14 @@ import SwiftUI
 
 struct RootView: View {
     @EnvironmentObject private var store: StoreOf<RootFeature>
+    @EnvironmentObject private var setupPresentation: SetupPresentationController
     @ObservedObject private var appSettingsStore: StoreOf<AppSettingsFeature>
     private let mainStore: StoreOf<MainFeature>
     private let serverSetupStore: StoreOf<ServerSetupFeature>
     @ObservedObject private var alertStore: StoreOf<AlertFeature>
+    #if os(macOS)
+        @Environment(\.openSettings) private var openSettings
+    #endif
 
     init(
         appSettingsStore: StoreOf<AppSettingsFeature>,
@@ -46,6 +50,11 @@ struct RootView: View {
         }
         .id(store.route)
         .animation(.easeInOut, value: store.route)
+        #if os(macOS)
+            .onAppear {
+                setupPresentation.registerOpenSettings { openSettings() }
+            }
+        #endif
         .task { await store.send(.observeSettings).finish() }
     }
 }
