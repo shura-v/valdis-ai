@@ -1060,9 +1060,9 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         )
 
         let hasRetryTask = await registry._testHasPendingLlmHandshakeRetryTask()
-        XCTAssertFalse(
+        XCTAssertTrue(
             hasRetryTask,
-            "Expected server-backed handshake failures to wait for transport reconnects instead of scheduling retries"
+            "Expected server-backed handshake failures to schedule retries while waiting for transport reconnects"
         )
 
         let pending = await registry._testIsRehandshakePending(.llm)

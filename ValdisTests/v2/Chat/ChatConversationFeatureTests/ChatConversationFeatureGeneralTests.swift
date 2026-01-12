@@ -49,7 +49,6 @@ final class ChatConversationFeatureGeneralTests: XCTestCase {
         }
 
         await store.receive(._sendTextValidated("Hello")) {
-            $0.isSending = true
             $0.sendValidationState = .accepted
         }
 
@@ -64,10 +63,7 @@ final class ChatConversationFeatureGeneralTests: XCTestCase {
             isDeleted: false
         )
 
-        await store.send(.sessionEvent(.conversationItemAdded(event))) {
-            $0.isSending = false
-            $0.sendValidationState = .accepted
-        }
+        await store.send(.sessionEvent(.conversationItemAdded(event)))
 
         await store.finish()
     }
