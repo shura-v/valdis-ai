@@ -1,3 +1,6 @@
+## 2026-01-13 10:30 – isSending task closed
+- Verified server-backed send pending flag flow against task checklist and moved `docs/tasks/is-sending.md` to done after confirming tests cover ack clearing, conversation switches, and new-conversation creation.
+
 ## 2026-01-13 10:05 – SettingsLink settings opener
 - Switched macOS settings entry points (toolbar gear, health check CTA, programmatic LLM settings opens) to SwiftUI `SettingsLink`/`openSettings`, dropping unsupported AppKit selectors.
 - Kept iOS settings flow via setup sheet and preserved setup step selection through `pendingStep` when opening specific tabs.
