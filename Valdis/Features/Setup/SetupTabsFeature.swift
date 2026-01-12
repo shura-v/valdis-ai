@@ -35,7 +35,7 @@ struct SetupTabsFeature {
                 let statuses = Self.statuses(from: snapshot)
                 guard state.channelStatuses != statuses else { return .none }
                 state.channelStatuses = statuses
-                let steps = SetupStep.ordered()
+                let steps = SetupStep.settingsOrdered()
                 if steps.contains(state.selectedStep) == false, let first = steps.first {
                     state.selectedStep = first
                 }
@@ -77,6 +77,8 @@ extension SetupStep {
             return .stt
         case .tts:
             return .tts
+        case .about:
+            return nil
         }
     }
 }
