@@ -12,7 +12,7 @@ Implement an About screen and expose it from the app menu.
 "Valdis is a one-person project. Due to sanctions, standard payment providers aren’t available here, so crypto is the only option for now. If you find Valdis useful, your support helps me keep shipping faster. No pressure — feedback is just as valuable."
 
 ## Checklist
-- [ ] About menu item opens the About screen.
-- [ ] About screen includes the site link from `AppEnvironment` (valdis.app).
-- [ ] About screen includes the donate link (valdis.app/donate).
-- [ ] Copy text matches exactly.
+- [x] About menu item opens the About screen.
+- [x] About screen includes the site link from `AppEnvironment` (valdis.app).
+- [x] About screen includes the donate link (valdis.app/donate).
+- [x] Copy text matches exactly.

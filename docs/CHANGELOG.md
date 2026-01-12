@@ -1,3 +1,8 @@
+## 2026-01-12 18:17 – Server send pending flag
+- Server-backed sends now track a single pending message ID and clear `isSending` only when the matching `conversation.item.created` arrives; conversation switches and send failures reset the pending flag.
+- Added tests covering server echo clearing, conversation switching, and new-conversation creation to avoid “Sending…” stickiness on iOS.
+- Documented the fix plan in `docs/tasks/is-sending.md` for follow-up visibility.
+
 ## 2026-01-12 17:53 – About in setup
 - Added an About tab to the setup/settings tabs on iOS, reusing the shared About view with website/donate links.
 - About info now loads asynchronously, shows the OS/device label, and copies that into the version/build text.
