@@ -7,7 +7,7 @@
 
 import SwiftUI
 
-    @MainActor
+@MainActor
 final class SetupPresentationController: ObservableObject {
     #if os(iOS)
         @Published var isSheetPresented: Bool = false
@@ -17,13 +17,20 @@ final class SetupPresentationController: ObservableObject {
     private var onDismiss: (() -> Void)?
     var defaultDismissHandler: (() -> Void)?
 
+    #if os(macOS)
+        private var openSettingsAction: (@Sendable @MainActor () -> Void)?
+
+        func registerOpenSettings(_ action: @escaping @Sendable @MainActor () -> Void) {
+            openSettingsAction = action
+        }
+    #endif
+
     func present(onDismiss: (() -> Void)? = nil) {
         self.onDismiss = onDismiss
         #if os(iOS)
             isSheetPresented = true
         #else
-            NSApp.activate(ignoringOtherApps: true)
-            NSApp.mainMenu?.items.first?.submenu?.performActionForItem(at: 2)
+            openSettingsAction?()
         #endif
     }
 

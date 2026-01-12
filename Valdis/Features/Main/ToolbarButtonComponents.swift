@@ -131,18 +131,26 @@ struct SettingsButton: View {
 
     var body: some View {
         Button(action: action) {
-            ZStack(alignment: .topTrailing) {
-                Label("Settings", systemImage: "gear")
-                if showsIssueBadge {
-                    Image(systemName: "exclamationmark.circle.fill")
-                        .font(.caption2)
-                        .foregroundStyle(.red)
-                        .offset(x: 6, y: -6)
-                        .accessibilityHidden(true)
-                }
-            }
+            SettingsButtonLabel(showsIssueBadge: showsIssueBadge)
         }
         .accessibilityLabel("Settings")
         .help("Settings")
+    }
+}
+
+struct SettingsButtonLabel: View {
+    var showsIssueBadge: Bool = false
+
+    var body: some View {
+        ZStack(alignment: .topTrailing) {
+            Label("Settings", systemImage: "gear")
+            if showsIssueBadge {
+                Image(systemName: "exclamationmark.circle.fill")
+                    .font(.caption2)
+                    .foregroundStyle(.red)
+                    .offset(x: 6, y: -6)
+                    .accessibilityHidden(true)
+            }
+        }
     }
 }

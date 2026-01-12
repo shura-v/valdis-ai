@@ -11,7 +11,9 @@ import SwiftUI
 struct SetupHealthCheckView: View {
     private var store: StoreOf<SetupHealthCheckFeature>
     private let onOpenSettings: () -> Void
-    @EnvironmentObject private var setupPresentation: SetupPresentationController
+    #if os(iOS)
+        @EnvironmentObject private var setupPresentation: SetupPresentationController
+    #endif
 
     init(
         store: StoreOf<SetupHealthCheckFeature>,
@@ -28,11 +30,24 @@ struct SetupHealthCheckView: View {
             }
             if store.shouldShowOpenSettings {
                 HStack {
-                    Button("Open Settings") {
-                        setupPresentation.present()
-                        onOpenSettings()
-                    }
+                    #if os(macOS)
+                        SettingsLink {
+                            Text("Open Settings")
+                        }
+                        .accessibilityLabel("Open Settings")
                         .buttonStyle(.borderedProminent)
+                        .simultaneousGesture(
+                            TapGesture().onEnded {
+                                onOpenSettings()
+                            }
+                        )
+                    #else
+                        Button("Open Settings") {
+                            setupPresentation.present()
+                            onOpenSettings()
+                        }
+                        .buttonStyle(.borderedProminent)
+                    #endif
                 }
             }
         }
