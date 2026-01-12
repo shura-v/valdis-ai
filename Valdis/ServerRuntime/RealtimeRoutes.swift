@@ -151,23 +151,42 @@ final class RealtimeRoutes: @unchecked Sendable {
             let event = try RealtimeEventCodec.decode(data)
             try await handleInbound(event: event, ws: ws, clientId: clientId)
         } catch {
-            let previewLimit = 2048
-            let envelopePreview = String(text.prefix(previewLimit))
-            logger.error(
-                "Failed to decode inbound event",
-                metadata: [
-                    "clientId": .string(clientId.uuidString),
-                    "error": .string(String(describing: error)),
-                    "envelope": .string(envelopePreview)
-                ]
+            let raw = Data(text.utf8)
+            var metadata: Logger.Metadata = [
+                "clientId": .string(clientId.uuidString),
+                "parseError": .string(String(describing: error)),
+                "payloadEncoding": .string("utf8")
+            ]
+            let summary = LogRedactor.summarize(
+                raw,
+                includePreview: LogRedactor.unsafeLogsEnabled
             )
+            metadata.merge(summary.metadata) { _, new in new }
+            logger.error("Failed to decode inbound event", metadata: metadata)
+
+            let payloadHash: String
+            if case let .string(value) = summary.metadata["payloadSHA256"] {
+                payloadHash = value
+            } else {
+                payloadHash = ""
+            }
+
+            let payloadPrefix: String
+            if case let .string(value) = summary.metadata["payloadPrefixHex"] {
+                payloadPrefix = value
+            } else {
+                payloadPrefix = ""
+            }
 
             let errorEvent = ErrorEvent(
                 error: RealtimeErrorPayload(
                     message: "Failed to decode event",
                     details: [
                         "error": String(describing: error),
-                        "envelope": envelopePreview
+                        "payload_bytes": "\(raw.count)",
+                        "payload_sha256": payloadHash,
+                        "payload_prefix_hex": payloadPrefix,
+                        "payload_encoding": "utf8"
                     ]
                 )
             )
