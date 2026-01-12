@@ -174,13 +174,20 @@ final class LlmSessionTests: XCTestCase {
             messages: messagesClient
         )
 
-        try await commands.delete(conversationID)
+        await XCTAssertThrowsErrorAsync(
+            try await commands.delete(conversationID)
+        ) { error in
+            XCTAssertEqual(
+                error as? CapabilitySessionRegistryError,
+                .capabilityNotConfigured(.llm)
+            )
+        }
 
         let conversationSnapshot = try await storage.conversations.snapshot(conversationID)
-        XCTAssertNil(conversationSnapshot)
+        XCTAssertNotNil(conversationSnapshot)
 
         let remainingMessages = try await storage.messages.orderedMessages(conversationId: conversationID)
-        XCTAssertTrue(remainingMessages.isEmpty)
+        XCTAssertFalse(remainingMessages.isEmpty)
     }
 }
 
