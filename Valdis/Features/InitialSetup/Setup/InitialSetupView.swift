@@ -102,6 +102,8 @@ struct InitialSetupView: View {
         case .tts:
             CapabilitySetupView(store: capabilitySetupStores.tts)
                 .environmentObject(appSettingsStore)
+        case .about:
+            AboutView(appName: AppEnvironment.shared.appName)
         }
     }
 

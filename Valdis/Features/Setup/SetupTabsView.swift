@@ -17,7 +17,7 @@ struct SetupTabsView: View {
     @ObservedObject private var appSettingsStore: StoreOf<AppSettingsFeature>
 
     private var availableSteps: [SetupStep] {
-        SetupStep.ordered()
+        SetupStep.settingsOrdered()
     }
 
     init(
@@ -60,6 +60,14 @@ struct SetupTabsView: View {
                             .setupTitle()
                     }
                 }
+                #if os(iOS)
+                    if availableSteps.contains(.about) {
+                        tab(.about, title: "About", systemImage: "info.circle") {
+                            AboutView(appName: AppEnvironment.shared.appName)
+                                .setupTitle()
+                        }
+                    }
+                #endif
             }
             .tabViewStyle(.automatic)
             .animation(.easeInOut(duration: 0.2), value: store.selectedStep)

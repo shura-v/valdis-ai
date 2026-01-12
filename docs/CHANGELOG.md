@@ -1,3 +1,8 @@
+## 2026-01-12 17:53 – About in setup
+- Added an About tab to the setup/settings tabs on iOS, reusing the shared About view with website/donate links.
+- About info now loads asynchronously, shows the OS/device label, and copies that into the version/build text.
+- Restored sandbox receipt detection on iOS release builds so TestFlight/ad-hoc installs label as Sandbox instead of App Store.
+
 ## 2026-01-08 18:05 – Chat error handling polish
 - Server-backed send blocks with a clear Base URL error instead of hanging on “Sending…”.
 - Chat errors now use localized descriptions (no raw enum cases), and the duplicate overlay banner is hidden to reduce noise.
