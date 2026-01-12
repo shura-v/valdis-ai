@@ -89,107 +89,16 @@ internal extension ServerBackedWebSocketConnection {
     }
 
     func logOutbound(_ envelope: RealtimeEventEnvelope) {
-        let payloadBytes = encodedEnvelopeSize(envelope) ?? envelope.payload.count
-        var metadata = metadataForOutbound(envelope)
-        metadata["payloadBytes"] = .stringConvertible(payloadBytes)
-        metadata["eventKind"] = metadata["eventKind"] ?? .string(envelope.type.rawValue)
-
-        if shouldRedactPayload(for: envelope.type) {
-            logger.info(
-                "WebSocket outbound [\(envelope.type.rawValue)] (payload redacted)",
-                metadata: metadata
-            )
-            return
-        }
-
-        if let string = String(data: envelope.payload, encoding: .utf8) {
-            logger.info(
-                "WebSocket outbound [\(envelope.type.rawValue)]: \(string)",
-                metadata: metadata
-            )
-        } else {
-            metadata["payloadBase64"] = .string(envelope.payload.base64EncodedString())
-            logger.info(
-                "WebSocket outbound [\(envelope.type.rawValue)] (non-UTF8)",
-                metadata: metadata
-            )
-        }
+        var metadata = metadata(for: envelope)
+        metadata.merge(metadataForOutbound(envelope)) { current, _ in current }
+        logRealtimeEnvelope(envelope, direction: "outbound", baseMetadata: metadata)
     }
 
     func logInbound(_ envelope: RealtimeEventEnvelope) {
-        if shouldRedactPayload(for: envelope.type) {
-            logger.info(
-                "WebSocket inbound [\(envelope.type.rawValue)] \(redactedDescription(for: envelope))",
-                metadata: metadataForInbound(envelope)
-            )
-            return
-        }
-
-        if let string = String(data: envelope.payload, encoding: .utf8) {
-            logger.info("WebSocket inbound [\(envelope.type.rawValue)]: \(string)")
-        } else {
-            logger.info(
-                "WebSocket inbound [\(envelope.type.rawValue)] (non-UTF8)",
-                metadata: [
-                    "payloadBase64": .string(envelope.payload.base64EncodedString()),
-                    "length": .string(String(envelope.payload.count))
-                ]
-            )
-        }
-
+        var metadata = metadata(for: envelope)
+        metadata.merge(metadataForInbound(envelope)) { current, _ in current }
+        logRealtimeEnvelope(envelope, direction: "inbound", baseMetadata: metadata)
         logger.info("Received websocket event", metadata: metadataForInbound(envelope))
-    }
-
-    func shouldRedactPayload(for type: RealtimeEventType) -> Bool {
-        switch type {
-        case .conversationItemsCreate,
-             .conversationItemUpdateRequest,
-             .conversationResponseCreate:
-            return true
-        case .conversationListResponse,
-             .conversationHistoryResponse,
-             .historySyncRequest,
-             .historySyncResponse:
-            return true
-        default:
-            return false
-        }
-    }
-
-    func redactedDescription(for envelope: RealtimeEventEnvelope) -> String {
-        switch envelope.type {
-        case .conversationListResponse:
-            if let payload = envelope.decode(ConversationListResponseEvent.self) {
-                return "(payload redacted, conversationCount=\(payload.conversations.count))"
-            }
-        case .conversationHistoryResponse:
-            if let payload = envelope.decode(ConversationHistoryResponseEvent.self) {
-                return "(payload redacted, messageCount=\(payload.messages.count))"
-            }
-        case .conversationItemsCreate:
-            if let payload = envelope.decode(ConversationItemsCreateEvent.self) {
-                return "(payload redacted, itemsCount=\(payload.items.count))"
-            }
-        case .conversationItemUpdateRequest:
-            if let payload = envelope.decode(ConversationItemUpdateRequestEvent.self) {
-                return "(payload redacted, conversationId=\(payload.conversation_id))"
-            }
-        case .conversationResponseCreate:
-            if let payload = envelope.decode(ConversationResponseCreateEvent.self) {
-                return "(payload redacted, responseId=\(payload.response_id))"
-            }
-        case .historySyncRequest:
-            if let payload = envelope.decode(HistorySyncRequestEvent.self) {
-                return "(payload redacted, outboundMessageCount=\(payload.messages.count))"
-            }
-        case .historySyncResponse:
-            if let payload = envelope.decode(HistorySyncResponseEvent.self) {
-                return "(payload redacted, messageCount=\(payload.messages.count))"
-            }
-        default:
-            break
-        }
-        return "(payload redacted)"
     }
 
     func metadataForInbound(_ envelope: RealtimeEventEnvelope) -> Logger.Metadata {
@@ -268,7 +177,8 @@ internal extension ServerBackedWebSocketConnection {
                 return [
                     "eventKind": .string("conversation.item.added"),
                     "conversationId": .string(payload.conversation_id.uuidString),
-                    "messageId": .string(payload.message.id.uuidString)
+                    "messageId": .string(payload.message.id.uuidString),
+                    "role": .string(payload.message.role.rawValue)
                 ]
             }
 
@@ -277,7 +187,8 @@ internal extension ServerBackedWebSocketConnection {
                 return [
                     "eventKind": .string("conversation.item.updated"),
                     "conversationId": .string(payload.conversation_id.uuidString),
-                    "messageId": .string(payload.message.id.uuidString)
+                    "messageId": .string(payload.message.id.uuidString),
+                    "role": .string(payload.message.role.rawValue)
                 ]
             }
 
@@ -336,24 +247,18 @@ internal extension ServerBackedWebSocketConnection {
         ]
     }
 
-    private func encodedEnvelopeSize(_ envelope: RealtimeEventEnvelope) -> Int? {
-        do {
-            let payloadObject = try JSONSerialization.jsonObject(with: envelope.payload)
-            let wrapped: [String: Any] = [
-                "type": envelope.type.rawValue,
-                "payload": payloadObject
-            ]
-            let encoded = try JSONSerialization.data(withJSONObject: wrapped)
-            return encoded.count
-        } catch {
-            logger.error(
-                "Failed to measure outbound payload size",
-                metadata: [
-                    "eventKind": .string(envelope.type.rawValue),
-                    "error": .string(String(describing: error))
-                ]
-            )
-            return nil
-        }
+    private func logRealtimeEnvelope(
+        _ envelope: RealtimeEventEnvelope,
+        direction: String,
+        baseMetadata: Logger.Metadata
+    ) {
+        var metadata: Logger.Metadata = ["direction": .string(direction)]
+        metadata.merge(baseMetadata) { current, _ in current }
+        metadata["eventKind"] = metadata["eventKind"] ?? .string(envelope.type.rawValue)
+
+        let summary = LogRedactor.summarize(envelope.payload)
+        metadata.merge(summary.metadata) { _, new in new }
+
+        logger.info("WebSocket \(direction)", metadata: metadata)
     }
 }
