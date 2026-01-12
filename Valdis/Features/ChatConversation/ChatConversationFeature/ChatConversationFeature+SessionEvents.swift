@@ -99,6 +99,10 @@ extension ChatConversationFeature {
             )
             if state.activeConversationId == item.conversationID {
                 state.presentedError = nil
+                if state.pendingSentMessageId == item.messageID {
+                    state.isSending = false
+                    state.pendingSentMessageId = nil
+                }
             }
             let effects: [Effect<Action>] = [
                 .run { [serverBackedMessageFacet] _ in
