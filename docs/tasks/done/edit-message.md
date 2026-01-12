@@ -23,14 +23,3 @@ Goal: позволить пользователю редактировать с�
 
 ## Findings / Subtask
 - Подзадача: спроектировать edit-flow на местах `ChatConversationFeature` (action/state), `ChatConversationTCARenderer` (фильтрация списка при edit), `ChatMessageRowView` (editButton рядом с copy), `ChatComposerView` (кнопка отмены рядом с submit), плюс добавление server-backed edit команды и обработчика обновлений в `ServerBackedMessageFacet` + новый request/handler в `RealtimeRoutes`.
-
-## Plan: move message ownership to InferenceRunner (except history sync)
-Goal: сделать `InferenceRunner` владельцем всех durable-мутаций сообщений (создание user/assistant, edit + delete-later) во всех путях, кроме history sync.
-
-## Checklist
-- [ ] Зафиксировать границы: какие мутации остаются в history sync, какие уходят в `InferenceRunner`.
-- [ ] Добавить API в `InferenceRunner` для: create user message(s), edit user message + delete-later, create assistant message.
-- [ ] Перевести `LocalMessageFacet.ingest` на `InferenceRunner` для создания user сообщений.
-- [ ] Перевести server-backed edit (`RealtimeRoutes`) на `InferenceRunner` вместо прямых записей в репозиторий.
-- [ ] Удалить/пометить мертвые пути прямых записей в `MessageRepo`.
-- [ ] Обновить/добавить тесты под новые точки мутации.

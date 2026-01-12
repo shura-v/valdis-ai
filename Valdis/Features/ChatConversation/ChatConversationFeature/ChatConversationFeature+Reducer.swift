@@ -52,8 +52,10 @@ extension ChatConversationFeature {
 
             if id == nil {
                 state.isSending = false
+                state.pendingSentMessageId = nil
             } else if let previousConversationId, previousConversationId != id {
                 state.isSending = false
+                state.pendingSentMessageId = nil
             }
 
             state.activeConversationId = id
@@ -188,6 +190,7 @@ extension ChatConversationFeature {
                 state.sendValidationState = .rejected
                 state.presentedError = "Endpoint is not configured. Add a Base URL and try again."
                 state.isSending = false
+                state.pendingSentMessageId = nil
                 return .none
             }
 
@@ -215,6 +218,7 @@ extension ChatConversationFeature {
 
             if state.provider?.conversationAuthority == .remote {
                 state.isSending = true
+                state.pendingSentMessageId = messageId
             }
 
             let resolvedConversationID = conversationId
@@ -759,6 +763,7 @@ extension ChatConversationFeature {
         case let ._conversationCreationFailed(conversationId, message):
             if state.activeConversationId == conversationId {
                 state.isSending = false
+                state.pendingSentMessageId = nil
                 state.presentedError = message
                 state.isSessionConnected = false
                 state.hasRequestedPrimarySync = false

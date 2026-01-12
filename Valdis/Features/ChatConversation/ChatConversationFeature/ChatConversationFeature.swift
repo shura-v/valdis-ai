@@ -32,6 +32,7 @@ struct ChatConversationFeature {
         var hasRequestedPrimarySync: Bool
         var isFlushInFlight: Bool
         var isSending: Bool
+        var pendingSentMessageId: UUID?
         var connectionState: ConnectionState
         var historyPhase: HistoryPhase
         var sessionState: SessionState?
@@ -47,6 +48,7 @@ struct ChatConversationFeature {
             hasRequestedPrimarySync: Bool = false,
             isFlushInFlight: Bool = false,
             isSending: Bool = false,
+            pendingSentMessageId: UUID? = nil,
             connectionState: ConnectionState? = nil,
             historyPhase: HistoryPhase = .idle,
             sessionState: SessionState? = nil,
@@ -61,6 +63,7 @@ struct ChatConversationFeature {
             self.hasRequestedPrimarySync = hasRequestedPrimarySync
             self.isFlushInFlight = isFlushInFlight
             self.isSending = isSending
+            self.pendingSentMessageId = pendingSentMessageId
             if let connectionState {
                 self.connectionState = connectionState
                 if connectionState == .connected {
