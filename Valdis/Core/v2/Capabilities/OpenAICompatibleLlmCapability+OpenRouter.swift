@@ -23,10 +23,7 @@ struct OpenAICompatibleOpenRouterMiddleware: OpenAIMiddleware {
             guard var json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
                 logger.debug(
                     "openai_compatible_response_non_json",
-                    metadata: [
-                        "path": .string(url.path),
-                        "body": .string(data.safeString)
-                    ]
+                    metadata: responseMetadata(url: url, response: response, data: data)
                 )
                 return (response, data)
             }
@@ -44,12 +41,15 @@ struct OpenAICompatibleOpenRouterMiddleware: OpenAIMiddleware {
                 )
                 logger.error(
                     "openai_compatible_response_error",
-                    metadata: [
-                        "path": .string(url.path),
-                        "status": .stringConvertible(statusCode ?? 0),
-                        "message": .string(message),
-                        "body": .string(data.safeString)
-                    ]
+                    metadata: responseMetadata(
+                        url: url,
+                        response: response,
+                        data: data,
+                        extra: [
+                            "status": .stringConvertible(statusCode ?? 0),
+                            "errorMessage": .string(message)
+                        ]
+                    )
                 )
                 return (response, patched)
             }
@@ -59,10 +59,12 @@ struct OpenAICompatibleOpenRouterMiddleware: OpenAIMiddleware {
                 let patched = try JSONSerialization.data(withJSONObject: json)
                 logger.debug(
                     "openai_compatible_response_patched_created",
-                    metadata: [
-                        "path": .string(url.path),
-                        "body": .string(patched.safeString)
-                    ]
+                    metadata: responseMetadata(
+                        url: url,
+                        response: response,
+                        data: patched,
+                        extra: ["patchedFields": .string("created")]
+                    )
                 )
                 return (response, patched)
             }
@@ -71,11 +73,12 @@ struct OpenAICompatibleOpenRouterMiddleware: OpenAIMiddleware {
         } catch {
             logger.error(
                 "openai_compatible_response_patch_failed",
-                metadata: [
-                    "path": .string(request.url?.path ?? ""),
-                    "error": .string(String(describing: error)),
-                    "body": .string(data.safeString)
-                ]
+                metadata: responseMetadata(
+                    url: request.url ?? URL(fileURLWithPath: "/"),
+                    response: response,
+                    data: data,
+                    extra: ["error": .string(String(describing: error))]
+                )
             )
             return (response, data)
         }
@@ -125,5 +128,52 @@ struct OpenAICompatibleOpenRouterMiddleware: OpenAIMiddleware {
         envelope["usage"] = original["usage"] ?? NSNull()
 
         return try JSONSerialization.data(withJSONObject: envelope)
+    }
+
+    private func responseMetadata(
+        url: URL,
+        response: URLResponse?,
+        data: Data?,
+        extra: Logger.Metadata = [:]
+    ) -> Logger.Metadata {
+        var metadata: Logger.Metadata = [
+            "provider": .string("OpenRouter"),
+            "endpoint": .string(url.path)
+        ]
+        metadata.merge(extra) { _, new in new }
+
+        if let http = response as? HTTPURLResponse {
+            metadata["status"] = metadata["status"] ?? .stringConvertible(http.statusCode)
+            if let contentType = headerValue("Content-Type", in: http) {
+                metadata["contentType"] = .string(LogRedactor.truncate(contentType, maxLength: 200))
+            }
+            for key in ["request-id", "cf-ray", "traceparent"] {
+                if let value = headerValue(key, in: http) {
+                    metadata[key] = .string(LogRedactor.truncate(value, maxLength: 200))
+                }
+            }
+        }
+
+        if let data {
+            let summary = LogRedactor.summarize(
+                data,
+                includePreview: LogRedactor.unsafeLogsEnabled
+            )
+            metadata.merge(summary.metadata) { _, new in new }
+        }
+
+        return metadata
+    }
+
+    private func headerValue(_ name: String, in response: HTTPURLResponse) -> String? {
+        for (key, value) in response.allHeaderFields {
+            guard
+                let keyString = key as? String,
+                keyString.caseInsensitiveCompare(name) == .orderedSame
+            else { continue }
+            if let string = value as? String { return string }
+            return "\(value)"
+        }
+        return nil
     }
 }
