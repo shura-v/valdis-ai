@@ -627,6 +627,9 @@ struct RealValdisApp: App {
                     .frame(minWidth: 600, minHeight: 400)
                 }
             }
+            .commands {
+                AboutCommands(appName: appName)
+            }
             Settings {
                 applyAppEnvironment {
                     SetupTabsView(
@@ -637,6 +640,7 @@ struct RealValdisApp: App {
                 }
                 .frame(minWidth: 600, minHeight: 620)
             }
+            AboutScene(appName: appName)
         #else
             WindowGroup(appName, id: appIdentifier) {
                 applyAppEnvironment {

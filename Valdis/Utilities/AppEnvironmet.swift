@@ -14,6 +14,6 @@ struct AppEnvironment {
         Bundle.main.infoDictionary?[kCFBundleNameKey as String] as? String
         ?? "NO APP"
 
-    /// Public site URL used for attribution headers (e.g. OpenRouter HTTP-Referer).
+    /// Public site URL
     let siteURL: String = "https://valdis.app"
 }
