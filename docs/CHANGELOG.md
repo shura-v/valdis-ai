@@ -1,3 +1,7 @@
+## 2026-01-13 10:05 – SettingsLink settings opener
+- Switched macOS settings entry points (toolbar gear, health check CTA, programmatic LLM settings opens) to SwiftUI `SettingsLink`/`openSettings`, dropping unsupported AppKit selectors.
+- Kept iOS settings flow via setup sheet and preserved setup step selection through `pendingStep` when opening specific tabs.
+
 ## 2026-01-12 18:17 – Server send pending flag
 - Server-backed sends now track a single pending message ID and clear `isSending` only when the matching `conversation.item.created` arrives; conversation switches and send failures reset the pending flag.
 - Added tests covering server echo clearing, conversation switching, and new-conversation creation to avoid “Sending…” stickiness on iOS.

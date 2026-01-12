@@ -167,10 +167,20 @@ struct MainView: View {
                     action: { store.send(.setHealthCheckPresented(true)) },
                     showsReconnectBadge: shouldShowHealthSpinner
                 )
-                SettingsButton(
-                    action: openSettings,
-                    showsIssueBadge: hasSetupIssues
-                )
+                #if os(macOS)
+                    SettingsLink {
+                        SettingsButtonLabel(showsIssueBadge: hasSetupIssues)
+                    }
+                    .accessibilityLabel("Settings")
+                    .help("Settings")
+                #else
+                    SettingsButton(
+                        action: {
+                            setupPresentation.present()
+                        },
+                        showsIssueBadge: hasSetupIssues
+                    )
+                #endif
             }
         }
     }
@@ -215,10 +225,6 @@ struct MainView: View {
     }
 
     // MARK: - Actions
-
-    private func openSettings() {
-        setupPresentation.present()
-    }
 
     private func startNewChat() {
         chatRootStore.send(.conversation(.setActiveConversation(nil)))
