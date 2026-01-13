@@ -1,3 +1,8 @@
+## 2026-01-13 13:36 – Server password and conflict UX
+- Added optional server password enforced on websocket auth (policy violation for missing/invalid token) with client-facing “password rejected” messaging and test coverage.
+- Local server conflict handling now surfaces a failed status, auto-flips the toggle off, preserves the error until disable, and clears stale errors on successful reconnect.
+- Server-backed setup/UI wired for password storage (Keychain), copy/generate UX only in server settings, and inline helper text on both server and provider forms.
+
 ## 2026-01-13 10:30 – isSending task closed
 - Verified server-backed send pending flag flow against task checklist and moved `docs/tasks/is-sending.md` to done after confirming tests cover ack clearing, conversation switches, and new-conversation creation.
 

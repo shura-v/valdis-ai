@@ -80,6 +80,11 @@ final class ServerSetupFeatureTests: XCTestCase {
         }
 
         await store.send(.applyChanges)
+        await store.receive(.storedPasswordLoaded("")) {
+            $0.hasLoadedPassword = true
+            $0.appliedPassword = ""
+            $0.localPassword = ""
+        }
 
         XCTAssertEqual(recordedPorts.get(), [8_888])
         XCTAssertEqual(recordedRealtime.get(), [.retry])
@@ -146,5 +151,50 @@ final class ServerSetupFeatureTests: XCTestCase {
         await store.send(.setLocalPort("a12b3")) {
             $0.localPort = "123"
         }
+    }
+
+    func testApplyChangesIsNoOpWithoutPendingChanges() async {
+        let recordedPorts = LockedValue<[Int]>([])
+        let recordedRealtime = LockedValue<[RealtimeServerFeature.Action]>([])
+
+        let realtimeStore = Store(initialState: RealtimeServerFeature.State()) {
+            Reduce<RealtimeServerFeature.State, RealtimeServerFeature.Action> { _, action in
+                recordedRealtime.withValue { $0.append(action) }
+                return .none
+            }
+        }
+
+        let store = TestStore(
+            initialState: ServerSetupFeature.State(
+                isServerEnabled: true,
+                localPort: "11303",
+                hasBootstrapped: true,
+                storedLocalServerPort: 11_303,
+                connectionView: .init(),
+                localPassword: "",
+                appliedPassword: ""
+            )
+        ) {
+            ServerSetupFeature()
+        } withDependencies: {
+            $0.appSettings = .testStore
+            $0.appSettingsClient = AppSettingsClient(
+                setFirstLaunch: { _ in },
+                setInitialSetupComplete: { _ in },
+                setLocalRealtimeServerEnabled: { _ in },
+                setAudioInteractionEnabled: { _ in },
+                setRealtimeLocalServerPort: { port in
+                    recordedPorts.withValue { $0.append(port) }
+                },
+                setActiveConversationId: { _ in },
+                setLanguageCode: { _ in }
+            )
+            $0.realtimeServerStore = .live(store: realtimeStore)
+        }
+
+        await store.send(.applyChanges)
+
+        XCTAssertEqual(recordedPorts.get(), [])
+        XCTAssertEqual(recordedRealtime.get(), [])
     }
 }
