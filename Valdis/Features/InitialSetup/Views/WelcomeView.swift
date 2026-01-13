@@ -11,6 +11,7 @@ struct WelcomeView: View {
                 backgroundShadeIntensity: 0,
                 waveHeightFactor: 1.0
             )
+                .ignoresSafeArea(edges: .bottom)
                 .opacity(0.5)
             VStack(spacing: 20) {
                 VStack(spacing: 0) {
