@@ -53,8 +53,9 @@ extension CapabilitySessionRegistry {
         Task {
             do {
                 let session = try await task.value
-                logger.debug("TTS session created", metadata: [
-                    "provider": .string(snapshot.id.uuidString)
+                logger.info("tts_session_started", metadata: [
+                    "providerId": .string(snapshot.id.uuidString),
+                    "connectionId": .string(connectionID.uuidString)
                 ])
                 await self.finishTtsConnectionSuccess(session: session)
             } catch {
@@ -243,6 +244,14 @@ extension CapabilitySessionRegistry {
     ) async {
         guard let entry = ttsConnection else { return }
         ttsConnection = nil
+        logger.info(
+            "tts_session_teardown_started",
+            metadata: [
+                "providerId": .string(entry.snapshot.id.uuidString),
+                "reason": .string(String(describing: reason)),
+                "transitioning": .stringConvertible(transitioningToNewProvider)
+            ]
+        )
         if reason == .networkLost {
             await schedulePeriodicProbe(for: .tts, immediate: false)
         } else if transitioningToNewProvider == false {
@@ -276,6 +285,14 @@ extension CapabilitySessionRegistry {
             }
             emitEvent(.activeProviderChanged(capability: .tts, provider: nil))
         }
+        logger.info(
+            "tts_session_teardown_finished",
+            metadata: [
+                "providerId": .string(entry.snapshot.id.uuidString),
+                "reason": .string(String(describing: reason)),
+                "transitioning": .stringConvertible(transitioningToNewProvider)
+            ]
+        )
     }
 }
 
