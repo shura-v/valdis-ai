@@ -9,21 +9,21 @@
 - Поле также должно отображаться в настройках server-backed провайдера.
 
 ## Задачи
-- [ ] UI: добавить поле `Server password` (опционально), helper/tooltip рядом:
+- [x] UI: добавить поле `Server password` (опционально), helper/tooltip рядом:
   - “Optional. Adds an extra lock on top of Tailscale.”
   - “If your Tailscale network is private (only your devices), you can leave it empty.”
-- [ ] UI: кнопки рядом с полем:
+- [x] UI: кнопки рядом с полем:
   - `Generate` — всегда активна; генерит без алерта (предупреждение переносится на Apply).
   - `Clear` — показывать только если пароль установлен; работает как reset поля (сбрасывает ввод/значение в форме, без немедленной записи) без подтверждения.
   - `Copy` — показывать, если пароль сохранен (есть в Keychain); копирует текущее значение.
-- [ ] UI: под подсказкой про Tailscale добавить явный футер:
+- [x] UI: под подсказкой про Tailscale добавить явный футер:
   - “Valdis server runs on localhost (127.0.0.1).”
   - “To access it from iPhone/iPad, expose it via Tailscale Serve (HTTPS/WSS).”
   - Текущий popover “Copy command” (`tailscale serve --bg --https 11303 127.0.0.1:11303`) оставить без изменений.
-- [ ] ServerBacked provider (client): в настройках провайдера добавить такое же поле `Server password` (опционально, с тем же helper/tooltip), сохранять значение в Keychain и использовать при подключении (Bearer/аналогичный заголовок). При некорректном/пустом пароле — отображать ошибку авторизации и не держать соединение.
-- [ ] Backend: если пароль установлен, клиенты iOS/macOS отправляют его при подключении (например, `Authorization: Bearer …`); при отсутствии/несовпадении соединение отклонять/закрывать. Если поле пустое — текущее поведение без авторизации.
-- [ ] Storage: пароль хранить в Keychain через существующий Keychain client, переживает рестарты.
-- [ ] Apply/restart: смена/очистка пароля применяет новую политику (либо сразу, либо через Apply) и инвалидирует все активные подключения. Предупреждение показывать на Apply, если пароль был и изменился (новый либо очищен): alert “Rotate server password?” / body “This will disconnect all currently connected devices.” / кнопки “Cancel” / “Rotate”.
+- [x] ServerBacked provider (client): в настройках провайдера добавить такое же поле `Server password` (опционально, с тем же helper/tooltip), сохранять значение в Keychain и использовать при подключении (Bearer/аналогичный заголовок). При некорректном/пустом пароле — отображать ошибку авторизации и не держать соединение.
+- [x] Backend: если пароль установлен, клиенты iOS/macOS отправляют его при подключении (например, `Authorization: Bearer …`); при отсутствии/несовпадении соединение отклонять/закрывать. Если поле пустое — текущее поведение без авторизации.
+- [x] Storage: пароль хранить в Keychain через существующий Keychain client, переживает рестарты.
+- [x] Apply/restart: смена/очистка пароля применяет новую политику (либо сразу, либо через Apply) и инвалидирует все активные подключения. Предупреждение показывать на Apply, если пароль был и изменился (новый либо очищен): alert “Rotate server password?” / body “This will disconnect all currently connected devices.” / кнопки “Cancel” / “Rotate”.
 
 ## Acceptance criteria
 - Поле `Server password` видно на экране Server; пустое поле не меняет текущий UX.
