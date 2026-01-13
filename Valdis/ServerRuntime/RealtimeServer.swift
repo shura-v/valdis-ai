@@ -34,6 +34,8 @@ struct RealtimeServer: Sendable {
 
     func boot() throws {
         app.webSocket("api", "v1", "realtime", maxFrameSize: maxFrameSize) { req, ws in
+            guard routes.authorize(request: req, ws: ws) else { return }
+
             req.logger.info("WS connected")
 
             Task {

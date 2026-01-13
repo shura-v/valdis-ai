@@ -3,6 +3,11 @@ import ComposableArchitecture
 import Foundation
 import Logging
 
+enum RealtimeServerPassword {
+    static let keychainRef: String = "kc.realtime.server.password"
+    static let byteLength: Int = 24
+}
+
 @Reducer
 struct RealtimeServerFeature {
     @ObservableState
@@ -47,6 +52,8 @@ struct RealtimeServerFeature {
     private var realtimeServerClient
     @Dependency(\.appSettings)
     private var appSettings
+    @Dependency(\.appSettingsClient)
+    private var appSettingsClient
     @Dependency(\.uuid)
     private var uuid: IdGenerator
 
@@ -135,11 +142,27 @@ struct RealtimeServerFeature {
             return scheduleConnect(state: &state, cancelActive: shouldCancelActive)
 
         case let .connectionStatusChanged(event):
+            var sideEffects: [Effect<Action>] = []
+            let desiredMode = state.pendingSnapshot?.makeDesiredMode()
+                ?? state.lastSnapshot?.makeDesiredMode()
+            let isDisabling = desiredMode == .disabled
+            let isConflict = state.connectionView.lastFailure?.domain == "RealtimeServerConfiguration"
+            if isConflict && isDisabling == false {
+                switch event {
+                case .failed, .connecting, .connected:
+                    break
+                case .idle, .disconnecting:
+                    return .none
+                }
+            }
+
             switch event {
             case .idle:
                 state.connectionView.status = .idle
                 state.connectionView.lastAttemptPort = nil
-                state.connectionView.lastFailure = nil
+                if isDisabling {
+                    state.connectionView.lastFailure = nil
+                }
 
             case let .connecting(port):
                 state.connectionView.status = .connecting
@@ -149,7 +172,9 @@ struct RealtimeServerFeature {
             case let .disconnecting(port):
                 state.connectionView.status = .disconnecting
                 state.connectionView.lastAttemptPort = port
-                state.connectionView.lastFailure = nil
+                if isDisabling {
+                    state.connectionView.lastFailure = nil
+                }
 
             case let .connected(port):
                 state.connectionView.status = .connected
@@ -160,8 +185,15 @@ struct RealtimeServerFeature {
                 state.connectionView.status = .error
                 state.connectionView.lastAttemptPort = port
                 state.connectionView.lastFailure = failure
+                if failure.domain == "RealtimeServerConfiguration" {
+                    sideEffects.append(
+                        .run { [appSettingsClient] _ in
+                            await appSettingsClient.setLocalRealtimeServerEnabled(false)
+                        }
+                    )
+                }
             }
-            return .none
+            return .merge(sideEffects)
 
         case let .transitionFinished(id, mode, result):
             if state.lastCompletedTransitionID == id {
@@ -194,7 +226,6 @@ struct RealtimeServerFeature {
 
                 state.lastCompletedTransitionID = id
                 state.lastHandledTaskNonce = state.taskNonce
-
                 return startPendingTransition(state: &state)
             }
         }
@@ -244,12 +275,13 @@ private extension RealtimeServerFeature {
 
         log.info("starting transition to \(desiredMode.logDescription)")
 
-        return .run { [realtimeServerClient] send in
+        return .run { [realtimeServerClient, appSettingsClient] send in
             await withTaskCancellationHandler {
                 let result = await Self.performTransition(
                     client: realtimeServerClient,
                     desiredMode: desiredMode,
-                    send: send
+                    send: send,
+                    appSettingsClient: appSettingsClient
                 )
                 await send(.transitionFinished(id: transitionID, mode: desiredMode, result: result))
             } onCancel: {
@@ -285,7 +317,8 @@ private extension RealtimeServerFeature {
     static func performTransition(
         client: RealtimeServerClient,
         desiredMode: ConnectionMode,
-        send: Send<Action>
+        send: Send<Action>,
+        appSettingsClient: AppSettingsClient
     ) async -> TransitionResult {
         guard Task.isCancelled == false else { return .cancelled }
 
@@ -296,7 +329,8 @@ private extension RealtimeServerFeature {
         if let result = await evaluate(
             event: configureEvent,
             desiredMode: desiredMode,
-            send: send
+            send: send,
+            appSettingsClient: appSettingsClient
         ) {
             switch result {
             case .succeeded:
@@ -318,7 +352,8 @@ private extension RealtimeServerFeature {
             return await resolve(
                 event: startEvent,
                 desiredMode: desiredMode,
-                send: send
+                send: send,
+                appSettingsClient: appSettingsClient
             )
 
         case .disabled:
@@ -328,7 +363,8 @@ private extension RealtimeServerFeature {
             return await resolve(
                 event: stopEvent,
                 desiredMode: desiredMode,
-                send: send
+                send: send,
+                appSettingsClient: appSettingsClient
             )
         }
     }
@@ -336,7 +372,8 @@ private extension RealtimeServerFeature {
     static func evaluate(
         event: RealtimeServerEvent,
         desiredMode: ConnectionMode,
-        send: Send<Action>
+        send: Send<Action>,
+        appSettingsClient: AppSettingsClient
     ) async -> TransitionResult? {
         switch event {
         case .configured:
@@ -355,6 +392,7 @@ private extension RealtimeServerFeature {
         case let .failed(error):
             let failureValue = makeError(from: error)
             await send(.connectionStatusChanged(.failed(failureValue, error.attemptedPort)))
+            await runFailureSideEffects(failure: failureValue, appSettingsClient: appSettingsClient)
             return .failed(failureValue)
         }
     }
@@ -362,12 +400,14 @@ private extension RealtimeServerFeature {
     static func resolve(
         event: RealtimeServerEvent,
         desiredMode: ConnectionMode,
-        send: Send<Action>
+        send: Send<Action>,
+        appSettingsClient: AppSettingsClient
     ) async -> TransitionResult {
         if let outcome = await evaluate(
             event: event,
             desiredMode: desiredMode,
-            send: send
+            send: send,
+            appSettingsClient: appSettingsClient
         ) {
             return outcome
         }
@@ -385,6 +425,17 @@ private extension RealtimeServerFeature {
             message: error.message,
             detail: error.detail
         )
+    }
+}
+
+private extension RealtimeServerFeature {
+    static func runFailureSideEffects(
+        failure: TransitionFailure,
+        appSettingsClient: AppSettingsClient
+    ) async {
+        if failure.domain == "RealtimeServerConfiguration" {
+            await appSettingsClient.setLocalRealtimeServerEnabled(false)
+        }
     }
 }
 

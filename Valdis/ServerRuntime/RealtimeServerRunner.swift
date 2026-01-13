@@ -111,7 +111,6 @@ private extension RealtimeServerRunner {
         }
 
         guard provider.providerKind != .serverBacked else {
-            await settingsStore.send(.setLocalRealtimeServerEnabled(false))
             let message = CapabilitySetupFeature.State.serverBackedConflictMessage
             let detail = "Select a local or HTTP provider before enabling the local realtime server."
             throw RealtimeServerError(

@@ -1,6 +1,7 @@
 import Combine
 import ComposableArchitecture
 import Foundation
+import Security
 
 @Reducer
 struct ServerSetupFeature {
@@ -11,6 +12,9 @@ struct ServerSetupFeature {
         var hasBootstrapped: Bool = false
         var storedLocalServerPort: Int = ProviderDefaults.LLM.ServerBacked.defaultPort
         var connectionView: RealtimeServerFeature.ConnectionViewState = .init()
+        var localPassword: String = ""
+        var appliedPassword: String = ""
+        var hasLoadedPassword: Bool = false
     }
 
     enum Action: Equatable {
@@ -19,6 +23,10 @@ struct ServerSetupFeature {
         case connectionUpdated(RealtimeServerFeature.ConnectionViewState)
         case setServerEnabled(Bool)
         case setLocalPort(String)
+        case setLocalPassword(String)
+        case generatePassword
+        case loadStoredPassword
+        case storedPasswordLoaded(String)
         case applyChanges
         case retry
     }
@@ -30,7 +38,7 @@ struct ServerSetupFeature {
     @Dependency(\.realtimeServerStore)
     private var realtimeServerStore
 
-    private enum CancelID { case settings, connection }
+    private enum CancelID { case settings, connection, password }
 
     var body: some ReducerOf<Self> {
         Reduce { state, action in
@@ -38,7 +46,8 @@ struct ServerSetupFeature {
             case .task:
                 return .merge(
                     observeSettings(),
-                    observeConnection()
+                    observeConnection(),
+                    loadPassword()
                 )
 
             case let .settingsUpdated(settings):
@@ -73,15 +82,44 @@ struct ServerSetupFeature {
                 state.localPort = filtered
                 return .none
 
+            case let .setLocalPassword(rawValue):
+                let trimmed = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                state.localPassword = trimmed
+                return .none
+
+            case .generatePassword:
+                state.localPassword = Self.generatePassword()
+                return .none
+
+            case .loadStoredPassword:
+                return loadPassword()
+
+            case let .storedPasswordLoaded(password):
+                state.appliedPassword = password
+                state.hasLoadedPassword = true
+                state.localPassword = password
+                return .none
+
             case .applyChanges:
+                guard state.hasPendingLocalChanges else { return .none }
                 guard let port = state.validatedLocalPort() else { return .none }
                 let shouldRetry = state.isServerEnabled
-                return .run { [appSettingsClient, realtimeServerStore] _ in
+                let password = state.localPassword
+                return .run { [appSettingsClient, realtimeServerStore] send in
+                    if password.isEmpty {
+                        _ = try? SecretRepo.shared.delete(for: RealtimeServerPassword.keychainRef)
+                    } else {
+                        _ = try? SecretRepo.shared.set(
+                            password,
+                            for: RealtimeServerPassword.keychainRef
+                        )
+                    }
                     await appSettingsClient.setRealtimeLocalServerPort(port)
                     if shouldRetry {
                         let realtimeStore = await realtimeServerStore()
                         await realtimeStore.send(.retry)
                     }
+                    await send(.storedPasswordLoaded(password))
                 }
 
             case .retry:
@@ -95,6 +133,14 @@ struct ServerSetupFeature {
 }
 
 private extension ServerSetupFeature {
+    func loadPassword() -> Effect<Action> {
+        .run { send in
+            let stored = try? SecretRepo.shared.get(for: RealtimeServerPassword.keychainRef)
+            await send(.storedPasswordLoaded(stored ?? ""))
+        }
+        .cancellable(id: CancelID.password, cancelInFlight: true)
+    }
+
     func observeSettings() -> Effect<Action> {
         .run { [appSettings] send in
             let store = await appSettings()
@@ -145,7 +191,8 @@ extension ServerSetupFeature.State {
 
     var hasPendingLocalChanges: Bool {
         guard let port = validatedLocalPort() else { return true }
-        return storedLocalServerPort != port
+        if storedLocalServerPort != port { return true }
+        return appliedPassword != localPassword
     }
 
     var canSubmitLocalChanges: Bool {
@@ -155,11 +202,12 @@ extension ServerSetupFeature.State {
         case .idle, .connected, .error:
             break
         }
-        return hasPendingLocalChanges || connectionView.status == .error
+        guard hasPendingLocalChanges else { return false }
+        return validatedLocalPort() != nil
     }
 
     var localConnectionError: RealtimeServerFeature.TransitionFailure? {
-        connectionView.status == .error ? connectionView.lastFailure : nil
+        connectionView.lastFailure
     }
 
     var lastAttemptPort: Int? { connectionView.lastAttemptPort }
@@ -167,5 +215,17 @@ extension ServerSetupFeature.State {
     func validatedLocalPort() -> Int? {
         guard let port = Int(localPort), (1...65_535).contains(port) else { return nil }
         return port
+    }
+}
+
+private extension ServerSetupFeature {
+    static func generatePassword() -> String {
+        let length = max(8, RealtimeServerPassword.byteLength)
+        var bytes = [UInt8](repeating: 0, count: length)
+        let status = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+        if status != errSecSuccess {
+            return UUID().uuidString.replacingOccurrences(of: "-", with: "")
+        }
+        return Data(bytes).base64EncodedString()
     }
 }

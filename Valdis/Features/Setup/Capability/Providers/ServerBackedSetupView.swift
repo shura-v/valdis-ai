@@ -12,6 +12,7 @@ import SwiftUI
 struct ServerBackedSetupView: View {
     private var store: StoreOf<ServerBackedSetupFeature>
     private let sessionState: SessionState?
+    @State private var isShowingPasswordHelp = false
 
     init(store: StoreOf<ServerBackedSetupFeature>, sessionState: SessionState?) {
         self.store = store
@@ -32,16 +33,16 @@ struct ServerBackedSetupView: View {
     private var hostField: some View {
         HStack(spacing: 8) {
             TextField("Mac endpoint", text: endpointBinding)
-            .frame(maxWidth: .infinity)
-            .submitLabel(.next)
-            .disableAutocorrection(true)
-            #if os(iOS)
-                .autocapitalization(.none)
-                .textContentType(.URL)
-                .keyboardType(.URL)
-                .textInputAutocapitalization(.never)
-            #endif
-            .onSubmit { store.send(.submit) }
+                .frame(maxWidth: .infinity)
+                .submitLabel(.next)
+                .disableAutocorrection(true)
+                #if os(iOS)
+                    .autocapitalization(.none)
+                    .textContentType(.URL)
+                    .keyboardType(.URL)
+                    .textInputAutocapitalization(.never)
+                #endif
+                .onSubmit { store.send(.submit) }
 
             if store.host.isEmpty == false {
                 Button {
@@ -58,12 +59,28 @@ struct ServerBackedSetupView: View {
 
     @ViewBuilder
     private var connectionSection: some View {
-        Section(header: Text("Configuration")) {
+        Section {
             hostField
             if store.showsPortField {
                 portField
             }
+            passwordField
             actionRow
+        } header: {
+            Text("Configuration")
+        } footer: {
+            VStack(alignment: .leading, spacing: 6) {
+                #if os(iOS)
+                    Text("Need help connecting to your Mac using Tailscale? See the Tailscale setup guide.")
+                        .foregroundStyle(.secondary)
+                #else
+                    Text("Need help connecting to another Mac using Tailscale? See the Tailscale setup guide.")
+                        .foregroundStyle(.secondary)
+                #endif
+
+                Link("Tailscale setup guide", destination: URL(string: "https://valdis.app/tailscale")!)
+                    .font(.footnote)
+            }
         }
     }
 
@@ -92,6 +109,63 @@ struct ServerBackedSetupView: View {
                 .foregroundStyle(.secondary)
             }
         }
+    }
+
+    private var passwordField: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                SecureField(
+                    "Server password (optional)",
+                    text: passwordBinding
+                )
+                .privacySensitive()
+                #if !os(macOS)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled(true)
+                #endif
+
+                if showClearButton {
+                    Button {
+                        store.send(.setPassword(""))
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Clear password")
+                }
+
+                Button {
+                    isShowingPasswordHelp.toggle()
+                } label: {
+                    Image(systemName: "questionmark.circle.fill")
+                        .font(.title3)
+                        .symbolRenderingMode(.hierarchical)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Server password help")
+                .popover(isPresented: $isShowingPasswordHelp) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("If you set a password on your Mac server, copy that same password here.")
+                        Text("Leave empty when your server has no password.")
+                    }
+                    .padding(16)
+                    .frame(minWidth: 240)
+                }
+            }
+        }
+        .padding(.top, 4)
+    }
+
+    private var passwordBinding: Binding<String> {
+        Binding(
+            get: { store.password },
+            set: { store.send(.setPassword($0)) }
+        )
+    }
+
+    private var showClearButton: Bool {
+        store.password.isEmpty == false || store.hasStoredSecret
     }
 
     private var actionRow: some View {
@@ -136,7 +210,7 @@ struct ServerBackedSetupView: View {
         if simplified.isEmpty {
             return "No response from server."
         }
-        return "No response from server. \(simplified)"
+        return simplified
     }
 
     @ViewBuilder
