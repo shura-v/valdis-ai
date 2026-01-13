@@ -30,11 +30,11 @@ struct AboutView: View {
                     Button {
                         copyVersionAndBuild(info: info)
                     } label: {
-                        Image(systemName: "doc.on.doc")
+                        Text("Copy diagnostics")
                     }
                     #if os(macOS)
                         .buttonStyle(.borderless)
-                        .help("Copy version and build")
+                        .help("Copy diagnostics")
                     #endif
                 }
                 Text(info.distributionLabel)
