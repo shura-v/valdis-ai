@@ -16,6 +16,7 @@ final class RealtimeRoutes: @unchecked Sendable {
         realtime.context.capabilitySessionRegistry
     }
     private let logger = Logger(label: "RealtimeRoutes")
+    private let serverPasswordRef = RealtimeServerPassword.keychainRef
     @MainActor private var processedItemRequestIDs: [UUID: Set<UUID>] = [:]
     @MainActor private var processedResponseRequestIDs: [UUID: Set<UUID>] = [:]
     @MainActor private var pendingItemChunks: [UUID: ConversationItemsChunk] = [:]
@@ -143,6 +144,29 @@ final class RealtimeRoutes: @unchecked Sendable {
                 "activeConnections": .stringConvertible(activeConnections)
             ]
         )
+    }
+
+    func authorize(request: Request, ws: WebSocket) -> Bool {
+        guard
+            let stored = currentServerPassword()?.trimmingCharacters(in: .whitespacesAndNewlines),
+            stored.isEmpty == false
+        else {
+            return true
+        }
+
+        guard let provided = bearerToken(from: request) else {
+            logger.warning("Rejecting realtime connection: missing password header")
+            _ = ws.close(code: .policyViolation)
+            return false
+        }
+
+        guard timingSafeEquals(provided, stored) else {
+            logger.warning("Rejecting realtime connection: invalid password")
+            _ = ws.close(code: .policyViolation)
+            return false
+        }
+
+        return true
     }
 
     func handleInbound(text: String, ws: WebSocket, clientId: UUID) async {
@@ -1387,5 +1411,34 @@ private enum RealtimeRoutesError: LocalizedError {
         case let .providerMismatch(expected, actual):
             return "Active LLM provider changed (expected \(expected.uuidString), received \(actual.uuidString))."
         }
+    }
+}
+
+private extension RealtimeRoutes {
+    func currentServerPassword() -> String? {
+        try? SecretRepo.shared.get(for: serverPasswordRef)
+    }
+
+    func bearerToken(from request: Request) -> String? {
+        if let bearer = request.headers.bearerAuthorization?.token,
+           let normalized = HTTPAuth.normalizeBearer(bearer) {
+            return normalized
+        }
+        if let raw = request.headers.first(name: .authorization),
+           let normalized = HTTPAuth.normalizeBearer(raw) {
+            return normalized
+        }
+        return nil
+    }
+
+    func timingSafeEquals(_ lhs: String, _ rhs: String) -> Bool {
+        let left = Array(lhs.utf8)
+        let right = Array(rhs.utf8)
+        guard left.count == right.count else { return false }
+        var result: UInt8 = 0
+        for idx in left.indices {
+            result |= left[idx] ^ right[idx]
+        }
+        return result == 0
     }
 }

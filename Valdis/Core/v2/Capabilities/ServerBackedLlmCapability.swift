@@ -419,8 +419,12 @@ private extension ServerBackedLlmCapability {
         case .connected:
             break
 
-        case .disconnected:
-            await failAll(error: ProviderError.operationFailed("Provider disconnected"))
+        case .disconnected(let disconnection):
+            let trimmed = disconnection.reason?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let reason = (trimmed?.isEmpty == false)
+                ? "Provider disconnected: \(trimmed!)"
+                : "Provider disconnected"
+            await failAll(error: ProviderError.operationFailed(reason))
 
         case let .providerTagsResponse(response):
             guard let requestID = UUID(uuidString: response.requestID) else { return }

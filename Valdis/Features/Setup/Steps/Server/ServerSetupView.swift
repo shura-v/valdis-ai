@@ -12,6 +12,8 @@ import SwiftUI
 struct ServerSetupView: View {
     @ObservedObject private var store: StoreOf<ServerSetupFeature>
     @State private var isShowingLocalTailscaleHelp = false
+    @State private var isShowingPasswordHelp = false
+    @State private var isShowingRotateAlert = false
 
     init(
         store: StoreOf<ServerSetupFeature>
@@ -27,6 +29,14 @@ struct ServerSetupView: View {
         .task {
             await store.send(.task).finish()
         }
+        .alert("Rotate server password?", isPresented: $isShowingRotateAlert) {
+            Button("Cancel", role: .cancel) {}
+            Button("Rotate", role: .destructive) {
+                store.send(.applyChanges)
+            }
+        } message: {
+            Text("This will disconnect all currently connected devices.")
+        }
     }
 
     private var localForm: some View {
@@ -37,84 +47,188 @@ struct ServerSetupView: View {
                 }
                 .toggleStyle(.switch)
 
-                LabeledContent {
-                    HStack() {
-                        TextField("", text: portBinding)
-                            .submitLabel(.done)
-                            #if os(iOS)
-                                .keyboardType(.numberPad)
-                            #endif
+                portField
 
-                        if store.localPort != store.defaultLocalPortString {
-                            Button("Set default") {
-                                store.send(.setLocalPort(store.defaultLocalPortString))
-                            }
-                            .font(.caption)
-                            .controlSize(.small)
-                            .foregroundStyle(.secondary)
-                            .padding(.trailing, 4)
-                        }
-                    }
-                } label: {
-                    HStack(spacing: 6) {
-                        Text("Port")
-
-                        Button {
-                            isShowingLocalTailscaleHelp.toggle()
-                        } label: {
-                            Image(systemName: "questionmark.circle.fill")
-                                .font(.title3)
-                                .symbolRenderingMode(.hierarchical)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Tailscale serve help")
-                        .help(store.remoteHelpCommand)
-                        .popover(isPresented: $isShowingLocalTailscaleHelp) {
-                            VStack(alignment: .leading, spacing: 12) {
-                                Text("Expose your local \(AppEnvironment.shared.appName) server via HTTPS with Tailscale Serve.")
-                                    .font(.headline)
-
-                                Text(store.remoteHelpCommand)
-                                    .font(.system(.body, design: .monospaced))
-                                    .textSelection(.enabled)
-
-                                Button {
-                                    copyToPasteboard(store.remoteHelpCommand)
-                                    isShowingLocalTailscaleHelp = false
-                                } label: {
-                                    Label("Copy command", systemImage: "doc.on.doc")
-                                }
-                                .buttonStyle(.borderedProminent)
-                            }
-                            .padding(16)
-                            .frame(minWidth: 260)
-                        }
-                    }
-                }
+                passwordField
 
                 HStack(spacing: 8) {
                     localStatusIndicator
 
                     Spacer()
 
-                    Button("Apply") { store.send(.applyChanges) }
+                    Button("Apply") { handleApplyTapped() }
                         .buttonStyle(.borderedProminent)
                         .keyboardShortcut(.defaultAction)
                         .disabled(!store.canSubmitLocalChanges)
                 }
                 .animation(.easeInOut(duration: 0.2), value: store.connectionView.status)
             } footer: {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("We recommend Tailscale to access your \(AppEnvironment.shared.appName) server from iPhone, iPad or another Mac.")
-                        .foregroundStyle(.secondary)
-                    Text("Protect it with a zero-config VPN that’s secure, encrypted, and easy to use.")
-                        .foregroundStyle(.secondary)
-                    Link("Download Tailscale", destination: URL(string: "https://tailscale.com/download")!)
+                if store.isServerEnabled {
+                    VStack(alignment: .leading, spacing: 8) {
+                        footerTailscale
+                        footerOther
+                    }
                 }
-
             }
         }
         .styledForm()
+    }
+
+    private var footerTailscale: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Tailscale")
+                .font(.caption)
+                .fontWeight(.bold)
+                .foregroundStyle(.secondary)
+            Text(
+                "We recommend Tailscale to access your \(AppEnvironment.shared.appName) server from your iPhone, iPad, or another Mac."
+            )
+            .foregroundStyle(.secondary)
+            Text("Protect it with a zero-config VPN that’s secure, encrypted, and easy to use.")
+                .foregroundStyle(.secondary)
+            HStack(spacing: 8) {
+                Text(
+                    "Expose your local \(AppEnvironment.shared.appName) server via HTTPS with Tailscale Serve."
+                )
+                .foregroundStyle(.secondary)
+                Button {
+                    copyToPasteboard(store.remoteHelpCommand)
+                } label: {
+                    Image(systemName: "doc.on.doc")
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Copy Tailscale serve command")
+            }
+            Link("Tailscale setup guide", destination: URL(string: "https://valdis.app/tailscale")!)
+                .font(.footnote)
+        }
+    }
+
+    private var footerOther: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Other options")
+                .font(.caption)
+                .fontWeight(.bold)
+                .foregroundStyle(.secondary)
+            HStack(spacing: 2) {
+                Text("Valdis server runs on localhost:")
+                    .foregroundStyle(.secondary)
+                Text(verbatim: "127.0.0.1:\(store.appliedServerPort)")
+                    .font(.system(.footnote, design: .monospaced))
+                    .foregroundStyle(.secondary)
+            }
+            Text("To access it from your iPhone, iPad, or another Mac, expose this endpoint on your network using any method you prefer.")
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private var portField: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                TextField("Port", text: portBinding)
+                    .submitLabel(.done)
+                    #if os(iOS)
+                        .keyboardType(.numberPad)
+                    #endif
+
+                if store.localPort != store.defaultLocalPortString {
+                    Button("Set default") {
+                        store.send(.setLocalPort(store.defaultLocalPortString))
+                    }
+                    .font(.caption)
+                    .controlSize(.small)
+                    .foregroundStyle(.secondary)
+                    .padding(.trailing, 4)
+                }
+
+                Button {
+                    isShowingLocalTailscaleHelp.toggle()
+                } label: {
+                    Image(systemName: "questionmark.circle.fill")
+                        .font(.title3)
+                        .symbolRenderingMode(.hierarchical)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Tailscale serve help")
+                .help(store.remoteHelpCommand)
+                .popover(isPresented: $isShowingLocalTailscaleHelp) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text(
+                            "Expose your local \(AppEnvironment.shared.appName) server via HTTPS with Tailscale Serve."
+                        )
+                        .font(.headline)
+
+                        Text(store.remoteHelpCommand)
+                            .font(.system(.body, design: .monospaced))
+                            .textSelection(.enabled)
+
+                        Button {
+                            copyToPasteboard(store.remoteHelpCommand)
+                            isShowingLocalTailscaleHelp = false
+                        } label: {
+                            Label("Copy command", systemImage: "doc.on.doc")
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+                    .padding(16)
+                    .frame(minWidth: 260)
+                }
+            }
+        }
+    }
+
+    private var passwordField: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                SecureField("Server password (optional)", text: passwordBinding)
+                    .privacySensitive()
+                    #if !os(macOS)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled(true)
+                    #endif
+
+                if showClearButton {
+                    Button {
+                        store.send(.setLocalPassword(""))
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Clear password")
+                }
+
+                Button("Generate") {
+                    store.send(.generatePassword)
+                }
+                .buttonStyle(.bordered)
+
+                if showCopyButton {
+                    Button("Copy") {
+                        copyToPasteboard(store.appliedPassword)
+                    }
+                    .buttonStyle(.bordered)
+                }
+
+                Button {
+                    isShowingPasswordHelp.toggle()
+                } label: {
+                    Image(systemName: "questionmark.circle.fill")
+                        .font(.title3)
+                        .symbolRenderingMode(.hierarchical)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Server password help")
+                .popover(isPresented: $isShowingPasswordHelp) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Optional. Adds an extra lock on top of Tailscale.")
+                        Text("If your Tailscale network is private (only your devices), you can leave it empty.")
+                    }
+                    .padding(16)
+                    .frame(minWidth: 260)
+                }
+            }
+        }
     }
 
     private var serverEnabledBinding: Binding<Bool> {
@@ -135,13 +249,53 @@ struct ServerSetupView: View {
         )
     }
 
+    private var passwordBinding: Binding<String> {
+        Binding(
+            get: { store.localPassword },
+            set: { newValue in
+                store.send(.setLocalPassword(newValue))
+            }
+        )
+    }
+
+    private var showClearButton: Bool {
+        store.localPassword.isEmpty == false || store.appliedPassword.isEmpty == false
+    }
+
+    private var showCopyButton: Bool {
+        store.appliedPassword.isEmpty == false
+    }
+
+    private func handleApplyTapped() {
+        let hasExistingPassword = store.appliedPassword.isEmpty == false
+        let passwordChanged = store.localPassword != store.appliedPassword
+        if hasExistingPassword && passwordChanged {
+            isShowingRotateAlert = true
+            return
+        }
+        store.send(.applyChanges)
+    }
+
     @ViewBuilder
     private var localStatusIndicator: some View {
         switch store.connectionView.status {
         case .idle:
-            Label("Server is stopped", systemImage: "pause.circle.fill")
-                .foregroundStyle(.secondary)
+            if let primary = localPrimaryErrorText {
+                VStack(alignment: .leading, spacing: 4) {
+                    Label(primary, systemImage: "xmark.octagon.fill")
+                        .foregroundStyle(.red)
+                    if let detail = localDetailedErrorText {
+                        Text(detail)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                }
                 .contentTransition(.opacity)
+            } else {
+                Label("Server is stopped", systemImage: "pause.circle.fill")
+                    .foregroundStyle(.secondary)
+                    .contentTransition(.opacity)
+            }
         case .connecting:
             HStack(spacing: 6) {
                 ProgressView()
@@ -182,7 +336,9 @@ struct ServerSetupView: View {
 
     private var footer: some View {
         SetupFooterView {
-            SetupFooterText("This Mac will host the local \(AppEnvironment.shared.appName) brain, so your iPhone or another Mac can talk to it directly — no cloud needed.")
+            SetupFooterText(
+                "This Mac will host the local \(AppEnvironment.shared.appName) brain, so your iPhone or another Mac can talk to it directly — no cloud needed."
+            )
         }
     }
 
@@ -220,9 +376,11 @@ struct ServerSetupView: View {
         if error.domain == "NIOCore.IOError" || error.domain == NSPOSIXErrorDomain {
             switch error.code {
             case Int(EADDRINUSE):
-                return "Port \(currentPort) is already in use. Quit the other \(AppEnvironment.shared.appName) instance or change the port."
+                return
+                    "Port \(currentPort) is already in use. Quit the other \(AppEnvironment.shared.appName) instance or change the port."
             case Int(EPERM):
-                return "Operation not permitted for port \(currentPort). Try a port above 1024 or adjust permissions/firewall."
+                return
+                    "Operation not permitted for port \(currentPort). Try a port above 1024 or adjust permissions/firewall."
             case Int(EACCES):
                 return "Permission denied for port \(currentPort). Try a port above 1024."
             case Int(ECONNREFUSED):

@@ -326,13 +326,28 @@ private extension ServerBackedWebSocketConnection {
         let wasConnected = isConnected
         isConnected = false
         let closeContext = makeCloseContext(for: task, error: error)
+        var resolvedWillRetry = willRetry
+        if let code = closeContext.closeCode,
+           code == Int(URLSessionWebSocketTask.CloseCode.policyViolation.rawValue)
+        {
+            shouldReconnect = false
+            resolvedWillRetry = false
+        }
         if wasConnected {
             await recordPendingBlocksOnDisconnect(context: closeContext)
         }
         logger.error("WebSocket receive failed", metadata: ["error": .string(String(describing: error))])
+        let friendlyReason: String?
+        if let code = closeContext.closeCode,
+           code == Int(URLSessionWebSocketTask.CloseCode.policyViolation.rawValue)
+        {
+            friendlyReason = "Server password rejected. Check the password in Settings."
+        } else {
+            friendlyReason = closeContext.closeReason
+        }
         let disconnection = RealtimeSessionDisconnection(
-            reason: closeContext.closeReason ?? closeContext.errorDescription ?? error.localizedDescription,
-            willRetry: willRetry
+            reason: friendlyReason ?? closeContext.errorDescription ?? error.localizedDescription,
+            willRetry: shouldReconnect && resolvedWillRetry
         )
         eventContinuation?.yield(.disconnected(disconnection))
     }
