@@ -205,6 +205,10 @@ private final actor WhisperTranscriberRuntime {
             activeTranscriber = nil
         }
 
+        #if os(iOS)
+            await resetAudioSession()
+        #endif
+
         languageCode = nil
     }
 
@@ -271,6 +275,22 @@ private final actor WhisperTranscriberRuntime {
                 )
                 context.continuation.yield(.error(error))
                 await stopRecording()
+            }
+        }
+    #endif
+
+    #if os(iOS)
+        private func resetAudioSession() async {
+            let session = AVAudioSession.sharedInstance()
+            do {
+                try session.setActive(false, options: [.notifyOthersOnDeactivation])
+                try session.setCategory(.soloAmbient, mode: .default, options: [])
+                logger.debug("Audio session deactivated after transcription stop")
+            } catch {
+                logger.warning(
+                    "Failed to deactivate audio session after transcription stop",
+                    metadata: ["error": .string(String(describing: error))]
+                )
             }
         }
     #endif

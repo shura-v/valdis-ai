@@ -5,25 +5,29 @@ import Logging
 final actor AppleTtsCapability: TtsCapability {
     struct SpeechService: Sendable {
         var listVoices: @Sendable () async throws -> [TTSVoice]
-        var startSynthesis: @Sendable (
-            _ request: TtsSynthesisRequest,
-            _ onEvent: @escaping @Sendable (TtsPlaybackStreamEvent) -> Void
-        ) async throws -> Void
-        var cancelSynthesis: @Sendable (
-            _ id: UUID,
-            _ onEvent: @escaping @Sendable (TtsPlaybackStreamEvent) -> Void
-        ) async -> Void
-
-        init(
-            listVoices: @escaping @Sendable () async throws -> [TTSVoice],
-            startSynthesis: @escaping @Sendable (
+        var startSynthesis:
+            @Sendable (
                 _ request: TtsSynthesisRequest,
                 _ onEvent: @escaping @Sendable (TtsPlaybackStreamEvent) -> Void
-            ) async throws -> Void,
-            cancelSynthesis: @escaping @Sendable (
+            ) async throws -> Void
+        var cancelSynthesis:
+            @Sendable (
                 _ id: UUID,
                 _ onEvent: @escaping @Sendable (TtsPlaybackStreamEvent) -> Void
             ) async -> Void
+
+        init(
+            listVoices: @escaping @Sendable () async throws -> [TTSVoice],
+            startSynthesis:
+                @escaping @Sendable (
+                    _ request: TtsSynthesisRequest,
+                    _ onEvent: @escaping @Sendable (TtsPlaybackStreamEvent) -> Void
+                ) async throws -> Void,
+            cancelSynthesis:
+                @escaping @Sendable (
+                    _ id: UUID,
+                    _ onEvent: @escaping @Sendable (TtsPlaybackStreamEvent) -> Void
+                ) async -> Void
         ) {
             self.listVoices = listVoices
             self.startSynthesis = startSynthesis
@@ -91,8 +95,8 @@ final actor AppleTtsCapability: TtsCapability {
     }
 }
 
-private extension AppleTtsCapability {
-    func performListVoices(_ request: TtsModelListRequest) async throws {
+extension AppleTtsCapability {
+    fileprivate func performListVoices(_ request: TtsModelListRequest) async throws {
         try Task.checkCancellation()
         do {
             let voices = try await service.listVoices()
@@ -103,14 +107,14 @@ private extension AppleTtsCapability {
                 "Failed to list Apple TTS voices",
                 metadata: [
                     "providerKind": .string(snapshot.kind.rawValue),
-                    "error": .string(String(describing: error))
+                    "error": .string(String(describing: error)),
                 ]
             )
             throw error
         }
     }
 
-    func performStartSynthesis(_ request: TtsSynthesisRequest) async throws {
+    fileprivate func performStartSynthesis(_ request: TtsSynthesisRequest) async throws {
         try Task.checkCancellation()
         let resolvedRequest = resolveRequestForSynthesis(request)
         let eventHandler = makePlaybackEventHandler()
@@ -122,20 +126,20 @@ private extension AppleTtsCapability {
                 metadata: [
                     "providerKind": .string(snapshot.kind.rawValue),
                     "error": .string(String(describing: error)),
-                    "synthesisID": .string(request.synthesisID.uuidString)
+                    "synthesisID": .string(request.synthesisID.uuidString),
                 ]
             )
             throw error
         }
     }
 
-    func performCancelSynthesis(_ cancellation: TtsSynthesisCancellation) async throws {
+    fileprivate func performCancelSynthesis(_ cancellation: TtsSynthesisCancellation) async throws {
         try Task.checkCancellation()
         let eventHandler = makePlaybackEventHandler()
         await service.cancelSynthesis(cancellation.synthesisID, eventHandler)
     }
 
-    func install(continuation: AsyncStream<TtsSessionEvent>.Continuation) {
+    fileprivate func install(continuation: AsyncStream<TtsSessionEvent>.Continuation) {
         let token = UUID()
         continuationToken = token
         self.continuation = continuation
@@ -145,7 +149,7 @@ private extension AppleTtsCapability {
                 await handleTermination(for: token)
             }
         }
-        
+
         if hasEmittedConnected == false {
             continuation.yield(.connected)
             hasEmittedConnected = true
@@ -160,7 +164,7 @@ private extension AppleTtsCapability {
         }
     }
 
-    func emit(_ event: TtsSessionEvent) {
+    fileprivate func emit(_ event: TtsSessionEvent) {
         if let continuation {
             continuation.yield(event)
             return
@@ -172,7 +176,7 @@ private extension AppleTtsCapability {
         }
     }
 
-    func handleTermination(for token: UUID) {
+    fileprivate func handleTermination(for token: UUID) {
         guard token == continuationToken else { return }
         continuation = nil
         continuationToken = nil
@@ -181,7 +185,7 @@ private extension AppleTtsCapability {
         pendingEvents.removeAll(keepingCapacity: true)
     }
 
-    func resolveRequestForSynthesis(_ request: TtsSynthesisRequest) -> TtsSynthesisRequest {
+    fileprivate func resolveRequestForSynthesis(_ request: TtsSynthesisRequest) -> TtsSynthesisRequest {
         guard request.modelID.isEmpty == false else { return request }
 
         let normalizedParams: TTSParams?
@@ -208,7 +212,7 @@ private extension AppleTtsCapability {
         )
     }
 
-    func makePlaybackEventHandler() -> @Sendable (TtsPlaybackStreamEvent) -> Void {
+    fileprivate func makePlaybackEventHandler() -> @Sendable (TtsPlaybackStreamEvent) -> Void {
         { [weak self] event in
             Task { [weak self] in
                 await self?.emitPlaybackEvent(event)
@@ -216,7 +220,7 @@ private extension AppleTtsCapability {
         }
     }
 
-    func emitPlaybackEvent(_ event: TtsPlaybackStreamEvent) {
+    fileprivate func emitPlaybackEvent(_ event: TtsPlaybackStreamEvent) {
         switch event.event {
         case .started:
             startAmplitudePump()
@@ -226,14 +230,14 @@ private extension AppleTtsCapability {
         emit(.playback(event))
     }
 
-    func startAmplitudePump() {
+    fileprivate func startAmplitudePump() {
         amplitudeTask?.cancel()
         amplitudeTask = Task { [weak self] in
             var level: Double = 0.5
             var target: Double = 0.5
 
             while Task.isCancelled == false {
-                target = Double.random(in: 0.25 ... 0.9)
+                target = Double.random(in: 0.25...0.9)
                 level = 0.6 * level + 0.4 * target
 
                 await self?.emit(.amplitude(level))
@@ -243,7 +247,7 @@ private extension AppleTtsCapability {
         }
     }
 
-    func stopAmplitudePump(sendTrailingZero: Bool) {
+    fileprivate func stopAmplitudePump(sendTrailingZero: Bool) {
         amplitudeTask?.cancel()
         amplitudeTask = nil
         guard sendTrailingZero else { return }
@@ -277,6 +281,7 @@ extension AppleTtsCapability.SpeechService {
 
 private actor AppleTtsPlaybackRegistry {
     static let shared = AppleTtsPlaybackRegistry()
+    private let logger = Logger(label: "Capabilities.AppleTtsPlaybackRegistry")
 
     private struct PlaybackEntry: @unchecked Sendable {
         let id: UUID
@@ -345,7 +350,7 @@ private actor AppleTtsPlaybackRegistry {
     ) async {
         _ = onEvent
         guard let entry = activePlayback,
-              entry.id == id
+            entry.id == id
         else { return }
         await stopActivePlaybackIfNeeded()
     }
@@ -380,13 +385,15 @@ private actor AppleTtsPlaybackRegistry {
             entry.playback.stop()
         }
         await entry.eventsTask.value
+        await deactivateAudioSessionIfNeeded()
     }
 
     private func finishActivePlayback(id: UUID) async {
         guard let entry = activePlayback,
-              entry.id == id
+            entry.id == id
         else { return }
         activePlayback = nil
+        await deactivateAudioSessionIfNeeded()
     }
 
     private func emit(
@@ -394,5 +401,22 @@ private actor AppleTtsPlaybackRegistry {
         onEvent: @escaping @Sendable (TtsPlaybackStreamEvent) -> Void
     ) {
         onEvent(event)
+    }
+
+    private func deactivateAudioSessionIfNeeded() async {
+        #if os(iOS)
+            await MainActor.run {
+                let session = AVAudioSession.sharedInstance()
+                do {
+                    try session.setActive(false, options: [.notifyOthersOnDeactivation])
+                    logger.debug("Audio session deactivated after TTS playback")
+                } catch {
+                    logger.warning(
+                        "Failed to deactivate audio session after TTS playback",
+                        metadata: ["error": .string(String(describing: error))]
+                    )
+                }
+            }
+        #endif
     }
 }
