@@ -1,6 +1,9 @@
 import ComposableArchitecture
 import Foundation
 import Logging
+#if os(iOS)
+import UIKit
+#endif
 
 @Reducer
 struct ChatAudioFeature {
@@ -19,6 +22,7 @@ struct ChatAudioFeature {
         var languageCode: String? = AppSettingsFeature.defaultLanguageCode()
         var isPausedForPlayback = false
         var lastTranscriptMessage: String?
+        var resumeRecordingAfterLifecycle = false
 
         struct RecordingContext: Equatable, Sendable {
             var intentID: UUID?
@@ -45,6 +49,8 @@ struct ChatAudioFeature {
         case stopTapped
         case stopCompleted
         case transcriptionEvent(TranscriptionEvent)
+        case appWillResignActive
+        case appDidBecomeActive
         case delegate(DelegateAction)
         case activeConversationChanged(UUID?)
         case pauseForPlayback
@@ -73,6 +79,7 @@ struct ChatAudioFeature {
         case transcription
         case language
         case autoSubmit
+        case appLifecycle
     }
 
     var body: some ReducerOf<Self> {
@@ -86,7 +93,8 @@ struct ChatAudioFeature {
                 return .merge(
                     observeSetupSnapshot(),
                     observeSessionState(),
-                    observeLanguage()
+                    observeLanguage(),
+                    observeAppLifecycle()
                 )
 
             case .onDisappear:
@@ -97,6 +105,7 @@ struct ChatAudioFeature {
                 state.error = nil
                 state.isPreparing = false
                 state.isPausedForPlayback = false
+                state.resumeRecordingAfterLifecycle = false
                 clearRecordingIntent(&state)
                 let transcriptionID = state.activeTranscriptionID
                 state.activeTranscriptionID = nil
@@ -106,6 +115,7 @@ struct ChatAudioFeature {
                     .cancel(id: CancelID.language),
                     .cancel(id: CancelID.transcription),
                     .cancel(id: CancelID.autoSubmit),
+                    .cancel(id: CancelID.appLifecycle),
                     teardownTranscriptionOnDisappear(transcriptionID: transcriptionID)
                 )
 
@@ -239,6 +249,49 @@ struct ChatAudioFeature {
             case .transcriptionEvent:
                 return .none
 
+            case .appWillResignActive:
+                return stopRecordingForLifecycle(&state)
+
+            case .appDidBecomeActive:
+                guard state.resumeRecordingAfterLifecycle else { return .none }
+                state.resumeRecordingAfterLifecycle = false
+                guard state.hasSetupIssue == false else {
+                    state.error = state.setupIssueMessage ?? "Configure speech recognition in Setup."
+                    return .none
+                }
+                guard let sessionState = state.sessionState else {
+                    state.error = "Speech session unavailable."
+                    return .none
+                }
+                guard sessionState.phase == .connected else {
+                    state.error = "Speech session is not connected."
+                    return .none
+                }
+                guard sessionState.provider?.kind == .whisper else {
+                    state.error = "Unsupported STT provider."
+                    return .none
+                }
+                state.error = nil
+                state.previewText = ""
+                state.isPreparing = true
+                state.isPausedForPlayback = false
+                let intentID = uuid.next()
+                state.recording.intentID = intentID
+                state.recording.key = Self.makeRecordingKey(for: state)
+                guard let key = state.recording.key, key.intentID == intentID else {
+                    state.isPreparing = false
+                    state.recording.intentID = nil
+                    return .none
+                }
+                let transcriptionID = uuid.next()
+                state.activeTranscriptionID = transcriptionID
+                let language = state.languageCode?.nonEmpty
+                return startRecording(
+                    sessionState: sessionState,
+                    transcriptionID: transcriptionID,
+                    languageCode: language
+                )
+
             case let .delegate(.sendMessage(message)):
                 logger.info("Forwarding transcript", metadata: ["length": "\(message.count)"])
                 return .none
@@ -351,6 +404,38 @@ private extension ChatAudioFeature {
             }
         }
         .cancellable(id: CancelID.language, cancelInFlight: true)
+    }
+
+    func observeAppLifecycle() -> Effect<Action> {
+        #if os(iOS)
+            .run { send in
+                let center = NotificationCenter.default
+                let resignSequence = center.notifications(
+                    named: UIApplication.willResignActiveNotification
+                )
+                let activeSequence = center.notifications(
+                    named: UIApplication.didBecomeActiveNotification
+                )
+                await withTaskGroup(of: Void.self) { group in
+                    group.addTask {
+                        for await _ in resignSequence {
+                            guard Task.isCancelled == false else { break }
+                            await send(.appWillResignActive)
+                        }
+                    }
+                    group.addTask {
+                        for await _ in activeSequence {
+                            guard Task.isCancelled == false else { break }
+                            await send(.appDidBecomeActive)
+                        }
+                    }
+                    await group.waitForAll()
+                }
+            }
+            .cancellable(id: CancelID.appLifecycle, cancelInFlight: true)
+        #else
+            return .none
+        #endif
     }
 
     func updateRecordingKeyIfNeeded(
@@ -590,6 +675,7 @@ private extension ChatAudioFeature {
         state.previewText = ""
         state.error = nil
         state.isPreparing = false
+        state.resumeRecordingAfterLifecycle = true
         let transcriptionID = state.activeTranscriptionID
         state.activeTranscriptionID = nil
         clearRecordingIntent(&state)
@@ -623,6 +709,28 @@ private extension ChatAudioFeature {
         state.recording.intentID = nil
         state.recording.key = nil
         state.isPausedForPlayback = false
+    }
+
+    func stopRecordingForLifecycle(_ state: inout State) -> Effect<Action> {
+        guard state.recording.isRecording else { return .none }
+        logger.info(
+            "Stopping transcription due to app resigning active",
+            metadata: ["transcriptionId": .string(state.activeTranscriptionID?.uuidString ?? "nil")]
+        )
+        let transcriptionID = state.activeTranscriptionID
+        state.resumeRecordingAfterLifecycle = true
+        state.recording.intentID = nil
+        state.previewText = ""
+        state.error = nil
+        state.isPreparing = false
+        state.isPausedForPlayback = false
+        state.activeTranscriptionID = nil
+        clearRecordingIntent(&state)
+        return .merge(
+            .cancel(id: CancelID.autoSubmit),
+            .cancel(id: CancelID.transcription),
+            endTranscription(transcriptionID)
+        )
     }
 
 }

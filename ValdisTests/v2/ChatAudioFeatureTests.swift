@@ -86,6 +86,75 @@ final class ChatAudioFeatureTests: XCTestCase {
         let calls = await capability.calls()
         XCTAssertEqual(calls.endIDs, [transcriptionID])
     }
+
+    func testLifecycleStopCancelsAndResumesRecording() async throws {
+        let initialTranscriptionID = UUID()
+        let (store, capability) = try await makeStore(
+            transcriptionID: initialTranscriptionID,
+            isPaused: false,
+            isRecording: true
+        )
+
+        await store.send(.appWillResignActive) {
+            $0.resumeRecordingAfterLifecycle = true
+            $0.recording.intentID = nil
+            $0.recording.key = nil
+            $0.previewText = ""
+            $0.error = nil
+            $0.isPreparing = false
+            $0.isPausedForPlayback = false
+            $0.activeTranscriptionID = nil
+        }
+        await store.receive(.stopCompleted)
+
+        await store.send(.appDidBecomeActive) {
+            let intentID = UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
+            let transcriptionID = intentID
+            let sttChannel = $0.sttSnapshot.channels[.stt]
+            $0.resumeRecordingAfterLifecycle = false
+            $0.recording.intentID = intentID
+            $0.recording.key = ChatAudioFeature.RecordingKey(
+                intentID: intentID,
+                sttChannel: sttChannel,
+                languageCode: $0.languageCode?.nonEmpty,
+                conversationID: nil
+            )
+            $0.activeTranscriptionID = transcriptionID
+            $0.isPreparing = true
+            $0.previewText = ""
+            $0.error = nil
+            $0.isPausedForPlayback = false
+        }
+        await store.finish()
+
+        let calls = await capability.calls()
+        XCTAssertTrue(calls.endIDs.contains(initialTranscriptionID))
+        XCTAssertEqual(calls.startIDs.count, 2)
+        XCTAssertEqual(calls.startIDs.first, initialTranscriptionID)
+        let resumedTranscriptionID = try XCTUnwrap(store.state.activeTranscriptionID)
+        XCTAssertEqual(calls.startIDs.last, resumedTranscriptionID)
+        XCTAssertTrue(calls.pauseIDs.isEmpty)
+        XCTAssertTrue(calls.resumeIDs.isEmpty)
+    }
+
+    func testLifecycleNoAutoResumeWhenNotRecording() async throws {
+        let transcriptionID = UUID()
+        let (store, capability) = try await makeStore(
+            transcriptionID: transcriptionID,
+            isPaused: false,
+            isRecording: false
+        )
+
+        await store.send(.appWillResignActive)
+        await store.send(.appDidBecomeActive)
+        await store.finish()
+
+        let calls = await capability.calls()
+        XCTAssertEqual(calls.startIDs, [transcriptionID])
+        XCTAssertTrue(calls.endIDs.isEmpty)
+        XCTAssertTrue(calls.pauseIDs.isEmpty)
+        XCTAssertTrue(calls.resumeIDs.isEmpty)
+    }
 }
 
 private extension ChatAudioFeatureTests {
@@ -139,9 +208,29 @@ private extension ChatAudioFeatureTests {
             )
         }
         state.isPausedForPlayback = isPaused
+        state.sttSnapshot = SetupAggregator.Snapshot(
+            channels: [
+                .stt: SetupAggregator.CapabilityChannels(
+                    kind: .stt,
+                    session: sessionState,
+                    resourceID: "preferred",
+                    resource: .ok,
+                    params: .ok
+                )
+            ]
+        )
+        var capabilityStoreState = CapabilityStore.State()
+        let selection = RoleSelectionRecord(
+            capability: .stt,
+            instanceId: snapshot.id,
+            resourceID: "preferred",
+            paramsJSON: Data(),
+            updatedAt: Date()
+        )
+        capabilityStoreState.setSelection(selection, for: .stt)
+        capabilityStoreState.setProviders([snapshot], for: .stt)
 
         let testClock = TestClock()
-
         let store = TestStore(initialState: state) {
             ChatAudioFeature()
         } withDependencies: { dependencies in
@@ -163,7 +252,7 @@ private extension ChatAudioFeatureTests {
             dependencies.capabilityStoreDependency = CapabilityStoreDependency(
                 resolve: {
                     @MainActor in
-                    Store(initialState: CapabilityStore.State()) {
+                    Store(initialState: capabilityStoreState) {
                         Reduce { _, _ in .none }
                     }
                 }

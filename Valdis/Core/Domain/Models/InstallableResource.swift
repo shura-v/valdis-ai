@@ -27,7 +27,7 @@ import Foundation
     var capabilityRaw: String = Capability.stt.rawValue
     var providerKindRaw: String = ProviderKind.whisper.rawValue
     var resourceID: String = ""       // канонический id варианта
-    var localPath: String = ""        // "" = нет
+    var localPath: String = ""        // "" = нет; относительный путь от App Support
     var sizeBytes: Int64 = 0
     var metadataJSON: Data = Data()
     var updatedAt: Date = Date.init()
@@ -84,14 +84,39 @@ import Foundation
     /// Set local path from a URL.
     /// Calls `touch()` after updating.
     func setLocalPath(url: URL) {
-        self.localPath = url.path
+        let candidateURL = url.standardizedFileURL.resolvingSymlinksInPath()
+        let baseURL = Self.ensureBaseURL(capability: capability, providerKind: providerKind)
+            .standardizedFileURL
+            .resolvingSymlinksInPath()
+        let candidateComponents = candidateURL.pathComponents
+        let baseComponents = baseURL.pathComponents
+
+        if candidateComponents.count >= baseComponents.count,
+            candidateComponents.starts(with: baseComponents)
+        {
+            let remainingComponents = candidateComponents.dropFirst(baseComponents.count)
+            if remainingComponents.isEmpty {
+                // Path points exactly to base; keep absolute to avoid empty relative.
+                self.localPath = candidateURL.path
+            } else {
+                let relativePath = remainingComponents.joined(separator: "/")
+                self.localPath = relativePath
+            }
+        } else {
+            // Fallback for paths outside our base; keep absolute so legacy entries remain accessible.
+            self.localPath = candidateURL.path
+        }
         self.touch()
     }
 
     /// Returns a URL built from the stored `localPath`.
     func getLocalUrl() -> URL? {
         guard !localPath.isEmpty else { return nil }
-        return URL(fileURLWithPath: localPath)
+        if localPath.hasPrefix("/") {
+            return URL(fileURLWithPath: localPath)
+        }
+        let base = Self.ensureBaseURL(capability: capability, providerKind: providerKind)
+        return base.appendingPathComponent(localPath, isDirectory: false)
     }
 
     /// Update `sizeBytes` from the current `localPath` and return the new value.

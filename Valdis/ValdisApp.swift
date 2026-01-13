@@ -625,8 +625,12 @@ struct RealValdisApp: App {
                         alertStore: alertStore
                     )
                     .frame(minWidth: 600, minHeight: 400)
+                    // .frame(width: 1280, height: 800 - 52)
                 }
             }
+            .defaultSize(width: 600, height: 400)
+            // .defaultSize(width: 1280, height: 800 - 52)
+            // .windowResizability(.contentSize)
             .commands {
                 AboutCommands(appName: appName)
             }
@@ -639,7 +643,11 @@ struct RealValdisApp: App {
                     )
                 }
                 .frame(minWidth: 600, minHeight: 620)
+                // .frame(minWidth: 1280, minHeight: 800 - 52 - 36)
             }
+            .defaultSize(width: 600, height: 620)
+            // .defaultSize(width: 1280, height: 800 - 52 - 36)
+            // .windowResizability(.contentSize)
             AboutScene(appName: appName)
         #else
             WindowGroup(appName, id: appIdentifier) {

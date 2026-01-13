@@ -1,3 +1,13 @@
+## 2026-01-14 09:00 – Audio wake/paths fixes
+- iOS audio UI now disables the idle timer only while recording or TTS is active (restores afterward), keeping the screen awake only when needed.
+- STT/TTS actors explicitly deactivate `AVAudioSession` after stopping playback/recording to avoid stuck audio sessions.
+- Installable resources store paths relative to App Support when possible, improving portability while preserving legacy absolute paths.
+
+## 2026-01-13 23:14 – Audio session and UI polish
+- Cleaned up audio session lifecycle with reset after stop and route change handling refinements.
+- Added idle timer handling on iOS transcription flows plus structured logging for route changes and errors.
+- Tweaked sizing/layout for chat audio UI elements to keep controls aligned.
+
 ## 2026-01-13 13:36 – Server password and conflict UX
 - Added optional server password enforced on websocket auth (policy violation for missing/invalid token) with client-facing “password rejected” messaging and test coverage.
 - Local server conflict handling now surfaces a failed status, auto-flips the toggle off, preserves the error until disable, and clears stale errors on successful reconnect.
