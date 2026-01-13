@@ -509,4 +509,124 @@ final class RealtimeServerFeatureTests: XCTestCase {
         await store.finish()
     }
 
+    func testConflictStatusResistsIdleAndDisconnecting() async {
+        let failure = RealtimeServerFeature.TransitionFailure(
+            domain: "RealtimeServerConfiguration",
+            code: 1,
+            message: "Disable local realtime server to use this provider.",
+            detail: "Select a local or HTTP provider before enabling the local realtime server."
+        )
+
+        let store = TestStore(initialState: RealtimeServerFeature.State()) {
+            RealtimeServerFeature()
+        }
+
+        await store.send(.connectionStatusChanged(.failed(failure, 11_303))) { state in
+            state.connectionView.status = .error
+            state.connectionView.lastAttemptPort = 11_303
+            state.connectionView.lastFailure = failure
+        }
+
+        // Simulate disconnecting + idle arriving after the failure; status/failure should stick.
+        await store.send(.connectionStatusChanged(.disconnecting(11_303)))
+        await store.send(.connectionStatusChanged(.idle))
+
+        XCTAssertEqual(store.state.connectionView.status, .error)
+        XCTAssertEqual(store.state.connectionView.lastFailure, failure)
+        XCTAssertNil(store.state.pendingSnapshot)
+
+        await store.finish()
+    }
+
+    func testConflictClearsWhenDisablingServer() async {
+        let failure = RealtimeServerFeature.TransitionFailure(
+            domain: "RealtimeServerConfiguration",
+            code: 1,
+            message: "Disable local realtime server to use this provider.",
+            detail: "Select a local or HTTP provider before enabling the local realtime server."
+        )
+
+        let store = TestStore(initialState: RealtimeServerFeature.State()) {
+            RealtimeServerFeature()
+        }
+
+        await store.send(.connectionStatusChanged(.failed(failure, 11_303))) { state in
+            state.connectionView.status = .error
+            state.connectionView.lastAttemptPort = 11_303
+            state.connectionView.lastFailure = failure
+        }
+
+        let disabledSnapshot = RealtimeServerFeature.SettingsSnapshot(
+            settings: AppSettingsFeature.State(
+                isLocalRealtimeServerEnabled: false,
+                realtimeLocalServerPort: 11_303
+            )
+        )
+        await store.send(.settingsChanged(disabledSnapshot)) { state in
+            state.lastSnapshot = disabledSnapshot
+        }
+
+        await store.send(.connectionStatusChanged(.disconnecting(11_303))) { state in
+            state.connectionView.status = .disconnecting
+            state.connectionView.lastAttemptPort = 11_303
+            state.connectionView.lastFailure = nil
+        }
+
+        await store.send(.connectionStatusChanged(.idle)) { state in
+            state.connectionView.status = .idle
+            state.connectionView.lastAttemptPort = nil
+            state.connectionView.lastFailure = nil
+        }
+
+        await store.finish()
+    }
+
+    func testConflictFailureDisablesSetting() async {
+        let failure = RealtimeServerFeature.TransitionFailure(
+            domain: "RealtimeServerConfiguration",
+            code: 1,
+            message: "Disable local realtime server to use this provider.",
+            detail: "Select a local or HTTP provider before enabling the local realtime server."
+        )
+
+        let recordedToggles = LockedValue<[Bool]>([])
+
+        let store = TestStore(initialState: RealtimeServerFeature.State()) {
+            RealtimeServerFeature()
+        } withDependencies: {
+            $0.appSettingsClient = AppSettingsClient(
+                setFirstLaunch: { _ in },
+                setInitialSetupComplete: { _ in },
+                setLocalRealtimeServerEnabled: { value in
+                    recordedToggles.withValue { $0.append(value) }
+                },
+                setAudioInteractionEnabled: { _ in },
+                setRealtimeLocalServerPort: { _ in },
+                setActiveConversationId: { _ in },
+                setLanguageCode: { _ in }
+            )
+        }
+
+        await store.send(.connectionStatusChanged(.failed(failure, 11_303))) { state in
+            state.connectionView.status = .error
+            state.connectionView.lastAttemptPort = 11_303
+            state.connectionView.lastFailure = failure
+        }
+
+        await store.send(
+            .transitionFinished(
+                id: UUID(uuidString: "00000000-0000-0000-0000-00000000FACE")!,
+                mode: .enabled(port: 11_303),
+                result: .failed(failure)
+            )
+        ) {
+            $0.isExecuting = false
+            $0.lastCompletedTransitionID = UUID(uuidString: "00000000-0000-0000-0000-00000000FACE")!
+            $0.lastHandledTaskNonce = 0
+        }
+
+        XCTAssertEqual(recordedToggles.get(), [false])
+        await store.finish()
+    }
+
 }

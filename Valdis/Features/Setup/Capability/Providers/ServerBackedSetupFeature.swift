@@ -8,6 +8,7 @@
 import ComposableArchitecture
 import Foundation
 import Logging
+import Security
 
 private enum ServerBackedSetupError: LocalizedError, Sendable {
     case missingEndpoint
@@ -37,6 +38,9 @@ struct ServerBackedSetupFeature {
         var savedPort: Int?
         var payloadLimit: Int = ServerBackedSetupFeature.maxPayloadLimitKiB
         var payloadLimitSlider: Int = ServerBackedSetupFeature.maxPayloadLimitKiB
+        var password: String = ""
+        var keychainRef: String = ""
+        var hasStoredSecret: Bool = false
 
         var trimmedHost: String {
             host.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -116,6 +120,9 @@ struct ServerBackedSetupFeature {
             savedPort = ServerBackedSetupFeature.defaultPort
             payloadLimit = ServerBackedSetupFeature.maxPayloadLimitKiB
             payloadLimitSlider = payloadLimit
+            password = ""
+            keychainRef = ""
+            hasStoredSecret = false
         }
 
         mutating func hydratePayloadLimit(bytes: Int) {
@@ -143,6 +150,8 @@ struct ServerBackedSetupFeature {
         case setPayloadLimitSlider(Int)
         case commitPayloadLimitSlider
         case setPayloadLimitToDefault
+        case setPassword(String)
+        case generatePassword
         case submit
         case response(Response)
     }
@@ -152,10 +161,14 @@ struct ServerBackedSetupFeature {
         var baseURL: String
         var isPersisted: Bool
         var payloadLimitBytes: Int
+        var keychainRef: String
+        var hasStoredSecret: Bool
+        var authKind: AuthKind
     }
 
     @Dependency(\.storageClient) var storageClient
     @Dependency(\.historySyncStateClient) var historySyncStateClient
+    @Dependency(\.secretsClient) var secretsClient
 
     private let logger = Logger(label: "ServerBackedSetupFeature")
 
@@ -174,6 +187,26 @@ struct ServerBackedSetupFeature {
             state.instanceId = payload.instanceId
             state.hydrate(baseURL: payload.baseURL)
             state.hydratePayloadLimit(bytes: payload.payloadLimitBytes)
+            state.keychainRef = payload.keychainRef
+            state.hasStoredSecret = payload.hasStoredSecret && payload.authKind == .bearer
+            if payload.hasStoredSecret {
+                do {
+                    if let resolved = try SecretRepo.shared.get(for: payload.keychainRef),
+                       resolved.isEmpty == false
+                    {
+                        state.password = resolved
+                        state.hasStoredSecret = true
+                    } else {
+                        state.password = ""
+                        state.hasStoredSecret = false
+                    }
+                } catch {
+                    state.password = ""
+                    state.hasStoredSecret = false
+                }
+            } else {
+                state.password = ""
+            }
 
             let cancelEffects: Effect<Action> = .merge(
                 .cancel(id: CancelID.probe)
@@ -227,6 +260,19 @@ struct ServerBackedSetupFeature {
             }
             return .none
 
+        case .setPassword(let rawValue):
+            let trimmed = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            if state.password != trimmed {
+                state.password = trimmed
+            }
+            state.hasStoredSecret = false
+            return .cancel(id: CancelID.probe)
+
+        case .generatePassword:
+            state.password = Self.generatePassword()
+            state.hasStoredSecret = false
+            return .cancel(id: CancelID.probe)
+
         case .submit:
             guard let instanceId = state.instanceId else {
                 logger.error("server_setup_missing_instance")
@@ -259,9 +305,28 @@ struct ServerBackedSetupFeature {
 
             let configurationBaseURL = endpoint.baseURL.absoluteString
             let payloadLimitBytes = state.payloadLimit * 1024
-            let storageClient = self.storageClient
+            let keychainRef = state.keychainRef
+            let hasStoredSecret = state.hasStoredSecret
+            let secretArgument: String? = {
+                if state.password.isEmpty {
+                    return state.hasStoredSecret ? nil : ""
+                }
+                return state.password
+            }()
 
-            return .run { [instanceId, configurationBaseURL, storageClient, payloadLimitBytes] send in
+            let storageClient = self.storageClient
+            let secretsClient = self.secretsClient
+
+            return .run { [
+                instanceId,
+                configurationBaseURL,
+                storageClient,
+                payloadLimitBytes,
+                secretArgument,
+                keychainRef,
+                secretsClient,
+                hasStoredSecret
+            ] send in
                 let previousSnapshot = await storageClient.providerInstances.snapshot(instanceId)
 
                 do {
@@ -269,12 +334,22 @@ struct ServerBackedSetupFeature {
                         throw ServerBackedSetupError.missingEndpoint
                     }
 
+                    let authKind: AuthKind?
+                    if let secretArgument {
+                        authKind = secretArgument.isEmpty ? AuthKind.none : .bearer
+                    } else if hasStoredSecret {
+                        authKind = .bearer
+                    } else {
+                        authKind = nil
+                    }
+
                     let params = ProviderInstanceParams(realtimePayloadLimitBytes: payloadLimitBytes)
                     _ = await storageClient.providerInstances.edit(
                         StorageProviderInstanceEdit(
                             id: instanceId,
                             baseURL: endpoint.baseURL.absoluteString,
-                            secret: nil,
+                            authKind: authKind,
+                            secret: secretArgument,
                             secretSynchronizable: nil,
                             params: params
                         )
@@ -292,6 +367,7 @@ struct ServerBackedSetupFeature {
                                 )
                                 != .orderedSame
                         } ?? false
+                    let resolvedKeychainRef = snapshot.keychainRef.nonEmpty ?? keychainRef
 
                     await storageClient.selections.apply(
                         StorageSelectionWrite(
@@ -308,11 +384,24 @@ struct ServerBackedSetupFeature {
                         await resetHistoryArtifacts()
                     }
 
+                    let hasSecret: Bool
+                    if let secretArgument {
+                        hasSecret = secretArgument.isEmpty == false
+                    } else if resolvedKeychainRef.isEmpty == false {
+                        hasSecret = await secretsClient.hasSecret(resolvedKeychainRef)
+                    } else {
+                        hasSecret = false
+                    }
+
                     await send(
                         .response(
                             .configured(
                                 instanceId,
-                                .init(baseURL: snapshot.baseURL)
+                                .init(
+                                    baseURL: snapshot.baseURL,
+                                    hasStoredSecret: hasSecret,
+                                    keychainRef: resolvedKeychainRef
+                                )
                             )
                         )
                     )
@@ -322,6 +411,7 @@ struct ServerBackedSetupFeature {
                             StorageProviderInstanceEdit(
                                 id: previousSnapshot.id,
                                 baseURL: previousSnapshot.baseURL,
+                                authKind: previousSnapshot.authKind,
                                 secret: nil,
                                 secretSynchronizable: nil,
                                 params: previousSnapshot.params
@@ -357,6 +447,11 @@ struct ServerBackedSetupFeature {
 
             case .configured(_, let configuration):
                 state.hydrate(baseURL: configuration.baseURL)
+                state.keychainRef = configuration.keychainRef
+                state.hasStoredSecret = configuration.hasStoredSecret
+                if configuration.hasStoredSecret == false {
+                    state.password = ""
+                }
                 return .none
             }
         }
@@ -378,6 +473,16 @@ struct ServerBackedSetupFeature {
 
         let fallback = String(describing: error).trimmingCharacters(in: .whitespacesAndNewlines)
         return firstLine(from: fallback.isEmpty ? "Failed to connect" : fallback)
+    }
+
+    private static func generatePassword() -> String {
+        let length = max(8, RealtimeServerPassword.byteLength)
+        var bytes = [UInt8](repeating: 0, count: length)
+        let status = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+        if status != errSecSuccess {
+            return UUID().uuidString.replacingOccurrences(of: "-", with: "")
+        }
+        return Data(bytes).base64EncodedString()
     }
 
     private static func firstLine(from string: String) -> String {
@@ -432,5 +537,7 @@ extension ServerBackedSetupFeature.Action {
 
     struct Configured: Equatable {
         var baseURL: String
+        var hasStoredSecret: Bool
+        var keychainRef: String
     }
 }

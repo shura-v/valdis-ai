@@ -21,6 +21,7 @@ final class AppEnvironmentCoordinator: ObservableObject {
         } withDependencies: {
             $0.realtimeServerClient = realtimeServerClient
             $0.appSettings = .live(store: appSettingsStore)
+            $0.appSettingsClient = .live(store: appSettingsStore)
         }
 
         self.realtimeServerStore = realtimeServerStore

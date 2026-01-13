@@ -314,12 +314,16 @@ extension CapabilitySetupFeature {
                 )
 
             case .serverBacked:
+                let hasSecret = hasStoredSecret(keychainRef: provider.keychainRef)
                 return .serverBacked(
                     .init(
                         instanceId: provider.id,
                         baseURL: provider.baseURL,
                         isPersisted: provider.baseURL.nonEmpty != nil,
-                        payloadLimitBytes: provider.params.realtimePayloadLimitBytes
+                        payloadLimitBytes: provider.params.realtimePayloadLimitBytes,
+                        keychainRef: provider.keychainRef,
+                        hasStoredSecret: hasSecret,
+                        authKind: provider.authKind
                     )
                 )
 
