@@ -115,8 +115,8 @@ private final class TestTtsCapability: TtsCapability {
         await state.recordCancel(cancellation)
     }
 
-    func setOutputMuted(_ muted: Bool, synthesisID: UUID) async throws {
-        _ = muted
+    func setOutputPaused(_ paused: Bool, synthesisID: UUID) async throws {
+        _ = paused
         _ = synthesisID
     }
 

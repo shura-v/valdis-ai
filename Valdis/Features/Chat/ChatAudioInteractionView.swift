@@ -1,6 +1,6 @@
 import SwiftUI
 
-struct ChatAudioInteractionView: View {
+struct ChatAvatarSurfaceView: View {
     @Environment(\.colorScheme) private var colorScheme
 
     var avatarGender: AvatarGender?
@@ -10,7 +10,7 @@ struct ChatAudioInteractionView: View {
     var errorMessage: String?
     var conversationState: ConversationState
     var isAssistantSpeaking: Bool
-    var isPlaybackMuted: Bool
+    var isPlaybackPaused: Bool
     var speakAmplitude: Double
     var onToggleRecording: () -> Void
     var onStopInference: () -> Void
@@ -33,12 +33,12 @@ struct ChatAudioInteractionView: View {
                     }
                 }
 
-                ChatAudioInteractionControls(
+                ChatAvatarControls(
                     isRecording: isRecording,
                     isBusy: isPreparing,
                     isInferenceRunning: conversationState == .streaming,
                     isAssistantSpeaking: isAssistantSpeaking,
-                    isPlaybackMuted: isPlaybackMuted,
+                    isPlaybackPaused: isPlaybackPaused,
                     onToggleRecording: onToggleRecording,
                     onStopInference: onStopInference,
                     onToggleMute: onToggleMute,
@@ -108,12 +108,12 @@ struct ChatAudioInteractionView: View {
 
 }
 
-private struct ChatAudioInteractionControls: View {
+private struct ChatAvatarControls: View {
     var isRecording: Bool
     var isBusy: Bool
     var isInferenceRunning: Bool
     var isAssistantSpeaking: Bool
-    var isPlaybackMuted: Bool
+    var isPlaybackPaused: Bool
     var onToggleRecording: () -> Void
     var onStopInference: () -> Void
     var onToggleMute: () -> Void
@@ -178,7 +178,7 @@ private struct ChatAudioInteractionControls: View {
 
     var muteButton: some View {
         Button(action: onToggleMute) {
-            Image(systemName: isPlaybackMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+            Image(systemName: isPlaybackPaused ? "play.fill" : "pause.fill")
                 .accessibilityHidden(true)
         }
         .buttonStyle(
@@ -189,7 +189,7 @@ private struct ChatAudioInteractionControls: View {
                 fontSize: 16
             )
         )
-        .accessibilityLabel(isPlaybackMuted ? "Unmute playback" : "Mute playback")
+        .accessibilityLabel(isPlaybackPaused ? "Resume playback" : "Pause playback")
     }
 
     var closeButton: some View {

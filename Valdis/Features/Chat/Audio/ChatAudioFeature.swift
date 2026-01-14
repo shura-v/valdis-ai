@@ -12,7 +12,6 @@ struct ChatAudioFeature {
         var sttSnapshot = SetupAggregator.Snapshot(channels: [:])
         var sessionState: SessionState?
 
-        var previewText = ""
         var recording = RecordingContext()
         var error: String?
         var isObserving = false
@@ -55,7 +54,6 @@ struct ChatAudioFeature {
         case activeConversationChanged(UUID?)
         case pauseForPlayback
         case resumeForPlayback
-        case autoSubmitTimerFired(UUID)
     }
 
     struct RecordingKey: Equatable, Sendable {
@@ -72,7 +70,6 @@ struct ChatAudioFeature {
     @Dependency(\.storageClient) private var storageClient
     @Dependency(\.capabilityEvents) private var capabilityEvents
     @Dependency(\.uuid) private var uuid
-    @Dependency(\.continuousClock) private var clock
     private let logger = Logger(label: "Chat.AudioFeature")
 
     private enum CancelID: Hashable {
@@ -80,7 +77,6 @@ struct ChatAudioFeature {
         case session
         case transcription
         case language
-        case autoSubmit
         case appLifecycle
     }
 
@@ -106,7 +102,6 @@ struct ChatAudioFeature {
                     .cancel(id: CancelID.setupSnapshot),
                     .cancel(id: CancelID.session),
                     .cancel(id: CancelID.language),
-                    .cancel(id: CancelID.autoSubmit),
                     .cancel(id: CancelID.appLifecycle)
                 )
 
@@ -144,7 +139,6 @@ struct ChatAudioFeature {
                     return .none
                 }
                 state.error = nil
-                state.previewText = ""
                 state.isPreparing = true
                 let intentID = uuid.next()
                 state.recording.intentID = intentID
@@ -171,11 +165,7 @@ struct ChatAudioFeature {
                 let transcriptionID = state.activeTranscriptionID
                 state.activeTranscriptionID = nil
                 clearRecordingIntent(&state)
-                state.previewText = ""
-                return .merge(
-                    .cancel(id: CancelID.autoSubmit),
-                    endTranscription(transcriptionID)
-                )
+                return endTranscription(transcriptionID)
 
             case .stopCompleted:
                 state.isPreparing = false
@@ -185,7 +175,7 @@ struct ChatAudioFeature {
                 logger.debug("Transcription started")
                 state.isPreparing = false
                 state.error = nil
-                return resetAutoSubmitTimer(state)
+                return .none
 
             case let .transcriptionEvent(.transcriptedSegments(snapshot)):
                 logger.debug(
@@ -199,27 +189,19 @@ struct ChatAudioFeature {
                 guard message.isEmpty == false else {
                     return .none
                 }
-                if state.lastTranscriptMessage == message {
-                    return resetAutoSubmitTimer(state)
-                }
                 state.lastTranscriptMessage = message
-                state.previewText = message
-                return .merge(
-                    .send(.delegate(.sendMessage(message))),
-                    resetAutoSubmitTimer(state)
-                )
+                return .send(.delegate(.sendMessage(message)))
 
             case .transcriptionEvent(.finished):
                 logger.info(
                     "Transcription finished event",
                     metadata: ["transcriptionId": .string(state.activeTranscriptionID?.uuidString ?? "nil")]
                 )
-                state.previewText = ""
                 state.activeTranscriptionID = nil
                 state.recording.intentID = nil
                 state.isPreparing = false
                 clearRecordingIntent(&state)
-                return .cancel(id: CancelID.autoSubmit)
+                return .none
 
             case let .transcriptionEvent(.error(error)):
                 logger.warning(
@@ -234,10 +216,8 @@ struct ChatAudioFeature {
                 state.error = error.message
                 state.isPreparing = false
                 state.activeTranscriptionID = nil
-                state.previewText = ""
                 state.isPausedForPlayback = false
                 return .merge(
-                    .cancel(id: CancelID.autoSubmit),
                     modelCleanupEffect
                 )
 
@@ -267,7 +247,6 @@ struct ChatAudioFeature {
                     return .none
                 }
                 state.error = nil
-                state.previewText = ""
                 state.isPreparing = true
                 state.isPausedForPlayback = false
                 let intentID = uuid.next()
@@ -302,12 +281,9 @@ struct ChatAudioFeature {
                 guard state.recording.isRecording,
                       let transcriptionID = state.activeTranscriptionID
                 else {
-                    return .cancel(id: CancelID.autoSubmit)
+                    return .none
                 }
-                return .merge(
-                    .cancel(id: CancelID.autoSubmit),
-                    pauseTranscription(transcriptionID)
-                )
+                return pauseTranscription(transcriptionID)
 
             case .resumeForPlayback:
                 guard state.isPausedForPlayback else { return .none }
@@ -315,51 +291,9 @@ struct ChatAudioFeature {
                 guard state.recording.isRecording,
                       let transcriptionID = state.activeTranscriptionID
                 else {
-                    return resetAutoSubmitTimer(state)
-                }
-                return .merge(
-                    resetAutoSubmitTimer(state),
-                    resumeTranscription(transcriptionID)
-                )
-
-            case let .autoSubmitTimerFired(transcriptionID):
-                guard state.recording.isRecording,
-                      state.isPausedForPlayback == false,
-                      state.activeTranscriptionID == transcriptionID,
-                      let sessionState = state.sessionState
-                else {
                     return .none
                 }
-                let message = state.previewText.trimmingCharacters(in: .whitespacesAndNewlines)
-                let nextTranscriptionID = uuid.next()
-                logger.info(
-                    "Auto-submitting long transcription",
-                    metadata: [
-                        "transcriptionId": .string(transcriptionID.uuidString),
-                        "nextTranscriptionId": .string(nextTranscriptionID.uuidString)
-                    ]
-                )
-                state.activeTranscriptionID = nextTranscriptionID
-                state.previewText = ""
-                state.error = nil
-                state.isPreparing = true
-                state.isPausedForPlayback = false
-
-                var effects: [Effect<Action>] = [
-                    .cancel(id: CancelID.transcription),
-                    startRecording(
-                        sessionState: sessionState,
-                        transcriptionID: nextTranscriptionID,
-                        previousTranscriptionID: transcriptionID,
-                        languageCode: state.languageCode?.nonEmpty
-                    )
-                ]
-
-                if let message = message.nonEmpty {
-                    effects.append(.send(.delegate(.sendMessage(message))))
-                }
-
-                return .merge(effects)
+                return resumeTranscription(transcriptionID)
 
             }
         }
@@ -462,13 +396,11 @@ private extension ChatAudioFeature {
 
         let newTranscriptionID = uuid.next()
         state.activeTranscriptionID = newTranscriptionID
-        state.previewText = ""
         state.error = nil
         state.isPreparing = true
         state.isPausedForPlayback = false
 
         return .merge(
-            .cancel(id: CancelID.autoSubmit),
             .cancel(id: CancelID.transcription),
             startRecording(
                 sessionState: sessionState,
@@ -535,28 +467,6 @@ private extension ChatAudioFeature {
                 )
             }
         }
-    }
-
-    func resetAutoSubmitTimer(_ state: State) -> Effect<Action> {
-        guard state.recording.isRecording,
-              state.isPausedForPlayback == false,
-              let transcriptionID = state.activeTranscriptionID
-        else {
-            return .cancel(id: CancelID.autoSubmit)
-        }
-        return autoSubmitTimer(for: transcriptionID)
-    }
-
-    func autoSubmitTimer(for transcriptionID: UUID) -> Effect<Action> {
-        .run { [clock] send in
-            do {
-                try await clock.sleep(for: .seconds(60))
-            } catch is CancellationError {
-                return
-            }
-            await send(.autoSubmitTimerFired(transcriptionID))
-        }
-        .cancellable(id: CancelID.autoSubmit, cancelInFlight: true)
     }
 
     func startRecording(
@@ -649,17 +559,13 @@ private extension ChatAudioFeature {
     ) -> Effect<Action> {
         guard state.recording.isRecording else { return .none }
         state.recording.intentID = nil
-        state.previewText = ""
         state.error = nil
         state.isPreparing = false
         state.resumeRecordingAfterLifecycle = true
         let transcriptionID = state.activeTranscriptionID
         state.activeTranscriptionID = nil
         clearRecordingIntent(&state)
-        return .merge(
-            .cancel(id: CancelID.autoSubmit),
-            endTranscription(transcriptionID)
-        )
+        return endTranscription(transcriptionID)
     }
 
     static func makeRecordingKey(
@@ -697,14 +603,12 @@ private extension ChatAudioFeature {
         let transcriptionID = state.activeTranscriptionID
         state.resumeRecordingAfterLifecycle = true
         state.recording.intentID = nil
-        state.previewText = ""
         state.error = nil
         state.isPreparing = false
         state.isPausedForPlayback = false
         state.activeTranscriptionID = nil
         clearRecordingIntent(&state)
         return .merge(
-            .cancel(id: CancelID.autoSubmit),
             .cancel(id: CancelID.transcription),
             endTranscription(transcriptionID)
         )
