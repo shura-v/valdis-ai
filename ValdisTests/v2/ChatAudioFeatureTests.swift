@@ -74,7 +74,6 @@ final class ChatAudioFeatureTests: XCTestCase {
             $0.recording.intentID = nil
             $0.recording.key = nil
             $0.isPreparing = true
-            $0.previewText = ""
             $0.error = nil
             $0.activeConversationId = nil
         }
@@ -99,7 +98,6 @@ final class ChatAudioFeatureTests: XCTestCase {
             $0.resumeRecordingAfterLifecycle = true
             $0.recording.intentID = nil
             $0.recording.key = nil
-            $0.previewText = ""
             $0.error = nil
             $0.isPreparing = false
             $0.isPausedForPlayback = false
@@ -121,7 +119,6 @@ final class ChatAudioFeatureTests: XCTestCase {
             )
             $0.activeTranscriptionID = transcriptionID
             $0.isPreparing = true
-            $0.previewText = ""
             $0.error = nil
             $0.isPausedForPlayback = false
         }

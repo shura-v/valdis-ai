@@ -8,7 +8,7 @@ struct TextToSpeechClient: Sendable {
     var speak: @Sendable (_ text: String) async throws -> AsyncStream<TextToSpeechEvent>
     var stop: @Sendable () async -> Void
     var amplitudeStream: @Sendable () -> AsyncStream<Double>
-    var setMuted: @Sendable (_ isMuted: Bool) async -> Void
+    var setPaused: @Sendable (_ isPaused: Bool) async -> Void
 }
 
 enum TextToSpeechEvent: Equatable, Sendable {
@@ -39,8 +39,8 @@ extension TextToSpeechClient {
             amplitudeStream: {
                 runtime.amplitudeStream()
             },
-            setMuted: { isMuted in
-                await runtime.setMuted(isMuted)
+            setPaused: { isPaused in
+                await runtime.setPaused(isPaused)
             }
         )
     }
@@ -58,14 +58,14 @@ extension TextToSpeechClient {
                 continuation.finish()
             }
         },
-        setMuted: @escaping @Sendable (_ isMuted: Bool) async -> Void = { _ in }
+        setPaused: @escaping @Sendable (_ isPaused: Bool) async -> Void = { _ in }
     ) -> Self {
         Self(
             prepare: prepare,
             speak: speak,
             stop: stop,
             amplitudeStream: amplitudeStream,
-            setMuted: setMuted
+            setPaused: setPaused
         )
     }
 
@@ -74,7 +74,7 @@ extension TextToSpeechClient {
         speak: { _ in AsyncStream { $0.finish() } },
         stop: {},
         amplitudeStream: { AsyncStream { $0.finish() } },
-        setMuted: { _ in }
+        setPaused: { _ in }
     )
 
     static let unimplemented = Self(
@@ -96,8 +96,8 @@ extension TextToSpeechClient {
                 continuation.finish()
             }
         },
-        setMuted: { _ in
-            XCTFail("TextToSpeechClient.setMuted is unimplemented")
+        setPaused: { _ in
+            XCTFail("TextToSpeechClient.setPaused is unimplemented")
         }
     )
 }
@@ -113,7 +113,7 @@ private actor TextToSpeechRuntime {
 
     private var preparedSelection: PreparedSelection?
     private var activeSynthesisID: UUID?
-    private var isMuted = false
+    private var isPaused = false
 
     init(
         capabilitySessions: CapabilitySessionsClient,
@@ -209,10 +209,10 @@ private actor TextToSpeechRuntime {
         }
     }
 
-    func setMuted(_ muted: Bool) async {
-        isMuted = muted
+    func setPaused(_ paused: Bool) async {
+        isPaused = paused
         guard let synthesisID = activeSynthesisID else { return }
-        await updateMuteState(synthesisID: synthesisID, muted: muted)
+        await updatePauseState(synthesisID: synthesisID, paused: paused)
     }
 }
 
@@ -247,7 +247,7 @@ private extension TextToSpeechRuntime {
         expectedProviderID: UUID,
         continuation: AsyncStream<TextToSpeechEvent>.Continuation
     ) async {
-        let muted = isMuted
+        let paused = isPaused
         do {
             try await capabilitySessions.withTtsSession { session, state in
                 try validate(sessionState: state, expectedProviderID: expectedProviderID)
@@ -260,8 +260,8 @@ private extension TextToSpeechRuntime {
                     params: params
                 )
                 let stream = await session.events()
-                if muted {
-                    try await session.setOutputMuted(true, synthesisID: synthesisID)
+                if paused {
+                    try await session.setOutputPaused(true, synthesisID: synthesisID)
                 }
                 try await session.startSynthesis(request)
                 if let capabilityError = await forwardPlaybackEvents(
@@ -369,14 +369,14 @@ private extension TextToSpeechRuntime {
         }
     }
 
-    func updateMuteState(synthesisID: UUID, muted: Bool) async {
+    func updatePauseState(synthesisID: UUID, paused: Bool) async {
         do {
             try await capabilitySessions.withTtsSession { session, _ in
-                try await session.setOutputMuted(muted, synthesisID: synthesisID)
+                try await session.setOutputPaused(paused, synthesisID: synthesisID)
             }
         } catch {
             logger.debug(
-                "Failed to update TTS mute state",
+                "Failed to update TTS pause state",
                 metadata: [
                     "synthesisId": .string(synthesisID.uuidString),
                     "error": .string(String(describing: error))

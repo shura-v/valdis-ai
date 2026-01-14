@@ -5,7 +5,7 @@ import SwiftUI
     import UIKit
 #endif
 
-struct ChatAudioInteractionRenderer: View {
+struct ChatAvatarSurfaceRenderer: View {
     let store: StoreOf<ChatAudioFeature>
     let speechStore: StoreOf<ChatSpeechFeature>
     @Binding var surface: ChatSurface
@@ -18,7 +18,7 @@ struct ChatAudioInteractionRenderer: View {
 
     @Query private var conversation: [Conversation]
     @State private var speechStatus: ChatSpeechFeature.State.Status
-    @State private var isSpeechMuted: Bool
+    @State private var isSpeechPaused: Bool
     @State private var speakAmplitude: Double
     @State private var avatarVoiceID: String? = nil
     @State private var avatarGender: AvatarGender = .unknown
@@ -41,7 +41,7 @@ struct ChatAudioInteractionRenderer: View {
         self.onToggleMute = onToggleMute
         self.onToggleRecording = onToggleRecording
         self._speechStatus = State(initialValue: speechStore.withState(\.status))
-        self._isSpeechMuted = State(initialValue: speechStore.withState(\.isPlaybackMuted))
+        self._isSpeechPaused = State(initialValue: speechStore.withState(\.isPlaybackPaused))
         self._speakAmplitude = State(initialValue: speechStore.withState(\.currentAmplitude))
         self._avatarControl = StateObject(wrappedValue: AvatarControl())
 
@@ -57,7 +57,7 @@ struct ChatAudioInteractionRenderer: View {
     }
 
     var body: some View {
-        ChatAudioInteractionView(
+        ChatAvatarSurfaceView(
             avatarGender: avatarGender,
             avatarControl: avatarControl,
             isRecording: store.recording.isRecording,
@@ -65,7 +65,7 @@ struct ChatAudioInteractionRenderer: View {
             errorMessage: store.error,
             conversationState: currentConversationState,
             isAssistantSpeaking: speechStatus == .speaking,
-            isPlaybackMuted: isSpeechMuted,
+            isPlaybackPaused: isSpeechPaused,
             speakAmplitude: speakAmplitude,
             onToggleRecording: {
                 onToggleRecording()
@@ -92,8 +92,8 @@ struct ChatAudioInteractionRenderer: View {
         .onReceive(speechStore.publisher.status.removeDuplicates()) { status in
             speechStatus = status
         }
-        .onReceive(speechStore.publisher.isPlaybackMuted.removeDuplicates()) { muted in
-            isSpeechMuted = muted
+        .onReceive(speechStore.publisher.isPlaybackPaused.removeDuplicates()) { paused in
+            isSpeechPaused = paused
         }
         .onReceive(speechStore.publisher.currentAmplitude.removeDuplicates()) { amplitude in
             speakAmplitude = amplitude

@@ -21,7 +21,7 @@ struct ChatSpeechFeature {
         var errorMessage: String?
         var isObservingSession = false
         var currentAmplitude: Double = 0
-        var isPlaybackMuted = false
+        var isPlaybackPaused = false
 
         init(
             status: Status = .idle,
@@ -33,7 +33,7 @@ struct ChatSpeechFeature {
             errorMessage: String? = nil,
             isObservingSession: Bool = false,
             currentAmplitude: Double = 0,
-            isPlaybackMuted: Bool = false
+            isPlaybackPaused: Bool = false
         ) {
             self.status = status
             self.sessionState = sessionState
@@ -44,7 +44,7 @@ struct ChatSpeechFeature {
             self.errorMessage = errorMessage
             self.isObservingSession = isObservingSession
             self.currentAmplitude = currentAmplitude
-            self.isPlaybackMuted = isPlaybackMuted
+            self.isPlaybackPaused = isPlaybackPaused
         }
     }
 
@@ -61,8 +61,8 @@ struct ChatSpeechFeature {
         case playbackFailed(CapabilityError)
         case preparedSelection(UUID, String)
         case amplitudeUpdated(Double)
-        case mutePlayback
-        case unmutePlayback
+        case pausePlayback
+        case resumePlayback
     }
 
     @Dependency(\.capabilitySessions) private var capabilitySessions
@@ -103,12 +103,12 @@ struct ChatSpeechFeature {
                     state.activeSynthesisID = nil
                     state.playbackKey = PlaybackKey()
                     state.currentAmplitude = 0
-                    state.isPlaybackMuted = false
+                    state.isPlaybackPaused = false
                     return .merge(
                         .cancel(id: CancelID.playback),
                         .cancel(id: CancelID.amplitude),
                         stopPlayback(),
-                        setMuteState(isMuted: false)
+                        setPauseState(isPaused: false)
                     )
                 }
                 return .none
@@ -125,18 +125,18 @@ struct ChatSpeechFeature {
                     state.activeSynthesisID = nil
                     state.playbackKey = PlaybackKey()
                     state.currentAmplitude = 0
-                    state.isPlaybackMuted = false
+                    state.isPlaybackPaused = false
                     return .merge(
                         .cancel(id: CancelID.playback),
                         .cancel(id: CancelID.amplitude),
                         stopPlayback(),
-                        setMuteState(isMuted: false)
+                        setPauseState(isPaused: false)
                     )
                 }
                 guard let conversationID = key.conversationID else { return .none }
                 state.status = .preparing
                 state.errorMessage = nil
-                state.isPlaybackMuted = false
+                state.isPlaybackPaused = false
                 return play(text: trimmed, conversationID: conversationID, messageID: key.messageID)
 
             case let .ttsSelectionUpdated(selection):
@@ -148,12 +148,12 @@ struct ChatSpeechFeature {
                     state.activeSynthesisID = nil
                     state.playbackKey = PlaybackKey()
                     state.currentAmplitude = 0
-                    state.isPlaybackMuted = false
+                    state.isPlaybackPaused = false
                     return .merge(
                         .cancel(id: CancelID.playback),
                         .cancel(id: CancelID.amplitude),
                         stopPlayback(),
-                        setMuteState(isMuted: false)
+                        setPauseState(isPaused: false)
                     )
                 }
                 return .none
@@ -163,12 +163,12 @@ struct ChatSpeechFeature {
                 state.activeSynthesisID = nil
                 state.playbackKey = PlaybackKey()
                 state.currentAmplitude = 0
-                state.isPlaybackMuted = false
+                state.isPlaybackPaused = false
                 return .merge(
                     .cancel(id: CancelID.playback),
                     .cancel(id: CancelID.amplitude),
                     stopPlayback(),
-                    setMuteState(isMuted: false)
+                    setPauseState(isPaused: false)
                 )
 
             case let .ttsEvent(.started(synthesisID)):
@@ -185,8 +185,11 @@ struct ChatSpeechFeature {
                 state.status = .idle
                 state.errorMessage = error.message
                 state.currentAmplitude = 0
-                state.isPlaybackMuted = false
-                return .cancel(id: CancelID.amplitude)
+                state.isPlaybackPaused = false
+                return .merge(
+                    .cancel(id: CancelID.amplitude),
+                    setPauseState(isPaused: false)
+                )
 
             case let .preparedSelection(providerID, voiceID):
                 state.preparedProviderID = providerID
@@ -200,10 +203,10 @@ struct ChatSpeechFeature {
                 }
                 state.playbackKey = PlaybackKey()
                 state.currentAmplitude = 0
-                state.isPlaybackMuted = false
+                state.isPlaybackPaused = false
                 return .merge(
                     .cancel(id: CancelID.amplitude),
-                    setMuteState(isMuted: false)
+                    setPauseState(isPaused: false)
                 )
 
             case let .playbackFailed(error):
@@ -212,25 +215,25 @@ struct ChatSpeechFeature {
                 state.playbackKey = PlaybackKey()
                 state.errorMessage = error.message
                 state.currentAmplitude = 0
-                state.isPlaybackMuted = false
+                state.isPlaybackPaused = false
                 return .merge(
                     .cancel(id: CancelID.amplitude),
-                    setMuteState(isMuted: false)
+                    setPauseState(isPaused: false)
                 )
 
             case let .amplitudeUpdated(amplitude):
                 state.currentAmplitude = Self.clampAmplitude(amplitude)
                 return .none
 
-            case .mutePlayback:
-                guard state.status == .speaking, state.isPlaybackMuted == false else { return .none }
-                state.isPlaybackMuted = true
-                return setMuteState(isMuted: true)
+            case .pausePlayback:
+                guard state.status == .speaking, state.isPlaybackPaused == false else { return .none }
+                state.isPlaybackPaused = true
+                return setPauseState(isPaused: true)
 
-            case .unmutePlayback:
-                guard state.status == .speaking, state.isPlaybackMuted else { return .none }
-                state.isPlaybackMuted = false
-                return setMuteState(isMuted: false)
+            case .resumePlayback:
+                guard state.status == .speaking, state.isPlaybackPaused else { return .none }
+                state.isPlaybackPaused = false
+                return setPauseState(isPaused: false)
             }
         }
     }
@@ -288,16 +291,16 @@ private extension ChatSpeechFeature {
         .cancellable(id: CancelID.amplitude, cancelInFlight: true)
     }
 
-    func setMuteState(isMuted: Bool) -> Effect<Action> {
+    func setPauseState(isPaused: Bool) -> Effect<Action> {
         .run { [textToSpeech] _ in
-            await textToSpeech.setMuted(isMuted)
+            await textToSpeech.setPaused(isPaused)
         }
     }
 
     func play(text: String, conversationID _: UUID, messageID _: UUID?) -> Effect<Action> {
         .run { [capabilityStore, textToSpeech, logger] send in
             do {
-                await textToSpeech.setMuted(false)
+                await textToSpeech.setPaused(false)
                 let selection = await MainActor.run {
                     capabilityStore().withState { $0.entry(for: .tts).selection }
                 }

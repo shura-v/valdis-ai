@@ -20,7 +20,7 @@ struct ChatRootFeature {
         var audio = ChatAudioFeature.State()
         var speech = ChatSpeechFeature.State()
         var surface: ChatSurface = .messages
-        var isAudioInteractionEnabled = false
+        var isAvatarSurfaceActive = false
         var wasStreaming = false
         init(
             list: ChatListFeature.State = .init(),
@@ -31,7 +31,7 @@ struct ChatRootFeature {
             audio: ChatAudioFeature.State = .init(),
             speech: ChatSpeechFeature.State = .init(),
             surface: ChatSurface = .messages,
-            isAudioInteractionEnabled: Bool = false,
+            isAvatarSurfaceActive: Bool = false,
             wasStreaming: Bool = false
         ) {
             self.list = list
@@ -42,7 +42,7 @@ struct ChatRootFeature {
             self.audio = audio
             self.speech = speech
             self.surface = surface
-            self.isAudioInteractionEnabled = isAudioInteractionEnabled
+            self.isAvatarSurfaceActive = isAvatarSurfaceActive
             self.wasStreaming = wasStreaming
         }
     }
@@ -64,7 +64,7 @@ struct ChatRootFeature {
         case autoPlayLatestAssistant(UUID)
         case _setIdleTimerBaseline(Bool)
         case stopInferenceTapped
-        case toggleMuteTapped
+        case togglePauseTapped
         case micToggleTapped
     }
 
@@ -93,10 +93,10 @@ struct ChatRootFeature {
                     },
                     .send(.audio(.onAppear)),
                     .run { [chatSettings] send in
-                        let isAudioInteractionEnabled = await MainActor.run {
-                            chatSettings.isAudioInteractionEnabled()
+                        let isAvatarSurfaceActive = await MainActor.run {
+                            chatSettings.isAvatarSurfaceActive()
                         }
-                        let surface: ChatSurface = isAudioInteractionEnabled ? .avatar : .messages
+                        let surface: ChatSurface = isAvatarSurfaceActive ? .avatar : .messages
                         await send(.setSurface(surface))
                     },
                     .send(.session(.bootstrap(conversationID: nil))),
@@ -250,15 +250,15 @@ struct ChatRootFeature {
             case let .setSurface(interaction):
                 let previousSurface = state.surface
                 state.surface = interaction
-                let isAudioInteractionEnabled = interaction == .avatar
-                state.isAudioInteractionEnabled = isAudioInteractionEnabled
+                let isAvatarSurfaceActive = interaction == .avatar
+                state.isAvatarSurfaceActive = isAvatarSurfaceActive
                 var effects: [Effect<Action>] = [
-                    .send(.conversation(.setPromptMode(promptMode(forAudioInteraction: isAudioInteractionEnabled)))),
+                    .send(.conversation(.setPromptMode(promptMode(forChatSurface: isAvatarSurfaceActive)))),
                     updateIdleTimer(state: state)
                 ]
                 if previousSurface != interaction {
-                    effects.append(.run { [chatSettings, isAudioInteractionEnabled] _ in
-                        await chatSettings.setAudioInteractionEnabled(isAudioInteractionEnabled)
+                    effects.append(.run { [chatSettings, isAvatarSurfaceActive] _ in
+                        await chatSettings.setAvatarActive(isAvatarSurfaceActive)
                     })
                 }
                 return .merge(effects)
@@ -282,14 +282,14 @@ struct ChatRootFeature {
                     .send(.speech(.stop))
                 )
 
-            case .toggleMuteTapped:
+            case .togglePauseTapped:
                 guard state.speech.status == .speaking else { return .none }
-                let isMuted = state.speech.isPlaybackMuted
+                let isMuted = state.speech.isPlaybackPaused
                 Self.logger.info(
-                    isMuted ? "Unmuting TTS playback" : "Muting TTS playback",
+                    isMuted ? "Resuming TTS playback" : "Pausing TTS playback",
                     metadata: ["synthesisId": .string(state.speech.activeSynthesisID?.uuidString ?? "nil")]
                 )
-                return .send(isMuted ? .speech(.unmutePlayback) : .speech(.mutePlayback))
+                return .send(isMuted ? .speech(.resumePlayback) : .speech(.pausePlayback))
 
             case .micToggleTapped:
                 let isRecording = state.audio.recording.isRecording
@@ -369,7 +369,7 @@ private extension ChatRootFeature {
             )
             return .none
         }
-        let shouldAutoPlay = state.isAudioInteractionEnabled || state.audio.recording.isRecording
+        let shouldAutoPlay = state.isAvatarSurfaceActive || state.audio.recording.isRecording
         guard shouldAutoPlay else {
             Self.logger.info(
                 "Autoplay skipped by guard",
@@ -377,7 +377,7 @@ private extension ChatRootFeature {
                     "conversationId": .string(conversationID.uuidString),
                     "surface": .string("\(state.surface)"),
                     "isRecording": .string("\(state.audio.recording.isRecording)"),
-                    "voiceEnabled": .string("\(state.isAudioInteractionEnabled)")
+                    "voiceEnabled": .string("\(state.isAvatarSurfaceActive)")
                 ]
             )
             return .none
@@ -388,7 +388,7 @@ private extension ChatRootFeature {
                 "conversationId": .string(conversationID.uuidString),
                 "surface": .string("\(state.surface)"),
                 "isRecording": .string("\(state.audio.recording.isRecording)"),
-                "voiceEnabled": .string("\(state.isAudioInteractionEnabled)")
+                "voiceEnabled": .string("\(state.isAvatarSurfaceActive)")
             ]
         )
         return .send(.autoPlayLatestAssistant(conversationID))
@@ -409,7 +409,7 @@ private extension ChatRootFeature {
                 "conversationId": .string(conversationID.uuidString),
                 "surface": .string("\(state.surface)"),
                 "isRecording": .string("\(state.audio.recording.isRecording)"),
-                "voiceEnabled": .string("\(state.isAudioInteractionEnabled)")
+                "voiceEnabled": .string("\(state.isAvatarSurfaceActive)")
             ]
         )
         return handleStreamingFinished(conversationID: conversationID, state: state)
@@ -458,8 +458,8 @@ private extension ChatRootFeature {
     }
 }
 
-private func promptMode(forAudioInteraction isAudioInteractionEnabled: Bool) -> PromptMode {
-    isAudioInteractionEnabled ? .voice : .text
+private func promptMode(forChatSurface isAvatarSurfaceActive: Bool) -> PromptMode {
+    isAvatarSurfaceActive ? .voice : .text
 }
 
 extension ChatRootFeature {
