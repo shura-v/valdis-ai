@@ -32,8 +32,13 @@ extension ChatConversationFeature {
                     },
                     willRetry: sessionState.phase == .connecting
                 )
-                return .send(.sessionEvent(.disconnected(disconnection)))
+                    return .send(.sessionEvent(.disconnected(disconnection)))
             }
+
+        case let .conversationSnapshotUpdated(snapshot):
+            guard snapshot.id == state.activeConversationId else { return .none }
+            state.conversationState = snapshot.state
+            return .none
 
         case let .setActiveConversation(id):
             let previousConversationId = state.activeConversationId
