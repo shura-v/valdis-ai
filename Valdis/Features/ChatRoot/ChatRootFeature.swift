@@ -22,6 +22,7 @@ struct ChatRootFeature {
         var surface: ChatSurface = .messages
         var isAvatarSurfaceActive = false
         var wasStreaming = false
+        var shouldAutoPlayNext = false
         init(
             list: ChatListFeature.State = .init(),
             conversation: ChatConversationFeature.State = .init(),
@@ -32,7 +33,8 @@ struct ChatRootFeature {
             speech: ChatSpeechFeature.State = .init(),
             surface: ChatSurface = .messages,
             isAvatarSurfaceActive: Bool = false,
-            wasStreaming: Bool = false
+            wasStreaming: Bool = false,
+            shouldAutoPlayNext: Bool = false
         ) {
             self.list = list
             self.conversation = conversation
@@ -44,6 +46,7 @@ struct ChatRootFeature {
             self.surface = surface
             self.isAvatarSurfaceActive = isAvatarSurfaceActive
             self.wasStreaming = wasStreaming
+            self.shouldAutoPlayNext = shouldAutoPlayNext
         }
     }
 
@@ -222,6 +225,7 @@ struct ChatRootFeature {
                 return .none
 
             case let .audio(.delegate(.sendMessage(message))):
+                state.shouldAutoPlayNext = true
                 return .merge(
                     .send(.conversation(.sendText(message))),
                     updateIdleTimer(state: state)
@@ -358,7 +362,7 @@ extension ChatRootFeature {
 }
 
 private extension ChatRootFeature {
-    func handleStreamingFinished(conversationID: UUID, state: State) -> Effect<Action> {
+    func handleStreamingFinished(conversationID: UUID, state: inout State) -> Effect<Action> {
         guard state.conversation.activeConversationId == conversationID else {
             Self.logger.debug(
                 "Skipping autoplay for inactive conversation",
@@ -369,7 +373,11 @@ private extension ChatRootFeature {
             )
             return .none
         }
-        let shouldAutoPlay = state.isAvatarSurfaceActive || state.audio.recording.isRecording
+        let shouldAutoPlay = state.isAvatarSurfaceActive
+            || state.audio.recording.isRecording
+            || state.shouldAutoPlayNext
+        let wasMarkedForAutoplay = state.shouldAutoPlayNext
+        state.shouldAutoPlayNext = false
         guard shouldAutoPlay else {
             Self.logger.info(
                 "Autoplay skipped by guard",
@@ -377,7 +385,8 @@ private extension ChatRootFeature {
                     "conversationId": .string(conversationID.uuidString),
                     "surface": .string("\(state.surface)"),
                     "isRecording": .string("\(state.audio.recording.isRecording)"),
-                    "voiceEnabled": .string("\(state.isAvatarSurfaceActive)")
+                    "voiceEnabled": .string("\(state.isAvatarSurfaceActive)"),
+                    "shouldAutoPlayNext": .string("\(wasMarkedForAutoplay)")
                 ]
             )
             return .none
@@ -388,7 +397,8 @@ private extension ChatRootFeature {
                 "conversationId": .string(conversationID.uuidString),
                 "surface": .string("\(state.surface)"),
                 "isRecording": .string("\(state.audio.recording.isRecording)"),
-                "voiceEnabled": .string("\(state.isAvatarSurfaceActive)")
+                "voiceEnabled": .string("\(state.isAvatarSurfaceActive)"),
+                "shouldAutoPlayNext": .string("\(wasMarkedForAutoplay)")
             ]
         )
         return .send(.autoPlayLatestAssistant(conversationID))
@@ -412,7 +422,7 @@ private extension ChatRootFeature {
                 "voiceEnabled": .string("\(state.isAvatarSurfaceActive)")
             ]
         )
-        return handleStreamingFinished(conversationID: conversationID, state: state)
+        return handleStreamingFinished(conversationID: conversationID, state: &state)
     }
 
     func captureIdleTimerBaseline() -> Effect<Action> {
