@@ -4,7 +4,7 @@ import SwiftUI
 
 struct ChatComposerTCARenderer: View {
     let store: StoreOf<ChatConversationFeature>
-    @Binding var interaction: ChatInteractionMode
+    @Binding var surface: ChatSurface
     let audioStore: StoreOf<ChatAudioFeature>
     let speechStore: StoreOf<ChatSpeechFeature>
     let conversationId: UUID?
@@ -17,7 +17,7 @@ struct ChatComposerTCARenderer: View {
 
     init(
         store: StoreOf<ChatConversationFeature>,
-        interaction: Binding<ChatInteractionMode>,
+        interaction: Binding<ChatSurface>,
         audioStore: StoreOf<ChatAudioFeature>,
         speechStore: StoreOf<ChatSpeechFeature>,
         conversationId: UUID?,
@@ -25,7 +25,7 @@ struct ChatComposerTCARenderer: View {
         onToggleAudio: @escaping () -> Void
     ) {
         self.store = store
-        self._interaction = interaction
+        self._surface = interaction
         self.audioStore = audioStore
         self.speechStore = speechStore
         self.conversationId = conversationId
@@ -46,7 +46,7 @@ struct ChatComposerTCARenderer: View {
     var body: some View {
         ChatComposerView(
             text: draftBinding,
-            interaction: $interaction,
+            interaction: $surface,
             isStopEnabled: isStopControlVisible,
             isEditing: isEditing,
             onSend: sendMessage,

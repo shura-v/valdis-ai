@@ -2,7 +2,7 @@ import SwiftUI
 
 struct ChatComposerView: View {
     @Binding var text: String
-    @Binding var interaction: ChatInteractionMode
+    @Binding var interaction: ChatSurface
     @Environment(\.colorScheme) private var colorScheme
 
     var isStopEnabled: Bool

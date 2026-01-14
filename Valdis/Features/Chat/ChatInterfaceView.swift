@@ -1,13 +1,13 @@
 import ComposableArchitecture
 import SwiftUI
 
-enum ChatInteractionMode: Equatable, Sendable {
-    case text
-    case audio
+enum ChatSurface: Equatable, Sendable {
+    case messages
+    case avatar
 }
 
 struct ChatInterfaceView: View {
-    @Binding var interaction: ChatInteractionMode
+    @Binding var surface: ChatSurface
     @EnvironmentObject private var store: StoreOf<ChatRootFeature>
 
     @EnvironmentObject private var composerStore: ChatComposerDraftStore
@@ -20,10 +20,10 @@ struct ChatInterfaceView: View {
 
     @ViewBuilder
     private var content: some View {
-        switch interaction {
-        case .text:
+        switch surface {
+        case .messages:
             textInteractionView
-        case .audio:
+        case .avatar:
             audioInteractionView
         }
     }
@@ -60,7 +60,7 @@ struct ChatInterfaceView: View {
                         onRetry: { conversationStore.send(.retryActiveInference) },
                         speechStore: speechStore,
                         audioStore: audioStore,
-                        interaction: interaction,
+                        surface: surface,
                         editingMessageId: editingMessageId,
                         onEdit: { message in
                             guard editingMessageId == nil else { return }
@@ -79,7 +79,7 @@ struct ChatInterfaceView: View {
         .safeAreaInset(edge: .bottom) {
             ChatComposerTCARenderer(
                 store: conversationStore,
-                interaction: $interaction,
+                interaction: $surface,
                 audioStore: audioStore,
                 speechStore: speechStore,
                 conversationId: activeConversationId,
@@ -97,7 +97,7 @@ struct ChatInterfaceView: View {
         return ChatAudioInteractionRenderer(
             store: audioStore,
             speechStore: speechStore,
-            interaction: $interaction,
+            surface: $surface,
             conversationId: conversationId,
             onStopOutputs: { store.send(.stopButtonTapped) },
             onToggleRecording: { store.send(.micToggleTapped) }

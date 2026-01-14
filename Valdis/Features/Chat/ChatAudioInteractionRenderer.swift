@@ -8,7 +8,7 @@ import SwiftUI
 struct ChatAudioInteractionRenderer: View {
     let store: StoreOf<ChatAudioFeature>
     let speechStore: StoreOf<ChatSpeechFeature>
-    @Binding var interaction: ChatInteractionMode
+    @Binding var surface: ChatSurface
     let conversationId: UUID?
     let onStopOutputs: () -> Void
     let onToggleRecording: () -> Void
@@ -25,14 +25,14 @@ struct ChatAudioInteractionRenderer: View {
     init(
         store: StoreOf<ChatAudioFeature>,
         speechStore: StoreOf<ChatSpeechFeature>,
-        interaction: Binding<ChatInteractionMode>,
+        surface: Binding<ChatSurface>,
         conversationId: UUID?,
         onStopOutputs: @escaping () -> Void,
         onToggleRecording: @escaping () -> Void
     ) {
         self.store = store
         self.speechStore = speechStore
-        self._interaction = interaction
+        self._surface = surface
         self.conversationId = conversationId
         self.onStopOutputs = onStopOutputs
         self.onToggleRecording = onToggleRecording
@@ -68,7 +68,7 @@ struct ChatAudioInteractionRenderer: View {
                 onStopOutputs()
             },
             onCancelTap: {
-                interaction = .text
+                surface = .messages
             }
         )
         .frame(maxWidth: .infinity, maxHeight: .infinity)
