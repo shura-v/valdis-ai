@@ -10,6 +10,7 @@ struct ChatAudioInteractionRenderer: View {
     let speechStore: StoreOf<ChatSpeechFeature>
     @Binding var interaction: ChatInteractionMode
     let conversationId: UUID?
+    let onConversationStateChange: (ConversationState, ConversationState) -> Void
 
     @EnvironmentObject private var chatRootStore: StoreOf<ChatRootFeature>
     @EnvironmentObject private var capabilityStore: StoreOf<CapabilityStore>
@@ -20,21 +21,19 @@ struct ChatAudioInteractionRenderer: View {
     @State private var avatarVoiceID: String? = nil
     @State private var avatarGender: AvatarGender = .unknown
     @StateObject private var avatarControl: AvatarControl
-    #if os(iOS)
-        @State private var idleTimerWasDisabled = false
-        @State private var isRecordingActive = false
-    #endif
 
     init(
         store: StoreOf<ChatAudioFeature>,
         speechStore: StoreOf<ChatSpeechFeature>,
         interaction: Binding<ChatInteractionMode>,
-        conversationId: UUID?
+        conversationId: UUID?,
+        onConversationStateChange: @escaping (ConversationState, ConversationState) -> Void = { _, _ in }
     ) {
         self.store = store
         self.speechStore = speechStore
         self._interaction = interaction
         self.conversationId = conversationId
+        self.onConversationStateChange = onConversationStateChange
         self._speechStatus = State(initialValue: speechStore.withState(\.status))
         self._speakAmplitude = State(initialValue: speechStore.withState(\.currentAmplitude))
         self._avatarControl = StateObject(wrappedValue: AvatarControl())
@@ -80,40 +79,15 @@ struct ChatAudioInteractionRenderer: View {
             store.send(.onAppear)
             updateAvatarForVoice()
             applyAvatarAnimation(isPreparing: store.withState(\.isPreparing))
-            #if os(iOS)
-                Task { @MainActor in
-                    let app = UIApplication.shared
-                    idleTimerWasDisabled = app.isIdleTimerDisabled
-                    isRecordingActive = store.withState(\.recording.isRecording)
-                    applyIdleTimerState()
-                }
-            #endif
-        }
-        .onDisappear {
-            store.send(.onDisappear)
-            #if os(iOS)
-                Task { @MainActor in
-                    UIApplication.shared.isIdleTimerDisabled = idleTimerWasDisabled
-                }
-            #endif
         }
         .onChange(of: currentConversationState) { oldState, newState in
-            handleConversationStateChange(oldState: oldState, newState: newState)
+            onConversationStateChange(oldState, newState)
         }
         .onReceive(store.publisher.isPreparing.removeDuplicates()) { isPreparing in
             applyAvatarAnimation(isPreparing: isPreparing)
         }
-        #if os(iOS)
-            .onReceive(store.publisher.recording.map(\.isRecording).removeDuplicates()) { isRecording in
-                isRecordingActive = isRecording
-                applyIdleTimerState()
-            }
-        #endif
         .onReceive(speechStore.publisher.status.removeDuplicates()) { status in
             speechStatus = status
-            #if os(iOS)
-                applyIdleTimerState()
-            #endif
         }
         .onReceive(speechStore.publisher.currentAmplitude.removeDuplicates()) { amplitude in
             speakAmplitude = amplitude
@@ -165,22 +139,4 @@ struct ChatAudioInteractionRenderer: View {
         }
     }
 
-    private func handleConversationStateChange(
-        oldState: ConversationState?,
-        newState: ConversationState
-    ) {
-        guard let conversationId else { return }
-        guard oldState == .streaming else { return }
-        guard newState == .idle else { return }
-        chatRootStore.send(.autoPlayLatestAssistant(conversationId))
-    }
-
-    #if os(iOS)
-        private func applyIdleTimerState() {
-            Task { @MainActor in
-                let keepAwake = isRecordingActive || speechStatus != .idle
-                UIApplication.shared.isIdleTimerDisabled = keepAwake ? true : idleTimerWasDisabled
-            }
-        }
-    #endif
 }

@@ -23,10 +23,10 @@ struct ChatAudioInteractionView: View {
             VStack(spacing: 16) {
                 Spacer()
 
-                if let status = statusContent {
+                if let status = bannerContent {
                     HStack {
                         Spacer()
-                        ChatBannerView(message: status.message, style: status.style)
+                        ChatBannerView(content: status)
                         Spacer()
                     }
                 }
@@ -92,55 +92,13 @@ struct ChatAudioInteractionView: View {
         return Float(min(1, max(0, level)))
     }
 
-    private var statusContent: (message: String, style: ChatBannerView.Style)? {
-        if let error = trimmedError {
-            return (error, .status(color: .red))
-        }
-
-        if isPreparing {
-            return ("Initializing…", .status(color: .secondary))
-        }
-
-        if isAssistantSpeaking {
-            return nil
-        }
-
-        switch conversationState {
-        case .idle:
-            return nil
-        case .streaming:
-            return ("Valdis is thinking…", .status(color: .primary))
-        case .error(let error):
-            let text: String = {
-                switch error {
-                case .unfinishedResponse:
-                    return "Unfinished response"
-                case .cancelled:
-                    return "Response was cancelled"
-                case .unsupportedLanguage:
-                    return "Unsupported language."
-                case .capabilityUnavailable:
-                    return "Capability unavailable."
-                case .guardrailViolation:
-                    return "Response blocked by guardrails."
-                case .rateLimited:
-                    return "Too many requests. Try again."
-                case .concurrentRequests:
-                    return "Another request is in progress."
-                case .assetsUnavailable:
-                    return "Required assets are unavailable."
-                case .decodingFailure:
-                    return "Failed to decode response."
-                case .refusal:
-                    return "The model refused to answer."
-                case .unsupportedGuide:
-                    return "Unsupported guide."
-                case .failed:
-                    return "Something went wrong."
-                }
-            }()
-            return (text, .status(color: .red))
-        }
+    private var bannerContent: ChatBannerContent? {
+        ChatBannerContent.audioStatus(
+            errorMessage: trimmedError,
+            isPreparing: isPreparing,
+            isAssistantSpeaking: isAssistantSpeaking,
+            conversationState: conversationState
+        )
     }
 
     private var isStopEnabled: Bool {

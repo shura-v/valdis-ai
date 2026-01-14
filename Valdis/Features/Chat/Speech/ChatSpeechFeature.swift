@@ -239,7 +239,7 @@ private extension ChatSpeechFeature {
                 try await textToSpeech.prepare(providerID, voiceID)
                 await send(.preparedSelection(providerID, voiceID))
 
-                let sanitized = text.removingEmojis().trimmingCharacters(in: .whitespacesAndNewlines)
+                let sanitized = text.sanitizedForTTS()
                 guard sanitized.isEmpty == false else {
                     logger.info("Skipping TTS playback: sanitized text is empty")
                     await send(.playbackFinished(nil))
@@ -277,25 +277,61 @@ private extension ChatSpeechFeature {
 }
 
 private extension String {
-    func removingEmojis() -> String {
-        String(
-            unicodeScalars.compactMap { scalar in
-                // не считаем цифры эмодзи, даже если isEmoji == true
-                let isNumber = scalar.properties.generalCategory == .decimalNumber
+    func sanitizedForTTS() -> String {
+        var result = ""
+        var lastWasSpace = false
 
-                if !isNumber &&
-                    (scalar.properties.isEmoji ||
-                     scalar.properties.isEmojiPresentation) {
-                    return nil
-                }
-
-                if scalar.properties.isVariationSelector ||
-                    scalar.properties.generalCategory == .format {
-                    return nil
-                }
-
-                return Character(scalar)
+        for scalar in unicodeScalars {
+            guard let mapped = Self.mappedScalarForTTS(scalar) else { continue }
+            if mapped == " " {
+                if lastWasSpace { continue }
+                lastWasSpace = true
+                result.append(mapped)
+                continue
             }
-        )
+            lastWasSpace = false
+            result.append(mapped)
+        }
+
+        return result.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func mappedScalarForTTS(_ scalar: UnicodeScalar) -> String? {
+        let category = scalar.properties.generalCategory
+
+        // Skip emoji unless they are plain decimal numbers
+        let isNumber = category == .decimalNumber
+        if isNumber == false && (scalar.properties.isEmoji || scalar.properties.isEmojiPresentation) {
+            return nil
+        }
+
+        if scalar.properties.isVariationSelector || category == .format {
+            return nil
+        }
+
+        // Normalize common punctuation that TTS spells out
+        switch scalar.value {
+        case 0x2013, 0x2014, 0x2015, 0x2212: // en dash, em dash, horizontal bar, minus
+            return "-"
+        case 0x2018, 0x2019, 0x201A: // single quotes variants
+            return "'"
+        case 0x201C, 0x201D, 0x00AB, 0x00BB: // double quotes variants
+            return "\""
+        case 0x2026: // ellipsis
+            return "..."
+        case 0x00A0: // non-breaking space
+            return " "
+        default:
+            break
+        }
+
+        switch category {
+        case .spaceSeparator, .lineSeparator, .paragraphSeparator:
+            return " "
+        case .control, .surrogate, .privateUse, .unassigned:
+            return nil
+        default:
+            return String(scalar)
+        }
     }
 }

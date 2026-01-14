@@ -16,6 +16,9 @@ struct ChatConversationView: View {
     let editingMessageId: UUID?
     let onEdit: (MessageSnapshot) -> Void
     let historyPhase: ChatConversationFeature.State.HistoryPhase
+    let audioErrorMessage: String?
+    let isAudioPreparing: Bool
+    let isAssistantSpeaking: Bool
 
     private struct ScrollMetrics: Equatable {
         var isAtBottom: Bool
@@ -82,10 +85,11 @@ struct ChatConversationView: View {
                 shouldStickToBottom(previous: previous, current: metrics)
             }
         }
-        // Banner duplicating the status indicator below; hide for now.
-        // if let message = bannerMessage, message.isEmpty == false {
-        //     errorOverlay(message)
-        // }
+        .overlay(alignment: .bottom) {
+            if let banner = bannerContent {
+                statusOverlay(banner)
+            }
+        }
     }
 
     var content: some View {
@@ -239,13 +243,22 @@ struct ChatConversationView: View {
         return containerChanged || insetsChanged
     }
 
-    private func errorOverlay(_ message: String) -> some View {
-        ChatBannerView(message: message)
+    private func statusOverlay(_ content: ChatBannerContent) -> some View {
+        ChatBannerView(content: content)
             .textSelection(.enabled)
             .appConversationPaddingHorizontal()
             .frame(maxWidth: maxWidth)
-            .padding(.bottom, 16)
+            .padding(.bottom, 8)
             .frame(maxWidth: .infinity)
+    }
+
+    private var bannerContent: ChatBannerContent? {
+        return ChatBannerContent.audioStatus(
+            errorMessage: audioErrorMessage,
+            isPreparing: isAudioPreparing,
+            isAssistantSpeaking: isAssistantSpeaking,
+            conversationState: nil
+        )
     }
 }
 

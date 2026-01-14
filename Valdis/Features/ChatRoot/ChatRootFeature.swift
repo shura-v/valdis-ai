@@ -1,11 +1,17 @@
 import ComposableArchitecture
 import Foundation
 import Logging
+#if os(iOS)
+    import UIKit
+#endif
 
 @Reducer
 struct ChatRootFeature {
     @ObservableState
     struct State: Equatable {
+        #if os(iOS)
+            var initialIdleTimerDisabled: Bool?
+        #endif
         var list = ChatListFeature.State()
         var conversation = ChatConversationFeature.State()
         var session = SessionCoordinator.State()
@@ -49,6 +55,7 @@ struct ChatRootFeature {
         case speech(ChatSpeechFeature.Action)
         case setInteraction(ChatInteractionMode)
         case autoPlayLatestAssistant(UUID)
+        case _setIdleTimerBaseline(Bool)
     }
 
     @Dependency(\.chatSettings) internal var chatSettings
@@ -73,6 +80,7 @@ struct ChatRootFeature {
                         }
                         await send(.conversation(.setActiveConversation(activeConversationId)))
                     },
+                    .send(.audio(.onAppear)),
                     .run { [chatSettings] send in
                         let isAudioInteractionEnabled = await MainActor.run {
                             chatSettings.isAudioInteractionEnabled()
@@ -84,7 +92,8 @@ struct ChatRootFeature {
                     .send(.realtimeObserver(.start)),
                     .send(.speech(.onAppear)),
                     historyPipelineEffect(),
-                    sessionStateObservationEffect()
+                    sessionStateObservationEffect(),
+                    captureIdleTimerBaseline()
                 )
 
             case .onDisappear:
@@ -92,8 +101,10 @@ struct ChatRootFeature {
                     .send(.session(.detach)),
                     .send(.realtimeObserver(.stop)),
                     .send(.speech(.onDisappear)),
+                    .send(.audio(.onDisappear)),
                     .cancel(id: CancelID.historyPipeline),
-                    .cancel(id: CancelID.sessionState)
+                    .cancel(id: CancelID.sessionState),
+                    restoreIdleTimer(state: state)
                 )
 
             case let .conversation(.delegate(delegateAction)):
@@ -160,30 +171,37 @@ struct ChatRootFeature {
                 return .none
 
             case let .audio(.delegate(.sendMessage(message))):
-                return .send(.conversation(.sendText(message)))
+                return .merge(
+                    .send(.conversation(.sendText(message))),
+                    updateIdleTimer(state: state)
+                )
 
             case .audio:
-                return .none
+                return updateIdleTimer(state: state)
 
             case let .speech(speechAction):
-                switch speechAction {
-                case .ttsEvent(.started):
-                    guard state.interaction == .audio else { return .none }
-                    guard state.audio.isPausedForPlayback == false else { return .none }
-                    return .send(.audio(.pauseForPlayback))
-                case .ttsEvent(.failed), .playbackFinished, .playbackFailed, .stop:
-                    guard state.audio.isPausedForPlayback else { return .none }
-                    return .send(.audio(.resumeForPlayback))
-                default:
-                    return .none
-                }
+                let baseEffect: Effect<Action> = {
+                    switch speechAction {
+                    case .ttsEvent(.started):
+                        guard state.interaction == .audio else { return .none }
+                        guard state.audio.isPausedForPlayback == false else { return .none }
+                        return .send(.audio(.pauseForPlayback))
+                    case .ttsEvent(.failed), .playbackFinished, .playbackFailed, .stop:
+                        guard state.audio.isPausedForPlayback else { return .none }
+                        return .send(.audio(.resumeForPlayback))
+                    default:
+                        return .none
+                    }
+                }()
+                return .merge(baseEffect, updateIdleTimer(state: state))
 
             case let .setInteraction(interaction):
                 let previousInteraction = state.interaction
                 state.interaction = interaction
                 let isAudioInteractionEnabled = interaction == .audio
                 var effects: [Effect<Action>] = [
-                    .send(.conversation(.setPromptMode(interaction.promptMode)))
+                    .send(.conversation(.setPromptMode(interaction.promptMode))),
+                    updateIdleTimer(state: state)
                 ]
                 if previousInteraction != interaction {
                     effects.append(.run { [chatSettings, isAudioInteractionEnabled] _ in
@@ -194,9 +212,16 @@ struct ChatRootFeature {
                 return .merge(effects)
 
             case let .autoPlayLatestAssistant(conversationID):
-                guard state.interaction == .audio else { return .none }
                 guard state.conversation.activeConversationId == conversationID else { return .none }
                 return autoPlayLatestAssistantResponse(conversationID: conversationID, interaction: state.interaction)
+
+            case let ._setIdleTimerBaseline(value):
+                #if os(iOS)
+                    if state.initialIdleTimerDisabled == nil {
+                        state.initialIdleTimerDisabled = value
+                    }
+                #endif
+                return updateIdleTimer(state: state)
             }
         }
 
@@ -245,6 +270,50 @@ extension ChatRootFeature {
                 )
             }
         }
+    }
+}
+
+private extension ChatRootFeature {
+    func captureIdleTimerBaseline() -> Effect<Action> {
+        #if os(iOS)
+            .run { send in
+                let value = await MainActor.run {
+                    UIApplication.shared.isIdleTimerDisabled
+                }
+                await send(._setIdleTimerBaseline(value))
+            }
+        #else
+            .none
+        #endif
+    }
+
+    func restoreIdleTimer(state: State) -> Effect<Action> {
+        #if os(iOS)
+            guard let baseline = state.initialIdleTimerDisabled else { return .none }
+            return .run { _ in
+                await MainActor.run {
+                    UIApplication.shared.isIdleTimerDisabled = baseline
+                }
+            }
+        #else
+            .none
+        #endif
+    }
+
+    func updateIdleTimer(state: State) -> Effect<Action> {
+        #if os(iOS)
+            guard let baseline = state.initialIdleTimerDisabled else { return .none }
+            let shouldKeepAwake = state.audio.recording.isRecording
+                || state.speech.status != .idle
+            let target = shouldKeepAwake ? true : baseline
+            return .run { _ in
+                await MainActor.run {
+                    UIApplication.shared.isIdleTimerDisabled = target
+                }
+            }
+        #else
+            .none
+        #endif
     }
 }
 
