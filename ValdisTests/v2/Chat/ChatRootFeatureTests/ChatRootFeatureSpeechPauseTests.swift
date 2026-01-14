@@ -7,7 +7,7 @@ import XCTest
 final class ChatRootFeatureSpeechPauseTests: XCTestCase {
     func testTtsStartedPausesAudioInAudioMode() async {
         let store = makeChatRootFeatureTestStore(
-            initialState: ChatRootFeature.State(surface: .avatar, isAudioInteractionEnabled: true)
+            initialState: ChatRootFeature.State(surface: .avatar, isAvatarSurfaceActive: true)
         )
         store.exhaustivity = .off
 
@@ -25,7 +25,7 @@ final class ChatRootFeatureSpeechPauseTests: XCTestCase {
 
     func testTtsStartedPausesAudioInMessagesMode() async {
         let store = makeChatRootFeatureTestStore(
-            initialState: ChatRootFeature.State(surface: .messages, isAudioInteractionEnabled: false)
+            initialState: ChatRootFeature.State(surface: .messages, isAvatarSurfaceActive: false)
         )
         store.exhaustivity = .off
 
@@ -42,7 +42,7 @@ final class ChatRootFeatureSpeechPauseTests: XCTestCase {
 
     func testRepeatedTtsStartedDoesNotPauseTwice() async {
         let store = makeChatRootFeatureTestStore(
-            initialState: ChatRootFeature.State(surface: .avatar, isAudioInteractionEnabled: true)
+            initialState: ChatRootFeature.State(surface: .avatar, isAvatarSurfaceActive: true)
         )
         store.exhaustivity = .off
 

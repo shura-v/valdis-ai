@@ -40,6 +40,9 @@ struct ChatConversationFeature {
         var editingMessageId: UUID?
         var editingDraftBackup: String
         var conversationState: ConversationState
+        var drafts: [DraftKey: String]
+        var shouldClearNewDraftOnAccept: Bool
+        var shouldRestoreDraftOnCancel: Bool
 
         init(
             presentedError: String? = nil,
@@ -56,7 +59,10 @@ struct ChatConversationFeature {
             sendValidationState: SendValidationState = .idle,
             editingMessageId: UUID? = nil,
             editingDraftBackup: String = "",
-            conversationState: ConversationState = .idle
+            conversationState: ConversationState = .idle,
+            drafts: [DraftKey: String] = [:],
+            shouldClearNewDraftOnAccept: Bool = false,
+            shouldRestoreDraftOnCancel: Bool = true
         ) {
             self.presentedError = presentedError
             self.activeConversationId = activeConversationId
@@ -80,6 +86,9 @@ struct ChatConversationFeature {
             self.editingMessageId = editingMessageId
             self.editingDraftBackup = editingDraftBackup
             self.conversationState = conversationState
+            self.drafts = drafts
+            self.shouldClearNewDraftOnAccept = shouldClearNewDraftOnAccept
+            self.shouldRestoreDraftOnCancel = shouldRestoreDraftOnCancel
         }
     }
 
@@ -92,7 +101,8 @@ struct ChatConversationFeature {
     enum Action: Equatable {
         case setActiveConversation(UUID?)
         case sendText(String)
-        case beginEdit(messageId: UUID, draftBackup: String)
+        case updateDraft(String)
+        case beginEdit(messageId: UUID, draftBackup: String, draft: String)
         case cancelEdit
         case submitEdit(String)
         case stopActiveInference
@@ -132,6 +142,11 @@ struct ChatConversationFeature {
 
         var queueOperations: [ConversationOp]
         var recovery: Recovery?
+    }
+
+    enum DraftKey: Hashable, Sendable {
+        case existing(UUID)
+        case newConversation
     }
 
     @Dependency(\.chatSettings) var chatSettings

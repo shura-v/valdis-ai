@@ -1,3 +1,4 @@
+import WhisperKit
 import XCTest
 @testable import Valdis
 
@@ -379,6 +380,62 @@ final class WhisperSttCapabilityTests: XCTestCase {
 
         let events = await iteratorTask.value
         XCTAssertTrue(events.contains { if case .error = $0 { return true } else { return false } })
+    }
+
+    func testStartTranscribeMapsInitializationErrorToModelNotInstalled() async throws {
+        let transcriber = WhisperTranscriberClient.test(
+            startRecording: { _ in
+                throw WhisperError.initializationError("Error in reading the MIL network.")
+            }
+        )
+
+        let capability = WhisperSttCapability(
+            snapshot: ProviderSnapshot(
+                id: UUID(),
+                capability: .stt,
+                kind: .whisper,
+                label: "Whisper",
+                baseURL: ""
+            ),
+            eventBufferLimit: 4,
+            service: .live,
+            transcriber: transcriber,
+            installables: WhisperInstallablesStub.stub()
+        )
+
+        let stream = capability.events()
+        let iteratorTask = Task<[SttSessionEvent], Never> {
+            var collected: [SttSessionEvent] = []
+            var iterator = stream.makeAsyncIterator()
+            while let event = await iterator.next() {
+                collected.append(event)
+                if case .error = event {
+                    break
+                }
+            }
+            return collected
+        }
+
+        await XCTAssertThrowsErrorAsync(
+            try await capability.startTranscribe(
+                SttTranscriptionRequest(
+                    transcriptionID: UUID(),
+                    modelID: "preferred",
+                    params: STTParams()
+                )
+            )
+        ) { error in
+            let capabilityError = error as? CapabilityError
+            XCTAssertEqual(capabilityError?.code, .modelNotInstalled)
+        }
+
+        let events = await iteratorTask.value
+        XCTAssertTrue(events.contains { event in
+            if case let .error(payload) = event {
+                return payload.details["code"] == CapabilityError.Code.modelNotInstalled.rawValue
+            }
+            return false
+        })
     }
 
     func testEndTranscribeStopsRecording() async throws {

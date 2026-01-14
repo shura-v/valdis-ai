@@ -9,7 +9,7 @@ struct AppSettingsFeature {
         var isFirstLaunch: Bool
         var isInitialSetupComplete: Bool
         var isLocalRealtimeServerEnabled: Bool
-        var isAudioInteractionEnabled: Bool
+        var isAvatarSurfaceActive: Bool
         var realtimeLocalServerPort: Int
         var activeConversationId: UUID?
         var languageCode: String
@@ -18,7 +18,7 @@ struct AppSettingsFeature {
             isFirstLaunch: Bool = true,
             isInitialSetupComplete: Bool = false,
             isLocalRealtimeServerEnabled: Bool = false,
-            isAudioInteractionEnabled: Bool = false,
+            isAvatarSurfaceActive: Bool = false,
             realtimeLocalServerPort: Int = ProviderDefaults.LLM.ServerBacked.defaultPort,
             activeConversationId: UUID? = nil,
             languageCode: String = AppSettingsFeature.defaultLanguageCode()
@@ -26,7 +26,7 @@ struct AppSettingsFeature {
             self.isFirstLaunch = isFirstLaunch
             self.isInitialSetupComplete = isInitialSetupComplete
             self.isLocalRealtimeServerEnabled = isLocalRealtimeServerEnabled
-            self.isAudioInteractionEnabled = isAudioInteractionEnabled
+            self.isAvatarSurfaceActive = isAvatarSurfaceActive
             self.realtimeLocalServerPort = realtimeLocalServerPort
             self.activeConversationId = activeConversationId
             self.languageCode = languageCode
@@ -37,7 +37,7 @@ struct AppSettingsFeature {
                 isFirstLaunch: defaults.get(Bool.self, forKey: .isFirstLaunch) ?? true,
                 isInitialSetupComplete: defaults.get(Bool.self, forKey: .isInitialSetupComplete) ?? false,
                 isLocalRealtimeServerEnabled: defaults.get(Bool.self, forKey: .isLocalRealtimeServerEnabled) ?? false,
-                isAudioInteractionEnabled: defaults.get(Bool.self, forKey: .isAudioInteractionEnabled) ?? false,
+                isAvatarSurfaceActive: defaults.get(Bool.self, forKey: .isAvatarSurfaceActive) ?? false,
                 realtimeLocalServerPort: defaults.get(Int.self, forKey: .realtimeLocalServerPort)
                     ?? ProviderDefaults.LLM.ServerBacked.defaultPort,
                 activeConversationId: defaults.get(UUID.self, forKey: .activeConversationId),
@@ -53,14 +53,14 @@ struct AppSettingsFeature {
         case setFirstLaunch(Bool)
         case setInitialSetupComplete(Bool)
         case setLocalRealtimeServerEnabled(Bool)
-        case setAudioInteractionEnabled(Bool)
+        case setAvatarActive(Bool)
         case setRealtimeLocalServerPort(Int)
         case setActiveConversationId(UUID?)
         case setLanguageCode(String)
         case defaultsFirstLaunchChanged(Bool?)
         case defaultsInitialSetupChanged(Bool?)
         case defaultsLocalRealtimeServerEnabledChanged(Bool?)
-        case defaultsAudioInteractionEnabledChanged(Bool?)
+        case defaultsChatAvatarEnabledChanged(Bool?)
         case defaultsRealtimeLocalServerPortChanged(Int?)
         case defaultsActiveConversationChanged(UUID?)
         case defaultsLanguageChanged(String?)
@@ -89,8 +89,8 @@ struct AppSettingsFeature {
                             isInitialSetupComplete: defaults.getBool(.isInitialSetupComplete) ?? false,
                             isLocalRealtimeServerEnabled: defaults
                                 .getBool(.isLocalRealtimeServerEnabled) ?? false,
-                            isAudioInteractionEnabled: defaults
-                                .getBool(.isAudioInteractionEnabled) ?? false,
+                            isAvatarSurfaceActive: defaults
+                                .getBool(.isAvatarSurfaceActive) ?? false,
                             realtimeLocalServerPort: defaults
                                 .getInt(.realtimeLocalServerPort)
                                 ?? ProviderDefaults.LLM.ServerBacked.defaultPort,
@@ -127,11 +127,11 @@ struct AppSettingsFeature {
                     defaults.setBool(value, .isLocalRealtimeServerEnabled)
                 }
 
-            case let .setAudioInteractionEnabled(value):
-                guard state.isAudioInteractionEnabled != value else { return .none }
-                state.isAudioInteractionEnabled = value
+            case let .setAvatarActive(value):
+                guard state.isAvatarSurfaceActive != value else { return .none }
+                state.isAvatarSurfaceActive = value
                 return .run { [defaults] _ in
-                    defaults.setBool(value, .isAudioInteractionEnabled)
+                    defaults.setBool(value, .isAvatarSurfaceActive)
                 }
 
             case let .setRealtimeLocalServerPort(port):
@@ -176,10 +176,10 @@ struct AppSettingsFeature {
                 }
                 return .none
 
-            case let .defaultsAudioInteractionEnabledChanged(value):
+            case let .defaultsChatAvatarEnabledChanged(value):
                 let resolved = value ?? false
-                if state.isAudioInteractionEnabled != resolved {
-                    state.isAudioInteractionEnabled = resolved
+                if state.isAvatarSurfaceActive != resolved {
+                    state.isAvatarSurfaceActive = resolved
                 }
                 return .none
 
@@ -212,7 +212,7 @@ extension AppSettingsFeature {
         defaults.remove(.isFirstLaunch)
         defaults.remove(.isInitialSetupComplete)
         defaults.remove(.isLocalRealtimeServerEnabled)
-        defaults.remove(.isAudioInteractionEnabled)
+        defaults.remove(.isAvatarSurfaceActive)
         defaults.remove(.realtimeLocalServerPort)
         defaults.remove(.activeConversationId)
         defaults.remove(.languageCode)
@@ -258,8 +258,8 @@ private extension AppSettingsFeature {
                 }
             },
             .run { [defaults] send in
-                for await value in defaults.observeBool(.isAudioInteractionEnabled) {
-                    await send(.defaultsAudioInteractionEnabledChanged(value))
+                for await value in defaults.observeBool(.isAvatarSurfaceActive) {
+                    await send(.defaultsChatAvatarEnabledChanged(value))
                 }
             },
             .run { [defaults] send in

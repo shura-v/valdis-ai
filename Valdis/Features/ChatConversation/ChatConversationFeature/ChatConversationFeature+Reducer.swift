@@ -112,6 +112,7 @@ extension ChatConversationFeature {
             guard normalized.isEmpty == false else { return .none }
             state.presentedError = nil
             state.sendValidationState = .validating
+            state.shouldClearNewDraftOnAccept = state.activeConversationId == nil
             let promptMode = state.promptMode
 
             return .run { [
@@ -141,17 +142,31 @@ extension ChatConversationFeature {
         case let ._sendTextValidationFailed(message):
             state.sendValidationState = .rejected
             state.presentedError = message
+            state.shouldClearNewDraftOnAccept = false
             return .none
 
-        case let .beginEdit(messageId, draftBackup):
+        case let .updateDraft(draft):
+            state.setDraft(draft, for: state.activeDraftKey)
+            return .none
+
+        case let .beginEdit(messageId, draftBackup, draft):
             state.editingMessageId = messageId
             state.editingDraftBackup = draftBackup
+            state.shouldRestoreDraftOnCancel = true
             state.presentedError = nil
+            state.setDraft(draft, for: state.activeDraftKey)
             return .none
 
         case .cancelEdit:
+            if state.shouldRestoreDraftOnCancel {
+                let draftBackup = state.editingDraftBackup
+                state.setDraft(draftBackup, for: state.activeDraftKey)
+            } else {
+                state.setDraft("", for: state.activeDraftKey)
+            }
             state.editingMessageId = nil
             state.editingDraftBackup = ""
+            state.shouldRestoreDraftOnCancel = true
             state.presentedError = nil
             return .none
 
@@ -161,6 +176,7 @@ extension ChatConversationFeature {
             guard normalized.isEmpty == false else { return .none }
             state.presentedError = nil
             let promptMode = state.promptMode
+            state.shouldRestoreDraftOnCancel = false
 
             return .run { [
                 chatSelection,
@@ -200,6 +216,7 @@ extension ChatConversationFeature {
             }
 
             state.sendValidationState = .accepted
+            state.setDraft("", for: state.activeDraftKey)
 
             var conversationId = state.activeConversationId
             var createdConversationId: UUID?
@@ -217,6 +234,11 @@ extension ChatConversationFeature {
             }
 
             guard let conversationId else { return .none }
+
+            if state.shouldClearNewDraftOnAccept {
+                state.clearDraft(for: .newConversation)
+            }
+            state.shouldClearNewDraftOnAccept = false
 
             let messageId = uuid.next()
             let now = date()
@@ -432,6 +454,7 @@ extension ChatConversationFeature {
 
         case let ._editValidationFailed(message):
             state.presentedError = message
+            state.shouldRestoreDraftOnCancel = true
             return .none
 
         case let ._editValidated(normalized):
@@ -442,6 +465,8 @@ extension ChatConversationFeature {
             let requestId = uuid.next()
             let promptMode = state.promptMode
             state.presentedError = nil
+            state.setDraft("", for: state.activeDraftKey)
+            state.shouldRestoreDraftOnCancel = false
 
             return .run { [
                 serverBackedMessageFacet,
