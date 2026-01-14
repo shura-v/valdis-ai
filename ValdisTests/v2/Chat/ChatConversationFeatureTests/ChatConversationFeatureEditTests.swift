@@ -82,6 +82,7 @@ final class ChatConversationFeatureEditTests: XCTestCase {
 
         await store.send(.submitEdit("  Edited message  ")) {
             $0.presentedError = nil
+            $0.shouldRestoreDraftOnCancel = false
         }
 
         await store.receive(._editValidated("Edited message"))
@@ -90,6 +91,7 @@ final class ChatConversationFeatureEditTests: XCTestCase {
             $0.editingMessageId = nil
             $0.editingDraftBackup = ""
             $0.presentedError = nil
+            $0.shouldRestoreDraftOnCancel = true
         }
 
         await store.finish()
@@ -190,6 +192,7 @@ final class ChatConversationFeatureEditTests: XCTestCase {
 
         await store.send(.submitEdit("Edited locally")) {
             $0.presentedError = nil
+            $0.shouldRestoreDraftOnCancel = false
         }
 
         await store.receive(._editValidated("Edited locally"))
@@ -198,6 +201,7 @@ final class ChatConversationFeatureEditTests: XCTestCase {
             $0.editingMessageId = nil
             $0.editingDraftBackup = ""
             $0.presentedError = nil
+            $0.shouldRestoreDraftOnCancel = true
         }
 
         await store.finish()
@@ -306,6 +310,7 @@ final class ChatConversationFeatureEditTests: XCTestCase {
 
         await store.send(.submitEdit("Edited message")) {
             $0.presentedError = nil
+            $0.shouldRestoreDraftOnCancel = false
         }
 
         await store.receive(._editValidated("Edited message"))
@@ -318,5 +323,6 @@ final class ChatConversationFeatureEditTests: XCTestCase {
 
         XCTAssertEqual(store.state.editingMessageId, messageID)
         XCTAssertEqual(store.state.editingDraftBackup, "draft")
+        XCTAssertFalse(store.state.shouldRestoreDraftOnCancel)
     }
 }

@@ -10,8 +10,6 @@ struct ChatInterfaceView: View {
     @Binding var surface: ChatSurface
     @EnvironmentObject private var store: StoreOf<ChatRootFeature>
 
-    @EnvironmentObject private var composerStore: ChatComposerDraftStore
-
     var body: some View {
         content
             .task { _ = store.send(.onAppear) }
@@ -64,10 +62,12 @@ struct ChatInterfaceView: View {
                         editingMessageId: editingMessageId,
                         onEdit: { message in
                             guard editingMessageId == nil else { return }
-                            let draftBackup = composerStore.draft(for: conversationId)
-                            composerStore.setDraft(message.text, for: conversationId)
                             conversationStore.send(
-                                .beginEdit(messageId: message.id, draftBackup: draftBackup)
+                                .beginEdit(
+                                    messageId: message.id,
+                                    draftBackup: conversationStore.withState(\.currentDraft),
+                                    draft: message.text
+                                )
                             )
                         },
                         historyPhase: historyPhase

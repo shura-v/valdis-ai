@@ -1,3 +1,8 @@
+## 2026-01-14 19:30 – Chat composer drafts in TCA
+- Moved chat composer drafts into `ChatConversationFeature` state/actions, removing the `ChatComposerDraftStore` environment object to avoid message list re-renders while typing.
+- Preserved drafts on send/edit guardrails: drafts now clear only after provider readiness and successful validation, keeping user text when endpoints are missing or edits are rejected.
+- Kept edit cancel/validation flows restoring prior drafts so rejected edits no longer wipe the composer.
+
 ## 2026-01-14 18:06 – Hybrid chat audio ownership
 - Composer now runs hybrid typing + talking: waveform button starts/stops mic inline (shows stop badge while recording), send arrow returns when text exists, stop button cancels inference + TTS (speaker icon when only playback), audio status banners also surface in the messages view; avatar surface toggles only via the toolbar.
 - ChatRoot now owns audio lifecycle: observes conversation state to autoplay the latest assistant reply on streaming→idle when voice is enabled or mic is recording, routes mic/stop taps to audio/speech features, pauses recording around TTS, and manages idle-timer baselines plus playback/recording stop on conversation change/app exit.
