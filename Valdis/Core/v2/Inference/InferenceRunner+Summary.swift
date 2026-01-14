@@ -113,6 +113,14 @@ extension InferenceRunner {
         ) else {
             return false
         }
+
+        if let summaryDecision = await shouldSummarizeConsideringExistingSummary(
+            request: request,
+            baseConfig: baseConfig
+        ) {
+            return summaryDecision
+        }
+
         let estimationConfig = PromptOrchestratorConfig(
             maxPromptTokens: ProviderDefaults.LLM.safeMinimumPromptTokens,
             tokenizer: baseConfig.tokenizer
@@ -141,6 +149,97 @@ extension InferenceRunner {
         )
 
         return tokenCount >= ProviderDefaults.LLM.safeMinimumPromptTokens
+    }
+
+    private func shouldSummarizeConsideringExistingSummary(
+        request: InferenceRequest,
+        baseConfig: PromptOrchestratorConfig
+    ) async -> Bool? {
+        guard
+            let summaryEntry = request.history.enumerated().reversed()
+                .first(where: { $0.element.kind == .summaryCheckpoint }),
+            summaryEntry.element.text.isEmpty == false,
+            let trailingUserChunk = latestUserChunk(from: request.history)
+        else {
+            return nil
+        }
+        let summaryText = summaryEntry.element.text
+
+        let baseSystemPrompts = await makeSystemPrompts(
+            provider: request.session.provider,
+            mode: request.promptMode,
+            params: request.params
+        ) ?? []
+        guard baseSystemPrompts.isEmpty == false else { return nil }
+        let instructions = makeInstructions(
+            systemPrompts: baseSystemPrompts,
+            summaryText: summaryText
+        )
+        let instructionChunks = instructions.map { PromptChunk(role: .system, content: $0) }
+
+        let chatEntries = request.history
+            .enumerated()
+            .filter { $0.element.kind == .chat }
+        var tailEntries = Array(chatEntries.suffix(100))
+
+        if let trailingUserId = request.history.last(where: { $0.role == .user })?.id,
+           let trailingIndex = tailEntries.lastIndex(where: { $0.element.id == trailingUserId }) {
+            tailEntries.remove(at: trailingIndex)
+        }
+
+        guard let firstAfterSummary = tailEntries.first(where: { $0.offset > summaryEntry.offset }) else {
+            return false
+        }
+
+        var entries: [(offset: Int, snapshot: MessageSnapshot, chunk: PromptChunk)] = []
+        entries.reserveCapacity(tailEntries.count)
+        for entry in tailEntries {
+            let trimmed = entry.element.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard trimmed.isEmpty == false else { continue }
+            let chunk: PromptChunk
+            switch entry.element.role {
+            case .user:
+                chunk = PromptChunk(role: .user, content: trimmed)
+            case .assistant:
+                chunk = PromptChunk(role: .assistant, content: trimmed)
+            }
+            entries.append((entry.offset, entry.element, chunk))
+        }
+
+        guard entries.isEmpty == false else { return false }
+
+        let tailBudget = max(1, baseConfig.maxPromptTokens / 4)
+        let trimmingConfig = PromptOrchestratorConfig(
+            maxPromptTokens: tailBudget,
+            tokenizer: baseConfig.tokenizer
+        )
+
+        let trimmedHistory = await promptOrchestrator.trimHistoryByTokens(
+            systemPrompts: instructionChunks,
+            history: entries.map(\.chunk),
+            trailingPrompt: trailingUserChunk,
+            params: request.params,
+            config: trimmingConfig
+        )
+
+        guard trimmedHistory.isEmpty == false else { return true }
+
+        let trimmedCount = max(0, trimmedHistory.count - 1) // drop trailing user
+        let trimmedIds = entries.suffix(trimmedCount).map(\.snapshot.id)
+
+        if trimmedIds.contains(firstAfterSummary.element.id) == false {
+            return true
+        }
+
+        logger.info(
+            "Skipping proactive summary; existing summary still within prompt window",
+            metadata: [
+                "conversationId": .string(request.conversationId.uuidString),
+                "summaryId": .string(summaryEntry.element.id.uuidString),
+                "firstAfterSummaryId": .string(firstAfterSummary.element.id.uuidString)
+            ]
+        )
+        return false
     }
 
     func handleStatelessProactiveSummary(
