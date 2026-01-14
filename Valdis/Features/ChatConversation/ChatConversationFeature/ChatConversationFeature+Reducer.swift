@@ -413,7 +413,6 @@ extension ChatConversationFeature {
                                 extra: ["message_id": .string(messageId.uuidString.lowercased())]
                             )
                         )
-                        await send(.delegate(.streamingFinished(resolvedConversationID)))
                     } catch {
                         sendLogger.error(
                             "local_submit_failed",
@@ -546,7 +545,6 @@ extension ChatConversationFeature {
                 )
                 do {
                     try await localMessageFacet.startResponse(responseRequest)
-                    await send(.delegate(.streamingFinished(conversationId)))
                 } catch {
                     sendLogger.error(
                         "local_edit_start_failed",
