@@ -12,6 +12,9 @@ import SwiftData
 
 @ModelActor
 actor ConversationRepo: Sendable {
+    private typealias Observer = AsyncStream<ConversationSnapshot?>.Continuation
+    private var observers: [UUID: [UUID: Observer]] = [:]
+
     func importConversation(_ dto: ConversationDTO) async throws {
         try modelContext.transaction {
             _ = try Self.apply(dto: dto, in: modelContext)
@@ -19,6 +22,7 @@ actor ConversationRepo: Sendable {
                 try modelContext.save()
             }
         }
+        notifyObservers(id: dto.id)
     }
 
     func importConversations(_ dtos: [ConversationDTO]) async throws {
@@ -30,6 +34,9 @@ actor ConversationRepo: Sendable {
             if modelContext.hasChanges {
                 try modelContext.save()
             }
+        }
+        for dto in dtos {
+            notifyObservers(id: dto.id)
         }
     }
 
@@ -63,6 +70,7 @@ actor ConversationRepo: Sendable {
             modelContext.insert(conversation)
             try modelContext.save()
         }
+        notifyObservers(id: value.id)
     }
 
     func promote(temp: TempConversationSnapshot, durable: ConversationSnapshot) async throws {
@@ -94,6 +102,7 @@ actor ConversationRepo: Sendable {
                 try modelContext.save()
             }
         }
+        notifyObservers(id: durable.id)
     }
 
     func create(
@@ -112,7 +121,9 @@ actor ConversationRepo: Sendable {
         )
         modelContext.insert(conversation)
         try modelContext.save()
-        return conversation.id
+        let id = conversation.id
+        notifyObservers(id: id)
+        return id
     }
 
     func create(
@@ -136,6 +147,7 @@ actor ConversationRepo: Sendable {
         )
         modelContext.insert(conversation)
         try modelContext.save()
+        notifyObservers(id: id)
     }
 
     @discardableResult
@@ -150,6 +162,7 @@ actor ConversationRepo: Sendable {
         conversation.title = title
         try modelContext.save()
 
+        notifyObservers(id: id)
         return conversation.toSnapshot()
     }
 
@@ -164,6 +177,7 @@ actor ConversationRepo: Sendable {
             conversation.isDeleted = true
             try modelContext.save()
         }
+        notifyObservers(id: id)
         return conversation.toSnapshot()
     }
 
@@ -227,6 +241,7 @@ actor ConversationRepo: Sendable {
             }
             try modelContext.save()
         }
+        notifyObservers(id: conversationId)
     }
 
     func resetStreamingStates() async throws {
@@ -260,6 +275,9 @@ actor ConversationRepo: Sendable {
             if didChange, modelContext.hasChanges {
                 try modelContext.save()
             }
+        }
+        for id in ids {
+            notifyObservers(id: id)
         }
     }
 
@@ -305,5 +323,45 @@ actor ConversationRepo: Sendable {
         )
         context.insert(conversation)
         return true
+    }
+
+    func observe(id: UUID, replayCurrent: Bool) -> AsyncStream<ConversationSnapshot?> {
+        AsyncStream { continuation in
+            let token = UUID()
+            var conversationObservers = observers[id] ?? [:]
+            conversationObservers[token] = continuation
+            observers[id] = conversationObservers
+
+            if replayCurrent {
+                continuation.yield(snapshotSync(id))
+            }
+
+            continuation.onTermination = { [weak self] _ in
+                Task { await self?.removeObserver(id: id, token: token) }
+            }
+        }
+    }
+}
+
+private extension ConversationRepo {
+    func removeObserver(id: UUID, token: UUID) {
+        guard var conversationObservers = observers[id] else { return }
+        conversationObservers[token] = nil
+        observers[id] = conversationObservers.isEmpty ? nil : conversationObservers
+    }
+
+    func notifyObservers(id: UUID) {
+        guard let conversationObservers = observers[id], conversationObservers.isEmpty == false else { return }
+        let snapshot = snapshotSync(id)
+        for continuation in conversationObservers.values {
+            continuation.yield(snapshot)
+        }
+    }
+
+    func snapshotSync(_ id: UUID) -> ConversationSnapshot? {
+        let fetch = FetchDescriptor<Conversation>(
+            predicate: #Predicate { $0.id == id && $0.isDeleted == false }
+        )
+        return try? modelContext.fetch(fetch).first?.toSnapshot()
     }
 }

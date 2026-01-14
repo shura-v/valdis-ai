@@ -56,6 +56,7 @@ struct ChatRootFeature {
         case sessionStateUpdated(SessionState)
         case audio(ChatAudioFeature.Action)
         case speech(ChatSpeechFeature.Action)
+        case conversationObservationUpdated(ConversationSnapshot?)
         case setInteraction(ChatInteractionMode)
         case autoPlayLatestAssistant(UUID)
         case _setIdleTimerBaseline(Bool)
@@ -102,6 +103,7 @@ struct ChatRootFeature {
                 )
 
             case .onDisappear:
+                Self.logger.info("Stopping playback on disappear")
                 return .merge(
                     .send(.session(.detach)),
                     .send(.realtimeObserver(.stop)),
@@ -109,6 +111,7 @@ struct ChatRootFeature {
                     .send(.speech(.stop)),
                     .send(.speech(.onDisappear)),
                     .send(.audio(.onDisappear)),
+                    .cancel(id: CancelID.conversationObservation),
                     .cancel(id: CancelID.historyPipeline),
                     .cancel(id: CancelID.sessionState),
                     restoreIdleTimer(state: state)
@@ -121,43 +124,31 @@ struct ChatRootFeature {
                     )
                 )
 
-            case .conversation(.sessionEvent(.error)):
-                return .none
-            case let .conversation(.sessionEvent(.conversationUpdated(event))):
-                return updateWasStreaming(
-                    &state,
-                    conversationID: event.conversation.id,
-                    newState: event.conversation.state
-                )
-            case let .conversation(.sessionEvent(.conversationCreated(event))):
-                let newState = event.conversation?.state ?? .idle
-                return updateWasStreaming(
-                    &state,
-                    conversationID: event.conversationID,
-                    newState: newState
-                )
-            case let .conversation(.sessionEvent(.conversationDeleted(event))):
-                if state.conversation.activeConversationId == event.conversationID {
-                    state.wasStreaming = false
-                }
-                return .none
-            case let .conversation(.sessionEvent(.responseCompleted(event))):
-                if let convId = state.conversation.activeConversationId, convId == event.conversationID {
-                    state.wasStreaming = false
-                }
+            case .conversation(.sessionEvent):
                 return .none
 
             case let .conversation(.setActiveConversation(conversationID)):
                 let previousConversationID = state.conversation.activeConversationId
+                if previousConversationID != conversationID {
+                    Self.logger.info(
+                        "Stopping playback on conversation change",
+                        metadata: [
+                            "fromConversationId": .string(previousConversationID?.uuidString ?? "nil"),
+                            "toConversationId": .string(conversationID?.uuidString ?? "nil")
+                        ]
+                    )
+                }
                 let stopEffect: Effect<Action> = previousConversationID == conversationID
                     ? .none
                     : .merge(
                         .send(.speech(.stop)),
                         .send(.audio(.stopTapped))
                     )
+                state.wasStreaming = false
                 return .merge(
                     .send(.session(.conversationChanged(conversationID))),
-                    stopEffect
+                    stopEffect,
+                    observeConversation(conversationID)
                 )
 
             case let .list(.deleteConfirmed(id)):
@@ -189,6 +180,32 @@ struct ChatRootFeature {
 
             case .realtimeObserver:
                 return .none
+            case let .conversationObservationUpdated(snapshot):
+                guard let snapshot else {
+                    state.wasStreaming = false
+                    return .none
+                }
+                Self.logger.debug(
+                    "Observed conversation snapshot",
+                    metadata: [
+                        "conversationId": .string(snapshot.id.uuidString),
+                        "state": .string("\(snapshot.state)"),
+                        "activeConversationId": .string(state.conversation.activeConversationId?.uuidString ?? "nil")
+                    ]
+                )
+                guard let activeConversationId = state.conversation.activeConversationId,
+                      activeConversationId == snapshot.id
+                else {
+                    state.wasStreaming = false
+                    return .none
+                }
+                let effect = updateWasStreaming(
+                    &state,
+                    conversationID: snapshot.id,
+                    newState: snapshot.state
+                )
+                let conversationEffect: Effect<Action> = .send(.conversation(.conversationSnapshotUpdated(snapshot)))
+                return .merge(effect, conversationEffect)
 
             case let ._historyPipelineEvent(.syncRequested(resetState)):
                 _ = resetState
@@ -253,6 +270,7 @@ struct ChatRootFeature {
                 return updateIdleTimer(state: state)
 
             case .stopButtonTapped:
+                Self.logger.info("Stopping playback on stop button")
                 return .merge(
                     .send(.conversation(.stopActiveInference)),
                     .send(.speech(.stop))
@@ -302,6 +320,14 @@ extension ChatRootFeature {
                     messageID: message.id,
                     text: trimmed
                 )
+                Self.logger.info(
+                    "Autoplay prepared",
+                    metadata: [
+                        "conversationId": .string(conversationID.uuidString),
+                        "messageId": .string(message.id.uuidString),
+                        "interaction": .string("\(interaction)")
+                    ]
+                )
                 await send(.speech(.setPlaybackKey(key)))
             } catch {
                 Self.logger.warning(
@@ -318,9 +344,36 @@ extension ChatRootFeature {
 
 private extension ChatRootFeature {
     func handleStreamingFinished(conversationID: UUID, state: State) -> Effect<Action> {
-        guard state.conversation.activeConversationId == conversationID else { return .none }
+        guard state.conversation.activeConversationId == conversationID else {
+            Self.logger.debug(
+                "Skipping autoplay for inactive conversation",
+                metadata: [
+                    "conversationId": .string(conversationID.uuidString),
+                    "activeConversationId": .string(state.conversation.activeConversationId?.uuidString ?? "nil")
+                ]
+            )
+            return .none
+        }
         let shouldAutoPlay = state.interaction == .audio || state.audio.recording.isRecording
-        guard shouldAutoPlay else { return .none }
+        guard shouldAutoPlay else {
+            Self.logger.info(
+                "Autoplay skipped by guard",
+                metadata: [
+                    "conversationId": .string(conversationID.uuidString),
+                    "interaction": .string("\(state.interaction)"),
+                    "isRecording": .string("\(state.audio.recording.isRecording)")
+                ]
+            )
+            return .none
+        }
+        Self.logger.info(
+            "Autoplay triggered",
+            metadata: [
+                "conversationId": .string(conversationID.uuidString),
+                "interaction": .string("\(state.interaction)"),
+                "isRecording": .string("\(state.audio.recording.isRecording)")
+            ]
+        )
         return .send(.autoPlayLatestAssistant(conversationID))
     }
 
@@ -333,6 +386,14 @@ private extension ChatRootFeature {
         let wasStreaming = state.wasStreaming
         state.wasStreaming = newState == .streaming
         guard wasStreaming, newState == .idle else { return .none }
+        Self.logger.info(
+            "Streaming finished; evaluating autoplay",
+            metadata: [
+                "conversationId": .string(conversationID.uuidString),
+                "interaction": .string("\(state.interaction)"),
+                "isRecording": .string("\(state.audio.recording.isRecording)")
+            ]
+        )
         return handleStreamingFinished(conversationID: conversationID, state: state)
     }
 

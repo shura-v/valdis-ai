@@ -32,6 +32,8 @@ struct ConversationsClient: Sendable {
     var deletionState: @Sendable (_ id: UUID) async throws -> Bool?
     var snapshot: @Sendable (_ id: UUID) async throws -> ConversationSnapshot?
     var listOrderedByActivity: @Sendable () async throws -> [ConversationSnapshot]
+    var observe: @Sendable (_ id: UUID, _ replayCurrent: Bool) async -> AsyncStream<ConversationSnapshot?> =
+        { _, _ in AsyncStream { continuation in continuation.finish() } }
 }
 
 extension ConversationsClient {
@@ -80,6 +82,12 @@ extension ConversationsClient {
         listOrderedByActivity: {
             XCTFail("ConversationsClient.listOrderedByActivity is unimplemented")
             return []
+        },
+        observe: { _, _ in
+            XCTFail("ConversationsClient.observe is unimplemented")
+            return AsyncStream { continuation in
+                continuation.finish()
+            }
         }
     )
 }
@@ -104,7 +112,8 @@ extension ConversationsClient {
             setDeletionState: { isDeleted, ids in try await client.setDeletionState(isDeleted, ids) },
             deletionState: { id in try await client.deletionState(id) },
             snapshot: { id in try await client.snapshot(id) },
-            listOrderedByActivity: { try await client.listOrderedByActivity() }
+            listOrderedByActivity: { try await client.listOrderedByActivity() },
+            observe: { id, replayCurrent in await client.observe(id, replayCurrent) }
         )
     }
 }
@@ -123,7 +132,8 @@ extension ConversationsClient {
         setDeletionState: { _, _ in },
         deletionState: { _ in nil },
         snapshot: { _ in nil },
-        listOrderedByActivity: { [] }
+        listOrderedByActivity: { [] },
+        observe: { _, _ in AsyncStream { continuation in continuation.finish() } }
     )
 }
 
