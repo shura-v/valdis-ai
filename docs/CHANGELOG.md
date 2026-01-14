@@ -1,3 +1,13 @@
+## 2026-01-14 23:45 – Whisper init errors map to reinstall
+- Whisper STT now maps WhisperKit initialization errors (e.g., MIL/CoreML load failures) to `modelNotInstalled`, letting the app clear a corrupted download and prompt a reinstall instead of surfacing a generic failure.
+- Added a regression test covering the initialization error mapping and error payload.
+- Chat audio fallback error now explicitly says the recording failed due to an unknown error when an unexpected exception slips past capability mapping.
+
+## 2026-01-14 23:16 – Whisper distil models & guidance
+- Whisper model list now keeps distil variants instead of filtering them out.
+- Added an inline note under the model picker when a distil model is selected (English-only, ~6x faster, ~49% smaller, more accurate for English).
+- Kept the STT section footer warning about model hallucinations so users can pick conservatively.
+
 ## 2026-01-14 19:30 – Chat composer drafts in TCA
 - Moved chat composer drafts into `ChatConversationFeature` state/actions, removing the `ChatComposerDraftStore` environment object to avoid message list re-renders while typing.
 - Preserved drafts on send/edit guardrails: drafts now clear only after provider readiness and successful validation, keeping user text when endpoints are missing or edits are rejected.
@@ -882,18 +892,18 @@
 
 ## 2025-11-27 02:51 – Chat audio status banner
 
-- Replaced the transcript/error mini-feed in ChatAudioInteractionView with a single centered status banner (ultra-thin material) that shows “Waiting for speech…”, “Valdis is thinking…”, preparation progress, or TTS/LLM errors depending on the current audio/conversation state.
+- Replaced the transcript/error mini-feed in ChatAvatarSurfaceView with a single centered status banner (ultra-thin material) that shows “Waiting for speech…”, “Valdis is thinking…”, preparation progress, or TTS/LLM errors depending on the current audio/conversation state.
 - The audio renderer now hides the banner while Valdis is speaking, feeds the conversation state instead of message snapshots, and keeps STT errors + initialization inside the same banner.
 
 ## 2025-11-27 02:31 – Chat audio stacked banners
 
-- ChatAudioInteractionRenderer now pulls the active conversation’s durable + temp messages so the audio UI can mirror the latest assistant replies alongside the user transcript.
-- ChatAudioInteractionView renders up to two stacked banners (user, assistant, or error) near the mic controls, automatically pushing older entries up and keeping the placeholder when nothing has been said yet.
+- ChatAvatarSurfaceRenderer now pulls the active conversation’s durable + temp messages so the audio UI can mirror the latest assistant replies alongside the user transcript.
+- ChatAvatarSurfaceView renders up to two stacked banners (user, assistant, or error) near the mic controls, automatically pushing older entries up and keeping the placeholder when nothing has been said yet.
 
 ## 2025-11-27 02:21 – Chat audio banners unified
 
 - Extracted the conversation error banner into `ChatBannerView` and kept ChatConversationView rendering errors through the shared component.
-- ChatAudioInteractionView now surfaces both transcription text (ultra-thin material banner) and errors (red banner) right above the controls instead of a centered overlay.
+- ChatAvatarSurfaceView now surfaces both transcription text (ultra-thin material banner) and errors (red banner) right above the controls instead of a centered overlay.
 
 ## 2025-11-27 01:15 – TTS stops on context changes
 
@@ -903,7 +913,7 @@
 ## 2025-11-26 20:48 – Chat audio autoplay follows conversation state
 
 - Removed the `.responseCompleted` trigger so chat speech no longer depends on realtime transport availability.
-- `ChatAudioInteractionRenderer` now watches the active conversation’s state and asks `ChatRootFeature` to auto-play when `.streaming` returns to `.idle`, covering both local and server-backed replies in audio mode.
+- `ChatAvatarSurfaceRenderer` now watches the active conversation’s state and asks `ChatRootFeature` to auto-play when `.streaming` returns to `.idle`, covering both local and server-backed replies in audio mode.
 - Introduced a shared `PlaybackKey` so both auto- and manual TTS playback run through the same path; the UI now tracks the active message via that key instead of a bespoke flag.
 
 ## 2025-11-26 00:51 – Setup test suite alignment
@@ -1114,7 +1124,7 @@
 
 ## 2025-11-23 00:34 – Chat audio auto-start removed
 - Removed the auto-start state machine/fallback UI from `ChatAudioFeature`, so voice capture now begins only when the user hits the mic button (closing a source of unsolicited session churn).
-- Simplified `ChatInterfaceView`/`ChatAudioInteractionView` accordingly (no more auto-start banners or spinner suppression); the reducer just tracks manual recording plus teardown on disappear.
+- Simplified `ChatInterfaceView`/`ChatAvatarSurfaceView` accordingly (no more auto-start banners or spinner suppression); the reducer just tracks manual recording plus teardown on disappear.
 
 ## 2025-11-23 00:14 – Chat audio restart sequencing
 - ChatAudioFeature now ends the previous STT transcription before starting a new one when the recording key changes, preventing Whisper from throwing “Another transcription is already running.”
@@ -1270,7 +1280,7 @@
 
 ## 2025-11-19 17:20 – Chat audio auto-start
 - ChatAudioFeature now tracks the active conversation + interaction mode, auto-starting Whisper when `.audio` is shown with a connected STT session and suppressing the preparation overlay via the new `isAutoStarting` flag.
-- MainView publishes conversation/interaction changes into the audio reducer so returning to chat immediately resumes the mic without extra taps, and ChatAudioInteractionView consumes the new flag to avoid flicker.
+- MainView publishes conversation/interaction changes into the audio reducer so returning to chat immediately resumes the mic without extra taps, and ChatAvatarSurfaceView consumes the new flag to avoid flicker.
 - Added `ChatAudioFeatureTests.testAutoStartTriggeredWhenAudioModeReady` to lock in the autostart path alongside the existing regression suite.
 - Auto-start now fails closed: permission denials or two back-to-back preparation errors trigger a fallback banner that switches chat back to text, tells the user why the mic is off, and surfaces a CTA (open Settings or retry audio) so the recovery path stays obvious.
 

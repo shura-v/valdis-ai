@@ -20,13 +20,13 @@ struct ChatInterfaceView: View {
     private var content: some View {
         switch surface {
         case .messages:
-            textInteractionView
+            messagesSurfaceView
         case .avatar:
-            audioInteractionView
+            avatarSurfaceView
         }
     }
 
-    private var textInteractionView: some View {
+    private var messagesSurfaceView: some View {
         let conversationStore = store.scope(state: \.conversation, action: \.conversation)
         let activeConversationId = conversationStore.withState(\.activeConversationId)
         let speechStore = store.scope(state: \.speech, action: \.speech)
@@ -83,7 +83,8 @@ struct ChatInterfaceView: View {
                 audioStore: audioStore,
                 speechStore: speechStore,
                 conversationId: activeConversationId,
-                onStopOutputs: { store.send(.stopButtonTapped) },
+                onStopInference: { store.send(.stopInferenceTapped) },
+                onToggleMute: { store.send(.togglePauseTapped) },
                 onToggleAudio: { store.send(.micToggleTapped) }
             )
             .ignoresSafeArea(edges: .bottom)
@@ -91,15 +92,16 @@ struct ChatInterfaceView: View {
         }
     }
 
-    private var audioInteractionView: some View {
+    private var avatarSurfaceView: some View {
         let conversationId = store.withState { $0.conversation.activeConversationId }
         let speechStore = store.scope(state: \.speech, action: \.speech)
-        return ChatAudioInteractionRenderer(
+        return ChatAvatarSurfaceRenderer(
             store: audioStore,
             speechStore: speechStore,
             surface: $surface,
             conversationId: conversationId,
-            onStopOutputs: { store.send(.stopButtonTapped) },
+            onStopInference: { store.send(.stopInferenceTapped) },
+            onToggleMute: { store.send(.togglePauseTapped) },
             onToggleRecording: { store.send(.micToggleTapped) }
         )
     }

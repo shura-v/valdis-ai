@@ -5,15 +5,18 @@ struct ChatComposerView: View {
     @Binding var interaction: ChatSurface
     @Environment(\.colorScheme) private var colorScheme
 
-    var isStopEnabled: Bool
+    var isStopInferenceEnabled: Bool
+    var isPauseEnabled: Bool
     var isEditing: Bool
     var onSend: () -> Void
-    var onStop: () -> Void
+    var onStopInference: () -> Void
+    var onToggleMute: () -> Void
     var onCancel: () -> Void
     var isAudioActive: Bool
     var onStartAudio: () -> Void
     var onStopAudio: () -> Void
     var speechStatus: ChatSpeechFeature.State.Status
+    var isSpeechPaused: Bool
 
     @FocusState private var isFocused: Bool
     private let audioIcon = "waveform"
@@ -38,14 +41,19 @@ struct ChatComposerView: View {
                 isFocused = true
             }
 
-            HStack(alignment: .bottom, spacing: 8) {
+            HStack(alignment: .bottom, spacing: 12) {
+                HStack(alignment: .bottom, spacing: 8) {
+                    if isStopInferenceEnabled {
+                        stopButton
+                    }
+                    if isPauseEnabled {
+                        pauseButton
+                    }
+                    if isEditing {
+                        cancelButton
+                    }
+                }
                 Spacer(minLength: 0)
-                if isStopEnabled {
-                    stopButton
-                }
-                if isEditing {
-                    cancelButton
-                }
                 mainButton
             }
         }
@@ -80,16 +88,14 @@ struct ChatComposerView: View {
             .help(mainButtonHelp)
             .disabled(isEditing && text.isEmpty)
 
-        if mainButtonMode == .audioStop {
-            button.buttonStyle(.borderedProminent).tint(.red)
-        } else {
-            button.buttonStyle(.borderedProminent)
-        }
+        button
+            .buttonStyle(.borderedProminent)
+            .tint(mainButtonMode == .audioStop ? .red : .accentColor)
     }
 
     private var stopButton: some View {
-        Button(action: onStop) {
-            Image(systemName: stopButtonIcon)
+        Button(action: onStopInference) {
+            Image(systemName: "stop.fill")
                 .accessibilityHidden(true)
                 .frame(width: 24, height: 24)
                 .font(.system(size: 16, weight: .semibold))
@@ -101,11 +107,18 @@ struct ChatComposerView: View {
         .help("Stop response or playback")
     }
 
-    private var stopButtonIcon: String {
-        if interaction == .messages, speechStatus == .speaking {
-            return "speaker.slash.fill"
+    private var pauseButton: some View {
+        Button(action: onToggleMute) {
+            Image(systemName: isSpeechPaused ? "play.fill" : "pause.fill")
+                .accessibilityHidden(true)
+                .frame(width: 24, height: 24)
+                .font(.system(size: 16, weight: .semibold))
         }
-        return "stop.fill"
+        .buttonBorderShape(.circle)
+        .clipShape(.circle)
+        .buttonStyle(.bordered)
+        .accessibilityLabel(isSpeechPaused ? "Resume playback" : "Pause playback")
+        .help(isSpeechPaused ? "Resume playback" : "Pause playback")
     }
 
     private var cancelButton: some View {
@@ -157,7 +170,7 @@ struct ChatComposerView: View {
         case .audioStart:
             return .move(edge: .top).combined(with: .opacity)
         case .audioStop:
-            return .move(edge: .top).combined(with: .opacity)
+            return .move(edge: .bottom).combined(with: .opacity)
         case .send:
             return .move(edge: .bottom).combined(with: .opacity)
         }
