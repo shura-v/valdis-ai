@@ -95,7 +95,7 @@ struct HealthCheckButton: View {
 }
 
 struct ChatAudioInteractionToggleButton: View {
-    @Binding var interaction: ChatInteractionMode
+    @Binding var surface: ChatSurface
 
     var body: some View {
         Button(action: toggleInteraction) {
@@ -106,21 +106,21 @@ struct ChatAudioInteractionToggleButton: View {
     }
 
     private func toggleInteraction() {
-        interaction = interaction == .text ? .audio : .text
+        surface = surface == .messages ? .avatar : .messages
     }
 
     private var iconName: String {
-        interaction == .text
+        surface == .messages
             ? "waveform.and.person.filled"
             : "bubble.left.and.text.bubble.right.fill"
     }
 
     private var buttonTitle: String {
-        interaction == .text ? "Audio" : "Text"
+        surface == .messages ? "Avatar" : "Messages"
     }
 
     private var accessibilityLabel: String {
-        interaction == .text ? "Switch to audio chat" : "Switch to text chat"
+        surface == .messages ? "Switch to avatar view" : "Switch to messages view"
     }
 }
 

@@ -19,7 +19,8 @@ struct ChatRootFeature {
         var sessionState: SessionState?
         var audio = ChatAudioFeature.State()
         var speech = ChatSpeechFeature.State()
-        var interaction: ChatInteractionMode = .text
+        var surface: ChatSurface = .messages
+        var isAudioInteractionEnabled = false
         var wasStreaming = false
         init(
             list: ChatListFeature.State = .init(),
@@ -29,7 +30,8 @@ struct ChatRootFeature {
             sessionState: SessionState? = nil,
             audio: ChatAudioFeature.State = .init(),
             speech: ChatSpeechFeature.State = .init(),
-            interaction: ChatInteractionMode = .text,
+            surface: ChatSurface = .messages,
+            isAudioInteractionEnabled: Bool = false,
             wasStreaming: Bool = false
         ) {
             self.list = list
@@ -39,7 +41,8 @@ struct ChatRootFeature {
             self.sessionState = sessionState
             self.audio = audio
             self.speech = speech
-            self.interaction = interaction
+            self.surface = surface
+            self.isAudioInteractionEnabled = isAudioInteractionEnabled
             self.wasStreaming = wasStreaming
         }
     }
@@ -57,7 +60,7 @@ struct ChatRootFeature {
         case audio(ChatAudioFeature.Action)
         case speech(ChatSpeechFeature.Action)
         case conversationObservationUpdated(ConversationSnapshot?)
-        case setInteraction(ChatInteractionMode)
+        case setSurface(ChatSurface)
         case autoPlayLatestAssistant(UUID)
         case _setIdleTimerBaseline(Bool)
         case stopButtonTapped
@@ -91,8 +94,8 @@ struct ChatRootFeature {
                         let isAudioInteractionEnabled = await MainActor.run {
                             chatSettings.isAudioInteractionEnabled()
                         }
-                        let interaction: ChatInteractionMode = isAudioInteractionEnabled ? .audio : .text
-                        await send(.setInteraction(interaction))
+                        let surface: ChatSurface = isAudioInteractionEnabled ? .avatar : .messages
+                        await send(.setSurface(surface))
                     },
                     .send(.session(.bootstrap(conversationID: nil))),
                     .send(.realtimeObserver(.start)),
@@ -229,7 +232,7 @@ struct ChatRootFeature {
                 let baseEffect: Effect<Action> = {
                     switch speechAction {
                     case .ttsEvent(.started):
-                        guard state.interaction == .audio else { return .none }
+                        guard state.isAudioInteractionEnabled else { return .none }
                         guard state.audio.isPausedForPlayback == false else { return .none }
                         return .send(.audio(.pauseForPlayback))
                     case .ttsEvent(.failed), .playbackFinished, .playbackFailed, .stop:
@@ -241,15 +244,16 @@ struct ChatRootFeature {
                 }()
                 return .merge(baseEffect, updateIdleTimer(state: state))
 
-            case let .setInteraction(interaction):
-                let previousInteraction = state.interaction
-                state.interaction = interaction
-                let isAudioInteractionEnabled = interaction == .audio
+            case let .setSurface(interaction):
+                let previousSurface = state.surface
+                state.surface = interaction
+                let isAudioInteractionEnabled = interaction == .avatar
+                state.isAudioInteractionEnabled = isAudioInteractionEnabled
                 var effects: [Effect<Action>] = [
-                    .send(.conversation(.setPromptMode(interaction.promptMode))),
+                    .send(.conversation(.setPromptMode(promptMode(forAudioInteraction: isAudioInteractionEnabled)))),
                     updateIdleTimer(state: state)
                 ]
-                if previousInteraction != interaction {
+                if previousSurface != interaction {
                     effects.append(.run { [chatSettings, isAudioInteractionEnabled] _ in
                         await chatSettings.setAudioInteractionEnabled(isAudioInteractionEnabled)
                     })
@@ -258,7 +262,7 @@ struct ChatRootFeature {
 
             case let .autoPlayLatestAssistant(conversationID):
                 guard state.conversation.activeConversationId == conversationID else { return .none }
-                return autoPlayLatestAssistantResponse(conversationID: conversationID, interaction: state.interaction)
+                return autoPlayLatestAssistantResponse(conversationID: conversationID, surface: state.surface)
 
             case let ._setIdleTimerBaseline(value):
                 #if os(iOS)
@@ -306,7 +310,7 @@ struct ChatRootFeature {
 extension ChatRootFeature {
     static let logger = Logger(label: "Chat.RootFeature")
 
-    func autoPlayLatestAssistantResponse(conversationID: UUID, interaction: ChatInteractionMode) -> Effect<Action> {
+    func autoPlayLatestAssistantResponse(conversationID: UUID, surface: ChatSurface) -> Effect<Action> {
         .run { [messages] send in
             do {
                 let snapshots = try await messages.latestMessages(conversationID, 5)
@@ -315,7 +319,7 @@ extension ChatRootFeature {
                 guard trimmed.isEmpty == false else { return }
                 let key = PlaybackKey(
                     conversationID: conversationID,
-                    interaction: interaction,
+                    surface: surface,
                     messageID: message.id,
                     text: trimmed
                 )
@@ -324,7 +328,7 @@ extension ChatRootFeature {
                     metadata: [
                         "conversationId": .string(conversationID.uuidString),
                         "messageId": .string(message.id.uuidString),
-                        "interaction": .string("\(interaction)")
+                        "surface": .string("\(surface)")
                     ]
                 )
                 await send(.speech(.setPlaybackKey(key)))
@@ -353,14 +357,15 @@ private extension ChatRootFeature {
             )
             return .none
         }
-        let shouldAutoPlay = state.interaction == .audio || state.audio.recording.isRecording
+        let shouldAutoPlay = state.isAudioInteractionEnabled || state.audio.recording.isRecording
         guard shouldAutoPlay else {
             Self.logger.info(
                 "Autoplay skipped by guard",
                 metadata: [
                     "conversationId": .string(conversationID.uuidString),
-                    "interaction": .string("\(state.interaction)"),
-                    "isRecording": .string("\(state.audio.recording.isRecording)")
+                    "surface": .string("\(state.surface)"),
+                    "isRecording": .string("\(state.audio.recording.isRecording)"),
+                    "voiceEnabled": .string("\(state.isAudioInteractionEnabled)")
                 ]
             )
             return .none
@@ -369,8 +374,9 @@ private extension ChatRootFeature {
             "Autoplay triggered",
             metadata: [
                 "conversationId": .string(conversationID.uuidString),
-                "interaction": .string("\(state.interaction)"),
-                "isRecording": .string("\(state.audio.recording.isRecording)")
+                "surface": .string("\(state.surface)"),
+                "isRecording": .string("\(state.audio.recording.isRecording)"),
+                "voiceEnabled": .string("\(state.isAudioInteractionEnabled)")
             ]
         )
         return .send(.autoPlayLatestAssistant(conversationID))
@@ -389,8 +395,9 @@ private extension ChatRootFeature {
             "Streaming finished; evaluating autoplay",
             metadata: [
                 "conversationId": .string(conversationID.uuidString),
-                "interaction": .string("\(state.interaction)"),
-                "isRecording": .string("\(state.audio.recording.isRecording)")
+                "surface": .string("\(state.surface)"),
+                "isRecording": .string("\(state.audio.recording.isRecording)"),
+                "voiceEnabled": .string("\(state.isAudioInteractionEnabled)")
             ]
         )
         return handleStreamingFinished(conversationID: conversationID, state: state)
@@ -439,15 +446,8 @@ private extension ChatRootFeature {
     }
 }
 
-private extension ChatInteractionMode {
-    var promptMode: PromptMode {
-        switch self {
-        case .text:
-            return .text
-        case .audio:
-            return .voice
-        }
-    }
+private func promptMode(forAudioInteraction isAudioInteractionEnabled: Bool) -> PromptMode {
+    isAudioInteractionEnabled ? .voice : .text
 }
 
 extension ChatRootFeature {

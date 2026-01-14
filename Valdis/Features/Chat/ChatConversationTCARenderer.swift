@@ -11,7 +11,7 @@ struct ChatConversationTCARenderer: View {
     let onRetry: () -> Void
     let speechStore: StoreOf<ChatSpeechFeature>
     let audioStore: StoreOf<ChatAudioFeature>
-    let interaction: ChatInteractionMode
+    let surface: ChatSurface
     let editingMessageId: UUID?
     let onEdit: (MessageSnapshot) -> Void
     let historyPhase: ChatConversationFeature.State.HistoryPhase
@@ -29,7 +29,7 @@ struct ChatConversationTCARenderer: View {
         onRetry: @escaping () -> Void,
         speechStore: StoreOf<ChatSpeechFeature>,
         audioStore: StoreOf<ChatAudioFeature>,
-        interaction: ChatInteractionMode,
+        surface: ChatSurface,
         editingMessageId: UUID?,
         onEdit: @escaping (MessageSnapshot) -> Void,
         historyPhase: ChatConversationFeature.State.HistoryPhase
@@ -42,7 +42,7 @@ struct ChatConversationTCARenderer: View {
         self.onRetry = onRetry
         self.speechStore = speechStore
         self.audioStore = audioStore
-        self.interaction = interaction
+        self.surface = surface
         self.editingMessageId = editingMessageId
         self.onEdit = onEdit
         self.historyPhase = historyPhase
@@ -147,7 +147,7 @@ struct ChatConversationTCARenderer: View {
             guard trimmed.isEmpty == false else { return }
             let key = PlaybackKey(
                 conversationID: conversationId,
-                interaction: interaction,
+                surface: surface,
                 messageID: message.id,
                 text: trimmed
             )
