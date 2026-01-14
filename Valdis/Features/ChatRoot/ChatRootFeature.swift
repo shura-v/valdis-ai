@@ -232,7 +232,6 @@ struct ChatRootFeature {
                 let baseEffect: Effect<Action> = {
                     switch speechAction {
                     case .ttsEvent(.started):
-                        guard state.isAudioInteractionEnabled else { return .none }
                         guard state.audio.isPausedForPlayback == false else { return .none }
                         return .send(.audio(.pauseForPlayback))
                     case .ttsEvent(.failed), .playbackFinished, .playbackFailed, .stop:
