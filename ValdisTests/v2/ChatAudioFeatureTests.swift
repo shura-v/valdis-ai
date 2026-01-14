@@ -36,7 +36,6 @@ final class ChatAudioFeatureTests: XCTestCase {
             $0.isPausedForPlayback = false
         }
         await store.send(.onDisappear)
-        await store.skipInFlightEffects()
         await store.finish()
 
         let calls = await capability.calls()
