@@ -15,7 +15,6 @@ struct ChatConversationTCARenderer: View {
     let editingMessageId: UUID?
     let onEdit: (MessageSnapshot) -> Void
     let historyPhase: ChatConversationFeature.State.HistoryPhase
-    let onConversationStateChange: (ConversationState, ConversationState) -> Void
 
     @Query private var conversation: [Conversation]
     @Query private var messages: [Message]
@@ -33,8 +32,7 @@ struct ChatConversationTCARenderer: View {
         interaction: ChatInteractionMode,
         editingMessageId: UUID?,
         onEdit: @escaping (MessageSnapshot) -> Void,
-        historyPhase: ChatConversationFeature.State.HistoryPhase,
-        onConversationStateChange: @escaping (ConversationState, ConversationState) -> Void = { _, _ in }
+        historyPhase: ChatConversationFeature.State.HistoryPhase
     ) {
         self.conversationId = conversationId
         self.errorMessage = errorMessage
@@ -48,7 +46,6 @@ struct ChatConversationTCARenderer: View {
         self.editingMessageId = editingMessageId
         self.onEdit = onEdit
         self.historyPhase = historyPhase
-        self.onConversationStateChange = onConversationStateChange
         _conversation = Query(filter: #Predicate { $0.id == conversationId && $0.isDeleted == false })
         _messages = Query(
             filter: #Predicate { $0.conversationId == conversationId },
@@ -132,9 +129,6 @@ struct ChatConversationTCARenderer: View {
             isAudioPreparing: isAudioPreparing,
             isAssistantSpeaking: isAssistantSpeaking
         )
-        .onChange(of: conversationState) { oldState, newState in
-            onConversationStateChange(oldState, newState)
-        }
     }
 
     private func isSpeaking(_ messageID: UUID) -> Bool {

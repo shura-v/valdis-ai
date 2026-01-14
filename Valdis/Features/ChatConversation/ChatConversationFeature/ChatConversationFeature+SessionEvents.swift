@@ -156,6 +156,9 @@ extension ChatConversationFeature {
                state.isFlushInFlight == false {
                 effects.append(.send(.flushBufferedMessages))
             }
+            if state.activeConversationId == response.conversationID {
+                effects.append(.send(.delegate(.streamingFinished(response.conversationID))))
+            }
             return effects.isEmpty ? .none : .merge(effects)
 
         case let .responseFailed(response):

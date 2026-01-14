@@ -8,6 +8,8 @@ struct ChatComposerTCARenderer: View {
     let audioStore: StoreOf<ChatAudioFeature>
     let speechStore: StoreOf<ChatSpeechFeature>
     let conversationId: UUID?
+    let onStopOutputs: () -> Void
+    let onToggleAudio: () -> Void
 
     @EnvironmentObject private var composerStore: ChatComposerDraftStore
     @Query private var conversation: [Conversation]
@@ -18,13 +20,17 @@ struct ChatComposerTCARenderer: View {
         interaction: Binding<ChatInteractionMode>,
         audioStore: StoreOf<ChatAudioFeature>,
         speechStore: StoreOf<ChatSpeechFeature>,
-        conversationId: UUID?
+        conversationId: UUID?,
+        onStopOutputs: @escaping () -> Void,
+        onToggleAudio: @escaping () -> Void
     ) {
         self.store = store
         self._interaction = interaction
         self.audioStore = audioStore
         self.speechStore = speechStore
         self.conversationId = conversationId
+        self.onStopOutputs = onStopOutputs
+        self.onToggleAudio = onToggleAudio
 
         if let conversationId {
             _conversation = Query(
@@ -100,16 +106,15 @@ struct ChatComposerTCARenderer: View {
     }
 
     private func stopOutputs() {
-        speechStore.send(.stop)
-        store.send(.stopActiveInference)
+        onStopOutputs()
     }
 
     private func startAudioRecording() {
-        audioStore.send(.recordButtonTapped)
+        onToggleAudio()
     }
 
     private func stopAudioRecording() {
-        audioStore.send(.stopTapped)
+        onToggleAudio()
     }
 
     private var isInferenceRunning: Bool {
