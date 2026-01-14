@@ -1,5 +1,6 @@
 import Foundation
 import FoundationModels
+import Logging
 
 extension InferenceRunner {
     func handleProactiveSummary(
@@ -173,7 +174,8 @@ extension InferenceRunner {
 
         guard let summaryText = await summarizeSnapshotsWithProviderChoice(
             request: request,
-            dropLastHistoryEntry: true
+            dropLastHistoryEntry: true,
+            inferenceId: inferenceId
         ) else {
             return nil
         }
@@ -363,12 +365,14 @@ extension InferenceRunner {
 
     private func summarizeSnapshotsWithProviderChoice(
         request: InferenceRequest,
-        dropLastHistoryEntry: Bool
+        dropLastHistoryEntry: Bool,
+        inferenceId: UUID? = nil
     ) async -> String? {
         guard let provider = request.session.provider else { return nil }
         let appleTokenizerOverride = appleTokenizer(params: request.params)
         var appleSummary: String?
-        if appleSummarizationAvailable() {
+        let shouldUseAppleSummarizer = useAppleSummarizer && appleSummarizationAvailable()
+        if shouldUseAppleSummarizer {
             if let envelopeParts = await makeSummarizerEnvelope(
                 request: request,
                 provider: provider,
@@ -381,7 +385,8 @@ extension InferenceRunner {
                         request: request,
                         provider: provider,
                         envelope: appleEnvelope,
-                        adjustedSnapshots: appleSnapshots
+                        adjustedSnapshots: appleSnapshots,
+                        inferenceId: inferenceId
                     )
                 }
                 if let summary = await summarizeWithApple(
@@ -404,13 +409,16 @@ extension InferenceRunner {
         }
         let (envelope, adjustedSnapshots) = envelopeParts
 
+        let logProviderFallback = provider.kind != .apple
         switch provider.kind {
         case .apple, .ollama, .openAICompatible, .anthropic:
             return await summarizeWithProviderSession(
                 request: request,
                 provider: provider,
                 envelope: envelope,
-                adjustedSnapshots: adjustedSnapshots
+                adjustedSnapshots: adjustedSnapshots,
+                isProviderFallback: logProviderFallback,
+                inferenceId: inferenceId
             )
         case .serverBacked, .whisper:
             return nil
@@ -448,7 +456,9 @@ extension InferenceRunner {
         request: InferenceRequest,
         provider: ProviderSnapshot,
         envelope: PromptEnvelope,
-        adjustedSnapshots: [MessageSnapshot]
+        adjustedSnapshots: [MessageSnapshot],
+        isProviderFallback: Bool = false,
+        inferenceId: UUID? = nil
     ) async -> String? {
         let inferenceRequest = LlmInferenceRequest(
             conversationID: request.conversationId,
@@ -463,8 +473,13 @@ extension InferenceRunner {
             promptMode: request.promptMode
         )
 
+        let metadata: Logger.Metadata = [
+            "conversationId": .string(request.conversationId.uuidString),
+            "providerKind": .string(provider.kind.rawValue)
+        ]
+
         do {
-            return try await inferenceSessions.withActiveLlmSession(
+            let summary = try await inferenceSessions.withActiveLlmSession(
                 capability: .llm
             ) { session in
                 try await session.summarize(
@@ -472,14 +487,38 @@ extension InferenceRunner {
                     promptEnvelope: envelope
                 )
             }
+            if isProviderFallback {
+                logger.info(
+                    "Provider summary fallback succeeded",
+                    metadata: metadata
+                )
+            }
+            return summary
+        } catch is CancellationError {
+            if let inferenceId,
+               await runtimeStore.matches(
+                   conversationId: request.conversationId,
+                   inferenceId: inferenceId
+               ) == false,
+               let activeInferenceId = await runtimeStore.activeInferenceId(
+                   for: request.conversationId
+               ),
+               activeInferenceId != inferenceId {
+                var cancellationMetadata = metadata
+                cancellationMetadata["inferenceId"] = .string(inferenceId.uuidString)
+                cancellationMetadata["activeInferenceId"] = .string(activeInferenceId.uuidString)
+                logger.info(
+                    "Provider summary cancelled due to newer inference",
+                    metadata: cancellationMetadata
+                )
+            }
+            return nil
         } catch {
+            var errorMetadata = metadata
+            errorMetadata["error"] = .string(String(describing: error))
             logger.error(
-                "Provider summary failed",
-                metadata: [
-                    "conversationId": .string(request.conversationId.uuidString),
-                    "providerKind": .string(provider.kind.rawValue),
-                    "error": .string(String(describing: error))
-                ]
+                isProviderFallback ? "Provider summary fallback failed" : "Provider summary failed",
+                metadata: errorMetadata
             )
             return nil
         }
