@@ -31,6 +31,8 @@ struct ChatInterfaceView: View {
     private var textInteractionView: some View {
         let conversationStore = store.scope(state: \.conversation, action: \.conversation)
         let activeConversationId = conversationStore.withState(\.activeConversationId)
+        let speechStore = store.scope(state: \.speech, action: \.speech)
+        let audioStore = self.audioStore
 
         return VStack(spacing: 12) {
             if let conversationId = activeConversationId {
@@ -57,7 +59,8 @@ struct ChatInterfaceView: View {
                         allowRetryAction: allowRetryAction,
                         onRetry: { conversationStore.send(.retryActiveInference) },
                         speechStore: speechStore,
-                        interaction: .text,
+                        audioStore: audioStore,
+                        interaction: interaction,
                         editingMessageId: editingMessageId,
                         onEdit: { message in
                             guard editingMessageId == nil else { return }
@@ -67,7 +70,8 @@ struct ChatInterfaceView: View {
                                 .beginEdit(messageId: message.id, draftBackup: draftBackup)
                             )
                         },
-                        historyPhase: historyPhase
+                        historyPhase: historyPhase,
+                        onConversationStateChange: makeAutoPlayHandler(conversationId: conversationId)
                     )
                 }
             }
@@ -77,6 +81,8 @@ struct ChatInterfaceView: View {
             ChatComposerTCARenderer(
                 store: conversationStore,
                 interaction: $interaction,
+                audioStore: audioStore,
+                speechStore: speechStore,
                 conversationId: activeConversationId
             )
             .ignoresSafeArea(edges: .bottom)
@@ -91,7 +97,8 @@ struct ChatInterfaceView: View {
             store: audioStore,
             speechStore: speechStore,
             interaction: $interaction,
-            conversationId: conversationId
+            conversationId: conversationId,
+            onConversationStateChange: makeAutoPlayHandler(conversationId: conversationId)
         )
     }
 }
@@ -99,5 +106,18 @@ struct ChatInterfaceView: View {
 private extension ChatInterfaceView {
     private var audioStore: StoreOf<ChatAudioFeature> {
         store.scope(state: \.audio, action: \.audio)
+    }
+
+    private func makeAutoPlayHandler(
+        conversationId: UUID?
+    ) -> (ConversationState, ConversationState) -> Void {
+        { oldState, newState in
+            guard let conversationId else { return }
+            guard oldState == .streaming, newState == .idle else { return }
+            let shouldAutoPlay = audioStore.withState(\.recording.isRecording)
+                || store.withState(\.interaction) == .audio
+            guard shouldAutoPlay else { return }
+            store.send(.autoPlayLatestAssistant(conversationId))
+        }
     }
 }

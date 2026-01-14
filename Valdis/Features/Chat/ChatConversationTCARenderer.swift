@@ -10,10 +10,12 @@ struct ChatConversationTCARenderer: View {
     let allowRetryAction: Bool
     let onRetry: () -> Void
     let speechStore: StoreOf<ChatSpeechFeature>
+    let audioStore: StoreOf<ChatAudioFeature>
     let interaction: ChatInteractionMode
     let editingMessageId: UUID?
     let onEdit: (MessageSnapshot) -> Void
     let historyPhase: ChatConversationFeature.State.HistoryPhase
+    let onConversationStateChange: (ConversationState, ConversationState) -> Void
 
     @Query private var conversation: [Conversation]
     @Query private var messages: [Message]
@@ -27,10 +29,12 @@ struct ChatConversationTCARenderer: View {
         allowRetryAction: Bool,
         onRetry: @escaping () -> Void,
         speechStore: StoreOf<ChatSpeechFeature>,
+        audioStore: StoreOf<ChatAudioFeature>,
         interaction: ChatInteractionMode,
         editingMessageId: UUID?,
         onEdit: @escaping (MessageSnapshot) -> Void,
-        historyPhase: ChatConversationFeature.State.HistoryPhase
+        historyPhase: ChatConversationFeature.State.HistoryPhase,
+        onConversationStateChange: @escaping (ConversationState, ConversationState) -> Void = { _, _ in }
     ) {
         self.conversationId = conversationId
         self.errorMessage = errorMessage
@@ -39,10 +43,12 @@ struct ChatConversationTCARenderer: View {
         self.allowRetryAction = allowRetryAction
         self.onRetry = onRetry
         self.speechStore = speechStore
+        self.audioStore = audioStore
         self.interaction = interaction
         self.editingMessageId = editingMessageId
         self.onEdit = onEdit
         self.historyPhase = historyPhase
+        self.onConversationStateChange = onConversationStateChange
         _conversation = Query(filter: #Predicate { $0.id == conversationId && $0.isDeleted == false })
         _messages = Query(
             filter: #Predicate { $0.conversationId == conversationId },
@@ -99,6 +105,10 @@ struct ChatConversationTCARenderer: View {
             visibleMessages = visibleSnapshots
         }
         let durableIds = Set(messages.map(\.id))
+        let speechState = speechStore.withState { ($0.status, $0.errorMessage) }
+        let isAssistantSpeaking = speechState.0 == .speaking
+        let audioError = audioStore.withState(\.error) ?? speechState.1
+        let isAudioPreparing = audioStore.withState(\.isPreparing)
 
         return ChatConversationView(
             conversationId: conversationId,
@@ -117,8 +127,14 @@ struct ChatConversationTCARenderer: View {
                 guard durableIds.contains(message.id) else { return }
                 onEdit(message)
             },
-            historyPhase: historyPhase
+            historyPhase: historyPhase,
+            audioErrorMessage: audioError,
+            isAudioPreparing: isAudioPreparing,
+            isAssistantSpeaking: isAssistantSpeaking
         )
+        .onChange(of: conversationState) { oldState, newState in
+            onConversationStateChange(oldState, newState)
+        }
     }
 
     private func isSpeaking(_ messageID: UUID) -> Bool {

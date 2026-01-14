@@ -5,6 +5,8 @@ import SwiftUI
 struct ChatComposerTCARenderer: View {
     let store: StoreOf<ChatConversationFeature>
     @Binding var interaction: ChatInteractionMode
+    let audioStore: StoreOf<ChatAudioFeature>
+    let speechStore: StoreOf<ChatSpeechFeature>
     let conversationId: UUID?
 
     @EnvironmentObject private var composerStore: ChatComposerDraftStore
@@ -14,10 +16,14 @@ struct ChatComposerTCARenderer: View {
     init(
         store: StoreOf<ChatConversationFeature>,
         interaction: Binding<ChatInteractionMode>,
+        audioStore: StoreOf<ChatAudioFeature>,
+        speechStore: StoreOf<ChatSpeechFeature>,
         conversationId: UUID?
     ) {
         self.store = store
         self._interaction = interaction
+        self.audioStore = audioStore
+        self.speechStore = speechStore
         self.conversationId = conversationId
 
         if let conversationId {
@@ -35,11 +41,14 @@ struct ChatComposerTCARenderer: View {
         ChatComposerView(
             text: draftBinding,
             interaction: $interaction,
-            isStopEnabled: isInferenceRunning,
+            isStopEnabled: isStopControlVisible,
             isEditing: isEditing,
             onSend: sendMessage,
-            onStop: stopInference,
-            onCancel: cancelEdit
+            onStop: stopOutputs,
+            onCancel: cancelEdit,
+            isAudioActive: isAudioActive,
+            onStartAudio: startAudioRecording,
+            onStopAudio: stopAudioRecording
         )
         .appComposerContainerPadding()
         .onChange(of: store.withState(\.sendValidationState)) { _, newValue in
@@ -90,12 +99,36 @@ struct ChatComposerTCARenderer: View {
         composerStore.setDraft(backup, for: activeConversationId)
     }
 
-    private func stopInference() {
+    private func stopOutputs() {
+        speechStore.send(.stop)
         store.send(.stopActiveInference)
+    }
+
+    private func startAudioRecording() {
+        audioStore.send(.recordButtonTapped)
+    }
+
+    private func stopAudioRecording() {
+        audioStore.send(.stopTapped)
     }
 
     private var isInferenceRunning: Bool {
         conversation.first?.state == .streaming
+    }
+
+    private var isSpeechActive: Bool {
+        speechStore.withState(\.status) != .idle
+    }
+
+    private var isStopControlVisible: Bool {
+        isInferenceRunning || isSpeechActive
+    }
+
+    private var isAudioActive: Bool {
+        let state = audioStore.withState { store in
+            store.recording.isRecording || store.isPreparing
+        }
+        return state
     }
 
     private var isEditing: Bool {

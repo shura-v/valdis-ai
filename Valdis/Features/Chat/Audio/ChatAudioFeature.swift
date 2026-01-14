@@ -69,6 +69,8 @@ struct ChatAudioFeature {
     @Dependency(\.capabilitySessions) private var capabilitySessions
     @Dependency(\.capabilityStoreDependency) private var capabilityStore
     @Dependency(\.defaults) private var defaults
+    @Dependency(\.storageClient) private var storageClient
+    @Dependency(\.capabilityEvents) private var capabilityEvents
     @Dependency(\.uuid) private var uuid
     @Dependency(\.continuousClock) private var clock
     private let logger = Logger(label: "Chat.AudioFeature")
@@ -238,13 +240,17 @@ struct ChatAudioFeature {
                         "reason": .string(error.message)
                     ]
                 )
+                let modelCleanupEffect = cleanupMissingModelEffect(error, state: state)
                 state.recording.intentID = nil
                 state.error = error.message
                 state.isPreparing = false
                 state.activeTranscriptionID = nil
                 state.previewText = ""
                 state.isPausedForPlayback = false
-                return .cancel(id: CancelID.autoSubmit)
+                return .merge(
+                    .cancel(id: CancelID.autoSubmit),
+                    modelCleanupEffect
+                )
 
             case .transcriptionEvent:
                 return .none
@@ -754,5 +760,22 @@ private extension ChatAudioFeature.State {
 private extension ChatAudioFeature {
     enum RecordingPreparationError: Error {
         case missingModelSelection
+    }
+
+    func cleanupMissingModelEffect(
+        _ error: CapabilityError,
+        state: State
+    ) -> Effect<Action> {
+        guard error.code == .modelNotInstalled else { return .none }
+        guard let modelID = state.sttChannel?.resourceID, modelID.isEmpty == false else {
+            return .none
+        }
+        return .run { [storageClient, capabilityEvents] _ in
+            let deleted = await storageClient.installables.delete(
+                .init(capability: .stt, kind: .whisper, resourceID: modelID)
+            )
+            guard deleted else { return }
+            capabilityEvents.emit(.installableUpdated(.stt))
+        }
     }
 }
