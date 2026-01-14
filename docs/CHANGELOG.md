@@ -1,3 +1,9 @@
+## 2026-01-14 18:06 – Hybrid chat audio ownership
+- Composer now runs hybrid typing + talking: waveform button starts/stops mic inline (shows stop badge while recording), send arrow returns when text exists, stop button cancels inference + TTS (speaker icon when only playback), audio status banners also surface in the messages view; avatar surface toggles only via the toolbar.
+- ChatRoot now owns audio lifecycle: observes conversation state to autoplay the latest assistant reply on streaming→idle when voice is enabled or mic is recording, routes mic/stop taps to audio/speech features, pauses recording around TTS, and manages idle-timer baselines plus playback/recording stop on conversation change/app exit.
+- Whisper STT resolves installable directories, maps tokenizer/mic/model errors cleanly, and clears missing-model payloads; TTS stops if the provider/voice selection changes and sanitizes punctuation/emoji before playback.
+- Proactive summaries skip regeneration when the existing summary still fits after tail trimming, and summary engine selection now defaults to the active provider with an optional Apple override (docs updated).
+
 ## 2026-01-14 09:00 – Audio wake/paths fixes
 - iOS audio UI now disables the idle timer only while recording or TTS is active (restores afterward), keeping the screen awake only when needed.
 - STT/TTS actors explicitly deactivate `AVAudioSession` after stopping playback/recording to avoid stuck audio sessions.

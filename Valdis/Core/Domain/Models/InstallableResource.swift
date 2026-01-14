@@ -113,9 +113,17 @@ import Foundation
     func getLocalUrl() -> URL? {
         guard !localPath.isEmpty else { return nil }
         if localPath.hasPrefix("/") {
+            let directoryURL = URL(fileURLWithPath: localPath, isDirectory: true)
+            if FileManager.default.fileExists(atPath: directoryURL.path) {
+                return directoryURL
+            }
             return URL(fileURLWithPath: localPath)
         }
         let base = Self.ensureBaseURL(capability: capability, providerKind: providerKind)
+        let directoryURL = base.appendingPathComponent(localPath, isDirectory: true)
+        if FileManager.default.fileExists(atPath: directoryURL.path) {
+            return directoryURL
+        }
         return base.appendingPathComponent(localPath, isDirectory: false)
     }
 

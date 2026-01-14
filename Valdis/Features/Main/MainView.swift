@@ -78,7 +78,7 @@ struct MainView: View {
                 .shadow(radius: 10)
 
                 NavigationStack {
-                    ChatInterfaceView(interaction: chatInteractionBinding)
+                    ChatInterfaceView(surface: chatSurfaceBinding)
                         .toolbar { toolbar }
                 }
                 .overlay {
@@ -121,7 +121,7 @@ struct MainView: View {
             .toolbar { sidebarToolbar }
             .navigationSplitViewColumnWidth(min: 200, ideal: 260, max: 360)
         } detail: {
-            ChatInterfaceView(interaction: chatInteractionBinding)
+            ChatInterfaceView(surface: chatSurfaceBinding)
                 .toolbar { toolbar }
         }
         .navigationTitle("")
@@ -162,7 +162,7 @@ struct MainView: View {
             #endif
 
             ToolbarItemGroup(placement: .primaryAction) {
-                ChatAudioInteractionToggleButton(interaction: chatInteractionBinding)
+                ChatAudioInteractionToggleButton(surface: chatSurfaceBinding)
                 HealthCheckButton(
                     action: { store.send(.setHealthCheckPresented(true)) },
                     showsReconnectBadge: shouldShowHealthSpinner
@@ -258,10 +258,10 @@ struct MainView: View {
         )
     }
 
-    private var chatInteractionBinding: Binding<ChatInteractionMode> {
+    private var chatSurfaceBinding: Binding<ChatSurface> {
         Binding(
-            get: { chatRootStore.withState(\.interaction) },
-            set: { chatRootStore.send(.setInteraction($0)) }
+            get: { chatRootStore.withState(\.surface) },
+            set: { chatRootStore.send(.setSurface($0)) }
         )
     }
 }

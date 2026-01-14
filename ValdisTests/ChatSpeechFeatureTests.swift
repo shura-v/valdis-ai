@@ -5,6 +5,98 @@ import XCTest
 
 @MainActor
 final class ChatSpeechFeatureTests: XCTestCase {
+    func testStopsOnTtsSelectionChange() async {
+        let capabilityEvents = CapabilityEvents.live()
+        let initialProviderID = UUID()
+        let newProviderID = UUID()
+        let initialVoiceID = "voice-a"
+        let newVoiceID = "voice-b"
+        let now = Date()
+
+        let initialSelection = RoleSelectionRecord(
+            capability: .tts,
+            instanceId: initialProviderID,
+            resourceID: initialVoiceID,
+            paramsJSON: TTSParams(voiceID: initialVoiceID).toData() ?? Data(),
+            updatedAt: now
+        )
+        let updatedSelection = RoleSelectionRecord(
+            capability: .tts,
+            instanceId: newProviderID,
+            resourceID: newVoiceID,
+            paramsJSON: TTSParams(voiceID: newVoiceID).toData() ?? Data(),
+            updatedAt: now
+        )
+
+        let capabilityStore = Store(
+            initialState: CapabilityStore.State(entries: [.tts: .init(selection: initialSelection)])
+        ) {
+            Reduce<CapabilityStore.State, CapabilityStore.Action> { state, action in
+                switch action {
+                case let ._selectionChanged(capability, selection):
+                    state.setSelection(selection, for: capability)
+                    return .none
+                default:
+                    return .none
+                }
+            }
+        }
+
+        let stopFlag = StopFlag()
+        var textToSpeech = TextToSpeechClient.test()
+        textToSpeech.stop = {
+            await stopFlag.mark()
+        }
+
+        let synthesisID = UUID()
+        let store = TestStore(
+            initialState: ChatSpeechFeature.State(
+                status: .speaking,
+                playbackKey: PlaybackKey(
+                    conversationID: UUID(),
+                    surface: .messages,
+                    messageID: UUID(),
+                    text: "Hello"
+                ),
+                activeSynthesisID: synthesisID,
+                preparedProviderID: initialProviderID,
+                preparedVoiceID: initialVoiceID
+            )
+        ) {
+            ChatSpeechFeature()
+        } withDependencies: { dependencies in
+            dependencies.textToSpeech = textToSpeech
+            dependencies.capabilitySessions = .noop
+            dependencies.capabilityStoreDependency = CapabilityStoreDependency(
+                resolve: {
+                    @MainActor in capabilityStore
+                }
+            )
+            dependencies.capabilityEvents = capabilityEvents
+        }
+
+        await store.send(.onAppear) { state in
+            state.isObservingSession = true
+        }
+
+        await capabilityStore.send(._selectionChanged(.tts, updatedSelection)).finish()
+        capabilityEvents.emit(.roleSelectionUpdated(.tts))
+
+        await store.receive(.ttsSelectionUpdated(updatedSelection)) { state in
+            state.status = .idle
+            state.activeSynthesisID = nil
+            state.playbackKey = PlaybackKey()
+            state.currentAmplitude = 0
+        }
+
+        await store.send(.onDisappear) { state in
+            state.isObservingSession = false
+        }
+        await store.finish()
+        let wasStopped = await stopFlag.read()
+        XCTAssertTrue(wasStopped)
+    }
+
     func testAmplitudeUpdatesAndResetsOnFinish() async {
         let amplitudePair = AsyncStream<Double>.makeStream(bufferingPolicy: .unbounded)
         var textToSpeech = TextToSpeechClient.test()
@@ -89,5 +181,17 @@ final class ChatSpeechFeatureTests: XCTestCase {
         amplitudePair.continuation.finish()
 
         await store.finish()
+    }
+}
+
+private actor StopFlag {
+    private var value = false
+
+    func mark() {
+        value = true
+    }
+
+    func read() -> Bool {
+        value
     }
 }

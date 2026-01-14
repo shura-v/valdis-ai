@@ -1,11 +1,17 @@
 import ComposableArchitecture
 import Foundation
 import Logging
+#if os(iOS)
+    import UIKit
+#endif
 
 @Reducer
 struct ChatRootFeature {
     @ObservableState
     struct State: Equatable {
+        #if os(iOS)
+            var initialIdleTimerDisabled: Bool?
+        #endif
         var list = ChatListFeature.State()
         var conversation = ChatConversationFeature.State()
         var session = SessionCoordinator.State()
@@ -13,7 +19,9 @@ struct ChatRootFeature {
         var sessionState: SessionState?
         var audio = ChatAudioFeature.State()
         var speech = ChatSpeechFeature.State()
-        var interaction: ChatInteractionMode = .text
+        var surface: ChatSurface = .messages
+        var isAudioInteractionEnabled = false
+        var wasStreaming = false
         init(
             list: ChatListFeature.State = .init(),
             conversation: ChatConversationFeature.State = .init(),
@@ -22,7 +30,9 @@ struct ChatRootFeature {
             sessionState: SessionState? = nil,
             audio: ChatAudioFeature.State = .init(),
             speech: ChatSpeechFeature.State = .init(),
-            interaction: ChatInteractionMode = .text
+            surface: ChatSurface = .messages,
+            isAudioInteractionEnabled: Bool = false,
+            wasStreaming: Bool = false
         ) {
             self.list = list
             self.conversation = conversation
@@ -31,7 +41,9 @@ struct ChatRootFeature {
             self.sessionState = sessionState
             self.audio = audio
             self.speech = speech
-            self.interaction = interaction
+            self.surface = surface
+            self.isAudioInteractionEnabled = isAudioInteractionEnabled
+            self.wasStreaming = wasStreaming
         }
     }
 
@@ -47,8 +59,12 @@ struct ChatRootFeature {
         case sessionStateUpdated(SessionState)
         case audio(ChatAudioFeature.Action)
         case speech(ChatSpeechFeature.Action)
-        case setInteraction(ChatInteractionMode)
+        case conversationObservationUpdated(ConversationSnapshot?)
+        case setSurface(ChatSurface)
         case autoPlayLatestAssistant(UUID)
+        case _setIdleTimerBaseline(Bool)
+        case stopButtonTapped
+        case micToggleTapped
     }
 
     @Dependency(\.chatSettings) internal var chatSettings
@@ -73,34 +89,36 @@ struct ChatRootFeature {
                         }
                         await send(.conversation(.setActiveConversation(activeConversationId)))
                     },
+                    .send(.audio(.onAppear)),
                     .run { [chatSettings] send in
                         let isAudioInteractionEnabled = await MainActor.run {
                             chatSettings.isAudioInteractionEnabled()
                         }
-                        let interaction: ChatInteractionMode = isAudioInteractionEnabled ? .audio : .text
-                        await send(.setInteraction(interaction))
+                        let surface: ChatSurface = isAudioInteractionEnabled ? .avatar : .messages
+                        await send(.setSurface(surface))
                     },
                     .send(.session(.bootstrap(conversationID: nil))),
                     .send(.realtimeObserver(.start)),
                     .send(.speech(.onAppear)),
                     historyPipelineEffect(),
-                    sessionStateObservationEffect()
+                    sessionStateObservationEffect(),
+                    captureIdleTimerBaseline()
                 )
 
             case .onDisappear:
+                Self.logger.info("Stopping playback on disappear")
                 return .merge(
                     .send(.session(.detach)),
                     .send(.realtimeObserver(.stop)),
+                    .send(.audio(.stopTapped)),
+                    .send(.speech(.stop)),
                     .send(.speech(.onDisappear)),
+                    .send(.audio(.onDisappear)),
+                    .cancel(id: CancelID.conversationObservation),
                     .cancel(id: CancelID.historyPipeline),
-                    .cancel(id: CancelID.sessionState)
+                    .cancel(id: CancelID.sessionState),
+                    restoreIdleTimer(state: state)
                 )
-
-            case let .conversation(.delegate(delegateAction)):
-                switch delegateAction {
-                case .requestPrimarySync:
-                    return .send(.list(.load))
-                }
 
             case .conversation(.requestHistory(shouldFlush: _)):
                 return .send(
@@ -109,15 +127,31 @@ struct ChatRootFeature {
                     )
                 )
 
-            case .conversation(.sessionEvent(.error)):
+            case .conversation(.sessionEvent):
                 return .none
 
             case let .conversation(.setActiveConversation(conversationID)):
                 let previousConversationID = state.conversation.activeConversationId
-                let stopEffect: Effect<Action> = previousConversationID == conversationID ? .none : .send(.speech(.stop))
+                if previousConversationID != conversationID {
+                    Self.logger.info(
+                        "Stopping playback on conversation change",
+                        metadata: [
+                            "fromConversationId": .string(previousConversationID?.uuidString ?? "nil"),
+                            "toConversationId": .string(conversationID?.uuidString ?? "nil")
+                        ]
+                    )
+                }
+                let stopEffect: Effect<Action> = previousConversationID == conversationID
+                    ? .none
+                    : .merge(
+                        .send(.speech(.stop)),
+                        .send(.audio(.stopTapped))
+                    )
+                state.wasStreaming = false
                 return .merge(
                     .send(.session(.conversationChanged(conversationID))),
-                    stopEffect
+                    stopEffect,
+                    observeConversation(conversationID)
                 )
 
             case let .list(.deleteConfirmed(id)):
@@ -149,6 +183,32 @@ struct ChatRootFeature {
 
             case .realtimeObserver:
                 return .none
+            case let .conversationObservationUpdated(snapshot):
+                guard let snapshot else {
+                    state.wasStreaming = false
+                    return .none
+                }
+                Self.logger.debug(
+                    "Observed conversation snapshot",
+                    metadata: [
+                        "conversationId": .string(snapshot.id.uuidString),
+                        "state": .string("\(snapshot.state)"),
+                        "activeConversationId": .string(state.conversation.activeConversationId?.uuidString ?? "nil")
+                    ]
+                )
+                guard let activeConversationId = state.conversation.activeConversationId,
+                      activeConversationId == snapshot.id
+                else {
+                    state.wasStreaming = false
+                    return .none
+                }
+                let effect = updateWasStreaming(
+                    &state,
+                    conversationID: snapshot.id,
+                    newState: snapshot.state
+                )
+                let conversationEffect: Effect<Action> = .send(.conversation(.conversationSnapshotUpdated(snapshot)))
+                return .merge(effect, conversationEffect)
 
             case let ._historyPipelineEvent(.syncRequested(resetState)):
                 _ = resetState
@@ -160,43 +220,72 @@ struct ChatRootFeature {
                 return .none
 
             case let .audio(.delegate(.sendMessage(message))):
-                return .send(.conversation(.sendText(message)))
+                return .merge(
+                    .send(.conversation(.sendText(message))),
+                    updateIdleTimer(state: state)
+                )
 
             case .audio:
-                return .none
+                return updateIdleTimer(state: state)
 
             case let .speech(speechAction):
-                switch speechAction {
-                case .ttsEvent(.started):
-                    guard state.interaction == .audio else { return .none }
-                    guard state.audio.isPausedForPlayback == false else { return .none }
-                    return .send(.audio(.pauseForPlayback))
-                case .ttsEvent(.failed), .playbackFinished, .playbackFailed, .stop:
-                    guard state.audio.isPausedForPlayback else { return .none }
-                    return .send(.audio(.resumeForPlayback))
-                default:
-                    return .none
-                }
+                let baseEffect: Effect<Action> = {
+                    switch speechAction {
+                    case .ttsEvent(.started):
+                        guard state.isAudioInteractionEnabled else { return .none }
+                        guard state.audio.isPausedForPlayback == false else { return .none }
+                        return .send(.audio(.pauseForPlayback))
+                    case .ttsEvent(.failed), .playbackFinished, .playbackFailed, .stop:
+                        guard state.audio.isPausedForPlayback else { return .none }
+                        return .send(.audio(.resumeForPlayback))
+                    default:
+                        return .none
+                    }
+                }()
+                return .merge(baseEffect, updateIdleTimer(state: state))
 
-            case let .setInteraction(interaction):
-                let previousInteraction = state.interaction
-                state.interaction = interaction
-                let isAudioInteractionEnabled = interaction == .audio
+            case let .setSurface(interaction):
+                let previousSurface = state.surface
+                state.surface = interaction
+                let isAudioInteractionEnabled = interaction == .avatar
+                state.isAudioInteractionEnabled = isAudioInteractionEnabled
                 var effects: [Effect<Action>] = [
-                    .send(.conversation(.setPromptMode(interaction.promptMode)))
+                    .send(.conversation(.setPromptMode(promptMode(forAudioInteraction: isAudioInteractionEnabled)))),
+                    updateIdleTimer(state: state)
                 ]
-                if previousInteraction != interaction {
+                if previousSurface != interaction {
                     effects.append(.run { [chatSettings, isAudioInteractionEnabled] _ in
                         await chatSettings.setAudioInteractionEnabled(isAudioInteractionEnabled)
                     })
-                    effects.append(.send(.speech(.stop)))
                 }
                 return .merge(effects)
 
             case let .autoPlayLatestAssistant(conversationID):
-                guard state.interaction == .audio else { return .none }
                 guard state.conversation.activeConversationId == conversationID else { return .none }
-                return autoPlayLatestAssistantResponse(conversationID: conversationID, interaction: state.interaction)
+                return autoPlayLatestAssistantResponse(conversationID: conversationID, surface: state.surface)
+
+            case let ._setIdleTimerBaseline(value):
+                #if os(iOS)
+                    if state.initialIdleTimerDisabled == nil {
+                        state.initialIdleTimerDisabled = value
+                    }
+                #endif
+                return updateIdleTimer(state: state)
+
+            case .stopButtonTapped:
+                Self.logger.info("Stopping playback on stop button")
+                return .merge(
+                    .send(.conversation(.stopActiveInference)),
+                    .send(.speech(.stop))
+                )
+
+            case .micToggleTapped:
+                let isRecording = state.audio.recording.isRecording
+                if isRecording {
+                    return .send(.audio(.stopTapped))
+                } else {
+                    return .send(.audio(.recordButtonTapped))
+                }
             }
         }
 
@@ -221,7 +310,7 @@ struct ChatRootFeature {
 extension ChatRootFeature {
     static let logger = Logger(label: "Chat.RootFeature")
 
-    func autoPlayLatestAssistantResponse(conversationID: UUID, interaction: ChatInteractionMode) -> Effect<Action> {
+    func autoPlayLatestAssistantResponse(conversationID: UUID, surface: ChatSurface) -> Effect<Action> {
         .run { [messages] send in
             do {
                 let snapshots = try await messages.latestMessages(conversationID, 5)
@@ -230,9 +319,17 @@ extension ChatRootFeature {
                 guard trimmed.isEmpty == false else { return }
                 let key = PlaybackKey(
                     conversationID: conversationID,
-                    interaction: interaction,
+                    surface: surface,
                     messageID: message.id,
                     text: trimmed
+                )
+                Self.logger.info(
+                    "Autoplay prepared",
+                    metadata: [
+                        "conversationId": .string(conversationID.uuidString),
+                        "messageId": .string(message.id.uuidString),
+                        "surface": .string("\(surface)")
+                    ]
                 )
                 await send(.speech(.setPlaybackKey(key)))
             } catch {
@@ -248,15 +345,109 @@ extension ChatRootFeature {
     }
 }
 
-private extension ChatInteractionMode {
-    var promptMode: PromptMode {
-        switch self {
-        case .text:
-            return .text
-        case .audio:
-            return .voice
+private extension ChatRootFeature {
+    func handleStreamingFinished(conversationID: UUID, state: State) -> Effect<Action> {
+        guard state.conversation.activeConversationId == conversationID else {
+            Self.logger.debug(
+                "Skipping autoplay for inactive conversation",
+                metadata: [
+                    "conversationId": .string(conversationID.uuidString),
+                    "activeConversationId": .string(state.conversation.activeConversationId?.uuidString ?? "nil")
+                ]
+            )
+            return .none
         }
+        let shouldAutoPlay = state.isAudioInteractionEnabled || state.audio.recording.isRecording
+        guard shouldAutoPlay else {
+            Self.logger.info(
+                "Autoplay skipped by guard",
+                metadata: [
+                    "conversationId": .string(conversationID.uuidString),
+                    "surface": .string("\(state.surface)"),
+                    "isRecording": .string("\(state.audio.recording.isRecording)"),
+                    "voiceEnabled": .string("\(state.isAudioInteractionEnabled)")
+                ]
+            )
+            return .none
+        }
+        Self.logger.info(
+            "Autoplay triggered",
+            metadata: [
+                "conversationId": .string(conversationID.uuidString),
+                "surface": .string("\(state.surface)"),
+                "isRecording": .string("\(state.audio.recording.isRecording)"),
+                "voiceEnabled": .string("\(state.isAudioInteractionEnabled)")
+            ]
+        )
+        return .send(.autoPlayLatestAssistant(conversationID))
     }
+
+    func updateWasStreaming(
+        _ state: inout State,
+        conversationID: UUID,
+        newState: ConversationState
+    ) -> Effect<Action> {
+        guard state.conversation.activeConversationId == conversationID else { return .none }
+        let wasStreaming = state.wasStreaming
+        state.wasStreaming = newState == .streaming
+        guard wasStreaming, newState == .idle else { return .none }
+        Self.logger.info(
+            "Streaming finished; evaluating autoplay",
+            metadata: [
+                "conversationId": .string(conversationID.uuidString),
+                "surface": .string("\(state.surface)"),
+                "isRecording": .string("\(state.audio.recording.isRecording)"),
+                "voiceEnabled": .string("\(state.isAudioInteractionEnabled)")
+            ]
+        )
+        return handleStreamingFinished(conversationID: conversationID, state: state)
+    }
+
+    func captureIdleTimerBaseline() -> Effect<Action> {
+        #if os(iOS)
+            .run { send in
+                let value = await MainActor.run {
+                    UIApplication.shared.isIdleTimerDisabled
+                }
+                await send(._setIdleTimerBaseline(value))
+            }
+        #else
+            .none
+        #endif
+    }
+
+    func restoreIdleTimer(state: State) -> Effect<Action> {
+        #if os(iOS)
+            guard let baseline = state.initialIdleTimerDisabled else { return .none }
+            return .run { _ in
+                await MainActor.run {
+                    UIApplication.shared.isIdleTimerDisabled = baseline
+                }
+            }
+        #else
+            .none
+        #endif
+    }
+
+    func updateIdleTimer(state: State) -> Effect<Action> {
+        #if os(iOS)
+            guard let baseline = state.initialIdleTimerDisabled else { return .none }
+            let shouldKeepAwake = state.audio.recording.isRecording
+                || state.speech.status != .idle
+            let target = shouldKeepAwake ? true : baseline
+            return .run { _ in
+                await MainActor.run {
+                    UIApplication.shared.isIdleTimerDisabled = target
+                }
+            }
+        #else
+            .none
+        #endif
+    }
+}
+
+private func promptMode(forAudioInteraction isAudioInteractionEnabled: Bool) -> PromptMode {
+    isAudioInteractionEnabled ? .voice : .text
 }
 
 extension ChatRootFeature {

@@ -1,13 +1,13 @@
 import ComposableArchitecture
 import SwiftUI
 
-enum ChatInteractionMode: Equatable, Sendable {
-    case text
-    case audio
+enum ChatSurface: Equatable, Sendable {
+    case messages
+    case avatar
 }
 
 struct ChatInterfaceView: View {
-    @Binding var interaction: ChatInteractionMode
+    @Binding var surface: ChatSurface
     @EnvironmentObject private var store: StoreOf<ChatRootFeature>
 
     @EnvironmentObject private var composerStore: ChatComposerDraftStore
@@ -20,10 +20,10 @@ struct ChatInterfaceView: View {
 
     @ViewBuilder
     private var content: some View {
-        switch interaction {
-        case .text:
+        switch surface {
+        case .messages:
             textInteractionView
-        case .audio:
+        case .avatar:
             audioInteractionView
         }
     }
@@ -31,6 +31,8 @@ struct ChatInterfaceView: View {
     private var textInteractionView: some View {
         let conversationStore = store.scope(state: \.conversation, action: \.conversation)
         let activeConversationId = conversationStore.withState(\.activeConversationId)
+        let speechStore = store.scope(state: \.speech, action: \.speech)
+        let audioStore = self.audioStore
 
         return VStack(spacing: 12) {
             if let conversationId = activeConversationId {
@@ -57,7 +59,8 @@ struct ChatInterfaceView: View {
                         allowRetryAction: allowRetryAction,
                         onRetry: { conversationStore.send(.retryActiveInference) },
                         speechStore: speechStore,
-                        interaction: .text,
+                        audioStore: audioStore,
+                        surface: surface,
                         editingMessageId: editingMessageId,
                         onEdit: { message in
                             guard editingMessageId == nil else { return }
@@ -76,8 +79,12 @@ struct ChatInterfaceView: View {
         .safeAreaInset(edge: .bottom) {
             ChatComposerTCARenderer(
                 store: conversationStore,
-                interaction: $interaction,
-                conversationId: activeConversationId
+                interaction: $surface,
+                audioStore: audioStore,
+                speechStore: speechStore,
+                conversationId: activeConversationId,
+                onStopOutputs: { store.send(.stopButtonTapped) },
+                onToggleAudio: { store.send(.micToggleTapped) }
             )
             .ignoresSafeArea(edges: .bottom)
             .fixedSize(horizontal: false, vertical: true)
@@ -90,8 +97,10 @@ struct ChatInterfaceView: View {
         return ChatAudioInteractionRenderer(
             store: audioStore,
             speechStore: speechStore,
-            interaction: $interaction,
-            conversationId: conversationId
+            surface: $surface,
+            conversationId: conversationId,
+            onStopOutputs: { store.send(.stopButtonTapped) },
+            onToggleRecording: { store.send(.micToggleTapped) }
         )
     }
 }
@@ -100,4 +109,5 @@ private extension ChatInterfaceView {
     private var audioStore: StoreOf<ChatAudioFeature> {
         store.scope(state: \.audio, action: \.audio)
     }
+
 }

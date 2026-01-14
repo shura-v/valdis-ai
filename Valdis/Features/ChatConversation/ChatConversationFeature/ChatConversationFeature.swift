@@ -39,6 +39,7 @@ struct ChatConversationFeature {
         var sendValidationState: SendValidationState
         var editingMessageId: UUID?
         var editingDraftBackup: String
+        var conversationState: ConversationState
 
         init(
             presentedError: String? = nil,
@@ -54,7 +55,8 @@ struct ChatConversationFeature {
             sessionState: SessionState? = nil,
             sendValidationState: SendValidationState = .idle,
             editingMessageId: UUID? = nil,
-            editingDraftBackup: String = ""
+            editingDraftBackup: String = "",
+            conversationState: ConversationState = .idle
         ) {
             self.presentedError = presentedError
             self.activeConversationId = activeConversationId
@@ -77,11 +79,13 @@ struct ChatConversationFeature {
             self.sendValidationState = sendValidationState
             self.editingMessageId = editingMessageId
             self.editingDraftBackup = editingDraftBackup
+            self.conversationState = conversationState
         }
     }
 
     enum DelegateAction: Equatable {
         case requestPrimarySync
+        case streamingFinished(UUID)
     }
 
     @CasePathable
@@ -97,6 +101,7 @@ struct ChatConversationFeature {
         case flushBufferedMessages
         case delegate(DelegateAction)
         case sessionEvent(LlmSessionEvent)
+        case conversationSnapshotUpdated(ConversationSnapshot)
         case _retryActiveInferenceNoPending
         case _historySyncFinished(UUID, HistorySyncStatus)
         case _startSession(

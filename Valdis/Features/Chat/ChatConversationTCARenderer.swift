@@ -10,7 +10,8 @@ struct ChatConversationTCARenderer: View {
     let allowRetryAction: Bool
     let onRetry: () -> Void
     let speechStore: StoreOf<ChatSpeechFeature>
-    let interaction: ChatInteractionMode
+    let audioStore: StoreOf<ChatAudioFeature>
+    let surface: ChatSurface
     let editingMessageId: UUID?
     let onEdit: (MessageSnapshot) -> Void
     let historyPhase: ChatConversationFeature.State.HistoryPhase
@@ -27,7 +28,8 @@ struct ChatConversationTCARenderer: View {
         allowRetryAction: Bool,
         onRetry: @escaping () -> Void,
         speechStore: StoreOf<ChatSpeechFeature>,
-        interaction: ChatInteractionMode,
+        audioStore: StoreOf<ChatAudioFeature>,
+        surface: ChatSurface,
         editingMessageId: UUID?,
         onEdit: @escaping (MessageSnapshot) -> Void,
         historyPhase: ChatConversationFeature.State.HistoryPhase
@@ -39,7 +41,8 @@ struct ChatConversationTCARenderer: View {
         self.allowRetryAction = allowRetryAction
         self.onRetry = onRetry
         self.speechStore = speechStore
-        self.interaction = interaction
+        self.audioStore = audioStore
+        self.surface = surface
         self.editingMessageId = editingMessageId
         self.onEdit = onEdit
         self.historyPhase = historyPhase
@@ -99,6 +102,10 @@ struct ChatConversationTCARenderer: View {
             visibleMessages = visibleSnapshots
         }
         let durableIds = Set(messages.map(\.id))
+        let speechState = speechStore.withState { ($0.status, $0.errorMessage) }
+        let isAssistantSpeaking = speechState.0 == .speaking
+        let audioError = audioStore.withState(\.error) ?? speechState.1
+        let isAudioPreparing = audioStore.withState(\.isPreparing)
 
         return ChatConversationView(
             conversationId: conversationId,
@@ -117,7 +124,10 @@ struct ChatConversationTCARenderer: View {
                 guard durableIds.contains(message.id) else { return }
                 onEdit(message)
             },
-            historyPhase: historyPhase
+            historyPhase: historyPhase,
+            audioErrorMessage: audioError,
+            isAudioPreparing: isAudioPreparing,
+            isAssistantSpeaking: isAssistantSpeaking
         )
     }
 
@@ -137,7 +147,7 @@ struct ChatConversationTCARenderer: View {
             guard trimmed.isEmpty == false else { return }
             let key = PlaybackKey(
                 conversationID: conversationId,
-                interaction: interaction,
+                surface: surface,
                 messageID: message.id,
                 text: trimmed
             )

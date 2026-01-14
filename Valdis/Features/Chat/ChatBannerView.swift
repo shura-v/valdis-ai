@@ -1,5 +1,10 @@
 import SwiftUI
 
+struct ChatBannerContent {
+    let message: String
+    let style: ChatBannerView.Style
+}
+
 struct ChatBannerView: View {
     struct Style {
         let iconName: String?
@@ -16,7 +21,7 @@ struct ChatBannerView: View {
             .init(
                 iconName: nil,
                 foreground: color,
-                background: AnyShapeStyle(.ultraThinMaterial)
+                background: AnyShapeStyle(.thinMaterial)
             )
         }
 
@@ -27,6 +32,16 @@ struct ChatBannerView: View {
 
     let message: String
     var style: Style = .error
+
+    init(message: String, style: Style = .error) {
+        self.message = message
+        self.style = style
+    }
+
+    init(content: ChatBannerContent) {
+        self.message = content.message
+        self.style = content.style
+    }
 
     var body: some View {
         HStack(spacing: 8) {
@@ -43,5 +58,77 @@ struct ChatBannerView: View {
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .fill(style.background)
         )
+    }
+}
+
+extension ChatBannerContent {
+    static func audioStatus(
+        errorMessage: String?,
+        isPreparing: Bool,
+        isAssistantSpeaking: Bool,
+        conversationState: ConversationState?
+    ) -> ChatBannerContent? {
+        if let error = errorMessage?.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty {
+            return .init(
+                message: error,
+                style: .status(color: .red)
+            )
+        }
+
+        if isPreparing {
+            return .init(
+                message: "Initializing…",
+                style: .status(color: .secondary)
+            )
+        }
+
+        if isAssistantSpeaking {
+            return nil
+        }
+
+        guard let conversationState else { return nil }
+
+        switch conversationState {
+        case .idle:
+            return nil
+        case .streaming:
+            return .init(
+                message: "Valdis is thinking…",
+                style: .status(color: .primary)
+            )
+        case .error(let error):
+            let text: String = {
+                switch error {
+                case .unfinishedResponse:
+                    return "Unfinished response"
+                case .cancelled:
+                    return "Response was cancelled"
+                case .unsupportedLanguage:
+                    return "Unsupported language."
+                case .capabilityUnavailable:
+                    return "Capability unavailable."
+                case .guardrailViolation:
+                    return "Response blocked by guardrails."
+                case .rateLimited:
+                    return "Too many requests. Try again."
+                case .concurrentRequests:
+                    return "Another request is in progress."
+                case .assetsUnavailable:
+                    return "Required assets are unavailable."
+                case .decodingFailure:
+                    return "Failed to decode response."
+                case .refusal:
+                    return "The model refused to answer."
+                case .unsupportedGuide:
+                    return "Unsupported guide."
+                case .failed:
+                    return "Something went wrong."
+                }
+            }()
+            return .init(
+                message: text,
+                style: .status(color: .red)
+            )
+        }
     }
 }

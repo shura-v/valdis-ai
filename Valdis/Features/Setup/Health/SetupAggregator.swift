@@ -36,7 +36,6 @@ actor SetupAggregator {
     private var channels: [SetupHealthCheckKind: CapabilityChannels]
     private var sessionStates: [SetupHealthCheckKind: SessionState?] = [:]
     private var languageCode: String?
-    private var activationCount = 0
 
     init(
         capabilitySessions: CapabilitySessionsClient,
@@ -53,20 +52,15 @@ actor SetupAggregator {
 
         self.channels = [:]
         self.cachedSnapshot = Snapshot(channels: [:])
+
+        Task { [weak self] in
+            await self?.startTasksIfNeeded()
+        }
     }
 
-    func start() {
-        activationCount += 1
-        guard activationCount == 1 else { return }
-        startTasksIfNeeded()
-    }
+    func start() {}
 
-    func stop() {
-        guard activationCount > 0 else { return }
-        activationCount -= 1
-        guard activationCount == 0 else { return }
-        stopAllTasks()
-    }
+    func stop() {}
 
     func currentSnapshot() -> Snapshot {
         cachedSnapshot
@@ -85,7 +79,7 @@ actor SetupAggregator {
 }
 
 private extension SetupAggregator {
-    func startTasksIfNeeded() {
+    func startTasksIfNeeded() async {
         guard sessionTasks.isEmpty else {
             if languageTask == nil {
                 startLanguageTask()
@@ -113,11 +107,8 @@ private extension SetupAggregator {
             }
         }
 
-        Task { [weak self] in
-            guard let self else { return }
-            for kind in SetupHealthCheckKind.allCases {
-                await self.refresh(kind: kind)
-            }
+        for kind in SetupHealthCheckKind.allCases {
+            await refresh(kind: kind)
         }
 
         startLanguageTask()
