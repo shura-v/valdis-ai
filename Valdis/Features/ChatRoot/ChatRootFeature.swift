@@ -253,7 +253,6 @@ struct ChatRootFeature {
                     effects.append(.run { [chatSettings, isAudioInteractionEnabled] _ in
                         await chatSettings.setAudioInteractionEnabled(isAudioInteractionEnabled)
                     })
-                    effects.append(.send(.speech(.stop)))
                 }
                 return .merge(effects)
 
