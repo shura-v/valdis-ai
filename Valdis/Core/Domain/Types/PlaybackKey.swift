@@ -2,7 +2,7 @@ import Foundation
 
 struct PlaybackKey: Equatable, Sendable {
     var conversationID: UUID?
-    var interaction: ChatInteractionMode = .text
+    var surface: ChatSurface = .messages
     var messageID: UUID?
     var text: String?
 }

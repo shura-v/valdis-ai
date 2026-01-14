@@ -8,10 +8,11 @@ import SwiftUI
 struct ChatAudioInteractionRenderer: View {
     let store: StoreOf<ChatAudioFeature>
     let speechStore: StoreOf<ChatSpeechFeature>
-    @Binding var interaction: ChatInteractionMode
+    @Binding var surface: ChatSurface
     let conversationId: UUID?
+    let onStopOutputs: () -> Void
+    let onToggleRecording: () -> Void
 
-    @EnvironmentObject private var chatRootStore: StoreOf<ChatRootFeature>
     @EnvironmentObject private var capabilityStore: StoreOf<CapabilityStore>
 
     @Query private var conversation: [Conversation]
@@ -20,21 +21,21 @@ struct ChatAudioInteractionRenderer: View {
     @State private var avatarVoiceID: String? = nil
     @State private var avatarGender: AvatarGender = .unknown
     @StateObject private var avatarControl: AvatarControl
-    #if os(iOS)
-        @State private var idleTimerWasDisabled = false
-        @State private var isRecordingActive = false
-    #endif
 
     init(
         store: StoreOf<ChatAudioFeature>,
         speechStore: StoreOf<ChatSpeechFeature>,
-        interaction: Binding<ChatInteractionMode>,
-        conversationId: UUID?
+        surface: Binding<ChatSurface>,
+        conversationId: UUID?,
+        onStopOutputs: @escaping () -> Void,
+        onToggleRecording: @escaping () -> Void
     ) {
         self.store = store
         self.speechStore = speechStore
-        self._interaction = interaction
+        self._surface = surface
         self.conversationId = conversationId
+        self.onStopOutputs = onStopOutputs
+        self.onToggleRecording = onToggleRecording
         self._speechStatus = State(initialValue: speechStore.withState(\.status))
         self._speakAmplitude = State(initialValue: speechStore.withState(\.currentAmplitude))
         self._avatarControl = StateObject(wrappedValue: AvatarControl())
@@ -61,18 +62,13 @@ struct ChatAudioInteractionRenderer: View {
             isAssistantSpeaking: speechStatus == .speaking,
             speakAmplitude: speakAmplitude,
             onToggleRecording: {
-                if store.recording.isRecording {
-                    store.send(.stopTapped)
-                } else {
-                    store.send(.recordButtonTapped)
-                }
+                onToggleRecording()
             },
             onStopInference: {
-                chatRootStore.send(.conversation(.stopActiveInference))
-                speechStore.send(.stop)
+                onStopOutputs()
             },
             onCancelTap: {
-                interaction = .text
+                surface = .messages
             }
         )
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -80,40 +76,12 @@ struct ChatAudioInteractionRenderer: View {
             store.send(.onAppear)
             updateAvatarForVoice()
             applyAvatarAnimation(isPreparing: store.withState(\.isPreparing))
-            #if os(iOS)
-                Task { @MainActor in
-                    let app = UIApplication.shared
-                    idleTimerWasDisabled = app.isIdleTimerDisabled
-                    isRecordingActive = store.withState(\.recording.isRecording)
-                    applyIdleTimerState()
-                }
-            #endif
-        }
-        .onDisappear {
-            store.send(.onDisappear)
-            #if os(iOS)
-                Task { @MainActor in
-                    UIApplication.shared.isIdleTimerDisabled = idleTimerWasDisabled
-                }
-            #endif
-        }
-        .onChange(of: currentConversationState) { oldState, newState in
-            handleConversationStateChange(oldState: oldState, newState: newState)
         }
         .onReceive(store.publisher.isPreparing.removeDuplicates()) { isPreparing in
             applyAvatarAnimation(isPreparing: isPreparing)
         }
-        #if os(iOS)
-            .onReceive(store.publisher.recording.map(\.isRecording).removeDuplicates()) { isRecording in
-                isRecordingActive = isRecording
-                applyIdleTimerState()
-            }
-        #endif
         .onReceive(speechStore.publisher.status.removeDuplicates()) { status in
             speechStatus = status
-            #if os(iOS)
-                applyIdleTimerState()
-            #endif
         }
         .onReceive(speechStore.publisher.currentAmplitude.removeDuplicates()) { amplitude in
             speakAmplitude = amplitude
@@ -165,22 +133,4 @@ struct ChatAudioInteractionRenderer: View {
         }
     }
 
-    private func handleConversationStateChange(
-        oldState: ConversationState?,
-        newState: ConversationState
-    ) {
-        guard let conversationId else { return }
-        guard oldState == .streaming else { return }
-        guard newState == .idle else { return }
-        chatRootStore.send(.autoPlayLatestAssistant(conversationId))
-    }
-
-    #if os(iOS)
-        private func applyIdleTimerState() {
-            Task { @MainActor in
-                let keepAwake = isRecordingActive || speechStatus != .idle
-                UIApplication.shared.isIdleTimerDisabled = keepAwake ? true : idleTimerWasDisabled
-            }
-        }
-    #endif
 }

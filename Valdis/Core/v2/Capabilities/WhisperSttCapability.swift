@@ -286,7 +286,7 @@ extension WhisperSttCapability {
         guard let modelURL = await installables.localURL(.stt, .whisper, modelID) else {
             throw CapabilityError(code: .modelNotInstalled)
         }
-        let modelFolder = modelURL.hasDirectoryPath ? modelURL : modelURL.deletingLastPathComponent()
+        let modelFolder = resolveModelFolder(modelURL, modelID: modelID)
         activeTranscriptionID = request.transcriptionID
         logger.info(
             "Starting Whisper transcription",
@@ -325,6 +325,21 @@ extension WhisperSttCapability {
             )
             emit(.error(payload))
             throw error
+        } catch let whisperError as WhisperError {
+            activeTranscriptionID = nil
+            transcriptionTask = nil
+            await transcriber.stopRecording()
+            let capabilityError = mapWhisperError(whisperError)
+            let payload = makeErrorPayload(
+                message: capabilityError.message,
+                transcriptionID: request.transcriptionID,
+                extra: [
+                    "reason": String(describing: whisperError),
+                    "code": capabilityError.code.rawValue,
+                ]
+            )
+            emit(.error(payload))
+            throw capabilityError
         } catch {
             activeTranscriptionID = nil
             transcriptionTask = nil
@@ -408,6 +423,34 @@ extension WhisperSttCapability {
         )
     }
 
+    fileprivate func resolveModelFolder(_ url: URL, modelID: String) -> URL {
+        let fileManager = FileManager.default
+        if url.lastPathComponent == modelID {
+            return ensureDirectory(url)
+        }
+
+        let candidate = url.appendingPathComponent(modelID, isDirectory: true)
+        var isDirectory: ObjCBool = false
+        if fileManager.fileExists(atPath: candidate.path, isDirectory: &isDirectory),
+           isDirectory.boolValue {
+            return candidate
+        }
+
+        return ensureDirectory(url)
+    }
+
+    private func ensureDirectory(_ url: URL) -> URL {
+        if url.hasDirectoryPath {
+            return url
+        }
+        var isDirectory: ObjCBool = false
+        if FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory),
+           isDirectory.boolValue {
+            return url
+        }
+        return url.deletingLastPathComponent()
+    }
+
     fileprivate func consumeTranscription(
         events: AsyncStream<TranscriptionEvent>,
         transcriptionID: UUID
@@ -465,6 +508,41 @@ extension WhisperSttCapability {
         )
         transcriptionTask = nil
         activeTranscriptionID = nil
+    }
+
+    fileprivate func mapWhisperError(_ error: WhisperError) -> CapabilityError {
+        switch error {
+        case let .tokenizerUnavailable(message):
+            return CapabilityError(
+                code: .tokenizerUnavailable,
+                details: ["reason": message]
+            )
+        case let .modelsUnavailable(message):
+            return CapabilityError(
+                code: .modelNotInstalled,
+                details: ["reason": message]
+            )
+        case let .microphoneUnavailable(message):
+            return CapabilityError(
+                code: .microphoneUnavailable,
+                message: message,
+                details: ["reason": message]
+            )
+        case let .prefillFailed(message),
+             let .audioProcessingFailed(message),
+             let .decodingLogitsFailed(message),
+             let .segmentingFailed(message),
+             let .loadAudioFailed(message),
+             let .prepareDecoderInputsFailed(message),
+             let .transcriptionFailed(message),
+             let .decodingFailed(message),
+             let .initializationError(message):
+            return CapabilityError(
+                code: .internalTranscriptionError,
+                message: message,
+                details: ["reason": message]
+            )
+        }
     }
 
     fileprivate func makeErrorPayload(

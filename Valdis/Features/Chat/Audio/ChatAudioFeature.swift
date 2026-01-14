@@ -69,6 +69,8 @@ struct ChatAudioFeature {
     @Dependency(\.capabilitySessions) private var capabilitySessions
     @Dependency(\.capabilityStoreDependency) private var capabilityStore
     @Dependency(\.defaults) private var defaults
+    @Dependency(\.storageClient) private var storageClient
+    @Dependency(\.capabilityEvents) private var capabilityEvents
     @Dependency(\.uuid) private var uuid
     @Dependency(\.continuousClock) private var clock
     private let logger = Logger(label: "Chat.AudioFeature")
@@ -100,23 +102,12 @@ struct ChatAudioFeature {
             case .onDisappear:
                 guard state.isObserving else { return .none }
                 state.isObserving = false
-                state.recording.intentID = nil
-                state.previewText = ""
-                state.error = nil
-                state.isPreparing = false
-                state.isPausedForPlayback = false
-                state.resumeRecordingAfterLifecycle = false
-                clearRecordingIntent(&state)
-                let transcriptionID = state.activeTranscriptionID
-                state.activeTranscriptionID = nil
                 return .merge(
                     .cancel(id: CancelID.setupSnapshot),
                     .cancel(id: CancelID.session),
                     .cancel(id: CancelID.language),
-                    .cancel(id: CancelID.transcription),
                     .cancel(id: CancelID.autoSubmit),
-                    .cancel(id: CancelID.appLifecycle),
-                    teardownTranscriptionOnDisappear(transcriptionID: transcriptionID)
+                    .cancel(id: CancelID.appLifecycle)
                 )
 
             case let .setupSnapshotUpdated(snapshot):
@@ -238,13 +229,17 @@ struct ChatAudioFeature {
                         "reason": .string(error.message)
                     ]
                 )
+                let modelCleanupEffect = cleanupMissingModelEffect(error, state: state)
                 state.recording.intentID = nil
                 state.error = error.message
                 state.isPreparing = false
                 state.activeTranscriptionID = nil
                 state.previewText = ""
                 state.isPausedForPlayback = false
-                return .cancel(id: CancelID.autoSubmit)
+                return .merge(
+                    .cancel(id: CancelID.autoSubmit),
+                    modelCleanupEffect
+                )
 
             case .transcriptionEvent:
                 return .none
@@ -374,7 +369,6 @@ struct ChatAudioFeature {
 private extension ChatAudioFeature {
     func observeSetupSnapshot() -> Effect<Action> {
         .run { [setupAggregator] send in
-            await setupAggregator.start()
             let stream = await setupAggregator.subscribe()
             for await snapshot in stream {
                 guard Task.isCancelled == false else { break }
@@ -483,23 +477,6 @@ private extension ChatAudioFeature {
                 languageCode: state.languageCode?.nonEmpty
             )
         )
-    }
-
-    func teardownTranscriptionOnDisappear(transcriptionID: UUID?) -> Effect<Action> {
-        .run { [setupAggregator, capabilitySessions, logger] _ in
-            await setupAggregator.stop()
-            guard let transcriptionID else { return }
-            do {
-                try await capabilitySessions.withSttSession { session, _ in
-                    try await session.endTranscribe(transcriptionID: transcriptionID)
-                }
-            } catch {
-                logger.debug(
-                    "Failed to end transcription on disappear",
-                    metadata: ["error": .string(String(describing: error))]
-                )
-            }
-        }
     }
 
     func endTranscription(_ transcriptionID: UUID?) -> Effect<Action> {
@@ -754,5 +731,22 @@ private extension ChatAudioFeature.State {
 private extension ChatAudioFeature {
     enum RecordingPreparationError: Error {
         case missingModelSelection
+    }
+
+    func cleanupMissingModelEffect(
+        _ error: CapabilityError,
+        state: State
+    ) -> Effect<Action> {
+        guard error.code == .modelNotInstalled else { return .none }
+        guard let modelID = state.sttChannel?.resourceID, modelID.isEmpty == false else {
+            return .none
+        }
+        return .run { [storageClient, capabilityEvents] _ in
+            let deleted = await storageClient.installables.delete(
+                .init(capability: .stt, kind: .whisper, resourceID: modelID)
+            )
+            guard deleted else { return }
+            capabilityEvents.emit(.installableUpdated(.stt))
+        }
     }
 }

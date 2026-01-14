@@ -2,7 +2,7 @@ import SwiftUI
 
 struct ChatComposerView: View {
     @Binding var text: String
-    @Binding var interaction: ChatInteractionMode
+    @Binding var interaction: ChatSurface
     @Environment(\.colorScheme) private var colorScheme
 
     var isStopEnabled: Bool
@@ -10,8 +10,14 @@ struct ChatComposerView: View {
     var onSend: () -> Void
     var onStop: () -> Void
     var onCancel: () -> Void
+    var isAudioActive: Bool
+    var onStartAudio: () -> Void
+    var onStopAudio: () -> Void
+    var speechStatus: ChatSpeechFeature.State.Status
 
     @FocusState private var isFocused: Bool
+    private let audioIcon = "waveform"
+    private let audioStopIcon = "waveform.badge.xmark"
 
     private func sendTapped() {
         #if os(iOS)
@@ -56,49 +62,34 @@ struct ChatComposerView: View {
         #endif
     }
 
+    @ViewBuilder
     private var mainButton: some View {
-        Button(action: {
-            if text.isEmpty, isEditing == false {
-                interaction = .audio
-            } else {
-                sendTapped()
-            }
-        }) {
+        let button = Button(action: mainButtonAction) {
             ZStack {
-                if text.isEmpty {
-                    Image(systemName: "waveform")
-                        .transition(
-                            .asymmetric(
-                                insertion: .move(edge: .top).combined(with: .opacity),
-                                removal: .move(edge: .top).combined(with: .opacity)
-                            )
-                        )
-                        .id("icon-audio")
-                } else {
-                    Image(systemName: "arrow.up")
-                        .transition(
-                            .asymmetric(
-                                insertion: .move(edge: .bottom).combined(with: .opacity),
-                                removal: .move(edge: .bottom).combined(with: .opacity)
-                            )
-                        )
-                        .id("icon-send")
-                }
+                Image(systemName: mainButtonIcon)
+                    .transition(mainButtonTransition)
+                    .id(mainButtonIcon)
             }
             .frame(width: 24, height: 24)
             .font(.system(size: 18, weight: .semibold))
-            .animation(.spring(response: 0.35, dampingFraction: 0.8), value: text.isEmpty)
+            .animation(.spring(response: 0.35, dampingFraction: 0.8), value: mainButtonMode)
         }
         .buttonBorderShape(.circle)
-        .clipShape(.circle)
-        .buttonStyle(.borderedProminent)
-        .accessibilityLabel(text.isEmpty ? "Audio" : "Send message")
-        .help(text.isEmpty ? "Switch to audio chat" : "Send message")
+            .clipShape(.circle)
+            .accessibilityLabel(mainButtonAccessibility)
+            .help(mainButtonHelp)
+            .disabled(isEditing && text.isEmpty)
+
+        if mainButtonMode == .audioStop {
+            button.buttonStyle(.borderedProminent).tint(.red)
+        } else {
+            button.buttonStyle(.borderedProminent)
+        }
     }
 
     private var stopButton: some View {
         Button(action: onStop) {
-            Image(systemName: "stop.fill")
+            Image(systemName: stopButtonIcon)
                 .accessibilityHidden(true)
                 .frame(width: 24, height: 24)
                 .font(.system(size: 16, weight: .semibold))
@@ -106,9 +97,15 @@ struct ChatComposerView: View {
         .buttonBorderShape(.circle)
         .clipShape(.circle)
         .buttonStyle(.bordered)
-        .accessibilityLabel("Stop response")
-        .help("Stop response")
-//        .disabled(!isStopEnabled)
+        .accessibilityLabel("Stop response or playback")
+        .help("Stop response or playback")
+    }
+
+    private var stopButtonIcon: String {
+        if interaction == .messages, speechStatus == .speaking {
+            return "speaker.slash.fill"
+        }
+        return "stop.fill"
     }
 
     private var cancelButton: some View {
@@ -123,5 +120,79 @@ struct ChatComposerView: View {
         .buttonStyle(.bordered)
         .accessibilityLabel("Cancel edit")
         .help("Cancel edit")
+    }
+
+    private enum MainButtonMode: Equatable {
+        case audioStart
+        case audioStop
+        case send
+    }
+
+    private var mainButtonMode: MainButtonMode {
+        if isAudioActive {
+            return .audioStop
+        }
+        if isEditing {
+            return .send
+        }
+        if text.isEmpty == false {
+            return .send
+        }
+        return .audioStart
+    }
+
+    private var mainButtonIcon: String {
+        switch mainButtonMode {
+        case .audioStart:
+            return audioIcon
+        case .audioStop:
+            return audioStopIcon
+        case .send:
+            return "arrow.up"
+        }
+    }
+
+    private var mainButtonTransition: AnyTransition {
+        switch mainButtonMode {
+        case .audioStart:
+            return .move(edge: .top).combined(with: .opacity)
+        case .audioStop:
+            return .move(edge: .top).combined(with: .opacity)
+        case .send:
+            return .move(edge: .bottom).combined(with: .opacity)
+        }
+    }
+
+    private var mainButtonAccessibility: String {
+        switch mainButtonMode {
+        case .audioStart:
+            return "Start audio input"
+        case .audioStop:
+            return "Stop audio input"
+        case .send:
+            return "Send message"
+        }
+    }
+
+    private var mainButtonHelp: String {
+        switch mainButtonMode {
+        case .audioStart:
+            return "Start audio input"
+        case .audioStop:
+            return "Stop audio input"
+        case .send:
+            return "Send message"
+        }
+    }
+
+    private func mainButtonAction() {
+        switch mainButtonMode {
+        case .audioStart:
+            onStartAudio()
+        case .audioStop:
+            onStopAudio()
+        case .send:
+            sendTapped()
+        }
     }
 }

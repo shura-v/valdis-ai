@@ -23,6 +23,8 @@ struct StorageConversationsClient: Sendable {
     var deletionState: @Sendable (UUID) async throws -> Bool?
     var snapshot: @Sendable (UUID) async throws -> ConversationSnapshot?
     var listOrderedByActivity: @Sendable () async throws -> [ConversationSnapshot]
+    var observe: @Sendable (UUID, Bool) async -> AsyncStream<ConversationSnapshot?> =
+        { _, _ in AsyncStream { continuation in continuation.finish() } }
 }
 
 extension StorageConversationsClient {
@@ -54,6 +56,9 @@ extension StorageConversationsClient {
                 let durable = try await storage.conversations.listOrderedByActivity()
                 let temps = try await storage.tempConversations.listOrderedByActivity()
                 return Self.mergeConversations(durable: durable, temps: temps)
+            },
+            observe: { id, replayCurrent in
+                await storage.conversations.observe(id: id, replayCurrent: replayCurrent)
             }
         )
     }
@@ -152,6 +157,12 @@ extension StorageConversationsClient {
             listOrderedByActivity: {
                 XCTFail("StorageConversationsClient.listOrderedByActivity is unimplemented")
                 return []
+            },
+            observe: { _, _ in
+                XCTFail("StorageConversationsClient.observe is unimplemented")
+                return AsyncStream { continuation in
+                    continuation.finish()
+                }
             }
         )
     }

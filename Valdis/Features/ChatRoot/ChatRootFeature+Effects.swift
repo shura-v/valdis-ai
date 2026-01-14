@@ -6,6 +6,7 @@ internal extension ChatRootFeature {
     enum CancelID: Hashable {
         case historyPipeline
         case sessionState
+        case conversationObservation
     }
 
     func historyPipelineEffect() -> Effect<Action> {
@@ -28,6 +29,20 @@ internal extension ChatRootFeature {
             }
         }
         .cancellable(id: CancelID.sessionState, cancelInFlight: true)
+    }
+
+    func observeConversation(_ id: UUID?) -> Effect<Action> {
+        guard let id else {
+            return .cancel(id: CancelID.conversationObservation)
+        }
+        return .run { [conversations] send in
+            let stream = await conversations.observe(id, true)
+            for await snapshot in stream {
+                guard Task.isCancelled == false else { break }
+                await send(.conversationObservationUpdated(snapshot))
+            }
+        }
+        .cancellable(id: CancelID.conversationObservation, cancelInFlight: true)
     }
 
     func handleRealtimeEvent(_ envelope: RealtimeEventEnvelope) -> Effect<Action> {
