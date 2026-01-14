@@ -114,15 +114,6 @@ struct ChatRootFeature {
                     restoreIdleTimer(state: state)
                 )
 
-            case let .conversation(.delegate(delegateAction)):
-                switch delegateAction {
-                case .requestPrimarySync:
-                    return .send(.list(.load))
-                case let .streamingFinished(conversationID):
-                    state.wasStreaming = false
-                    return handleStreamingFinished(conversationID: conversationID, state: state)
-                }
-
             case .conversation(.requestHistory(shouldFlush: _)):
                 return .send(
                     .session(
@@ -131,6 +122,29 @@ struct ChatRootFeature {
                 )
 
             case .conversation(.sessionEvent(.error)):
+                return .none
+            case let .conversation(.sessionEvent(.conversationUpdated(event))):
+                return updateWasStreaming(
+                    &state,
+                    conversationID: event.conversation.id,
+                    newState: event.conversation.state
+                )
+            case let .conversation(.sessionEvent(.conversationCreated(event))):
+                let newState = event.conversation?.state ?? .idle
+                return updateWasStreaming(
+                    &state,
+                    conversationID: event.conversationID,
+                    newState: newState
+                )
+            case let .conversation(.sessionEvent(.conversationDeleted(event))):
+                if state.conversation.activeConversationId == event.conversationID {
+                    state.wasStreaming = false
+                }
+                return .none
+            case let .conversation(.sessionEvent(.responseCompleted(event))):
+                if let convId = state.conversation.activeConversationId, convId == event.conversationID {
+                    state.wasStreaming = false
+                }
                 return .none
 
             case let .conversation(.setActiveConversation(conversationID)):
@@ -308,6 +322,18 @@ private extension ChatRootFeature {
         let shouldAutoPlay = state.interaction == .audio || state.audio.recording.isRecording
         guard shouldAutoPlay else { return .none }
         return .send(.autoPlayLatestAssistant(conversationID))
+    }
+
+    func updateWasStreaming(
+        _ state: inout State,
+        conversationID: UUID,
+        newState: ConversationState
+    ) -> Effect<Action> {
+        guard state.conversation.activeConversationId == conversationID else { return .none }
+        let wasStreaming = state.wasStreaming
+        state.wasStreaming = newState == .streaming
+        guard wasStreaming, newState == .idle else { return .none }
+        return handleStreamingFinished(conversationID: conversationID, state: state)
     }
 
     func captureIdleTimerBaseline() -> Effect<Action> {
