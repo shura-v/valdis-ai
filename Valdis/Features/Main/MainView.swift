@@ -162,7 +162,7 @@ struct MainView: View {
             #endif
 
             ToolbarItemGroup(placement: .primaryAction) {
-                ChatAudioInteractionToggleButton(surface: chatSurfaceBinding)
+                ChatSurfaceToggleButton(surface: chatSurfaceBinding)
                 HealthCheckButton(
                     action: { store.send(.setHealthCheckPresented(true)) },
                     showsReconnectBadge: shouldShowHealthSpinner

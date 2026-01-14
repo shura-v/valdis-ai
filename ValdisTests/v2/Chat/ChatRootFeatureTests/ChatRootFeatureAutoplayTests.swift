@@ -13,7 +13,7 @@ final class ChatRootFeatureAutoplayTests: XCTestCase {
 
         var initialState = ChatRootFeature.State()
         initialState.surface = .avatar
-        initialState.isAudioInteractionEnabled = true
+        initialState.isAvatarSurfaceActive = true
 
         let assistantSnapshot = MessageSnapshot(
             id: assistantMessageID,

@@ -59,6 +59,7 @@ final actor AppleTtsCapability: TtsCapability {
     private var hasEmittedConnected = false
     private var pendingEvents: [TtsSessionEvent] = []
     private var amplitudeTask: Task<Void, Never>?
+    private var isPaused = false
 
     init(
         snapshot: ProviderSnapshot,
@@ -82,6 +83,10 @@ final actor AppleTtsCapability: TtsCapability {
 
     nonisolated func cancelSynthesis(_ cancellation: TtsSynthesisCancellation) async throws {
         try await performCancelSynthesis(cancellation)
+    }
+
+    nonisolated func setOutputPaused(_ paused: Bool, synthesisID: UUID) async throws {
+        try await performSetPaused(paused, synthesisID: synthesisID)
     }
 
     nonisolated func events() -> AsyncStream<TtsSessionEvent> {
@@ -116,7 +121,17 @@ extension AppleTtsCapability {
 
     fileprivate func performStartSynthesis(_ request: TtsSynthesisRequest) async throws {
         try Task.checkCancellation()
-        let resolvedRequest = resolveRequestForSynthesis(request)
+        var resolvedRequest = resolveRequestForSynthesis(request)
+        if isPaused {
+            var params = resolvedRequest.params ?? TTSParams()
+            params.volume = 0
+            resolvedRequest = TtsSynthesisRequest(
+                synthesisID: resolvedRequest.synthesisID,
+                text: resolvedRequest.text,
+                modelID: resolvedRequest.modelID,
+                params: params
+            )
+        }
         let eventHandler = makePlaybackEventHandler()
         do {
             try await service.startSynthesis(resolvedRequest, eventHandler)
@@ -137,6 +152,12 @@ extension AppleTtsCapability {
         try Task.checkCancellation()
         let eventHandler = makePlaybackEventHandler()
         await service.cancelSynthesis(cancellation.synthesisID, eventHandler)
+    }
+
+    fileprivate func performSetPaused(_ paused: Bool, synthesisID: UUID) async throws {
+        try Task.checkCancellation()
+        isPaused = paused
+        await AppleTtsPlaybackRegistry.shared.setPaused(paused, synthesisID: synthesisID)
     }
 
     fileprivate func install(continuation: AsyncStream<TtsSessionEvent>.Continuation) {
@@ -291,6 +312,7 @@ private actor AppleTtsPlaybackRegistry {
     }
 
     private var activePlayback: PlaybackEntry?
+    private var isPaused = false
 
     func start(
         id: UUID,
@@ -300,8 +322,10 @@ private actor AppleTtsPlaybackRegistry {
     ) async throws {
         await stopActivePlaybackIfNeeded()
 
+        let paused = self.isPaused
         let playback = try await MainActor.run { () throws -> AppleSynthPlayback in
             let utterance = AVSpeechUtterance(string: text)
+            var baseVolume: Float = utterance.volume
             if let params {
                 if let id = params.voiceID, let voice = AVSpeechSynthesisVoice(identifier: id) {
                     utterance.voice = voice
@@ -317,8 +341,18 @@ private actor AppleTtsPlaybackRegistry {
                 }
             }
 
+            baseVolume = utterance.volume
+
+            if paused {
+                utterance.volume = 0
+            }
+
             let synthesizer = AVSpeechSynthesizer()
-            let playback = AppleSynthPlayback(synthesizer: synthesizer)
+            let playback = AppleSynthPlayback(
+                synthesizer: synthesizer,
+                utterance: utterance,
+                baseVolume: baseVolume
+            )
             synthesizer.speak(utterance)
             return playback
         }
@@ -342,6 +376,12 @@ private actor AppleTtsPlaybackRegistry {
             eventsTask: task,
             onEvent: onEvent
         )
+
+        if paused {
+            await MainActor.run {
+                playback.setPaused(true)
+            }
+        }
     }
 
     func cancel(
@@ -386,6 +426,14 @@ private actor AppleTtsPlaybackRegistry {
         }
         await entry.eventsTask.value
         await deactivateAudioSessionIfNeeded()
+    }
+
+    func setPaused(_ paused: Bool, synthesisID: UUID) async {
+        isPaused = paused
+        guard let entry = activePlayback, entry.id == synthesisID else { return }
+        await MainActor.run {
+            entry.playback.setPaused(paused)
+        }
     }
 
     private func finishActivePlayback(id: UUID) async {

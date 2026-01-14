@@ -1,6 +1,6 @@
 import SwiftUI
 
-struct ChatAudioInteractionView: View {
+struct ChatAvatarSurfaceView: View {
     @Environment(\.colorScheme) private var colorScheme
 
     var avatarGender: AvatarGender?
@@ -10,9 +10,11 @@ struct ChatAudioInteractionView: View {
     var errorMessage: String?
     var conversationState: ConversationState
     var isAssistantSpeaking: Bool
+    var isPlaybackPaused: Bool
     var speakAmplitude: Double
     var onToggleRecording: () -> Void
     var onStopInference: () -> Void
+    var onToggleMute: () -> Void
     var onCancelTap: () -> Void
 
     var body: some View {
@@ -31,12 +33,15 @@ struct ChatAudioInteractionView: View {
                     }
                 }
 
-                ChatAudioInteractionControls(
+                ChatAvatarControls(
                     isRecording: isRecording,
                     isBusy: isPreparing,
-                    isStopEnabled: isStopEnabled,
+                    isInferenceRunning: conversationState == .streaming,
+                    isAssistantSpeaking: isAssistantSpeaking,
+                    isPlaybackPaused: isPlaybackPaused,
                     onToggleRecording: onToggleRecording,
                     onStopInference: onStopInference,
+                    onToggleMute: onToggleMute,
                     onCancelTap: onCancelTap
                 )
                 .frame(maxWidth: .infinity, alignment: .center)
@@ -101,27 +106,29 @@ struct ChatAudioInteractionView: View {
         )
     }
 
-    private var isStopEnabled: Bool {
-        if isAssistantSpeaking {
-            return true
-        }
-        return conversationState == .streaming
-    }
 }
 
-private struct ChatAudioInteractionControls: View {
+private struct ChatAvatarControls: View {
     var isRecording: Bool
     var isBusy: Bool
-    var isStopEnabled: Bool
+    var isInferenceRunning: Bool
+    var isAssistantSpeaking: Bool
+    var isPlaybackPaused: Bool
     var onToggleRecording: () -> Void
     var onStopInference: () -> Void
+    var onToggleMute: () -> Void
     var onCancelTap: () -> Void
 
     var body: some View {
         VStack {
             HStack(spacing: 12) {
               micButton
-              stopButton
+              if isInferenceRunning || isAssistantSpeaking {
+                  stopButton
+              }
+              if isAssistantSpeaking {
+                  muteButton
+              }
               closeButton
             }
             .padding(.horizontal, 16)
@@ -152,20 +159,37 @@ private struct ChatAudioInteractionControls: View {
     }
 
     var stopButton: some View {
-        Button(action: onStopInference) {
+        let isEnabled = isInferenceRunning || isAssistantSpeaking
+        return Button(action: onStopInference) {
             Image(systemName: "stop.fill")
                 .accessibilityHidden(true)
         }
         .buttonStyle(
             CircleButtonStyle(
-                color: isStopEnabled ? .orange : .gray.opacity(0.6),
-                iconColor: isStopEnabled ? .white : .white.opacity(0.2),
+                color: isEnabled ? .orange : .gray.opacity(0.6),
+                iconColor: isEnabled ? .white : .white.opacity(0.2),
                 size: 48,
                 fontSize: 16
             )
         )
-        .disabled(!isStopEnabled)
+        .disabled(isEnabled == false)
         .accessibilityLabel("Stop response")
+    }
+
+    var muteButton: some View {
+        Button(action: onToggleMute) {
+            Image(systemName: isPlaybackPaused ? "play.fill" : "pause.fill")
+                .accessibilityHidden(true)
+        }
+        .buttonStyle(
+            CircleButtonStyle(
+                color: .orange,
+                iconColor: .white,
+                size: 48,
+                fontSize: 16
+            )
+        )
+        .accessibilityLabel(isPlaybackPaused ? "Resume playback" : "Pause playback")
     }
 
     var closeButton: some View {
