@@ -80,17 +80,7 @@ struct ChatSpeechFeature {
 
             case .onDisappear:
                 state.isObservingSession = false
-                state.status = .idle
-                state.activeSynthesisID = nil
-                state.playbackKey = PlaybackKey()
-                state.errorMessage = nil
-                state.currentAmplitude = 0
-                return .merge(
-                    .cancel(id: CancelID.session),
-                    .cancel(id: CancelID.playback),
-                    .cancel(id: CancelID.amplitude),
-                    stopPlayback()
-                )
+                return .cancel(id: CancelID.session)
 
             case let .sessionStateUpdated(sessionState):
                 state.sessionState = sessionState

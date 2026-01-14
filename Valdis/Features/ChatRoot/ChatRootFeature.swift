@@ -102,6 +102,8 @@ struct ChatRootFeature {
                 return .merge(
                     .send(.session(.detach)),
                     .send(.realtimeObserver(.stop)),
+                    .send(.audio(.stopTapped)),
+                    .send(.speech(.stop)),
                     .send(.speech(.onDisappear)),
                     .send(.audio(.onDisappear)),
                     .cancel(id: CancelID.historyPipeline),
@@ -129,7 +131,12 @@ struct ChatRootFeature {
 
             case let .conversation(.setActiveConversation(conversationID)):
                 let previousConversationID = state.conversation.activeConversationId
-                let stopEffect: Effect<Action> = previousConversationID == conversationID ? .none : .send(.speech(.stop))
+                let stopEffect: Effect<Action> = previousConversationID == conversationID
+                    ? .none
+                    : .merge(
+                        .send(.speech(.stop)),
+                        .send(.audio(.stopTapped))
+                    )
                 return .merge(
                     .send(.session(.conversationChanged(conversationID))),
                     stopEffect

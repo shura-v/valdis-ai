@@ -36,7 +36,6 @@ actor SetupAggregator {
     private var channels: [SetupHealthCheckKind: CapabilityChannels]
     private var sessionStates: [SetupHealthCheckKind: SessionState?] = [:]
     private var languageCode: String?
-    private var activationCount = 0
 
     init(
         capabilitySessions: CapabilitySessionsClient,
@@ -53,20 +52,13 @@ actor SetupAggregator {
 
         self.channels = [:]
         self.cachedSnapshot = Snapshot(channels: [:])
-    }
 
-    func start() {
-        activationCount += 1
-        guard activationCount == 1 else { return }
         startTasksIfNeeded()
     }
 
-    func stop() {
-        guard activationCount > 0 else { return }
-        activationCount -= 1
-        guard activationCount == 0 else { return }
-        stopAllTasks()
-    }
+    func start() {}
+
+    func stop() {}
 
     func currentSnapshot() -> Snapshot {
         cachedSnapshot
