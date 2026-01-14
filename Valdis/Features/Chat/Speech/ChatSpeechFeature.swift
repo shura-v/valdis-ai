@@ -51,6 +51,7 @@ struct ChatSpeechFeature {
         case onDisappear
         case sessionStateUpdated(SessionState)
         case setPlaybackKey(PlaybackKey)
+        case ttsSelectionUpdated(RoleSelectionRecord?)
         case stop
         case ttsEvent(TextToSpeechEvent)
         case playbackFinished(UUID?)
@@ -61,6 +62,7 @@ struct ChatSpeechFeature {
 
     @Dependency(\.capabilitySessions) private var capabilitySessions
     @Dependency(\.capabilityStoreDependency) private var capabilityStore
+    @Dependency(\.capabilityEvents) private var capabilityEvents
     @Dependency(\.textToSpeech) private var textToSpeech
     private let logger = Logger(label: "Chat.SpeechFeature")
 
@@ -68,6 +70,7 @@ struct ChatSpeechFeature {
         case session
         case playback
         case amplitude
+        case selection
     }
 
     var body: some ReducerOf<Self> {
@@ -76,11 +79,17 @@ struct ChatSpeechFeature {
             case .onAppear:
                 guard state.isObservingSession == false else { return .none }
                 state.isObservingSession = true
-                return observeSessionState()
+                return .merge(
+                    observeSessionState(),
+                    observeTtsSelectionChanges()
+                )
 
             case .onDisappear:
                 state.isObservingSession = false
-                return .cancel(id: CancelID.session)
+                return .merge(
+                    .cancel(id: CancelID.session),
+                    .cancel(id: CancelID.selection)
+                )
 
             case let .sessionStateUpdated(sessionState):
                 state.sessionState = sessionState
@@ -119,6 +128,23 @@ struct ChatSpeechFeature {
                 state.status = .preparing
                 state.errorMessage = nil
                 return play(text: trimmed, conversationID: conversationID, messageID: key.messageID)
+
+            case let .ttsSelectionUpdated(selection):
+                guard state.status != .idle else { return .none }
+                let providerMatches = selection?.instanceId == state.preparedProviderID
+                let voiceMatches = selection?.resourceID == state.preparedVoiceID
+                guard providerMatches, voiceMatches else {
+                    state.status = .idle
+                    state.activeSynthesisID = nil
+                    state.playbackKey = PlaybackKey()
+                    state.currentAmplitude = 0
+                    return .merge(
+                        .cancel(id: CancelID.playback),
+                        .cancel(id: CancelID.amplitude),
+                        stopPlayback()
+                    )
+                }
+                return .none
 
             case .stop:
                 state.status = .idle
@@ -191,6 +217,23 @@ private extension ChatSpeechFeature {
             }
         }
         .cancellable(id: CancelID.session, cancelInFlight: true)
+    }
+
+    func observeTtsSelectionChanges() -> Effect<Action> {
+        .run { [capabilityEvents, capabilityStore] send in
+            let stream = capabilityEvents.subscribe()
+            for await event in stream {
+                guard Task.isCancelled == false else { break }
+                guard case .roleSelectionUpdated(.tts) = event else { continue }
+                let selection = await MainActor.run {
+                    capabilityStore().withState { state in
+                        state.entry(for: .tts).selection
+                    }
+                }
+                await send(.ttsSelectionUpdated(selection))
+            }
+        }
+        .cancellable(id: CancelID.selection, cancelInFlight: true)
     }
 
     func stopPlayback() -> Effect<Action> {

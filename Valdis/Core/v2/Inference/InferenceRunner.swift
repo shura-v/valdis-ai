@@ -78,6 +78,7 @@ actor InferenceRunner: InferenceRunning {
     let titleGenerator: ConversationTitleGenerator?
     let statefulPromptAssembler: any StatefulPromptAssembling
     let overflowSummarizer: AppleSummarizer?
+    let useAppleSummarizer: Bool
 
     enum PromptAssemblyMode {
         case stateful
@@ -102,7 +103,8 @@ actor InferenceRunner: InferenceRunning {
         languageResolver: @escaping @Sendable () async -> String = { "en" },
         titleGenerator: ConversationTitleGenerator? = nil,
         statefulPromptAssembler: any StatefulPromptAssembling = StatefulPromptAssemblerPassthrough(),
-        overflowSummarizer: AppleSummarizer? = nil
+        overflowSummarizer: AppleSummarizer? = nil,
+        useAppleSummarizer: Bool = false
     ) {
         self.conversationRepo = conversationRepo
         self.messageRepo = messageRepo
@@ -118,6 +120,7 @@ actor InferenceRunner: InferenceRunning {
         self.titleGenerator = titleGenerator
         self.statefulPromptAssembler = statefulPromptAssembler
         self.overflowSummarizer = overflowSummarizer
+        self.useAppleSummarizer = useAppleSummarizer
     }
 
     func run(_ request: InferenceRequest) async throws {

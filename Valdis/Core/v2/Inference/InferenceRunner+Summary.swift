@@ -1,5 +1,6 @@
 import Foundation
 import FoundationModels
+import Logging
 
 extension InferenceRunner {
     func handleProactiveSummary(
@@ -112,6 +113,14 @@ extension InferenceRunner {
         ) else {
             return false
         }
+
+        if let summaryDecision = await shouldSummarizeConsideringExistingSummary(
+            request: request,
+            baseConfig: baseConfig
+        ) {
+            return summaryDecision
+        }
+
         let estimationConfig = PromptOrchestratorConfig(
             maxPromptTokens: ProviderDefaults.LLM.safeMinimumPromptTokens,
             tokenizer: baseConfig.tokenizer
@@ -140,6 +149,97 @@ extension InferenceRunner {
         )
 
         return tokenCount >= ProviderDefaults.LLM.safeMinimumPromptTokens
+    }
+
+    private func shouldSummarizeConsideringExistingSummary(
+        request: InferenceRequest,
+        baseConfig: PromptOrchestratorConfig
+    ) async -> Bool? {
+        guard
+            let summaryEntry = request.history.enumerated().reversed()
+                .first(where: { $0.element.kind == .summaryCheckpoint }),
+            summaryEntry.element.text.isEmpty == false,
+            let trailingUserChunk = latestUserChunk(from: request.history)
+        else {
+            return nil
+        }
+        let summaryText = summaryEntry.element.text
+
+        let baseSystemPrompts = await makeSystemPrompts(
+            provider: request.session.provider,
+            mode: request.promptMode,
+            params: request.params
+        ) ?? []
+        guard baseSystemPrompts.isEmpty == false else { return nil }
+        let instructions = makeInstructions(
+            systemPrompts: baseSystemPrompts,
+            summaryText: summaryText
+        )
+        let instructionChunks = instructions.map { PromptChunk(role: .system, content: $0) }
+
+        let chatEntries = request.history
+            .enumerated()
+            .filter { $0.element.kind == .chat }
+        var tailEntries = Array(chatEntries.suffix(100))
+
+        if let trailingUserId = request.history.last(where: { $0.role == .user })?.id,
+           let trailingIndex = tailEntries.lastIndex(where: { $0.element.id == trailingUserId }) {
+            tailEntries.remove(at: trailingIndex)
+        }
+
+        guard let firstAfterSummary = tailEntries.first(where: { $0.offset > summaryEntry.offset }) else {
+            return false
+        }
+
+        var entries: [(offset: Int, snapshot: MessageSnapshot, chunk: PromptChunk)] = []
+        entries.reserveCapacity(tailEntries.count)
+        for entry in tailEntries {
+            let trimmed = entry.element.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard trimmed.isEmpty == false else { continue }
+            let chunk: PromptChunk
+            switch entry.element.role {
+            case .user:
+                chunk = PromptChunk(role: .user, content: trimmed)
+            case .assistant:
+                chunk = PromptChunk(role: .assistant, content: trimmed)
+            }
+            entries.append((entry.offset, entry.element, chunk))
+        }
+
+        guard entries.isEmpty == false else { return false }
+
+        let tailBudget = max(1, baseConfig.maxPromptTokens / 4)
+        let trimmingConfig = PromptOrchestratorConfig(
+            maxPromptTokens: tailBudget,
+            tokenizer: baseConfig.tokenizer
+        )
+
+        let trimmedHistory = await promptOrchestrator.trimHistoryByTokens(
+            systemPrompts: instructionChunks,
+            history: entries.map(\.chunk),
+            trailingPrompt: trailingUserChunk,
+            params: request.params,
+            config: trimmingConfig
+        )
+
+        guard trimmedHistory.isEmpty == false else { return true }
+
+        let trimmedCount = max(0, trimmedHistory.count - 1) // drop trailing user
+        let trimmedIds = entries.suffix(trimmedCount).map(\.snapshot.id)
+
+        if trimmedIds.contains(firstAfterSummary.element.id) == false {
+            return true
+        }
+
+        logger.info(
+            "Skipping proactive summary; existing summary still within prompt window",
+            metadata: [
+                "conversationId": .string(request.conversationId.uuidString),
+                "summaryId": .string(summaryEntry.element.id.uuidString),
+                "firstAfterSummaryId": .string(firstAfterSummary.element.id.uuidString)
+            ]
+        )
+        return false
     }
 
     func handleStatelessProactiveSummary(
@@ -173,7 +273,8 @@ extension InferenceRunner {
 
         guard let summaryText = await summarizeSnapshotsWithProviderChoice(
             request: request,
-            dropLastHistoryEntry: true
+            dropLastHistoryEntry: true,
+            inferenceId: inferenceId
         ) else {
             return nil
         }
@@ -363,12 +464,14 @@ extension InferenceRunner {
 
     private func summarizeSnapshotsWithProviderChoice(
         request: InferenceRequest,
-        dropLastHistoryEntry: Bool
+        dropLastHistoryEntry: Bool,
+        inferenceId: UUID? = nil
     ) async -> String? {
         guard let provider = request.session.provider else { return nil }
         let appleTokenizerOverride = appleTokenizer(params: request.params)
         var appleSummary: String?
-        if appleSummarizationAvailable() {
+        let shouldUseAppleSummarizer = useAppleSummarizer && appleSummarizationAvailable()
+        if shouldUseAppleSummarizer {
             if let envelopeParts = await makeSummarizerEnvelope(
                 request: request,
                 provider: provider,
@@ -381,7 +484,8 @@ extension InferenceRunner {
                         request: request,
                         provider: provider,
                         envelope: appleEnvelope,
-                        adjustedSnapshots: appleSnapshots
+                        adjustedSnapshots: appleSnapshots,
+                        inferenceId: inferenceId
                     )
                 }
                 if let summary = await summarizeWithApple(
@@ -404,13 +508,16 @@ extension InferenceRunner {
         }
         let (envelope, adjustedSnapshots) = envelopeParts
 
+        let logProviderFallback = provider.kind != .apple
         switch provider.kind {
         case .apple, .ollama, .openAICompatible, .anthropic:
             return await summarizeWithProviderSession(
                 request: request,
                 provider: provider,
                 envelope: envelope,
-                adjustedSnapshots: adjustedSnapshots
+                adjustedSnapshots: adjustedSnapshots,
+                isProviderFallback: logProviderFallback,
+                inferenceId: inferenceId
             )
         case .serverBacked, .whisper:
             return nil
@@ -448,7 +555,9 @@ extension InferenceRunner {
         request: InferenceRequest,
         provider: ProviderSnapshot,
         envelope: PromptEnvelope,
-        adjustedSnapshots: [MessageSnapshot]
+        adjustedSnapshots: [MessageSnapshot],
+        isProviderFallback: Bool = false,
+        inferenceId: UUID? = nil
     ) async -> String? {
         let inferenceRequest = LlmInferenceRequest(
             conversationID: request.conversationId,
@@ -463,8 +572,13 @@ extension InferenceRunner {
             promptMode: request.promptMode
         )
 
+        let metadata: Logger.Metadata = [
+            "conversationId": .string(request.conversationId.uuidString),
+            "providerKind": .string(provider.kind.rawValue)
+        ]
+
         do {
-            return try await inferenceSessions.withActiveLlmSession(
+            let summary = try await inferenceSessions.withActiveLlmSession(
                 capability: .llm
             ) { session in
                 try await session.summarize(
@@ -472,14 +586,38 @@ extension InferenceRunner {
                     promptEnvelope: envelope
                 )
             }
+            if isProviderFallback {
+                logger.info(
+                    "Provider summary fallback succeeded",
+                    metadata: metadata
+                )
+            }
+            return summary
+        } catch is CancellationError {
+            if let inferenceId,
+               await runtimeStore.matches(
+                   conversationId: request.conversationId,
+                   inferenceId: inferenceId
+               ) == false,
+               let activeInferenceId = await runtimeStore.activeInferenceId(
+                   for: request.conversationId
+               ),
+               activeInferenceId != inferenceId {
+                var cancellationMetadata = metadata
+                cancellationMetadata["inferenceId"] = .string(inferenceId.uuidString)
+                cancellationMetadata["activeInferenceId"] = .string(activeInferenceId.uuidString)
+                logger.info(
+                    "Provider summary cancelled due to newer inference",
+                    metadata: cancellationMetadata
+                )
+            }
+            return nil
         } catch {
+            var errorMetadata = metadata
+            errorMetadata["error"] = .string(String(describing: error))
             logger.error(
-                "Provider summary failed",
-                metadata: [
-                    "conversationId": .string(request.conversationId.uuidString),
-                    "providerKind": .string(provider.kind.rawValue),
-                    "error": .string(String(describing: error))
-                ]
+                isProviderFallback ? "Provider summary fallback failed" : "Provider summary failed",
+                metadata: errorMetadata
             )
             return nil
         }
