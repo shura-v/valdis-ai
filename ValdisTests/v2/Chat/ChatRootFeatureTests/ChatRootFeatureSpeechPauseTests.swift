@@ -23,7 +23,7 @@ final class ChatRootFeatureSpeechPauseTests: XCTestCase {
         await store.finish()
     }
 
-    func testTtsStartedIgnoredWhenNotInAudioMode() async {
+    func testTtsStartedPausesAudioInMessagesMode() async {
         let store = makeChatRootFeatureTestStore(
             initialState: ChatRootFeature.State(surface: .messages, isAudioInteractionEnabled: false)
         )
@@ -35,7 +35,8 @@ final class ChatRootFeatureSpeechPauseTests: XCTestCase {
             $0.speech.activeSynthesisID = synthesisID
             $0.speech.errorMessage = nil
         }
-        XCTAssertFalse(store.state.audio.isPausedForPlayback)
+        await store.skipReceivedActions()
+        XCTAssertTrue(store.state.audio.isPausedForPlayback)
         await store.finish()
     }
 
