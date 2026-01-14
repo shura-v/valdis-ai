@@ -5,18 +5,20 @@ import SwiftUI
     import UIKit
 #endif
 
-struct ChatAudioInteractionRenderer: View {
+struct ChatAvatarSurfaceRenderer: View {
     let store: StoreOf<ChatAudioFeature>
     let speechStore: StoreOf<ChatSpeechFeature>
     @Binding var surface: ChatSurface
     let conversationId: UUID?
-    let onStopOutputs: () -> Void
+    let onStopInference: () -> Void
+    let onToggleMute: () -> Void
     let onToggleRecording: () -> Void
 
     @EnvironmentObject private var capabilityStore: StoreOf<CapabilityStore>
 
     @Query private var conversation: [Conversation]
     @State private var speechStatus: ChatSpeechFeature.State.Status
+    @State private var isSpeechPaused: Bool
     @State private var speakAmplitude: Double
     @State private var avatarVoiceID: String? = nil
     @State private var avatarGender: AvatarGender = .unknown
@@ -27,16 +29,19 @@ struct ChatAudioInteractionRenderer: View {
         speechStore: StoreOf<ChatSpeechFeature>,
         surface: Binding<ChatSurface>,
         conversationId: UUID?,
-        onStopOutputs: @escaping () -> Void,
+        onStopInference: @escaping () -> Void,
+        onToggleMute: @escaping () -> Void,
         onToggleRecording: @escaping () -> Void
     ) {
         self.store = store
         self.speechStore = speechStore
         self._surface = surface
         self.conversationId = conversationId
-        self.onStopOutputs = onStopOutputs
+        self.onStopInference = onStopInference
+        self.onToggleMute = onToggleMute
         self.onToggleRecording = onToggleRecording
         self._speechStatus = State(initialValue: speechStore.withState(\.status))
+        self._isSpeechPaused = State(initialValue: speechStore.withState(\.isPlaybackPaused))
         self._speakAmplitude = State(initialValue: speechStore.withState(\.currentAmplitude))
         self._avatarControl = StateObject(wrappedValue: AvatarControl())
 
@@ -52,7 +57,7 @@ struct ChatAudioInteractionRenderer: View {
     }
 
     var body: some View {
-        ChatAudioInteractionView(
+        ChatAvatarSurfaceView(
             avatarGender: avatarGender,
             avatarControl: avatarControl,
             isRecording: store.recording.isRecording,
@@ -60,12 +65,16 @@ struct ChatAudioInteractionRenderer: View {
             errorMessage: store.error,
             conversationState: currentConversationState,
             isAssistantSpeaking: speechStatus == .speaking,
+            isPlaybackPaused: isSpeechPaused,
             speakAmplitude: speakAmplitude,
             onToggleRecording: {
                 onToggleRecording()
             },
             onStopInference: {
-                onStopOutputs()
+                onStopInference()
+            },
+            onToggleMute: {
+                onToggleMute()
             },
             onCancelTap: {
                 surface = .messages
@@ -82,6 +91,9 @@ struct ChatAudioInteractionRenderer: View {
         }
         .onReceive(speechStore.publisher.status.removeDuplicates()) { status in
             speechStatus = status
+        }
+        .onReceive(speechStore.publisher.isPlaybackPaused.removeDuplicates()) { paused in
+            isSpeechPaused = paused
         }
         .onReceive(speechStore.publisher.currentAmplitude.removeDuplicates()) { amplitude in
             speakAmplitude = amplitude

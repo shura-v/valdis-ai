@@ -23,7 +23,6 @@ struct RealValdisApp: App {
     @StateObject private var rootStore: StoreOf<RootFeature>
     @StateObject private var setupHealthCheckStore: StoreOf<SetupHealthCheckFeature>
     @StateObject private var setupPresentation: SetupPresentationController
-    @StateObject private var composerStore: ChatComposerDraftStore
     @StateObject private var chatRootStore: StoreOf<ChatRootFeature>
     @StateObject private var serverSetupStore: StoreOf<ServerSetupFeature>
     @StateObject private var selectionFeatureStore: StoreOf<SelectionFeature>
@@ -209,8 +208,6 @@ struct RealValdisApp: App {
                 providerInstances: storageClient.providerInstances
             )
             self.setupSelectionClient = setupSelectionClient
-            let composerStore = ChatComposerDraftStore()
-            _composerStore = StateObject(wrappedValue: composerStore)
 
             let socketStore = SocketStore()
             let clientHub = ClientHub()
@@ -481,8 +478,8 @@ struct RealValdisApp: App {
                     conversation: .init(
                         activeConversationId: initialSettingsState.activeConversationId
                     ),
-                    surface: initialSettingsState.isAudioInteractionEnabled ? .avatar : .messages,
-                    isAudioInteractionEnabled: initialSettingsState.isAudioInteractionEnabled
+                    surface: initialSettingsState.isAvatarSurfaceActive ? .avatar : .messages,
+                    isAvatarSurfaceActive: initialSettingsState.isAvatarSurfaceActive
                 )
             ) {
                 ChatRootFeature()
@@ -707,7 +704,6 @@ struct RealValdisApp: App {
         .environmentObject(rootStore)
         .environmentObject(setupHealthCheckStore)
         .environmentObject(chatRootStore)
-        .environmentObject(composerStore)
         .environmentObject(capabilitySetupStores)
         .environmentObject(initialSetupStore)
         .environmentObject(capabilitySelectionStore)

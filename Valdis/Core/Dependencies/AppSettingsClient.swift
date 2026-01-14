@@ -6,7 +6,7 @@ struct AppSettingsClient: Sendable {
     var setFirstLaunch: @Sendable (Bool) async -> Void
     var setInitialSetupComplete: @Sendable (Bool) async -> Void
     var setLocalRealtimeServerEnabled: @Sendable (Bool) async -> Void
-    var setAudioInteractionEnabled: @Sendable (Bool) async -> Void
+    var setAvatarActive: @Sendable (Bool) async -> Void
     var setRealtimeLocalServerPort: @Sendable (Int) async -> Void
     var setActiveConversationId: @Sendable (UUID?) async -> Void
     var setLanguageCode: @Sendable (String) async -> Void
@@ -17,7 +17,7 @@ extension AppSettingsClient {
         setFirstLaunch: { _ in XCTFail("AppSettingsClient.setFirstLaunch is unimplemented") },
         setInitialSetupComplete: { _ in XCTFail("AppSettingsClient.setInitialSetupComplete is unimplemented") },
         setLocalRealtimeServerEnabled: { _ in XCTFail("AppSettingsClient.setLocalRealtimeServerEnabled is unimplemented") },
-        setAudioInteractionEnabled: { _ in XCTFail("AppSettingsClient.setAudioInteractionEnabled is unimplemented") },
+        setAvatarActive: { _ in XCTFail("AppSettingsClient.setAvatarActive is unimplemented") },
         setRealtimeLocalServerPort: { _ in XCTFail("AppSettingsClient.setRealtimeLocalServerPort is unimplemented") },
         setActiveConversationId: { _ in XCTFail("AppSettingsClient.setActiveConversationId is unimplemented") },
         setLanguageCode: { _ in XCTFail("AppSettingsClient.setLanguageCode is unimplemented") }
@@ -34,8 +34,8 @@ extension AppSettingsClient {
             setLocalRealtimeServerEnabled: { value in
                 await store.send(.setLocalRealtimeServerEnabled(value))
             },
-            setAudioInteractionEnabled: { value in
-                await store.send(.setAudioInteractionEnabled(value))
+            setAvatarActive: { value in
+                await store.send(.setAvatarActive(value))
             },
             setRealtimeLocalServerPort: { port in
                 await store.send(.setRealtimeLocalServerPort(port))
@@ -53,7 +53,7 @@ extension AppSettingsClient {
         setFirstLaunch: { _ in },
         setInitialSetupComplete: { _ in },
         setLocalRealtimeServerEnabled: { _ in },
-        setAudioInteractionEnabled: { _ in },
+        setAvatarActive: { _ in },
         setRealtimeLocalServerPort: { _ in },
         setActiveConversationId: { _ in },
         setLanguageCode: { _ in }

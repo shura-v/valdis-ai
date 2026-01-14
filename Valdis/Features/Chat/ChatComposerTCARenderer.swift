@@ -8,12 +8,15 @@ struct ChatComposerTCARenderer: View {
     let audioStore: StoreOf<ChatAudioFeature>
     let speechStore: StoreOf<ChatSpeechFeature>
     let conversationId: UUID?
-    let onStopOutputs: () -> Void
+    let onStopInference: () -> Void
+    let onToggleMute: () -> Void
     let onToggleAudio: () -> Void
 
-    @EnvironmentObject private var composerStore: ChatComposerDraftStore
     @Query private var conversation: [Conversation]
-    @State private var shouldClearNewDraftOnAccept: Bool = false
+    @State private var speechStatusValue: ChatSpeechFeature.State.Status
+    @State private var isSpeechPausedValue: Bool
+    @State private var audioIsRecordingValue: Bool
+    @State private var audioIsPreparingValue: Bool
 
     init(
         store: StoreOf<ChatConversationFeature>,
@@ -21,7 +24,8 @@ struct ChatComposerTCARenderer: View {
         audioStore: StoreOf<ChatAudioFeature>,
         speechStore: StoreOf<ChatSpeechFeature>,
         conversationId: UUID?,
-        onStopOutputs: @escaping () -> Void,
+        onStopInference: @escaping () -> Void,
+        onToggleMute: @escaping () -> Void,
         onToggleAudio: @escaping () -> Void
     ) {
         self.store = store
@@ -29,8 +33,13 @@ struct ChatComposerTCARenderer: View {
         self.audioStore = audioStore
         self.speechStore = speechStore
         self.conversationId = conversationId
-        self.onStopOutputs = onStopOutputs
+        self.onStopInference = onStopInference
+        self.onToggleMute = onToggleMute
         self.onToggleAudio = onToggleAudio
+        self._speechStatusValue = State(initialValue: speechStore.withState(\.status))
+        self._isSpeechPausedValue = State(initialValue: speechStore.withState(\.isPlaybackPaused))
+        self._audioIsRecordingValue = State(initialValue: audioStore.withState(\.recording.isRecording))
+        self._audioIsPreparingValue = State(initialValue: audioStore.withState(\.isPreparing))
 
         if let conversationId {
             _conversation = Query(
@@ -47,24 +56,38 @@ struct ChatComposerTCARenderer: View {
         ChatComposerView(
             text: draftBinding,
             interaction: $surface,
-            isStopEnabled: isStopControlVisible,
+            isStopInferenceEnabled: isStopEnabled,
+            isPauseEnabled: speechStatusValue == .speaking,
             isEditing: isEditing,
             onSend: sendMessage,
-            onStop: stopOutputs,
+            onStopInference: stopInference,
+            onToggleMute: toggleMute,
             onCancel: cancelEdit,
             isAudioActive: isAudioActive,
             onStartAudio: startAudioRecording,
             onStopAudio: stopAudioRecording,
-            speechStatus: speechStatus
+            speechStatus: speechStatusValue,
+            isSpeechPaused: isSpeechPausedValue
         )
         .appComposerContainerPadding()
-        .onChange(of: store.withState(\.sendValidationState)) { _, newValue in
-            guard case .accepted = newValue else { return }
-            let activeConversationId = store.withState(\.activeConversationId)
-            composerStore.clearDraft(for: activeConversationId)
-            if shouldClearNewDraftOnAccept {
-                composerStore.clearDraft(for: nil)
-                shouldClearNewDraftOnAccept = false
+        .onReceive(speechStore.publisher.status.removeDuplicates()) { status in
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
+                speechStatusValue = status
+            }
+        }
+        .onReceive(speechStore.publisher.isPlaybackPaused.removeDuplicates()) { paused in
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
+                isSpeechPausedValue = paused
+            }
+        }
+        .onReceive(audioStore.publisher.recording.removeDuplicates()) { recording in
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
+                audioIsRecordingValue = recording.isRecording
+            }
+        }
+        .onReceive(audioStore.publisher.isPreparing.removeDuplicates()) { preparing in
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
+                audioIsPreparingValue = preparing
             }
         }
     }
@@ -72,42 +95,40 @@ struct ChatComposerTCARenderer: View {
     private var draftBinding: Binding<String> {
         Binding(
             get: {
-                let activeConversationId = store.withState(\.activeConversationId)
-                return composerStore.draft(for: activeConversationId)
+                store.withState(\.currentDraft)
             },
             set: {
-                let activeConversationId = store.withState(\.activeConversationId)
-                composerStore.setDraft($0, for: activeConversationId)
+                store.send(.updateDraft($0))
             }
         )
     }
 
     private func sendMessage() {
         let message = draftBinding.wrappedValue
-        let activeConversationId = store.withState(\.activeConversationId)
         let isEditing = store.withState(\.isEditing)
         if isEditing {
             let normalized = message.trimmingCharacters(in: .whitespacesAndNewlines)
             guard normalized.isEmpty == false else { return }
             store.send(.submitEdit(message))
-            composerStore.clearDraft(for: activeConversationId)
             return
-        }
-        if activeConversationId == nil {
-            shouldClearNewDraftOnAccept = true
         }
         store.send(.sendText(message))
     }
 
     private func cancelEdit() {
-        let activeConversationId = store.withState(\.activeConversationId)
-        let backup = store.withState(\.editingDraftBackup)
         store.send(.cancelEdit)
-        composerStore.setDraft(backup, for: activeConversationId)
     }
 
     private func stopOutputs() {
-        onStopOutputs()
+        onStopInference()
+    }
+
+    private func stopInference() {
+        onStopInference()
+    }
+
+    private func toggleMute() {
+        onToggleMute()
     }
 
     private func startAudioRecording() {
@@ -122,26 +143,23 @@ struct ChatComposerTCARenderer: View {
         conversation.first?.state == .streaming
     }
 
-    private var isSpeechActive: Bool {
-        speechStore.withState(\.status) != .idle
+    private var isSpeechPaused: Bool {
+        isSpeechPausedState
     }
 
-    private var isStopControlVisible: Bool {
-        isInferenceRunning || isSpeechActive
+    private var isStopEnabled: Bool {
+        isInferenceRunning || speechStatusValue == .speaking
     }
 
     private var isAudioActive: Bool {
-        let state = audioStore.withState { store in
-            store.recording.isRecording || store.isPreparing
-        }
-        return state
+        audioIsRecordingValue || audioIsPreparingValue
     }
 
     private var isEditing: Bool {
         store.withState(\.isEditing)
     }
 
-    private var speechStatus: ChatSpeechFeature.State.Status {
-        speechStore.withState(\.status)
+    private var isSpeechPausedState: Bool {
+        isSpeechPausedValue
     }
 }

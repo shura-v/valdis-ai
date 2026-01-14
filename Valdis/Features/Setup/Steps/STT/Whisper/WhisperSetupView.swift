@@ -140,6 +140,17 @@ struct WhisperSetupView: View {
                         store.provider == nil
                 )
             }
+            if isDistilModel(selectedModel) {
+                Group {
+                    Text(
+                        .init(
+                            "Distil-Whisper models are **English-only**: 6x faster, much smaller, and more accurate."
+                        )
+                    )
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                }
+            }
             if store.invalidSelection, let model = store.selectedModel?.whisperDisplayName {
                 Label {
                     Text("“\(model)” isn’t supported on this device. Please pick another model, then Refresh.")
@@ -181,5 +192,9 @@ struct WhisperSetupView: View {
 
     private func formatBytes(_ bytes: Int64) -> String {
         ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+    }
+
+    private func isDistilModel(_ model: String) -> Bool {
+        model.localizedCaseInsensitiveContains("distil")
     }
 }

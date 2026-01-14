@@ -15,11 +15,17 @@ final class AppleSynthPlayback: NSObject, @preconcurrency AVSpeechSynthesizerDel
     }
 
     private let synthesizer: AVSpeechSynthesizer
+    private let utterance: AVSpeechUtterance
     private let eventsStream: AsyncStream<Event>
     private let eventsContinuation: AsyncStream<Event>.Continuation
+    private var baseVolume: Float
+    private var isPaused = false
+    private var isPausedForMute = false
 
-    init(synthesizer: AVSpeechSynthesizer) {
+    init(synthesizer: AVSpeechSynthesizer, utterance: AVSpeechUtterance, baseVolume: Float) {
         self.synthesizer = synthesizer
+        self.utterance = utterance
+        self.baseVolume = baseVolume
         (eventsStream, eventsContinuation) = AsyncStream.makeStream(
             of: Event.self,
             bufferingPolicy: .bufferingNewest(10)
@@ -38,6 +44,21 @@ final class AppleSynthPlayback: NSObject, @preconcurrency AVSpeechSynthesizerDel
 
     func stop() {
         synthesizer.stopSpeaking(at: .immediate)
+    }
+
+    func setPaused(_ paused: Bool) {
+        guard isPaused != paused else { return }
+        isPaused = paused
+        let volume = paused ? 0 : baseVolume
+        utterance.volume = volume
+        if paused {
+            if synthesizer.isSpeaking {
+                isPausedForMute = synthesizer.pauseSpeaking(at: .immediate)
+            }
+        } else if isPausedForMute {
+            _ = synthesizer.continueSpeaking()
+            isPausedForMute = false
+        }
     }
 
     func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didStart utterance: AVSpeechUtterance) {
