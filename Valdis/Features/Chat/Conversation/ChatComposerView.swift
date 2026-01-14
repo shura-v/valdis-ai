@@ -13,6 +13,7 @@ struct ChatComposerView: View {
     var isAudioActive: Bool
     var onStartAudio: () -> Void
     var onStopAudio: () -> Void
+    var speechStatus: ChatSpeechFeature.State.Status
 
     @FocusState private var isFocused: Bool
     private let audioIcon = "waveform"
@@ -88,7 +89,7 @@ struct ChatComposerView: View {
 
     private var stopButton: some View {
         Button(action: onStop) {
-            Image(systemName: "stop.fill")
+            Image(systemName: stopButtonIcon)
                 .accessibilityHidden(true)
                 .frame(width: 24, height: 24)
                 .font(.system(size: 16, weight: .semibold))
@@ -98,6 +99,13 @@ struct ChatComposerView: View {
         .buttonStyle(.bordered)
         .accessibilityLabel("Stop response or playback")
         .help("Stop response or playback")
+    }
+
+    private var stopButtonIcon: String {
+        if interaction == .messages, speechStatus == .speaking {
+            return "speaker.slash.fill"
+        }
+        return "stop.fill"
     }
 
     private var cancelButton: some View {

@@ -54,7 +54,8 @@ struct ChatComposerTCARenderer: View {
             onCancel: cancelEdit,
             isAudioActive: isAudioActive,
             onStartAudio: startAudioRecording,
-            onStopAudio: stopAudioRecording
+            onStopAudio: stopAudioRecording,
+            speechStatus: speechStatus
         )
         .appComposerContainerPadding()
         .onChange(of: store.withState(\.sendValidationState)) { _, newValue in
@@ -138,5 +139,9 @@ struct ChatComposerTCARenderer: View {
 
     private var isEditing: Bool {
         store.withState(\.isEditing)
+    }
+
+    private var speechStatus: ChatSpeechFeature.State.Status {
+        speechStore.withState(\.status)
     }
 }
