@@ -408,6 +408,7 @@ extension ChatConversationFeature {
                                 extra: ["message_id": .string(messageId.uuidString.lowercased())]
                             )
                         )
+                        await send(.delegate(.streamingFinished(resolvedConversationID)))
                     } catch {
                         sendLogger.error(
                             "local_submit_failed",
@@ -538,22 +539,21 @@ extension ChatConversationFeature {
                     promptMode: promptMode,
                     isEdit: true
                 )
-                Task {
-                    do {
-                        try await localMessageFacet.startResponse(responseRequest)
-                    } catch {
-                        sendLogger.error(
-                            "local_edit_start_failed",
-                            metadata: sendMetadata(
-                                conversationId: conversationId,
-                                extra: [
-                                    "message_id": .string(messageId.uuidString.lowercased()),
-                                    "error": .string(String(describing: error))
-                                ]
-                            )
+                do {
+                    try await localMessageFacet.startResponse(responseRequest)
+                    await send(.delegate(.streamingFinished(conversationId)))
+                } catch {
+                    sendLogger.error(
+                        "local_edit_start_failed",
+                        metadata: sendMetadata(
+                            conversationId: conversationId,
+                            extra: [
+                                "message_id": .string(messageId.uuidString.lowercased()),
+                                "error": .string(String(describing: error))
+                            ]
                         )
-                        await send(._editRequestFailed(String(describing: error)))
-                    }
+                    )
+                    await send(._editRequestFailed(String(describing: error)))
                 }
                 await send(.cancelEdit)
             }

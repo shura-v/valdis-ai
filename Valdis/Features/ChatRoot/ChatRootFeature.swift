@@ -20,6 +20,7 @@ struct ChatRootFeature {
         var audio = ChatAudioFeature.State()
         var speech = ChatSpeechFeature.State()
         var interaction: ChatInteractionMode = .text
+        var wasStreaming = false
         init(
             list: ChatListFeature.State = .init(),
             conversation: ChatConversationFeature.State = .init(),
@@ -28,7 +29,8 @@ struct ChatRootFeature {
             sessionState: SessionState? = nil,
             audio: ChatAudioFeature.State = .init(),
             speech: ChatSpeechFeature.State = .init(),
-            interaction: ChatInteractionMode = .text
+            interaction: ChatInteractionMode = .text,
+            wasStreaming: Bool = false
         ) {
             self.list = list
             self.conversation = conversation
@@ -38,6 +40,7 @@ struct ChatRootFeature {
             self.audio = audio
             self.speech = speech
             self.interaction = interaction
+            self.wasStreaming = wasStreaming
         }
     }
 
@@ -116,6 +119,7 @@ struct ChatRootFeature {
                 case .requestPrimarySync:
                     return .send(.list(.load))
                 case let .streamingFinished(conversationID):
+                    state.wasStreaming = false
                     return handleStreamingFinished(conversationID: conversationID, state: state)
                 }
 
@@ -301,9 +305,9 @@ extension ChatRootFeature {
 private extension ChatRootFeature {
     func handleStreamingFinished(conversationID: UUID, state: State) -> Effect<Action> {
         guard state.conversation.activeConversationId == conversationID else { return .none }
-        let shouldAutoPlay = state.audio.recording.isRecording || state.interaction == .audio
+        let shouldAutoPlay = state.interaction == .audio || state.audio.recording.isRecording
         guard shouldAutoPlay else { return .none }
-        return autoPlayLatestAssistantResponse(conversationID: conversationID, interaction: state.interaction)
+        return .send(.autoPlayLatestAssistant(conversationID))
     }
 
     func captureIdleTimerBaseline() -> Effect<Action> {
