@@ -10,9 +10,9 @@ struct ChatAudioInteractionRenderer: View {
     let speechStore: StoreOf<ChatSpeechFeature>
     @Binding var interaction: ChatInteractionMode
     let conversationId: UUID?
-    let onConversationStateChange: (ConversationState, ConversationState) -> Void
+    let onStopOutputs: () -> Void
+    let onToggleRecording: () -> Void
 
-    @EnvironmentObject private var chatRootStore: StoreOf<ChatRootFeature>
     @EnvironmentObject private var capabilityStore: StoreOf<CapabilityStore>
 
     @Query private var conversation: [Conversation]
@@ -27,13 +27,15 @@ struct ChatAudioInteractionRenderer: View {
         speechStore: StoreOf<ChatSpeechFeature>,
         interaction: Binding<ChatInteractionMode>,
         conversationId: UUID?,
-        onConversationStateChange: @escaping (ConversationState, ConversationState) -> Void = { _, _ in }
+        onStopOutputs: @escaping () -> Void,
+        onToggleRecording: @escaping () -> Void
     ) {
         self.store = store
         self.speechStore = speechStore
         self._interaction = interaction
         self.conversationId = conversationId
-        self.onConversationStateChange = onConversationStateChange
+        self.onStopOutputs = onStopOutputs
+        self.onToggleRecording = onToggleRecording
         self._speechStatus = State(initialValue: speechStore.withState(\.status))
         self._speakAmplitude = State(initialValue: speechStore.withState(\.currentAmplitude))
         self._avatarControl = StateObject(wrappedValue: AvatarControl())
@@ -60,15 +62,10 @@ struct ChatAudioInteractionRenderer: View {
             isAssistantSpeaking: speechStatus == .speaking,
             speakAmplitude: speakAmplitude,
             onToggleRecording: {
-                if store.recording.isRecording {
-                    store.send(.stopTapped)
-                } else {
-                    store.send(.recordButtonTapped)
-                }
+                onToggleRecording()
             },
             onStopInference: {
-                chatRootStore.send(.conversation(.stopActiveInference))
-                speechStore.send(.stop)
+                onStopOutputs()
             },
             onCancelTap: {
                 interaction = .text
@@ -79,9 +76,6 @@ struct ChatAudioInteractionRenderer: View {
             store.send(.onAppear)
             updateAvatarForVoice()
             applyAvatarAnimation(isPreparing: store.withState(\.isPreparing))
-        }
-        .onChange(of: currentConversationState) { oldState, newState in
-            onConversationStateChange(oldState, newState)
         }
         .onReceive(store.publisher.isPreparing.removeDuplicates()) { isPreparing in
             applyAvatarAnimation(isPreparing: isPreparing)

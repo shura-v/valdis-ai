@@ -56,6 +56,8 @@ struct ChatRootFeature {
         case setInteraction(ChatInteractionMode)
         case autoPlayLatestAssistant(UUID)
         case _setIdleTimerBaseline(Bool)
+        case stopButtonTapped
+        case micToggleTapped
     }
 
     @Dependency(\.chatSettings) internal var chatSettings
@@ -111,6 +113,8 @@ struct ChatRootFeature {
                 switch delegateAction {
                 case .requestPrimarySync:
                     return .send(.list(.load))
+                case let .streamingFinished(conversationID):
+                    return handleStreamingFinished(conversationID: conversationID, state: state)
                 }
 
             case .conversation(.requestHistory(shouldFlush: _)):
@@ -222,6 +226,20 @@ struct ChatRootFeature {
                     }
                 #endif
                 return updateIdleTimer(state: state)
+
+            case .stopButtonTapped:
+                return .merge(
+                    .send(.conversation(.stopActiveInference)),
+                    .send(.speech(.stop))
+                )
+
+            case .micToggleTapped:
+                let isRecording = state.audio.recording.isRecording
+                if isRecording {
+                    return .send(.audio(.stopTapped))
+                } else {
+                    return .send(.audio(.recordButtonTapped))
+                }
             }
         }
 
@@ -274,6 +292,13 @@ extension ChatRootFeature {
 }
 
 private extension ChatRootFeature {
+    func handleStreamingFinished(conversationID: UUID, state: State) -> Effect<Action> {
+        guard state.conversation.activeConversationId == conversationID else { return .none }
+        let shouldAutoPlay = state.audio.recording.isRecording || state.interaction == .audio
+        guard shouldAutoPlay else { return .none }
+        return autoPlayLatestAssistantResponse(conversationID: conversationID, interaction: state.interaction)
+    }
+
     func captureIdleTimerBaseline() -> Effect<Action> {
         #if os(iOS)
             .run { send in

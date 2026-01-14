@@ -70,8 +70,7 @@ struct ChatInterfaceView: View {
                                 .beginEdit(messageId: message.id, draftBackup: draftBackup)
                             )
                         },
-                        historyPhase: historyPhase,
-                        onConversationStateChange: makeAutoPlayHandler(conversationId: conversationId)
+                        historyPhase: historyPhase
                     )
                 }
             }
@@ -83,7 +82,9 @@ struct ChatInterfaceView: View {
                 interaction: $interaction,
                 audioStore: audioStore,
                 speechStore: speechStore,
-                conversationId: activeConversationId
+                conversationId: activeConversationId,
+                onStopOutputs: { store.send(.stopButtonTapped) },
+                onToggleAudio: { store.send(.micToggleTapped) }
             )
             .ignoresSafeArea(edges: .bottom)
             .fixedSize(horizontal: false, vertical: true)
@@ -98,7 +99,8 @@ struct ChatInterfaceView: View {
             speechStore: speechStore,
             interaction: $interaction,
             conversationId: conversationId,
-            onConversationStateChange: makeAutoPlayHandler(conversationId: conversationId)
+            onStopOutputs: { store.send(.stopButtonTapped) },
+            onToggleRecording: { store.send(.micToggleTapped) }
         )
     }
 }
@@ -108,16 +110,4 @@ private extension ChatInterfaceView {
         store.scope(state: \.audio, action: \.audio)
     }
 
-    private func makeAutoPlayHandler(
-        conversationId: UUID?
-    ) -> (ConversationState, ConversationState) -> Void {
-        { oldState, newState in
-            guard let conversationId else { return }
-            guard oldState == .streaming, newState == .idle else { return }
-            let shouldAutoPlay = audioStore.withState(\.recording.isRecording)
-                || store.withState(\.interaction) == .audio
-            guard shouldAutoPlay else { return }
-            store.send(.autoPlayLatestAssistant(conversationId))
-        }
-    }
 }
