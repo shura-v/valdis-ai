@@ -2096,6 +2096,11 @@ private final actor InventoryReportingTtsCapability: TtsCapability, @unchecked S
         throw ProviderError.capabilityUnavailable("not supported")
     }
 
+    nonisolated func setOutputMuted(_ muted: Bool, synthesisID: UUID) async throws {
+        _ = muted
+        _ = synthesisID
+    }
+
     nonisolated func events() -> AsyncStream<TtsSessionEvent> {
         AsyncStream(bufferingPolicy: .bufferingOldest(bufferLimit)) { continuation in
             Task { await self.install(continuation: continuation) }
@@ -2177,6 +2182,10 @@ private struct TestTtsCapability: TtsCapability {
     func listModels(_ request: TtsModelListRequest) async throws {}
     func startSynthesis(_ request: TtsSynthesisRequest) async throws {}
     func cancelSynthesis(_ cancellation: TtsSynthesisCancellation) async throws {}
+    func setOutputMuted(_ muted: Bool, synthesisID: UUID) async throws {
+        _ = muted
+        _ = synthesisID
+    }
     func events() -> AsyncStream<TtsSessionEvent> {
         AsyncStream { continuation in
             continuation.finish()

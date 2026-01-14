@@ -83,7 +83,8 @@ struct ChatInterfaceView: View {
                 audioStore: audioStore,
                 speechStore: speechStore,
                 conversationId: activeConversationId,
-                onStopOutputs: { store.send(.stopButtonTapped) },
+                onStopInference: { store.send(.stopInferenceTapped) },
+                onToggleMute: { store.send(.toggleMuteTapped) },
                 onToggleAudio: { store.send(.micToggleTapped) }
             )
             .ignoresSafeArea(edges: .bottom)
@@ -99,7 +100,8 @@ struct ChatInterfaceView: View {
             speechStore: speechStore,
             surface: $surface,
             conversationId: conversationId,
-            onStopOutputs: { store.send(.stopButtonTapped) },
+            onStopInference: { store.send(.stopInferenceTapped) },
+            onToggleMute: { store.send(.toggleMuteTapped) },
             onToggleRecording: { store.send(.micToggleTapped) }
         )
     }

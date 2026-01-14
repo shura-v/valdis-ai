@@ -528,6 +528,11 @@ extension WhisperSttCapability {
                 message: message,
                 details: ["reason": message]
             )
+        case let .initializationError(message):
+            return CapabilityError(
+                code: .modelNotInstalled,
+                details: ["reason": message]
+            )
         case let .prefillFailed(message),
              let .audioProcessingFailed(message),
              let .decodingLogitsFailed(message),
@@ -535,8 +540,7 @@ extension WhisperSttCapability {
              let .loadAudioFailed(message),
              let .prepareDecoderInputsFailed(message),
              let .transcriptionFailed(message),
-             let .decodingFailed(message),
-             let .initializationError(message):
+             let .decodingFailed(message):
             return CapabilityError(
                 code: .internalTranscriptionError,
                 message: message,
@@ -673,7 +677,6 @@ extension WhisperSttCapability.ModelService {
     private static func filter(models: [String]) -> [String] {
         let filtered = models.filter { model in
             model.contains(".en") == false
-                && model.contains("distil") == false
                 && (model.contains("-v2") == false)
                 && (model.contains("-large") == false || model.contains("_turbo"))
         }

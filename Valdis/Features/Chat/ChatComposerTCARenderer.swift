@@ -8,7 +8,8 @@ struct ChatComposerTCARenderer: View {
     let audioStore: StoreOf<ChatAudioFeature>
     let speechStore: StoreOf<ChatSpeechFeature>
     let conversationId: UUID?
-    let onStopOutputs: () -> Void
+    let onStopInference: () -> Void
+    let onToggleMute: () -> Void
     let onToggleAudio: () -> Void
 
     @Query private var conversation: [Conversation]
@@ -19,7 +20,8 @@ struct ChatComposerTCARenderer: View {
         audioStore: StoreOf<ChatAudioFeature>,
         speechStore: StoreOf<ChatSpeechFeature>,
         conversationId: UUID?,
-        onStopOutputs: @escaping () -> Void,
+        onStopInference: @escaping () -> Void,
+        onToggleMute: @escaping () -> Void,
         onToggleAudio: @escaping () -> Void
     ) {
         self.store = store
@@ -27,7 +29,8 @@ struct ChatComposerTCARenderer: View {
         self.audioStore = audioStore
         self.speechStore = speechStore
         self.conversationId = conversationId
-        self.onStopOutputs = onStopOutputs
+        self.onStopInference = onStopInference
+        self.onToggleMute = onToggleMute
         self.onToggleAudio = onToggleAudio
 
         if let conversationId {
@@ -45,15 +48,18 @@ struct ChatComposerTCARenderer: View {
         ChatComposerView(
             text: draftBinding,
             interaction: $surface,
-            isStopEnabled: isStopControlVisible,
+            isStopInferenceEnabled: isStopEnabled,
+            isMuteEnabled: speechStatus == .speaking,
             isEditing: isEditing,
             onSend: sendMessage,
-            onStop: stopOutputs,
+            onStopInference: stopInference,
+            onToggleMute: toggleMute,
             onCancel: cancelEdit,
             isAudioActive: isAudioActive,
             onStartAudio: startAudioRecording,
             onStopAudio: stopAudioRecording,
-            speechStatus: speechStatus
+            speechStatus: speechStatus,
+            isSpeechMuted: isSpeechMuted
         )
         .appComposerContainerPadding()
     }
@@ -86,7 +92,15 @@ struct ChatComposerTCARenderer: View {
     }
 
     private func stopOutputs() {
-        onStopOutputs()
+        onStopInference()
+    }
+
+    private func stopInference() {
+        onStopInference()
+    }
+
+    private func toggleMute() {
+        onToggleMute()
     }
 
     private func startAudioRecording() {
@@ -101,12 +115,12 @@ struct ChatComposerTCARenderer: View {
         conversation.first?.state == .streaming
     }
 
-    private var isSpeechActive: Bool {
-        speechStore.withState(\.status) != .idle
+    private var isSpeechMuted: Bool {
+        speechStore.withState(\.isPlaybackMuted)
     }
 
-    private var isStopControlVisible: Bool {
-        isInferenceRunning || isSpeechActive
+    private var isStopEnabled: Bool {
+        isInferenceRunning || speechStatus == .speaking
     }
 
     private var isAudioActive: Bool {

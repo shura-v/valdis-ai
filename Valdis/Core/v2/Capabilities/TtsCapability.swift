@@ -41,5 +41,6 @@ protocol TtsCapability: Sendable {
     func listModels(_ request: TtsModelListRequest) async throws
     func startSynthesis(_ request: TtsSynthesisRequest) async throws
     func cancelSynthesis(_ cancellation: TtsSynthesisCancellation) async throws
+    func setOutputMuted(_ muted: Bool, synthesisID: UUID) async throws
     func events() -> AsyncStream<TtsSessionEvent>
 }

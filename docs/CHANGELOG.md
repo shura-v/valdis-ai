@@ -1,3 +1,13 @@
+## 2026-01-14 23:45 – Whisper init errors map to reinstall
+- Whisper STT now maps WhisperKit initialization errors (e.g., MIL/CoreML load failures) to `modelNotInstalled`, letting the app clear a corrupted download and prompt a reinstall instead of surfacing a generic failure.
+- Added a regression test covering the initialization error mapping and error payload.
+- Chat audio fallback error now explicitly says the recording failed due to an unknown error when an unexpected exception slips past capability mapping.
+
+## 2026-01-14 23:16 – Whisper distil models & guidance
+- Whisper model list now keeps distil variants instead of filtering them out.
+- Added an inline note under the model picker when a distil model is selected (English-only, ~6x faster, ~49% smaller, more accurate for English).
+- Kept the STT section footer warning about model hallucinations so users can pick conservatively.
+
 ## 2026-01-14 19:30 – Chat composer drafts in TCA
 - Moved chat composer drafts into `ChatConversationFeature` state/actions, removing the `ChatComposerDraftStore` environment object to avoid message list re-renders while typing.
 - Preserved drafts on send/edit guardrails: drafts now clear only after provider readiness and successful validation, keeping user text when endpoints are missing or edits are rejected.

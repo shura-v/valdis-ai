@@ -211,11 +211,17 @@ extension ChatMessageRowView {
     @ViewBuilder
     fileprivate var speechButton: some View {
         if let onToggleSpeech {
-            toolbarButton(
+            let button = toolbarButton(
                 systemName: isSpeaking ? "stop.fill" : "speaker.wave.2.fill",
                 help: isSpeaking ? "Stop playback" : "Play with TTS",
                 action: onToggleSpeech
             )
+            
+            if isSpeaking {
+                button.buttonStyle(.bordered).tint(.red)
+            } else {
+                button.buttonStyle(.bordered)
+            }
         } else {
             EmptyView()
         }
@@ -237,6 +243,7 @@ extension ChatMessageRowView {
                 help: "Edit message",
                 action: onEdit
             )
+            .buttonStyle(.bordered)
         } else {
             EmptyView()
         }
@@ -254,6 +261,5 @@ extension ChatMessageRowView {
         }
         .smallButton()
         .help(help)
-        .buttonStyle(.bordered)
     }
 }
