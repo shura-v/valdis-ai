@@ -5,15 +5,18 @@ struct ChatComposerView: View {
     @Binding var interaction: ChatSurface
     @Environment(\.colorScheme) private var colorScheme
 
-    var isStopEnabled: Bool
+    var isStopInferenceEnabled: Bool
+    var isMuteEnabled: Bool
     var isEditing: Bool
     var onSend: () -> Void
-    var onStop: () -> Void
+    var onStopInference: () -> Void
+    var onToggleMute: () -> Void
     var onCancel: () -> Void
     var isAudioActive: Bool
     var onStartAudio: () -> Void
     var onStopAudio: () -> Void
     var speechStatus: ChatSpeechFeature.State.Status
+    var isSpeechMuted: Bool
 
     @FocusState private var isFocused: Bool
     private let audioIcon = "waveform"
@@ -40,8 +43,11 @@ struct ChatComposerView: View {
 
             HStack(alignment: .bottom, spacing: 8) {
                 Spacer(minLength: 0)
-                if isStopEnabled {
+                if isStopInferenceEnabled {
                     stopButton
+                }
+                if isMuteEnabled {
+                    muteButton
                 }
                 if isEditing {
                     cancelButton
@@ -88,8 +94,8 @@ struct ChatComposerView: View {
     }
 
     private var stopButton: some View {
-        Button(action: onStop) {
-            Image(systemName: stopButtonIcon)
+        Button(action: onStopInference) {
+            Image(systemName: "stop.fill")
                 .accessibilityHidden(true)
                 .frame(width: 24, height: 24)
                 .font(.system(size: 16, weight: .semibold))
@@ -101,11 +107,18 @@ struct ChatComposerView: View {
         .help("Stop response or playback")
     }
 
-    private var stopButtonIcon: String {
-        if interaction == .messages, speechStatus == .speaking {
-            return "speaker.slash.fill"
+    private var muteButton: some View {
+        Button(action: onToggleMute) {
+            Image(systemName: isSpeechMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                .accessibilityHidden(true)
+                .frame(width: 24, height: 24)
+                .font(.system(size: 16, weight: .semibold))
         }
-        return "stop.fill"
+        .buttonBorderShape(.circle)
+        .clipShape(.circle)
+        .buttonStyle(.bordered)
+        .accessibilityLabel(isSpeechMuted ? "Unmute playback" : "Mute playback")
+        .help(isSpeechMuted ? "Unmute playback" : "Mute playback")
     }
 
     private var cancelButton: some View {

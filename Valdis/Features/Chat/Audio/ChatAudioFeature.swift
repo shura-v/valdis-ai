@@ -635,7 +635,7 @@ private extension ChatAudioFeature {
                 logger.error("Failed to start audio recording", metadata: ["error": "\(error)"])
                 let capabilityError = CapabilityError(
                     code: .unknown,
-                    message: "Unable to start recording.",
+                    message: "Unable to start recording due to an unknown error.",
                     details: ["reason": String(describing: error)]
                 )
                 await send(.transcriptionEvent(.error(capabilityError)))

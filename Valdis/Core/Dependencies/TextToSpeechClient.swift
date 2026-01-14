@@ -8,6 +8,7 @@ struct TextToSpeechClient: Sendable {
     var speak: @Sendable (_ text: String) async throws -> AsyncStream<TextToSpeechEvent>
     var stop: @Sendable () async -> Void
     var amplitudeStream: @Sendable () -> AsyncStream<Double>
+    var setMuted: @Sendable (_ isMuted: Bool) async -> Void
 }
 
 enum TextToSpeechEvent: Equatable, Sendable {
@@ -37,6 +38,9 @@ extension TextToSpeechClient {
             },
             amplitudeStream: {
                 runtime.amplitudeStream()
+            },
+            setMuted: { isMuted in
+                await runtime.setMuted(isMuted)
             }
         )
     }
@@ -53,13 +57,15 @@ extension TextToSpeechClient {
             AsyncStream { continuation in
                 continuation.finish()
             }
-        }
+        },
+        setMuted: @escaping @Sendable (_ isMuted: Bool) async -> Void = { _ in }
     ) -> Self {
         Self(
             prepare: prepare,
             speak: speak,
             stop: stop,
-            amplitudeStream: amplitudeStream
+            amplitudeStream: amplitudeStream,
+            setMuted: setMuted
         )
     }
 
@@ -67,7 +73,8 @@ extension TextToSpeechClient {
         prepare: { _, _ in },
         speak: { _ in AsyncStream { $0.finish() } },
         stop: {},
-        amplitudeStream: { AsyncStream { $0.finish() } }
+        amplitudeStream: { AsyncStream { $0.finish() } },
+        setMuted: { _ in }
     )
 
     static let unimplemented = Self(
@@ -88,6 +95,9 @@ extension TextToSpeechClient {
             return AsyncStream { continuation in
                 continuation.finish()
             }
+        },
+        setMuted: { _ in
+            XCTFail("TextToSpeechClient.setMuted is unimplemented")
         }
     )
 }
@@ -103,6 +113,7 @@ private actor TextToSpeechRuntime {
 
     private var preparedSelection: PreparedSelection?
     private var activeSynthesisID: UUID?
+    private var isMuted = false
 
     init(
         capabilitySessions: CapabilitySessionsClient,
@@ -197,6 +208,12 @@ private actor TextToSpeechRuntime {
             }
         }
     }
+
+    func setMuted(_ muted: Bool) async {
+        isMuted = muted
+        guard let synthesisID = activeSynthesisID else { return }
+        await updateMuteState(synthesisID: synthesisID, muted: muted)
+    }
 }
 
 private extension TextToSpeechRuntime {
@@ -230,6 +247,7 @@ private extension TextToSpeechRuntime {
         expectedProviderID: UUID,
         continuation: AsyncStream<TextToSpeechEvent>.Continuation
     ) async {
+        let muted = isMuted
         do {
             try await capabilitySessions.withTtsSession { session, state in
                 try validate(sessionState: state, expectedProviderID: expectedProviderID)
@@ -242,6 +260,9 @@ private extension TextToSpeechRuntime {
                     params: params
                 )
                 let stream = await session.events()
+                if muted {
+                    try await session.setOutputMuted(true, synthesisID: synthesisID)
+                }
                 try await session.startSynthesis(request)
                 if let capabilityError = await forwardPlaybackEvents(
                     stream: stream,
@@ -340,6 +361,22 @@ private extension TextToSpeechRuntime {
         } catch {
             logger.debug(
                 "TTS cancel failed",
+                metadata: [
+                    "synthesisId": .string(synthesisID.uuidString),
+                    "error": .string(String(describing: error))
+                ]
+            )
+        }
+    }
+
+    func updateMuteState(synthesisID: UUID, muted: Bool) async {
+        do {
+            try await capabilitySessions.withTtsSession { session, _ in
+                try await session.setOutputMuted(muted, synthesisID: synthesisID)
+            }
+        } catch {
+            logger.debug(
+                "Failed to update TTS mute state",
                 metadata: [
                     "synthesisId": .string(synthesisID.uuidString),
                     "error": .string(String(describing: error))

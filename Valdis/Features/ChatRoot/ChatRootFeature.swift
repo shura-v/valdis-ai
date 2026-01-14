@@ -63,7 +63,8 @@ struct ChatRootFeature {
         case setSurface(ChatSurface)
         case autoPlayLatestAssistant(UUID)
         case _setIdleTimerBaseline(Bool)
-        case stopButtonTapped
+        case stopInferenceTapped
+        case toggleMuteTapped
         case micToggleTapped
     }
 
@@ -72,6 +73,7 @@ struct ChatRootFeature {
     @Dependency(\.capabilitySessions) internal var capabilitySessions
     @Dependency(\.messages) internal var messages
     @Dependency(\.conversations) internal var conversations
+    private let sttDeafDuringPlaybackEnabled = true
 
 
     var body: some ReducerOf<Self> {
@@ -229,7 +231,9 @@ struct ChatRootFeature {
                 return updateIdleTimer(state: state)
 
             case let .speech(speechAction):
+                let shouldMuteDuringPlayback = sttDeafDuringPlaybackEnabled
                 let baseEffect: Effect<Action> = {
+                    guard shouldMuteDuringPlayback else { return .none }
                     switch speechAction {
                     case .ttsEvent(.started):
                         guard state.audio.isPausedForPlayback == false else { return .none }
@@ -271,12 +275,21 @@ struct ChatRootFeature {
                 #endif
                 return updateIdleTimer(state: state)
 
-            case .stopButtonTapped:
-                Self.logger.info("Stopping playback on stop button")
+            case .stopInferenceTapped:
+                Self.logger.info("Stopping inference on stop button")
                 return .merge(
                     .send(.conversation(.stopActiveInference)),
                     .send(.speech(.stop))
                 )
+
+            case .toggleMuteTapped:
+                guard state.speech.status == .speaking else { return .none }
+                let isMuted = state.speech.isPlaybackMuted
+                Self.logger.info(
+                    isMuted ? "Unmuting TTS playback" : "Muting TTS playback",
+                    metadata: ["synthesisId": .string(state.speech.activeSynthesisID?.uuidString ?? "nil")]
+                )
+                return .send(isMuted ? .speech(.unmutePlayback) : .speech(.mutePlayback))
 
             case .micToggleTapped:
                 let isRecording = state.audio.recording.isRecording

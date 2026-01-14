@@ -47,6 +47,11 @@ actor TtsSession {
         try await capability.cancelSynthesis(cancellation)
     }
 
+    func setOutputMuted(_ muted: Bool, synthesisID: UUID) async throws {
+        try Task.checkCancellation()
+        try await capability.setOutputMuted(muted, synthesisID: synthesisID)
+    }
+
     func events() -> AsyncStream<TtsSessionEvent> {
         let identifier = UUID()
         let (stream, continuation) = AsyncStream.makeStream(
