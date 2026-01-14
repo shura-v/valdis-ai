@@ -53,7 +53,9 @@ actor SetupAggregator {
         self.channels = [:]
         self.cachedSnapshot = Snapshot(channels: [:])
 
-        startTasksIfNeeded()
+        Task { [weak self] in
+            await self?.startTasksIfNeeded()
+        }
     }
 
     func start() {}
@@ -77,7 +79,7 @@ actor SetupAggregator {
 }
 
 private extension SetupAggregator {
-    func startTasksIfNeeded() {
+    func startTasksIfNeeded() async {
         guard sessionTasks.isEmpty else {
             if languageTask == nil {
                 startLanguageTask()
@@ -105,11 +107,8 @@ private extension SetupAggregator {
             }
         }
 
-        Task { [weak self] in
-            guard let self else { return }
-            for kind in SetupHealthCheckKind.allCases {
-                await self.refresh(kind: kind)
-            }
+        for kind in SetupHealthCheckKind.allCases {
+            await refresh(kind: kind)
         }
 
         startLanguageTask()
