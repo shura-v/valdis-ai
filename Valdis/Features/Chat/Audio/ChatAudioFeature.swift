@@ -102,23 +102,12 @@ struct ChatAudioFeature {
             case .onDisappear:
                 guard state.isObserving else { return .none }
                 state.isObserving = false
-                state.recording.intentID = nil
-                state.previewText = ""
-                state.error = nil
-                state.isPreparing = false
-                state.isPausedForPlayback = false
-                state.resumeRecordingAfterLifecycle = false
-                clearRecordingIntent(&state)
-                let transcriptionID = state.activeTranscriptionID
-                state.activeTranscriptionID = nil
                 return .merge(
                     .cancel(id: CancelID.setupSnapshot),
                     .cancel(id: CancelID.session),
                     .cancel(id: CancelID.language),
-                    .cancel(id: CancelID.transcription),
                     .cancel(id: CancelID.autoSubmit),
-                    .cancel(id: CancelID.appLifecycle),
-                    teardownTranscriptionOnDisappear(transcriptionID: transcriptionID)
+                    .cancel(id: CancelID.appLifecycle)
                 )
 
             case let .setupSnapshotUpdated(snapshot):
@@ -380,7 +369,6 @@ struct ChatAudioFeature {
 private extension ChatAudioFeature {
     func observeSetupSnapshot() -> Effect<Action> {
         .run { [setupAggregator] send in
-            await setupAggregator.start()
             let stream = await setupAggregator.subscribe()
             for await snapshot in stream {
                 guard Task.isCancelled == false else { break }
@@ -489,23 +477,6 @@ private extension ChatAudioFeature {
                 languageCode: state.languageCode?.nonEmpty
             )
         )
-    }
-
-    func teardownTranscriptionOnDisappear(transcriptionID: UUID?) -> Effect<Action> {
-        .run { [setupAggregator, capabilitySessions, logger] _ in
-            await setupAggregator.stop()
-            guard let transcriptionID else { return }
-            do {
-                try await capabilitySessions.withSttSession { session, _ in
-                    try await session.endTranscribe(transcriptionID: transcriptionID)
-                }
-            } catch {
-                logger.debug(
-                    "Failed to end transcription on disappear",
-                    metadata: ["error": .string(String(describing: error))]
-                )
-            }
-        }
     }
 
     func endTranscription(_ transcriptionID: UUID?) -> Effect<Action> {
