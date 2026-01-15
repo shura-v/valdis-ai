@@ -117,7 +117,7 @@ struct WhisperSetupView: View {
                     }
                     ForEach(store.supportedModels, id: \.self) { model in
                         let displayName =
-                            model.whisperDisplayName + (model == store.defaultModel ? " (Recommended)" : "")
+                            model.whisperDisplayName + (model == store.recommendedModel ? " (Recommended)" : "")
                         Text(displayName).tag(model)
                     }
                 }
@@ -144,10 +144,9 @@ struct WhisperSetupView: View {
                 Group {
                     Text(
                         .init(
-                            "Distil-Whisper models are **English-only**: 6x faster, much smaller, and more accurate."
+                            "Distil-Whisper models are English-only: 6x faster, much smaller, and more accurate."
                         )
                     )
-                    .font(.footnote)
                     .foregroundStyle(.secondary)
                 }
             }
@@ -195,6 +194,6 @@ struct WhisperSetupView: View {
     }
 
     private func isDistilModel(_ model: String) -> Bool {
-        model.localizedCaseInsensitiveContains("distil")
+        WhisperSelectionFeature.isDistilModel(model)
     }
 }
