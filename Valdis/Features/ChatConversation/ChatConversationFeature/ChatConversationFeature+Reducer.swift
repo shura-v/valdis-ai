@@ -235,6 +235,11 @@ extension ChatConversationFeature {
 
             guard let conversationId else { return .none }
 
+            var effects: [Effect<Action>] = []
+            if let createdConversationId {
+                effects.append(.send(.delegate(.activeConversationCreated(createdConversationId))))
+            }
+
             if state.shouldClearNewDraftOnAccept {
                 state.clearDraft(for: .newConversation)
             }
@@ -254,8 +259,6 @@ extension ChatConversationFeature {
             let shouldFlushImmediately = state.historyPhase == .idle
             let promptMode = state.promptMode
             let messageOrigin: MessageOrigin = promptMode == .voice ? .stt : .text
-
-            var effects: [Effect<Action>] = []
 
             effects.append(
                 .run { [

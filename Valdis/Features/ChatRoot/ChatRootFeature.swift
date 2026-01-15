@@ -155,6 +155,23 @@ struct ChatRootFeature {
                     stopEffect,
                     observeConversation(conversationID)
                 )
+            case let .conversation(.delegate(.activeConversationCreated(conversationID))):
+                let previousConversationID = state.conversation.activeConversationId
+                if previousConversationID != conversationID {
+                    Self.logger.info(
+                        "Stopping playback on new conversation",
+                        metadata: [
+                            "fromConversationId": .string(previousConversationID?.uuidString ?? "nil"),
+                            "toConversationId": .string(conversationID.uuidString)
+                        ]
+                    )
+                }
+                state.wasStreaming = false
+                return .merge(
+                    .send(.speech(.stop)),
+                    .send(.session(.conversationChanged(conversationID))),
+                    observeConversation(conversationID)
+                )
 
             case let .list(.deleteConfirmed(id)):
                 guard state.conversation.activeConversationId == id else { return .none }
