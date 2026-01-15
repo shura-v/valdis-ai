@@ -125,6 +125,7 @@ import SwiftUI
 
                             await MainActor.run {
                                 control.configure(with: root, profile: .default)
+                                control.applyDefaults(for: activeAvatarName)
                                 control.setSpeak(level: speakLevel)
                                 control.playAnimation(Constants.initialAnimation)
                             }
