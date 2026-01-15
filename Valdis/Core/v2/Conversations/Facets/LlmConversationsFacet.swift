@@ -45,21 +45,27 @@ struct NoopConversationsFacet: LlmConversationsFacet {
     }
 
     func createConversation(id: UUID, title: String?) async throws {
+        let titleValue = title ?? ""
         logger.debug(
             "Ignoring createConversation for client-authority provider",
             metadata: [
                 "conversationId": .string(id.uuidString),
-                "title": .string(title ?? "<nil>")
+                "titlePresent": .stringConvertible(title != nil),
+                "titleChars": .stringConvertible(titleValue.count),
+                "titleBytes": .stringConvertible(titleValue.utf8.count)
             ]
         )
     }
 
     func editConversation(id: UUID, title: String?) async throws {
+        let titleValue = title ?? ""
         logger.debug(
             "Ignoring editConversation for client-authority provider",
             metadata: [
                 "conversationId": .string(id.uuidString),
-                "title": .string(title ?? "<nil>")
+                "titlePresent": .stringConvertible(title != nil),
+                "titleChars": .stringConvertible(titleValue.count),
+                "titleBytes": .stringConvertible(titleValue.utf8.count)
             ]
         )
     }

@@ -100,7 +100,9 @@ extension InferenceRunner {
                 self.logger.debug(
                     "(Inference) (stateful-init) instructions",
                     metadata: [
-                        "instructions": .string(instructions.joined(separator: " | "))
+                        "instructionCount": .stringConvertible(instructions.count),
+                        "instructionChars": .stringConvertible(instructions.reduce(0) { $0 + $1.count }),
+                        "instructionBytes": .stringConvertible(instructions.reduce(0) { $0 + $1.utf8.count })
                     ]
                 )
                 try await session.ensureStatefulSession(
@@ -112,7 +114,8 @@ extension InferenceRunner {
             self.logger.debug(
                 "(Inference) (stateful-turn) user prompt",
                 metadata: [
-                    "prompt": .string(statefulPrompt.userText)
+                    "promptChars": .stringConvertible(statefulPrompt.userText.count),
+                    "promptBytes": .stringConvertible(statefulPrompt.userText.utf8.count)
                 ]
             )
             return try await session.sendStatefulTurn(
