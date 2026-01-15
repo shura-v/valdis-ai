@@ -59,6 +59,7 @@ final actor AppleTtsCapability: TtsCapability {
     private var hasEmittedConnected = false
     private var pendingEvents: [TtsSessionEvent] = []
     private var amplitudeTask: Task<Void, Never>?
+    private var isPaused = false
 
     init(
         snapshot: ProviderSnapshot,
@@ -145,7 +146,13 @@ extension AppleTtsCapability {
 
     fileprivate func performSetPaused(_ paused: Bool, synthesisID: UUID) async throws {
         try Task.checkCancellation()
+        isPaused = paused
         await AppleTtsPlaybackRegistry.shared.setPaused(paused, synthesisID: synthesisID)
+        if paused {
+            stopAmplitudePump(sendTrailingZero: true)
+        } else {
+            startAmplitudePump()
+        }
     }
 
     fileprivate func install(continuation: AsyncStream<TtsSessionEvent>.Continuation) {
@@ -417,11 +424,6 @@ private actor AppleTtsPlaybackRegistry {
         guard let entry = activePlayback, entry.id == synthesisID else { return }
         await MainActor.run {
             entry.playback.setPaused(paused)
-        }
-        if paused {
-            stopAmplitudePump(sendTrailingZero: true)
-        } else {
-            startAmplitudePump()
         }
     }
 

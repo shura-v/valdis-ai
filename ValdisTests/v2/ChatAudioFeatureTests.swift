@@ -14,7 +14,7 @@ final class ChatAudioFeatureTests: XCTestCase {
         )
 
         await store.send(.pauseForPlayback) {
-            $0.isPausedForPlayback = true
+            $0.isSttSuppressedWhileTtsSpeaking = true
         }
         await store.send(.onDisappear)
         await store.finish()
@@ -33,7 +33,7 @@ final class ChatAudioFeatureTests: XCTestCase {
         )
 
         await store.send(.resumeForPlayback) {
-            $0.isPausedForPlayback = false
+            $0.isSttSuppressedWhileTtsSpeaking = false
         }
         await store.send(.onDisappear)
         await store.finish()
@@ -51,7 +51,7 @@ final class ChatAudioFeatureTests: XCTestCase {
         )
 
         await store.send(.resumeForPlayback) {
-            $0.isPausedForPlayback = false
+            $0.isSttSuppressedWhileTtsSpeaking = false
         }
         await store.finish()
 
@@ -68,7 +68,7 @@ final class ChatAudioFeatureTests: XCTestCase {
         )
 
         await store.send(.stopTapped) {
-            $0.isPausedForPlayback = false
+            $0.isSttSuppressedWhileTtsSpeaking = false
             $0.activeTranscriptionID = nil
             $0.recording.intentID = nil
             $0.recording.key = nil
@@ -99,7 +99,7 @@ final class ChatAudioFeatureTests: XCTestCase {
             $0.recording.key = nil
             $0.error = nil
             $0.isPreparing = false
-            $0.isPausedForPlayback = false
+            $0.isSttSuppressedWhileTtsSpeaking = false
             $0.activeTranscriptionID = nil
         }
         await store.receive(.stopCompleted)
@@ -119,7 +119,7 @@ final class ChatAudioFeatureTests: XCTestCase {
             $0.activeTranscriptionID = transcriptionID
             $0.isPreparing = true
             $0.error = nil
-            $0.isPausedForPlayback = false
+            $0.isSttSuppressedWhileTtsSpeaking = false
         }
         await store.finish()
 
@@ -203,7 +203,7 @@ private extension ChatAudioFeatureTests {
                 conversationID: nil
             )
         }
-        state.isPausedForPlayback = isPaused
+        state.isSttSuppressedWhileTtsSpeaking = isPaused
         state.sttSnapshot = SetupAggregator.Snapshot(
             channels: [
                 .stt: SetupAggregator.CapabilityChannels(

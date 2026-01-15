@@ -1,3 +1,8 @@
+## 2026-01-15 06:49 – Autoplay intent gating cleanup
+- Autoplay now keys off avatar surface or mic intent in messages, removing the extra autoplay flag.
+- STT suppression during TTS playback is now labeled explicitly to match behavior.
+- Apple TTS pause wiring now owns its amplitude pump state in the capability layer.
+
 ## 2026-01-14 23:45 – Whisper init errors map to reinstall
 - Whisper STT now maps WhisperKit initialization errors (e.g., MIL/CoreML load failures) to `modelNotInstalled`, letting the app clear a corrupted download and prompt a reinstall instead of surfacing a generic failure.
 - Added a regression test covering the initialization error mapping and error payload.
