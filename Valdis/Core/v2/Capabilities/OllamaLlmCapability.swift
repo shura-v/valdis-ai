@@ -348,13 +348,14 @@ private extension OllamaLlmCapability {
                     let encoder = JSONEncoder()
                     let body = try encoder.encode(chatPayload)
 
-                    if logger.logLevel <= .debug,
-                       let debugJSON = String(data: body, encoding: .utf8) {
+                    if logger.logLevel <= .debug {
+                        let summary = LogRedactor.summarize(
+                            body,
+                            includePreview: LogRedactor.unsafeLogsEnabled
+                        )
                         logger.debug(
                             "Ollama request payload",
-                            metadata: requestContext.metadata([
-                                "payload": .string(debugJSON)
-                            ])
+                            metadata: requestContext.metadata(summary.metadata)
                         )
                     }
 
@@ -386,13 +387,14 @@ private extension OllamaLlmCapability {
                         throw ProviderError.operationFailed(message)
                     }
 
-                    if logger.logLevel <= .debug,
-                       let responseJSON = String(data: data, encoding: .utf8) {
+                    if logger.logLevel <= .debug {
+                        let summary = LogRedactor.summarize(
+                            data,
+                            includePreview: LogRedactor.unsafeLogsEnabled
+                        )
                         logger.debug(
                             "Ollama response payload",
-                            metadata: requestContext.metadata([
-                                "payload": .string(responseJSON)
-                            ])
+                            metadata: requestContext.metadata(summary.metadata)
                         )
                     }
 
