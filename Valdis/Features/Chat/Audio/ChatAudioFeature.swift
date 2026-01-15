@@ -165,7 +165,10 @@ struct ChatAudioFeature {
                 let transcriptionID = state.activeTranscriptionID
                 state.activeTranscriptionID = nil
                 clearRecordingIntent(&state)
-                return endTranscription(transcriptionID)
+                return .merge(
+                    .cancel(id: CancelID.transcription),
+                    endTranscription(transcriptionID)
+                )
 
             case .stopCompleted:
                 state.isPreparing = false

@@ -75,6 +75,7 @@ struct ChatComposerView: View {
                 Image(systemName: mainButtonIcon)
                     .transition(mainButtonTransition)
                     .id(mainButtonIcon)
+                    .listeningPulse(isActive: mainButtonMode == .audioStop)
             }
             .frame(width: 24, height: 24)
             .font(.system(size: 18, weight: .semibold))

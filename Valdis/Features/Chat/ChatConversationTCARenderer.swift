@@ -9,7 +9,9 @@ struct ChatConversationTCARenderer: View {
     let availableWidth: CGFloat
     let allowRetryAction: Bool
     let onRetry: () -> Void
+    /// TTS playback state/actions.
     let speechStore: StoreOf<ChatSpeechFeature>
+    /// STT recording/transcription state/actions.
     let audioStore: StoreOf<ChatAudioFeature>
     let surface: ChatSurface
     let editingMessageId: UUID?
@@ -106,6 +108,7 @@ struct ChatConversationTCARenderer: View {
         let isAssistantSpeaking = speechState.0 == .speaking
         let audioError = audioStore.withState(\.error) ?? speechState.1
         let isAudioPreparing = audioStore.withState(\.isPreparing)
+        let isAudioRecording = audioStore.withState(\.recording.isRecording)
 
         return ChatConversationView(
             conversationId: conversationId,
@@ -127,6 +130,7 @@ struct ChatConversationTCARenderer: View {
             historyPhase: historyPhase,
             audioErrorMessage: audioError,
             isAudioPreparing: isAudioPreparing,
+            isAudioRecording: isAudioRecording,
             isAssistantSpeaking: isAssistantSpeaking
         )
     }

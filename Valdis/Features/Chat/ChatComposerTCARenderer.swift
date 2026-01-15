@@ -5,7 +5,9 @@ import SwiftUI
 struct ChatComposerTCARenderer: View {
     let store: StoreOf<ChatConversationFeature>
     @Binding var surface: ChatSurface
+    /// STT recording/transcription state/actions.
     let audioStore: StoreOf<ChatAudioFeature>
+    /// TTS playback state/actions.
     let speechStore: StoreOf<ChatSpeechFeature>
     let conversationId: UUID?
     let onStopInference: () -> Void
