@@ -324,11 +324,11 @@ extension WhisperTranscriberRuntime {
             // Не включать спец-токены в текст (например, служебные маркеры).
             skipSpecialTokens: true,
             // Порог «рандомности» текста. Выше = мягче (больше мусора), ниже = строже.
-            compressionRatioThreshold: 2.0,
+            compressionRatioThreshold: 1.8,
             // Порог уверенности (avgLogprob). Выше (например -0.8) = строже, ниже (например -1.2) = мягче.
-            logProbThreshold: -0.8,
+            logProbThreshold: -0.7,
             // Порог «нет речи» (noSpeechProb). Выше = мягче, ниже = строже режет тишину/шум.
-            noSpeechThreshold: 0.38
+            noSpeechThreshold: 0.35
         )
         return options
     }
