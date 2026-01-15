@@ -145,7 +145,7 @@ private struct ChatAvatarControls: View {
 
     var micButton: some View {
         Button(action: onToggleRecording) {
-            Image(systemName: isRecording ? "microphone.fill" : "microphone.slash.fill")
+            Image(systemName: isRecording ? "microphone.fill" : "microphone")
                 .accessibilityHidden(true)
                 .listeningPulse(isActive: isRecording)
         }
