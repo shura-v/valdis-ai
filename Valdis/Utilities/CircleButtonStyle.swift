@@ -7,7 +7,7 @@
 import SwiftUI
 
 struct CircleButtonStyle: ButtonStyle {
-    var color: Color
+    var color: Color? = nil
     var iconColor: Color = .white
     var size: CGFloat
     var fontSize: CGFloat

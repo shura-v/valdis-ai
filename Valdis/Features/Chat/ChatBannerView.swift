@@ -65,6 +65,7 @@ extension ChatBannerContent {
     static func audioStatus(
         errorMessage: String?,
         isPreparing: Bool,
+        isRecording: Bool,
         isAssistantSpeaking: Bool,
         conversationState: ConversationState?
     ) -> ChatBannerContent? {
@@ -79,6 +80,13 @@ extension ChatBannerContent {
             return .init(
                 message: "Initializing…",
                 style: .status(color: .secondary)
+            )
+        }
+
+        if isRecording {
+            return .init(
+                message: "Listening…",
+                style: .status(color: .primary)
             )
         }
 

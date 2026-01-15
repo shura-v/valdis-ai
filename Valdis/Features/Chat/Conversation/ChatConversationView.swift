@@ -18,6 +18,7 @@ struct ChatConversationView: View {
     let historyPhase: ChatConversationFeature.State.HistoryPhase
     let audioErrorMessage: String?
     let isAudioPreparing: Bool
+    let isAudioRecording: Bool
     let isAssistantSpeaking: Bool
 
     private struct ScrollMetrics: Equatable {
@@ -256,6 +257,7 @@ struct ChatConversationView: View {
         return ChatBannerContent.audioStatus(
             errorMessage: audioErrorMessage,
             isPreparing: isAudioPreparing,
+            isRecording: isAudioRecording,
             isAssistantSpeaking: isAssistantSpeaking,
             conversationState: nil
         )

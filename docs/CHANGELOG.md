@@ -1,3 +1,8 @@
+## 2026-01-16 01:28 – Chat audio UI wiring
+- Chat audio banners now show a Listening status while recording, and mic icons pulse during active capture.
+- Avatar surface cancel now stops STT recording and TTS playback without affecting inference, and camera/animation wiring cleanup continues.
+- Added Makefile targets for running xcodebuild tests (plus swift test shortcut).
+
 ## 2026-01-15 13:02 – Avatar defaults and TTS selection stop
 - Avatar loading spinner now centers while RealityKit content loads, and avatars carry per-asset default smile levels.
 - Chat stops TTS playback and STT recording when the TTS voice selection changes.

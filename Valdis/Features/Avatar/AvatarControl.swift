@@ -3,69 +3,10 @@ import Logging
 import RealityKit
 import Foundation
 
-enum AvatarAnimation: String {
-    case idle
-    case standing
-    case dwarf
-    case happy
-}
-
-struct AvatarBlendProfile: Sendable {
-    var speakWeights: [String: Float]
-    var smileWeights: [String: Float]
-
-    init(speakWeights: [String: Float], smileWeights: [String: Float]) {
-        self.speakWeights = speakWeights
-        self.smileWeights = smileWeights
-    }
-
-    var targetedNames: Set<String> {
-        Set(speakWeights.keys).union(smileWeights.keys)
-    }
-
-    func finalWeight(for name: String, speakLevel: Float, smileLevel: Float) -> Float {
-        let speak = weight(for: name, level: speakLevel, mapping: speakWeights)
-        let smile = weight(for: name, level: smileLevel, mapping: smileWeights)
-        return Swift.min(1, speak + smile)
-    }
-
-    private func weight(
-        for name: String,
-        level: Float,
-        mapping: [String: Float]
-    ) -> Float {
-        guard let scale = mapping[name] else { return 0 }
-        return clamp(level * scale)
-    }
-
-    private func clamp(_ value: Float) -> Float {
-        Swift.max(0, Swift.min(1, value))
-    }
-}
-
-extension AvatarBlendProfile {
-    static let `default` = AvatarBlendProfile(
-        speakWeights: [
-            "mouthOpen": 1, // EyeLeft/EyeLeft-0
-            "mouthOpen2": 1, // EyeRight/EyeRight-0
-            "mouthOpen3": 1, // Wolf3D_Head/Wolf3D_Head-0
-            "mouthOpen4": 0.7, // Wolf3D_Teeth/Wolf3D_Teeth-0
-            "viseme_aa": 1,
-            "viseme_ih": 1,
-            "viseme_oh": 1,
-        ],
-        smileWeights: [
-            "mouthSmile": 1, // EyeLeft/EyeLeft-0
-            "mouthSmile2": 1, // EyeRight/EyeRight-0
-            "mouthSmile3": 1, // Wolf3D_Head/Wolf3D_Head-0
-            "mouthSmile4": 0.3, // Wolf3D_Teeth/Wolf3D_Teeth-0
-        ]
-    )
-}
 
 @MainActor
 protocol AvatarControlling: AnyObject, Sendable {
-    func configure(with root: Entity, profile: AvatarBlendProfile)
+    func configure(with root: Entity, transformTarget: Entity, profile: AvatarBlendProfile)
     func playAnimation(_ animation: AvatarAnimation)
     func setSpeak(level: Float)
     func setSmile(level: Float)
@@ -73,20 +14,6 @@ protocol AvatarControlling: AnyObject, Sendable {
 
 @MainActor
 final class AvatarControl: ObservableObject, AvatarControlling, @unchecked Sendable {
-    private enum Constants {
-        static let speakSmoothingFactor: Float = 0.3
-        static let speakLevelMultiplier: Float = 0.8
-        static let speakMouthSensitivity: Float = 0.12
-        static let speakSensitivityCenter: Float = 0.5
-        static let teethLevelMultiplier: Float = 0.8
-        static let speakSensitivityReferenceDelta: Float = 0.1
-        static let mouthOpenBlendShapeNames: Set<String> = ["mouthOpen", "mouthOpen2", "mouthOpen3", "mouthOpen4"]
-        static let teethBlendShapeNames: Set<String> = ["mouthOpen4", "mouthSmile4"]
-        static let speakLogThreshold: Float = 0
-        static let defaultSmileLevel: Float = 0.2
-        static let speakingSmileLevel: Float = 0.3
-    }
-
     private struct BlendShapeTarget {
         let entity: ModelEntity
         let weightSetIndex: Int
@@ -94,47 +21,29 @@ final class AvatarControl: ObservableObject, AvatarControlling, @unchecked Senda
         let name: String
     }
 
-    struct AvatarDefaults: Sendable {
-        let name: String
-        let smileIdle: Float
-        let smileSpeaking: Float
-    }
-
-    nonisolated private static let avatarsByGender: [AvatarGender: [AvatarDefaults]] = [
-        .female: [
-//            AvatarDefaults(name: "f-asian-dress", smileIdle: 0.2, smileSpeaking: 0.3),
-            AvatarDefaults(name: "f-pink-hair", smileIdle: 0.2, smileSpeaking: 0.3)
-        ],
-        .male: [
-//            AvatarDefaults(name: "m-casual-glasses", smileIdle: 0.2, smileSpeaking: 0.3),
-            AvatarDefaults(name: "m-valdis-black-jacket", smileIdle: 0.2, smileSpeaking: 0.3),
-//            AvatarDefaults(name: "m-valdis-yellow-jacket", smileIdle: 0.2, smileSpeaking: 0.3)
-        ],
-        .unknown: [
-            AvatarDefaults(name: "n-bear", smileIdle: 0.2, smileSpeaking: 0.3)
-        ]
-    ]
-
     private let logger = Logger(label: "Avatar.Control")
 
     @Published private(set) var avatarName: String?
 
     private var root: Entity?
+    private var transformTarget: Entity?
     private var profile: AvatarBlendProfile = .default
     private var speakLevel: Float = 0
     private var defaultSmileLevel: Float = Constants.defaultSmileLevel
     private var speakingSmileLevel: Float = Constants.speakingSmileLevel
     private var smileLevel: Float = Constants.defaultSmileLevel
+    private var animations: [AvatarAnimation: LibraryAnimation] = [:]
     private var blendShapeTargets: [BlendShapeTarget] = []
     private var availableAnimations: [AnimationResource] = []
     private var didLogMissingTargets = false
     private var lastLoggedSpeakLevel: Float = -1
 
-    func configure(with root: Entity, profile: AvatarBlendProfile = .default) {
+    func configure(with root: Entity, transformTarget: Entity, profile: AvatarBlendProfile = .default) {
         self.root = root
+        self.transformTarget = transformTarget
         self.profile = profile
         availableAnimations = root.availableAnimations
-        logger.info("Discovered animations", metadata: ["count": "\(availableAnimations.count)"])
+        logger.info("Discovered animations", metadata: ["animations": "\(availableAnimations)"])
 
         blendShapeTargets = discoverBlendShapeTargets(in: root)
         applyBlendShapes()
@@ -146,17 +55,28 @@ final class AvatarControl: ObservableObject, AvatarControlling, @unchecked Senda
             return
         }
 
-        guard let resource = availableAnimations.first(where: { $0.name == animation.rawValue }) else {
+        guard let timeline = animations[animation] else {
+            logger.warning(
+                "Requested animation missing from defaults",
+                metadata: ["animation": "\(animation.rawValue)"]
+            )
+            return
+        }
+
+        let resource = availableAnimations.first(where: { $0.name == timeline.clipName })
+        guard let resource else {
             logger.warning(
                 "Requested animation not found",
                 metadata: [
                     "animation": "\(animation.rawValue)",
+                    "clip": "\(timeline.clipName)",
                     "available": "\(availableAnimations.map { $0.name })"
                 ]
             )
             return
         }
 
+        applyBaseTransform(for: timeline)
         root.stopAllAnimations()
         root.playAnimation(resource.repeat())
     }
@@ -201,6 +121,7 @@ final class AvatarControl: ObservableObject, AvatarControlling, @unchecked Senda
         guard let defaults = Self.defaults(for: avatarName) else { return }
         defaultSmileLevel = defaults.smileIdle
         speakingSmileLevel = defaults.smileSpeaking
+        animations = defaults.animations
         smileLevel = speakLevel == 0 ? defaultSmileLevel : speakingSmileLevel
         applyBlendShapes()
     }
@@ -329,11 +250,28 @@ final class AvatarControl: ObservableObject, AvatarControlling, @unchecked Senda
         let adjusted = center + (level - center) * scale
         return clamp(adjusted)
     }
+
+    private func applyBaseTransform(for timeline: LibraryAnimation) {
+        let target = transformTarget ?? root
+        guard let target else { return }
+        target.transform.translation = timeline.baseTranslation
+        let degrees = timeline.baseRotationDegrees
+        let radians = SIMD3<Float>(
+            degrees.x * .pi / 180,
+            degrees.y * .pi / 180,
+            degrees.z * .pi / 180
+        )
+        let yaw = simd_quatf(angle: radians.y, axis: [0, 1, 0])
+        let pitch = simd_quatf(angle: radians.x, axis: [1, 0, 0])
+        let roll = simd_quatf(angle: radians.z, axis: [0, 0, 1])
+        target.transform.rotation = yaw * pitch * roll
+        target.transform.scale = timeline.baseScale
+    }
 }
 
 extension AvatarControl {
     nonisolated static func defaults(for avatarName: String) -> AvatarDefaults? {
-        for values in avatarsByGender.values {
+        for values in AvatarDefaultsCatalog.avatarsByGender.values {
             if let match = values.first(where: { $0.name == avatarName }) {
                 return match
             }
@@ -361,7 +299,7 @@ extension AvatarControl {
         for gender: AvatarGender,
         logger: Logger
     ) -> String {
-        if let entry = avatarsByGender[gender]?.randomElement() {
+        if let entry = AvatarDefaultsCatalog.avatarsByGender[gender]?.randomElement() {
             return entry.name
         }
 
@@ -370,11 +308,11 @@ extension AvatarControl {
             metadata: ["gender": "\(gender)"]
         )
 
-        if let fallback = avatarsByGender[.unknown]?.randomElement() {
+        if let fallback = AvatarDefaultsCatalog.avatarsByGender[.unknown]?.randomElement() {
             return fallback.name
         }
 
-        let anyAvatar = avatarsByGender.values.flatMap { $0 }.first?.name ?? ""
+        let anyAvatar = AvatarDefaultsCatalog.avatarsByGender.values.flatMap { $0 }.first?.name ?? ""
         logger.error("Avatar catalog is empty; returning first available if any")
         return anyAvatar
     }
