@@ -59,7 +59,6 @@ final actor AppleTtsCapability: TtsCapability {
     private var hasEmittedConnected = false
     private var pendingEvents: [TtsSessionEvent] = []
     private var amplitudeTask: Task<Void, Never>?
-    private var isPaused = false
 
     init(
         snapshot: ProviderSnapshot,
@@ -121,17 +120,7 @@ extension AppleTtsCapability {
 
     fileprivate func performStartSynthesis(_ request: TtsSynthesisRequest) async throws {
         try Task.checkCancellation()
-        var resolvedRequest = resolveRequestForSynthesis(request)
-        if isPaused {
-            var params = resolvedRequest.params ?? TTSParams()
-            params.volume = 0
-            resolvedRequest = TtsSynthesisRequest(
-                synthesisID: resolvedRequest.synthesisID,
-                text: resolvedRequest.text,
-                modelID: resolvedRequest.modelID,
-                params: params
-            )
-        }
+        let resolvedRequest = resolveRequestForSynthesis(request)
         let eventHandler = makePlaybackEventHandler()
         do {
             try await service.startSynthesis(resolvedRequest, eventHandler)
@@ -156,7 +145,6 @@ extension AppleTtsCapability {
 
     fileprivate func performSetPaused(_ paused: Bool, synthesisID: UUID) async throws {
         try Task.checkCancellation()
-        isPaused = paused
         await AppleTtsPlaybackRegistry.shared.setPaused(paused, synthesisID: synthesisID)
     }
 
@@ -325,7 +313,6 @@ private actor AppleTtsPlaybackRegistry {
         let paused = self.isPaused
         let playback = try await MainActor.run { () throws -> AppleSynthPlayback in
             let utterance = AVSpeechUtterance(string: text)
-            var baseVolume: Float = utterance.volume
             if let params {
                 if let id = params.voiceID, let voice = AVSpeechSynthesisVoice(identifier: id) {
                     utterance.voice = voice
@@ -341,17 +328,9 @@ private actor AppleTtsPlaybackRegistry {
                 }
             }
 
-            baseVolume = utterance.volume
-
-            if paused {
-                utterance.volume = 0
-            }
-
             let synthesizer = AVSpeechSynthesizer()
             let playback = AppleSynthPlayback(
-                synthesizer: synthesizer,
-                utterance: utterance,
-                baseVolume: baseVolume
+                synthesizer: synthesizer
             )
             synthesizer.speak(utterance)
             return playback
