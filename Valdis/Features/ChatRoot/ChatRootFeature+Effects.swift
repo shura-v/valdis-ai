@@ -7,6 +7,7 @@ internal extension ChatRootFeature {
         case historyPipeline
         case sessionState
         case conversationObservation
+        case ttsSelection
     }
 
     func historyPipelineEffect() -> Effect<Action> {
@@ -29,6 +30,19 @@ internal extension ChatRootFeature {
             }
         }
         .cancellable(id: CancelID.sessionState, cancelInFlight: true)
+    }
+
+    func ttsSelectionObservationEffect() -> Effect<Action> {
+        .run { [capabilityEvents] send in
+            let stream = capabilityEvents.subscribe()
+            for await event in stream {
+                guard Task.isCancelled == false else { break }
+                guard case .roleSelectionUpdated(.tts) = event else { continue }
+                await send(.speech(.stop))
+                await send(.audio(.stopTapped))
+            }
+        }
+        .cancellable(id: CancelID.ttsSelection, cancelInFlight: true)
     }
 
     func observeConversation(_ id: UUID?) -> Effect<Action> {

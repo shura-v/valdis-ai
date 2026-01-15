@@ -71,6 +71,7 @@ struct ChatRootFeature {
     @Dependency(\.chatSettings) internal var chatSettings
     @Dependency(\.historyPipeline) internal var historyPipeline
     @Dependency(\.capabilitySessions) internal var capabilitySessions
+    @Dependency(\.capabilityEvents) internal var capabilityEvents
     @Dependency(\.messages) internal var messages
     @Dependency(\.conversations) internal var conversations
     private let sttDeafDuringPlaybackEnabled = true
@@ -104,6 +105,7 @@ struct ChatRootFeature {
                     .send(.speech(.onAppear)),
                     historyPipelineEffect(),
                     sessionStateObservationEffect(),
+                    ttsSelectionObservationEffect(),
                     captureIdleTimerBaseline()
                 )
 
@@ -119,6 +121,7 @@ struct ChatRootFeature {
                     .cancel(id: CancelID.conversationObservation),
                     .cancel(id: CancelID.historyPipeline),
                     .cancel(id: CancelID.sessionState),
+                    .cancel(id: CancelID.ttsSelection),
                     restoreIdleTimer(state: state)
                 )
 
