@@ -107,8 +107,8 @@ final class AvatarControl: ObservableObject, AvatarControlling, @unchecked Senda
         ],
         .male: [
 //            AvatarDefaults(name: "m-casual-glasses", smileIdle: 0.2, smileSpeaking: 0.3),
-//            AvatarDefaults(name: "m-valdis-black-jacket", smileIdle: 0.2, smileSpeaking: 0.3),
-            AvatarDefaults(name: "m-valdis-yellow-jacket", smileIdle: 0.2, smileSpeaking: 0.3)
+            AvatarDefaults(name: "m-valdis-black-jacket", smileIdle: 0.2, smileSpeaking: 0.3),
+//            AvatarDefaults(name: "m-valdis-yellow-jacket", smileIdle: 0.2, smileSpeaking: 0.3)
         ],
         .unknown: [
             AvatarDefaults(name: "n-bear", smileIdle: 0.2, smileSpeaking: 0.3)

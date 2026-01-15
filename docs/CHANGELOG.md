@@ -1,3 +1,8 @@
+## 2026-01-15 13:02 – Avatar defaults and TTS selection stop
+- Avatar loading spinner now centers while RealityKit content loads, and avatars carry per-asset default smile levels.
+- Chat stops TTS playback and STT recording when the TTS voice selection changes.
+- Removed missing Reality Composer asset reference for the black jacket avatar to keep packaging consistent.
+
 ## 2026-01-15 06:49 – Autoplay intent gating cleanup
 - Autoplay now keys off avatar surface or mic intent in messages, removing the extra autoplay flag.
 - STT suppression during TTS playback is now labeled explicitly to match behavior.

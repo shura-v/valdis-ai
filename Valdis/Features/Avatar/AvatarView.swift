@@ -95,6 +95,7 @@ import SwiftUI
         @State private var loadError: String?
         @State private var bundleEntries: [String] = []
         @State private var loadRetryNonce = 0
+        @State private var isLoading = true
 
         var body: some View {
             let activeAvatarName = control.avatarName ?? fallbackAvatarName
@@ -128,6 +129,7 @@ import SwiftUI
                                 control.applyDefaults(for: activeAvatarName)
                                 control.setSpeak(level: speakLevel)
                                 control.playAnimation(Constants.initialAnimation)
+                                isLoading = false
                             }
 
                             let light = makeDefaultDirectionalLight(relativeTo: anchor)
@@ -153,6 +155,7 @@ import SwiftUI
                                     metadata: ["error": "\(error)", "asset": "\(activeAvatarName)"]
                                 )
                                 loadError = error.localizedDescription
+                                isLoading = false
                             }
                         }
                     }
@@ -160,10 +163,17 @@ import SwiftUI
             }
             .id("\(activeAvatarName)-\(loadRetryNonce)")
             .frame(maxHeight: .infinity)
+            .overlay {
+                if isLoading {
+                    ProgressView()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
             .onChange(of: activeAvatarName) { _, _ in
                 loadError = nil
                 bundleEntries = []
                 loadRetryNonce = 0
+                isLoading = true
             }
             .onChange(of: speakLevel) { _, newValue in
                 control.setSpeak(level: newValue)

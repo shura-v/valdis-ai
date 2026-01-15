@@ -157,7 +157,7 @@ struct ChatAudioFeature {
                 state.recording.intentID = nil
                 logger.info(
                     "Transcription stop tapped",
-                    metadata: ["transcriptionId": .string(state.activeTranscriptionID?.uuidString ?? "nil")]
+                    metadata: recordingMetadata(state: state, reason: "stopTapped")
                 )
                 state.error = nil
                 state.isPreparing = true
@@ -195,7 +195,7 @@ struct ChatAudioFeature {
             case .transcriptionEvent(.finished):
                 logger.info(
                     "Transcription finished event",
-                    metadata: ["transcriptionId": .string(state.activeTranscriptionID?.uuidString ?? "nil")]
+                    metadata: recordingMetadata(state: state, reason: "finished")
                 )
                 state.activeTranscriptionID = nil
                 state.recording.intentID = nil
@@ -206,10 +206,7 @@ struct ChatAudioFeature {
             case let .transcriptionEvent(.error(error)):
                 logger.warning(
                     "Transcription error event",
-                    metadata: [
-                        "transcriptionId": .string(state.activeTranscriptionID?.uuidString ?? "nil"),
-                        "reason": .string(error.message)
-                    ]
+                    metadata: recordingMetadata(state: state, reason: "error", error: error.message)
                 )
                 let modelCleanupEffect = cleanupMissingModelEffect(error, state: state)
                 state.recording.intentID = nil
@@ -558,6 +555,10 @@ private extension ChatAudioFeature {
         _ state: inout State
     ) -> Effect<Action> {
         guard state.recording.isRecording else { return .none }
+        logger.info(
+            "Stopping recording due to invalid state",
+            metadata: recordingMetadata(state: state, reason: "invalidState")
+        )
         state.recording.intentID = nil
         state.error = nil
         state.isPreparing = false
@@ -598,7 +599,7 @@ private extension ChatAudioFeature {
         guard state.recording.isRecording else { return .none }
         logger.info(
             "Stopping transcription due to app resigning active",
-            metadata: ["transcriptionId": .string(state.activeTranscriptionID?.uuidString ?? "nil")]
+            metadata: recordingMetadata(state: state, reason: "lifecycle")
         )
         let transcriptionID = state.activeTranscriptionID
         state.resumeRecordingAfterLifecycle = true
@@ -629,6 +630,31 @@ private extension ChatAudioFeature.State {
 
     var setupIssueMessage: String? {
         sttChannel?.issueMessage
+    }
+}
+
+private extension ChatAudioFeature {
+    func recordingMetadata(
+        state: State,
+        reason: String,
+        error: String? = nil
+    ) -> Logger.Metadata {
+        var metadata: Logger.Metadata = [
+            "reason": .string(reason),
+            "intentId": .string(state.recording.intentID?.uuidString ?? "nil"),
+            "activeConversationId": .string(state.activeConversationId?.uuidString ?? "nil"),
+            "activeTranscriptionId": .string(state.activeTranscriptionID?.uuidString ?? "nil"),
+            "sessionPhase": .string(String(describing: state.sessionState?.phase)),
+            "providerKind": .string(state.sessionState?.provider?.kind.label ?? "nil"),
+            "sttResource": .string(state.sttChannel?.resource.issueMessage ?? "ok"),
+            "sttResourceId": .string(state.sttChannel?.resourceID ?? "nil"),
+            "language": .string(state.languageCode?.nonEmpty ?? "nil"),
+            "recordingKey": .string(state.recording.key == nil ? "nil" : "set")
+        ]
+        if let error {
+            metadata["error"] = .string(error)
+        }
+        return metadata
     }
 }
 
