@@ -46,7 +46,10 @@ struct CapabilitySetupView: View {
                 }
 
                 if providerConfigured {
-                    Section(header: Text(resourceHeader(for: store.capability, providerKind: store.providerKind))) {
+                    Section(
+                        header: Text(resourceHeader(for: store.capability, providerKind: store.providerKind)),
+                        footer: resourceFooter(for: store.capability, providerKind: store.providerKind)
+                    ) {
                         resourceSection()
                     }
                 }
@@ -406,6 +409,18 @@ extension CapabilitySetupView {
             default:
                 return ""
             }
+        }
+    }
+
+    @ViewBuilder
+    fileprivate func resourceFooter(for capability: Capability, providerKind: ProviderKind?) -> some View {
+        switch capability {
+        case .stt:
+            Text("Some models hallucinate more than others — pick conservatively if accuracy matters.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        default:
+            EmptyView()
         }
     }
 

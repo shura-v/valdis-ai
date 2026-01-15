@@ -115,6 +115,11 @@ private final class TestTtsCapability: TtsCapability {
         await state.recordCancel(cancellation)
     }
 
+    func setOutputPaused(_ paused: Bool, synthesisID: UUID) async throws {
+        _ = paused
+        _ = synthesisID
+    }
+
     func events() -> AsyncStream<TtsSessionEvent> {
         stream
     }

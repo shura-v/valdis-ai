@@ -94,7 +94,7 @@ struct HealthCheckButton: View {
     }
 }
 
-struct ChatAudioInteractionToggleButton: View {
+struct ChatSurfaceToggleButton: View {
     @Binding var surface: ChatSurface
 
     var body: some View {

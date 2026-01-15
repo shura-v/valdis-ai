@@ -17,6 +17,8 @@ final class AppleSynthPlayback: NSObject, @preconcurrency AVSpeechSynthesizerDel
     private let synthesizer: AVSpeechSynthesizer
     private let eventsStream: AsyncStream<Event>
     private let eventsContinuation: AsyncStream<Event>.Continuation
+    private var isPaused = false
+    private var isPausedForMute = false
 
     init(synthesizer: AVSpeechSynthesizer) {
         self.synthesizer = synthesizer
@@ -40,7 +42,21 @@ final class AppleSynthPlayback: NSObject, @preconcurrency AVSpeechSynthesizerDel
         synthesizer.stopSpeaking(at: .immediate)
     }
 
+    func setPaused(_ paused: Bool) {
+        guard isPaused != paused else { return }
+        isPaused = paused
+        if paused {
+            isPausedForMute = synthesizer.pauseSpeaking(at: .immediate)
+        } else if isPausedForMute {
+            _ = synthesizer.continueSpeaking()
+            isPausedForMute = false
+        }
+    }
+
     func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didStart utterance: AVSpeechUtterance) {
+        if isPaused {
+            isPausedForMute = synthesizer.pauseSpeaking(at: .immediate)
+        }
         eventsContinuation.yield(.started)
     }
 

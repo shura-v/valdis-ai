@@ -284,7 +284,7 @@ private extension AnthropicLlmCapability {
         )
 
         guard answer.isEmpty == false else {
-            throw ProviderError.operationFailed("Assistant returned empty content")
+            throw ProviderError.operationFailed("Assistant returned empty content. Try increasing Max Response Tokens in Settings.")
         }
         return answer
     }
