@@ -80,10 +80,11 @@ final class AvatarControl: ObservableObject, AvatarControlling, @unchecked Senda
         static let speakSensitivityCenter: Float = 0.5
         static let teethLevelMultiplier: Float = 0.8
         static let speakSensitivityReferenceDelta: Float = 0.1
-        static let mouthOpenBlendShapeNames: Set<String> = ["mouthOpen", "mouthOpen2", "mouthOpen3"]
+        static let mouthOpenBlendShapeNames: Set<String> = ["mouthOpen", "mouthOpen2", "mouthOpen3", "mouthOpen4"]
         static let teethBlendShapeNames: Set<String> = ["mouthOpen4", "mouthSmile4"]
         static let speakLogThreshold: Float = 0
-        static let speakSmileBoostFactor: Float = 0.15
+        static let defaultSmileLevel: Float = 0.2
+        static let speakingSmileLevel: Float = 0.3
     }
 
     private struct BlendShapeTarget {
@@ -93,17 +94,25 @@ final class AvatarControl: ObservableObject, AvatarControlling, @unchecked Senda
         let name: String
     }
 
-    nonisolated private static let avatarsByGender: [AvatarGender: [String]] = [
+    struct AvatarDefaults: Sendable {
+        let name: String
+        let smileIdle: Float
+        let smileSpeaking: Float
+    }
+
+    nonisolated private static let avatarsByGender: [AvatarGender: [AvatarDefaults]] = [
         .female: [
-//            "f-asian-dress",
-            "f-pink-hair"
+//            AvatarDefaults(name: "f-asian-dress", smileIdle: 0.2, smileSpeaking: 0.3),
+            AvatarDefaults(name: "f-pink-hair", smileIdle: 0.2, smileSpeaking: 0.3)
         ],
         .male: [
-//            "m-casual-glasses",
-//            "m-valdis-black-jacket",
-            "m-valdis-yellow-jacket",
+//            AvatarDefaults(name: "m-casual-glasses", smileIdle: 0.2, smileSpeaking: 0.3),
+//            AvatarDefaults(name: "m-valdis-black-jacket", smileIdle: 0.2, smileSpeaking: 0.3),
+            AvatarDefaults(name: "m-valdis-yellow-jacket", smileIdle: 0.2, smileSpeaking: 0.3)
         ],
-        .unknown: ["n-bear"]
+        .unknown: [
+            AvatarDefaults(name: "n-bear", smileIdle: 0.2, smileSpeaking: 0.3)
+        ]
     ]
 
     private let logger = Logger(label: "Avatar.Control")
@@ -113,7 +122,9 @@ final class AvatarControl: ObservableObject, AvatarControlling, @unchecked Senda
     private var root: Entity?
     private var profile: AvatarBlendProfile = .default
     private var speakLevel: Float = 0
-    private var smileLevel: Float = 0
+    private var defaultSmileLevel: Float = Constants.defaultSmileLevel
+    private var speakingSmileLevel: Float = Constants.speakingSmileLevel
+    private var smileLevel: Float = Constants.defaultSmileLevel
     private var blendShapeTargets: [BlendShapeTarget] = []
     private var availableAnimations: [AnimationResource] = []
     private var didLogMissingTargets = false
@@ -152,9 +163,13 @@ final class AvatarControl: ObservableObject, AvatarControlling, @unchecked Senda
 
     func setSpeak(level: Float) {
         let clamped = clamp(level)
+        let targetSmileLevel: Float = clamped == 0
+            ? defaultSmileLevel
+            : speakingSmileLevel
         if clamped == 0 {
             guard speakLevel != 0 else { return }
             speakLevel = 0
+            smileLevel = targetSmileLevel
             applyBlendShapes()
             logSpeakLevelIfNeeded(input: clamped, smoothed: speakLevel)
             return
@@ -162,6 +177,7 @@ final class AvatarControl: ObservableObject, AvatarControlling, @unchecked Senda
         let smoothed = smooth(current: speakLevel, target: clamped, factor: Constants.speakSmoothingFactor)
         guard smoothed != speakLevel else { return }
         speakLevel = smoothed
+        smileLevel = targetSmileLevel
         applyBlendShapes()
         logSpeakLevelIfNeeded(input: clamped, smoothed: smoothed)
     }
@@ -178,6 +194,15 @@ final class AvatarControl: ObservableObject, AvatarControlling, @unchecked Senda
         guard name.isEmpty == false else { return }
         guard name != avatarName else { return }
         avatarName = name
+        applyDefaults(for: name)
+    }
+
+    func applyDefaults(for avatarName: String) {
+        guard let defaults = Self.defaults(for: avatarName) else { return }
+        defaultSmileLevel = defaults.smileIdle
+        speakingSmileLevel = defaults.smileSpeaking
+        smileLevel = speakLevel == 0 ? defaultSmileLevel : speakingSmileLevel
+        applyBlendShapes()
     }
 
     private func discoverBlendShapeTargets(in root: Entity) -> [BlendShapeTarget] {
@@ -230,8 +255,7 @@ final class AvatarControl: ObservableObject, AvatarControlling, @unchecked Senda
 
         let scaledSpeakLevel = clamp(speakLevel * Constants.speakLevelMultiplier)
         let adjustedMouthSpeakLevel = adjustMouthSpeakLevel(scaledSpeakLevel)
-        let speakSmileBoost = clamp(adjustedMouthSpeakLevel * Constants.speakSmileBoostFactor)
-        let baseSmileLevel = clamp(smileLevel + speakSmileBoost)
+        let baseSmileLevel = clamp(smileLevel)
         let grouped = Dictionary(grouping: blendShapeTargets, by: { ObjectIdentifier($0.entity) })
 
         for group in grouped.values {
@@ -308,6 +332,15 @@ final class AvatarControl: ObservableObject, AvatarControlling, @unchecked Senda
 }
 
 extension AvatarControl {
+    nonisolated static func defaults(for avatarName: String) -> AvatarDefaults? {
+        for values in avatarsByGender.values {
+            if let match = values.first(where: { $0.name == avatarName }) {
+                return match
+            }
+        }
+        return nil
+    }
+
     nonisolated static func resolveAvatar(
         gender: AvatarGender?,
         avatarName: String?,
@@ -328,8 +361,8 @@ extension AvatarControl {
         for gender: AvatarGender,
         logger: Logger
     ) -> String {
-        if let name = avatarsByGender[gender]?.randomElement() {
-            return name
+        if let entry = avatarsByGender[gender]?.randomElement() {
+            return entry.name
         }
 
         logger.warning(
@@ -338,10 +371,10 @@ extension AvatarControl {
         )
 
         if let fallback = avatarsByGender[.unknown]?.randomElement() {
-            return fallback
+            return fallback.name
         }
 
-        let anyAvatar = avatarsByGender.values.flatMap { $0 }.first ?? ""
+        let anyAvatar = avatarsByGender.values.flatMap { $0 }.first?.name ?? ""
         logger.error("Avatar catalog is empty; returning first available if any")
         return anyAvatar
     }
