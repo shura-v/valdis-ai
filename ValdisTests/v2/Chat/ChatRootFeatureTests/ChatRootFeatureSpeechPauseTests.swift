@@ -19,7 +19,7 @@ final class ChatRootFeatureSpeechPauseTests: XCTestCase {
             $0.speech.errorMessage = nil
         }
         await store.skipReceivedActions()
-        XCTAssertTrue(store.state.audio.isPausedForPlayback)
+        XCTAssertTrue(store.state.audio.isSttSuppressedWhileTtsSpeaking)
         await store.finish()
     }
 
@@ -36,7 +36,7 @@ final class ChatRootFeatureSpeechPauseTests: XCTestCase {
             $0.speech.errorMessage = nil
         }
         await store.skipReceivedActions()
-        XCTAssertTrue(store.state.audio.isPausedForPlayback)
+        XCTAssertTrue(store.state.audio.isSttSuppressedWhileTtsSpeaking)
         await store.finish()
     }
 
@@ -53,7 +53,7 @@ final class ChatRootFeatureSpeechPauseTests: XCTestCase {
             $0.speech.errorMessage = nil
         }
         await store.skipReceivedActions()
-        XCTAssertTrue(store.state.audio.isPausedForPlayback)
+        XCTAssertTrue(store.state.audio.isSttSuppressedWhileTtsSpeaking)
 
         let secondID = UUID()
         await store.send(.speech(.ttsEvent(.started(secondID)))) {
@@ -62,7 +62,7 @@ final class ChatRootFeatureSpeechPauseTests: XCTestCase {
         }
         await store.skipReceivedActions()
         XCTAssertEqual(store.state.speech.activeSynthesisID, secondID)
-        XCTAssertTrue(store.state.audio.isPausedForPlayback)
+        XCTAssertTrue(store.state.audio.isSttSuppressedWhileTtsSpeaking)
         await store.finish()
     }
 }

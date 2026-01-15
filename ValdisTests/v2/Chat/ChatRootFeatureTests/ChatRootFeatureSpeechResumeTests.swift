@@ -7,7 +7,7 @@ import XCTest
 final class ChatRootFeatureSpeechResumeTests: XCTestCase {
     func testTtsFailedResumesAudioWhenPaused() async {
         var initialState = ChatRootFeature.State()
-        initialState.audio.isPausedForPlayback = true
+        initialState.audio.isSttSuppressedWhileTtsSpeaking = true
 
         let store = makeChatRootFeatureTestStore(initialState: initialState)
         let synthesisID = UUID()
@@ -20,7 +20,7 @@ final class ChatRootFeatureSpeechResumeTests: XCTestCase {
             $0.speech.activeSynthesisID = nil
         }
         await store.receive(.audio(.resumeForPlayback)) {
-            $0.audio.isPausedForPlayback = false
+            $0.audio.isSttSuppressedWhileTtsSpeaking = false
         }
 
         await store.send(.speech(.ttsEvent(.failed(synthesisID, error))))
@@ -29,13 +29,13 @@ final class ChatRootFeatureSpeechResumeTests: XCTestCase {
 
     func testPlaybackFinishedResumesOnlyOnce() async {
         var initialState = ChatRootFeature.State()
-        initialState.audio.isPausedForPlayback = true
+        initialState.audio.isSttSuppressedWhileTtsSpeaking = true
 
         let store = makeChatRootFeatureTestStore(initialState: initialState)
 
         await store.send(.speech(.playbackFinished(nil)))
         await store.receive(.audio(.resumeForPlayback)) {
-            $0.audio.isPausedForPlayback = false
+            $0.audio.isSttSuppressedWhileTtsSpeaking = false
         }
 
         await store.send(.speech(.playbackFinished(nil)))
@@ -44,7 +44,7 @@ final class ChatRootFeatureSpeechResumeTests: XCTestCase {
 
     func testPlaybackFailedResumesOnlyWhenPaused() async {
         var initialState = ChatRootFeature.State()
-        initialState.audio.isPausedForPlayback = true
+        initialState.audio.isSttSuppressedWhileTtsSpeaking = true
 
         let store = makeChatRootFeatureTestStore(initialState: initialState)
         let error = CapabilityError(code: .unknown, message: "failed")
@@ -56,7 +56,7 @@ final class ChatRootFeatureSpeechResumeTests: XCTestCase {
             $0.speech.playbackKey = PlaybackKey()
         }
         await store.receive(.audio(.resumeForPlayback)) {
-            $0.audio.isPausedForPlayback = false
+            $0.audio.isSttSuppressedWhileTtsSpeaking = false
         }
 
         await store.send(.speech(.playbackFailed(error)))
@@ -65,13 +65,13 @@ final class ChatRootFeatureSpeechResumeTests: XCTestCase {
 
     func testStopResumesOnlyWhenPaused() async {
         var initialState = ChatRootFeature.State()
-        initialState.audio.isPausedForPlayback = true
+        initialState.audio.isSttSuppressedWhileTtsSpeaking = true
 
         let store = makeChatRootFeatureTestStore(initialState: initialState)
 
         await store.send(.speech(.stop))
         await store.receive(.audio(.resumeForPlayback)) {
-            $0.audio.isPausedForPlayback = false
+            $0.audio.isSttSuppressedWhileTtsSpeaking = false
         }
 
         await store.send(.speech(.stop))

@@ -19,7 +19,7 @@ struct ChatAudioFeature {
         var activeTranscriptionID: UUID?
         var activeConversationId: UUID?
         var languageCode: String? = AppSettingsFeature.defaultLanguageCode()
-        var isPausedForPlayback = false
+        var isSttSuppressedWhileTtsSpeaking = false
         var lastTranscriptMessage: String?
         var resumeRecordingAfterLifecycle = false
 
@@ -161,7 +161,7 @@ struct ChatAudioFeature {
                 )
                 state.error = nil
                 state.isPreparing = true
-                state.isPausedForPlayback = false
+                state.isSttSuppressedWhileTtsSpeaking = false
                 let transcriptionID = state.activeTranscriptionID
                 state.activeTranscriptionID = nil
                 clearRecordingIntent(&state)
@@ -216,7 +216,7 @@ struct ChatAudioFeature {
                 state.error = error.message
                 state.isPreparing = false
                 state.activeTranscriptionID = nil
-                state.isPausedForPlayback = false
+                state.isSttSuppressedWhileTtsSpeaking = false
                 return .merge(
                     modelCleanupEffect
                 )
@@ -248,7 +248,7 @@ struct ChatAudioFeature {
                 }
                 state.error = nil
                 state.isPreparing = true
-                state.isPausedForPlayback = false
+                state.isSttSuppressedWhileTtsSpeaking = false
                 let intentID = uuid.next()
                 state.recording.intentID = intentID
                 state.recording.key = Self.makeRecordingKey(for: state)
@@ -276,8 +276,8 @@ struct ChatAudioFeature {
                 return updateRecordingKeyIfNeeded(&state)
 
             case .pauseForPlayback:
-                guard state.isPausedForPlayback == false else { return .none }
-                state.isPausedForPlayback = true
+                guard state.isSttSuppressedWhileTtsSpeaking == false else { return .none }
+                state.isSttSuppressedWhileTtsSpeaking = true
                 guard state.recording.isRecording,
                       let transcriptionID = state.activeTranscriptionID
                 else {
@@ -286,8 +286,8 @@ struct ChatAudioFeature {
                 return pauseTranscription(transcriptionID)
 
             case .resumeForPlayback:
-                guard state.isPausedForPlayback else { return .none }
-                state.isPausedForPlayback = false
+                guard state.isSttSuppressedWhileTtsSpeaking else { return .none }
+                state.isSttSuppressedWhileTtsSpeaking = false
                 guard state.recording.isRecording,
                       let transcriptionID = state.activeTranscriptionID
                 else {
@@ -398,7 +398,7 @@ private extension ChatAudioFeature {
         state.activeTranscriptionID = newTranscriptionID
         state.error = nil
         state.isPreparing = true
-        state.isPausedForPlayback = false
+        state.isSttSuppressedWhileTtsSpeaking = false
 
         return .merge(
             .cancel(id: CancelID.transcription),
@@ -591,7 +591,7 @@ private extension ChatAudioFeature {
     func clearRecordingIntent(_ state: inout State) {
         state.recording.intentID = nil
         state.recording.key = nil
-        state.isPausedForPlayback = false
+        state.isSttSuppressedWhileTtsSpeaking = false
     }
 
     func stopRecordingForLifecycle(_ state: inout State) -> Effect<Action> {
@@ -605,7 +605,7 @@ private extension ChatAudioFeature {
         state.recording.intentID = nil
         state.error = nil
         state.isPreparing = false
-        state.isPausedForPlayback = false
+        state.isSttSuppressedWhileTtsSpeaking = false
         state.activeTranscriptionID = nil
         clearRecordingIntent(&state)
         return .merge(
