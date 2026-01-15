@@ -42,12 +42,12 @@
 - Guardrails: если `sessionState.provider?.kind != .whisper`, показываем отдельный экран “Unsupported STT provider”; если `setupSnapshot.channels[.stt].resource != .ok`, выводим CTA «Configure in Setup».
 
 ### 4. UI интеграция
-- В `ChatInterfaceTCARenderer.audioInteractionView` заменить статичный `ChatAudioInteractionControlsView` на вью от нового стора (`store.scope(state:\.audio, action:\.audio)`).
+- В `ChatInterfaceTCARenderer.avatarSurfaceView` заменить статичный `ChatAvatarControlsView` на вью от нового стора (`store.scope(state:\.audio, action:\.audio)`).
   - View показывает два состояния: `preflight` (подсказки + кнопка «Start recording») и `recording` (waveform + таймер + кнопки стоп/мьют). Review экран и ручные кнопки отправки откладываем — текущая итерация всегда авто-отправляет финальный сегмент Whisper.
   - Добавить статусный бейдж «Need setup» если snapshot `.stt` не готов (тогда запись недоступна).
   - Кнопка «Open Setup» ведёт в Setup Tabs с активной STT вкладкой, используя данные `SetupAggregator` чтобы подсветить конкретную причину (нет модели, не выбран провайдер и т.д.).
   - При отправке возвращаемся в `.text` режим (поддержать существующий `@Binding var interaction` путь).
-  - Вёрстку подогнать под текущий `ChatAudioInteractionControlsView` стиль, без лишних наворотов, но добавить `logger` для действий (через `Logger(label: "Chat.Audio")`).
+  - Вёрстку подогнать под текущий `ChatAvatarControlsView` стиль, без лишних наворотов, но добавить `logger` для действий (через `Logger(label: "Chat.Audio")`).
 
 ### 5. Тесты и документация
 - Обновить/дополнить `SetupHealthCheckFeatureTests` → `SetupAggregator` и добавить отдельные тесты на новый редьюсер: happy path, ошибки снапшота, отсутствие сессии, cancel/reset.

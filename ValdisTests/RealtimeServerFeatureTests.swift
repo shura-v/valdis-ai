@@ -600,7 +600,7 @@ final class RealtimeServerFeatureTests: XCTestCase {
                 setLocalRealtimeServerEnabled: { value in
                     recordedToggles.withValue { $0.append(value) }
                 },
-                setAudioInteractionEnabled: { _ in },
+                setAvatarActive: { _ in },
                 setRealtimeLocalServerPort: { _ in },
                 setActiveConversationId: { _ in },
                 setLanguageCode: { _ in }

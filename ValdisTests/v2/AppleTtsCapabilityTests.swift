@@ -107,6 +107,85 @@ final class AppleTtsCapabilityTests: XCTestCase {
         await fulfillment(of: [cancelExpectation], timeout: 1.0)
     }
 
+    func testStartSynthesisWhilePausedPreservesRequestedVolume() async throws {
+        let startExpectation = XCTestExpectation(description: "start synthesis while paused")
+        let requestedVolume: Float = 0.6
+        let synthesisID = UUID()
+        let service = AppleTtsCapability.SpeechService(
+            listVoices: {
+                []
+            },
+            startSynthesis: { request in
+                XCTAssertEqual(request.params?.volume, requestedVolume)
+                startExpectation.fulfill()
+            },
+            cancelSynthesis: { _ in }
+        )
+
+        let capability = AppleTtsCapability(
+            snapshot: ProviderSnapshot(
+                id: UUID(),
+                capability: .tts,
+                kind: .apple,
+                label: "Apple TTS",
+                baseURL: ""
+            ),
+            eventBufferLimit: 4,
+            service: service
+        )
+
+        let synthesis = TtsSynthesisRequest(
+            synthesisID: synthesisID,
+            text: "Hello",
+            modelID: "",
+            params: TTSParams(volume: requestedVolume)
+        )
+
+        try await capability.setOutputPaused(true, synthesisID: synthesis.synthesisID)
+        try await capability.startSynthesis(synthesis)
+        await fulfillment(of: [startExpectation], timeout: 1.0)
+        try await capability.setOutputPaused(false, synthesisID: synthesis.synthesisID)
+    }
+
+    func testStartSynthesisWhilePausedDoesNotInjectZeroVolumeWhenParamsAreMissing() async throws {
+        let startExpectation = XCTestExpectation(description: "start synthesis while paused without params")
+        let synthesisID = UUID()
+        let service = AppleTtsCapability.SpeechService(
+            listVoices: {
+                []
+            },
+            startSynthesis: { request in
+                XCTAssertNil(request.params?.volume)
+                XCTAssertEqual(request.params?.voiceID, "voice-1")
+                startExpectation.fulfill()
+            },
+            cancelSynthesis: { _ in }
+        )
+
+        let capability = AppleTtsCapability(
+            snapshot: ProviderSnapshot(
+                id: UUID(),
+                capability: .tts,
+                kind: .apple,
+                label: "Apple TTS",
+                baseURL: ""
+            ),
+            eventBufferLimit: 4,
+            service: service
+        )
+
+        let synthesis = TtsSynthesisRequest(
+            synthesisID: synthesisID,
+            text: "Hello",
+            modelID: "voice-1"
+        )
+
+        try await capability.setOutputPaused(true, synthesisID: synthesis.synthesisID)
+        try await capability.startSynthesis(synthesis)
+        await fulfillment(of: [startExpectation], timeout: 1.0)
+        try await capability.setOutputPaused(false, synthesisID: synthesis.synthesisID)
+    }
+
     func testTtsVoiceDefaultsToUnknownGender() {
         let voice = TTSVoice(id: "voice-1", name: "Voice 1", language: "en-US")
         XCTAssertEqual(voice.gender, .unknown)

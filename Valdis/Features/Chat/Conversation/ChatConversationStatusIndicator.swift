@@ -90,7 +90,7 @@ struct ChatConversationStatusIndicator: View {
                     .resizable()
                     .frame(width: 20, height: 20)
                     .foregroundStyle(.secondary)
-                Text("Retry")
+                Text("Looks like I got interrupted. Retry?")
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(.primary)
             }
