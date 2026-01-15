@@ -166,6 +166,7 @@ private actor TextToSpeechRuntime {
     func stop() async {
         let synthesisID = activeSynthesisID
         activeSynthesisID = nil
+        isPaused = false
         guard let synthesisID else { return }
         await cancel(synthesisID: synthesisID)
     }
@@ -348,6 +349,7 @@ private extension TextToSpeechRuntime {
     func cancelIfMatches(id: UUID) async {
         guard activeSynthesisID == id else { return }
         activeSynthesisID = nil
+        isPaused = false
         await cancel(synthesisID: id)
     }
 
@@ -388,6 +390,7 @@ private extension TextToSpeechRuntime {
     func finishIfMatches(id: UUID) async {
         guard activeSynthesisID == id else { return }
         activeSynthesisID = nil
+        isPaused = false
     }
 
     func mapToCapabilityError(_ error: Error) -> CapabilityError {

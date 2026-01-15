@@ -232,7 +232,11 @@ extension AppleTtsCapability {
     fileprivate func emitPlaybackEvent(_ event: TtsPlaybackStreamEvent) {
         switch event.event {
         case .started:
-            startAmplitudePump()
+            if isPaused {
+                stopAmplitudePump(sendTrailingZero: true)
+            } else {
+                startAmplitudePump()
+            }
         case .finished, .cancelled:
             stopAmplitudePump(sendTrailingZero: true)
         }
@@ -405,6 +409,7 @@ private actor AppleTtsPlaybackRegistry {
         }
         await entry.eventsTask.value
         await deactivateAudioSessionIfNeeded()
+        isPaused = false
     }
 
     func setPaused(_ paused: Bool, synthesisID: UUID) async {
@@ -413,6 +418,11 @@ private actor AppleTtsPlaybackRegistry {
         await MainActor.run {
             entry.playback.setPaused(paused)
         }
+        if paused {
+            stopAmplitudePump(sendTrailingZero: true)
+        } else {
+            startAmplitudePump()
+        }
     }
 
     private func finishActivePlayback(id: UUID) async {
@@ -420,6 +430,7 @@ private actor AppleTtsPlaybackRegistry {
             entry.id == id
         else { return }
         activePlayback = nil
+        isPaused = false
         await deactivateAudioSessionIfNeeded()
     }
 

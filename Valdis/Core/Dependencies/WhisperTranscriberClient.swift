@@ -307,11 +307,28 @@ private final actor WhisperTranscriberRuntime {
 extension WhisperTranscriberRuntime {
     fileprivate func decodingOptions() -> DecodingOptions {
         let options = DecodingOptions(
+            // Логи декодинга. true = больше диагностической инфы, на качество не влияет.
             verbose: true,
+            // Режим: .transcribe = дословно; .translate = перевод в английский.
             task: .transcribe,
+            // Язык. nil = авто; заданный язык обычно уменьшает мусор на шуме.
             language: languageCode,
+            // «Смелость» декодинга. Выше = больше фантазии/галлюцинаций, ниже = строже.
+            temperature: 0.0,
+            // Шаг повышения температуры при фолбэках. Выше = чаще уходит в «фантазию».
+            temperatureIncrementOnFallback: 0.0,
+            // Сколько раз пытаться «перепридумывать» при плохом сегменте. 0 = без фолбэков.
+            temperatureFallbackCount: 0,
+            // Авто-детект языка. true полезно при mixed audio, но на шуме может ошибаться.
             detectLanguage: languageCode == nil,
+            // Не включать спец-токены в текст (например, служебные маркеры).
             skipSpecialTokens: true,
+            // Порог «рандомности» текста. Выше = мягче (больше мусора), ниже = строже.
+            compressionRatioThreshold: 2.0,
+            // Порог уверенности (avgLogprob). Выше (например -0.8) = строже, ниже (например -1.2) = мягче.
+            logProbThreshold: -0.8,
+            // Порог «нет речи» (noSpeechProb). Выше = мягче, ниже = строже режет тишину/шум.
+            noSpeechThreshold: 0.38
         )
         return options
     }

@@ -41,19 +41,17 @@ struct ChatComposerView: View {
                 isFocused = true
             }
 
-            HStack(alignment: .bottom, spacing: 12) {
-                HStack(alignment: .bottom, spacing: 8) {
-                    if isStopInferenceEnabled {
-                        stopButton
-                    }
-                    if isPauseEnabled {
-                        pauseButton
-                    }
-                    if isEditing {
-                        cancelButton
-                    }
-                }
+            HStack(alignment: .bottom, spacing: 8) {
                 Spacer(minLength: 0)
+                if isStopInferenceEnabled {
+                    stopButton
+                }
+                if isPauseEnabled {
+                    pauseButton
+                }
+                if isEditing {
+                    cancelButton
+                }
                 mainButton
             }
         }
