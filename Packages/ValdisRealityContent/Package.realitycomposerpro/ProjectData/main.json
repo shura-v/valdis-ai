@@ -1,29 +1,23 @@
 {
   "pathsToIds" : {
-    "ValdisRealityContent/Sources/ValdisRealityContent/ValdisRealityContent.rkassets/f-asian-dress/idle.usdc" : "64151739-A5A0-4D5E-9616-77D5933C63EF",
-    "ValdisRealityContent/Sources/ValdisRealityContent/ValdisRealityContent.rkassets/f-asian-dress/main.usdc" : "3284D7C1-8C6D-466B-97F5-830F72E494F0",
-    "ValdisRealityContent/Sources/ValdisRealityContent/ValdisRealityContent.rkassets/f-pink-hair/idle.usdc" : "889BA571-0B1E-4EC7-9869-F1ACC06C8D83",
-    "ValdisRealityContent/Sources/ValdisRealityContent/ValdisRealityContent.rkassets/f-pink-hair/main.usdc" : "EEA7EA88-A83C-4A0C-9544-E9279FE56F34",
-    "ValdisRealityContent/Sources/ValdisRealityContent/ValdisRealityContent.rkassets/m-jacket/m-jacket MixamoBreathingIdle.usdc" : "E1E78317-105D-45AC-B6BF-7E9C7E1A3788",
-    "ValdisRealityContent/Sources/ValdisRealityContent/ValdisRealityContent.rkassets/m-jacket/main.usdc" : "D8E47EA3-CA26-4AAF-B3C6-73C9383A5D27",
-    "ValdisRealityContent/Sources/ValdisRealityContent/ValdisRealityContent.rkassets/n-bear/dwarf.usdc" : "81D8958B-5A81-44AD-AB7B-0FA578AE7848",
-    "ValdisRealityContent/Sources/ValdisRealityContent/ValdisRealityContent.rkassets/n-bear/happy.usdc" : "80C52F01-3D73-4AA1-A9E5-6E35FC673EB2",
-    "ValdisRealityContent/Sources/ValdisRealityContent/ValdisRealityContent.rkassets/n-bear/idle.usdc" : "D862E8C3-476D-47C0-B310-23D7D82F58D4",
-    "ValdisRealityContent/Sources/ValdisRealityContent/ValdisRealityContent.rkassets/n-bear/main.usdc" : "1E3D3C14-57AE-474B-8467-9FDF51D6CFFF",
-    "ValdisRealityContent/Sources/ValdisRealityContent/ValdisRealityContent.rkassets/n-bear/standing.usdc" : "72CE1F82-6255-44B5-AE8E-252CAF9F9E73"
+    "ValdisRealityContent\/Sources\/ValdisRealityContent\/ValdisRealityContent.rkassets\/f-asian-dress\/idle.usdc" : "64151739-A5A0-4D5E-9616-77D5933C63EF",
+    "ValdisRealityContent\/Sources\/ValdisRealityContent\/ValdisRealityContent.rkassets\/f-asian-dress\/main.usdc" : "3284D7C1-8C6D-466B-97F5-830F72E494F0",
+    "ValdisRealityContent\/Sources\/ValdisRealityContent\/ValdisRealityContent.rkassets\/f-pink-hair\/idle.usdc" : "90C46FDA-A6B8-407F-9568-D04F37234ABB",
+    "ValdisRealityContent\/Sources\/ValdisRealityContent\/ValdisRealityContent.rkassets\/f-pink-hair\/main.usdc" : "D5FD387C-0E46-4BA2-972C-5FD2E866E833",
+    "ValdisRealityContent\/Sources\/ValdisRealityContent\/ValdisRealityContent.rkassets\/m-jacket\/m-jacket MixamoBreathingIdle.usdc" : "396A8F37-DDBD-4D0F-8A9D-DEC37DB62267",
+    "ValdisRealityContent\/Sources\/ValdisRealityContent\/ValdisRealityContent.rkassets\/m-jacket\/main.usdc" : "17BB4EA8-A8AA-4155-A48B-3A6D5A262F88",
+    "ValdisRealityContent\/Sources\/ValdisRealityContent\/ValdisRealityContent.rkassets\/n-bear\/idle.usdc" : "6E8ED75A-6755-4A2A-A6BA-1487DCA5DB10",
+    "ValdisRealityContent\/Sources\/ValdisRealityContent\/ValdisRealityContent.rkassets\/n-bear\/main.usdc" : "1E3D3C14-57AE-474B-8467-9FDF51D6CFFF"
   },
   "projectID" : 5475537266552776302,
   "uuidToIntID" : {
-    "64151739-A5A0-4D5E-9616-77D5933C63EF" : 6252678491402991737,
-    "3284D7C1-8C6D-466B-97F5-830F72E494F0" : -6433251532772131376,
-    "889BA571-0B1E-4EC7-9869-F1ACC06C8D83" : 262938269879289090,
-    "EEA7EA88-A83C-4A0C-9544-E9279FE56F34" : -360346199827357860,
-    "E1E78317-105D-45AC-B6BF-7E9C7E1A3788" : -4946958497713237425,
-    "D8E47EA3-CA26-4AAF-B3C6-73C9383A5D27" : -4891790917036498844,
-    "81D8958B-5A81-44AD-AB7B-0FA578AE7848" : -4597046662956123005,
-    "80C52F01-3D73-4AA1-A9E5-6E35FC673EB2" : -7411119998951830050,
-    "D862E8C3-476D-47C0-B310-23D7D82F58D4" : 5064084020380655178,
+    "17BB4EA8-A8AA-4155-A48B-3A6D5A262F88" : 6252678491402991741,
     "1E3D3C14-57AE-474B-8467-9FDF51D6CFFF" : -5072063621643428942,
-    "72CE1F82-6255-44B5-AE8E-252CAF9F9E73" : -7132756897640003007
+    "3284D7C1-8C6D-466B-97F5-830F72E494F0" : -6433251532772131376,
+    "396A8F37-DDBD-4D0F-8A9D-DEC37DB62267" : 6252678491402991740,
+    "64151739-A5A0-4D5E-9616-77D5933C63EF" : 6252678491402991737,
+    "6E8ED75A-6755-4A2A-A6BA-1487DCA5DB10" : 6252678491402991744,
+    "90C46FDA-A6B8-407F-9568-D04F37234ABB" : 6252678491402991738,
+    "D5FD387C-0E46-4BA2-972C-5FD2E866E833" : 6252678491402991739
   }
 }
