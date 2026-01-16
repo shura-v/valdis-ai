@@ -349,8 +349,7 @@ private extension SetupAggregator {
             return (.missing("Voice not selected"), nil)
         }
         let params = TTSParams.from(data: selection.paramsJSON)
-        let voiceID = params?.voiceID?.nonEmpty ?? selection.resourceID.nonEmpty
-        guard let resolvedVoiceID = voiceID else {
+        guard let resolvedVoiceID = params?.voiceID?.nonEmpty else {
             return (.missing("Voice not selected"), nil)
         }
         guard entry.provider != nil else {

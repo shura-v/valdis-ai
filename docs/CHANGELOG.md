@@ -1,3 +1,10 @@
+## 2026-01-16 05:57 – New chat status banners
+- New conversations now show audio/status banners (Listening/Thinking) without needing a persisted conversation.
+
+## 2026-01-16 05:14 – TTS fallback removal
+- TTS now requires an explicit voice ID; Apple TTS fails fast if the requested voice is missing or unavailable instead of falling back to a system default.
+- Setup health and selection restoration no longer fall back to `resourceID` when voice params are missing, while first-time voice auto-select remains the only allowed auto choice.
+
 ## 2026-01-16 04:09 – Whisper transcript blacklist logging
 - Whisper live transcription now drops blacklisted phrases and logs when a transcript is filtered without recording the text.
 
