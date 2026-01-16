@@ -201,7 +201,8 @@ private extension ConversationTitleGenerator {
                 "title_generation_succeeded",
                 metadata: [
                     "conversationId": .string(conversationId.uuidString),
-                    "title": .string(generatedTitle)
+                    "titleChars": .stringConvertible(generatedTitle.count),
+                    "titleBytes": .stringConvertible(generatedTitle.utf8.count)
                 ]
             )
 

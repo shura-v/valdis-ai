@@ -42,41 +42,10 @@ import SwiftUI
         private let lightIntensityMultiplier: Float
         @StateObject private var control: AvatarControl
 
-        private enum Constants {
-            /// Camera height along the avatar (0 = feet, 1 = top of head).
-            /// This is where the camera is placed (eye level-ish).
-            static let cameraHeightFactor: Float = 0.9
-
-            /// Aim height along the avatar (0 = feet, 1 = top of head).
-            /// Lower than the camera height so the head sits higher in frame while the avatar still "looks" at the camera position.
-            #if os(iOS)
-                static let aimHeightFactor: Float = 0.60
-            #else
-                static let aimHeightFactor: Float = 0.7
-            #endif
-
-            /// Small safety margin to avoid clipping while still filling the viewport height.
-            static let framingMarginFactor: Float = 0.02
-            /// Virtual camera field of view.
-            static let cameraFovDegrees: Float = 42
-            /// Extra distance multiplier so the avatar comfortably fits in frame (keep >= 1 to avoid clipping).
-            #if os(iOS)
-                static let cameraDistanceMultiplier: Float = 0.68
-            #else
-                static let cameraDistanceMultiplier: Float = 0.42
-            #endif
-            static let initialAnimation: AvatarAnimation = .idle
-
-            /// Minimal: keep mouth slightly open (0...1). Works because idle export no longer writes blendshape channels.
-            static let defaultMouthOpenWeight: Float = 0.05
-            static let lightIntensity: Float = 1_000
-            static let lightPosition: SIMD3<Float> = [0, 0.5, 2]
-        }
-
         init(
             gender: AvatarGender? = nil,
             avatarName: String? = nil,
-            speakLevel: Float = Constants.defaultMouthOpenWeight,
+            speakLevel: Float,
             control: AvatarControl = AvatarControl(),
             lightIntensityMultiplier: Float = 1.5
         ) {
@@ -98,7 +67,7 @@ import SwiftUI
 
         var body: some View {
             let activeAvatarName = control.avatarName ?? fallbackAvatarName
-            Group {
+            ZStack {
                 if let loadError {
                     Text(loadError)
                         .font(.footnote)
@@ -120,14 +89,10 @@ import SwiftUI
                                 in: valdisRealityContentBundle
                             )
 
-                            let anchor = makeWorldAnchor(with: entity)
+                            let container = Entity()
+                            container.addChild(entity)
+                            let anchor = makeWorldAnchor(with: container)
                             let root = entity.children.first(where: { $0.name == "root" }) ?? entity
-
-                            await MainActor.run {
-                                control.configure(with: root, profile: .default)
-                                control.setSpeak(level: speakLevel)
-                                control.playAnimation(Constants.initialAnimation)
-                            }
 
                             let light = makeDefaultDirectionalLight(relativeTo: anchor)
                             anchor.addChild(light)
@@ -136,6 +101,13 @@ import SwiftUI
                             anchor.addChild(camera)
 
                             content.add(anchor)
+
+                            await MainActor.run {
+                                control.configure(with: root, transformTarget: container, profile: .default)
+                                control.applyDefaults(for: activeAvatarName)
+                                control.setSpeak(level: speakLevel)
+                                control.playAnimation(.idle)
+                            }
                         } catch is CancellationError {
                             logger.debug(
                                 "Avatar load cancelled",
@@ -155,6 +127,7 @@ import SwiftUI
                             }
                         }
                     }
+                    .frame(alignment: .center)
                 }
             }
             .id("\(activeAvatarName)-\(loadRetryNonce)")
@@ -222,6 +195,6 @@ import SwiftUI
     }
 
     #Preview {
-        AvatarView(gender: .female)
+        AvatarView(gender: .female, speakLevel: 0)
     }
 #endif

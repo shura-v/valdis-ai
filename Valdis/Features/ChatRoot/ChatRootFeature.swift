@@ -22,7 +22,6 @@ struct ChatRootFeature {
         var surface: ChatSurface = .messages
         var isAvatarSurfaceActive = false
         var wasStreaming = false
-        var shouldAutoPlayNext = false
         init(
             list: ChatListFeature.State = .init(),
             conversation: ChatConversationFeature.State = .init(),
@@ -33,8 +32,7 @@ struct ChatRootFeature {
             speech: ChatSpeechFeature.State = .init(),
             surface: ChatSurface = .messages,
             isAvatarSurfaceActive: Bool = false,
-            wasStreaming: Bool = false,
-            shouldAutoPlayNext: Bool = false
+            wasStreaming: Bool = false
         ) {
             self.list = list
             self.conversation = conversation
@@ -46,7 +44,6 @@ struct ChatRootFeature {
             self.surface = surface
             self.isAvatarSurfaceActive = isAvatarSurfaceActive
             self.wasStreaming = wasStreaming
-            self.shouldAutoPlayNext = shouldAutoPlayNext
         }
     }
 
@@ -74,6 +71,7 @@ struct ChatRootFeature {
     @Dependency(\.chatSettings) internal var chatSettings
     @Dependency(\.historyPipeline) internal var historyPipeline
     @Dependency(\.capabilitySessions) internal var capabilitySessions
+    @Dependency(\.capabilityEvents) internal var capabilityEvents
     @Dependency(\.messages) internal var messages
     @Dependency(\.conversations) internal var conversations
     private let sttDeafDuringPlaybackEnabled = true
@@ -107,6 +105,7 @@ struct ChatRootFeature {
                     .send(.speech(.onAppear)),
                     historyPipelineEffect(),
                     sessionStateObservationEffect(),
+                    ttsSelectionObservationEffect(),
                     captureIdleTimerBaseline()
                 )
 
@@ -122,6 +121,7 @@ struct ChatRootFeature {
                     .cancel(id: CancelID.conversationObservation),
                     .cancel(id: CancelID.historyPipeline),
                     .cancel(id: CancelID.sessionState),
+                    .cancel(id: CancelID.ttsSelection),
                     restoreIdleTimer(state: state)
                 )
 
@@ -156,6 +156,23 @@ struct ChatRootFeature {
                 return .merge(
                     .send(.session(.conversationChanged(conversationID))),
                     stopEffect,
+                    observeConversation(conversationID)
+                )
+            case let .conversation(.delegate(.activeConversationCreated(conversationID))):
+                let previousConversationID = state.conversation.activeConversationId
+                if previousConversationID != conversationID {
+                    Self.logger.info(
+                        "Stopping playback on new conversation",
+                        metadata: [
+                            "fromConversationId": .string(previousConversationID?.uuidString ?? "nil"),
+                            "toConversationId": .string(conversationID.uuidString)
+                        ]
+                    )
+                }
+                state.wasStreaming = false
+                return .merge(
+                    .send(.speech(.stop)),
+                    .send(.session(.conversationChanged(conversationID))),
                     observeConversation(conversationID)
                 )
 
@@ -225,7 +242,6 @@ struct ChatRootFeature {
                 return .none
 
             case let .audio(.delegate(.sendMessage(message))):
-                state.shouldAutoPlayNext = true
                 return .merge(
                     .send(.conversation(.sendText(message))),
                     updateIdleTimer(state: state)
@@ -240,10 +256,10 @@ struct ChatRootFeature {
                     guard shouldMuteDuringPlayback else { return .none }
                     switch speechAction {
                     case .ttsEvent(.started):
-                        guard state.audio.isPausedForPlayback == false else { return .none }
+                        guard state.audio.isSttSuppressedWhileTtsSpeaking == false else { return .none }
                         return .send(.audio(.pauseForPlayback))
                     case .ttsEvent(.failed), .playbackFinished, .playbackFailed, .stop:
-                        guard state.audio.isPausedForPlayback else { return .none }
+                        guard state.audio.isSttSuppressedWhileTtsSpeaking else { return .none }
                         return .send(.audio(.resumeForPlayback))
                     default:
                         return .none
@@ -329,21 +345,21 @@ extension ChatRootFeature {
     func autoPlayLatestAssistantResponse(conversationID: UUID, surface: ChatSurface) -> Effect<Action> {
         .run { [messages] send in
             do {
-                let snapshots = try await messages.latestMessages(conversationID, 5)
-                guard let message = snapshots.last(where: { $0.role == .assistant }) else { return }
-                let trimmed = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                let latestMessages = try await messages.latestMessages(conversationID, 1)
+                guard let latestMessage = latestMessages.last, latestMessage.role == .assistant else { return }
+                let trimmed = latestMessage.text.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard trimmed.isEmpty == false else { return }
                 let key = PlaybackKey(
                     conversationID: conversationID,
                     surface: surface,
-                    messageID: message.id,
+                    messageID: latestMessage.id,
                     text: trimmed
                 )
                 Self.logger.info(
                     "Autoplay prepared",
                     metadata: [
                         "conversationId": .string(conversationID.uuidString),
-                        "messageId": .string(message.id.uuidString),
+                        "messageId": .string(latestMessage.id.uuidString),
                         "surface": .string("\(surface)")
                     ]
                 )
@@ -374,10 +390,7 @@ private extension ChatRootFeature {
             return .none
         }
         let shouldAutoPlay = state.isAvatarSurfaceActive
-            || state.audio.recording.isRecording
-            || state.shouldAutoPlayNext
-        let wasMarkedForAutoplay = state.shouldAutoPlayNext
-        state.shouldAutoPlayNext = false
+            || (state.surface == .messages && state.audio.recording.isRecording)
         guard shouldAutoPlay else {
             Self.logger.info(
                 "Autoplay skipped by guard",
@@ -385,8 +398,7 @@ private extension ChatRootFeature {
                     "conversationId": .string(conversationID.uuidString),
                     "surface": .string("\(state.surface)"),
                     "isRecording": .string("\(state.audio.recording.isRecording)"),
-                    "voiceEnabled": .string("\(state.isAvatarSurfaceActive)"),
-                    "shouldAutoPlayNext": .string("\(wasMarkedForAutoplay)")
+                    "voiceEnabled": .string("\(state.isAvatarSurfaceActive)")
                 ]
             )
             return .none
@@ -397,8 +409,7 @@ private extension ChatRootFeature {
                 "conversationId": .string(conversationID.uuidString),
                 "surface": .string("\(state.surface)"),
                 "isRecording": .string("\(state.audio.recording.isRecording)"),
-                "voiceEnabled": .string("\(state.isAvatarSurfaceActive)"),
-                "shouldAutoPlayNext": .string("\(wasMarkedForAutoplay)")
+                "voiceEnabled": .string("\(state.isAvatarSurfaceActive)")
             ]
         )
         return .send(.autoPlayLatestAssistant(conversationID))

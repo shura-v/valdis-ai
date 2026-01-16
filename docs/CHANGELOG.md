@@ -1,3 +1,28 @@
+## 2026-01-16 05:57 – New chat status banners
+- New conversations now show audio/status banners (Listening/Thinking) without needing a persisted conversation.
+
+## 2026-01-16 05:14 – TTS fallback removal
+- TTS now requires an explicit voice ID; Apple TTS fails fast if the requested voice is missing or unavailable instead of falling back to a system default.
+- Setup health and selection restoration no longer fall back to `resourceID` when voice params are missing, while first-time voice auto-select remains the only allowed auto choice.
+
+## 2026-01-16 04:09 – Whisper transcript blacklist logging
+- Whisper live transcription now drops blacklisted phrases and logs when a transcript is filtered without recording the text.
+
+## 2026-01-16 01:28 – Chat audio UI wiring
+- Chat audio banners now show a Listening status while recording, and mic icons pulse during active capture.
+- Avatar surface cancel now stops STT recording and TTS playback without affecting inference, and camera/animation wiring cleanup continues.
+- Added Makefile targets for running xcodebuild tests (plus swift test shortcut).
+
+## 2026-01-15 13:02 – Avatar defaults and TTS selection stop
+- Avatar loading spinner now centers while RealityKit content loads, and avatars carry per-asset default smile levels.
+- Chat stops TTS playback and STT recording when the TTS voice selection changes.
+- Removed missing Reality Composer asset reference for the black jacket avatar to keep packaging consistent.
+
+## 2026-01-15 06:49 – Autoplay intent gating cleanup
+- Autoplay now keys off avatar surface or mic intent in messages, removing the extra autoplay flag.
+- STT suppression during TTS playback is now labeled explicitly to match behavior.
+- Apple TTS pause wiring now owns its amplitude pump state in the capability layer.
+
 ## 2026-01-14 23:45 – Whisper init errors map to reinstall
 - Whisper STT now maps WhisperKit initialization errors (e.g., MIL/CoreML load failures) to `modelNotInstalled`, letting the app clear a corrupted download and prompt a reinstall instead of surfacing a generic failure.
 - Added a regression test covering the initialization error mapping and error payload.

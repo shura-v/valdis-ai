@@ -2,6 +2,7 @@
 //  Copyright © 2024 Argmax, Inc. All rights reserved.
 
 import Foundation
+import Logging
 @preconcurrency import WhisperKit
 
 enum LiveAudioStreamEvent: Sendable {
@@ -57,6 +58,15 @@ struct LiveAudioStreamTranscriberError: Swift.Error, Equatable, Sendable {
 typealias LiveAudioStreamTranscriberCallback = @Sendable (LiveAudioStreamEvent) -> Void
 
 actor LiveAudioStreamTranscriber {
+    private static let transcriptBlacklist: [NSRegularExpression] = {
+        let patterns = [
+            #"(?i)\bd\wm\w\s?(T|Т)\S*k\b"#, // DimaTorzok
+            #"^\s*Thank you\.\s*$"#, // exact "Thank you."
+        ]
+        return patterns.compactMap { try? NSRegularExpression(pattern: $0) }
+    }()
+
+    private let logger = Logger(label: "LiveAudioStreamTranscriber")
     private let eventHandler: LiveAudioStreamTranscriberCallback?
     private let transcribeTask: TranscribeTask
     private let audioProcessor: any AudioProcessing
@@ -216,6 +226,10 @@ actor LiveAudioStreamTranscriber {
             silenceBeganAt = nil
             emitStartedEventIfNeeded()
             guard text.isEmpty == false else { return }
+            if isBlacklisted(text) {
+                logger.info("Transcript dropped due to blacklist")
+                return
+            }
             eventHandler?(.transcript(text: text))
         } catch {
             emitErrorOnce(
@@ -260,6 +274,13 @@ actor LiveAudioStreamTranscriber {
         guard didEmitError == false else { return }
         didEmitError = true
         eventHandler?(.error(error))
+    }
+
+    private func isBlacklisted(_ text: String) -> Bool {
+        let range = NSRange(text.startIndex..<text.endIndex, in: text)
+        return LiveAudioStreamTranscriber.transcriptBlacklist.contains { expression in
+            expression.firstMatch(in: text, range: range) != nil
+        }
     }
 
     private static func shouldStopEarly(

@@ -29,6 +29,7 @@ struct ChatInterfaceView: View {
     private var messagesSurfaceView: some View {
         let conversationStore = store.scope(state: \.conversation, action: \.conversation)
         let activeConversationId = conversationStore.withState(\.activeConversationId)
+        /// TTS playback state/actions.
         let speechStore = store.scope(state: \.speech, action: \.speech)
         let audioStore = self.audioStore
 
@@ -73,6 +74,34 @@ struct ChatInterfaceView: View {
                         historyPhase: historyPhase
                     )
                 }
+            } else {
+                let speechState = speechStore.withState { ($0.status, $0.errorMessage) }
+                let isAssistantSpeaking = speechState.0 == .speaking
+                let audioError = audioStore.withState(\.error) ?? speechState.1
+                let isAudioPreparing = audioStore.withState(\.isPreparing)
+                let isAudioRecording = audioStore.withState(\.recording.isRecording)
+                GeometryReader { geometry in
+                    ChatConversationView(
+                        conversationId: IdGenerator.null,
+                        messages: [],
+                        bannerMessage: nil,
+                        errorMessage: nil,
+                        conversationState: .idle,
+                        isAwaitingResponse: false,
+                        availableWidth: geometry.size.width,
+                        canRetry: false,
+                        onRetry: {},
+                        isSpeaking: { _ in false },
+                        onSpeechToggle: { _ in },
+                        editingMessageId: nil,
+                        onEdit: { _ in },
+                        historyPhase: .idle,
+                        audioErrorMessage: audioError,
+                        isAudioPreparing: isAudioPreparing,
+                        isAudioRecording: isAudioRecording,
+                        isAssistantSpeaking: isAssistantSpeaking
+                    )
+                }
             }
         }
         .frame(maxHeight: .infinity)
@@ -96,7 +125,7 @@ struct ChatInterfaceView: View {
         let conversationId = store.withState { $0.conversation.activeConversationId }
         let speechStore = store.scope(state: \.speech, action: \.speech)
         return ChatAvatarSurfaceRenderer(
-            store: audioStore,
+            audioStore: audioStore,
             speechStore: speechStore,
             surface: $surface,
             conversationId: conversationId,
@@ -108,6 +137,7 @@ struct ChatInterfaceView: View {
 }
 
 private extension ChatInterfaceView {
+    /// STT recording/transcription state/actions.
     private var audioStore: StoreOf<ChatAudioFeature> {
         store.scope(state: \.audio, action: \.audio)
     }

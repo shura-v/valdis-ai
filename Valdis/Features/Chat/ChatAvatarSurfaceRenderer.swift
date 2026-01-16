@@ -6,7 +6,9 @@ import SwiftUI
 #endif
 
 struct ChatAvatarSurfaceRenderer: View {
-    let store: StoreOf<ChatAudioFeature>
+    /// STT recording/transcription state/actions.
+    let audioStore: StoreOf<ChatAudioFeature>
+    /// TTS playback state/actions.
     let speechStore: StoreOf<ChatSpeechFeature>
     @Binding var surface: ChatSurface
     let conversationId: UUID?
@@ -25,7 +27,7 @@ struct ChatAvatarSurfaceRenderer: View {
     @StateObject private var avatarControl: AvatarControl
 
     init(
-        store: StoreOf<ChatAudioFeature>,
+        audioStore: StoreOf<ChatAudioFeature>,
         speechStore: StoreOf<ChatSpeechFeature>,
         surface: Binding<ChatSurface>,
         conversationId: UUID?,
@@ -33,7 +35,7 @@ struct ChatAvatarSurfaceRenderer: View {
         onToggleMute: @escaping () -> Void,
         onToggleRecording: @escaping () -> Void
     ) {
-        self.store = store
+        self.audioStore = audioStore
         self.speechStore = speechStore
         self._surface = surface
         self.conversationId = conversationId
@@ -60,9 +62,9 @@ struct ChatAvatarSurfaceRenderer: View {
         ChatAvatarSurfaceView(
             avatarGender: avatarGender,
             avatarControl: avatarControl,
-            isRecording: store.recording.isRecording,
-            isPreparing: store.isPreparing,
-            errorMessage: store.error,
+            isRecording: audioStore.recording.isRecording,
+            isPreparing: audioStore.isPreparing,
+            errorMessage: audioStore.error,
             conversationState: currentConversationState,
             isAssistantSpeaking: speechStatus == .speaking,
             isPlaybackPaused: isSpeechPaused,
@@ -77,16 +79,22 @@ struct ChatAvatarSurfaceRenderer: View {
                 onToggleMute()
             },
             onCancelTap: {
+                if audioStore.withState(\.recording.isRecording) {
+                    audioStore.send(.stopTapped)
+                }
+                if speechStore.withState(\.status) == .speaking {
+                    speechStore.send(.stop)
+                }
                 surface = .messages
             }
         )
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear {
-            store.send(.onAppear)
+            audioStore.send(.onAppear)
             updateAvatarForVoice()
-            applyAvatarAnimation(isPreparing: store.withState(\.isPreparing))
+            applyAvatarAnimation(isPreparing: audioStore.withState(\.isPreparing))
         }
-        .onReceive(store.publisher.isPreparing.removeDuplicates()) { isPreparing in
+        .onReceive(audioStore.publisher.isPreparing.removeDuplicates()) { isPreparing in
             applyAvatarAnimation(isPreparing: isPreparing)
         }
         .onReceive(speechStore.publisher.status.removeDuplicates()) { status in

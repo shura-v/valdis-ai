@@ -11,6 +11,7 @@
 - Never pull legacy APIs or temporary adapters into new architecture work; build against the target entities and mark legacy touchpoints for removal.
 - Do NOT create new entities if you can reuse the old ones (i.e., avoid duplicating models/reducers/behaviors when an existing type can be extended; this is not a mandate to preserve stored values or “legacy” defaults).
 - **Client-first bias.** Optimize for the single end-user experience, even if it increases work on the local “server” process. Do not add extra guardrails or dedup layers “just in case” when the upstream contract already guarantees correctness; redundancy that hurts UX is forbidden.
+- **No business fallbacks without approval.** Never add silent/automatic fallbacks (auto-substitutions, default choices, or “best effort” overrides) for user-facing business data. If input is invalid or missing, surface an explicit error/warning. Any fallback requires explicit user approval.
 - Если добавляешь новую сущность — предпочитай новый файл вместо наращивания огромных, чтобы не терять контекст и не усложнять правки.
 - **Swift 6 baseline.** Enforce strict `Sendable`, actor isolation, modern concurrency.
 - **Patch etiquette.** Make the smallest diff; no refactors/renames/new files unless requested. Treat warnings as errors (`-warn-concurrency` clean). Prefer explicit types when the compiler reports ambiguity.
@@ -21,6 +22,7 @@
 - **Acceptance (global).** Build is clean; follows rules below; conforms to sections by role.
 - **Changelog.** Обновляй `docs/CHANGELOG.md` только после завершения задачи (задача = md-файл в `docs/tasks`) или если я явно попрошу; формат прежний: дата/время, заголовок, короткое описание, новые записи сверху.
 - Когда делаешь таску с чекбоксами и я говорю "commit", это значит что таска прошла ревью и её можно пометить как выполненную 
+- **Tests.** Запускаем через `xcodebuild` (например, `make test`), а не через `swift test`.
 
 ---
 
@@ -134,6 +136,7 @@ final class SessionOrchestrator {
 - **Incremental guardrail:** перед началом миграции проговаривай с пользователем границы шага. Не выполняй широкие рефакторинги “по цепочке”, если чеклист требует поэтапного включения. Сначала зафиксируй минимальный инкремент (scope, затрагиваемые подпункты), затем действуй в его рамках и синхронизируй дальнейшие шаги отдельно.
 - **Code review etiquette:** после ревью обсуждай замечания, прежде чем вносить правки. Не начинай фиксы “с места в карьер” — сначала уточни намерение (особенно если поведение могло быть ожидаемым) и жди явного “поправь” от пользователя.
 - **Commit policy:** не создавай коммиты по собственной инициативе. Держи изменения в рабочем дереве, пока пользователь явно не попросит “коммитим”. Перед коммитом обязательно обнови changelog и актуальные чекбоксы в задаче.
+- **Commit messages:** использовать Conventional Commits (например, `feat: ...`, `fix: ...`, `chore: ...`).
 - **Large blast-radius edits:** если изменение требует массового обновления тестов/контрактов или затрагивает общие зависимости, обязательно обсуди подход с пользователем до начала работ.
 - For full detail and rationale, see `docs/codestyle.md`.
 - Audience context: single-user deployment where realtime bridges an iPhone client to the Mac-hosted LLM; prioritize this remote-control workflow in tradeoffs. “Server-backed” almost always means “the iPhone UI remoting into the Mac host”, so assume that client/server split when making decisions.
