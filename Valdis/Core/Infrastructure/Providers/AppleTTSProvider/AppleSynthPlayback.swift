@@ -5,6 +5,7 @@
 //  Created by Alexander Vlasov on 21. 8. 2025..
 //
 import AVFoundation
+import Logging
 
 @MainActor
 final class AppleSynthPlayback: NSObject, @preconcurrency AVSpeechSynthesizerDelegate, @unchecked Sendable {
@@ -19,6 +20,9 @@ final class AppleSynthPlayback: NSObject, @preconcurrency AVSpeechSynthesizerDel
     private let eventsContinuation: AsyncStream<Event>.Continuation
     private var isPaused = false
     private var isPausedForMute = false
+    let logger = Logger(label: "AppleSynthPlayback")
+    internal var lastThrottleLog: ContinuousClock.Instant?
+    internal let logThrottleInterval: Duration = .milliseconds(500)
 
     init(synthesizer: AVSpeechSynthesizer) {
         self.synthesizer = synthesizer
