@@ -29,9 +29,9 @@ struct ServerSetupView: View {
         .task {
             await store.send(.task).finish()
         }
-        .alert("Rotate server password?", isPresented: $isShowingRotateAlert) {
+        .alert(passwordAlertTitle, isPresented: $isShowingRotateAlert) {
             Button("Cancel", role: .cancel) {}
-            Button("Rotate", role: .destructive) {
+            Button(passwordAlertActionTitle, role: .destructive) {
                 store.send(.applyChanges)
             }
         } message: {
@@ -264,6 +264,18 @@ struct ServerSetupView: View {
 
     private var showCopyButton: Bool {
         store.appliedPassword.isEmpty == false
+    }
+
+    private var isClearingPassword: Bool {
+        store.appliedPassword.isEmpty == false && store.localPassword.isEmpty
+    }
+
+    private var passwordAlertTitle: String {
+        isClearingPassword ? "Clear server password?" : "Change server password?"
+    }
+
+    private var passwordAlertActionTitle: String {
+        isClearingPassword ? "Clear" : "Change"
     }
 
     private func handleApplyTapped() {
