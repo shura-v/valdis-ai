@@ -20,6 +20,8 @@ private enum ServerBackedSetupError: LocalizedError, Sendable {
 
 @Reducer
 struct ServerBackedSetupFeature {
+    // Used only to prefill the port field on initial setup; empty port means "use scheme default" (e.g., 443).
+    // Users can always restore this default via the UI if they want a non-standard port.
     static let defaultPort = ProviderDefaults.LLM.ServerBacked.defaultPort
     static let maxPayloadLimitBytes = ProviderDefaults.LLM.ServerBacked.maxPayloadSizeBytes
     static let minPayloadLimitKiB = ProviderDefaults.LLM.ServerBacked.minPayloadSizeBytes / 1024
@@ -34,13 +36,14 @@ struct ServerBackedSetupFeature {
         var instanceId: UUID?
         var host: String = ""
         var port: String = String(ServerBackedSetupFeature.defaultPort)
-        var savedHost: String = ""
-        var savedPort: Int?
         var payloadLimit: Int = ServerBackedSetupFeature.maxPayloadLimitKiB
         var payloadLimitSlider: Int = ServerBackedSetupFeature.maxPayloadLimitKiB
         var password: String = ""
         var keychainRef: String = ""
         var hasStoredSecret: Bool = false
+        var lastProviderSnapshot: ProviderSnapshot?
+        var lastConnectionFailure: SessionFailure?
+        var lastFailure: SessionFailure?
 
         var trimmedHost: String {
             host.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -65,8 +68,8 @@ struct ServerBackedSetupFeature {
         var canSubmit: Bool {
             let candidate = sanitizedHost
             guard candidate.isEmpty == false else { return false }
-            if showsPortField {
-                guard let portValue, (1...65535).contains(portValue) else { return false }
+            if showsPortField, let portValue {
+                guard (1...65535).contains(portValue) else { return false }
             }
             return true
         }
@@ -94,30 +97,23 @@ struct ServerBackedSetupFeature {
                 applyEmptyDefaults()
             } else {
                 port = ""
-                savedHost = sanitized
-                savedPort = nil
             }
         }
 
         private mutating func apply(endpoint: ServerBackedEndpoint) {
             let displayHost = ServerBackedEndpoint.sanitizeHostInput(endpoint.displayHost)
             host = displayHost
-            savedHost = displayHost
 
             if let portValue = endpoint.port {
                 port = String(portValue)
-                savedPort = portValue
             } else {
                 port = ""
-                savedPort = nil
             }
         }
 
         private mutating func applyEmptyDefaults() {
             host = ""
             port = String(ServerBackedSetupFeature.defaultPort)
-            savedHost = ""
-            savedPort = ServerBackedSetupFeature.defaultPort
             payloadLimit = ServerBackedSetupFeature.maxPayloadLimitKiB
             payloadLimitSlider = payloadLimit
             password = ""
@@ -144,6 +140,7 @@ struct ServerBackedSetupFeature {
     enum Action: Equatable {
         case reset
         case loadInitial(InitialPayload)
+        case sessionStateUpdated(SessionState?)
         case setHost(String)
         case setPort(String)
         case setPortToDefault
@@ -176,7 +173,6 @@ struct ServerBackedSetupFeature {
         switch action {
         case .reset:
             state = State()
-            state.hydrate(baseURL: "")
             state.hydratePayloadLimit(bytes: Self.maxPayloadLimitBytes)
             return .merge(
                 .cancel(id: CancelID.probe)
@@ -218,10 +214,34 @@ struct ServerBackedSetupFeature {
 
             return cancelEffects
 
+        case .sessionStateUpdated(let sessionState):
+            let snapshot = sessionState?.provider
+            if snapshot != state.lastProviderSnapshot {
+                state.lastProviderSnapshot = snapshot
+                state.lastConnectionFailure = nil
+                state.lastFailure = nil
+            }
+            if sessionState?.phase == .connected {
+                state.lastConnectionFailure = nil
+                state.lastFailure = nil
+            } else if sessionState?.phase == .failed, let failure = sessionState?.failure {
+                if Self.isWebSocketConnectionFailure(failure) {
+                    state.lastConnectionFailure = failure
+                } else {
+                    state.lastFailure = failure
+                }
+            }
+            return .none
+
         case .setHost(let rawValue):
             let sanitized = ServerBackedEndpoint.sanitizeHostInput(rawValue)
             if state.host != sanitized {
                 state.host = sanitized
+            }
+            if sanitized.contains(":") || sanitized.contains("/") {
+                if state.port.isEmpty == false {
+                    state.port = ""
+                }
             }
             return .cancel(id: CancelID.probe)
 
@@ -289,11 +309,15 @@ struct ServerBackedSetupFeature {
             let requiresPort = state.showsPortField
             let portValue: Int?
             if requiresPort {
-                guard let parsed = state.portValue, (1...65535).contains(parsed) else {
-                    logger.error("server_setup_invalid_port")
-                    return .none
+                if let parsed = state.portValue {
+                    guard (1...65535).contains(parsed) else {
+                        logger.error("server_setup_invalid_port")
+                        return .none
+                    }
+                    portValue = parsed
+                } else {
+                    portValue = nil
                 }
-                portValue = parsed
             } else {
                 portValue = nil
             }
@@ -369,17 +393,6 @@ struct ServerBackedSetupFeature {
                         } ?? false
                     let resolvedKeychainRef = snapshot.keychainRef.nonEmpty ?? keychainRef
 
-                    await storageClient.selections.apply(
-                        StorageSelectionWrite(
-                            capability: .llm,
-                            providerKind: snapshot.providerKind,
-                            instanceId: snapshot.id,
-                            resourceID: nil,
-                            params: .llm(LLMParams()),
-                            clearParams: false
-                        )
-                    )
-
                     if didChangeBaseURL {
                         await resetHistoryArtifacts()
                     }
@@ -446,7 +459,6 @@ struct ServerBackedSetupFeature {
                 return .none
 
             case .configured(_, let configuration):
-                state.hydrate(baseURL: configuration.baseURL)
                 state.keychainRef = configuration.keychainRef
                 state.hasStoredSecret = configuration.hasStoredSecret
                 if configuration.hasStoredSecret == false {
@@ -473,6 +485,12 @@ struct ServerBackedSetupFeature {
 
         let fallback = String(describing: error).trimmingCharacters(in: .whitespacesAndNewlines)
         return firstLine(from: fallback.isEmpty ? "Failed to connect" : fallback)
+    }
+
+    private static func isWebSocketConnectionFailure(_ failure: SessionFailure) -> Bool {
+        let message = failure.message?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard message.isEmpty == false else { return false }
+        return message.localizedCaseInsensitiveContains("WebSocket connection is not established")
     }
 
     private static func generatePassword() -> String {

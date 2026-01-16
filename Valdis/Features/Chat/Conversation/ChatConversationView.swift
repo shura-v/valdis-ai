@@ -254,12 +254,11 @@ struct ChatConversationView: View {
     }
 
     private var bannerContent: ChatBannerContent? {
-        return ChatBannerContent.audioStatus(
+        return ChatBannerContent.audioOnlyStatus(
             errorMessage: audioErrorMessage,
             isPreparing: isAudioPreparing,
             isRecording: isAudioRecording,
-            isAssistantSpeaking: isAssistantSpeaking,
-            conversationState: conversationState
+            isAssistantSpeaking: isAssistantSpeaking
         )
     }
 }

@@ -15,7 +15,7 @@ let package = Package(
     dependencies: [
         .package(url: "https://github.com/pointfreeco/swift-composable-architecture.git", from: "1.23.0"),
         .package(url: "https://github.com/gonzalezreal/MarkdownUI", from: "2.4.1"),
-        .package(url: "https://github.com/vapor/vapor.git", from: "4.117.0"),
+        .package(url: "https://github.com/vapor/vapor.git", from: "4.121.0"),
         .package(url: "https://github.com/argmaxinc/WhisperKit.git", from: "0.15.0"),
         .package(url: "https://github.com/lawallet/TikTokenSwift", branch: "main"),
         .package(url: "https://github.com/gonzalezreal/textual", from: "0.1.1"),

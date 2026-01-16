@@ -71,6 +71,7 @@ final class RealtimeServerManager {
             return
         }
         self.app = nil
+        await routes.closeAllConnections(reason: "Server shutting down")
         do {
             log.info("shutting down server")
             try await app.asyncShutdown()

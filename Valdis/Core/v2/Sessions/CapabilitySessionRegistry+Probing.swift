@@ -3,9 +3,6 @@ import Logging
 
 extension CapabilitySessionRegistry {
     internal func markConnectionReady(capability: Capability) async {
-        if capability == .llm {
-            cancelLlmHandshakeRetry()
-        }
         await updateState(for: capability) { state in
             state.phase = .connected
             state.failure = nil
@@ -19,47 +16,6 @@ extension CapabilitySessionRegistry {
             ]
         )
         await schedulePeriodicProbe(for: capability, immediate: false)
-    }
-
-    internal func cancelLlmHandshakeRetry() {
-        llmHandshakeRetryTask?.cancel()
-        llmHandshakeRetryTask = nil
-    }
-
-    internal func scheduleLlmHandshakeRetry() {
-        llmHandshakeRetryTask?.cancel()
-        let delay = policy.retryPolicy.delay
-        llmHandshakeRetryTask = Task { [weak self] in
-            guard let self else { return }
-            if delay > .zero {
-                do {
-                    try await Task.sleep(for: delay)
-                } catch {
-                    return
-                }
-            }
-            await self.runLlmHandshakeRetry()
-        }
-    }
-
-    internal func runLlmHandshakeRetry() async {
-        defer { llmHandshakeRetryTask = nil }
-        if let entry = llmConnection,
-           let session = await resolveSession(from: entry) {
-            await performLlmHandshake(
-                session: session,
-                snapshot: entry.snapshot
-            )
-        } else {
-            do {
-                try await ensureSession(for: .llm)
-            } catch {
-                logger.error(
-                    "llm_handshake_retry_failed",
-                    metadata: ["error": .string(String(describing: error))]
-                )
-            }
-        }
     }
 
     internal func schedulePeriodicProbe(for capability: Capability, immediate: Bool) async {

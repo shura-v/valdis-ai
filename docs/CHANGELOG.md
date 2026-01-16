@@ -1,3 +1,9 @@
+## 2026-01-17 01:44 – Realtime session recovery tweaks
+- LLM handshake failures in server-backed mode now tear down and retry the session after the reconnect delay.
+- Session ensure now rechecks provider selection at the start/end and restarts when selection changes mid-flight.
+- Server shutdown now closes active realtime sockets immediately and clears server-side connection state.
+- Server-backed setup clarifies default port behavior (empty port uses scheme default).
+
 ## 2026-01-16 05:57 – New chat status banners
 - New conversations now show audio/status banners (Listening/Thinking) without needing a persisted conversation.
 

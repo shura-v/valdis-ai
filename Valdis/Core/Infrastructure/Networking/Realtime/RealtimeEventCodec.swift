@@ -60,6 +60,7 @@ enum RealtimeEventCodec {
         case .providerProbeResponse: return try ProviderProbeResponseEvent.fromJSON(payloadData)
         case .providerTagsResponse: return try ProviderTagsResponseEvent.fromJSON(payloadData)
         case .providerModelLifecycle: return try ProviderModelLifecycleEvent.fromJSON(payloadData)
+        case .realtimeReady: return try RealtimeReadyEvent.fromJSON(payloadData)
         }
     }
 

@@ -42,6 +42,7 @@ enum RealtimeEventType: String, Codable {
     case providerProbeResponse = "provider.probe.response"
     case providerTagsResponse = "provider.tags.response"
     case providerModelLifecycle = "provider.model.lifecycle"
+    case realtimeReady = "realtime.ready"
 }
 
 struct RealtimeErrorPayload: Codable, Equatable, Sendable {
@@ -105,6 +106,10 @@ extension RealtimeErrorPayload {
 struct ErrorEvent: RealtimeEvent {
     static let eventType = RealtimeEventType.error
     let error: RealtimeErrorPayload
+}
+
+struct RealtimeReadyEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.realtimeReady
 }
 
 protocol RealtimeEvent: Codable, Equatable, Sendable {

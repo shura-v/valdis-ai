@@ -8,69 +8,23 @@ extension CapabilitySessionRegistry {
     }
 
     func ensureLlmConnection(snapshot: ProviderSnapshot?) async throws {
-        if let snapshot {
-            if snapshot.connectionType == .serverBacked, snapshot.hasConfiguredEndpoint == false {
-                logger.info(
-                    "Skipping LLM connection: server-backed provider has no endpoint",
-                    metadata: ["providerID": .string(snapshot.id.uuidString)]
-                )
-                await teardownLlmConnection(reason: .selectionChanged, transitioningToNewProvider: true)
-                emitEvent(.activeProviderChanged(capability: .llm, provider: snapshot))
-                await sessionStateRegistry.updateState(for: .llm) { state in
-                    state.provider = snapshot
-                    state.phase = .idle
-                    state.failure = nil
-                }
-                periodicProbeTasks[.llm]?.cancel()
-                periodicProbeTasks.removeValue(forKey: .llm)
-                return
-            }
-            if snapshot.kind == .ollama, snapshot.baseURL.nonEmpty == nil {
-                logger.info(
-                    "Skipping LLM connection: ollama provider has no endpoint",
-                    metadata: ["providerID": .string(snapshot.id.uuidString)]
-                )
-                await teardownLlmConnection(reason: .selectionChanged, transitioningToNewProvider: true)
-                emitEvent(.activeProviderChanged(capability: .llm, provider: snapshot))
-                await sessionStateRegistry.updateState(for: .llm) { state in
-                    state.provider = snapshot
-                    state.phase = .idle
-                    state.failure = nil
-                }
-                periodicProbeTasks[.llm]?.cancel()
-                periodicProbeTasks.removeValue(forKey: .llm)
-                return
-            }
-            let resolvedAuth = (try? snapshot.authCredentials.resolved(using: .live)) ?? .none
-            if (snapshot.kind == .openAICompatible || snapshot.kind == .anthropic), resolvedAuth == .none {
-                logger.info(
-                    "Skipping LLM connection: HTTP provider has no credentials",
-                    metadata: ["providerID": .string(snapshot.id.uuidString)]
-                )
-                await teardownLlmConnection(reason: .selectionChanged, transitioningToNewProvider: true)
-                emitEvent(.activeProviderChanged(capability: .llm, provider: snapshot))
-                await sessionStateRegistry.updateState(for: .llm) { state in
-                    state.provider = snapshot
-                    state.phase = .idle
-                    state.failure = nil
-                }
-                periodicProbeTasks[.llm]?.cancel()
-                periodicProbeTasks.removeValue(forKey: .llm)
-                return
-            }
-
-            if let current = llmConnection, current.snapshot == snapshot {
-                return
-            }
-
-            await teardownLlmConnection(reason: .selectionChanged, transitioningToNewProvider: true)
-            await startLlmConnection(snapshot: snapshot)
-        } else {
-            await teardownLlmConnection(reason: .selectionChanged)
+        guard let provider = snapshot else {
+            await teardownLlmConnection(reason: .selectionChanged, transitioningToNewProvider: false)
+            return
         }
+        
+        if let skipReason = getSkipReason(provider: provider) {
+            await skipLlmConnection(provider: provider, reason: skipReason)
+            return
+        }
+
+        if let current = llmConnection, current.snapshot == provider { return }
+
+        await teardownLlmConnection(reason: .selectionChanged, transitioningToNewProvider: true)
+        await createLlmSession(snapshot: provider)
     }
 
-    func startLlmConnection(snapshot: ProviderSnapshot) async {
+    func createLlmSession(snapshot: ProviderSnapshot) async {
         logger.info(
             "Starting LLM connection",
             metadata: [
@@ -79,8 +33,6 @@ extension CapabilitySessionRegistry {
             ]
         )
         emitEvent(.activeProviderChanged(capability: .llm, provider: snapshot))
-        pendingRehandshake[.llm] = false
-        cancelLlmHandshakeRetry()
 
         await sessionStateRegistry.updateState(for: .llm) { state in
             state.provider = snapshot
@@ -111,15 +63,51 @@ extension CapabilitySessionRegistry {
         Task {
             do {
                 let session = try await task.value
-                await self.finishLlmConnectionSuccess(session: session)
+                await self.handleLlmSessionCreated(session: session, snapshot: snapshot, connectionID: connectionID)
             } catch {
-                await self.finishLlmConnectionFailure(
+                await self.handleLlmSessionCreationFailed(
                     snapshot: snapshot,
                     connectionID: connectionID,
                     error: error
                 )
             }
         }
+    }
+
+    private func skipLlmConnection(
+        provider: ProviderSnapshot,
+        reason: String
+    ) async {
+        logger.info(
+            "Skipping LLM connection",
+            metadata: [
+                "providerID": .string(provider.id.uuidString),
+                "reason": .string(reason)
+            ]
+        )
+        await teardownLlmConnection(reason: .selectionChanged, transitioningToNewProvider: true)
+        emitEvent(.activeProviderChanged(capability: .llm, provider: provider))
+        await sessionStateRegistry.updateState(for: .llm) { state in
+            state.provider = provider
+            state.phase = .idle
+            state.failure = nil
+        }
+        periodicProbeTasks[.llm]?.cancel()
+        periodicProbeTasks.removeValue(forKey: .llm)
+    }
+
+    private func getSkipReason(provider: ProviderSnapshot) -> String? {
+        if provider.connectionType == .serverBacked, provider.hasConfiguredEndpoint == false {
+            return "server-backed provider has no endpoint"
+        }
+        if provider.kind == .ollama, provider.baseURL.nonEmpty == nil {
+            return "ollama provider has no endpoint"
+        }
+        let resolvedAuth = (try? provider.authCredentials.resolved(using: .live)) ?? .none
+        if (provider.kind == .openAICompatible || provider.kind == .anthropic), resolvedAuth == .none {
+            return "HTTP provider has no credentials"
+        }
+        return nil
     }
 
     func performLlmHandshake(
@@ -187,16 +175,6 @@ extension CapabilitySessionRegistry {
         }
     }
 
-    func rehandshakeLlmConnection() async {
-        guard let entry = llmConnection,
-              let session = await resolveSession(from: entry)
-        else { return }
-        await performLlmHandshake(
-            session: session,
-            snapshot: entry.snapshot
-        )
-    }
-
     private func displayNameForLlmModel(
         _ modelID: String,
         provider: ProviderSnapshot
@@ -254,27 +232,53 @@ extension CapabilitySessionRegistry {
         try? await ensureSession(for: .llm)
     }
 
-    func finishLlmConnectionSuccess(session: LlmSession) async {
-        guard var entry = llmConnection else {
+    func handleLlmSessionCreated(
+        session: LlmSession,
+        snapshot: ProviderSnapshot,
+        connectionID: UUID
+    ) async {
+        // If the selection changed while we were connecting, don't attach a stale session.
+        guard let currentEntry = llmConnection,
+              currentEntry.snapshot == snapshot,
+              currentEntry.id == connectionID
+        else {
             await session.teardown()
             return
         }
+
+        var entry = currentEntry
         entry.session = session
         entry.sessionTask = Task { session }
         llmConnection = entry
-        if let transport = await session.transportConnection() {
+
+        // This call may suspend; re-check staleness before installing observers.
+        var transport: (any TransportConnection)?
+        if let transportConnection = await session.transportConnection() {
+            guard let latest = llmConnection,
+                  latest.snapshot == snapshot,
+                  latest.id == connectionID
+            else {
+                await session.teardown()
+                return
+            }
+
+            transport = transportConnection
             startTransportObserver(
                 capability: .llm,
-                transport: transport
+                transport: transportConnection
             )
         }
-        await performLlmHandshake(
-            session: session,
-            snapshot: entry.snapshot
-        )
+
+        // Handshake для serverBacked случится после коннекта
+        if transport == nil {
+            await performLlmHandshake(
+                session: session,
+                snapshot: snapshot
+            )
+        }
     }
 
-    func finishLlmConnectionFailure(
+    func handleLlmSessionCreationFailed(
         snapshot: ProviderSnapshot,
         connectionID: UUID,
         error: Error
@@ -301,7 +305,6 @@ extension CapabilitySessionRegistry {
         if snapshot.connectionType != .serverBacked {
             await schedulePeriodicProbe(for: .llm, immediate: false)
         }
-        scheduleLlmHandshakeRetry()
 
         logger.error("Failed to start LLM session", metadata: [
             "providerID": .string(snapshot.id.uuidString)
@@ -336,8 +339,12 @@ extension CapabilitySessionRegistry {
         ])
 
         if snapshot.connectionType == .serverBacked {
-            markRehandshakePending(.llm)
-            scheduleLlmHandshakeRetry()
+            await teardownLlmConnection(reason: .networkLost, transitioningToNewProvider: true)
+            let delay = policy.reconnectDelay
+            if delay > .zero {
+                try? await Task.sleep(for: delay)
+            }
+            try? await ensureSession(for: .llm)
             return
         }
 
@@ -353,7 +360,6 @@ extension CapabilitySessionRegistry {
             )
         }
         await schedulePeriodicProbe(for: .llm, immediate: false)
-        scheduleLlmHandshakeRetry()
     }
 
     func teardownLlmConnection(
@@ -361,7 +367,6 @@ extension CapabilitySessionRegistry {
         transitioningToNewProvider: Bool = false
     ) async {
         guard let entry = llmConnection else { return }
-        cancelLlmHandshakeRetry()
         stopTransportObserver(for: .llm)
         llmConnection = nil
         if reason == .networkLost {
@@ -397,6 +402,15 @@ extension CapabilitySessionRegistry {
             }
             emitEvent(.activeProviderChanged(capability: .llm, provider: nil))
         }
+    }
+
+    internal func handleLlmTransportReady() async {
+        guard let entry = llmConnection else { return }
+        guard let session = await resolveSession(from: entry) else { return }
+        await performLlmHandshake(
+            session: session,
+            snapshot: entry.snapshot
+        )
     }
 
     func scheduleModelUnloadIfNeeded(

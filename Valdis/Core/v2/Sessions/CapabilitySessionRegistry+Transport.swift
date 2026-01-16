@@ -9,6 +9,10 @@ extension CapabilitySessionRegistry {
         stopTransportObserver(for: capability)
         transportMonitorTasks[capability] = Task { [weak self] in
             guard let self else { return }
+            self.logger.debug(
+                "transport_monitor_started",
+                metadata: ["capability": .string(capability.rawValue)]
+            )
             let events = transport.events()
             for await event in events {
                 guard Task.isCancelled == false else { break }
@@ -40,12 +44,27 @@ extension CapabilitySessionRegistry {
         await updateState(for: capability) { state in
             switch event {
             case .connected:
+                logger.info(
+                    "transport_event_connected",
+                    metadata: [
+                        "capability": .string(capability.rawValue),
+                        "phase": .string(state.phase.rawValue)
+                    ]
+                )
                 if state.phase != .connected {
                     state.phase = .connecting
                 }
                 state.failure = nil
 
             case let .disconnected(disconnection):
+                logger.info(
+                    "transport_event_disconnected",
+                    metadata: [
+                        "capability": .string(capability.rawValue),
+                        "willRetry": .string(disconnection.willRetry.description),
+                        "reason": .string(disconnection.reason ?? "nil")
+                    ]
+                )
                 state.phase = disconnection.willRetry ? .connecting : .failed
                 state.failure = SessionFailure(
                     reason: .networkLost,
@@ -54,6 +73,13 @@ extension CapabilitySessionRegistry {
                 )
 
             case let .failure(failure):
+                logger.info(
+                    "transport_event_failure",
+                    metadata: [
+                        "capability": .string(capability.rawValue),
+                        "message": .string(failure.error.message)
+                    ]
+                )
                 state.phase = .failed
                 state.failure = SessionFailure(
                     reason: .networkLost,
@@ -65,38 +91,9 @@ extension CapabilitySessionRegistry {
             }
         }
 
-        var shouldRehandshake = false
-        switch event {
-        case .connected:
-            if capability == .llm,
-               consumePendingRehandshake(for: .llm) {
-                shouldRehandshake = true
-            }
-        case .disconnected:
-            if capability == .llm {
-                markRehandshakePending(.llm)
-            }
-        case .failure:
-            if capability == .llm {
-                markRehandshakePending(.llm)
-            }
-        case .message:
-            break
+        if case .connected = event, capability == .llm {
+            await handleLlmTransportReady()
         }
-
-        if shouldRehandshake {
-            await rehandshakeLlmConnection()
-        }
-    }
-
-    internal func markRehandshakePending(_ capability: Capability) {
-        pendingRehandshake[capability] = true
-    }
-
-    internal func consumePendingRehandshake(for capability: Capability) -> Bool {
-        guard pendingRehandshake[capability] == true else { return false }
-        pendingRehandshake.removeValue(forKey: capability)
-        return true
     }
 
     internal func emitSyntheticDisconnection(

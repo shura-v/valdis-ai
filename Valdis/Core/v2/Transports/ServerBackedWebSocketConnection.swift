@@ -59,9 +59,14 @@ actor ServerBackedWebSocketConnection: WebSocketConnection {
         Task {
             await startConnectionLoop()
         }
+
     }
 
     func startConnectionLoop() async {
+        logger.debug(
+            "WebSocket connection loop starting",
+            metadata: ["baseURL": .string(snapshot.baseURL)]
+        )
         connectionLoopTask = Task { await self.connectionLoop() }
     }
 
@@ -112,6 +117,14 @@ actor ServerBackedWebSocketConnection: WebSocketConnection {
     }
 
     func shutdown() async {
+        logger.info(
+            "WebSocket shutdown requested",
+            metadata: [
+                "baseURL": .string(snapshot.baseURL),
+                "taskState": .string(task.map { Self.taskStateDescription($0.state) } ?? "nil"),
+                "isConnected": .string(isConnected.description)
+            ]
+        )
         shouldReconnect = false
         connectionLoopTask?.cancel()
         await cleanupConnection()
@@ -196,6 +209,10 @@ private extension ServerBackedWebSocketConnection {
     func connectionLoop() async {
         while shouldReconnect && Task.isCancelled == false {
             do {
+                logger.debug(
+                    "WebSocket connection loop attempt",
+                    metadata: ["baseURL": .string(snapshot.baseURL)]
+                )
                 try await openConnection()
                 try await readLoop()
                 await cleanupConnection()
@@ -254,12 +271,13 @@ private extension ServerBackedWebSocketConnection {
         let task = urlSession.webSocketTask(with: request)
         self.task = task
         task.resume()
-        isConnected = true
         logger.info(
             "WebSocket connection opened",
-            metadata: ["baseURL": .string(snapshot.baseURL)]
+            metadata: [
+                "baseURL": .string(snapshot.baseURL),
+                "taskState": .string(Self.taskStateDescription(task.state))
+            ]
         )
-        eventContinuation?.yield(.connected)
     }
 
     func readLoop() async throws {
@@ -267,6 +285,10 @@ private extension ServerBackedWebSocketConnection {
             throw TransportError.localFailure("WebSocket connection is not established")
         }
 
+        logger.debug(
+            "WebSocket read loop started",
+            metadata: ["baseURL": .string(snapshot.baseURL)]
+        )
         while shouldReconnect && Task.isCancelled == false {
             do {
                 let message = try await task.receive()
@@ -278,6 +300,14 @@ private extension ServerBackedWebSocketConnection {
     }
 
     func cleanupConnection() async {
+        logger.debug(
+            "WebSocket cleanup connection",
+            metadata: [
+                "baseURL": .string(snapshot.baseURL),
+                "taskState": .string(task.map { Self.taskStateDescription($0.state) } ?? "nil"),
+                "isConnected": .string(isConnected.description)
+            ]
+        )
         task?.cancel(with: .goingAway, reason: nil)
         task = nil
         isConnected = false
@@ -301,6 +331,17 @@ private extension ServerBackedWebSocketConnection {
 
         do {
             let realtimeEvent = try RealtimeEventCodec.decode(payload)
+            if realtimeEvent is RealtimeReadyEvent {
+                logger.info(
+                    "WebSocket ready received",
+                    metadata: ["baseURL": .string(snapshot.baseURL)]
+                )
+                if isConnected == false {
+                    isConnected = true
+                    eventContinuation?.yield(.connected)
+                }
+                return
+            }
             let envelope = try RealtimeEventEnvelope(realtimeEvent)
             logInbound(envelope)
             handleAcknowledgement(for: envelope)
@@ -336,7 +377,17 @@ private extension ServerBackedWebSocketConnection {
         if wasConnected {
             await recordPendingBlocksOnDisconnect(context: closeContext)
         }
-        logger.error("WebSocket receive failed", metadata: ["error": .string(String(describing: error))])
+        logger.error(
+            "WebSocket receive failed",
+            metadata: [
+                "error": .string(String(describing: error)),
+                "closeCode": .string(closeContext.closeCode.map(String.init) ?? "nil"),
+                "closeReason": .string(closeContext.closeReason ?? "nil"),
+                "taskState": .string(task.map { Self.taskStateDescription($0.state) } ?? "nil"),
+                "wasConnected": .string(wasConnected.description),
+                "willRetry": .string((shouldReconnect && resolvedWillRetry).description)
+            ]
+        )
         let friendlyReason: String?
         if let code = closeContext.closeCode,
            code == Int(URLSessionWebSocketTask.CloseCode.policyViolation.rawValue)
@@ -375,6 +426,21 @@ private extension ServerBackedWebSocketConnection {
         }
 
         return request
+    }
+
+    static func taskStateDescription(_ state: URLSessionTask.State) -> String {
+        switch state {
+        case .running:
+            return "running"
+        case .suspended:
+            return "suspended"
+        case .canceling:
+            return "canceling"
+        case .completed:
+            return "completed"
+        @unknown default:
+            return "unknown"
+        }
     }
 }
 

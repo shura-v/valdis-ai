@@ -747,7 +747,7 @@
 			repositoryURL = "https://github.com/vapor/vapor.git";
 			requirement = {
 				kind = upToNextMajorVersion;
-				minimumVersion = 4.117.0;
+				minimumVersion = 4.121.0;
 			};
 		};
 		BF3780B52E9399940048A84D /* XCRemoteSwiftPackageReference "MarkdownUI" */ = {

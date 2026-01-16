@@ -9,7 +9,7 @@ private struct ListeningPulseModifier: ViewModifier {
             if isActive {
                 TimelineView(.animation) { context in
                     let phase = pulsePhase(at: context.date)
-                    let scale = 1 + (0.1 * phase)
+                    let scale = 1 + (0.16 * phase)
                     content
                         .scaleEffect(scale)
                 }
