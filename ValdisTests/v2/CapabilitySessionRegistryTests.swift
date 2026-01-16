@@ -1019,7 +1019,7 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         XCTAssertEqual(current.inventory, expectedInventory)
     }
 
-    func testServerBackedHandshakeDefersRetryWhileTransportDisconnected() async {
+    func testServerBackedHandshakeFailureTearsDownConnection() async {
         let sessionRegistry = CapabilitySessionStateRegistry()
         let registry = CapabilitySessionRegistry(
             sessionRegistry: sessionRegistry,
@@ -1059,14 +1059,15 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             error: TransportError.localFailure("WebSocket connection is not established")
         )
 
-        let hasRetryTask = await registry._testHasPendingLlmHandshakeRetryTask()
-        XCTAssertTrue(
-            hasRetryTask,
-            "Expected server-backed handshake failures to schedule retries while waiting for transport reconnects"
+        let hasConnection = await registry._testHasActiveConnection(.llm)
+        XCTAssertFalse(
+            hasConnection,
+            "Expected server-backed handshake failure to tear down the active connection"
         )
 
-        let pending = await registry._testIsRehandshakePending(.llm)
-        XCTAssertTrue(pending, "Expected server-backed rehandshake to remain pending until the transport reconnects")
+        let state = await sessionRegistry.currentState(for: .llm)
+        XCTAssertEqual(state.phase, .disconnecting)
+        XCTAssertEqual(state.failure?.reason, .networkLost)
     }
 
     func testSttHandshakePopulatesInventory() async throws {
