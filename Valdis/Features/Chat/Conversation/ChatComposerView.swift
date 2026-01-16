@@ -43,11 +43,11 @@ struct ChatComposerView: View {
 
             HStack(alignment: .bottom, spacing: 8) {
                 Spacer(minLength: 0)
-                if isStopInferenceEnabled {
-                    stopButton
-                }
                 if isPauseEnabled {
                     pauseButton
+                }
+                if isStopInferenceEnabled {
+                    stopButton
                 }
                 if isEditing {
                     cancelButton
@@ -82,10 +82,10 @@ struct ChatComposerView: View {
             .animation(.spring(response: 0.35, dampingFraction: 0.8), value: mainButtonMode)
         }
         .buttonBorderShape(.circle)
-            .clipShape(.circle)
-            .accessibilityLabel(mainButtonAccessibility)
-            .help(mainButtonHelp)
-            .disabled(isEditing && text.isEmpty)
+        .clipShape(.circle)
+        .accessibilityLabel(mainButtonAccessibility)
+        .help(mainButtonHelp)
+        .disabled(isEditing && text.isEmpty)
 
         button
             .buttonStyle(.borderedProminent)
@@ -116,6 +116,7 @@ struct ChatComposerView: View {
         .buttonBorderShape(.circle)
         .clipShape(.circle)
         .buttonStyle(.bordered)
+        .tint(.yellow)
         .accessibilityLabel(isSpeechPaused ? "Resume playback" : "Pause playback")
         .help(isSpeechPaused ? "Resume playback" : "Pause playback")
     }

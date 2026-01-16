@@ -12,10 +12,6 @@ extension CapabilitySessionRegistry {
             return ttsConnection != nil
         }
     }
-
-    func _testHasPendingLlmHandshakeRetryTask() -> Bool {
-        false
-    }
 }
 
 #endif

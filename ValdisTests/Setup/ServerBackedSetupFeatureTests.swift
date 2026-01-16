@@ -28,8 +28,6 @@ final class ServerBackedSetupFeatureTests: XCTestCase {
             state.instanceId = instanceId
             state.host = "localhost:8080"
             state.port = "8080"
-            state.savedHost = "localhost:8080"
-            state.savedPort = 8080
             state.payloadLimit = ServerBackedSetupFeature.maxPayloadLimitKiB
             state.payloadLimitSlider = ServerBackedSetupFeature.maxPayloadLimitKiB
         }
@@ -61,8 +59,6 @@ final class ServerBackedSetupFeatureTests: XCTestCase {
             state.instanceId = instanceId
             state.host = "localhost:8080"
             state.port = "8080"
-            state.savedHost = "localhost:8080"
-            state.savedPort = 8080
             state.payloadLimit = ServerBackedSetupFeature.maxPayloadLimitKiB
             state.payloadLimitSlider = ServerBackedSetupFeature.maxPayloadLimitKiB
         }
@@ -94,8 +90,6 @@ final class ServerBackedSetupFeatureTests: XCTestCase {
             state.instanceId = instanceId
             state.host = "localhost:8080"
             state.port = "8080"
-            state.savedHost = "localhost:8080"
-            state.savedPort = 8080
             state.payloadLimit = ServerBackedSetupFeature.maxPayloadLimitKiB
             state.payloadLimitSlider = ServerBackedSetupFeature.maxPayloadLimitKiB
         }
