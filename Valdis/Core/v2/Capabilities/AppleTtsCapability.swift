@@ -324,7 +324,7 @@ private actor AppleTtsPlaybackRegistry {
             let playback = AppleSynthPlayback(
                 synthesizer: synthesizer
             )
-            synthesizer.speak(utterance)
+            playback.play(utterance: utterance)
             return playback
         }
 
