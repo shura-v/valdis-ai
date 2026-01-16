@@ -23,7 +23,7 @@
 - [x] ServerBacked provider (client): в настройках провайдера добавить такое же поле `Server password` (опционально, с тем же helper/tooltip), сохранять значение в Keychain и использовать при подключении (Bearer/аналогичный заголовок). При некорректном/пустом пароле — отображать ошибку авторизации и не держать соединение.
 - [x] Backend: если пароль установлен, клиенты iOS/macOS отправляют его при подключении (например, `Authorization: Bearer …`); при отсутствии/несовпадении соединение отклонять/закрывать. Если поле пустое — текущее поведение без авторизации.
 - [x] Storage: пароль хранить в Keychain через существующий Keychain client, переживает рестарты.
-- [x] Apply/restart: смена/очистка пароля применяет новую политику (либо сразу, либо через Apply) и инвалидирует все активные подключения. Предупреждение показывать на Apply, если пароль был и изменился (новый либо очищен): alert “Rotate server password?” / body “This will disconnect all currently connected devices.” / кнопки “Cancel” / “Rotate”.
+- [x] Apply/restart: смена/очистка пароля применяет новую политику (либо сразу, либо через Apply) и инвалидирует все активные подключения. Предупреждение показывать на Apply, если пароль был и изменился (новый либо очищен): alert “Change/Clear server password?” / body “This will disconnect all currently connected devices.” / кнопки “Cancel” / “Change” либо “Clear”.
 
 ## Acceptance criteria
 - Поле `Server password` видно на экране Server; пустое поле не меняет текущий UX.
