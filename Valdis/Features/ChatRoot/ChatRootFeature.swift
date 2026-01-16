@@ -345,21 +345,21 @@ extension ChatRootFeature {
     func autoPlayLatestAssistantResponse(conversationID: UUID, surface: ChatSurface) -> Effect<Action> {
         .run { [messages] send in
             do {
-                let snapshots = try await messages.latestMessages(conversationID, 5)
-                guard let message = snapshots.last(where: { $0.role == .assistant }) else { return }
-                let trimmed = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                let latestMessages = try await messages.latestMessages(conversationID, 1)
+                guard let latestMessage = latestMessages.last, latestMessage.role == .assistant else { return }
+                let trimmed = latestMessage.text.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard trimmed.isEmpty == false else { return }
                 let key = PlaybackKey(
                     conversationID: conversationID,
                     surface: surface,
-                    messageID: message.id,
+                    messageID: latestMessage.id,
                     text: trimmed
                 )
                 Self.logger.info(
                     "Autoplay prepared",
                     metadata: [
                         "conversationId": .string(conversationID.uuidString),
-                        "messageId": .string(message.id.uuidString),
+                        "messageId": .string(latestMessage.id.uuidString),
                         "surface": .string("\(surface)")
                     ]
                 )
