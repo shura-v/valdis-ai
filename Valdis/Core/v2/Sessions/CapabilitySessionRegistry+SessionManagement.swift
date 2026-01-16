@@ -112,13 +112,56 @@ extension CapabilitySessionRegistry {
     }
 
     internal func ensureSession(for capability: Capability) async throws {
-        switch capability {
-        case .llm:
-            try await ensureLlmConnection(snapshot: selectedLlmProvider)
-        case .stt:
-            try await ensureSttConnection(snapshot: selectedSttProvider)
-        case .tts:
-            try await ensureTtsConnection(snapshot: selectedTtsProvider)
+        let selectionAtStart = selectedProvider(for: capability)
+        if let existingTask = ensureSessionTasks[capability],
+           ensureSessionSelections[capability] != selectionAtStart {
+            ensureSessionTasks[capability] = nil
+            ensureSessionSelections[capability] = nil
+        }
+        if let existingTask = ensureSessionTasks[capability] {
+            do {
+                _ = try await existingTask.value
+            } catch {
+                if selectedProvider(for: capability) != selectionAtStart {
+                    try await ensureSession(for: capability)
+                    return
+                }
+                throw error
+            }
+            if selectedProvider(for: capability) != selectionAtStart {
+                try await ensureSession(for: capability)
+            }
+            return
+        }
+
+        let task = Task<Void, Error> {
+            switch capability {
+            case .llm:
+                try await self.ensureLlmConnection(snapshot: self.selectedLlmProvider)
+            case .stt:
+                try await self.ensureSttConnection(snapshot: self.selectedSttProvider)
+            case .tts:
+                try await self.ensureTtsConnection(snapshot: self.selectedTtsProvider)
+            }
+        }
+
+        ensureSessionTasks[capability] = task
+        ensureSessionSelections[capability] = selectionAtStart
+        defer {
+            ensureSessionTasks[capability] = nil
+            ensureSessionSelections[capability] = nil
+        }
+        do {
+            _ = try await task.value
+        } catch {
+            if selectedProvider(for: capability) != selectionAtStart {
+                try await ensureSession(for: capability)
+                return
+            }
+            throw error
+        }
+        if selectedProvider(for: capability) != selectionAtStart {
+            try await ensureSession(for: capability)
         }
     }
 

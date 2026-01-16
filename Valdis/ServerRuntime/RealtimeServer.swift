@@ -38,30 +38,40 @@ struct RealtimeServer: Sendable {
 
             req.logger.info("WS connected")
 
-            Task {
-                let clientId = await routes.registerConnection(ws: ws)
+            // Start registration immediately, but do NOT await it before installing handlers.
+            // Otherwise the first client frame can arrive before `onText` is set.
+            let clientIdTask = Task { await routes.registerConnection(ws: ws) }
 
-                ws.eventLoop.execute {
-                    ws.onText { ws, text in
-                        Task {
-                            await routes.handleInbound(text: text, ws: ws, clientId: clientId)
-                        }
-                    }
-
-                    ws.onClose.whenComplete { result in
-                        var metadata: Logger.Metadata = [:]
-                        if let closeCode = ws.closeCode {
-                            metadata["closeCode"] = .string(String(describing: closeCode))
-                        }
-                        if case let .failure(error) = result {
-                            metadata["error"] = .string(String(describing: error))
-                        }
-                        req.logger.info("WS disconnected", metadata: metadata)
-                        Task {
-                            await routes.unregisterConnection(clientId: clientId)
-                        }
+            // Install handlers synchronously on the WS event loop.
+            ws.eventLoop.execute {
+                ws.onText { ws, text in
+                    Task {
+                        let clientId = await clientIdTask.value
+                        await routes.handleInbound(text: text, ws: ws, clientId: clientId)
                     }
                 }
+
+                ws.onClose.whenComplete { result in
+                    var metadata: Logger.Metadata = [:]
+                    if let closeCode = ws.closeCode {
+                        metadata["closeCode"] = .string(String(describing: closeCode))
+                    }
+                    if case let .failure(error) = result {
+                        metadata["error"] = .string(String(describing: error))
+                    }
+                    req.logger.info("WS disconnected", metadata: metadata)
+
+                    Task {
+                        let clientId = await clientIdTask.value
+                        await routes.unregisterConnection(clientId: clientId)
+                    }
+                }
+            }
+
+            // Send server-side ready/hello after registration finishes.
+            Task {
+                let clientId = await clientIdTask.value
+                await routes.sendReady(ws: ws, clientId: clientId)
             }
         }
     }

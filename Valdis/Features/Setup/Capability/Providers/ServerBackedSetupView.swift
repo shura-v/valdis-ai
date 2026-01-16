@@ -21,6 +21,12 @@ struct ServerBackedSetupView: View {
 
     var body: some View {
         connectionSection
+            .onAppear {
+                store.send(.sessionStateUpdated(sessionState))
+            }
+            .onChange(of: sessionState) { _, updated in
+                store.send(.sessionStateUpdated(updated))
+            }
     }
 
     private var endpointBinding: Binding<String> {
@@ -187,21 +193,67 @@ struct ServerBackedSetupView: View {
         if let sessionState {
             switch sessionState.phase {
             case .connecting, .disconnecting:
-                checkingView("Checking if server is awake…")
+                statusMessageDuringConnection
             case .connected:
                 Label("Mac is awake and ready ✨", systemImage: "checkmark.circle.fill")
                     .foregroundStyle(.green)
             case .failed:
-                Label(
-                    failureText(message: sessionState.failure?.displayMessage ?? "Connection failed"),
-                    systemImage: "xmark.octagon.fill"
+                statusMessageForFailure(
+                    message: failureText(message: sessionState.failure?.displayMessage ?? "Connection failed")
                 )
-                .foregroundStyle(.red)
             case .idle, .noop:
                 EmptyView()
             }
         } else {
             EmptyView()
+        }
+    }
+
+    @ViewBuilder
+    private var statusMessageDuringConnection: some View {
+        if store.lastConnectionFailure == nil && store.lastFailure == nil {
+            checkingView("Checking if server is awake…")
+        } else {
+            HStack(spacing: 8) {
+                ProgressView()
+                    .progressViewStyle(.circular)
+                    .controlSize(.small)
+                connectionFailureStack()
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func statusMessageForFailure(message: String) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "xmark.octagon.fill")
+                .foregroundStyle(.red)
+            VStack(alignment: .leading, spacing: 2) {
+                if let connectionMessage = store.lastConnectionFailure?.displayMessage {
+                    Text(connectionMessage)
+                        .foregroundStyle(.red)
+                        .textSelection(.enabled)
+                }
+                Text(message)
+                    .foregroundStyle(.red)
+                    .textSelection(.enabled)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func connectionFailureStack() -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            if let connectionMessage = store.lastConnectionFailure?.displayMessage {
+                Text(connectionMessage)
+                    .foregroundStyle(.red)
+                    .textSelection(.enabled)
+            }
+            if let failureMessage = store.lastFailure?.displayMessage {
+                Text(failureMessage)
+                    .foregroundStyle(.red)
+                    .textSelection(.enabled)
+            }
         }
     }
 

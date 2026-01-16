@@ -96,8 +96,8 @@ actor CapabilitySessionRegistry {
     var sttConnection: ConnectionEntry<SttSession>?
     var ttsConnection: ConnectionEntry<TtsSession>?
     var transportMonitorTasks: [Capability: Task<Void, Never>] = [:]
-    var pendingRehandshake: [Capability: Bool] = [:]
-    var llmHandshakeRetryTask: Task<Void, Never>?
+    var ensureSessionTasks: [Capability: Task<Void, Error>] = [:]
+    var ensureSessionSelections: [Capability: ProviderSnapshot?] = [:]
     var periodicProbeTasks: [Capability: Task<Void, Never>] = [:]
     var selectionObservationTasks: [Capability: Task<Void, Never>] = [:]
     var providerObservationTasks: [Capability: Task<Void, Never>] = [:]

@@ -98,7 +98,7 @@ struct ChatAvatarSurfaceView: View {
     }
 
     private var bannerContent: ChatBannerContent? {
-        ChatBannerContent.audioStatus(
+        ChatBannerContent.fullStatus(
             errorMessage: trimmedError,
             isPreparing: isPreparing,
             isRecording: isRecording,

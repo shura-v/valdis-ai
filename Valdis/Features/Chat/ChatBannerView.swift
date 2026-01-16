@@ -62,7 +62,7 @@ struct ChatBannerView: View {
 }
 
 extension ChatBannerContent {
-    static func audioStatus(
+    static func statusBannerContent(
         errorMessage: String?,
         isPreparing: Bool,
         isRecording: Bool,
@@ -138,5 +138,36 @@ extension ChatBannerContent {
                 style: .status(color: .red)
             )
         }
+    }
+
+    static func audioOnlyStatus(
+        errorMessage: String?,
+        isPreparing: Bool,
+        isRecording: Bool,
+        isAssistantSpeaking: Bool
+    ) -> ChatBannerContent? {
+        statusBannerContent(
+            errorMessage: errorMessage,
+            isPreparing: isPreparing,
+            isRecording: isRecording,
+            isAssistantSpeaking: isAssistantSpeaking,
+            conversationState: nil
+        )
+    }
+
+    static func fullStatus(
+        errorMessage: String?,
+        isPreparing: Bool,
+        isRecording: Bool,
+        isAssistantSpeaking: Bool,
+        conversationState: ConversationState?
+    ) -> ChatBannerContent? {
+        statusBannerContent(
+            errorMessage: errorMessage,
+            isPreparing: isPreparing,
+            isRecording: isRecording,
+            isAssistantSpeaking: isAssistantSpeaking,
+            conversationState: conversationState
+        )
     }
 }

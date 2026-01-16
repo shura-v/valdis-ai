@@ -169,8 +169,42 @@ final class RealtimeRoutes: @unchecked Sendable {
         return true
     }
 
+    func sendReady(ws: WebSocket, clientId: UUID) async {
+        let event = RealtimeReadyEvent()
+        await ws.emitSilently(
+            event,
+            logger: logger,
+            metadata: ["clientId": .string(clientId.uuidString)]
+        )
+    }
+
+    func closeAllConnections(reason: String?) async {
+        let sockets = await socketStore.allSockets()
+        guard sockets.isEmpty == false else { return }
+        for (clientId, socket) in sockets {
+            var metadata: Logger.Metadata = [
+                "clientId": .string(clientId.uuidString)
+            ]
+            if let reason {
+                metadata["reason"] = .string(reason)
+            }
+            logger.info("Closing realtime connection", metadata: metadata)
+            // Clear server-side state even if onClose doesn't fire.
+            await socketStore.remove(id: clientId)
+            _ = await clientHub.unregister(clientId: clientId)
+            _ = try? await socket.close(code: .goingAway)
+        }
+    }
+
     func handleInbound(text: String, ws: WebSocket, clientId: UUID) async {
         do {
+            logger.debug(
+                "realtime_inbound_text_received",
+                metadata: [
+                    "clientId": .string(clientId.uuidString),
+                    "payloadBytes": .stringConvertible(text.utf8.count)
+                ]
+            )
             let data = Data(text.utf8)
             let event = try RealtimeEventCodec.decode(data)
             try await handleInbound(event: event, ws: ws, clientId: clientId)
@@ -262,6 +296,10 @@ final class RealtimeRoutes: @unchecked Sendable {
             try await handleProbe(req, ws: ws)
         case .providerTagsRequest:
             guard let req = event as? ProviderTagsRequestEvent else { return }
+            logger.debug(
+                "provider_tags_request_received",
+                metadata: ["requestId": .string(req.request_id)]
+            )
             try await handleTagsRequest(req, ws: ws)
         default:
             logger.info(
