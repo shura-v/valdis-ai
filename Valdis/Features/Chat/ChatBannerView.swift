@@ -83,7 +83,7 @@ extension ChatBannerContent {
             )
         }
 
-        if isRecording {
+        if isRecording && !isAssistantSpeaking {
             return .init(
                 message: "Listening…",
                 style: .status(color: .primary)

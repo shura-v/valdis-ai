@@ -1,3 +1,6 @@
+## 2026-01-16 04:09 – Whisper transcript blacklist logging
+- Whisper live transcription now drops blacklisted phrases and logs when a transcript is filtered without recording the text.
+
 ## 2026-01-16 01:28 – Chat audio UI wiring
 - Chat audio banners now show a Listening status while recording, and mic icons pulse during active capture.
 - Avatar surface cancel now stops STT recording and TTS playback without affecting inference, and camera/animation wiring cleanup continues.
