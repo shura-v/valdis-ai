@@ -156,7 +156,7 @@ final class AppleTtsCapabilityTests: XCTestCase {
             },
             startSynthesis: { request in
                 XCTAssertNil(request.params?.volume)
-                XCTAssertEqual(request.params?.voiceID, "voice-1")
+                XCTAssertNil(request.params?.voiceID)
                 startExpectation.fulfill()
             },
             cancelSynthesis: { _ in }

@@ -63,13 +63,6 @@ struct TTSSelectionFeature {
 
             let availableVoices = voicesForSelectedLanguage
             let fallbackVoice = availableVoices.first ?? voices.first
-            if let selectedVoiceID,
-               availableVoices.contains(where: { $0.id == selectedVoiceID }) == false
-            {
-                self.selectedVoiceID = fallbackVoice?.id
-                return true
-            }
-
             if selectedVoiceID == nil, let fallbackVoice {
                 selectedVoiceID = fallbackVoice.id
                 return true
