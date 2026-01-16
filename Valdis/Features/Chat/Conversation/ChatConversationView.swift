@@ -259,7 +259,7 @@ struct ChatConversationView: View {
             isPreparing: isAudioPreparing,
             isRecording: isAudioRecording,
             isAssistantSpeaking: isAssistantSpeaking,
-            conversationState: nil
+            conversationState: conversationState
         )
     }
 }
