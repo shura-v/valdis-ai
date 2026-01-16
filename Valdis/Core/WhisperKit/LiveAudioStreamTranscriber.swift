@@ -61,6 +61,7 @@ actor LiveAudioStreamTranscriber {
     private static let transcriptBlacklist: [NSRegularExpression] = {
         let patterns = [
             #"(?i)\bd\wm\w\s?(T|Т)\S*k\b"#, // DimaTorzok
+            #"А\.Семкин"#,
             #"^\s*Thank you\.\s*$"#, // exact "Thank you."
         ]
         return patterns.compactMap { try? NSRegularExpression(pattern: $0) }

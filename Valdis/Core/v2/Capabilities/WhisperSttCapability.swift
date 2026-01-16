@@ -569,9 +569,6 @@ extension WhisperSttCapability {
 
 private extension WhisperSttCapability {
     static func shouldIgnoreWhisperTranscript(_ text: String) -> Bool {
-        if isIgnoredPhrase(text) {
-            return true
-        }
         if isBracketedServiceNote(text) {
             return true
         }
@@ -579,12 +576,6 @@ private extension WhisperSttCapability {
             return false
         }
         return isSingleSentence(body)
-    }
-
-    static func isIgnoredPhrase(_ text: String) -> Bool {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmed.isEmpty == false else { return false }
-        return ignoredPhrases.contains(trimmed.lowercased())
     }
 
     static func isBracketedServiceNote(_ text: String) -> Bool {
@@ -637,10 +628,6 @@ private extension WhisperSttCapability {
         }
         return false
     }
-
-    private static let ignoredPhrases: Set<String> = [
-        "субтитры сделал dimatorzok"
-    ]
 }
 
 extension WhisperSttCapability.ModelService {

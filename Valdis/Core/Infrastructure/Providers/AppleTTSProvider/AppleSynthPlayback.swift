@@ -38,6 +38,10 @@ final class AppleSynthPlayback: NSObject, @preconcurrency AVSpeechSynthesizerDel
         eventsStream
     }
 
+    func play(utterance: AVSpeechUtterance) {
+        synthesizer.speak(utterance)
+    }
+    
     func stop() {
         synthesizer.stopSpeaking(at: .immediate)
     }
