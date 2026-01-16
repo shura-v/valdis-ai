@@ -383,7 +383,7 @@ extension CapabilitySetupFeature {
 
         case .tts:
             let rememberedParams = remembered?.decodeParams(TTSParams.self)
-            let voiceId = rememberedParams?.voiceID?.nonEmpty ?? remembered?.resourceID.nonEmpty ?? ""
+            let voiceId = rememberedParams?.voiceID?.nonEmpty ?? ""
             let voiceParams = remembered?.decodeParams(TTSParams.self)
             let params: StorageSelectionParams = .ttsVoice(voiceParams ?? TTSParams())
             return StorageSelectionWrite(

@@ -74,6 +74,34 @@ struct ChatInterfaceView: View {
                         historyPhase: historyPhase
                     )
                 }
+            } else {
+                let speechState = speechStore.withState { ($0.status, $0.errorMessage) }
+                let isAssistantSpeaking = speechState.0 == .speaking
+                let audioError = audioStore.withState(\.error) ?? speechState.1
+                let isAudioPreparing = audioStore.withState(\.isPreparing)
+                let isAudioRecording = audioStore.withState(\.recording.isRecording)
+                GeometryReader { geometry in
+                    ChatConversationView(
+                        conversationId: IdGenerator.null,
+                        messages: [],
+                        bannerMessage: nil,
+                        errorMessage: nil,
+                        conversationState: .idle,
+                        isAwaitingResponse: false,
+                        availableWidth: geometry.size.width,
+                        canRetry: false,
+                        onRetry: {},
+                        isSpeaking: { _ in false },
+                        onSpeechToggle: { _ in },
+                        editingMessageId: nil,
+                        onEdit: { _ in },
+                        historyPhase: .idle,
+                        audioErrorMessage: audioError,
+                        isAudioPreparing: isAudioPreparing,
+                        isAudioRecording: isAudioRecording,
+                        isAssistantSpeaking: isAssistantSpeaking
+                    )
+                }
             }
         }
         .frame(maxHeight: .infinity)
