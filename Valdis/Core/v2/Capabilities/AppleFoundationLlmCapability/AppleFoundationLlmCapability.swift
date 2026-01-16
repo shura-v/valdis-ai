@@ -103,7 +103,8 @@ final actor AppleFoundationLlmCapability: StatefulLlmCapability, SummarizingLlmC
             logger.debug(
                 "(Inference) (title) streamResponse start",
                 metadata: [
-                    "prompt": .string(latestUser.content)
+                    "promptChars": .stringConvertible(latestUser.content.count),
+                    "promptBytes": .stringConvertible(latestUser.content.utf8.count)
                 ]
             )
             let responseStream = session.streamResponse(
@@ -123,8 +124,10 @@ final actor AppleFoundationLlmCapability: StatefulLlmCapability, SummarizingLlmC
             logger.debug(
                 "(Inference) (title) streamResponse completed",
                 metadata: [
-                    "prompt": .string(latestUser.content),
-                    "response": .string(text)
+                    "promptChars": .stringConvertible(latestUser.content.count),
+                    "promptBytes": .stringConvertible(latestUser.content.utf8.count),
+                    "responseChars": .stringConvertible(text.count),
+                    "responseBytes": .stringConvertible(text.utf8.count)
                 ]
             )
 
@@ -198,8 +201,10 @@ final actor AppleFoundationLlmCapability: StatefulLlmCapability, SummarizingLlmC
         logger.debug(
             "(Inference) (stateful-init) ensureSession",
             metadata: [
-                "instructions": .string(instructions.joined(separator: " | ")),
-                "transcript": .string(String(describing: transcript))
+                "instructionCount": .stringConvertible(instructions.count),
+                "instructionChars": .stringConvertible(instructions.reduce(0) { $0 + $1.count }),
+                "instructionBytes": .stringConvertible(instructions.reduce(0) { $0 + $1.utf8.count }),
+                "transcript": .string("redacted")
             ]
         )
         let session = LanguageModelSession(
@@ -256,7 +261,8 @@ final actor AppleFoundationLlmCapability: StatefulLlmCapability, SummarizingLlmC
             logger.debug(
                 "(Inference) (stateful-turn) streamResponse start",
                 metadata: [
-                    "prompt": .string(promptText)
+                    "promptChars": .stringConvertible(promptText.count),
+                    "promptBytes": .stringConvertible(promptText.utf8.count)
                 ]
             )
             let responseStream = session.streamResponse(
@@ -276,8 +282,10 @@ final actor AppleFoundationLlmCapability: StatefulLlmCapability, SummarizingLlmC
             logger.debug(
                 "(Inference) (stateful-turn) streamResponse completed",
                 metadata: [
-                    "prompt": .string(promptText),
-                    "response": .string(text)
+                    "promptChars": .stringConvertible(promptText.count),
+                    "promptBytes": .stringConvertible(promptText.utf8.count),
+                    "responseChars": .stringConvertible(text.count),
+                    "responseBytes": .stringConvertible(text.utf8.count)
                 ]
             )
 
@@ -360,7 +368,8 @@ final actor AppleFoundationLlmCapability: StatefulLlmCapability, SummarizingLlmC
             logger.debug(
                 "(Inference) (summarize) streamResponse start",
                 metadata: context.metadata([
-                    "prompt": .string(prompt.content)
+                    "promptChars": .stringConvertible(prompt.content.count),
+                    "promptBytes": .stringConvertible(prompt.content.utf8.count)
                 ])
             )
             let responseStream = session.streamResponse(

@@ -59,6 +59,7 @@ final actor AppleTtsCapability: TtsCapability {
     private var hasEmittedConnected = false
     private var pendingEvents: [TtsSessionEvent] = []
     private var amplitudeTask: Task<Void, Never>?
+    private var isPaused = false
 
     init(
         snapshot: ProviderSnapshot,
@@ -145,7 +146,13 @@ extension AppleTtsCapability {
 
     fileprivate func performSetPaused(_ paused: Bool, synthesisID: UUID) async throws {
         try Task.checkCancellation()
+        isPaused = paused
         await AppleTtsPlaybackRegistry.shared.setPaused(paused, synthesisID: synthesisID)
+        if paused {
+            stopAmplitudePump(sendTrailingZero: true)
+        } else {
+            startAmplitudePump()
+        }
     }
 
     fileprivate func install(continuation: AsyncStream<TtsSessionEvent>.Continuation) {
@@ -195,30 +202,7 @@ extension AppleTtsCapability {
     }
 
     fileprivate func resolveRequestForSynthesis(_ request: TtsSynthesisRequest) -> TtsSynthesisRequest {
-        guard request.modelID.isEmpty == false else { return request }
-
-        let normalizedParams: TTSParams?
-        if var params = request.params {
-            if params.voiceID == nil {
-                params.voiceID = request.modelID
-            }
-            normalizedParams = params
-        } else {
-            var params = TTSParams()
-            params.voiceID = request.modelID
-            normalizedParams = params
-        }
-
-        if normalizedParams == request.params {
-            return request
-        }
-
-        return TtsSynthesisRequest(
-            synthesisID: request.synthesisID,
-            text: request.text,
-            modelID: request.modelID,
-            params: normalizedParams
-        )
+        request
     }
 
     fileprivate func makePlaybackEventHandler() -> @Sendable (TtsPlaybackStreamEvent) -> Void {
@@ -232,8 +216,13 @@ extension AppleTtsCapability {
     fileprivate func emitPlaybackEvent(_ event: TtsPlaybackStreamEvent) {
         switch event.event {
         case .started:
-            startAmplitudePump()
+            if isPaused {
+                stopAmplitudePump(sendTrailingZero: true)
+            } else {
+                startAmplitudePump()
+            }
         case .finished, .cancelled:
+            isPaused = false
             stopAmplitudePump(sendTrailingZero: true)
         }
         emit(.playback(event))
@@ -310,22 +299,25 @@ private actor AppleTtsPlaybackRegistry {
     ) async throws {
         await stopActivePlaybackIfNeeded()
 
+        guard let voiceID = params?.voiceID, voiceID.isEmpty == false else {
+            throw ProviderError.operationFailed("TTS voice is missing.")
+        }
+
         let paused = self.isPaused
         let playback = try await MainActor.run { () throws -> AppleSynthPlayback in
             let utterance = AVSpeechUtterance(string: text)
-            if let params {
-                if let id = params.voiceID, let voice = AVSpeechSynthesisVoice(identifier: id) {
-                    utterance.voice = voice
-                }
-                if let rate = params.rate {
-                    utterance.rate = max(0.0, min(rate, 1.0)) * AVSpeechUtteranceDefaultSpeechRate
-                }
-                if let pitch = params.pitch {
-                    utterance.pitchMultiplier = max(0.5, min(pitch, 2.0))
-                }
-                if let volume = params.volume {
-                    utterance.volume = max(0.0, min(volume, 1.0))
-                }
+            guard let voice = AVSpeechSynthesisVoice(identifier: voiceID) else {
+                throw ProviderError.operationFailed("TTS voice unavailable: \(voiceID)")
+            }
+            utterance.voice = voice
+            if let rate = params?.rate {
+                utterance.rate = max(0.0, min(rate, 1.0)) * AVSpeechUtteranceDefaultSpeechRate
+            }
+            if let pitch = params?.pitch {
+                utterance.pitchMultiplier = max(0.5, min(pitch, 2.0))
+            }
+            if let volume = params?.volume {
+                utterance.volume = max(0.0, min(volume, 1.0))
             }
 
             let synthesizer = AVSpeechSynthesizer()
@@ -405,6 +397,7 @@ private actor AppleTtsPlaybackRegistry {
         }
         await entry.eventsTask.value
         await deactivateAudioSessionIfNeeded()
+        isPaused = false
     }
 
     func setPaused(_ paused: Bool, synthesisID: UUID) async {
@@ -420,6 +413,7 @@ private actor AppleTtsPlaybackRegistry {
             entry.id == id
         else { return }
         activePlayback = nil
+        isPaused = false
         await deactivateAudioSessionIfNeeded()
     }
 

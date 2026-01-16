@@ -175,7 +175,10 @@ extension AppleStatefulPromptAssembler {
         if trimmedSummary.isEmpty == false {
             logger.debug(
                 "(Inference) (summarize) summary ready",
-                metadata: ["summary": .string(trimmedSummary)]
+                metadata: [
+                    "summaryChars": .stringConvertible(trimmedSummary.count),
+                    "summaryBytes": .stringConvertible(trimmedSummary.utf8.count)
+                ]
             )
         }
         return trimmedSummary.isEmpty ? summaryText : trimmedSummary

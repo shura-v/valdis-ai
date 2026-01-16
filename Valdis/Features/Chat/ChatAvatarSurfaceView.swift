@@ -101,6 +101,7 @@ struct ChatAvatarSurfaceView: View {
         ChatBannerContent.audioStatus(
             errorMessage: trimmedError,
             isPreparing: isPreparing,
+            isRecording: isRecording,
             isAssistantSpeaking: isAssistantSpeaking,
             conversationState: conversationState
         )
@@ -144,8 +145,9 @@ private struct ChatAvatarControls: View {
 
     var micButton: some View {
         Button(action: onToggleRecording) {
-            Image(systemName: isRecording ? "microphone.slash.fill" : "microphone.fill")
+            Image(systemName: isRecording ? "microphone.fill" : "microphone")
                 .accessibilityHidden(true)
+                .listeningPulse(isActive: isRecording)
         }
         .buttonStyle(
             CircleButtonStyle(
@@ -183,7 +185,7 @@ private struct ChatAvatarControls: View {
         }
         .buttonStyle(
             CircleButtonStyle(
-                color: .orange,
+                color: .yellow,
                 iconColor: .white,
                 size: 48,
                 fontSize: 16

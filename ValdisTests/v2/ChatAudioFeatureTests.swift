@@ -14,7 +14,7 @@ final class ChatAudioFeatureTests: XCTestCase {
         )
 
         await store.send(.pauseForPlayback) {
-            $0.isPausedForPlayback = true
+            $0.isSttSuppressedWhileTtsSpeaking = true
         }
         await store.send(.onDisappear)
         await store.finish()
@@ -33,7 +33,7 @@ final class ChatAudioFeatureTests: XCTestCase {
         )
 
         await store.send(.resumeForPlayback) {
-            $0.isPausedForPlayback = false
+            $0.isSttSuppressedWhileTtsSpeaking = false
         }
         await store.send(.onDisappear)
         await store.finish()
@@ -51,7 +51,7 @@ final class ChatAudioFeatureTests: XCTestCase {
         )
 
         await store.send(.resumeForPlayback) {
-            $0.isPausedForPlayback = false
+            $0.isSttSuppressedWhileTtsSpeaking = false
         }
         await store.finish()
 
@@ -68,7 +68,7 @@ final class ChatAudioFeatureTests: XCTestCase {
         )
 
         await store.send(.stopTapped) {
-            $0.isPausedForPlayback = false
+            $0.isSttSuppressedWhileTtsSpeaking = false
             $0.activeTranscriptionID = nil
             $0.recording.intentID = nil
             $0.recording.key = nil
@@ -85,6 +85,42 @@ final class ChatAudioFeatureTests: XCTestCase {
         XCTAssertEqual(calls.endIDs, [transcriptionID])
     }
 
+    func testStopTappedCancelsTranscriptionStream() async throws {
+        let (store, capability) = try await makeStreamingStore()
+        store.exhaustivity = .off
+        await store.send(.recordButtonTapped)
+        store.exhaustivity = .on
+        let transcriptionID = try XCTUnwrap(store.state.activeTranscriptionID)
+
+        await store.send(.stopTapped) {
+            $0.isSttSuppressedWhileTtsSpeaking = false
+            $0.activeTranscriptionID = nil
+            $0.recording.intentID = nil
+            $0.recording.key = nil
+            $0.isPreparing = true
+            $0.error = nil
+        }
+        await store.receive(.stopCompleted) {
+            $0.isPreparing = false
+        }
+
+        let snapshot = TranscriptionEvent.Snapshot(
+            transcripts: [.init(text: "hello")],
+            languageCode: "en"
+        )
+        await capability.emit(
+            .transcription(
+                .init(
+                    transcriptionID: transcriptionID,
+                    event: .transcriptedSegments(snapshot)
+                )
+            )
+        )
+        await Task.yield()
+
+        await store.finish()
+    }
+
     func testLifecycleStopCancelsAndResumesRecording() async throws {
         let initialTranscriptionID = UUID()
         let (store, capability) = try await makeStore(
@@ -99,7 +135,7 @@ final class ChatAudioFeatureTests: XCTestCase {
             $0.recording.key = nil
             $0.error = nil
             $0.isPreparing = false
-            $0.isPausedForPlayback = false
+            $0.isSttSuppressedWhileTtsSpeaking = false
             $0.activeTranscriptionID = nil
         }
         await store.receive(.stopCompleted)
@@ -119,7 +155,7 @@ final class ChatAudioFeatureTests: XCTestCase {
             $0.activeTranscriptionID = transcriptionID
             $0.isPreparing = true
             $0.error = nil
-            $0.isPausedForPlayback = false
+            $0.isSttSuppressedWhileTtsSpeaking = false
         }
         await store.finish()
 
@@ -154,6 +190,107 @@ final class ChatAudioFeatureTests: XCTestCase {
 }
 
 private extension ChatAudioFeatureTests {
+    func makeStreamingStore() async throws -> (
+        TestStore<ChatAudioFeature.State, ChatAudioFeature.Action>,
+        StreamingSttCapability
+    ) {
+        let snapshot = ProviderSnapshot(
+            id: UUID(),
+            capability: .stt,
+            kind: .whisper,
+            label: "Whisper",
+            baseURL: "",
+            authKind: .none,
+            keychainRef: "",
+            credentials: nil,
+            updatedAt: Date(),
+            params: .default
+        )
+        let sessionState = SessionState(
+            capability: .stt,
+            provider: snapshot,
+            phase: .connected,
+            failure: nil
+        )
+        let capability = StreamingSttCapability()
+        let sttSession = SttSession(
+            snapshot: snapshot,
+            capability: capability,
+            policy: SessionPolicy(eventBufferLimit: 4)
+        )
+
+        var state = ChatAudioFeature.State()
+        state.sessionState = sessionState
+        state.sttSnapshot = SetupAggregator.Snapshot(
+            channels: [
+                .stt: SetupAggregator.CapabilityChannels(
+                    kind: .stt,
+                    session: sessionState,
+                    resourceID: "preferred",
+                    resource: .ok,
+                    params: .ok
+                )
+            ]
+        )
+        var capabilityStoreState = CapabilityStore.State()
+        let selection = RoleSelectionRecord(
+            capability: .stt,
+            instanceId: snapshot.id,
+            resourceID: "preferred",
+            paramsJSON: Data(),
+            updatedAt: Date()
+        )
+        capabilityStoreState.setSelection(selection, for: .stt)
+        capabilityStoreState.setProviders([snapshot], for: .stt)
+
+        let testClock = TestClock()
+        let store = TestStore(initialState: state) {
+            ChatAudioFeature()
+        } withDependencies: { dependencies in
+            dependencies.setupAggregator = .test()
+            dependencies.capabilitySessions = CapabilitySessionsClient(
+                current: { _ in sessionState },
+                observeStream: { _, _ in AsyncStream { $0.finish() } },
+                observeHistory: { _ in AsyncStream { $0.finish() } },
+                withLlmSession: { _ in },
+                withSttSession: { body in
+                    try await body(sttSession, sessionState)
+                },
+                withTtsSession: { _ in },
+                withHistorySession: { _ in },
+                historySessionSnapshot: { nil },
+                updateInventory: { _, _ in },
+                refreshInventory: { _ in }
+            )
+            dependencies.capabilityStoreDependency = CapabilityStoreDependency(
+                resolve: {
+                    @MainActor in
+                    Store(initialState: capabilityStoreState) {
+                        Reduce { _, _ in .none }
+                    }
+                }
+            )
+            dependencies.defaults = DefaultsClient(
+                getBool: { _ in nil },
+                setBool: { _, _ in },
+                observeBool: { _ in AsyncStream { $0.finish() } },
+                getInt: { _ in nil },
+                setInt: { _, _ in },
+                observeInt: { _ in AsyncStream { $0.finish() } },
+                getUUID: { _ in nil },
+                setUUID: { _, _ in },
+                observeUUID: { _ in AsyncStream { $0.finish() } },
+                getString: { _ in nil },
+                setString: { _, _ in },
+                observeString: { _ in AsyncStream { $0.finish() } }
+            )
+            dependencies.uuid = .incrementing
+            dependencies.continuousClock = testClock
+        }
+
+        return (store, capability)
+    }
+
     func makeStore(
         transcriptionID: UUID,
         isPaused: Bool,
@@ -203,7 +340,7 @@ private extension ChatAudioFeatureTests {
                 conversationID: nil
             )
         }
-        state.isPausedForPlayback = isPaused
+        state.isSttSuppressedWhileTtsSpeaking = isPaused
         state.sttSnapshot = SetupAggregator.Snapshot(
             channels: [
                 .stt: SetupAggregator.CapabilityChannels(
@@ -280,6 +417,48 @@ private struct RecordingSttCalls: Equatable, Sendable {
     var endIDs: [UUID]
     var pauseIDs: [UUID]
     var resumeIDs: [UUID]
+}
+
+private final actor StreamingSttCapability: SttCapability, @unchecked Sendable {
+    nonisolated let eventsStream: AsyncStream<SttSessionEvent>
+    nonisolated let continuation: AsyncStream<SttSessionEvent>.Continuation
+
+    nonisolated var modelProvisioning: ModelProvisioning? { nil }
+    nonisolated var supportedLanguages: [String]? { nil }
+
+    init() {
+        let streamPair = AsyncStream.makeStream(of: SttSessionEvent.self)
+        eventsStream = streamPair.stream
+        continuation = streamPair.continuation
+    }
+
+    nonisolated func events() -> AsyncStream<SttSessionEvent> {
+        eventsStream
+    }
+
+    func emit(_ event: SttSessionEvent) {
+        continuation.yield(event)
+    }
+
+    nonisolated func listModels(_ request: SttModelListRequest) async throws {
+        _ = request
+    }
+
+    nonisolated func startTranscribe(_ request: SttTranscriptionRequest) async throws {
+        _ = request
+    }
+
+    nonisolated func endTranscribe(transcriptionID: UUID) async throws {
+        _ = transcriptionID
+    }
+
+    nonisolated func pauseTranscribe(transcriptionID: UUID) async throws {
+        _ = transcriptionID
+    }
+
+    nonisolated func resumeTranscribe(transcriptionID: UUID) async throws {
+        _ = transcriptionID
+    }
 }
 
 private final actor RecordingSttCapability: SttCapability, @unchecked Sendable {

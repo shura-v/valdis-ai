@@ -95,6 +95,7 @@ struct ChatConversationFeature {
     enum DelegateAction: Equatable {
         case requestPrimarySync
         case streamingFinished(UUID)
+        case activeConversationCreated(UUID)
     }
 
     @CasePathable

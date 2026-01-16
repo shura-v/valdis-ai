@@ -19,7 +19,7 @@ struct ChatAudioFeature {
         var activeTranscriptionID: UUID?
         var activeConversationId: UUID?
         var languageCode: String? = AppSettingsFeature.defaultLanguageCode()
-        var isPausedForPlayback = false
+        var isSttSuppressedWhileTtsSpeaking = false
         var lastTranscriptMessage: String?
         var resumeRecordingAfterLifecycle = false
 
@@ -157,15 +157,18 @@ struct ChatAudioFeature {
                 state.recording.intentID = nil
                 logger.info(
                     "Transcription stop tapped",
-                    metadata: ["transcriptionId": .string(state.activeTranscriptionID?.uuidString ?? "nil")]
+                    metadata: recordingMetadata(state: state, reason: "stopTapped")
                 )
                 state.error = nil
                 state.isPreparing = true
-                state.isPausedForPlayback = false
+                state.isSttSuppressedWhileTtsSpeaking = false
                 let transcriptionID = state.activeTranscriptionID
                 state.activeTranscriptionID = nil
                 clearRecordingIntent(&state)
-                return endTranscription(transcriptionID)
+                return .merge(
+                    .cancel(id: CancelID.transcription),
+                    endTranscription(transcriptionID)
+                )
 
             case .stopCompleted:
                 state.isPreparing = false
@@ -195,7 +198,7 @@ struct ChatAudioFeature {
             case .transcriptionEvent(.finished):
                 logger.info(
                     "Transcription finished event",
-                    metadata: ["transcriptionId": .string(state.activeTranscriptionID?.uuidString ?? "nil")]
+                    metadata: recordingMetadata(state: state, reason: "finished")
                 )
                 state.activeTranscriptionID = nil
                 state.recording.intentID = nil
@@ -206,17 +209,14 @@ struct ChatAudioFeature {
             case let .transcriptionEvent(.error(error)):
                 logger.warning(
                     "Transcription error event",
-                    metadata: [
-                        "transcriptionId": .string(state.activeTranscriptionID?.uuidString ?? "nil"),
-                        "reason": .string(error.message)
-                    ]
+                    metadata: recordingMetadata(state: state, reason: "error", error: error.message)
                 )
                 let modelCleanupEffect = cleanupMissingModelEffect(error, state: state)
                 state.recording.intentID = nil
                 state.error = error.message
                 state.isPreparing = false
                 state.activeTranscriptionID = nil
-                state.isPausedForPlayback = false
+                state.isSttSuppressedWhileTtsSpeaking = false
                 return .merge(
                     modelCleanupEffect
                 )
@@ -248,7 +248,7 @@ struct ChatAudioFeature {
                 }
                 state.error = nil
                 state.isPreparing = true
-                state.isPausedForPlayback = false
+                state.isSttSuppressedWhileTtsSpeaking = false
                 let intentID = uuid.next()
                 state.recording.intentID = intentID
                 state.recording.key = Self.makeRecordingKey(for: state)
@@ -276,8 +276,8 @@ struct ChatAudioFeature {
                 return updateRecordingKeyIfNeeded(&state)
 
             case .pauseForPlayback:
-                guard state.isPausedForPlayback == false else { return .none }
-                state.isPausedForPlayback = true
+                guard state.isSttSuppressedWhileTtsSpeaking == false else { return .none }
+                state.isSttSuppressedWhileTtsSpeaking = true
                 guard state.recording.isRecording,
                       let transcriptionID = state.activeTranscriptionID
                 else {
@@ -286,8 +286,8 @@ struct ChatAudioFeature {
                 return pauseTranscription(transcriptionID)
 
             case .resumeForPlayback:
-                guard state.isPausedForPlayback else { return .none }
-                state.isPausedForPlayback = false
+                guard state.isSttSuppressedWhileTtsSpeaking else { return .none }
+                state.isSttSuppressedWhileTtsSpeaking = false
                 guard state.recording.isRecording,
                       let transcriptionID = state.activeTranscriptionID
                 else {
@@ -398,7 +398,7 @@ private extension ChatAudioFeature {
         state.activeTranscriptionID = newTranscriptionID
         state.error = nil
         state.isPreparing = true
-        state.isPausedForPlayback = false
+        state.isSttSuppressedWhileTtsSpeaking = false
 
         return .merge(
             .cancel(id: CancelID.transcription),
@@ -558,6 +558,10 @@ private extension ChatAudioFeature {
         _ state: inout State
     ) -> Effect<Action> {
         guard state.recording.isRecording else { return .none }
+        logger.info(
+            "Stopping recording due to invalid state",
+            metadata: recordingMetadata(state: state, reason: "invalidState")
+        )
         state.recording.intentID = nil
         state.error = nil
         state.isPreparing = false
@@ -591,21 +595,21 @@ private extension ChatAudioFeature {
     func clearRecordingIntent(_ state: inout State) {
         state.recording.intentID = nil
         state.recording.key = nil
-        state.isPausedForPlayback = false
+        state.isSttSuppressedWhileTtsSpeaking = false
     }
 
     func stopRecordingForLifecycle(_ state: inout State) -> Effect<Action> {
         guard state.recording.isRecording else { return .none }
         logger.info(
             "Stopping transcription due to app resigning active",
-            metadata: ["transcriptionId": .string(state.activeTranscriptionID?.uuidString ?? "nil")]
+            metadata: recordingMetadata(state: state, reason: "lifecycle")
         )
         let transcriptionID = state.activeTranscriptionID
         state.resumeRecordingAfterLifecycle = true
         state.recording.intentID = nil
         state.error = nil
         state.isPreparing = false
-        state.isPausedForPlayback = false
+        state.isSttSuppressedWhileTtsSpeaking = false
         state.activeTranscriptionID = nil
         clearRecordingIntent(&state)
         return .merge(
@@ -629,6 +633,31 @@ private extension ChatAudioFeature.State {
 
     var setupIssueMessage: String? {
         sttChannel?.issueMessage
+    }
+}
+
+private extension ChatAudioFeature {
+    func recordingMetadata(
+        state: State,
+        reason: String,
+        error: String? = nil
+    ) -> Logger.Metadata {
+        var metadata: Logger.Metadata = [
+            "reason": .string(reason),
+            "intentId": .string(state.recording.intentID?.uuidString ?? "nil"),
+            "activeConversationId": .string(state.activeConversationId?.uuidString ?? "nil"),
+            "activeTranscriptionId": .string(state.activeTranscriptionID?.uuidString ?? "nil"),
+            "sessionPhase": .string(String(describing: state.sessionState?.phase)),
+            "providerKind": .string(state.sessionState?.provider?.kind.label ?? "nil"),
+            "sttResource": .string(state.sttChannel?.resource.issueMessage ?? "ok"),
+            "sttResourceId": .string(state.sttChannel?.resourceID ?? "nil"),
+            "language": .string(state.languageCode?.nonEmpty ?? "nil"),
+            "recordingKey": .string(state.recording.key == nil ? "nil" : "set")
+        ]
+        if let error {
+            metadata["error"] = .string(error)
+        }
+        return metadata
     }
 }
 

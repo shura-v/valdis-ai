@@ -210,8 +210,9 @@ private extension AppleSummarizer {
         Logger(label: "Capabilities.AppleSummarizer").debug(
             "(Inference) (summarize) streamResponse start",
             metadata: [
-                "prompt": .string(prompt),
-                "transcript": .string(String(describing: transcript))
+                "promptChars": .stringConvertible(prompt.count),
+                "promptBytes": .stringConvertible(prompt.utf8.count),
+                "transcript": .string("redacted")
             ]
         )
         return try await streamTextResponse(
@@ -243,8 +244,10 @@ private extension AppleSummarizer {
         logger.debug(
             "(Inference) (summarize) trimmed history",
             metadata: [
-                "systemPrompts": .string(envelope.systemPrompts.map(\.content).joined(separator: " | ")),
-                "history": .string(envelope.history.map(\.content).joined(separator: " | "))
+                "systemPromptCount": .stringConvertible(envelope.systemPrompts.count),
+                "historyCount": .stringConvertible(envelope.history.count),
+                "systemPromptChars": .stringConvertible(envelope.systemPrompts.reduce(0) { $0 + $1.content.count }),
+                "historyChars": .stringConvertible(envelope.history.reduce(0) { $0 + $1.content.count })
             ]
         )
     }

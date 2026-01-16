@@ -41,7 +41,12 @@ struct WhisperSelectionFeature {
         var sharedLanguageCode: String?
 
         var supportedModels: [String] { modelSupport.supportedModels }
-        var defaultModel: String { modelSupport.defaultModel }
+        var recommendedModel: String {
+            WhisperSelectionFeature.recommendedModel(
+                supportedModels: modelSupport.supportedModels,
+                languageCode: sharedLanguageCode ?? selectedLanguageCode.nonEmpty
+            )
+        }
         var invalidSelection: Bool {
             guard let model = selectedModel, !model.isEmpty else { return false }
             return supportedModels.contains(model) == false
@@ -192,6 +197,12 @@ struct WhisperSelectionFeature {
             guard state.selectedLanguageCode != resolvedLanguage else { return .none }
             state.selectedLanguageCode = resolvedLanguage
             state.errorMessage = nil
+            if state.selectedModel?.nonEmpty == nil {
+                let recommended = state.recommendedModel
+                if recommended.isEmpty == false {
+                    state.selectedModel = recommended
+                }
+            }
             guard let instanceId = state.instanceId, let provider = state.provider else {
                 return .send(.validateSelection)
             }
@@ -304,8 +315,11 @@ struct WhisperSelectionFeature {
                 state.modelSupport = support.value
                 state.isLoadingSupport = false
                 state.errorMessage = nil
-                if state.selectedModel?.nonEmpty == nil, !support.value.defaultModel.isEmpty {
-                    state.selectedModel = support.value.defaultModel
+                if state.selectedModel?.nonEmpty == nil {
+                    let recommended = state.recommendedModel
+                    if recommended.isEmpty == false {
+                        state.selectedModel = recommended
+                    }
                 }
 
                 if state.pendingAutoApplyDefault, let model = state.selectedModel, !model.isEmpty {
