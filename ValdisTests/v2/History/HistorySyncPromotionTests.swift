@@ -58,7 +58,8 @@ final class HistorySyncPromotionTests: XCTestCase {
             },
             markMessagesAcknowledged: { _ in },
             deleteConversation: { _ in },
-            deleteMessage: { _ in }
+            deleteMessage: { _ in },
+            conversationSnapshot: { _ in nil }
         )
 
         var messagesClient = MessagesClient.testValue
