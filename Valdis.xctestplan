@@ -1,0 +1,50 @@
+{
+  "configurations" : [
+    {
+      "id" : "DB570651-C3E2-4EB1-BE19-E0FBE25CCFC5",
+      "name" : "Test Scheme Action",
+      "options" : {
+
+      }
+    }
+  ],
+  "defaultOptions" : {
+    "commandLineArgumentEntries" : [
+      {
+        "argument" : "--debug"
+      },
+      {
+        "argument" : "--trace-log"
+      },
+      {
+        "argument" : "--reset-settings",
+        "enabled" : false
+      },
+      {
+        "argument" : "--reset-data",
+        "enabled" : false
+      },
+      {
+        "argument" : "--reset-history",
+        "enabled" : false
+      }
+    ],
+    "performanceAntipatternCheckerEnabled" : true,
+    "targetForVariableExpansion" : {
+      "containerPath" : "container:Valdis.xcodeproj",
+      "identifier" : "BF2078EB2E2BC46200801105",
+      "name" : "Valdis"
+    }
+  },
+  "testTargets" : [
+    {
+      "parallelizable" : true,
+      "target" : {
+        "containerPath" : "container:Valdis.xcodeproj",
+        "identifier" : "BFD43F782EAABB2A009EDA89",
+        "name" : "ValdisTests"
+      }
+    }
+  ],
+  "version" : 1
+}

@@ -157,7 +157,7 @@ actor InferenceRunner: InferenceRunning {
                 )
 
                 logger.debug(
-                    "Inference completed",
+                    "Inference run finished",
                     metadata: [
                         "conversationId": .string(request.conversationId.uuidString),
                         "responseId": .string(responseId.uuidString),
@@ -369,7 +369,7 @@ extension InferenceRunner {
             state: .idle
         )
         logger.debug(
-            "Inference completed",
+            "Inference completion finalized",
             metadata: [
                 "conversationId": .string(payload.conversationID.uuidString),
                 "responseId": .string(payload.responseID.uuidString),

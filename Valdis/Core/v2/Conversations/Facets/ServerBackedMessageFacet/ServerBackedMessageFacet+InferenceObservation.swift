@@ -50,7 +50,7 @@ extension ServerBackedMessageFacet {
         case let .completed(message, completion):
             guard completion.conversationID == request.conversationID else { return }
             logger.info(
-                "Inference completed",
+                "Server inference result received",
                 metadata: conversationMetadata(
                     completion.conversationID,
                     extra: [

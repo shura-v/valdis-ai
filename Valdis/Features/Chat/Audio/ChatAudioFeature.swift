@@ -17,6 +17,7 @@ struct ChatAudioFeature {
         var isObserving = false
         var isPreparing = false
         var activeTranscriptionID: UUID?
+        var pendingStartID: UUID?
         var activeConversationId: UUID?
         var languageCode: String? = AppSettingsFeature.defaultLanguageCode()
         var isSttSuppressedWhileTtsSpeaking = false
@@ -121,6 +122,13 @@ struct ChatAudioFeature {
                 return updateRecordingKeyIfNeeded(&state)
 
             case .recordButtonTapped:
+                guard state.isPreparing == false else {
+                    logger.debug(
+                        "Ignoring record tap while preparing",
+                        metadata: recordingMetadata(state: state, reason: "preparing")
+                    )
+                    return .none
+                }
                 guard state.recording.isRecording == false else { return .none }
                 guard state.hasSetupIssue == false else {
                     state.error = state.setupIssueMessage ?? "Configure speech recognition in Setup."
@@ -145,6 +153,7 @@ struct ChatAudioFeature {
                 state.recording.key = Self.makeRecordingKey(for: state)
                 let transcriptionID = uuid.next()
                 state.activeTranscriptionID = transcriptionID
+                state.pendingStartID = transcriptionID
                 let language = state.languageCode?.nonEmpty
                 return startRecording(
                     sessionState: sessionState,
@@ -162,8 +171,9 @@ struct ChatAudioFeature {
                 state.error = nil
                 state.isPreparing = true
                 state.isSttSuppressedWhileTtsSpeaking = false
-                let transcriptionID = state.activeTranscriptionID
+                let transcriptionID = state.activeTranscriptionID ?? state.pendingStartID
                 state.activeTranscriptionID = nil
+                state.pendingStartID = nil
                 clearRecordingIntent(&state)
                 return .merge(
                     .cancel(id: CancelID.transcription),
@@ -177,6 +187,7 @@ struct ChatAudioFeature {
             case .transcriptionEvent(.started):
                 logger.debug("Transcription started")
                 state.isPreparing = false
+                state.pendingStartID = nil
                 state.error = nil
                 return .none
 
@@ -201,6 +212,7 @@ struct ChatAudioFeature {
                     metadata: recordingMetadata(state: state, reason: "finished")
                 )
                 state.activeTranscriptionID = nil
+                state.pendingStartID = nil
                 state.recording.intentID = nil
                 state.isPreparing = false
                 clearRecordingIntent(&state)
@@ -216,6 +228,7 @@ struct ChatAudioFeature {
                 state.error = error.message
                 state.isPreparing = false
                 state.activeTranscriptionID = nil
+                state.pendingStartID = nil
                 state.isSttSuppressedWhileTtsSpeaking = false
                 return .merge(
                     modelCleanupEffect
@@ -229,6 +242,13 @@ struct ChatAudioFeature {
 
             case .appDidBecomeActive:
                 guard state.resumeRecordingAfterLifecycle else { return .none }
+                guard state.isPreparing == false else {
+                    logger.debug(
+                        "Skipping auto-resume while preparing",
+                        metadata: recordingMetadata(state: state, reason: "preparing")
+                    )
+                    return .none
+                }
                 state.resumeRecordingAfterLifecycle = false
                 guard state.hasSetupIssue == false else {
                     state.error = state.setupIssueMessage ?? "Configure speech recognition in Setup."
@@ -259,6 +279,7 @@ struct ChatAudioFeature {
                 }
                 let transcriptionID = uuid.next()
                 state.activeTranscriptionID = transcriptionID
+                state.pendingStartID = transcriptionID
                 let language = state.languageCode?.nonEmpty
                 return startRecording(
                     sessionState: sessionState,
@@ -396,6 +417,7 @@ private extension ChatAudioFeature {
 
         let newTranscriptionID = uuid.next()
         state.activeTranscriptionID = newTranscriptionID
+        state.pendingStartID = newTranscriptionID
         state.error = nil
         state.isPreparing = true
         state.isSttSuppressedWhileTtsSpeaking = false
@@ -534,6 +556,22 @@ private extension ChatAudioFeature {
                 }
             } catch is CancellationError {
                 logger.info("Cancelled audio recording")
+                let cancelledTranscriptionID = transcriptionID
+                Task<Void, Never>.detached { [capabilitySessions, logger] in
+                    do {
+                        try await capabilitySessions.withSttSession { session, _ in
+                            try await session.endTranscribe(transcriptionID: cancelledTranscriptionID)
+                        }
+                    } catch {
+                        logger.debug(
+                            "Failed to end transcription after cancellation",
+                            metadata: [
+                                "transcriptionId": .string(cancelledTranscriptionID.uuidString),
+                                "error": .string(String(describing: error))
+                            ]
+                        )
+                    }
+                }
             } catch let error as CapabilityError {
                 logger.error("Transcription failed", metadata: ["error": "\(error)"])
                 await send(.transcriptionEvent(.error(error)))
@@ -566,8 +604,9 @@ private extension ChatAudioFeature {
         state.error = nil
         state.isPreparing = false
         state.resumeRecordingAfterLifecycle = true
-        let transcriptionID = state.activeTranscriptionID
+        let transcriptionID = state.activeTranscriptionID ?? state.pendingStartID
         state.activeTranscriptionID = nil
+        state.pendingStartID = nil
         clearRecordingIntent(&state)
         return endTranscription(transcriptionID)
     }
@@ -611,6 +650,7 @@ private extension ChatAudioFeature {
         state.isPreparing = false
         state.isSttSuppressedWhileTtsSpeaking = false
         state.activeTranscriptionID = nil
+        state.pendingStartID = nil
         clearRecordingIntent(&state)
         return .merge(
             .cancel(id: CancelID.transcription),

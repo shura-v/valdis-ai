@@ -298,9 +298,11 @@ extension WhisperSttCapability {
         )
 
         do {
+            try Task.checkCancellation()
             guard await AudioProcessor.requestRecordPermission() else {
                 throw CapabilityError(code: .microphonePermissionDenied)
             }
+            try Task.checkCancellation()
             let events = try await transcriber.startRecording(
                 WhisperTranscriberClient.Configuration(
                     modelID: modelID,
@@ -308,9 +310,15 @@ extension WhisperSttCapability {
                     modelFolder: modelFolder
                 )
             )
+            try Task.checkCancellation()
             transcriptionTask = Task<Void, Never> { [weak self] in
                 await self?.consumeTranscription(events: events, transcriptionID: request.transcriptionID)
             }
+        } catch is CancellationError {
+            activeTranscriptionID = nil
+            transcriptionTask = nil
+            await transcriber.stopRecording()
+            throw CancellationError()
         } catch let error as CapabilityError {
             activeTranscriptionID = nil
             transcriptionTask = nil
