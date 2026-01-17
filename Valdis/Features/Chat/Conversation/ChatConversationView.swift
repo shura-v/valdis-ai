@@ -35,6 +35,7 @@ struct ChatConversationView: View {
     @State private var proxy: ScrollViewProxy?
     @State private var autoScrollWhenHistorySyncFinished: Bool = true
     @State private var wasStreaming: Bool = false
+    @State private var isPreparingLong: Bool = false
     @State private var latestMetrics: ScrollMetrics = .init(
         isAtBottom: false,
         contentOffsetY: 0,
@@ -89,6 +90,19 @@ struct ChatConversationView: View {
         .overlay(alignment: .bottom) {
             if let banner = bannerContent {
                 statusOverlay(banner)
+            }
+        }
+        .task(id: isAudioPreparing) {
+            isPreparingLong = false
+            guard isAudioPreparing else { return }
+            do {
+                try await Task.sleep(for: .seconds(5))
+            } catch {
+                return
+            }
+            guard Task.isCancelled == false else { return }
+            await MainActor.run {
+                isPreparingLong = true
             }
         }
     }
@@ -257,6 +271,7 @@ struct ChatConversationView: View {
         return ChatBannerContent.audioOnlyStatus(
             errorMessage: audioErrorMessage,
             isPreparing: isAudioPreparing,
+            isPreparingLong: isPreparingLong,
             isRecording: isAudioRecording,
             isAssistantSpeaking: isAssistantSpeaking
         )

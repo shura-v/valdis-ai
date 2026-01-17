@@ -9,7 +9,6 @@ struct InitialSetupView: View {
     private let serverSetupStore: StoreOf<ServerSetupFeature>
     @State private var renderedStep: SetupStep = .server
     @State private var transitionDirection: InitialSetupFeature.State.NavDirection = .forward
-    @State private var keyboardVisible = false
 
     private var stepTransition: AnyTransition {
         switch transitionDirection {
@@ -32,14 +31,34 @@ struct InitialSetupView: View {
     }
 
     var body: some View {
+        #if os(iOS)
+            NavigationStack {
+                content
+                    .navigationTitle(navigationTitle)
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Back") { goPrev() }
+                        }
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Next") { goNext() }
+                                .disabled(!initialSetupStore.currentIsValid)
+                        }
+                    }
+            }
+        #else
+            content
+        #endif
+    }
+
+    var content: some View {
         ZStack {
             stepView(for: renderedStep)
                 .id(renderedStep)
                 .transition(stepTransition)
-
-            VStack {
-                Spacer()
-                if !keyboardVisible {
+            #if os(macOS)
+                VStack {
+                    Spacer()
                     HStack {
                         NavChevronButton(direction: .left) { goPrev() }
 
@@ -52,18 +71,10 @@ struct InitialSetupView: View {
                     .padding(.horizontal)
                     .frame(height: SetupFooterStyle.height)
                 }
-            }
+            #endif
         }
         #if os(macOS)
             .frame(minWidth: 600, minHeight: 400)
-        #endif
-        #if os(iOS)
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
-                keyboardVisible = true
-            }
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
-                keyboardVisible = false
-            }
         #endif
         .onAppear {
             renderedStep = initialSetupStore.currentStep
@@ -124,3 +135,11 @@ struct InitialSetupView: View {
         }
     }
 }
+
+#if os(iOS)
+private extension InitialSetupView {
+    var navigationTitle: String {
+        "Assemble the squad"
+    }
+}
+#endif
