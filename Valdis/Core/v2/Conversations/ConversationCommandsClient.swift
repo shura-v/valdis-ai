@@ -47,27 +47,32 @@ extension ConversationCommandsClient {
 
     static func live(
         capabilitySessions: CapabilitySessionsClient,
-        conversations: ConversationsClient,
-        messages: MessagesClient,
+        localConversationsFacet: LocalConversationsFacet,
         titleRegenerator: (@Sendable (_ id: UUID, _ force: Bool) async -> ConversationTitleGenerator.RequestResult)? = nil
     ) -> Self {
         Self(
             rename: { id, title in
-                try await performWithSession(capabilitySessions: capabilitySessions) { session, _ in
-                    guard let facet = await session.currentConversationsFacet() else { return }
-                    try await facet.editConversation(id: id, title: title)
+                try await performWithSession(capabilitySessions: capabilitySessions) { session, state in
+                    if state.conversationAuthority?.isServerBacked ?? true {
+                        guard let facet = await session.currentConversationsFacet() else { return }
+                        try await facet.editConversation(id: id, title: title)
+                        return
+                    }
+                    try await localConversationsFacet.editConversation(id: id, title: title)
                 }
             },
             delete: { id in
                 try await performWithSession(capabilitySessions: capabilitySessions) { session, state in
                     if state.conversationAuthority?.isServerBacked ?? true {
+                        if try await localConversationsFacet.deleteTempConversationIfPresent(id) {
+                            return
+                        }
                         guard let facet = await session.currentConversationsFacet() else { return }
                         try await facet.deleteConversation(id: id)
                         return
                     }
 
-                    guard let snapshot = try await conversations.delete(id) else { return }
-                    try await messages.deleteConversation(snapshot.id)
+                    try await localConversationsFacet.deleteConversation(id: id)
                 }
             },
             requestList: { requestId in
