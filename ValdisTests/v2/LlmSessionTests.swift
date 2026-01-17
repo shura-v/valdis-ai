@@ -106,7 +106,8 @@ final class LlmSessionTests: XCTestCase {
             withHistorySession: { _ in },
             historySessionSnapshot: { nil },
             updateInventory: { _, _ in },
-            refreshInventory: { _ in }
+            refreshInventory: { _ in },
+            ensurePersistentConnections: { }
         )
 
         let localConversationsFacet = LocalConversationsFacet(
@@ -181,7 +182,8 @@ final class LlmSessionTests: XCTestCase {
             withHistorySession: { _ in },
             historySessionSnapshot: { nil },
             updateInventory: { _, _ in },
-            refreshInventory: { _ in }
+            refreshInventory: { _ in },
+            ensurePersistentConnections: { }
         )
 
         let commands = ConversationCommandsClient.live(

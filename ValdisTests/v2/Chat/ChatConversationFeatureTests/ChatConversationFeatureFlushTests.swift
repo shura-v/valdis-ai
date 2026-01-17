@@ -535,7 +535,8 @@ private func makeStorageClient(
             pending.withValue { snapshots in
                 snapshots.removeAll { $0.id == messageId }
             }
-        }
+        },
+        conversationSnapshot: { _ in nil }
     )
 
     return StorageClient(

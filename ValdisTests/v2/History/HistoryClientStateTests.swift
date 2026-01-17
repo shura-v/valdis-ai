@@ -35,7 +35,8 @@ final class HistoryClientStateTests: XCTestCase {
             withHistorySession: { _ in },
             historySessionSnapshot: { nil },
             updateInventory: { _, _ in },
-            refreshInventory: { _ in }
+            refreshInventory: { _ in },
+            ensurePersistentConnections: { }
         )
 
         let makeHistoryClient: () -> HistoryClient = {
@@ -119,7 +120,8 @@ final class HistoryClientStateTests: XCTestCase {
             },
             historySessionSnapshot: { historySession },
             updateInventory: { _, _ in },
-            refreshInventory: { _ in }
+            refreshInventory: { _ in },
+            ensurePersistentConnections: { }
         )
 
         let historyClient = withDependencies {
@@ -236,7 +238,8 @@ final class HistoryClientStateTests: XCTestCase {
                 await historySessionHolder.get()
             },
             updateInventory: { _, _ in },
-            refreshInventory: { _ in }
+            refreshInventory: { _ in },
+            ensurePersistentConnections: { }
         )
 
         let historyClient = withDependencies {
@@ -334,7 +337,8 @@ final class HistoryClientStateTests: XCTestCase {
                 await historySessionHolder.get()
             },
             updateInventory: { _, _ in },
-            refreshInventory: { _ in }
+            refreshInventory: { _ in },
+            ensurePersistentConnections: { }
         )
 
         let historyClient = withDependencies {
@@ -418,7 +422,8 @@ final class HistoryClientStateTests: XCTestCase {
                 await historySessionHolder.get()
             },
             updateInventory: { _, _ in },
-            refreshInventory: { _ in }
+            refreshInventory: { _ in },
+            ensurePersistentConnections: { }
         )
 
         let historyClient = withDependencies {

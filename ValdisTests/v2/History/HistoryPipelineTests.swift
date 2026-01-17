@@ -298,10 +298,11 @@ private final class HistoryPipelineTestHarness: @unchecked Sendable {
             withTtsSession: { _ in },
             withHistorySession: { _ in },
             historySessionSnapshot: { nil },
-        updateInventory: { _, _ in },
-        refreshInventory: { _ in }
-    )
-}
+            updateInventory: { _, _ in },
+            refreshInventory: { _ in },
+            ensurePersistentConnections: { }
+        )
+    }
 
     func send(_ state: SessionState) {
         stateContinuation.yield(state)
