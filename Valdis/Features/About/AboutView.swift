@@ -25,13 +25,22 @@ struct AboutView: View {
     }
 
     private var family: some View {
-        Image("Family")
-            .resizable()
-            .scaledToFit()
-            .frame(maxHeight: 280)
-            .frame(maxWidth: .infinity, alignment: .center)
-            .padding(.horizontal, 32)
-            .accessibilityHidden(true)
+        ZStack(alignment: .bottom) {
+            Ellipse()
+                .fill(.gray.opacity(0.12))
+                .frame(height: 28)
+                .frame(maxWidth: 500)
+                .blur(radius: 6)
+                .offset(y: 8)
+
+            Image("Family")
+                .resizable()
+                .scaledToFit()
+                .frame(maxHeight: 280)
+                .frame(maxWidth: .infinity, alignment: .center)
+                .padding(.horizontal, 32)
+                .accessibilityHidden(true)
+        }
     }
 
     private var form: some View {
