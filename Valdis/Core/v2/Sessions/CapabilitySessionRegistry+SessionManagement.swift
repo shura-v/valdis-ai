@@ -39,7 +39,7 @@ extension CapabilitySessionRegistry {
             metadata: [
                 "capability": .string(capability.rawValue),
                 "instanceId": .string(record?.instanceId.uuidString ?? "nil"),
-                "resourceId": .string(record?.resourceID ?? "nil")
+                "resourceId": .string(record?.resourceID ?? "nil"),
             ]
         )
         let provider = await resolveProvider(from: record)
@@ -113,8 +113,9 @@ extension CapabilitySessionRegistry {
 
     internal func ensureSession(for capability: Capability) async throws {
         let selectionAtStart = selectedProvider(for: capability)
-        if let existingTask = ensureSessionTasks[capability],
-           ensureSessionSelections[capability] != selectionAtStart {
+        if ensureSessionTasks[capability] != nil,
+            ensureSessionSelections[capability] != selectionAtStart
+        {
             ensureSessionTasks[capability] = nil
             ensureSessionSelections[capability] = nil
         }
@@ -199,7 +200,7 @@ extension CapabilitySessionRegistry {
         snapshot: ProviderSnapshot
     ) -> Bool where Session: AnyObject & Sendable {
         guard let entry,
-              let currentSession = entry.session
+            let currentSession = entry.session
         else { return false }
         guard ObjectIdentifier(currentSession) == ObjectIdentifier(session) else {
             return false

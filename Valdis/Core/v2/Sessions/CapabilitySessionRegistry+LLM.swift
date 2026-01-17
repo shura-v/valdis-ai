@@ -300,15 +300,24 @@ extension CapabilitySessionRegistry {
             capability: .llm,
             message: error.localizedDescription
         )
-        stopTransportObserver(for: .llm)
-        llmConnection = nil
-        if snapshot.connectionType != .serverBacked {
-            await schedulePeriodicProbe(for: .llm, immediate: false)
-        }
 
         logger.error("Failed to start LLM session", metadata: [
             "providerID": .string(snapshot.id.uuidString)
         ])
+
+        if snapshot.connectionType == .serverBacked {
+            await teardownLlmConnection(reason: .networkLost, transitioningToNewProvider: true)
+            let delay = policy.reconnectDelay
+            if delay > .zero {
+                try? await Task.sleep(for: delay)
+            }
+            try? await ensureSession(for: .llm)
+            return
+        }
+
+        stopTransportObserver(for: .llm)
+        llmConnection = nil
+        await schedulePeriodicProbe(for: .llm, immediate: false)
     }
 
     func handleLlmHandshakeFailure(

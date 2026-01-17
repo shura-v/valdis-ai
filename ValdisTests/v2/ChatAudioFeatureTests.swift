@@ -168,6 +168,7 @@ final class ChatAudioFeatureTests: XCTestCase {
                 conversationID: nil
             )
             $0.activeTranscriptionID = transcriptionID
+            $0.pendingStartID = transcriptionID
             $0.isPreparing = true
             $0.error = nil
             $0.isSttSuppressedWhileTtsSpeaking = false
