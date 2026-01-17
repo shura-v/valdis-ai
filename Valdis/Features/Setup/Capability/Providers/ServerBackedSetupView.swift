@@ -84,7 +84,7 @@ struct ServerBackedSetupView: View {
                         .foregroundStyle(.secondary)
                 #endif
 
-                Link("Tailscale setup guide", destination: URL(string: "https://valdis.app/tailscale")!)
+                Link("Tailscale setup guide", destination: AppEnvironment.shared.tailscaleHelpLink)
                     .font(.footnote)
             }
         }

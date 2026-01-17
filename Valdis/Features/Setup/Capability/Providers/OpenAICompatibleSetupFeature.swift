@@ -34,7 +34,7 @@ struct OpenAICompatibleSetupFeature {
             return isSubmitting == false
         }
 
-        var referer: String { Self.defaultReferer }
+        var referer: String { Self.defaultReferer.absoluteString }
 
         var configBaseURL: String {
             ProviderDefaults.LLM.OpenAICompatible.baseURL(for: openAICompatibleKind)

@@ -15,7 +15,7 @@ struct SetupFooterText: View {
     
     var body: some View {
         Text(.init(text))
-            .multilineTextAlignment(SetupFooterStyle.textAlignment)
+            .multilineTextAlignment(.center)
         #if os(iOS)
             .font(.footnote)
         #else

@@ -16,12 +16,19 @@ private struct SessionTaskKey: Equatable {
 
 private extension String {
     var whisperDisplayName: String {
-        self
+        let formatted = self
             .replacingOccurrences(of: "openai_whisper", with: "")
             .replacingOccurrences(of: "_", with: " ")
             .replacingOccurrences(of: "-", with: " ")
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .capitalized
+        if formatted.hasPrefix("Distil Whisper ") {
+            return String(formatted.dropFirst("Distil Whisper ".count))
+        }
+        if formatted == "Whisper Distil" {
+            return ""
+        }
+        return formatted
     }
 }
 
@@ -144,7 +151,7 @@ struct WhisperSetupView: View {
                 Group {
                     Text(
                         .init(
-                            "Distil-Whisper models are English-only: 6x faster, much smaller, and more accurate."
+                            "Distilled models are English-only: 6x faster, much smaller, and more accurate."
                         )
                     )
                     .foregroundStyle(.secondary)

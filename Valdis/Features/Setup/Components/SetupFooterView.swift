@@ -9,14 +9,8 @@ import SwiftUI
 
 enum SetupFooterStyle {
     #if os(macOS)
-        static let boxAlignment: HorizontalAlignment = .center
-        static let textAlignment: TextAlignment = .center
-        static let frameAlignment: Alignment = .center
         static let height: Double = 132
     #else
-        static let boxAlignment: HorizontalAlignment = .center
-        static let textAlignment: TextAlignment = .center
-        static let frameAlignment: Alignment = .center
         static let height: Double = 160
     #endif
 }
@@ -64,16 +58,16 @@ struct SetupFooterView<Content: View>: View {
     }
 
     var main: some View {
-        VStack(alignment: SetupFooterStyle.boxAlignment, spacing: 0) {
+        VStack(alignment: .center, spacing: 0) {
             content()
                 #if os(iOS)
                     .padding(.horizontal, 60)
                 #else
                     .padding(.horizontal, 80)
                 #endif
-                .frame(maxWidth: 600, alignment: SetupFooterStyle.frameAlignment)
+                    .frame(maxWidth: 600, alignment: .center)
         }
-        .frame(maxWidth: .infinity, alignment: SetupFooterStyle.frameAlignment)
+        .frame(maxWidth: .infinity, alignment: .center)
         .frame(height: SetupFooterStyle.height)
         .background(.ultraThinMaterial)
         .ignoresSafeArea(edges: .bottom)
@@ -82,3 +76,23 @@ struct SetupFooterView<Content: View>: View {
         #endif
     }
 }
+
+#if os(iOS)
+/// A lightweight footer container for use inside Form section footers.
+struct SetupFormFooterView<Content: View>: View {
+    let content: () -> Content
+
+    init(@ViewBuilder content: @escaping () -> Content) {
+        self.content = content
+    }
+
+    var body: some View {
+        VStack(alignment: .center, spacing: 8) {
+            content()
+        }
+        .frame(maxWidth: .infinity, alignment: .center)
+        .padding(.horizontal, 32)
+        .padding(.bottom, 32)
+    }
+}
+#endif

@@ -666,8 +666,6 @@ struct RealValdisApp: App {
                                 )
                                 .presentationDetents([.medium, .large])
                             }
-                            .navigationTitle("Assemble the squad")
-                            .navigationBarTitleDisplayMode(.inline)
                             .toolbar {
                                 ToolbarItem(placement: .topBarTrailing) {
                                     Button("Done") { setupPresentation.handleDismiss() }

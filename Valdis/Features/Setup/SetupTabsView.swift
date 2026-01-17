@@ -64,7 +64,7 @@ struct SetupTabsView: View {
                     if availableSteps.contains(.about) {
                         tab(.about, title: "About", systemImage: "info.circle") {
                             AboutView(appName: AppEnvironment.shared.appName)
-                                .setupTitle()
+                                .navigationTitle("About \(AppEnvironment.shared.appName)")
                         }
                     }
                 #endif
@@ -74,6 +74,10 @@ struct SetupTabsView: View {
         }
         #if os(macOS)
             .frame(minWidth: 600, minHeight: 400)
+        #endif
+        #if os(iOS)
+            .navigationTitle(navigationTitle)
+            .navigationBarTitleDisplayMode(.inline)
         #endif
         .setupDisplayContext(.settings)
         .onDisappear {
@@ -149,9 +153,24 @@ extension SetupTabsView {
 
 extension View {
     func setupTitle() -> some View {
-        self.navigationTitle("Assemble the squad")
+        #if os(iOS)
+            self
+        #else
+            self.navigationTitle("Assemble the squad")
+        #endif
     }
 }
+
+#if os(iOS)
+extension SetupTabsView {
+    private var navigationTitle: String {
+        if store.selectedStep == .about {
+            return "About \(AppEnvironment.shared.appName)"
+        }
+        return "Assemble the squad"
+    }
+}
+#endif
 
 extension SetupAggregator.ChannelStatus {
     fileprivate var hasIssue: Bool {

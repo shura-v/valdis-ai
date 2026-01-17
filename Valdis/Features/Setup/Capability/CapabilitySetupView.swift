@@ -53,14 +53,28 @@ struct CapabilitySetupView: View {
                         resourceSection()
                     }
                 }
+
+                #if os(iOS)
+                    if shouldShowFooter(for: store.capability, providerKind: store.providerKind) {
+                        Section(footer: footer(
+                            for: store.capability,
+                            providerKind: store.providerKind,
+                            provider: capabilityEntry.provider
+                        )) {
+                            EmptyView()
+                        }
+                    }
+                #endif
             }
             .padding(.top, 4)
             .styledForm()
-            footer(
-                for: store.capability,
-                providerKind: store.providerKind,
-                provider: capabilityEntry.provider
-            )
+            #if os(macOS)
+                footer(
+                    for: store.capability,
+                    providerKind: store.providerKind,
+                    provider: capabilityEntry.provider
+                )
+            #endif
         }
         .task {
             await store.send(.task).finish()
@@ -391,6 +405,32 @@ extension CapabilitySetupView {
         }
     }
 
+    private func shouldShowFooter(for capability: Capability, providerKind: ProviderKind?) -> Bool {
+        switch (capability, providerKind) {
+        case (.llm, .ollama),
+            (.llm, .openAICompatible),
+            (.llm, .anthropic),
+            (.llm, .serverBacked),
+            (.llm, .apple),
+            (.stt, _),
+            (.tts, _):
+            return true
+        default:
+            return false
+        }
+    }
+
+    @ViewBuilder
+    private func setupFooterContainer<Content: View>(
+        @ViewBuilder _ content: @escaping () -> Content
+    ) -> some View {
+        #if os(iOS)
+            SetupFormFooterView(content: content)
+        #else
+            SetupFooterView(content: content)
+        #endif
+    }
+
     fileprivate func resourceHeader(for capability: Capability, providerKind: ProviderKind?) -> String {
         switch capability {
         case .llm:
@@ -425,7 +465,7 @@ extension CapabilitySetupView {
     }
 
     fileprivate var ollamaFooter: some View {
-        return SetupFooterView {
+        return setupFooterContainer {
             SetupFooterText("Requires Ollama running locally or on your network.")
             #if os(macOS)
                 SetupFooterText("On this Mac: install and run Ollama, then press “Poke”.")
@@ -443,7 +483,7 @@ extension CapabilitySetupView {
 
     fileprivate func openAICompatibleFooter(provider: ProviderSnapshot?) -> some View {
         let kind = provider?.params.openAICompatibleKind?.lowercased() ?? "openai"
-        return SetupFooterView {
+        return setupFooterContainer {
             switch kind {
             case "openrouter":
                 SetupFooterText("OpenRouter is ready. Just add your API key to start chatting.")
@@ -468,7 +508,7 @@ extension CapabilitySetupView {
     }
 
     fileprivate var anthropicFooter: some View {
-        SetupFooterView {
+        setupFooterContainer {
             SetupFooterText("Anthropic Claude is ready. Add your API key to start chatting.")
             SetupFooterLink(
                 title: "Get an Anthropic API key",
@@ -478,7 +518,7 @@ extension CapabilitySetupView {
     }
 
     fileprivate var serverBackedFooter: some View {
-        SetupFooterView {
+        setupFooterContainer {
             SetupFooterText(
                 "Keep \(AppEnvironment.shared.appName) running on a Mac and expose its server.\nEnter its address, then tap “Poke”."
             )
@@ -486,7 +526,7 @@ extension CapabilitySetupView {
     }
 
     fileprivate var whisperFooter: some View {
-        SetupFooterView {
+        setupFooterContainer {
             SetupFooterText(
                 "Explore the official guide with models, their memory needs, speed trade-offs, and language support — so you can pick the perfect fit."
             )
@@ -498,7 +538,7 @@ extension CapabilitySetupView {
     }
 
     fileprivate var appleFooter: some View {
-        SetupFooterView {
+        setupFooterContainer {
             SetupFooterText(
                 "To install or manage voices, go to Settings → **Spoken Content**."
             )
@@ -517,7 +557,7 @@ extension CapabilitySetupView {
     }
 
     fileprivate var appleLlmFooter: some View {
-        SetupFooterView {
+        setupFooterContainer {
             SetupFooterText("Apple Foundation Models support in Valdis is beta.")
             SetupFooterText("Valdis is still taming the Apple llama 🦙🍏")
             SetupFooterText("If you’re not sure, use Ollama or an API provider instead.")

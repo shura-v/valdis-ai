@@ -318,12 +318,8 @@ extension OpenAICompatibleLlmCapability {
         let basePath = URLComponents(string: snapshot.baseURL)?.path.nonEmpty ?? "/"
 
         var headers: [String: String] = [:]
-        if let referer = AppEnvironment.shared.siteURL.nonEmpty {
-            headers["HTTP-Referer"] = referer
-        }
-        if let appTitle = AppEnvironment.shared.appName.nonEmpty {
-            headers["X-Title"] = appTitle
-        }
+        headers["HTTP-Referer"] = AppEnvironment.shared.siteURL.absoluteString
+        headers["X-Title"] = AppEnvironment.shared.appName
 
         let parsingOptions = Self.parsingOptions(for: kindRaw)
 

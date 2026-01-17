@@ -24,7 +24,9 @@ struct ServerSetupView: View {
     var body: some View {
         SetupContainerView(title: "Power up \(AppEnvironment.shared.appName)") {
             localForm
-            footer
+            #if os(macOS)
+                footer
+            #endif
         }
         .task {
             await store.send(.task).finish()
@@ -70,6 +72,12 @@ struct ServerSetupView: View {
                     }
                 }
             }
+
+            #if os(iOS)
+                Section(footer: footer) {
+                    EmptyView()
+                }
+            #endif
         }
         .styledForm()
     }
@@ -99,7 +107,7 @@ struct ServerSetupView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Copy Tailscale serve command")
             }
-            Link("Tailscale setup guide", destination: URL(string: "https://valdis.app/tailscale")!)
+            Link("Tailscale setup guide", destination: AppEnvironment.shared.tailscaleHelpLink)
                 .font(.footnote)
         }
     }
@@ -347,11 +355,19 @@ struct ServerSetupView: View {
     }
 
     private var footer: some View {
-        SetupFooterView {
-            SetupFooterText(
-                "This Mac will host the local \(AppEnvironment.shared.appName) brain, so your iPhone or another Mac can talk to it directly — no cloud needed."
-            )
-        }
+        #if os(iOS)
+            SetupFormFooterView {
+                SetupFooterText(
+                    "This Mac will host the local \(AppEnvironment.shared.appName) brain, so your iPhone or another Mac can talk to it directly — no cloud needed."
+                )
+            }
+        #else
+            SetupFooterView {
+                SetupFooterText(
+                    "This Mac will host the local \(AppEnvironment.shared.appName) brain, so your iPhone or another Mac can talk to it directly — no cloud needed."
+                )
+            }
+        #endif
     }
 
     private var localConnectionError: RealtimeServerFeature.TransitionFailure? {

@@ -13,7 +13,7 @@ struct SetupFooterLink: View {
     var body: some View {
         Link(destination: url) {
             Text(.init(title))
-                .multilineTextAlignment(SetupFooterStyle.textAlignment)
+                .multilineTextAlignment(.center)
                 #if os(iOS)
                     .font(.footnote)
                 #else
