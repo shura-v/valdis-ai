@@ -161,7 +161,8 @@ private extension ChatAudioFeatureRapidToggleTests {
                 withHistorySession: { _ in },
                 historySessionSnapshot: { nil },
                 updateInventory: { _, _ in },
-                refreshInventory: { _ in }
+                refreshInventory: { _ in },
+                ensurePersistentConnections: { }
             )
             dependencies.capabilityStoreDependency = CapabilityStoreDependency(
                 resolve: {
@@ -262,7 +263,8 @@ private extension ChatAudioFeatureRapidToggleTests {
                 withHistorySession: { _ in },
                 historySessionSnapshot: { nil },
                 updateInventory: { _, _ in },
-                refreshInventory: { _ in }
+                refreshInventory: { _ in },
+                ensurePersistentConnections: { }
             )
             dependencies.capabilityStoreDependency = CapabilityStoreDependency(
                 resolve: {

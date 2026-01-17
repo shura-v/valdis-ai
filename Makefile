@@ -10,7 +10,7 @@ space := $(empty) $(empty)
 comma := ,
 
 ifneq ($(filter test stest,$(MAKECMDGOALS)),)
-ARGS := $(filter-out test,$(MAKECMDGOALS))
+ARGS := $(filter-out test stest,$(MAKECMDGOALS))
 ifneq ($(strip $(ARGS)),)
 TESTS ?= $(subst $(space),$(comma),$(ARGS))
 endif
@@ -35,4 +35,4 @@ test:
 
 .PHONY: stest
 stest:
-	swift test $(if $(TESTS),--filter $(subst $(comma),|,$(TESTS)),)
+	swift test --disable-swift-testing $(if $(TESTS),--filter $(subst $(comma),|,$(TESTS)),)
