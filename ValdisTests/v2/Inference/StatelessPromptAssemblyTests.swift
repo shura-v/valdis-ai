@@ -206,6 +206,7 @@ private struct NoopEventEmitter: RealtimeEventEmitting {
     func sendMessageCreated(_ dto: MessageDTO, conversationId: UUID) async throws {}
     func sendMessageUpdated(_ dto: MessageDTO, conversationId: UUID) async throws {}
     func sendConversationStateChanged(_ dto: ConversationDTO) async {}
+    func sendConversationDeleted(conversationId: UUID) async {}
     func broadcastToAllConnections(_ event: any RealtimeEvent) async {}
     func sendError(msg: String, ws: WebSocket?, conversationId: UUID?, details: [String: String]) async {}
 }

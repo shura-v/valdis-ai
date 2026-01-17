@@ -634,11 +634,14 @@ private func makeSystem(
 
     let facet = LocalMessageFacetStub()
     let client = await facet.client()
+    let conversationsFacet = LocalConversationsFacetStub()
+    let conversationsClient = await conversationsFacet.client()
 
     let routes = RealtimeRoutes(
         storage: storage,
         realtimeDeps: realtimeDeps,
-        localMessageFacet: client
+        localMessageFacet: client,
+        localConversationsFacet: conversationsClient
     )
 
     return TestSystem(
@@ -719,6 +722,16 @@ private actor LocalMessageFacetStub {
 
     private func handleRegenerateTitle() -> ConversationTitleGenerator.RequestResult {
         regenerateTitleResult
+    }
+}
+
+private actor LocalConversationsFacetStub {
+    func client() -> LocalConversationsFacetClient {
+        LocalConversationsFacetClient(
+            create: { _, _ in },
+            edit: { _, _ in },
+            delete: { _ in }
+        )
     }
 }
 
@@ -805,6 +818,8 @@ private actor TestEventEmitter: RealtimeEventEmitting {
     func sendConversationStateChanged(_ dto: ConversationDTO) async {
         stateChanges.append(dto)
     }
+
+    func sendConversationDeleted(conversationId _: UUID) async {}
 
     func broadcastToAllConnections(_ event: any RealtimeEvent) async {
         if let lifecycle = event as? ProviderModelLifecycleEvent {
@@ -957,6 +972,15 @@ private func makeIntegrationSystem() async throws -> RealtimeInferenceTestSystem
         capabilitySessions: capabilitySessions,
         inferenceSessions: inferenceSessions
     )
+    let storageClient = StorageClient.live(storage: storage)
+    let localConversationsFacetActor = LocalConversationsFacet(
+        conversations: ConversationsClient.live(storageClient: storageClient),
+        messages: MessagesClient.live(repo: storage.messages),
+        tempHistory: storageClient.tempHistory,
+        eventEmitter: eventEmitter,
+        runtimeStore: runtimeStore,
+        dateProvider: .live
+    )
 
     let registryClient = CapabilitySessionRegistryClient.live(registry: registry)
 
@@ -981,7 +1005,8 @@ private func makeIntegrationSystem() async throws -> RealtimeInferenceTestSystem
     let routes = RealtimeRoutes(
         storage: storage,
         realtimeDeps: realtimeDeps,
-        localMessageFacet: .live(facet: localFacetActor)
+        localMessageFacet: .live(facet: localFacetActor),
+        localConversationsFacet: .live(facet: localConversationsFacetActor)
     )
 
     return RealtimeInferenceTestSystem(

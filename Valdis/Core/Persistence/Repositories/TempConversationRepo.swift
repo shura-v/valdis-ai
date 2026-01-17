@@ -1,8 +1,10 @@
 import Foundation
+import Logging
 import SwiftData
 
 @ModelActor
 actor TempConversationRepo {
+    private let logger = Logger(label: "TempConversationRepo")
     func create(_ snapshot: TempConversationSnapshot) async throws {
         let targetId = snapshot.id
         try modelContext.transaction {
@@ -22,11 +24,28 @@ actor TempConversationRepo {
             let fetch = FetchDescriptor<TempConversation>(predicate: #Predicate { $0.id == targetId })
             if let record = try modelContext.fetch(fetch).first {
                 modelContext.delete(record)
+                logger.info(
+                    "Temp conversation deleted",
+                    metadata: ["conversationId": .string(id.uuidString)]
+                )
             }
             if modelContext.hasChanges {
                 try modelContext.save()
             }
         }
+    }
+
+    func snapshot(_ id: UUID) async throws -> TempConversationSnapshot? {
+        let targetId = id
+        let fetch = FetchDescriptor<TempConversation>(predicate: #Predicate { $0.id == targetId })
+        let snapshot = try modelContext.fetch(fetch).first?.toSnapshot()
+        if snapshot == nil {
+            logger.info(
+                "Temp conversation snapshot missing",
+                metadata: ["conversationId": .string(id.uuidString)]
+            )
+        }
+        return snapshot
     }
 
     func listOrderedByActivity() async throws -> [TempConversationSnapshot] {
