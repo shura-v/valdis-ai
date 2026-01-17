@@ -91,7 +91,7 @@ struct SetupFormFooterView<Content: View>: View {
             content()
         }
         .frame(maxWidth: .infinity, alignment: .center)
-        .padding(.horizontal, 32)
+        .padding(.horizontal, 8)
         .padding(.bottom, 32)
     }
 }

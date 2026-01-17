@@ -16,6 +16,9 @@ protocol RealtimeEventEmitting: Sendable {
     func sendConversationStateChanged(
         _ dto: ConversationDTO
     ) async
+    func sendConversationDeleted(
+        conversationId: UUID
+    ) async
     func broadcastToAllConnections(
         _ event: any RealtimeEvent
     ) async
@@ -105,6 +108,14 @@ final class RealtimeEventEmitter: RealtimeEventEmitting {
     ) async {
         guard await shouldEmit() else { return }
         let event = ConversationUpdatedEvent(conversation_id: dto.id, conversation: dto)
+        await broadcast(event: event)
+    }
+
+    func sendConversationDeleted(
+        conversationId: UUID
+    ) async {
+        guard await shouldEmit() else { return }
+        let event = ConversationDeletedEvent(conversation_id: conversationId)
         await broadcast(event: event)
     }
 

@@ -26,7 +26,6 @@ struct RealValdisApp: App {
     @StateObject private var chatRootStore: StoreOf<ChatRootFeature>
     @StateObject private var serverSetupStore: StoreOf<ServerSetupFeature>
     @StateObject private var selectionFeatureStore: StoreOf<SelectionFeature>
-    @StateObject private var environmentCoordinator: AppEnvironmentCoordinator
     @StateObject private var featureFlags: FeatureFlags
     @StateObject private var capabilitySelectionStore: StoreOf<CapabilitySelectionFeature>
     @StateObject private var mainStore: StoreOf<MainFeature>
@@ -39,6 +38,8 @@ struct RealValdisApp: App {
     @StateObject private var sessionStateFeatureStore: StoreOf<SessionStateFeature>
     @StateObject private var capabilityStore: StoreOf<CapabilityStore>
     @StateObject private var alertStore: StoreOf<AlertFeature>
+    @StateObject private var realtimeServerStore: StoreOf<RealtimeServerFeature>
+    @StateObject private var reachabilityStore: StoreOf<ReachabilityFeature>
 
     private let selectionBootstrapper: SelectionBootstrapper
     private let appDependencies: AppDependencies
@@ -288,10 +289,17 @@ struct RealValdisApp: App {
 
             let messagesClient = MessagesClient.live(repo: storage.messages)
             let conversationsClient = ConversationsClient.live(storageClient: storageClient)
-            let conversationCommands = ConversationCommandsClient.live(
-                capabilitySessions: capabilitySessionsClient,
+            let localConversationsFacetActor = LocalConversationsFacet(
                 conversations: conversationsClient,
                 messages: messagesClient,
+                tempHistory: storageClient.tempHistory,
+                eventEmitter: eventEmitter,
+                runtimeStore: runtimeStore,
+                dateProvider: .live
+            )
+            let conversationCommands = ConversationCommandsClient.live(
+                capabilitySessions: capabilitySessionsClient,
+                localConversationsFacet: localConversationsFacetActor,
                 titleRegenerator: { id, force in
                     await localMessageFacetActor.regenerateTitle(
                         conversationId: id,
@@ -328,10 +336,14 @@ struct RealValdisApp: App {
                 realtimeBlocks: realtimeBlocksClient
             )
 
+            let localConversationsFacetClient = LocalConversationsFacetClient.live(
+                facet: localConversationsFacetActor
+            )
             let realtimeRoutes = RealtimeRoutes(
                 storage: storage,
                 realtimeDeps: realtimeDependencies,
-                localMessageFacet: .live(facet: localMessageFacetActor)
+                localMessageFacet: .live(facet: localMessageFacetActor),
+                localConversationsFacet: localConversationsFacetClient
             )
             let realtimeServerManager = RealtimeServerManager(routes: realtimeRoutes)
             let serverRunner = RealtimeServerRunner(
@@ -564,19 +576,34 @@ struct RealValdisApp: App {
             )
 
             let realtimeServerClient = RealtimeServerClient.live(runner: serverRunner)
+            let realtimeServerStore = Store(initialState: RealtimeServerFeature.State()) {
+                RealtimeServerFeature()
+            } withDependencies: {
+                $0.realtimeServerClient = realtimeServerClient
+                $0.appSettings = .live(store: appSettingsStore)
+                $0.appSettingsClient = .live(store: appSettingsStore)
+            }
+            _realtimeServerStore = StateObject(wrappedValue: realtimeServerStore)
+            Task {
+                await realtimeServerStore.send(.task).finish()
+            }
 
-            let environmentCoordinator = AppEnvironmentCoordinator(
-                realtimeServerClient: realtimeServerClient,
-                appSettingsStore: appSettingsStore
-            )
-            _environmentCoordinator = StateObject(wrappedValue: environmentCoordinator)
+            let reachabilityStore = Store(initialState: ReachabilityFeature.State()) {
+                ReachabilityFeature()
+            } withDependencies: {
+                resolvedDependencies.apply(to: &$0)
+            }
+            _reachabilityStore = StateObject(wrappedValue: reachabilityStore)
+            Task {
+                await reachabilityStore.send(.task).finish()
+            }
 
             let serverSetupStore = Store(initialState: ServerSetupFeature.State()) {
                 ServerSetupFeature()
             } withDependencies: {
                 $0.appSettings = .live(store: appSettingsStore)
                 $0.appSettingsClient = .live(store: appSettingsStore)
-                $0.realtimeServerStore = .live(store: environmentCoordinator.realtimeServerStore)
+                $0.realtimeServerStore = .live(store: realtimeServerStore)
             }
             _serverSetupStore = StateObject(wrappedValue: serverSetupStore)
 
@@ -691,10 +718,10 @@ struct RealValdisApp: App {
             }
         }
         .onAppear {
-            environmentCoordinator.handleAppear()
+            realtimeServerStore.send(.onAppear)
         }
         .onDisappear {
-            environmentCoordinator.handleDisappear()
+            realtimeServerStore.send(.onDisappear)
         }
         .modelContainer(modelContainer)
         .environmentObject(appSettingsStore)

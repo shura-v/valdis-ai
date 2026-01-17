@@ -6,6 +6,7 @@ final class RealtimeRoutes: @unchecked Sendable {
     private let storage: Storage
     private let realtime: RealtimeDependencies
     private let localMessageFacet: LocalMessageFacetClient
+    private let localConversationsFacet: LocalConversationsFacetClient
     private var realtimeContext: LlmRealtimeContext { realtime.context }
     private var eventEmitter: any RealtimeEventEmitting { realtime.context.eventEmitter }
     private var runtimeStore: ConversationRuntimeStore { realtime.context.runtimeStore }
@@ -26,11 +27,13 @@ final class RealtimeRoutes: @unchecked Sendable {
     init(
         storage: Storage,
         realtimeDeps: RealtimeDependencies,
-        localMessageFacet: LocalMessageFacetClient
+        localMessageFacet: LocalMessageFacetClient,
+        localConversationsFacet: LocalConversationsFacetClient
     ) {
         self.storage = storage
         self.realtime = realtimeDeps
         self.localMessageFacet = localMessageFacet
+        self.localConversationsFacet = localConversationsFacet
         registryEventsTask = Task { [weak self] in
             await self?.observeCapabilityRegistryEvents()
         }
@@ -880,7 +883,7 @@ final class RealtimeRoutes: @unchecked Sendable {
         do {
             let trimmed = event.title?.trimmingCharacters(in: .whitespacesAndNewlines)
             let normalized = (trimmed?.isEmpty == true) ? nil : trimmed
-            guard let snapshot = try await storage.conversations.rename(event.conversation_id, title: normalized) else {
+            guard let _ = try await storage.conversations.snapshot(event.conversation_id) else {
                 await emitError(
                     "Conversation not found",
                     ws: ws,
@@ -890,17 +893,7 @@ final class RealtimeRoutes: @unchecked Sendable {
                 )
                 return
             }
-            let dto = ConversationDTO(snapshot: snapshot)
-            let updated = ConversationUpdatedEvent(conversation_id: snapshot.id, conversation: dto)
-            try await ws.emit(
-                updated,
-                logger: logger,
-                metadata: [
-                    "clientId": .string(clientId.uuidString),
-                    "conversationId": .string(snapshot.id.uuidString)
-                ]
-            )
-            await eventEmitter.broadcastToAllConnections(updated)
+            try await localConversationsFacet.edit(event.conversation_id, normalized)
         } catch {
             await emitError(
                 "Failed to rename conversation",
@@ -923,38 +916,26 @@ final class RealtimeRoutes: @unchecked Sendable {
     ) async throws {
         do {
             let conversationId = event.conversation_id
-            // Step: Cancel any active inference before removing conversation data.
-            await runtimeStore.clearRuntime(conversationId: conversationId)
-
-            guard let snapshot = try await storage.conversations.delete(conversationId) else {
-                await emitError(
-                    "Conversation not found",
-                    ws: ws,
-                    clientId: clientId,
-                    conversationId: conversationId,
-                    details: ["conversation_id": conversationId.uuidString]
-                )
-                return
-            }
-            try await storage.messages.deleteConversation(snapshot.id)
-            let subscribers = await clientHub.subscribers(for: snapshot.id)
+            try await localConversationsFacet.delete(conversationId)
+            let subscribers = await clientHub.subscribers(for: conversationId)
             if subscribers.isEmpty == false {
                 for subscriber in subscribers {
                     _ = await clientHub.updateSubscription(clientId: subscriber, conversationId: nil)
                 }
             }
-            let deleted = ConversationDeletedEvent(conversation_id: snapshot.id)
-            try await ws.emit(
-                deleted,
-                logger: logger,
-                metadata: [
-                    "clientId": .string(clientId.uuidString),
-                    "conversationId": .string(snapshot.id.uuidString)
-                ]
-            )
-            await eventEmitter.broadcastToAllConnections(deleted)
             await MainActor.run { [weak self] in
-                _ = self?.processedItemRequestIDs.removeValue(forKey: snapshot.id)
+                _ = self?.processedItemRequestIDs.removeValue(forKey: conversationId)
+            }
+        } catch let error as LocalConversationsFacetError {
+            switch error {
+            case .conversationNotFound:
+                await emitError(
+                    "Conversation not found",
+                    ws: ws,
+                    clientId: clientId,
+                    conversationId: event.conversation_id,
+                    details: ["conversation_id": event.conversation_id.uuidString]
+                )
             }
         } catch {
             await emitError(

@@ -4,19 +4,6 @@ import SwiftUI
 
 struct ChatListView: View {
     @EnvironmentObject private var chatRootStore: StoreOf<ChatRootFeature>
-    private static let sortDescriptors: [SortDescriptor<Conversation>] = [
-        SortDescriptor(\Conversation.lastActivityAt, order: .reverse),
-        SortDescriptor(\Conversation.createdAt, order: .reverse)
-    ]
-
-    private static let predicate = #Predicate<Conversation> { !$0.isDeleted }
-    @Query(
-        filter: ChatListView.predicate,
-        sort: ChatListView.sortDescriptors
-    ) private var conversations: [Conversation]
-    @State private var renamingConversation: ConversationPresentation?
-    @State private var deletingConversation: ConversationPresentation?
-    @State private var selection: UUID?
 
     /// Callback для закрытия sidebar на iOS (опциональный)
     let onSidebarClose: (() -> Void)?
@@ -47,11 +34,19 @@ private struct ChatListTCARenderer: View {
         SortDescriptor(\Conversation.createdAt, order: .reverse)
     ]
 
-    private static let predicate = #Predicate<Conversation> { !$0.isDeleted }
+    private static let tempSortDescriptors: [SortDescriptor<TempConversation>] = [
+        SortDescriptor(\TempConversation.lastActivityAt, order: .reverse),
+        SortDescriptor(\TempConversation.createdAt, order: .reverse),
+        SortDescriptor(\TempConversation.id, order: .forward)
+    ]
+
+    private static let predicate = #Predicate<Conversation> { !$0.isSoftDeleted }
     @Query(
         filter: ChatListTCARenderer.predicate,
         sort: ChatListTCARenderer.sortDescriptors
     ) private var conversations: [Conversation]
+    @Query(sort: ChatListTCARenderer.tempSortDescriptors)
+    private var tempConversations: [TempConversation]
     @State private var renamingConversation: ConversationPresentation?
     @State private var deletingConversation: ConversationPresentation?
     @State private var selection: UUID?
@@ -75,11 +70,11 @@ private struct ChatListTCARenderer: View {
                 }
 
                 Group {
-                    if conversations.isEmpty {
+                    if mergedSnapshots.isEmpty {
                         loadingView(listStore: listStore)
                     } else {
                         listView(
-                            conversations: conversations,
+                            conversations: mergedSnapshots,
                             listStore: listStore,
                             conversationStore: conversationStore
                         )
@@ -139,7 +134,7 @@ private struct ChatListTCARenderer: View {
 
     @ViewBuilder
     private func listView(
-        conversations: [Conversation],
+        conversations: [ConversationSnapshot],
         listStore: StoreOf<ChatListFeature>,
         conversationStore: StoreOf<ChatConversationFeature>
     ) -> some View {
@@ -218,6 +213,13 @@ private struct ChatListTCARenderer: View {
                 .map(\.isManualTransportRetryInFlight)
                 .removeDuplicates()
         ) { isManualTransportRetryInFlight = $0 }
+    }
+
+    private var mergedSnapshots: [ConversationSnapshot] {
+        StorageConversationsClient.mergeConversations(
+            durable: conversations.map { $0.toSnapshot() },
+            temps: tempConversations.map { $0.toSnapshot() }
+        )
     }
 
     private func emptyState(

@@ -16,6 +16,7 @@ struct CapabilitySessionsClient: Sendable {
     var historySessionSnapshot: @Sendable () async -> HistorySession?
     var updateInventory: @Sendable (_ capability: Capability, _ inventory: [CapabilityInventoryItem]) async -> Void
     var refreshInventory: @Sendable (_ capability: Capability) async -> Void
+    var ensurePersistentConnections: @Sendable () async -> Void
 }
 
 extension CapabilitySessionsClient {
@@ -35,7 +36,8 @@ extension CapabilitySessionsClient {
         withHistorySession: { _ in },
         historySessionSnapshot: { nil },
         updateInventory: { _, _ in },
-        refreshInventory: { _ in }
+        refreshInventory: { _ in },
+        ensurePersistentConnections: { }
     )
 
     static let unimplemented = Self(
@@ -79,6 +81,9 @@ extension CapabilitySessionsClient {
         },
         refreshInventory: { capability in
             XCTFail("CapabilitySessionsClient.refreshInventory(\(capability)) is unimplemented")
+        },
+        ensurePersistentConnections: {
+            XCTFail("CapabilitySessionsClient.ensurePersistentConnections is unimplemented")
         }
     )
 
@@ -118,6 +123,9 @@ extension CapabilitySessionsClient {
             },
             refreshInventory: { capability in
                 await registry.refreshInventory(capability: capability)
+            },
+            ensurePersistentConnections: {
+                await registry.ensurePersistentConnections()
             }
         )
     }

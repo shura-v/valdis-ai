@@ -14,23 +14,29 @@ struct WelcomeView: View {
                 .ignoresSafeArea(edges: .bottom)
                 .opacity(0.5)
             VStack(spacing: 20) {
-                VStack(spacing: 0) {
-                    Text("🪷")
-                        .font(.system(size: 120))
+                VStack(spacing: 16) {
                     Text("Welcome to \(AppEnvironment.shared.appName)")
-                        .font(.system(size: 30, weight: .semibold))
+                        .font(.system(size: 24, weight: .semibold))
+
+                    Image("Family")
+                        .resizable()
+                        .scaledToFit()
+                        .frame(maxHeight: 300)
+                        .frame(maxWidth: .infinity, alignment: .center)
+                        .accessibilityHidden(true)
+
+                    Button(action: { store.send(.startInitialSetup) }) {
+                        Text("Start Setup")
+                            .font(.system(size: 14, weight: .bold))
+                            .padding(.horizontal, 28)
+                            .padding(.vertical, 14)
+                            .background(.white)
+                            .foregroundStyle(Color(red: 0x0D / 255, green: 0x5E / 255, blue: 0xA7 / 255))
+                            .clipShape(Capsule())
+                            .shadow(color: .black.opacity(0.12), radius: 12, y: 6)
+                    }
+                    .buttonStyle(.plain)
                 }
-                Button(action: { store.send(.startInitialSetup) }) {
-                    Text("Start Setup")
-                        .font(.system(size: 14, weight: .bold))
-                        .padding(.horizontal, 28)
-                        .padding(.vertical, 14)
-                        .background(.white)
-                        .foregroundStyle(Color(red: 0x0D / 255, green: 0x5E / 255, blue: 0xA7 / 255))
-                        .clipShape(Capsule())
-                        .shadow(color: .black.opacity(0.12), radius: 12, y: 6)
-                }
-                .buttonStyle(.plain)
             }
             .padding(.bottom, 48)
             .foregroundStyle(.white)

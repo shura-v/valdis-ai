@@ -147,7 +147,7 @@ struct ProviderSnapshot: Identifiable, Equatable, Sendable {
     }
 
     var requiresConnection: Bool { connectionType != .onDevice }
-    var requiresRealtime: Bool { kind == .serverBacked }
+    var requiresPersistentConnection: Bool { kind == .serverBacked }
 
     var providerKind: ProviderKind { kind }
 
