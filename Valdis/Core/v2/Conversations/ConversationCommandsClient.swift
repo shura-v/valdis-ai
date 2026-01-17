@@ -64,10 +64,8 @@ extension ConversationCommandsClient {
             delete: { id in
                 try await performWithSession(capabilitySessions: capabilitySessions) { session, state in
                     if state.conversationAuthority?.isServerBacked ?? true {
-                        if try await localConversationsFacet.deleteTempConversationIfPresent(id) {
-                            return
-                        }
                         guard let facet = await session.currentConversationsFacet() else { return }
+                        _ = try await localConversationsFacet.deleteTempConversationIfPresent(id)
                         try await facet.deleteConversation(id: id)
                         return
                     }
