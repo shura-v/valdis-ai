@@ -18,12 +18,21 @@ struct WelcomeView: View {
                     Text("Welcome to \(AppEnvironment.shared.appName)")
                         .font(.system(size: 24, weight: .semibold))
 
-                    Image("Family")
-                        .resizable()
-                        .scaledToFit()
-                        .frame(maxHeight: 300)
-                        .frame(maxWidth: .infinity, alignment: .center)
-                        .accessibilityHidden(true)
+                    ZStack(alignment: .bottom) {
+                        Ellipse()
+                            .fill(.black.opacity(0.1))
+                            .frame(height: 28)
+                            .frame(maxWidth: 500)
+                            .blur(radius: 6)
+                            .offset(y: 8)
+
+                        Image("Family")
+                            .resizable()
+                            .scaledToFit()
+                            .frame(maxHeight: 300)
+                            .frame(maxWidth: .infinity, alignment: .center)
+                            .accessibilityHidden(true)
+                    }
 
                     Button(action: { store.send(.startInitialSetup) }) {
                         Text("Start Setup")
