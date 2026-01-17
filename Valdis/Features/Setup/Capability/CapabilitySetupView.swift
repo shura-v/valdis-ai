@@ -348,10 +348,6 @@ extension CapabilitySetupView {
 
     fileprivate func title(for capability: Capability, providerKind: ProviderKind?) -> String {
         switch (capability, providerKind) {
-        case (.llm, .ollama):
-            return "Poke your llama"
-        case (.llm, .serverBacked):
-            return "Connect to your Mac"
         case (.llm, _):
             return "Poke your llama"
         case (.stt, _):

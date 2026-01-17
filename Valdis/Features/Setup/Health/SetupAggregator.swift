@@ -58,7 +58,9 @@ actor SetupAggregator {
         }
     }
 
-    func start() {}
+    func start() async {
+        await startTasksIfNeeded()
+    }
 
     func stop() {}
 
@@ -67,7 +69,14 @@ actor SetupAggregator {
     }
 
     func subscribe() -> AsyncStream<Snapshot> {
-        AsyncStream { continuation in
+        Task { [weak self] in
+            guard let self else { return }
+            await startTasksIfNeeded()
+            for kind in SetupHealthCheckKind.allCases {
+                await refresh(kind: kind)
+            }
+        }
+        return AsyncStream { continuation in
             let id = UUID()
             continuations[id] = continuation
             continuation.onTermination = { [weak self] _ in

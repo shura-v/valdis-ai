@@ -166,6 +166,39 @@ extension CapabilitySessionRegistry {
         }
     }
 
+    func ensurePersistentConnections() async {
+        for capability in Capability.allCases {
+            let state = await sessionStateRegistry.currentState(for: capability)
+            guard let provider = state.provider ?? selectedProvider(for: capability),
+                  provider.requiresPersistentConnection
+            else { continue }
+            if state.phase == .connected {
+                continue
+            }
+            await reconnectPersistentConnection(
+                capability: capability,
+                provider: provider
+            )
+        }
+    }
+
+    private func reconnectPersistentConnection(
+        capability: Capability,
+        provider: ProviderSnapshot
+    ) async {
+        switch capability {
+        case .llm:
+            await teardownLlmConnection(reason: .explicitReset, transitioningToNewProvider: true)
+            await createLlmSession(snapshot: provider)
+        case .stt:
+            await teardownSttConnection(reason: .explicitReset, transitioningToNewProvider: true)
+            await startSttConnection(snapshot: provider)
+        case .tts:
+            await teardownTtsConnection(reason: .explicitReset, transitioningToNewProvider: true)
+            await startTtsConnection(snapshot: provider)
+        }
+    }
+
     internal func resolveProvider(from record: RoleSelectionRecord?) async -> ProviderSnapshot? {
         guard
             let record,

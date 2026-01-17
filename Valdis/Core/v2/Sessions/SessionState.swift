@@ -9,7 +9,7 @@ struct SessionState: Equatable, Sendable {
     var supportedLanguages: [String]?
 
     var requiresConnection: Bool { provider?.requiresConnection ?? false }
-    var requiresRealtime: Bool { provider?.requiresRealtime ?? false }
+    var requiresPersistentConnection: Bool { provider?.requiresPersistentConnection ?? false }
     var providerKind: ProviderKind? { provider?.providerKind }
     var conversationAuthority: ConversationAuthority? { provider?.conversationAuthority }
 }

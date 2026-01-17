@@ -828,6 +828,8 @@ private actor RecordingEventEmitter: RealtimeEventEmitting {
         _ = dto
     }
 
+    func sendConversationDeleted(conversationId _: UUID) async {}
+
     func broadcastToAllConnections(
         _ event: any RealtimeEvent
     ) async {
@@ -866,6 +868,8 @@ private struct NoopEventEmitter: RealtimeEventEmitting {
     func sendConversationStateChanged(
         _ dto: ConversationDTO
     ) async {}
+
+    func sendConversationDeleted(conversationId: UUID) async {}
 
     func broadcastToAllConnections(
         _ event: any RealtimeEvent

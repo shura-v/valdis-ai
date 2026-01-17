@@ -19,6 +19,7 @@ struct StorageTempHistoryClient: Sendable {
     var markMessagesAcknowledged: @Sendable ([UUID]) async throws -> Void
     var deleteConversation: @Sendable (UUID) async throws -> Void
     var deleteMessage: @Sendable (UUID) async throws -> Void
+    var conversationSnapshot: @Sendable (UUID) async throws -> TempConversationSnapshot?
 }
 
 extension StorageTempHistoryClient {
@@ -50,6 +51,9 @@ extension StorageTempHistoryClient {
             },
             deleteMessage: { id in
                 try await storage.tempMessages.delete(id)
+            },
+            conversationSnapshot: { id in
+                try await storage.tempConversations.snapshot(id)
             }
         )
     }
@@ -81,7 +85,8 @@ extension StorageTempHistoryClient {
                 XCTFail("StorageTempHistoryClient.markMessagesAcknowledged is unimplemented")
             },
             deleteConversation: XCTestDynamicOverlay.unimplemented("StorageTempHistoryClient.deleteConversation"),
-            deleteMessage: XCTestDynamicOverlay.unimplemented("StorageTempHistoryClient.deleteMessage")
+            deleteMessage: XCTestDynamicOverlay.unimplemented("StorageTempHistoryClient.deleteMessage"),
+            conversationSnapshot: XCTestDynamicOverlay.unimplemented("StorageTempHistoryClient.conversationSnapshot")
         )
     }
 }

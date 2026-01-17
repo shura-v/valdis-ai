@@ -94,7 +94,7 @@ final class Conversation {
     var lastErrorMessage: String = ""
 
     /// Indicates whether the conversation has been soft-deleted locally.
-    var isDeleted: Bool = false
+    var isSoftDeleted: Bool = false
 
     var stateRaw: String = ConversationStateCase.idle.rawValue
     var stateErrorTypeRaw: String = ""
@@ -136,7 +136,7 @@ final class Conversation {
         lastActivityAt: Date = Date(),
         lastErrorMessage: String = "",
         state: ConversationState = .idle,
-        isDeleted: Bool = false
+        isSoftDeleted: Bool = false
     ) {
         self.id = id
         self.title = title
@@ -144,7 +144,7 @@ final class Conversation {
         self.lastActivityAt = lastActivityAt
         self.lastErrorMessage = lastErrorMessage
         self.state = state
-        self.isDeleted = isDeleted
+        self.isSoftDeleted = isSoftDeleted
     }
 
     func markActivity(at date: Date = Date()) {
@@ -189,7 +189,7 @@ extension Conversation {
             lastActivityAt: self.lastActivityAt,
             lastErrorMessage: self.lastErrorMessage,
             state: self.state,
-            isDeleted: self.isDeleted
+            isDeleted: self.isSoftDeleted
         )
     }
 }
@@ -203,9 +203,25 @@ extension ConversationSnapshot {
             lastActivityAt: lastActivityAt,
             lastErrorMessage: lastErrorMessage,
             state: state,
-            isDeleted: isDeleted
+            isSoftDeleted: isDeleted
         )
     }
+
+    var listDisplayTitle: String {
+        if let title = title?.trimmingCharacters(in: .whitespacesAndNewlines), title.isEmpty == false {
+            return title
+        }
+
+        let formatted = Self.fallbackDateFormatter.string(from: lastActivityAt)
+        return "New chat (\(formatted))"
+    }
+
+    private static let fallbackDateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "d MMMM HH:mm"
+        return formatter
+    }()
 }
 
 enum ConversationStateCase: String {
@@ -233,7 +249,7 @@ extension Conversation {
 
     private static let fallbackDateFormatter: DateFormatter = {
         let formatter = DateFormatter()
-        formatter.locale = .current
+        formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "d MMMM HH:mm"
         return formatter
     }()
