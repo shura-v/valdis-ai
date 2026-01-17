@@ -123,6 +123,7 @@ private final actor WhisperTranscriberRuntime {
     func startRecording(configuration: WhisperTranscriberClient.Configuration) async throws -> AsyncStream<
         TranscriptionEvent
     > {
+        try Task.checkCancellation()
         await stopRecording()
         let modelID = configuration.modelID
         let modelFolder = configuration.modelFolder
@@ -139,6 +140,7 @@ private final actor WhisperTranscriberRuntime {
         )
 
         let kit = try await WhisperKit(config)
+        try Task.checkCancellation()
         activeTranscriber = nil
         guard let tokenizer = kit.tokenizer else {
             throw CapabilityError(code: .tokenizerUnavailable)

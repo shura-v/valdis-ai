@@ -88,13 +88,28 @@ final class ChatAudioFeatureTests: XCTestCase {
     func testStopTappedCancelsTranscriptionStream() async throws {
         let (store, capability) = try await makeStreamingStore()
         store.exhaustivity = .off
-        await store.send(.recordButtonTapped)
+        await store.send(.recordButtonTapped) {
+            let intentID = UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
+            let sttChannel = $0.sttSnapshot.channels[.stt]
+            $0.recording.intentID = intentID
+            $0.recording.key = ChatAudioFeature.RecordingKey(
+                intentID: intentID,
+                sttChannel: sttChannel,
+                languageCode: $0.languageCode?.nonEmpty,
+                conversationID: nil
+            )
+            $0.isPreparing = true
+            $0.error = nil
+            $0.activeTranscriptionID = intentID
+            $0.pendingStartID = intentID
+        }
         store.exhaustivity = .on
         let transcriptionID = try XCTUnwrap(store.state.activeTranscriptionID)
 
         await store.send(.stopTapped) {
             $0.isSttSuppressedWhileTtsSpeaking = false
             $0.activeTranscriptionID = nil
+            $0.pendingStartID = nil
             $0.recording.intentID = nil
             $0.recording.key = nil
             $0.isPreparing = true
@@ -284,7 +299,7 @@ private extension ChatAudioFeatureTests {
                 setString: { _, _ in },
                 observeString: { _ in AsyncStream { $0.finish() } }
             )
-            dependencies.uuid = .incrementing
+            dependencies.uuid = .constant(UUID(uuidString: "00000000-0000-0000-0000-000000000001")!)
             dependencies.continuousClock = testClock
         }
 

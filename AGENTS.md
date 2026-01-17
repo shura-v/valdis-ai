@@ -19,6 +19,7 @@
 - **Access control.** Default to internal. Avoid `public`/`open`. Use `@testable import` in tests. Discuss exported APIs in review before widening visibility.
 - **Platforms.** Target **macOS 26** / **iOS 26** or newer (Foundation Models requirement). Do not use APIs deprecated before these.
 - **Tests.** Follow `docs/tests.md` for Swift 6 testing rules (concurrency, TCA clients, event streams, and checklists).
+- **Tests.** Run tests at your discretion when you think it is useful; prefer `xcodebuild`.
 - **Acceptance (global).** Build is clean; follows rules below; conforms to sections by role.
 - **Changelog.** Обновляй `docs/CHANGELOG.md` только после завершения задачи (задача = md-файл в `docs/tasks`) или если я явно попрошу; формат прежний: дата/время, заголовок, короткое описание, новые записи сверху.
 - Когда делаешь таску с чекбоксами и я говорю "commit", это значит что таска прошла ревью и её можно пометить как выполненную 
