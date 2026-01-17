@@ -71,12 +71,8 @@ extension OpenAICompatibleLlmCapability {
         request.httpMethod = "GET"
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "content-type")
-        if let referer = AppEnvironment.shared.siteURL.nonEmpty {
-            request.setValue(referer, forHTTPHeaderField: "HTTP-Referer")
-        }
-        if let appTitle = AppEnvironment.shared.appName.nonEmpty {
-            request.setValue(appTitle, forHTTPHeaderField: "X-Title")
-        }
+        request.setValue(AppEnvironment.shared.siteURL.absoluteString, forHTTPHeaderField: "HTTP-Referer")
+        request.setValue(AppEnvironment.shared.appName, forHTTPHeaderField: "X-Title")
 
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse else {
@@ -159,12 +155,8 @@ extension OpenAICompatibleLlmCapability {
         request.httpMethod = "GET"
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "content-type")
-        if let referer = AppEnvironment.shared.siteURL.nonEmpty {
-            request.setValue(referer, forHTTPHeaderField: "HTTP-Referer")
-        }
-        if let appTitle = AppEnvironment.shared.appName.nonEmpty {
-            request.setValue(appTitle, forHTTPHeaderField: "X-Title")
-        }
+        request.setValue(AppEnvironment.shared.siteURL.absoluteString, forHTTPHeaderField: "HTTP-Referer")
+        request.setValue(AppEnvironment.shared.appName, forHTTPHeaderField: "X-Title")
 
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse else {

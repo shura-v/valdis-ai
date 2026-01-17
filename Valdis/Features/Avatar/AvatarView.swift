@@ -66,7 +66,6 @@ import SwiftUI
         @State private var loadRetryNonce = 0
 
         var body: some View {
-            let activeAvatarName = control.avatarName ?? fallbackAvatarName
             ZStack {
                 if let loadError {
                     Text(loadError)
@@ -81,53 +80,7 @@ import SwiftUI
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                 } else {
-                    RealityView { content in
-                        do {
-                            content.camera = .virtual
-                            let entity = try await Entity(
-                                named: "\(activeAvatarName)/main",
-                                in: valdisRealityContentBundle
-                            )
-
-                            let container = Entity()
-                            container.addChild(entity)
-                            let anchor = makeWorldAnchor(with: container)
-                            let root = entity.children.first(where: { $0.name == "root" }) ?? entity
-
-                            let light = makeDefaultDirectionalLight(relativeTo: anchor)
-                            anchor.addChild(light)
-
-                            let camera = makeVirtualCamera(for: entity, relativeTo: anchor)
-                            anchor.addChild(camera)
-
-                            content.add(anchor)
-
-                            await MainActor.run {
-                                control.configure(with: root, transformTarget: container, profile: .default)
-                                control.applyDefaults(for: activeAvatarName)
-                                control.setSpeak(level: speakLevel)
-                                control.playAnimation(.idle)
-                            }
-                        } catch is CancellationError {
-                            logger.debug(
-                                "Avatar load cancelled",
-                                metadata: ["asset": "\(activeAvatarName)"]
-                            )
-                            await MainActor.run {
-                                guard loadRetryNonce < 3 else { return }
-                                loadRetryNonce += 1
-                            }
-                        } catch {
-                            await MainActor.run {
-                                logger.error(
-                                    "Failed to load avatar entity",
-                                    metadata: ["error": "\(error)", "asset": "\(activeAvatarName)"]
-                                )
-                                loadError = error.localizedDescription
-                            }
-                        }
-                    }
-                    .frame(alignment: .center)
+                    realityView
                 }
             }
             .id("\(activeAvatarName)-\(loadRetryNonce)")
@@ -143,6 +96,63 @@ import SwiftUI
         }
 
         // MARK: - RealityKit helpers
+        
+        private var activeAvatarName: String {
+            control.avatarName ?? fallbackAvatarName
+        }
+        
+        private var realityView: some View {
+            RealityView { content in
+                do {
+                    content.camera = .virtual
+                    let entity = try await Entity(
+                        named: "\(activeAvatarName)/main",
+                        in: valdisRealityContentBundle
+                    )
+
+                    let container = Entity()
+                    container.addChild(entity)
+                    let anchor = makeWorldAnchor(with: container)
+                    let root = entity.children.first(where: { $0.name == "root" }) ?? entity
+
+                    let light = makeDefaultDirectionalLight(relativeTo: anchor)
+                    anchor.addChild(light)
+
+                    let camera = makeVirtualCamera(for: entity, relativeTo: anchor)
+                    anchor.addChild(camera)
+
+                    content.add(anchor)
+
+                    await MainActor.run {
+                        control.configure(with: root, transformTarget: container, profile: .default)
+                        control.applyDefaults(for: activeAvatarName)
+                        control.setSpeak(level: speakLevel)
+                        control.playAnimation(.idle)
+                    }
+                } catch is CancellationError {
+                    logger.debug(
+                        "Avatar load cancelled",
+                        metadata: ["asset": "\(activeAvatarName)"]
+                    )
+                    await MainActor.run {
+                        guard loadRetryNonce < 3 else { return }
+                        loadRetryNonce += 1
+                    }
+                } catch {
+                    await MainActor.run {
+                        logger.error(
+                            "Failed to load avatar entity",
+                            metadata: ["error": "\(error)", "asset": "\(activeAvatarName)"]
+                        )
+                        loadError = error.localizedDescription
+                    }
+                }
+            } placeholder: {
+                ProgressView()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+        }
 
         private func makeWorldAnchor(with root: Entity) -> AnchorEntity {
             let anchor = AnchorEntity(world: .zero)

@@ -4,6 +4,8 @@
 //
 //  Created by Alexander Vlasov on 17. 8. 2025..
 //
+import Foundation
+
 
 enum ProviderDefaults {
     enum LLM {
@@ -38,7 +40,7 @@ enum ProviderDefaults {
             static let deepSeekBaseURL: String = "https://api.deepseek.com"
             static let grokBaseURL: String = "https://api.x.ai/v1"
             static let maxPromptTokens: Int = Ollama.maxPromptTokens
-            static let attributionURL: String = AppEnvironment.shared.siteURL
+            static let attributionURL: URL = AppEnvironment.shared.siteURL
             static let maxOutputTokens: Int = 5_000
 
             static func baseURL(for kind: String) -> String {
