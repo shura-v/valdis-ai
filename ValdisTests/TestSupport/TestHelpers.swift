@@ -75,7 +75,8 @@ extension StorageClient {
                 pendingMessages: { _ async throws in [] },
                 markMessagesAcknowledged: { _ async throws in },
                 deleteConversation: { _ async throws in },
-                deleteMessage: { _ async throws in }
+                deleteMessage: { _ async throws in },
+                conversationSnapshot: { _ async throws in nil }
             ),
             lastResource: .init(snapshot: { _ in nil })
         )
