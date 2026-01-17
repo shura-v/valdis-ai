@@ -12,7 +12,6 @@ import SwiftUI
 struct ServerBackedSetupView: View {
     private var store: StoreOf<ServerBackedSetupFeature>
     private let sessionState: SessionState?
-    @State private var isShowingPasswordHelp = false
 
     init(store: StoreOf<ServerBackedSetupFeature>, sessionState: SessionState?) {
         self.store = store
@@ -141,26 +140,19 @@ struct ServerBackedSetupView: View {
                     .accessibilityLabel("Clear password")
                 }
 
-                Button {
-                    isShowingPasswordHelp.toggle()
-                } label: {
-                    Image(systemName: "questionmark.circle.fill")
-                        .font(.title3)
-                        .symbolRenderingMode(.hierarchical)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Server password help")
-                .popover(isPresented: $isShowingPasswordHelp) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("If you set a password on your Mac server, copy that same password here.")
-                        Text("Leave empty when your server has no password.")
-                    }
-                    .padding(16)
-                    .frame(minWidth: 240)
+                HelpButton(accessibilityLabel: "Server password help") {
+                    passwordHelpContent
                 }
             }
         }
         .padding(.top, 4)
+    }
+
+    private var passwordHelpContent: some View {
+        Group {
+            Text("If you set a password on your Mac server, copy that same password here.")
+            Text("Leave empty when your server has no password.")
+        }
     }
 
     private var passwordBinding: Binding<String> {

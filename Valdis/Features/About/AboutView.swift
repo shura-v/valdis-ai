@@ -13,33 +13,18 @@ struct AboutView: View {
     }
 
     var body: some View {
-        Group {
-            family
+        VStack(spacing: 24) {
+            Family(
+                maxHeight: 280,
+                shadowColor: .gray.opacity(0.5),
+                shadowWidth: 400
+            )
             form
         }
         .padding(.top, 16)
         .padding(.bottom, 8)
         .task {
             info = await AboutInfo.make(appName: appName)
-        }
-    }
-
-    private var family: some View {
-        ZStack(alignment: .bottom) {
-            Ellipse()
-                .fill(.gray.opacity(0.12))
-                .frame(height: 28)
-                .frame(maxWidth: 500)
-                .blur(radius: 6)
-                .offset(y: 8)
-
-            Image("Family")
-                .resizable()
-                .scaledToFit()
-                .frame(maxHeight: 280)
-                .frame(maxWidth: .infinity, alignment: .center)
-                .padding(.horizontal, 32)
-                .accessibilityHidden(true)
         }
     }
 
