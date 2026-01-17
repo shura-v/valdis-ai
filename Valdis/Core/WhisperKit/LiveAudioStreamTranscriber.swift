@@ -63,6 +63,8 @@ actor LiveAudioStreamTranscriber {
             #"(?i)\bd\wm\w\s?(T|Т)\S*k\b"#, // DimaTorzok
             #"А\.Семкин"#,
             #"^\s*Thank you\.\s*$"#, // exact "Thank you."
+            #"^.зв$"#,
+            #"(?i)\bdСпасибо за просмотр\b"#
         ]
         return patterns.compactMap { try? NSRegularExpression(pattern: $0) }
     }()

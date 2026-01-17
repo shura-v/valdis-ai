@@ -65,6 +65,7 @@ extension ChatBannerContent {
     static func statusBannerContent(
         errorMessage: String?,
         isPreparing: Bool,
+        isPreparingLong: Bool,
         isRecording: Bool,
         isAssistantSpeaking: Bool,
         conversationState: ConversationState?
@@ -78,7 +79,9 @@ extension ChatBannerContent {
 
         if isPreparing {
             return .init(
-                message: "Initializing…",
+                message: isPreparingLong
+                    ? "Initializing… first-time setup — this may take a while. Waking up the llama 🦙🎧"
+                    : "Initializing…",
                 style: .status(color: .secondary)
             )
         }
@@ -143,12 +146,14 @@ extension ChatBannerContent {
     static func audioOnlyStatus(
         errorMessage: String?,
         isPreparing: Bool,
+        isPreparingLong: Bool,
         isRecording: Bool,
         isAssistantSpeaking: Bool
     ) -> ChatBannerContent? {
         statusBannerContent(
             errorMessage: errorMessage,
             isPreparing: isPreparing,
+            isPreparingLong: isPreparingLong,
             isRecording: isRecording,
             isAssistantSpeaking: isAssistantSpeaking,
             conversationState: nil
@@ -158,6 +163,7 @@ extension ChatBannerContent {
     static func fullStatus(
         errorMessage: String?,
         isPreparing: Bool,
+        isPreparingLong: Bool,
         isRecording: Bool,
         isAssistantSpeaking: Bool,
         conversationState: ConversationState?
@@ -165,6 +171,7 @@ extension ChatBannerContent {
         statusBannerContent(
             errorMessage: errorMessage,
             isPreparing: isPreparing,
+            isPreparingLong: isPreparingLong,
             isRecording: isRecording,
             isAssistantSpeaking: isAssistantSpeaking,
             conversationState: conversationState

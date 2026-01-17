@@ -8,6 +8,12 @@
 import Combine
 import ComposableArchitecture
 import SwiftUI
+#if canImport(AppKit)
+import AppKit
+#endif
+#if canImport(UIKit)
+import UIKit
+#endif
 
 struct MainView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -161,6 +167,12 @@ struct MainView: View {
                 }
             #endif
 
+            #if DEBUG
+                ToolbarItem(placement: .principal) {
+                    copyLogsButton
+                }
+            #endif
+
             ToolbarItemGroup(placement: .primaryAction) {
                 ChatSurfaceToggleButton(surface: chatSurfaceBinding)
                 HealthCheckButton(
@@ -192,6 +204,16 @@ struct MainView: View {
             }
         }
     }
+
+    #if DEBUG
+    private var copyLogsButton: some View {
+        Button(action: copyLogsToPasteboard) {
+            Image(systemName: "doc.on.doc")
+        }
+        .accessibilityLabel("Copy logs")
+        .help("Copy logs")
+    }
+    #endif
 
     // MARK: - Computed Properties
 
@@ -234,6 +256,19 @@ struct MainView: View {
             }
         #endif
     }
+
+    #if DEBUG
+    private func copyLogsToPasteboard() {
+        let text = LogCapture.shared.snapshot(maxLines: 1000)
+        #if os(iOS)
+        UIPasteboard.general.string = text
+        #elseif os(macOS)
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(text, forType: .string)
+        #endif
+    }
+    #endif
 
     // MARK: - Bindings
 

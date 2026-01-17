@@ -1,3 +1,9 @@
+## 2026-01-17 22:38 – Conversation facets and connectivity
+- Added local conversation facet handling with realtime delete/update emission and streamlined realtime routes.
+- Added reachability monitoring and persistent-session reconnects for server-backed providers.
+- Renamed conversation soft-delete flag, merged temp conversations into the list, and added fallback titles.
+- Refined setup/chat UI flows and added a debug log capture button.
+
 ## 2026-01-17 01:44 – Realtime session recovery tweaks
 - LLM handshake failures in server-backed mode now tear down and retry the session after the reconnect delay.
 - Session ensure now rechecks provider selection at the start/end and restarts when selection changes mid-flight.
