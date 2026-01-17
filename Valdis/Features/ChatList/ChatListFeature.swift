@@ -210,8 +210,19 @@ struct ChatListFeature {
                 }
 
             case let .deleteConfirmed(id):
+                let logger = self.logger
                 return .run { _ in
-                    try await conversationCommands.delete(id)
+                    do {
+                        try await conversationCommands.delete(id)
+                    } catch {
+                        logger.error(
+                            "conversation_delete_failed",
+                            metadata: [
+                                "conversationId": .string(id.uuidString),
+                                "error": .string(String(describing: error))
+                            ]
+                        )
+                    }
                 }
 
             case let .regenerateTitle(id):

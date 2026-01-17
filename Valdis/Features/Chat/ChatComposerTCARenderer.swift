@@ -45,7 +45,7 @@ struct ChatComposerTCARenderer: View {
 
         if let conversationId {
             _conversation = Query(
-                filter: #Predicate { $0.id == conversationId && $0.isDeleted == false }
+                filter: #Predicate { $0.id == conversationId && $0.isSoftDeleted == false }
             )
         } else {
             _conversation = Query(
