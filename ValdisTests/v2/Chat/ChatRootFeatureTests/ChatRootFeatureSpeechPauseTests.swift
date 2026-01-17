@@ -60,7 +60,6 @@ final class ChatRootFeatureSpeechPauseTests: XCTestCase {
             $0.speech.activeSynthesisID = secondID
             $0.speech.errorMessage = nil
         }
-        await store.skipReceivedActions()
         XCTAssertEqual(store.state.speech.activeSynthesisID, secondID)
         XCTAssertTrue(store.state.audio.isSttSuppressedWhileTtsSpeaking)
         await store.finish()
