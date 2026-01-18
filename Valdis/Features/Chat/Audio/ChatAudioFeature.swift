@@ -10,11 +10,18 @@ import AVFoundation
 struct ChatAudioFeature {
     @ObservableState
     struct State: Equatable {
+        enum MicrophoneStatus: Equatable {
+            case ok
+            case disconnected
+        }
+
         var sttSnapshot = SetupAggregator.Snapshot(channels: [:])
         var sessionState: SessionState?
 
         var recording = RecordingContext()
         var error: String?
+        var microphoneStatus: MicrophoneStatus = .ok
+        var microphoneStatusMessage: String?
         var isObserving = false
         var isPreparing = false
         var activeTranscriptionID: UUID?
@@ -46,6 +53,7 @@ struct ChatAudioFeature {
         case setupSnapshotUpdated(SetupAggregator.Snapshot)
         case sttSessionUpdated(SessionState)
         case languageUpdated(String?)
+        case audioInputEvent(WhisperTranscriberClient.AudioInputEvent)
         case recordButtonTapped
         case stopTapped
         case stopCompleted
@@ -72,7 +80,9 @@ struct ChatAudioFeature {
     @Dependency(\.storageClient) private var storageClient
     @Dependency(\.capabilityEvents) private var capabilityEvents
     @Dependency(\.uuid) private var uuid
+    @Dependency(\.whisperTranscriber) private var whisperTranscriber
     private let logger = Logger(label: "Chat.AudioFeature")
+    private let microphoneUnavailableMessage = "Microphone not available. Stop and start recording to retry."
 
     private enum CancelID: Hashable {
         case setupSnapshot
@@ -80,6 +90,8 @@ struct ChatAudioFeature {
         case transcription
         case language
         case appLifecycle
+        case audioInputEvents
+        case inputSuppression
     }
 
     var body: some ReducerOf<Self> {
@@ -94,7 +106,8 @@ struct ChatAudioFeature {
                     observeSetupSnapshot(),
                     observeSessionState(),
                     observeLanguage(),
-                    observeAppLifecycle()
+                    observeAppLifecycle(),
+                    observeAudioInputEvents()
                 )
 
             case .onDisappear:
@@ -104,7 +117,8 @@ struct ChatAudioFeature {
                     .cancel(id: CancelID.setupSnapshot),
                     .cancel(id: CancelID.session),
                     .cancel(id: CancelID.language),
-                    .cancel(id: CancelID.appLifecycle)
+                    .cancel(id: CancelID.appLifecycle),
+                    .cancel(id: CancelID.audioInputEvents)
                 )
 
             case let .setupSnapshotUpdated(snapshot):
@@ -118,9 +132,23 @@ struct ChatAudioFeature {
                 state.sessionState = sessionState
                 return updateRecordingKeyIfNeeded(&state)
 
-        case let .languageUpdated(language):
+            case let .languageUpdated(language):
                 state.languageCode = (language?.nonEmpty) ?? AppSettingsFeature.defaultLanguageCode()
                 return updateRecordingKeyIfNeeded(&state)
+
+            case let .audioInputEvent(event):
+                switch event {
+                case .available:
+                    state.microphoneStatus = .ok
+                    state.microphoneStatusMessage = nil
+                case .unavailable:
+                    state.microphoneStatus = .disconnected
+                    state.microphoneStatusMessage = microphoneUnavailableMessage
+                }
+                return updateInputSuppression(
+                    isSuppressedByTts: state.isSttSuppressedWhileTtsSpeaking,
+                    microphoneStatus: state.microphoneStatus
+                )
 
             case .recordButtonTapped:
                 guard state.isPreparing == false else {
@@ -339,12 +367,18 @@ struct ChatAudioFeature {
             case .pauseForPlayback:
                 guard state.isSttSuppressedWhileTtsSpeaking == false else { return .none }
                 state.isSttSuppressedWhileTtsSpeaking = true
-                return updateInputSuppression(true)
+                return updateInputSuppression(
+                    isSuppressedByTts: state.isSttSuppressedWhileTtsSpeaking,
+                    microphoneStatus: state.microphoneStatus
+                )
 
             case .resumeForPlayback:
                 guard state.isSttSuppressedWhileTtsSpeaking else { return .none }
                 state.isSttSuppressedWhileTtsSpeaking = false
-                return updateInputSuppression(false)
+                return updateInputSuppression(
+                    isSuppressedByTts: state.isSttSuppressedWhileTtsSpeaking,
+                    microphoneStatus: state.microphoneStatus
+                )
 
             }
         }
@@ -415,6 +449,17 @@ private extension ChatAudioFeature {
         #else
             return .none
         #endif
+    }
+
+    func observeAudioInputEvents() -> Effect<Action> {
+        .run { [whisperTranscriber] send in
+            let stream = await whisperTranscriber.audioInputEvents()
+            for await event in stream {
+                guard Task.isCancelled == false else { break }
+                await send(.audioInputEvent(event))
+            }
+        }
+        .cancellable(id: CancelID.audioInputEvents, cancelInFlight: true)
     }
 
     func updateRecordingKeyIfNeeded(
@@ -790,13 +835,23 @@ private extension ChatAudioFeature {
         #endif
     }
 
-    func updateInputSuppression(_ suppressed: Bool) -> Effect<Action> {
-        .run { _ in
-            if suppressed == false {
-                try? await Task.sleep(nanoseconds: 500_000_000)
+    func updateInputSuppression(
+        isSuppressedByTts: Bool,
+        microphoneStatus: State.MicrophoneStatus
+    ) -> Effect<Action> {
+        let shouldSuppress = isSuppressedByTts || microphoneStatus == .disconnected
+        return .run { _ in
+            if shouldSuppress == false {
+                do {
+                    try await Task.sleep(nanoseconds: 500_000_000)
+                } catch {
+                    return
+                }
             }
-            AudioInputSuppression.shared.setSuppressed(suppressed)
+            guard Task.isCancelled == false else { return }
+            AudioInputSuppression.shared.setSuppressed(shouldSuppress)
         }
+        .cancellable(id: CancelID.inputSuppression, cancelInFlight: true)
     }
 
     func cleanupMissingModelEffect(

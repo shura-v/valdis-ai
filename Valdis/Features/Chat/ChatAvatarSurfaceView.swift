@@ -8,6 +8,7 @@ struct ChatAvatarSurfaceView: View {
     var isRecording: Bool
     var isPreparing: Bool
     var errorMessage: String?
+    var statusMessage: String?
     var conversationState: ConversationState
     var isAssistantSpeaking: Bool
     var isPlaybackPaused: Bool
@@ -114,6 +115,7 @@ struct ChatAvatarSurfaceView: View {
 
     private var bannerContent: ChatBannerContent? {
         ChatBannerContent.fullStatus(
+            statusMessage: statusMessage,
             errorMessage: trimmedError,
             isPreparing: isPreparing,
             isPreparingLong: isPreparingLong,

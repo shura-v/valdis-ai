@@ -17,6 +17,7 @@ struct ChatConversationView: View {
     let onEdit: (MessageSnapshot) -> Void
     let historyPhase: ChatConversationFeature.State.HistoryPhase
     let audioErrorMessage: String?
+    let audioStatusMessage: String?
     let isAudioPreparing: Bool
     let isAudioRecording: Bool
     let isAssistantSpeaking: Bool
@@ -269,6 +270,7 @@ struct ChatConversationView: View {
 
     private var bannerContent: ChatBannerContent? {
         return ChatBannerContent.audioOnlyStatus(
+            statusMessage: audioStatusMessage,
             errorMessage: audioErrorMessage,
             isPreparing: isAudioPreparing,
             isPreparingLong: isPreparingLong,
