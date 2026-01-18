@@ -136,15 +136,12 @@ struct RealValdisApp: App {
             customizedPolicy.pingInterval = .seconds(5)
             let sessionPolicy = customizedPolicy
             let storageClient = StorageClient.live(storage: storage)
-            let realtimeBlocksRegistry = RealtimeBlocksRegistry()
-            let realtimeBlocksClient = RealtimeBlocksClient.live(registry: realtimeBlocksRegistry)
             let transportFactory = TransportFactory(
                 serverBackedRemote: { snapshot in
                     try ServerBackedWebSocketConnection(
                         snapshot: snapshot,
                         policy: sessionPolicy,
-                        keychain: .live,
-                        blocks: realtimeBlocksRegistry
+                        keychain: .live
                     )
                 },
                 serverBackedOnDevice: { snapshot in
@@ -184,8 +181,7 @@ struct RealValdisApp: App {
                 ttsFactory: ttsCapabilityFactory,
                 policy: sessionPolicy,
                 providerInstances: storageClient.providerInstances,
-                storageSelections: storageClient.selections,
-                realtimeBlocks: realtimeBlocksRegistry
+                storageSelections: storageClient.selections
             )
             Task {
                 await capabilitySessions.bootstrapObservers()
@@ -321,7 +317,6 @@ struct RealValdisApp: App {
                 $0.messages = messagesClient
                 $0.sessionPolicy = sessionPolicy
                 $0.uuid = .live
-                $0.realtimeBlocks = realtimeBlocksClient
             } operation: {
                 HistoryClient.live(logger: Logger(label: "App.HistoryClient"))
             }
@@ -333,8 +328,7 @@ struct RealValdisApp: App {
                 eventEmitter: eventEmitter,
                 dateProvider: .live,
                 capabilitySessions: capabilitySessionsClient,
-                inferenceSessions: inferenceSessionsClient,
-                realtimeBlocks: realtimeBlocksClient
+                inferenceSessions: inferenceSessionsClient
             )
 
             let localConversationsFacetClient = LocalConversationsFacetClient.live(
@@ -378,10 +372,7 @@ struct RealValdisApp: App {
                 }
             }
             _alertStore = StateObject(wrappedValue: alertStore)
-            let alertClient = AlertClient.live(
-                store: alertStore,
-                realtimeBlocksRegistry: realtimeBlocksRegistry
-            )
+            let alertClient = AlertClient.live(store: alertStore)
             var baseAppDependencies = AppDependencies(
                 capabilitySessions: capabilitySessionsClient,
                 inferenceSessions: inferenceSessionsClient,
@@ -405,7 +396,6 @@ struct RealValdisApp: App {
                 setupAggregator: .unimplemented,
                 appSettingsOpener: .live,
                 chatSelection: chatSelectionClient,
-                realtimeBlocks: realtimeBlocksClient,
                 alertClient: alertClient,
                 llmSettingsNavigator: llmSettingsNavigator
             )

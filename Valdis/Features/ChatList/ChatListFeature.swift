@@ -86,7 +86,6 @@ struct ChatListFeature {
     @Dependency(\.conversations) var conversations
     @Dependency(\.uuid) var uuid
     @Dependency(\.sessionPolicy) var sessionPolicy: SessionPolicy
-    @Dependency(\.realtimeBlocks) var realtimeBlocks
     @Dependency(\.continuousClock) var clock
 
     private let logger = Logger(label: "ChatListFeature")
@@ -386,22 +385,6 @@ struct ChatListFeature {
     ) -> Effect<Action> {
         guard state.shouldSyncConversations else { return .none }
         guard state.isTransportBlocked == false || state.isManualTransportRetryInFlight else { return .none }
-        guard let provider = state.sessionState?.provider else { return .none }
-        let realtimeBlocks = realtimeBlocks
-        let logger = logger
-        return .run { send in
-            let isBlocked = await realtimeBlocks.isBlockedConversationList()
-            guard isBlocked == false else {
-                logger.debug(
-                    "conversation_list_request_blocked",
-                    metadata: [
-                        "providerId": .string(provider.id.uuidString.lowercased()),
-                        "baseURL": .string(provider.baseURL)
-                    ]
-                )
-                return
-            }
-            await send(._startListRequest(forceLoadingState: forceLoadingState))
-        }
+        return .send(._startListRequest(forceLoadingState: forceLoadingState))
     }
 }

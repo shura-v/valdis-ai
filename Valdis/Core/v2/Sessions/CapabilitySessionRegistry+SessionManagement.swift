@@ -52,10 +52,6 @@ extension CapabilitySessionRegistry {
             previousEntry: previousLlmEntry
         )
         setSelectedProvider(provider, capability: capability)
-        await updateRealtimeBlocks(
-            capability: capability,
-            provider: provider
-        )
 
         try await ensureSession(for: capability)
 
@@ -241,11 +237,4 @@ extension CapabilitySessionRegistry {
         return entry.snapshot == snapshot
     }
 
-    internal func updateRealtimeBlocks(
-        capability: Capability,
-        provider: ProviderSnapshot?
-    ) async {
-        guard capability == .llm, let realtimeBlocks else { return }
-        await realtimeBlocks.updateSnapshot(provider)
-    }
 }
