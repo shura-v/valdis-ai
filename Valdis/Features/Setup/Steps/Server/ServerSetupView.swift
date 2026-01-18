@@ -63,9 +63,9 @@ struct ServerSetupView: View {
                 }
                 .animation(.easeInOut(duration: 0.2), value: store.connectionView.status)
             } footer: {
-                if store.isServerEnabled {
-                    VStack(alignment: .leading, spacing: 8) {
-                        footerTailscale
+                VStack(alignment: .leading, spacing: 8) {
+                    footerTailscale
+                    if store.isServerEnabled {
                         footerOther
                     }
                 }
@@ -86,25 +86,31 @@ struct ServerSetupView: View {
                 .font(.caption)
                 .fontWeight(.bold)
                 .foregroundStyle(.secondary)
+
             Text(
                 "We recommend Tailscale to access your \(AppEnvironment.shared.appName) server from your iPhone, iPad, or another Mac."
             )
             .foregroundStyle(.secondary)
+
             Text("Protect it with a zero-config VPN that’s secure, encrypted, and easy to use.")
                 .foregroundStyle(.secondary)
-            HStack(spacing: 8) {
-                Text(
-                    "Expose your local \(AppEnvironment.shared.appName) server via HTTPS with Tailscale Serve."
-                )
-                .foregroundStyle(.secondary)
-                Button {
-                    copyToPasteboard(store.remoteHelpCommand)
-                } label: {
-                    Image(systemName: "doc.on.doc")
+            
+            if store.isServerEnabled {
+                HStack(spacing: 8) {
+                    Text(
+                        "Expose your local \(AppEnvironment.shared.appName) server via HTTPS with Tailscale Serve."
+                    )
+                    .foregroundStyle(.secondary)
+                    Button {
+                        copyToPasteboard(store.remoteHelpCommand)
+                    } label: {
+                        Image(systemName: "doc.on.doc")
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Copy Tailscale serve command")
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Copy Tailscale serve command")
             }
+
             Link("Tailscale setup guide", destination: AppEnvironment.shared.tailscaleHelpLink)
                 .font(.footnote)
         }
@@ -212,7 +218,7 @@ struct ServerSetupView: View {
     private var serverPasswordHelpContent: some View {
         Group {
             Text("Optional. Adds an extra lock on top of Tailscale.")
-            Text("If your Tailscale network is private (only your devices), you can leave it empty.")
+            Text("If your network is private (only your devices), you can leave it empty.")
         }
     }
 

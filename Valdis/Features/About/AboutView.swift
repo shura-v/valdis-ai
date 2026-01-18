@@ -16,8 +16,7 @@ struct AboutView: View {
         VStack(spacing: 24) {
             Family(
                 maxHeight: 280,
-                shadowColor: .gray.opacity(0.5),
-                shadowWidth: 400
+                shadowColor: .gray.opacity(0.22)
             )
             form
         }
