@@ -10,10 +10,12 @@ enum RealtimeSessionEvent: Equatable, Sendable {
 struct RealtimeSessionDisconnection: Equatable, Sendable {
     var reason: String?
     var willRetry: Bool
+    var appError: AppError?
 
-    init(reason: String? = nil, willRetry: Bool) {
+    init(reason: String? = nil, willRetry: Bool, appError: AppError? = nil) {
         self.reason = reason
         self.willRetry = willRetry
+        self.appError = appError
     }
 }
 

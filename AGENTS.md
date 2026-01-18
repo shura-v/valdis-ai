@@ -12,6 +12,9 @@
 - Do NOT create new entities if you can reuse the old ones (i.e., avoid duplicating models/reducers/behaviors when an existing type can be extended; this is not a mandate to preserve stored values or “legacy” defaults).
 - **Client-first bias.** Optimize for the single end-user experience, even if it increases work on the local “server” process. Do not add extra guardrails or dedup layers “just in case” when the upstream contract already guarantees correctness; redundancy that hurts UX is forbidden.
 - **No business fallbacks without approval.** Never add silent/automatic fallbacks (auto-substitutions, default choices, or “best effort” overrides) for user-facing business data. If input is invalid or missing, surface an explicit error/warning. Any fallback requires explicit user approval.
+- **AppError policy.** Prefer `AppError` for new user-facing errors; UI shows `summary` + `recovery` only. Do not surface `NSError.localizedDescription` directly.
+- **AppError codes.** Use nested cases (`.realtime(.handshakeBadResponse)`, `.network(.timedOut)`, etc.). If a code is too broad, add a more specific nested case.
+- **NSError mapping.** Convert via `AppError.from(error, context:)` at the catch site when possible; keep `details` for diagnostics only.
 - Если добавляешь новую сущность — предпочитай новый файл вместо наращивания огромных, чтобы не терять контекст и не усложнять правки.
 - **Swift 6 baseline.** Enforce strict `Sendable`, actor isolation, modern concurrency.
 - **Patch etiquette.** Make the smallest diff; no refactors/renames/new files unless requested. Treat warnings as errors (`-warn-concurrency` clean). Prefer explicit types when the compiler reports ambiguity.

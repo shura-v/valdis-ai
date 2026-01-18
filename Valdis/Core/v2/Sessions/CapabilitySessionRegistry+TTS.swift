@@ -193,7 +193,8 @@ extension CapabilitySessionRegistry {
             state.failure = SessionFailure(
                 reason: nil,
                 message: error.localizedDescription,
-                occurredAt: .now
+                occurredAt: .now,
+                appError: nil
             )
         }
         await schedulePeriodicProbe(for: .tts, immediate: false)
@@ -232,7 +233,8 @@ extension CapabilitySessionRegistry {
             state.failure = SessionFailure(
                 reason: .networkLost,
                 message: error.localizedDescription,
-                occurredAt: .now
+                occurredAt: .now,
+                appError: nil
             )
         }
         await schedulePeriodicProbe(for: .tts, immediate: false)
@@ -263,7 +265,8 @@ extension CapabilitySessionRegistry {
             state.failure = SessionFailure(
                 reason: reason,
                 message: nil,
-                occurredAt: .now
+                occurredAt: .now,
+                appError: nil
             )
         }
         emitEvent(.willDisconnect(
