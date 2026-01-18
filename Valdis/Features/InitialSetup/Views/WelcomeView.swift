@@ -38,7 +38,7 @@ struct WelcomeView: View {
                 }
             }
             .foregroundStyle(.white)
-            .padding(.vertical, 24)
+            .padding(.vertical, 32)
             .padding(.horizontal, 24)
         }
     }
