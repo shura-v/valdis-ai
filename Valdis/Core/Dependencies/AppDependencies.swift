@@ -24,7 +24,6 @@ struct AppDependencies {
     var setupAggregator: SetupAggregatorClient
     let appSettingsOpener: AppSettingsOpener
     let chatSelection: ChatSelectionClient
-    let realtimeBlocks: RealtimeBlocksClient
     let alertClient: AlertClient
     let llmSettingsNavigator: LlmSettingsNavigator
     var sessionStateStoreDependency: SessionStateStoreDependency?
@@ -53,7 +52,6 @@ struct AppDependencies {
         values.appSettingsOpener = appSettingsOpener
         values.setupAggregator = setupAggregator
         values.chatSelection = chatSelection
-        values.realtimeBlocks = realtimeBlocks
         values.alertClient = alertClient
         values.llmSettingsNavigator = llmSettingsNavigator
         if let sessionStateStoreDependency {

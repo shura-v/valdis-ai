@@ -1,3 +1,8 @@
+## 2026-01-18 12:54 – Realtime block removal cleanup
+- Removed realtime block tracking and alerts so transports retry without block gates.
+- Updated STT installable test stub to create model folders for Whisper startup validation.
+- Aligned chat audio tests with the new playback suppression flow.
+
 ## 2026-01-17 22:38 – Conversation facets and connectivity
 - Added local conversation facet handling with realtime delete/update emission and streamlined realtime routes.
 - Added reachability monitoring and persistent-session reconnects for server-backed providers.

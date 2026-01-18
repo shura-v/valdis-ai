@@ -44,8 +44,7 @@ extension HistoryClient {
             messages: dependencies.messages,
             tempHistory: dependencies.storageClient.tempHistory,
             sessionPolicy: dependencies.sessionPolicy,
-            uuid: dependencies.uuid,
-            realtimeBlocks: dependencies.realtimeBlocks
+            uuid: dependencies.uuid
         )
         return Self(
             syncConversation: { conversationID in
@@ -78,7 +77,6 @@ private struct LiveDependencies {
     @Dependency(\.messages) var messages: MessagesClient
     @Dependency(\.sessionPolicy) var sessionPolicy: SessionPolicy
     @Dependency(\.uuid) var uuid: IdGenerator
-    @Dependency(\.realtimeBlocks) var realtimeBlocks: RealtimeBlocksClient
 }
 
 actor HistoryClientActor {
@@ -114,7 +112,6 @@ actor HistoryClientActor {
     let tempHistory: StorageTempHistoryClient
     let sessionPolicy: SessionPolicy
     let uuid: IdGenerator
-    let realtimeBlocks: RealtimeBlocksClient
     var inflightSyncTasks: [UUID: Task<HistorySyncResponseEvent, Swift.Error>] = [:]
     var lastProviderSnapshot: ProviderSnapshot?
     var lastProviderFingerprint: ProviderFingerprint?
@@ -134,8 +131,7 @@ actor HistoryClientActor {
         messages: MessagesClient,
         tempHistory: StorageTempHistoryClient,
         sessionPolicy: SessionPolicy,
-        uuid: IdGenerator,
-        realtimeBlocks: RealtimeBlocksClient = .noop
+        uuid: IdGenerator
     ) {
         self.logger = logger
         self.capabilitySessions = capabilitySessions
@@ -145,7 +141,6 @@ actor HistoryClientActor {
         self.tempHistory = tempHistory
         self.sessionPolicy = sessionPolicy
         self.uuid = uuid
-        self.realtimeBlocks = realtimeBlocks
     }
 
     deinit {
@@ -163,19 +158,6 @@ actor HistoryClientActor {
         guard let state = await resolveActiveHistoryState(conversationID: conversationID) else {
             await setConversationPhase(conversationID, .waitingForSession)
             return .skipped
-        }
-
-        if await realtimeBlocks.isBlockedHistory(conversationID) {
-            let error = HistorySyncError(
-                message: "Realtime transport blocked",
-                details: ["conversationId": conversationID.uuidString.lowercased()]
-            )
-            logger.debug(
-                "history_sync_skipped_transport_blocked",
-                metadata: providerMetadata(conversationID: conversationID, provider: state.provider)
-            )
-            await setConversationPhase(conversationID, .failed(error))
-            return .failed(error)
         }
 
         await ensureFingerprint(for: state.provider, conversationID: conversationID)

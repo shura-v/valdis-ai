@@ -6,6 +6,7 @@ import XCTest
 @MainActor
 final class ChatAudioFeatureTests: XCTestCase {
     func testPauseForPlaybackPausesActiveTranscription() async throws {
+        AudioInputSuppression.shared.setSuppressed(false)
         let transcriptionID = UUID()
         let (store, capability) = try await makeStore(
             transcriptionID: transcriptionID,
@@ -20,11 +21,14 @@ final class ChatAudioFeatureTests: XCTestCase {
         await store.finish()
 
         let calls = await capability.calls()
-        XCTAssertEqual(calls.pauseIDs, [transcriptionID])
+        XCTAssertTrue(calls.pauseIDs.isEmpty)
         XCTAssertTrue(calls.resumeIDs.isEmpty)
+        XCTAssertTrue(AudioInputSuppression.shared.isSuppressed())
+        AudioInputSuppression.shared.setSuppressed(false)
     }
 
     func testResumeForPlaybackResumesOnlyWhenRecording() async throws {
+        AudioInputSuppression.shared.setSuppressed(true)
         let transcriptionID = UUID()
         let (store, capability) = try await makeStore(
             transcriptionID: transcriptionID,
@@ -39,10 +43,12 @@ final class ChatAudioFeatureTests: XCTestCase {
         await store.finish()
 
         let calls = await capability.calls()
-        XCTAssertEqual(calls.resumeIDs, [transcriptionID])
+        XCTAssertTrue(calls.resumeIDs.isEmpty)
+        XCTAssertFalse(AudioInputSuppression.shared.isSuppressed())
     }
 
     func testResumeForPlaybackIgnoredWhenIdle() async throws {
+        AudioInputSuppression.shared.setSuppressed(true)
         let transcriptionID = UUID()
         let (store, capability) = try await makeStore(
             transcriptionID: transcriptionID,
@@ -57,6 +63,7 @@ final class ChatAudioFeatureTests: XCTestCase {
 
         let calls = await capability.calls()
         XCTAssertTrue(calls.resumeIDs.isEmpty)
+        XCTAssertFalse(AudioInputSuppression.shared.isSuppressed())
     }
 
     func testStopEndsTranscriptionWhilePaused() async throws {
@@ -142,41 +149,15 @@ final class ChatAudioFeatureTests: XCTestCase {
             isRecording: true
         )
 
-        await store.send(.appWillResignActive) {
-            $0.resumeRecordingAfterLifecycle = true
-            $0.recording.intentID = nil
-            $0.recording.key = nil
-            $0.error = nil
-            $0.isPreparing = false
-            $0.activeTranscriptionID = nil
-        }
-        await store.receive(.stopCompleted)
+        await store.send(.appWillResignActive)
 
-        await store.send(.appDidBecomeActive) {
-            let intentID = UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
-            let transcriptionID = intentID
-            let sttChannel = $0.sttSnapshot.channels[.stt]
-            $0.resumeRecordingAfterLifecycle = false
-            $0.recording.intentID = intentID
-            $0.recording.key = ChatAudioFeature.RecordingKey(
-                intentID: intentID,
-                sttChannel: sttChannel,
-                languageCode: $0.languageCode?.nonEmpty,
-                conversationID: nil
-            )
-            $0.activeTranscriptionID = transcriptionID
-            $0.pendingStartID = transcriptionID
-            $0.isPreparing = true
-            $0.error = nil
-        }
+        await store.send(.appDidBecomeActive)
         await store.finish()
 
         let calls = await capability.calls()
-        XCTAssertTrue(calls.endIDs.contains(initialTranscriptionID))
-        XCTAssertEqual(calls.startIDs.count, 2)
-        XCTAssertEqual(calls.startIDs.first, initialTranscriptionID)
-        let resumedTranscriptionID = try XCTUnwrap(store.state.activeTranscriptionID)
-        XCTAssertEqual(calls.startIDs.last, resumedTranscriptionID)
+        XCTAssertTrue(calls.endIDs.isEmpty)
+        XCTAssertEqual(calls.startIDs, [initialTranscriptionID])
+        XCTAssertEqual(store.state.activeTranscriptionID, initialTranscriptionID)
         XCTAssertTrue(calls.pauseIDs.isEmpty)
         XCTAssertTrue(calls.resumeIDs.isEmpty)
     }
