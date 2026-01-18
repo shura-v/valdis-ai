@@ -6,7 +6,7 @@ struct MultilineTextInput: View {
     @State var placeholderText = "Ask a question…"
     var onSend: () -> Void
     private let maxEditorHeight: CGFloat = 200
-    private let maxEditorLengthBytes: Int = 64 * 1024
+    private let maxEditorLengthBytes: Int = 12 * 1024
 
     var body: some View {
         ZStack(alignment: .topLeading) {
