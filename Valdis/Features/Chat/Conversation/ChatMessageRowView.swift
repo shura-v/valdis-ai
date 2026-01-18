@@ -23,7 +23,7 @@ struct ChatMessageRowView: View {
         #if os(iOS)
         let spacing: CGFloat = 12
         #else
-        let spacing: CGFloat = 4
+        let spacing: CGFloat = isAssistant ? 8 : 4
         #endif
         VStack(alignment: isAssistant ? .leading : .trailing, spacing: spacing) {
             messageContent

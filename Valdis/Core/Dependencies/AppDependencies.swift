@@ -21,6 +21,7 @@ struct AppDependencies {
     let serverBackedMessageFacet: ServerBackedMessageFacetClient
     let sessionPolicy: SessionPolicy
     let capabilityEvents: CapabilityEvents
+    let whisperTranscriber: WhisperTranscriberClient
     var setupAggregator: SetupAggregatorClient
     let appSettingsOpener: AppSettingsOpener
     let chatSelection: ChatSelectionClient
@@ -49,6 +50,7 @@ struct AppDependencies {
         values.serverBackedMessageFacet = serverBackedMessageFacet
         values.sessionPolicy = sessionPolicy
         values.capabilityEvents = capabilityEvents
+        values.whisperTranscriber = whisperTranscriber
         values.appSettingsOpener = appSettingsOpener
         values.setupAggregator = setupAggregator
         values.chatSelection = chatSelection

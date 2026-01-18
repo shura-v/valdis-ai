@@ -63,6 +63,7 @@ struct ChatBannerView: View {
 
 extension ChatBannerContent {
     static func statusBannerContent(
+        statusMessage: String?,
         errorMessage: String?,
         isPreparing: Bool,
         isPreparingLong: Bool,
@@ -73,6 +74,13 @@ extension ChatBannerContent {
         if let error = errorMessage?.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty {
             return .init(
                 message: error,
+                style: .status(color: .red)
+            )
+        }
+
+        if let status = statusMessage?.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty {
+            return .init(
+                message: status,
                 style: .status(color: .red)
             )
         }
@@ -144,6 +152,7 @@ extension ChatBannerContent {
     }
 
     static func audioOnlyStatus(
+        statusMessage: String?,
         errorMessage: String?,
         isPreparing: Bool,
         isPreparingLong: Bool,
@@ -151,6 +160,7 @@ extension ChatBannerContent {
         isAssistantSpeaking: Bool
     ) -> ChatBannerContent? {
         statusBannerContent(
+            statusMessage: statusMessage,
             errorMessage: errorMessage,
             isPreparing: isPreparing,
             isPreparingLong: isPreparingLong,
@@ -161,6 +171,7 @@ extension ChatBannerContent {
     }
 
     static func fullStatus(
+        statusMessage: String?,
         errorMessage: String?,
         isPreparing: Bool,
         isPreparingLong: Bool,
@@ -169,6 +180,7 @@ extension ChatBannerContent {
         conversationState: ConversationState?
     ) -> ChatBannerContent? {
         statusBannerContent(
+            statusMessage: statusMessage,
             errorMessage: errorMessage,
             isPreparing: isPreparing,
             isPreparingLong: isPreparingLong,

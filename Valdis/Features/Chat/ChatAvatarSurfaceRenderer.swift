@@ -65,6 +65,7 @@ struct ChatAvatarSurfaceRenderer: View {
             isRecording: audioStore.recording.isRecording,
             isPreparing: audioStore.isPreparing,
             errorMessage: audioStore.error,
+            statusMessage: audioStore.microphoneStatusMessage,
             conversationState: currentConversationState,
             isAssistantSpeaking: speechStatus == .speaking,
             isPlaybackPaused: isSpeechPaused,

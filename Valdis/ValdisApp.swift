@@ -308,6 +308,9 @@ struct RealValdisApp: App {
                 capabilitySessions: capabilitySessionsClient,
                 logger: Logger(label: "App.TextToSpeechClient")
             )
+            let whisperTranscriberClient = WhisperTranscriberClient.live(
+                logger: Logger(label: "App.WhisperTranscriberClient")
+            )
 
             let historyClient = withDependencies {
                 $0.capabilitySessions = capabilitySessionsClient
@@ -393,6 +396,7 @@ struct RealValdisApp: App {
                 serverBackedMessageFacet: serverBackedMessageFacetClient,
                 sessionPolicy: sessionPolicy,
                 capabilityEvents: capabilityEvents,
+                whisperTranscriber: whisperTranscriberClient,
                 setupAggregator: .unimplemented,
                 appSettingsOpener: .live,
                 chatSelection: chatSelectionClient,

@@ -107,6 +107,7 @@ struct ChatConversationTCARenderer: View {
         let speechState = speechStore.withState { ($0.status, $0.errorMessage) }
         let isAssistantSpeaking = speechState.0 == .speaking
         let audioError = audioStore.withState(\.error) ?? speechState.1
+        let audioStatusMessage = audioStore.withState(\.microphoneStatusMessage)
         let isAudioPreparing = audioStore.withState(\.isPreparing)
         let isAudioRecording = audioStore.withState(\.recording.isRecording)
 
@@ -129,6 +130,7 @@ struct ChatConversationTCARenderer: View {
             },
             historyPhase: historyPhase,
             audioErrorMessage: audioError,
+            audioStatusMessage: audioStatusMessage,
             isAudioPreparing: isAudioPreparing,
             isAudioRecording: isAudioRecording,
             isAssistantSpeaking: isAssistantSpeaking
