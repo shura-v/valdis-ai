@@ -80,7 +80,7 @@ extension ChatBannerContent {
         if isPreparing {
             return .init(
                 message: isPreparingLong
-                    ? "Initializing… first-time setup — this may take a while. Waking up the llama 🦙🎧"
+                    ? "Initializing… this may take a while. Waking up the llama 🦙🎧"
                     : "Initializing…",
                 style: .status(color: .secondary)
             )

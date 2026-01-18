@@ -1,39 +1,41 @@
 # App Review Information
 
 Valdis is a free app with no paywall and zero telemetry (no analytics, no crash reporting).
-Valdis is a native Swift AI assistant for macOS and iOS. The Mac app can run
-standalone, and optional iPhone<->Mac sync uses a WebSocket server running on
-the user's Mac.
 
-DEFAULTS
+Valdis is a native Swift AI assistant for macOS and iOS.
 
-- macOS: runs local Ollama by default.
-- iOS: uses the user's Mac as the backend by default.
+- macOS runs standalone (local Ollama by default).
+- On iOS, the default provider is “Your Mac” (the user’s Mac app backend) when available; users can switch to standalone/on-device or a cloud provider.
 
-APPLE FOUNDATION MODELS (ON-DEVICE)
+Privacy
 
-- If supported on the device, Valdis can use Apple Foundation Models on iPhone
-  (requires Apple Intelligence enabled in Settings).
-- This is optional; if not available, the app continues to work using the
-  selected backend/provider.
+- Zero telemetry: no analytics and no crash reporting.
+- On-device speech-to-text (WhisperKit). Audio is processed locally.
+- Optional cloud providers: used only if the user explicitly enables/selects a provider.
+  When enabled, user messages (and conversation context) are sent to the selected provider.
 
-SYNC
+Apple Foundation Models (on-device)
 
-- Sync is OFF by default.
-- When enabled, iPhone<->Mac sync uses a WebSocket server running on the user's Mac.
-- Users can connect over local network, VPN, or Tailscale; Tailscale is
-  recommended but not required.
+- If supported on the device, Valdis can use Apple Foundation Models on iPhone.
+- Requires Apple Intelligence enabled in Settings.
+- Optional; if not available, the app continues to work using the selected backend/provider.
 
-CLOUD PROVIDERS
+Sync
 
-- Optional. Used only if the user explicitly enables/selects a provider.
-- When enabled, user messages (and context) are sent to the selected provider.
+- Sync is enabled when using the “Your Mac” provider (iPhone ↔ Mac).
+- When enabled, sync uses a WebSocket server running on the user’s Mac.
+- Users can connect over local network, VPN, or Tailscale (recommended but not required).
 
-TESTING NOTES
+Background audio
 
-- The app can be used on a single device (Mac-only or iPhone-only). Cross-device
-  sync requires both devices.
+- When voice recording is active, Valdis keeps the audio session active so STT/TTS can continue in the background.
+- Users can stop recording to end background audio.
 
-DIAGNOSTICS
+Testing notes
 
-- Valdis -> About -> Copy diagnostics (version/build/device).
+- The app can be used on a single device (Mac-only or iPhone-only).
+- Cross-device sync requires both devices.
+
+Diagnostics
+
+- Valdis → About → Copy diagnostics (version/build/device).
