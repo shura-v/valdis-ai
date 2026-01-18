@@ -253,7 +253,7 @@ struct ChatRootFeature {
                    state.speech.status == .speaking,
                    state.audio.isSttSuppressedWhileTtsSpeaking == false,
                    case .transcriptionEvent(.started) = audioAction {
-                    playbackEffect = .send(.audio(.pauseForPlayback))
+                    playbackEffect = .none
                 } else {
                     playbackEffect = .none
                 }
@@ -265,11 +265,9 @@ struct ChatRootFeature {
                     guard shouldMuteDuringPlayback else { return .none }
                     switch speechAction {
                     case .ttsEvent(.started):
-                        guard state.audio.isSttSuppressedWhileTtsSpeaking == false else { return .none }
-                        return .send(.audio(.pauseForPlayback))
+                        return .none
                     case .ttsEvent(.failed), .playbackFinished, .playbackFailed, .stop:
-                        guard state.audio.isSttSuppressedWhileTtsSpeaking else { return .none }
-                        return .send(.audio(.resumeForPlayback))
+                        return .none
                     default:
                         return .none
                     }

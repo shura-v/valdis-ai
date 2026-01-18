@@ -3,6 +3,7 @@ import Foundation
 import Logging
 #if os(iOS)
 import UIKit
+import AVFoundation
 #endif
 
 @Reducer
@@ -149,20 +150,28 @@ struct ChatAudioFeature {
                 state.error = nil
                 state.isPreparing = true
                 let intentID = uuid.next()
+                let previousIntentID = state.recording.intentID
                 state.recording.intentID = intentID
                 state.recording.key = Self.makeRecordingKey(for: state)
                 let transcriptionID = uuid.next()
                 state.activeTranscriptionID = transcriptionID
                 state.pendingStartID = transcriptionID
                 let language = state.languageCode?.nonEmpty
-                return startRecording(
+                return .merge(
+                    updateAudioSessionForIntentChange(
+                        previousIntentID: previousIntentID,
+                        currentIntentID: state.recording.intentID
+                    ),
+                    startRecording(
                     sessionState: sessionState,
                     transcriptionID: transcriptionID,
                     languageCode: language
                 )
+                )
 
             case .stopTapped:
                 guard state.recording.isRecording else { return .none }
+                let previousIntentID = state.recording.intentID
                 state.recording.intentID = nil
                 logger.info(
                     "Transcription stop tapped",
@@ -176,7 +185,11 @@ struct ChatAudioFeature {
                 clearRecordingIntent(&state)
                 return .merge(
                     .cancel(id: CancelID.transcription),
-                    endTranscription(transcriptionID)
+                    endTranscription(transcriptionID),
+                    updateAudioSessionForIntentChange(
+                        previousIntentID: previousIntentID,
+                        currentIntentID: state.recording.intentID
+                    )
                 )
 
             case .stopCompleted:
@@ -220,12 +233,16 @@ struct ChatAudioFeature {
                     "Transcription finished event",
                     metadata: recordingMetadata(state: state, reason: "finished")
                 )
+                let previousIntentID = state.recording.intentID
                 state.activeTranscriptionID = nil
                 state.pendingStartID = nil
                 state.recording.intentID = nil
                 state.isPreparing = false
                 clearRecordingIntent(&state)
-                return .none
+                return updateAudioSessionForIntentChange(
+                    previousIntentID: previousIntentID,
+                    currentIntentID: state.recording.intentID
+                )
 
             case let .transcriptionEvent(.error(error)):
                 logger.warning(
@@ -233,19 +250,25 @@ struct ChatAudioFeature {
                     metadata: recordingMetadata(state: state, reason: "error", error: error.message)
                 )
                 let modelCleanupEffect = cleanupMissingModelEffect(error, state: state)
+                let previousIntentID = state.recording.intentID
                 state.recording.intentID = nil
                 state.error = error.message
                 state.isPreparing = false
                 state.activeTranscriptionID = nil
                 state.pendingStartID = nil
                 return .merge(
-                    modelCleanupEffect
+                    modelCleanupEffect,
+                    updateAudioSessionForIntentChange(
+                        previousIntentID: previousIntentID,
+                        currentIntentID: state.recording.intentID
+                    )
                 )
 
             case .transcriptionEvent:
                 return .none
 
             case .appWillResignActive:
+                guard state.recording.intentID == nil else { return .none }
                 return stopRecordingForLifecycle(&state)
 
             case .appDidBecomeActive:
@@ -277,21 +300,31 @@ struct ChatAudioFeature {
                 state.error = nil
                 state.isPreparing = true
                 let intentID = uuid.next()
+                let previousIntentID = state.recording.intentID
                 state.recording.intentID = intentID
                 state.recording.key = Self.makeRecordingKey(for: state)
                 guard let key = state.recording.key, key.intentID == intentID else {
                     state.isPreparing = false
                     state.recording.intentID = nil
-                    return .none
+                    return updateAudioSessionForIntentChange(
+                        previousIntentID: previousIntentID,
+                        currentIntentID: state.recording.intentID
+                    )
                 }
                 let transcriptionID = uuid.next()
                 state.activeTranscriptionID = transcriptionID
                 state.pendingStartID = transcriptionID
                 let language = state.languageCode?.nonEmpty
-                return startRecording(
-                    sessionState: sessionState,
-                    transcriptionID: transcriptionID,
-                    languageCode: language
+                return .merge(
+                    updateAudioSessionForIntentChange(
+                        previousIntentID: previousIntentID,
+                        currentIntentID: state.recording.intentID
+                    ),
+                    startRecording(
+                        sessionState: sessionState,
+                        transcriptionID: transcriptionID,
+                        languageCode: language
+                    )
                 )
 
             case let .delegate(.sendMessage(message)):
@@ -602,6 +635,7 @@ private extension ChatAudioFeature {
         _ state: inout State
     ) -> Effect<Action> {
         guard state.recording.isRecording else { return .none }
+        let previousIntentID = state.recording.intentID
         logger.info(
             "Stopping recording due to invalid state",
             metadata: recordingMetadata(state: state, reason: "invalidState")
@@ -614,7 +648,13 @@ private extension ChatAudioFeature {
         state.activeTranscriptionID = nil
         state.pendingStartID = nil
         clearRecordingIntent(&state)
-        return endTranscription(transcriptionID)
+        return .merge(
+            endTranscription(transcriptionID),
+            updateAudioSessionForIntentChange(
+                previousIntentID: previousIntentID,
+                currentIntentID: state.recording.intentID
+            )
+        )
     }
 
     static func makeRecordingKey(
@@ -644,6 +684,7 @@ private extension ChatAudioFeature {
 
     func stopRecordingForLifecycle(_ state: inout State) -> Effect<Action> {
         guard state.recording.isRecording else { return .none }
+        let previousIntentID = state.recording.intentID
         logger.info(
             "Stopping transcription due to app resigning active",
             metadata: recordingMetadata(state: state, reason: "lifecycle")
@@ -658,7 +699,11 @@ private extension ChatAudioFeature {
         clearRecordingIntent(&state)
         return .merge(
             .cancel(id: CancelID.transcription),
-            endTranscription(transcriptionID)
+            endTranscription(transcriptionID),
+            updateAudioSessionForIntentChange(
+                previousIntentID: previousIntentID,
+                currentIntentID: state.recording.intentID
+            )
         )
     }
 
@@ -708,6 +753,51 @@ private extension ChatAudioFeature {
 private extension ChatAudioFeature {
     enum RecordingPreparationError: Error {
         case missingModelSelection
+    }
+
+    func updateAudioSessionForIntentChange(
+        previousIntentID: UUID?,
+        currentIntentID: UUID?
+    ) -> Effect<Action> {
+        #if os(iOS)
+            guard (previousIntentID == nil) != (currentIntentID == nil) else { return .none }
+            let shouldActivate = currentIntentID != nil
+            return .run { [logger] _ in
+                await MainActor.run {
+                    let session = AVAudioSession.sharedInstance()
+                    do {
+                        if shouldActivate {
+                            try session.setCategory(
+                                .playAndRecord,
+                                mode: .voiceChat,
+                                options: [.defaultToSpeaker, .allowBluetoothHFP, .duckOthers]
+                            )
+                            try session.setActive(true, options: .notifyOthersOnDeactivation)
+                            logger.info(
+                                "Audio session activated",
+                                metadata: ["reason": .string("intentID")]
+                            )
+                        } else {
+                            try session.setActive(false, options: .notifyOthersOnDeactivation)
+                            logger.info(
+                                "Audio session deactivated",
+                                metadata: ["reason": .string("intentID")]
+                            )
+                        }
+                    } catch {
+                        logger.error(
+                            "Audio session update failed",
+                            metadata: [
+                                "reason": .string("intentID"),
+                                "error": .string(String(describing: error))
+                            ]
+                        )
+                    }
+                }
+            }
+        #else
+            .none
+        #endif
     }
 
     func cleanupMissingModelEffect(

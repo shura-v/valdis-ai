@@ -150,7 +150,7 @@ struct WhisperSetupView: View {
             Group {
                 Text(
                     .init(
-                        "Distilled models are English-only: 6x faster, much smaller, and more accurate."
+                        "Distilled models are English-only: 6x\u{00A0}faster, much smaller, and more accurate."
                     )
                 )
                 .foregroundStyle(.secondary)
