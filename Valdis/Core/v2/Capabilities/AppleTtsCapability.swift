@@ -396,7 +396,6 @@ private actor AppleTtsPlaybackRegistry {
             entry.playback.stop()
         }
         await entry.eventsTask.value
-        await deactivateAudioSessionIfNeeded()
         isPaused = false
     }
 
@@ -414,7 +413,6 @@ private actor AppleTtsPlaybackRegistry {
         else { return }
         activePlayback = nil
         isPaused = false
-        await deactivateAudioSessionIfNeeded()
     }
 
     private func emit(
@@ -422,22 +420,5 @@ private actor AppleTtsPlaybackRegistry {
         onEvent: @escaping @Sendable (TtsPlaybackStreamEvent) -> Void
     ) {
         onEvent(event)
-    }
-
-    private func deactivateAudioSessionIfNeeded() async {
-        #if os(iOS)
-            await MainActor.run {
-                let session = AVAudioSession.sharedInstance()
-                do {
-                    try session.setActive(false, options: [.notifyOthersOnDeactivation])
-                    logger.debug("Audio session deactivated after TTS playback")
-                } catch {
-                    logger.warning(
-                        "Failed to deactivate audio session after TTS playback",
-                        metadata: ["error": .string(String(describing: error))]
-                    )
-                }
-            }
-        #endif
     }
 }

@@ -264,32 +264,31 @@ private final actor WhisperTranscriberRuntime {
             reason: AVAudioSession.RouteChangeReason?,
             hasInput: Bool
         ) async {
-            let hasInputNow = hasInput
-            if reason == .oldDeviceUnavailable || hasInputNow == false {
-                do {
-                    try await Task.sleep(nanoseconds: 500_000_000)
-                } catch {
-                    return
-                }
-                let hasInputAfterDelay = AVAudioSession.sharedInstance().currentRoute.inputs.isEmpty == false
-                guard hasInputAfterDelay == false else {
-                    logger.debug(
-                        "Audio route recovered after change",
-                        metadata: ["reason": .string(reason.map { String(describing: $0) } ?? "unknown")]
-                    )
-                    return
-                }
-                guard let context = activeContext else { return }
-                logger.warning(
-                    "Audio route changed, stopping transcription",
+            logger.info(
+                "Audio route changed",
+                metadata: [
+                    "reason": .string(reason.map { String(describing: $0) } ?? "unknown"),
+                    "hasInput": .string("\(hasInput)")
+                ]
+            )
+
+            guard hasInput == false else { return }
+            do {
+                try await Task.sleep(nanoseconds: 500_000_000)
+            } catch {
+                return
+            }
+            let hasInputAfterDelay = AVAudioSession.sharedInstance().currentRoute.inputs.isEmpty == false
+            if hasInputAfterDelay {
+                logger.info(
+                    "Audio input recovered after route change",
                     metadata: ["reason": .string(reason.map { String(describing: $0) } ?? "unknown")]
                 )
-                let error = CapabilityError(
-                    code: .microphoneUnavailable,
-                    message: "Microphone disconnected."
+            } else {
+                logger.info(
+                    "Audio input still unavailable after route change",
+                    metadata: ["reason": .string(reason.map { String(describing: $0) } ?? "unknown")]
                 )
-                context.continuation.yield(.error(error))
-                await stopRecording()
             }
         }
     #endif

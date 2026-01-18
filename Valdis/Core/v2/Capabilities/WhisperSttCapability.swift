@@ -286,7 +286,7 @@ extension WhisperSttCapability {
         guard let modelURL = await installables.localURL(.stt, .whisper, modelID) else {
             throw CapabilityError(code: .modelNotInstalled)
         }
-        let modelFolder = resolveModelFolder(modelURL, modelID: modelID)
+        let modelFolder = try resolveModelFolder(modelURL, modelID: modelID)
         activeTranscriptionID = request.transcriptionID
         logger.info(
             "Starting Whisper transcription",
@@ -431,32 +431,69 @@ extension WhisperSttCapability {
         )
     }
 
-    fileprivate func resolveModelFolder(_ url: URL, modelID: String) -> URL {
+    fileprivate func resolveModelFolder(_ url: URL, modelID: String) throws -> URL {
         let fileManager = FileManager.default
+        logger.info(
+            "Resolving Whisper model folder",
+            metadata: [
+                "savedURL": .string(url.path),
+                "modelID": .string(modelID)
+            ]
+        )
         if url.lastPathComponent == modelID {
-            return ensureDirectory(url)
+            var isDirectory: ObjCBool = false
+            if fileManager.fileExists(atPath: url.path, isDirectory: &isDirectory),
+               isDirectory.boolValue {
+                logger.info(
+                    "Using saved model folder",
+                    metadata: ["modelFolder": .string(url.path)]
+                )
+                return url
+            }
+            logger.error(
+                "Saved model path is not a directory",
+                metadata: ["savedURL": .string(url.path)]
+            )
+            throw CapabilityError(
+                code: .modelNotInstalled,
+                message: "Model folder not found.",
+                details: ["savedURL": url.path]
+            )
         }
 
         let candidate = url.appendingPathComponent(modelID, isDirectory: true)
+        logger.info(
+            "Looking for model folder",
+            metadata: [
+                "candidate": .string(candidate.path),
+                "savedURL": .string(url.path)
+            ]
+        )
         var isDirectory: ObjCBool = false
         if fileManager.fileExists(atPath: candidate.path, isDirectory: &isDirectory),
            isDirectory.boolValue {
+            logger.info(
+                "Resolved model folder",
+                metadata: ["modelFolder": .string(candidate.path)]
+            )
             return candidate
         }
 
-        return ensureDirectory(url)
-    }
-
-    private func ensureDirectory(_ url: URL) -> URL {
-        if url.hasDirectoryPath {
-            return url
-        }
-        var isDirectory: ObjCBool = false
-        if FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory),
-           isDirectory.boolValue {
-            return url
-        }
-        return url.deletingLastPathComponent()
+        logger.error(
+            "Model folder missing",
+            metadata: [
+                "candidate": .string(candidate.path),
+                "savedURL": .string(url.path)
+            ]
+        )
+        throw CapabilityError(
+            code: .modelNotInstalled,
+            message: "Model folder not found.",
+            details: [
+                "savedURL": url.path,
+                "candidate": candidate.path
+            ]
+        )
     }
 
     fileprivate func consumeTranscription(
@@ -586,6 +623,7 @@ extension WhisperSttCapability.ModelService {
                 return STTModelSupport(defaultModel: defaultModel, supportedModels: supported)
             },
             download: { variant, useBackgroundSession, progress in
+                let logger = Logger(label: "Capabilities.WhisperSttCapability.Download")
                 let base = InstallableResource.modelFolder()
                 let location = try await WhisperKit.download(
                     variant: variant,
@@ -597,6 +635,14 @@ extension WhisperSttCapability.ModelService {
                         progress(fraction)
                     }
                 }
+                logger.info(
+                    "Whisper model downloaded",
+                    metadata: [
+                        "variant": .string(variant),
+                        "location": .string(location.path),
+                        "downloadBase": .string(base.path)
+                    ]
+                )
                 return location
             }
         )
