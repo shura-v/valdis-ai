@@ -11,8 +11,8 @@
 - UI copy для баннера: `Microphone not available. Stop and start recording to retry.`
 
 ## Задачи
-- [ ] Добавить `AudioInputEvent` и `audioInputEvents` в `WhisperTranscriberClient` + Runtime: таймер (общий для iOS/macOS), раз в секунду проверяет доступность input и публикует только при изменении состояния.
-- [ ] Удалить/отключить все текущие подписки на системные/WhisperKit события, связанные с доступностью input, чтобы осталась только таймерная реализация.
-- [ ] В `ChatAudioFeature` подписаться на stream, завести `microphoneStatus` (`.ok` / `.disconnected`) и связанный баннер‑текст.
-- [ ] При `.disconnected` включать `AudioInputSuppression` (soft‑mute), но не стопать/паузить активную запись; при `.ok` выключать suppression и скрывать баннер.
-- [ ] Действия пользователя (mic toggle / stop) работают без дополнительных требований.
+- [x] Добавить `AudioInputEvent` и `audioInputEvents` в `WhisperTranscriberClient` + Runtime: таймер (общий для iOS/macOS), раз в секунду проверяет доступность input и публикует только при изменении состояния.
+- [x] Удалить/отключить все текущие подписки на системные/WhisperKit события, связанные с доступностью input, чтобы осталась только таймерная реализация.
+- [x] В `ChatAudioFeature` подписаться на stream, завести `microphoneStatus` (`.ok` / `.disconnected`) и связанный баннер‑текст.
+- [x] При `.disconnected` включать `AudioInputSuppression` (soft‑mute), но не стопать/паузить активную запись; при `.ok` выключать suppression и скрывать баннер.
+- [x] Действия пользователя (mic toggle / stop) работают без дополнительных требований.
