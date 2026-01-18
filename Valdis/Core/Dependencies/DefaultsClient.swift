@@ -43,15 +43,13 @@ extension DefaultsClient {
 
 private enum DefaultsClientKey: DependencyKey {
     static let liveValue: DefaultsClient = {
-        let suiteName = UserDefaultsService.appGroupSuiteName
-
         return DefaultsClient(
             getBool: { key in
-                let suite = UserDefaults(suiteName: suiteName) ?? .standard
+                let suite = UserDefaults.standard
                 return suite.object(forKey: key.rawValue) != nil ? suite.bool(forKey: key.rawValue) : nil
             },
             setBool: { value, key in
-                let suite = UserDefaults(suiteName: suiteName) ?? .standard
+                let suite = UserDefaults.standard
                 if let value {
                     suite.set(value, forKey: key.rawValue)
                 } else {
@@ -62,7 +60,7 @@ private enum DefaultsClientKey: DependencyKey {
                 let rawKey = key.rawValue
                 return AsyncStream { continuation in
                     let read: @Sendable () -> Bool? = {
-                        let suite = UserDefaults(suiteName: suiteName) ?? .standard
+                        let suite = UserDefaults.standard
                         return suite.object(forKey: rawKey) != nil ? suite.bool(forKey: rawKey) : nil
                     }
                     continuation.yield(read())
@@ -80,11 +78,11 @@ private enum DefaultsClientKey: DependencyKey {
                 }
             },
             getInt: { key in
-                let suite = UserDefaults(suiteName: suiteName) ?? .standard
+                let suite = UserDefaults.standard
                 return suite.object(forKey: key.rawValue) != nil ? suite.integer(forKey: key.rawValue) : nil
             },
             setInt: { value, key in
-                let suite = UserDefaults(suiteName: suiteName) ?? .standard
+                let suite = UserDefaults.standard
                 if let value {
                     suite.set(value, forKey: key.rawValue)
                 } else {
@@ -95,7 +93,7 @@ private enum DefaultsClientKey: DependencyKey {
                 let rawKey = key.rawValue
                 return AsyncStream { continuation in
                     let read: @Sendable () -> Int? = {
-                        let suite = UserDefaults(suiteName: suiteName) ?? .standard
+                        let suite = UserDefaults.standard
                         return suite.object(forKey: rawKey) != nil ? suite.integer(forKey: rawKey) : nil
                     }
                     continuation.yield(read())
@@ -113,12 +111,12 @@ private enum DefaultsClientKey: DependencyKey {
                 }
             },
             getUUID: { key in
-                let suite = UserDefaults(suiteName: suiteName) ?? .standard
+                let suite = UserDefaults.standard
                 guard let string = suite.string(forKey: key.rawValue) else { return nil }
                 return UUID(uuidString: string)
             },
             setUUID: { value, key in
-                let suite = UserDefaults(suiteName: suiteName) ?? .standard
+                let suite = UserDefaults.standard
                 if let value {
                     suite.set(value.uuidString, forKey: key.rawValue)
                 } else {
@@ -129,7 +127,7 @@ private enum DefaultsClientKey: DependencyKey {
                 let rawKey = key.rawValue
                 return AsyncStream { continuation in
                     let read: @Sendable () -> UUID? = {
-                        let suite = UserDefaults(suiteName: suiteName) ?? .standard
+                        let suite = UserDefaults.standard
                         guard let string = suite.string(forKey: rawKey) else { return nil }
                         return UUID(uuidString: string)
                     }
@@ -148,11 +146,11 @@ private enum DefaultsClientKey: DependencyKey {
                 }
             },
             getString: { key in
-                let suite = UserDefaults(suiteName: suiteName) ?? .standard
+                let suite = UserDefaults.standard
                 return suite.string(forKey: key.rawValue)
             },
             setString: { value, key in
-                let suite = UserDefaults(suiteName: suiteName) ?? .standard
+                let suite = UserDefaults.standard
                 if let value {
                     suite.set(value, forKey: key.rawValue)
                 } else {
@@ -163,7 +161,7 @@ private enum DefaultsClientKey: DependencyKey {
                 let rawKey = key.rawValue
                 return AsyncStream { continuation in
                     let read: @Sendable () -> String? = {
-                        let suite = UserDefaults(suiteName: suiteName) ?? .standard
+                        let suite = UserDefaults.standard
                         return suite.string(forKey: rawKey)
                     }
                     continuation.yield(read())
