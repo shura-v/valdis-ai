@@ -59,7 +59,7 @@ final class ChatAudioFeatureTests: XCTestCase {
         XCTAssertTrue(calls.resumeIDs.isEmpty)
     }
 
-    func testStopClearsPausedFlag() async throws {
+    func testStopEndsTranscriptionWhilePaused() async throws {
         let transcriptionID = UUID()
         let (store, capability) = try await makeStore(
             transcriptionID: transcriptionID,
@@ -68,7 +68,6 @@ final class ChatAudioFeatureTests: XCTestCase {
         )
 
         await store.send(.stopTapped) {
-            $0.isSttSuppressedWhileTtsSpeaking = false
             $0.activeTranscriptionID = nil
             $0.recording.intentID = nil
             $0.recording.key = nil
@@ -107,7 +106,6 @@ final class ChatAudioFeatureTests: XCTestCase {
         let transcriptionID = try XCTUnwrap(store.state.activeTranscriptionID)
 
         await store.send(.stopTapped) {
-            $0.isSttSuppressedWhileTtsSpeaking = false
             $0.activeTranscriptionID = nil
             $0.pendingStartID = nil
             $0.recording.intentID = nil
@@ -150,7 +148,6 @@ final class ChatAudioFeatureTests: XCTestCase {
             $0.recording.key = nil
             $0.error = nil
             $0.isPreparing = false
-            $0.isSttSuppressedWhileTtsSpeaking = false
             $0.activeTranscriptionID = nil
         }
         await store.receive(.stopCompleted)
@@ -171,7 +168,6 @@ final class ChatAudioFeatureTests: XCTestCase {
             $0.pendingStartID = transcriptionID
             $0.isPreparing = true
             $0.error = nil
-            $0.isSttSuppressedWhileTtsSpeaking = false
         }
         await store.finish()
 

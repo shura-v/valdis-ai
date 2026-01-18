@@ -57,20 +57,6 @@ struct TTSSelectionFeature {
             }
         }
 
-        @discardableResult
-        mutating func coerceSelections() -> Bool {
-            guard voices.isEmpty == false else { return false }
-
-            let availableVoices = voicesForSelectedLanguage
-            let fallbackVoice = availableVoices.first ?? voices.first
-            if selectedVoiceID == nil, let fallbackVoice {
-                selectedVoiceID = fallbackVoice.id
-                return true
-            }
-
-            return false
-        }
-
         static func baseLanguageCode(_ code: String) -> String {
             let lower = code.lowercased()
             if let dash = lower.firstIndex(of: "-") { return String(lower[..<dash]) }
@@ -85,7 +71,6 @@ struct TTSSelectionFeature {
     }
 
     enum Action: Equatable {
-        case task
         case sessionStateUpdated(SessionState)
         case capabilityEntryUpdated(CapabilityStore.State.Entry)
         case sharedLanguageUpdated(String?)

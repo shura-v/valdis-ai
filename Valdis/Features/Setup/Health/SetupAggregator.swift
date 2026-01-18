@@ -329,7 +329,7 @@ private extension SetupAggregator {
             resourceID: resourceID,
             in: session.inventory
         ) else {
-            return (.missing("Transcription model unavailable"), resourceID)
+            return (.missing("Transcription model unavailable."), resourceID)
         }
         if let mismatch = languageMismatchStatus(
             languageCode: languageCode,
@@ -344,7 +344,7 @@ private extension SetupAggregator {
             resourceID: resourceID
         )
         if installed == false {
-            return (.missing("Model not installed"), resourceID)
+            return (.missing("STT model not installed."), resourceID)
         }
         return (.ok, resourceID)
     }
