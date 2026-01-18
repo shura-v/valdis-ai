@@ -479,11 +479,7 @@ extension WhisperSttCapability {
         transcriptionID: UUID
     ) async -> Bool {
         switch event {
-        case .transcriptedSegments(let snapshot):
-            let text = snapshot.text.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard Self.shouldIgnoreWhisperTranscript(text) == false else {
-                return true
-            }
+        case .transcriptedSegments:
             let payload = SttTranscriptionStreamEvent(
                 transcriptionID: transcriptionID,
                 event: event
@@ -573,69 +569,6 @@ extension WhisperSttCapability {
         return RealtimeErrorPayload(message: message, details: details)
     }
 
-}
-
-private extension WhisperSttCapability {
-    static func shouldIgnoreWhisperTranscript(_ text: String) -> Bool {
-        if isBracketedServiceNote(text) {
-            return true
-        }
-        guard let body = removingTrailingEllipsis(from: text) else {
-            return false
-        }
-        return isSingleSentence(body)
-    }
-
-    static func isBracketedServiceNote(_ text: String) -> Bool {
-        guard let first = text.first, let last = text.last else { return false }
-        return first == "[" && last == "]"
-    }
-
-    static func removingTrailingEllipsis(from text: String) -> String? {
-        if text.hasSuffix("\u{2026}") {
-            return String(text.dropLast())
-        }
-        if text.hasSuffix("...") {
-            return String(text.dropLast(3))
-        }
-        return nil
-    }
-
-    static func isSingleSentence(_ text: String) -> Bool {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmed.isEmpty == false else { return true }
-        return containsNonEllipsisSentenceTerminator(trimmed) == false
-    }
-
-    static func containsNonEllipsisSentenceTerminator(_ text: String) -> Bool {
-        let characters = Array(text)
-        var index = 0
-        while index < characters.count {
-            let character = characters[index]
-            if character == "!" || character == "?" {
-                return true
-            }
-            if character == "." {
-                var dotCount = 1
-                var nextIndex = index + 1
-                while nextIndex < characters.count, characters[nextIndex] == "." {
-                    dotCount += 1
-                    nextIndex += 1
-                }
-                if dotCount == 1 {
-                    return true
-                }
-                index = nextIndex
-                continue
-            }
-            if character == "\u{2026}" {
-                index += 1
-                continue
-            }
-            index += 1
-        }
-        return false
-    }
 }
 
 extension WhisperSttCapability.ModelService {

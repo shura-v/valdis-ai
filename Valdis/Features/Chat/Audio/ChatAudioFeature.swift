@@ -170,7 +170,6 @@ struct ChatAudioFeature {
                 )
                 state.error = nil
                 state.isPreparing = true
-                state.isSttSuppressedWhileTtsSpeaking = false
                 let transcriptionID = state.activeTranscriptionID ?? state.pendingStartID
                 state.activeTranscriptionID = nil
                 state.pendingStartID = nil
@@ -203,6 +202,16 @@ struct ChatAudioFeature {
                 guard message.isEmpty == false else {
                     return .none
                 }
+                guard TranscriptFilter.shouldDrop(message) == false else {
+                    logger.info(
+                        "Transcript dropped by filter",
+                        metadata: [
+                            "length": .string("\(message.count)"),
+                            "preview": .string(String(message.prefix(48)))
+                        ]
+                    )
+                    return .none
+                }
                 state.lastTranscriptMessage = message
                 return .send(.delegate(.sendMessage(message)))
 
@@ -229,7 +238,6 @@ struct ChatAudioFeature {
                 state.isPreparing = false
                 state.activeTranscriptionID = nil
                 state.pendingStartID = nil
-                state.isSttSuppressedWhileTtsSpeaking = false
                 return .merge(
                     modelCleanupEffect
                 )
@@ -268,7 +276,6 @@ struct ChatAudioFeature {
                 }
                 state.error = nil
                 state.isPreparing = true
-                state.isSttSuppressedWhileTtsSpeaking = false
                 let intentID = uuid.next()
                 state.recording.intentID = intentID
                 state.recording.key = Self.makeRecordingKey(for: state)
@@ -420,7 +427,6 @@ private extension ChatAudioFeature {
         state.pendingStartID = newTranscriptionID
         state.error = nil
         state.isPreparing = true
-        state.isSttSuppressedWhileTtsSpeaking = false
 
         return .merge(
             .cancel(id: CancelID.transcription),
@@ -634,7 +640,6 @@ private extension ChatAudioFeature {
     func clearRecordingIntent(_ state: inout State) {
         state.recording.intentID = nil
         state.recording.key = nil
-        state.isSttSuppressedWhileTtsSpeaking = false
     }
 
     func stopRecordingForLifecycle(_ state: inout State) -> Effect<Action> {
@@ -648,7 +653,6 @@ private extension ChatAudioFeature {
         state.recording.intentID = nil
         state.error = nil
         state.isPreparing = false
-        state.isSttSuppressedWhileTtsSpeaking = false
         state.activeTranscriptionID = nil
         state.pendingStartID = nil
         clearRecordingIntent(&state)

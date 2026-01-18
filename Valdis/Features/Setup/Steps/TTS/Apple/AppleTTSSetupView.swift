@@ -35,9 +35,6 @@ struct AppleTTSSetupView: View {
         )
 
         return content
-            .task {
-                await store.send(.task).finish()
-            }
             .task(id: capabilityEntry) {
                 await store.send(.capabilityEntryUpdated(capabilityEntry)).finish()
             }

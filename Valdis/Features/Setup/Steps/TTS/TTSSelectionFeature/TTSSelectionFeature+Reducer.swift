@@ -5,9 +5,6 @@ import Logging
 extension TTSSelectionFeature {
     func reduce(into state: inout State, action: Action) -> Effect<Action> {
         switch action {
-        case .task:
-            return .none
-    
         case let .sessionStateUpdated(sessionState):
             state.sessionState = sessionState
             let voices = sessionState.inventory.compactMap(\.voice)
@@ -80,7 +77,7 @@ extension TTSSelectionFeature {
             let previousInstanceId = state.instanceId
             let selection = entry.selection
             let nextInstanceId = selection?.instanceId
-            var postSelectionEffects: [Effect<Action>] = []
+            let postSelectionEffects: [Effect<Action>] = []
     
             state.provider = entry.provider
             state.instanceId = nextInstanceId
@@ -96,13 +93,6 @@ extension TTSSelectionFeature {
                 state.selectedVoiceID = nil
             }
 
-            if state.voices.isEmpty == false {
-                let didMutate = state.coerceSelections()
-                if didMutate {
-                    postSelectionEffects.append(.send(.applySelection))
-                }
-            }
-    
             state.error = nil
             if previousInstanceId != nextInstanceId {
                 state.voices = []
@@ -176,6 +166,12 @@ extension TTSSelectionFeature {
                 let provider = state.provider,
                 let voiceId = state.selectedVoiceID
             else {
+                if state.selectedVoiceID == nil,
+                   let defaultVoice = state.voicesForSelectedLanguage.first ?? state.voices.first {
+                    state.selectedVoiceID = defaultVoice.id
+                    state.isSelectionValid = state.hasValidSelection
+                    effects.append(.send(.applySelection))
+                }
                 return .merge(effects)
             }
 
@@ -278,7 +274,6 @@ extension TTSSelectionFeature {
                 guard state.instanceId == voices.instanceId else { return .none }
                 state.voices = voices.items
                 state.isBusy = false
-                let didMutate = state.coerceSelections()
                 state.isSelectionValid = state.hasValidSelection
                 logger.debug(
                     "tts_voices_updated",
@@ -287,9 +282,7 @@ extension TTSSelectionFeature {
                         "isBusy": .string(state.isBusy.description)
                     ]
                 )
-                var effects: [Effect<Action>] = [.send(.validateSelection)]
-                if didMutate { effects.append(.send(.applySelection)) }
-                return .merge(effects)
+                return .send(.validateSelection)
     
             case let .voicePersisted(voice):
                 guard state.instanceId == voice.instanceId else { return .none }

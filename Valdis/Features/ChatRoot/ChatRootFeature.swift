@@ -247,8 +247,17 @@ struct ChatRootFeature {
                     updateIdleTimer(state: state)
                 )
 
-            case .audio:
-                return updateIdleTimer(state: state)
+            case let .audio(audioAction):
+                let playbackEffect: Effect<Action>
+                if sttDeafDuringPlaybackEnabled,
+                   state.speech.status == .speaking,
+                   state.audio.isSttSuppressedWhileTtsSpeaking == false,
+                   case .transcriptionEvent(.started) = audioAction {
+                    playbackEffect = .send(.audio(.pauseForPlayback))
+                } else {
+                    playbackEffect = .none
+                }
+                return .merge(playbackEffect, updateIdleTimer(state: state))
 
             case let .speech(speechAction):
                 let shouldMuteDuringPlayback = sttDeafDuringPlaybackEnabled
