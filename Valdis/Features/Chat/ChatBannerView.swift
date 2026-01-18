@@ -49,15 +49,17 @@ struct ChatBannerView: View {
                 Image(systemName: iconName)
             }
             Text(message)
+                .multilineTextAlignment(.center)
         }
-        .padding(.vertical, 12)
+        .padding(.vertical, 8)
         .padding(.horizontal, 12)
-        .font(.system(size: 15))
+        .font(.system(size: 14))
         .foregroundStyle(style.foreground)
         .background(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .fill(style.background)
         )
+        .frame(maxWidth: .infinity, alignment: .center)
     }
 }
 

@@ -805,7 +805,12 @@ private extension ChatAudioFeature {
                             try session.setCategory(
                                 .playAndRecord,
                                 mode: .voiceChat,
-                                options: [.defaultToSpeaker, .allowBluetoothHFP, .duckOthers]
+                                options: [
+                                    .defaultToSpeaker,
+                                    .allowBluetoothHFP,
+                                    .allowBluetoothA2DP,
+                                    .duckOthers
+                                ]
                             )
                             try session.setActive(true, options: .notifyOthersOnDeactivation)
                             logger.info(
