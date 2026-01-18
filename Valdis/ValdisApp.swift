@@ -14,44 +14,45 @@ import SwiftData
 import SwiftUI
 
 struct RealValdisApp: App {
-    private let modelContainer: ModelContainer
-    private let appName: String
-    private let appIdentifier: String
+    internal let modelContainer: ModelContainer
+    internal let appName: String
+    internal let appIdentifier: String
 
-    @StateObject private var appSettingsStore: StoreOf<AppSettingsFeature>
-    @StateObject private var storage: Storage
-    @StateObject private var rootStore: StoreOf<RootFeature>
-    @StateObject private var setupHealthCheckStore: StoreOf<SetupHealthCheckFeature>
-    @StateObject private var setupPresentation: SetupPresentationController
-    @StateObject private var chatRootStore: StoreOf<ChatRootFeature>
-    @StateObject private var serverSetupStore: StoreOf<ServerSetupFeature>
-    @StateObject private var selectionFeatureStore: StoreOf<SelectionFeature>
-    @StateObject private var featureFlags: FeatureFlags
-    @StateObject private var capabilitySelectionStore: StoreOf<CapabilitySelectionFeature>
-    @StateObject private var mainStore: StoreOf<MainFeature>
-    @StateObject private var llmSetupStore: StoreOf<CapabilitySetupFeature>
-    @StateObject private var sttSetupStore: StoreOf<CapabilitySetupFeature>
-    @StateObject private var ttsSetupStore: StoreOf<CapabilitySetupFeature>
-    @StateObject private var capabilitySetupStores: CapabilitySetupStores
-    @StateObject private var initialSetupStore: StoreOf<InitialSetupFeature>
-    @StateObject private var setupTabsStore: StoreOf<SetupTabsFeature>
-    @StateObject private var sessionStateFeatureStore: StoreOf<SessionStateFeature>
-    @StateObject private var capabilityStore: StoreOf<CapabilityStore>
-    @StateObject private var alertStore: StoreOf<AlertFeature>
-    @StateObject private var realtimeServerStore: StoreOf<RealtimeServerFeature>
-    @StateObject private var reachabilityStore: StoreOf<ReachabilityFeature>
+    @StateObject internal var appSettingsStore: StoreOf<AppSettingsFeature>
+    @StateObject internal var storage: Storage
+    @StateObject internal var rootStore: StoreOf<RootFeature>
+    @StateObject internal var setupHealthCheckStore: StoreOf<SetupHealthCheckFeature>
+    @StateObject internal var setupPresentation: SetupPresentationController
+    @StateObject internal var chatRootStore: StoreOf<ChatRootFeature>
+    @StateObject internal var serverSetupStore: StoreOf<ServerSetupFeature>
+    @StateObject internal var selectionFeatureStore: StoreOf<SelectionFeature>
+    @StateObject internal var featureFlags: FeatureFlags
+    @StateObject internal var capabilitySelectionStore: StoreOf<CapabilitySelectionFeature>
+    @StateObject internal var mainStore: StoreOf<MainFeature>
+    @StateObject internal var llmSetupStore: StoreOf<CapabilitySetupFeature>
+    @StateObject internal var sttSetupStore: StoreOf<CapabilitySetupFeature>
+    @StateObject internal var ttsSetupStore: StoreOf<CapabilitySetupFeature>
+    @StateObject internal var capabilitySetupStores: CapabilitySetupStores
+    @StateObject internal var initialSetupStore: StoreOf<InitialSetupFeature>
+    @StateObject internal var setupTabsStore: StoreOf<SetupTabsFeature>
+    @StateObject internal var sessionStateFeatureStore: StoreOf<SessionStateFeature>
+    @StateObject internal var capabilityStore: StoreOf<CapabilityStore>
+    @StateObject internal var alertStore: StoreOf<AlertFeature>
+    @StateObject internal var realtimeServerStore: StoreOf<RealtimeServerFeature>
+    @StateObject internal var reachabilityStore: StoreOf<ReachabilityFeature>
 
-    private let selectionBootstrapper: SelectionBootstrapper
-    private let appDependencies: AppDependencies
-    private let capabilitySessions: CapabilitySessionRegistry
-    private let capabilitySessionStateRegistry: CapabilitySessionStateRegistry
-    private let capabilitySessionRegistryClient: CapabilitySessionRegistryClient
-    private let capabilitySessionsClient: CapabilitySessionsClient
-    private let inferenceSessionsClient: InferenceSessionsClient
-    private let historySyncStateClient: HistorySyncStateClient
-    private let historyClient: HistoryClient
-    private let setupSelectionClient: SetupSelectionClient
-    private let alertClient: AlertClient
+    internal let selectionBootstrapper: SelectionBootstrapper
+    internal let appDependencies: AppDependencies
+    internal let capabilitySessions: CapabilitySessionRegistry
+    internal let capabilitySessionStateRegistry: CapabilitySessionStateRegistry
+    internal let capabilitySessionRegistryClient: CapabilitySessionRegistryClient
+    internal let capabilitySessionsClient: CapabilitySessionsClient
+    internal let inferenceSessionsClient: InferenceSessionsClient
+    internal let historySyncStateClient: HistorySyncStateClient
+    internal let historyClient: HistoryClient
+    internal let setupSelectionClient: SetupSelectionClient
+    internal let alertClient: AlertClient
+
     @MainActor init() {
         if CommandLine.arguments.contains("--trace-log") {
             Self.initializeLogging(level: .trace)
@@ -377,15 +378,10 @@ struct RealValdisApp: App {
                 }
             }
             _alertStore = StateObject(wrappedValue: alertStore)
-            let alertClient = AlertClient.live(store: alertStore)
-            Task {
-                await realtimeBlocksRegistry.setBlockHandler { block in
-                    guard shouldShowPayloadLimitAlert(for: block) else { return }
-                    await alertClient.present(
-                        makePayloadLimitAlert(for: block)
-                    )
-                }
-            }
+            let alertClient = AlertClient.live(
+                store: alertStore,
+                realtimeBlocksRegistry: realtimeBlocksRegistry
+            )
             var baseAppDependencies = AppDependencies(
                 capabilitySessions: capabilitySessionsClient,
                 inferenceSessions: inferenceSessionsClient,
@@ -639,75 +635,8 @@ struct RealValdisApp: App {
         }
     }
 
-    @MainActor var body: some Scene {
-        #if os(macOS)
-            Window(appName, id: appIdentifier) {
-                applyAppEnvironment {
-                    RootView(
-                        appSettingsStore: appSettingsStore,
-                        mainStore: mainStore,
-                        serverSetupStore: serverSetupStore,
-                        alertStore: alertStore
-                    )
-                    .frame(minWidth: 600, minHeight: 400)
-                    // .frame(width: 1280, height: 800 - 52)
-                }
-            }
-            .defaultSize(width: 600, height: 400)
-            // .defaultSize(width: 1280, height: 800 - 52)
-            // .windowResizability(.contentSize)
-            .commands {
-                AboutCommands(appName: appName)
-            }
-            Settings {
-                applyAppEnvironment {
-                    SetupTabsView(
-                        store: setupTabsStore,
-                        appSettingsStore: appSettingsStore,
-                        serverSetupStore: serverSetupStore
-                    )
-                }
-                .frame(minWidth: 600, minHeight: 620)
-                // .frame(minWidth: 1280, minHeight: 800 - 52 - 36)
-            }
-            .defaultSize(width: 600, height: 620)
-            // .defaultSize(width: 1280, height: 800 - 52 - 36)
-            // .windowResizability(.contentSize)
-            AboutScene(appName: appName)
-        #else
-            WindowGroup(appName, id: appIdentifier) {
-                applyAppEnvironment {
-                    RootView(
-                        appSettingsStore: appSettingsStore,
-                        mainStore: mainStore,
-                        serverSetupStore: serverSetupStore,
-                        alertStore: alertStore
-                    )
-                    .fullScreenCover(isPresented: $setupPresentation.isSheetPresented) {
-                        NavigationStack {
-                            applyAppEnvironment {
-                                SetupTabsView(
-                                    store: setupTabsStore,
-                                    appSettingsStore: appSettingsStore,
-                                    serverSetupStore: serverSetupStore
-                                )
-                                .presentationDetents([.medium, .large])
-                            }
-                            .toolbar {
-                                ToolbarItem(placement: .topBarTrailing) {
-                                    Button("Done") { setupPresentation.handleDismiss() }
-                                }
-                            }
-                        }
-                    }
-                    .frame(maxHeight: .infinity)
-                }
-            }
-        #endif
-    }
-
     @ViewBuilder
-    private func applyAppEnvironment<Content: View>(
+    internal func applyAppEnvironment<Content: View>(
         @ViewBuilder _ content: () -> Content
     ) -> some View {
         withDependencies {
@@ -739,174 +668,6 @@ struct RealValdisApp: App {
     }
 }
 
-private func makePayloadLimitAlert(for block: RealtimeBlock) -> AlertDescriptor {
-    let limitKiB = formatKiB(block.payloadLimitBytes)
-    let payloadKiB = formatKiB(block.payloadBytes)
-    var messageParts: [String] = []
-    var headline = "The realtime websocket closed after sending a \(blockKindDescription(block.kind)) payload"
-    if let payloadKiB {
-        headline += " (~\(payloadKiB) KiB)"
-    }
-    if let limitKiB {
-        headline += " against the \(limitKiB) KiB realtime limit"
-    }
-    headline += "."
-    messageParts.append(headline)
-
-    if let closeDetail = closeDetail(block) {
-        messageParts.append(closeDetail)
-    }
-
-    messageParts.append(
-        "Lower the realtime payload limit slider in LLM provider settings to force smaller chunks, then retry."
-    )
-
-    return AlertDescriptor(
-        title: "Realtime payload too large",
-        message: messageParts.joined(separator: " "),
-        dismissTitle: "Dismiss",
-        primaryAction: .init(
-            title: "Open LLM settings",
-            intent: .openLlmSettings
-        )
-    )
-}
-
-private func formatKiB(_ bytes: Int?) -> Int? {
-    guard let bytes, bytes > 0 else { return nil }
-    let kib = Int((Double(bytes) / 1024).rounded())
-    return max(kib, 1)
-}
-
-private func blockKindDescription(_ kind: RealtimeBlockKind) -> String {
-    switch kind {
-    case .historySync:
-        return "history sync"
-    case .conversationList:
-        return "conversation list"
-    case .messageCreate:
-        return "message send"
-    }
-}
-
-private func closeDetail(_ block: RealtimeBlock) -> String? {
-    if let code = block.closeCode, code > 0 {
-        if let reason = block.closeReason, reason.isEmpty == false {
-            return "Server response: \(reason) (\(code))."
-        }
-        return "Server response code: \(code)."
-    }
-    if let reason = block.closeReason, reason.isEmpty == false {
-        return "Server response: \(reason)."
-    }
-    if let error = block.errorDescription, error.isEmpty == false {
-        return "Error: \(error)."
-    }
-    return nil
-}
-
-private func shouldShowPayloadLimitAlert(for block: RealtimeBlock) -> Bool {
-    if let code = block.closeCode,
-        code == URLSessionWebSocketTask.CloseCode.messageTooBig.rawValue
-    {
-        return true
-    }
-    if let reason = block.closeReason?.lowercased(),
-        reason.contains("too large") || reason.contains("too big")
-    {
-        return true
-    }
-    if let payload = block.payloadBytes,
-        let limit = block.payloadLimitBytes,
-        payload >= limit
-    {
-        return true
-    }
-    return false
-}
-
-private struct AppDependencies {
-    let capabilitySessions: CapabilitySessionsClient
-    let inferenceSessions: InferenceSessionsClient
-    let historySyncStateClient: HistorySyncStateClient
-    let history: HistoryClient
-    let setupSelection: SetupSelectionClient
-    let selectionBootstrapper: SelectionBootstrapperClient
-    let storageClient: StorageClient
-    let appleTTSVoices: AppleTTSVoicesClient
-    let secretsClient: SecretsClient
-    let messages: MessagesClient
-    let conversations: ConversationsClient
-    let conversationCommands: ConversationCommandsClient
-    let textToSpeech: TextToSpeechClient
-    let promptTemplates: PromptTemplateClient
-    let tokenCounter: TokenCounterClient
-    let localMessageFacet: LocalMessageFacetClient
-    let serverBackedMessageFacet: ServerBackedMessageFacetClient
-    let sessionPolicy: SessionPolicy
-    let capabilityEvents: CapabilityEvents
-    var setupAggregator: SetupAggregatorClient
-    let appSettingsOpener: AppSettingsOpener
-    let chatSelection: ChatSelectionClient
-    let realtimeBlocks: RealtimeBlocksClient
-    let alertClient: AlertClient
-    let llmSettingsNavigator: LlmSettingsNavigator
-    var sessionStateStoreDependency: SessionStateStoreDependency?
-    var capabilityStoreDependency: CapabilityStoreDependency?
-
-    func apply(to values: inout DependencyValues) {
-        values.capabilitySessions = capabilitySessions
-        values.inferenceSessions = inferenceSessions
-        values.historySyncStateClient = historySyncStateClient
-        values.history = history
-        values.setupSelection = setupSelection
-        values.selectionBootstrapper = selectionBootstrapper
-        values.storageClient = storageClient
-        values.appleTTSVoices = appleTTSVoices
-        values.secretsClient = secretsClient
-        values.messages = messages
-        values.conversations = conversations
-        values.conversationCommands = conversationCommands
-        values.textToSpeech = textToSpeech
-        values.promptTemplates = promptTemplates
-        values.tokenCounter = tokenCounter
-        values.localMessageFacet = localMessageFacet
-        values.serverBackedMessageFacet = serverBackedMessageFacet
-        values.sessionPolicy = sessionPolicy
-        values.capabilityEvents = capabilityEvents
-        values.appSettingsOpener = appSettingsOpener
-        values.setupAggregator = setupAggregator
-        values.chatSelection = chatSelection
-        values.realtimeBlocks = realtimeBlocks
-        values.alertClient = alertClient
-        values.llmSettingsNavigator = llmSettingsNavigator
-        if let sessionStateStoreDependency {
-            values.sessionStateStore = sessionStateStoreDependency
-        }
-        if let capabilityStoreDependency {
-            values.capabilityStoreDependency = capabilityStoreDependency
-        }
-    }
-
-    func withStoreDependencies(
-        sessionStateStore: StoreOf<SessionStateFeature>,
-        capabilityStore: StoreOf<CapabilityStore>
-    ) -> AppDependencies {
-        var copy = self
-        copy.sessionStateStoreDependency = .live(store: sessionStateStore)
-        copy.capabilityStoreDependency = .live(store: capabilityStore)
-        return copy
-    }
-
-    func withSetupAggregator(
-        _ aggregator: SetupAggregatorClient
-    ) -> AppDependencies {
-        var copy = self
-        copy.setupAggregator = aggregator
-        return copy
-    }
-}
-
 #if !SWIFTPM
     @main
     struct ValdisAppMain {
@@ -919,7 +680,7 @@ private struct AppDependencies {
         }
     }
 
-    private struct EmptyApp: App {
+    internal struct EmptyApp: App {
         var body: some Scene {
             WindowGroup {
                 EmptyView()
