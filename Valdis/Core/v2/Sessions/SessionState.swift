@@ -27,9 +27,13 @@ struct SessionFailure: Equatable, Sendable {
     var reason: SessionDisconnectReason?
     var message: String?
     var occurredAt: Date
+    var appError: AppError?
 
     var displayMessage: String {
-        Self.makeHeadline(from: message)
+        if let appError {
+            return appError.userFacingMessage
+        }
+        return Self.makeHeadline(from: message)
     }
 
     static func makeHeadline(

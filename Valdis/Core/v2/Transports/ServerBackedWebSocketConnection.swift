@@ -378,17 +378,19 @@ private extension ServerBackedWebSocketConnection {
                 "willRetry": .string((shouldReconnect && resolvedWillRetry).description)
             ]
         )
+        let appError = AppError.from(error, context: .realtimeWebSocket)
         let friendlyReason: String?
         if let code = closeContext.closeCode,
            code == Int(URLSessionWebSocketTask.CloseCode.policyViolation.rawValue)
         {
             friendlyReason = "Server password rejected. Check the password in Settings."
         } else {
-            friendlyReason = closeContext.closeReason
+            friendlyReason = appError.userFacingMessage
         }
         let disconnection = RealtimeSessionDisconnection(
             reason: friendlyReason ?? closeContext.errorDescription ?? error.localizedDescription,
-            willRetry: shouldReconnect && resolvedWillRetry
+            willRetry: shouldReconnect && resolvedWillRetry,
+            appError: appError
         )
         eventContinuation?.yield(.disconnected(disconnection))
     }

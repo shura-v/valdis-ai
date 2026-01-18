@@ -69,7 +69,8 @@ extension CapabilitySessionRegistry {
                 state.failure = SessionFailure(
                     reason: .networkLost,
                     message: disconnection.reason,
-                    occurredAt: .now
+                    occurredAt: .now,
+                    appError: disconnection.appError
                 )
 
             case let .failure(failure):
@@ -84,7 +85,8 @@ extension CapabilitySessionRegistry {
                 state.failure = SessionFailure(
                     reason: .networkLost,
                     message: failure.error.message,
-                    occurredAt: .now
+                    occurredAt: .now,
+                    appError: nil
                 )
             case .message:
                 break
