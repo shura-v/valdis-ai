@@ -1,14 +1,40 @@
 @preconcurrency import AVFoundation
+import struct os.OSAllocatedUnfairLock
 import Dependencies
 import Logging
 import WhisperKit
 import XCTestDynamicOverlay
+
+typealias AppLogger = Logger
 
 struct WhisperTranscriberClient: Sendable {
     var startRecording: @Sendable (_ configuration: Configuration) async throws -> AsyncStream<TranscriptionEvent>
     var stopRecording: @Sendable () async -> Void
     var pauseRecording: @Sendable () async -> Void
     var resumeRecording: @Sendable () async throws -> Void
+}
+
+final class AudioInputSuppression: @unchecked Sendable {
+    static let shared = AudioInputSuppression()
+    private let lock = OSAllocatedUnfairLock(initialState: false)
+
+    func setSuppressed(_ suppressed: Bool) {
+        lock.withLock { value in
+            value = suppressed
+        }
+    }
+
+    func isSuppressed() -> Bool {
+        lock.withLock { value in
+            value
+        }
+    }
+}
+
+final class SuppressingAudioProcessor: AudioProcessor, @unchecked Sendable {
+    override func shouldAcceptBuffer(_ buffer: AVAudioPCMBuffer) -> Bool {
+        return AudioInputSuppression.shared.isSuppressed() == false
+    }
 }
 
 extension WhisperTranscriberClient {
@@ -21,7 +47,7 @@ extension WhisperTranscriberClient {
 
 extension WhisperTranscriberClient {
     static func live(
-        logger: Logger = Logger(label: "Dependencies.WhisperTranscriber")
+        logger: AppLogger = AppLogger(label: "Dependencies.WhisperTranscriber")
     ) -> Self {
         let runtime = WhisperTranscriberRuntime(logger: logger)
         return Self(
@@ -78,7 +104,7 @@ extension WhisperTranscriberClient {
 }
 
 private final actor WhisperTranscriberRuntime {
-    private let logger: Logger
+    private let logger: AppLogger
 
     private var languageCode: String?
     private var activeTranscriber: LiveAudioStreamTranscriber?
@@ -95,7 +121,7 @@ private final actor WhisperTranscriberRuntime {
         private var routeChangeObserver: NSObjectProtocol?
     #endif
 
-    init(logger: Logger) {
+    init(logger: AppLogger) {
         self.logger = logger
 
         Task.detached { [weak self] in
@@ -132,6 +158,7 @@ private final actor WhisperTranscriberRuntime {
         let config = WhisperKitConfig(
             model: modelID,
             modelFolder: modelFolder.path,
+            audioProcessor: SuppressingAudioProcessor(),
             verbose: true,
             logLevel: .info,
             prewarm: false,

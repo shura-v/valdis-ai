@@ -339,22 +339,12 @@ struct ChatAudioFeature {
             case .pauseForPlayback:
                 guard state.isSttSuppressedWhileTtsSpeaking == false else { return .none }
                 state.isSttSuppressedWhileTtsSpeaking = true
-                guard state.recording.isRecording,
-                      let transcriptionID = state.activeTranscriptionID
-                else {
-                    return .none
-                }
-                return pauseTranscription(transcriptionID)
+                return updateInputSuppression(true)
 
             case .resumeForPlayback:
                 guard state.isSttSuppressedWhileTtsSpeaking else { return .none }
                 state.isSttSuppressedWhileTtsSpeaking = false
-                guard state.recording.isRecording,
-                      let transcriptionID = state.activeTranscriptionID
-                else {
-                    return .none
-                }
-                return resumeTranscription(transcriptionID)
+                return updateInputSuppression(false)
 
             }
         }
@@ -798,6 +788,15 @@ private extension ChatAudioFeature {
         #else
             .none
         #endif
+    }
+
+    func updateInputSuppression(_ suppressed: Bool) -> Effect<Action> {
+        .run { _ in
+            if suppressed == false {
+                try? await Task.sleep(nanoseconds: 500_000_000)
+            }
+            AudioInputSuppression.shared.setSuppressed(suppressed)
+        }
     }
 
     func cleanupMissingModelEffect(

@@ -609,10 +609,10 @@
 		};
 		BF0BA9322E7F0B6500DCC37D /* XCRemoteSwiftPackageReference "WhisperKit" */ = {
 			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/argmaxinc/WhisperKit.git";
+			repositoryURL = "https://github.com/shura-v/WhisperKit.git";
 			requirement = {
-				kind = upToNextMajorVersion;
-				minimumVersion = 0.15.0;
+				branch = main;
+				kind = branch;
 			};
 		};
 		BF0BA9382E7F0BF500DCC37D /* XCRemoteSwiftPackageReference "vapor" */ = {

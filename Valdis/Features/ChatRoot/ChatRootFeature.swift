@@ -253,7 +253,7 @@ struct ChatRootFeature {
                    state.speech.status == .speaking,
                    state.audio.isSttSuppressedWhileTtsSpeaking == false,
                    case .transcriptionEvent(.started) = audioAction {
-                    playbackEffect = .none
+                    playbackEffect = .send(.audio(.pauseForPlayback))
                 } else {
                     playbackEffect = .none
                 }
@@ -265,9 +265,11 @@ struct ChatRootFeature {
                     guard shouldMuteDuringPlayback else { return .none }
                     switch speechAction {
                     case .ttsEvent(.started):
-                        return .none
+                        guard state.audio.isSttSuppressedWhileTtsSpeaking == false else { return .none }
+                        return .send(.audio(.pauseForPlayback))
                     case .ttsEvent(.failed), .playbackFinished, .playbackFailed, .stop:
-                        return .none
+                        guard state.audio.isSttSuppressedWhileTtsSpeaking else { return .none }
+                        return .send(.audio(.resumeForPlayback))
                     default:
                         return .none
                     }
@@ -472,8 +474,8 @@ private extension ChatRootFeature {
     func updateIdleTimer(state: State) -> Effect<Action> {
         #if os(iOS)
             guard let baseline = state.initialIdleTimerDisabled else { return .none }
-            let shouldKeepAwake = state.audio.recording.isRecording
-                || state.speech.status != .idle
+            let shouldKeepAwake = state.isAvatarSurfaceActive
+                && (state.audio.recording.isRecording || state.speech.status != .idle)
             let target = shouldKeepAwake ? true : baseline
             return .run { _ in
                 await MainActor.run {
