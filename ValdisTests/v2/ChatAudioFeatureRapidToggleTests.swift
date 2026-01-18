@@ -27,7 +27,6 @@ final class ChatAudioFeatureRapidToggleTests: XCTestCase {
                 $0.pendingStartID = intentID
             }
             await store.send(.stopTapped) {
-                $0.isSttSuppressedWhileTtsSpeaking = false
                 $0.activeTranscriptionID = nil
                 $0.pendingStartID = nil
                 $0.recording.intentID = nil
@@ -69,7 +68,6 @@ final class ChatAudioFeatureRapidToggleTests: XCTestCase {
             $0.pendingStartID = intentID
         }
         await store.send(.stopTapped) {
-            $0.isSttSuppressedWhileTtsSpeaking = false
             $0.activeTranscriptionID = nil
             $0.pendingStartID = nil
             $0.recording.intentID = nil
@@ -161,7 +159,8 @@ private extension ChatAudioFeatureRapidToggleTests {
                 withHistorySession: { _ in },
                 historySessionSnapshot: { nil },
                 updateInventory: { _, _ in },
-                refreshInventory: { _ in }
+                refreshInventory: { _ in },
+                ensurePersistentConnections: { }
             )
             dependencies.capabilityStoreDependency = CapabilityStoreDependency(
                 resolve: {
@@ -262,7 +261,8 @@ private extension ChatAudioFeatureRapidToggleTests {
                 withHistorySession: { _ in },
                 historySessionSnapshot: { nil },
                 updateInventory: { _, _ in },
-                refreshInventory: { _ in }
+                refreshInventory: { _ in },
+                ensurePersistentConnections: { }
             )
             dependencies.capabilityStoreDependency = CapabilityStoreDependency(
                 resolve: {

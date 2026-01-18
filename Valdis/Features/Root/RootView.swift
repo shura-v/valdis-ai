@@ -4,6 +4,9 @@ import SwiftUI
 struct RootView: View {
     @EnvironmentObject private var store: StoreOf<RootFeature>
     @EnvironmentObject private var setupPresentation: SetupPresentationController
+    #if os(iOS)
+        @EnvironmentObject private var initialSetupStore: StoreOf<InitialSetupFeature>
+    #endif
     @ObservedObject private var appSettingsStore: StoreOf<AppSettingsFeature>
     private let mainStore: StoreOf<MainFeature>
     private let serverSetupStore: StoreOf<ServerSetupFeature>
@@ -27,22 +30,15 @@ struct RootView: View {
     var body: some View {
         Group {
             switch store.route {
-            case .main:
-                MainView(store: mainStore)
             case .welcome:
                 WelcomeView()
             case .setup:
-                #if os(iOS)
-                    NavigationStack {
-                        InitialSetupView(
-                            appSettingsStore: appSettingsStore,
-                            serverSetupStore: serverSetupStore
-                        )
-                        .navigationBarTitleDisplayMode(.inline)
-                    }
-                #else
-                    InitialSetupView(appSettingsStore: appSettingsStore, serverSetupStore: serverSetupStore)
-                #endif
+                InitialSetupView(
+                    appSettingsStore: appSettingsStore,
+                    serverSetupStore: serverSetupStore
+                )
+            case .main:
+                MainView(store: mainStore)
             }
         }
         .overlay {
@@ -57,4 +53,23 @@ struct RootView: View {
         #endif
         .task { await store.send(.observeSettings).finish() }
     }
+
+    #if os(iOS)
+    private func goNext() {
+        guard initialSetupStore.currentIsValid else { return }
+        if initialSetupStore.isLastStep {
+            store.send(.completeInitialSetup)
+        } else {
+            initialSetupStore.send(.goNext)
+        }
+    }
+
+    private func goPrev() {
+        if initialSetupStore.isFirstStep {
+            store.send(.showWelcome)
+        } else {
+            initialSetupStore.send(.goPrevious)
+        }
+    }
+    #endif
 }

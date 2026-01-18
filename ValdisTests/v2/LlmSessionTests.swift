@@ -1,5 +1,6 @@
 @testable import Valdis
 import Foundation
+import Vapor
 import XCTest
 
 final class LlmSessionTests: XCTestCase {
@@ -105,13 +106,21 @@ final class LlmSessionTests: XCTestCase {
             withHistorySession: { _ in },
             historySessionSnapshot: { nil },
             updateInventory: { _, _ in },
-            refreshInventory: { _ in }
+            refreshInventory: { _ in },
+            ensurePersistentConnections: { }
         )
 
+        let localConversationsFacet = LocalConversationsFacet(
+            conversations: conversationsClient,
+            messages: messagesClient,
+            tempHistory: storageClient.tempHistory,
+            eventEmitter: NoopEventEmitter(),
+            runtimeStore: ConversationRuntimeStore(),
+            dateProvider: .live
+        )
         let commands = ConversationCommandsClient.live(
             capabilitySessions: capabilitySessions,
-            conversations: conversationsClient,
-            messages: messagesClient
+            localConversationsFacet: localConversationsFacet
         )
 
         try await commands.delete(conversationID)
@@ -131,6 +140,14 @@ final class LlmSessionTests: XCTestCase {
         let storageClient = StorageClient.live(storage: storage)
         let conversationsClient = ConversationsClient.live(storageClient: storageClient)
         let messagesClient = MessagesClient.live(repo: storage.messages)
+        let localConversationsFacet = LocalConversationsFacet(
+            conversations: conversationsClient,
+            messages: messagesClient,
+            tempHistory: storageClient.tempHistory,
+            eventEmitter: NoopEventEmitter(),
+            runtimeStore: ConversationRuntimeStore(),
+            dateProvider: .live
+        )
 
         let conversationID = UUID()
         let baseline = Date()
@@ -165,13 +182,13 @@ final class LlmSessionTests: XCTestCase {
             withHistorySession: { _ in },
             historySessionSnapshot: { nil },
             updateInventory: { _, _ in },
-            refreshInventory: { _ in }
+            refreshInventory: { _ in },
+            ensurePersistentConnections: { }
         )
 
         let commands = ConversationCommandsClient.live(
             capabilitySessions: capabilitySessions,
-            conversations: conversationsClient,
-            messages: messagesClient
+            localConversationsFacet: localConversationsFacet
         )
 
         await XCTAssertThrowsErrorAsync(
@@ -261,4 +278,19 @@ private actor RecordingConversationsFacet: LlmConversationsFacet {
     func deletedConversationIDs() -> [UUID] {
         deleted
     }
+}
+
+private struct NoopEventEmitter: RealtimeEventEmitting {
+    func sendMessageIgnored(id: UUID) async {}
+    func sendMessageCreated(_ dto: MessageDTO, conversationId: UUID) async throws {}
+    func sendMessageUpdated(_ dto: MessageDTO, conversationId: UUID) async throws {}
+    func sendConversationStateChanged(_ dto: ConversationDTO) async {}
+    func sendConversationDeleted(conversationId: UUID) async {}
+    func broadcastToAllConnections(_ event: any RealtimeEvent) async {}
+    func sendError(
+        msg: String,
+        ws: WebSocket?,
+        conversationId: UUID?,
+        details: [String: String]
+    ) async {}
 }

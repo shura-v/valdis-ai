@@ -1021,12 +1021,13 @@ final class CapabilitySessionRegistryTests: XCTestCase {
 
     func testServerBackedHandshakeFailureTearsDownConnection() async {
         let sessionRegistry = CapabilitySessionStateRegistry()
+        let policy = SessionPolicy(reconnectDelay: .zero)
         let registry = CapabilitySessionRegistry(
             sessionRegistry: sessionRegistry,
             llmFactory: .unsupported,
             sttFactory: .unsupported,
             ttsFactory: .unsupported,
-            policy: SessionPolicy(),
+            policy: policy,
             providerInstances: .noop,
             storageSelections: .noop,
         )
@@ -1045,7 +1046,7 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         let session = LlmSession(
             snapshot: snapshot,
             capability: TestLlmCapability(),
-            policy: SessionPolicy()
+            policy: policy
         )
 
         await registry._testInjectLlmConnection(
@@ -1053,11 +1054,24 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             session: session
         )
 
-        await registry.handleLlmHandshakeFailure(
-            session: session,
-            snapshot: snapshot,
-            error: TransportError.localFailure("WebSocket connection is not established")
-        )
+        let didHandleFailure = await withTaskGroup(of: Bool.self) { group in
+            group.addTask {
+                await registry.handleLlmHandshakeFailure(
+                    session: session,
+                    snapshot: snapshot,
+                    error: TransportError.localFailure("WebSocket connection is not established")
+                )
+                return true
+            }
+            group.addTask {
+                try? await Task.sleep(for: .seconds(1))
+                return false
+            }
+            let result = await group.next() ?? false
+            group.cancelAll()
+            return result
+        }
+        XCTAssertTrue(didHandleFailure, "Handshake failure handling timed out")
 
         let hasConnection = await registry._testHasActiveConnection(.llm)
         XCTAssertFalse(
@@ -1332,6 +1346,7 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         let sessionRegistry = CapabilitySessionStateRegistry()
         let providerStore = ProviderSnapshotStore()
         let policy = SessionPolicy(
+            reconnectDelay: .zero,
             retryPolicy: .init(delay: .zero)
         )
         let registry = CapabilitySessionRegistry(

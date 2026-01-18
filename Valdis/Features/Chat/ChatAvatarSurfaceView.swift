@@ -17,6 +17,8 @@ struct ChatAvatarSurfaceView: View {
     var onToggleMute: () -> Void
     var onCancelTap: () -> Void
 
+    @State private var isPreparingLong: Bool = false
+
     var body: some View {
         ZStack {
             backgroundLayer
@@ -48,6 +50,19 @@ struct ChatAvatarSurfaceView: View {
             }
         }
         .toolbarBackgroundVisibility(.hidden)
+        .task(id: isPreparing) {
+            isPreparingLong = false
+            guard isPreparing else { return }
+            do {
+                try await Task.sleep(for: .seconds(5))
+            } catch {
+                return
+            }
+            guard Task.isCancelled == false else { return }
+            await MainActor.run {
+                isPreparingLong = true
+            }
+        }
     }
 
     @ViewBuilder
@@ -101,6 +116,7 @@ struct ChatAvatarSurfaceView: View {
         ChatBannerContent.fullStatus(
             errorMessage: trimmedError,
             isPreparing: isPreparing,
+            isPreparingLong: isPreparingLong,
             isRecording: isRecording,
             isAssistantSpeaking: isAssistantSpeaking,
             conversationState: conversationState

@@ -58,7 +58,9 @@ actor SetupAggregator {
         }
     }
 
-    func start() {}
+    func start() async {
+        await startTasksIfNeeded()
+    }
 
     func stop() {}
 
@@ -67,7 +69,14 @@ actor SetupAggregator {
     }
 
     func subscribe() -> AsyncStream<Snapshot> {
-        AsyncStream { continuation in
+        Task { [weak self] in
+            guard let self else { return }
+            await startTasksIfNeeded()
+            for kind in SetupHealthCheckKind.allCases {
+                await refresh(kind: kind)
+            }
+        }
+        return AsyncStream { continuation in
             let id = UUID()
             continuations[id] = continuation
             continuation.onTermination = { [weak self] _ in
@@ -320,7 +329,7 @@ private extension SetupAggregator {
             resourceID: resourceID,
             in: session.inventory
         ) else {
-            return (.missing("Transcription model unavailable"), resourceID)
+            return (.missing("Transcription model unavailable."), resourceID)
         }
         if let mismatch = languageMismatchStatus(
             languageCode: languageCode,
@@ -335,7 +344,7 @@ private extension SetupAggregator {
             resourceID: resourceID
         )
         if installed == false {
-            return (.missing("Model not installed"), resourceID)
+            return (.missing("STT model not installed."), resourceID)
         }
         return (.ok, resourceID)
     }

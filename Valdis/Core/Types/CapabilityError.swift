@@ -41,7 +41,7 @@ struct CapabilityError: Swift.Error, Equatable, Sendable {
         case .recordingAlreadyRunning:
             return "Recording already in progress."
         case .tokenizerUnavailable:
-            return "Whisper tokenizer unavailable."
+            return "Tokenizer unavailable."
         case .modelNotPrepared:
             return "STT model is not ready."
         case .modelNotInstalled:

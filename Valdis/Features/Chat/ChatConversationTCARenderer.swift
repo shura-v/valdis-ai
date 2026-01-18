@@ -48,7 +48,7 @@ struct ChatConversationTCARenderer: View {
         self.editingMessageId = editingMessageId
         self.onEdit = onEdit
         self.historyPhase = historyPhase
-        _conversation = Query(filter: #Predicate { $0.id == conversationId && $0.isDeleted == false })
+        _conversation = Query(filter: #Predicate { $0.id == conversationId && $0.isSoftDeleted == false })
         _messages = Query(
             filter: #Predicate { $0.conversationId == conversationId },
             sort: chatMessageSortDescriptors

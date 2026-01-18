@@ -28,7 +28,7 @@ struct SessionPolicy: Equatable, Sendable {
 
     init(
         eventBufferLimit: Int = 128,
-        reconnectDelay: Duration = .seconds(10),
+        reconnectDelay: Duration = .seconds(60),
         pingInterval: Duration? = .seconds(120),
         missedPingLimit: Int = 2,
         requestTimeout: Duration = .seconds(10),
