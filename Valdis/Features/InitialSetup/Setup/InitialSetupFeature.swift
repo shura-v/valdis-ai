@@ -66,6 +66,7 @@ struct InitialSetupFeature {
             case .configureSteps:
                 let previousStep = state.currentStep
                 let previousIndex = state.safeIndex
+                let existingValidity = state.stepValidity
                 let newSteps = SetupStep.ordered()
 
                 if state.steps != newSteps {
@@ -93,7 +94,7 @@ struct InitialSetupFeature {
                     case .server:
                         validity[step] = true
                     case .llm:
-                        validity[step] = false
+                        validity[step] = existingValidity[step] ?? false
                     case .stt, .tts, .about:
                         validity[step] = true
                     }

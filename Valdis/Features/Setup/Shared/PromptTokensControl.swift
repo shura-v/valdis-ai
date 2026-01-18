@@ -51,5 +51,5 @@ struct PromptTokensControl: View {
 
 func kDisplay(for tokens: Int) -> String {
     if tokens < 10_000 { return "\(tokens)" }
-    return "\(tokens / 100)k"
+    return "\(tokens / 1_000)k"
 }
