@@ -135,8 +135,6 @@ private final actor WhisperTranscriberRuntime {
         var task: Task<Void, Never>
     }
     private var activeContext: RecordingContext?
-    private var startWatchdogTask: Task<Void, Never>?
-    private let startWatchdogTimeoutNanoseconds: UInt64 = 7_000_000_000
     private var audioInputMonitorTask: Task<Void, Never>?
     private var audioInputContinuation: AsyncStream<WhisperTranscriberClient.AudioInputEvent>.Continuation?
     private var lastAudioInputAvailable: Bool?
@@ -220,13 +218,10 @@ private final actor WhisperTranscriberRuntime {
                     await self.stopRecording()
                 },
             )
-            self.scheduleStartWatchdog()
         }
     }
 
     func stopRecording() async {
-        cancelStartWatchdog()
-
         if let context = activeContext {
             context.task.cancel()
             context.continuation.yield(.finished)
@@ -395,28 +390,6 @@ extension WhisperTranscriberRuntime {
         await stopRecording()
     }
 
-    private func scheduleStartWatchdog() {
-        startWatchdogTask?.cancel()
-        startWatchdogTask = Task { [weak self] in
-            guard let self else { return }
-            try? await Task.sleep(nanoseconds: startWatchdogTimeoutNanoseconds)
-            await self.handleStartWatchdog()
-        }
-    }
-
-    private func cancelStartWatchdog() {
-        startWatchdogTask?.cancel()
-        startWatchdogTask = nil
-    }
-
-    private func handleStartWatchdog() async {
-        guard let context = activeContext, hasStarted == false else { return }
-        logger.error("Microphone stream failed to start")
-        let error = CapabilityError(code: .microphoneInputSilent)
-        context.continuation.yield(.error(error))
-        await stopRecording()
-    }
-
     fileprivate func handleTranscriberEvent(
         event: LiveAudioStreamEvent
     ) async {
@@ -427,7 +400,6 @@ extension WhisperTranscriberRuntime {
             if hasStarted == false {
                 hasStarted = true
                 activeContext = context
-                cancelStartWatchdog()
                 context.continuation.yield(.started)
             }
 
