@@ -147,15 +147,13 @@ struct WhisperSetupView: View {
                         store.provider == nil
                 )
             }
-            if isDistilModel(selectedModel) {
-                Group {
-                    Text(
-                        .init(
-                            "Distilled models are English-only: 6x faster, much smaller, and more accurate."
-                        )
+            Group {
+                Text(
+                    .init(
+                        "Distilled models are English-only: 6x faster, much smaller, and more accurate."
                     )
-                    .foregroundStyle(.secondary)
-                }
+                )
+                .foregroundStyle(.secondary)
             }
             if store.invalidSelection, let model = store.selectedModel?.whisperDisplayName {
                 Label {

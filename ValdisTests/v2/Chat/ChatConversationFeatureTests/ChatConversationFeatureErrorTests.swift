@@ -209,7 +209,8 @@ final class ChatConversationFeatureErrorTests: XCTestCase {
             pendingMessages: { _ in [tempMessage] },
             markMessagesAcknowledged: { _ in },
             deleteConversation: { _ in },
-            deleteMessage: { _ in }
+            deleteMessage: { _ in },
+            conversationSnapshot: { _ in nil }
         )
 
         let storageClient = StorageClient(

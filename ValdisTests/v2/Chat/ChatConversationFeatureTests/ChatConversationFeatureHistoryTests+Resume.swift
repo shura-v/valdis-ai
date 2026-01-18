@@ -202,7 +202,8 @@ extension ChatConversationFeatureHistoryTests {
             },
             markMessagesAcknowledged: { _ in },
             deleteConversation: { _ in },
-            deleteMessage: { _ in }
+            deleteMessage: { _ in },
+            conversationSnapshot: { _ in nil }
         )
 
         let storageClient = StorageClient(
@@ -322,7 +323,8 @@ extension ChatConversationFeatureHistoryTests {
             },
             markMessagesAcknowledged: { _ in },
             deleteConversation: { _ in },
-            deleteMessage: { _ in }
+            deleteMessage: { _ in },
+            conversationSnapshot: { _ in nil }
         )
 
         let storageClient = StorageClient(
@@ -1211,7 +1213,8 @@ private func emptyStorageClient() -> StorageClient {
             pendingMessages: { _ in [] },
             markMessagesAcknowledged: { _ in },
             deleteConversation: { _ in },
-            deleteMessage: { _ in }
+            deleteMessage: { _ in },
+            conversationSnapshot: { _ in nil }
         ),
         lastResource: .unimplemented
     )

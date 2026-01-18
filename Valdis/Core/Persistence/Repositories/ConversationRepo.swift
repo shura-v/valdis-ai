@@ -7,11 +7,13 @@
 
 
 import Foundation
+import Logging
 import SwiftData
 
 
 @ModelActor
 actor ConversationRepo: Sendable {
+    private let logger = Logger(label: "ConversationRepo")
     private typealias Observer = AsyncStream<ConversationSnapshot?>.Continuation
     private var observers: [UUID: [UUID: Observer]] = [:]
 
@@ -47,7 +49,7 @@ actor ConversationRepo: Sendable {
     func upsert(_ value: ConversationSnapshot) async throws {
         let targetId = value.id
         let fetch = FetchDescriptor<Conversation>(
-            predicate: #Predicate { $0.id == targetId && $0.isDeleted == false }
+            predicate: #Predicate { $0.id == targetId && $0.isSoftDeleted == false }
         )
         if let existing = try modelContext.fetch(fetch).first {
             existing.title = value.title
@@ -55,7 +57,7 @@ actor ConversationRepo: Sendable {
             existing.lastActivityAt = value.lastActivityAt
             existing.lastErrorMessage = value.lastErrorMessage
             existing.state = value.state
-            existing.isDeleted = value.isDeleted
+            existing.isSoftDeleted = value.isDeleted
             try modelContext.save()
         } else {
             let conversation = Conversation(
@@ -65,7 +67,7 @@ actor ConversationRepo: Sendable {
                 lastActivityAt: value.lastActivityAt,
                 lastErrorMessage: value.lastErrorMessage,
                 state: value.state,
-                isDeleted: value.isDeleted
+                isSoftDeleted: value.isDeleted
             )
             modelContext.insert(conversation)
             try modelContext.save()
@@ -87,7 +89,7 @@ actor ConversationRepo: Sendable {
                 existing.lastActivityAt = durable.lastActivityAt
                 existing.lastErrorMessage = durable.lastErrorMessage
                 existing.state = durable.state
-                existing.isDeleted = durable.isDeleted
+                existing.isSoftDeleted = durable.isDeleted
             } else {
                 modelContext.insert(durable.toModel())
             }
@@ -117,7 +119,7 @@ actor ConversationRepo: Sendable {
             lastActivityAt: createdAt,
             lastErrorMessage: "",
             state: state,
-            isDeleted: false
+            isSoftDeleted: false
         )
         modelContext.insert(conversation)
         try modelContext.save()
@@ -143,7 +145,7 @@ actor ConversationRepo: Sendable {
             lastActivityAt: createdAt,
             lastErrorMessage: "",
             state: state,
-            isDeleted: false
+            isSoftDeleted: false
         )
         modelContext.insert(conversation)
         try modelContext.save()
@@ -153,7 +155,7 @@ actor ConversationRepo: Sendable {
     @discardableResult
     func rename(_ id: UUID, title: String?) async throws -> ConversationSnapshot? {
         let fetch = FetchDescriptor<Conversation>(
-            predicate: #Predicate { $0.id == id && $0.isDeleted == false }
+            predicate: #Predicate { $0.id == id && $0.isSoftDeleted == false }
         )
         guard let conversation = try modelContext.fetch(fetch).first else {
             return nil
@@ -170,12 +172,20 @@ actor ConversationRepo: Sendable {
     func delete(_ id: UUID) async throws -> ConversationSnapshot? {
         let fetch = FetchDescriptor<Conversation>(predicate: #Predicate { $0.id == id })
         guard let conversation = try modelContext.fetch(fetch).first else {
+            logger.info(
+                "Conversation delete skipped: not found",
+                metadata: ["conversationId": .string(id.uuidString)]
+            )
             return nil
         }
 
-        if conversation.isDeleted == false {
-            conversation.isDeleted = true
+        if conversation.isSoftDeleted == false {
+            conversation.isSoftDeleted = true
             try modelContext.save()
+            logger.info(
+                "Conversation soft deleted",
+                metadata: ["conversationId": .string(id.uuidString)]
+            )
         }
         notifyObservers(id: id)
         return conversation.toSnapshot()
@@ -183,26 +193,26 @@ actor ConversationRepo: Sendable {
 
     func find(_ id: UUID) async throws -> Conversation? {
         let fetch = FetchDescriptor<Conversation>(
-            predicate: #Predicate { $0.id == id && $0.isDeleted == false }
+            predicate: #Predicate { $0.id == id && $0.isSoftDeleted == false }
         )
         return try modelContext.fetch(fetch).first
     }
 
     func snapshot(_ id: UUID) async throws -> ConversationSnapshot? {
         let fetch = FetchDescriptor<Conversation>(
-            predicate: #Predicate { $0.id == id && $0.isDeleted == false }
+            predicate: #Predicate { $0.id == id && $0.isSoftDeleted == false }
         )
         return try modelContext.fetch(fetch).first?.toSnapshot()
     }
 
     func deletionState(for id: UUID) async throws -> Bool? {
         let fetch = FetchDescriptor<Conversation>(predicate: #Predicate { $0.id == id })
-        return try modelContext.fetch(fetch).first?.isDeleted
+        return try modelContext.fetch(fetch).first?.isSoftDeleted
     }
 
     func listOrderedByActivity() async throws -> [ConversationSnapshot] {
         let fetch = FetchDescriptor<Conversation>(
-            predicate: #Predicate { $0.isDeleted == false },
+            predicate: #Predicate { $0.isSoftDeleted == false },
             sortBy: [
                 SortDescriptor(\Conversation.lastActivityAt, order: .reverse),
                 SortDescriptor(\Conversation.createdAt, order: .reverse)
@@ -213,7 +223,7 @@ actor ConversationRepo: Sendable {
 
     func markActivity(conversationId: UUID, at date: Date) async throws {
         let fetch = FetchDescriptor<Conversation>(
-            predicate: #Predicate { $0.id == conversationId && $0.isDeleted == false }
+            predicate: #Predicate { $0.id == conversationId && $0.isSoftDeleted == false }
         )
         if let existing = try modelContext.fetch(fetch).first {
             existing.lastActivityAt = date
@@ -227,7 +237,7 @@ actor ConversationRepo: Sendable {
         lastErrorMessage: String? = nil
     ) async throws {
         let fetch = FetchDescriptor<Conversation>(
-            predicate: #Predicate { $0.id == conversationId && $0.isDeleted == false }
+            predicate: #Predicate { $0.id == conversationId && $0.isSoftDeleted == false }
         )
         if let existing = try modelContext.fetch(fetch).first {
             existing.state = state
@@ -248,7 +258,7 @@ actor ConversationRepo: Sendable {
         let streamingStateRaw = ConversationStateCase.streaming.rawValue
         let fetch = FetchDescriptor<Conversation>(
             predicate: #Predicate {
-                $0.isDeleted == false && $0.stateRaw == streamingStateRaw
+                $0.isSoftDeleted == false && $0.stateRaw == streamingStateRaw
             }
         )
         let conversations = try modelContext.fetch(fetch)
@@ -267,8 +277,8 @@ actor ConversationRepo: Sendable {
             for id in ids {
                 let fetch = FetchDescriptor<Conversation>(predicate: #Predicate { $0.id == id })
                 if let conversation = try modelContext.fetch(fetch).first,
-                   conversation.isDeleted != isDeleted {
-                    conversation.isDeleted = isDeleted
+                   conversation.isSoftDeleted != isDeleted {
+                    conversation.isSoftDeleted = isDeleted
                     didChange = true
                 }
             }
@@ -305,8 +315,8 @@ actor ConversationRepo: Sendable {
                 existing.state = dto.state
                 didChange = true
             }
-            if existing.isDeleted != dto.is_deleted {
-                existing.isDeleted = dto.is_deleted
+            if existing.isSoftDeleted != dto.is_deleted {
+                existing.isSoftDeleted = dto.is_deleted
                 didChange = true
             }
             return didChange
@@ -319,7 +329,7 @@ actor ConversationRepo: Sendable {
             lastActivityAt: dto.last_activity_at,
             lastErrorMessage: dto.last_error_message,
             state: dto.state,
-            isDeleted: dto.is_deleted
+            isSoftDeleted: dto.is_deleted
         )
         context.insert(conversation)
         return true
@@ -360,7 +370,7 @@ private extension ConversationRepo {
 
     func snapshotSync(_ id: UUID) -> ConversationSnapshot? {
         let fetch = FetchDescriptor<Conversation>(
-            predicate: #Predicate { $0.id == id && $0.isDeleted == false }
+            predicate: #Predicate { $0.id == id && $0.isSoftDeleted == false }
         )
         return try? modelContext.fetch(fetch).first?.toSnapshot()
     }

@@ -206,7 +206,7 @@ final class WhisperSttCapabilityTests: XCTestCase {
         })
     }
 
-    func testServiceTranscriptionsAreFiltered() async throws {
+    func testServiceTranscriptionsAreEmitted() async throws {
         let stream = AsyncStream<TranscriptionEvent>.makeStream()
         let transcriber = WhisperTranscriberClient.test(
             startRecording: { _ in
@@ -259,7 +259,7 @@ final class WhisperSttCapabilityTests: XCTestCase {
         stream.continuation.finish()
 
         let events = await collector.value
-        XCTAssertFalse(events.contains { event in
+        XCTAssertTrue(events.contains { event in
             if case let .transcription(streamEvent) = event,
                case .transcriptedSegments = streamEvent.event {
                 return true

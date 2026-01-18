@@ -18,6 +18,61 @@ extension View {
     }
 }
 
+struct HelpButton<Content: View>: View {
+    var accessibilityLabel: String = "Help"
+    var sheetHeight: CGFloat = 180
+    @ViewBuilder var content: () -> Content
+
+    @State private var isShowing = false
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+
+    var body: some View {
+        Button {
+            isShowing.toggle()
+        } label: {
+            helpIcon
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(accessibilityLabel)
+        .sheet(
+            isPresented: Binding(
+                get: { isShowing && horizontalSizeClass == .compact },
+                set: { if !$0 { isShowing = false } }
+            )
+        ) {
+            helpContainer
+                .presentationDetents([.height(sheetHeight)])
+                .presentationDragIndicator(.visible)
+        }
+        .popover(
+            isPresented: Binding(
+                get: { isShowing && horizontalSizeClass != .compact },
+                set: { if !$0 { isShowing = false } }
+            )
+        ) {
+            helpContainer
+        }
+    }
+
+    @ViewBuilder
+    private var helpIcon: some View {
+        Image(systemName: "questionmark.circle.fill")
+            .foregroundStyle(.secondary)
+    }
+
+    private var helpContainer: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            content()
+        }
+        .multilineTextAlignment(.leading)
+        .fixedSize(horizontal: false, vertical: true)
+        #if os(macOS)
+            .frame(width: 280, alignment: .leading)
+        #endif
+        .padding(16)
+    }
+}
+
 // MARK: - Metrics (namespaced)
 enum AppSpacing {
     static let conversationHorizontal: CGFloat = 24

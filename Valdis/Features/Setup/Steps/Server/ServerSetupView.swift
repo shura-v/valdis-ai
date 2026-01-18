@@ -11,8 +11,6 @@ import SwiftUI
 
 struct ServerSetupView: View {
     @ObservedObject private var store: StoreOf<ServerSetupFeature>
-    @State private var isShowingLocalTailscaleHelp = false
-    @State private var isShowingPasswordHelp = false
     @State private var isShowingRotateAlert = false
 
     init(
@@ -65,9 +63,9 @@ struct ServerSetupView: View {
                 }
                 .animation(.easeInOut(duration: 0.2), value: store.connectionView.status)
             } footer: {
-                if store.isServerEnabled {
-                    VStack(alignment: .leading, spacing: 8) {
-                        footerTailscale
+                VStack(alignment: .leading, spacing: 8) {
+                    footerTailscale
+                    if store.isServerEnabled {
                         footerOther
                     }
                 }
@@ -88,25 +86,31 @@ struct ServerSetupView: View {
                 .font(.caption)
                 .fontWeight(.bold)
                 .foregroundStyle(.secondary)
+
             Text(
                 "We recommend Tailscale to access your \(AppEnvironment.shared.appName) server from your iPhone, iPad, or another Mac."
             )
             .foregroundStyle(.secondary)
+
             Text("Protect it with a zero-config VPN that’s secure, encrypted, and easy to use.")
                 .foregroundStyle(.secondary)
-            HStack(spacing: 8) {
-                Text(
-                    "Expose your local \(AppEnvironment.shared.appName) server via HTTPS with Tailscale Serve."
-                )
-                .foregroundStyle(.secondary)
-                Button {
-                    copyToPasteboard(store.remoteHelpCommand)
-                } label: {
-                    Image(systemName: "doc.on.doc")
+            
+            if store.isServerEnabled {
+                HStack(spacing: 8) {
+                    Text(
+                        "Expose your local \(AppEnvironment.shared.appName) server via HTTPS with Tailscale Serve."
+                    )
+                    .foregroundStyle(.secondary)
+                    Button {
+                        copyToPasteboard(store.remoteHelpCommand)
+                    } label: {
+                        Image(systemName: "doc.on.doc")
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Copy Tailscale serve command")
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Copy Tailscale serve command")
             }
+
             Link("Tailscale setup guide", destination: AppEnvironment.shared.tailscaleHelpLink)
                 .font(.footnote)
         }
@@ -125,8 +129,10 @@ struct ServerSetupView: View {
                     .font(.system(.footnote, design: .monospaced))
                     .foregroundStyle(.secondary)
             }
-            Text("To access it from your iPhone, iPad, or another Mac, expose this endpoint on your network using any method you prefer.")
-                .foregroundStyle(.secondary)
+            Text(
+                "To access it from your iPhone, iPad, or another Mac, expose this endpoint on your network using any method you prefer."
+            )
+            .foregroundStyle(.secondary)
         }
     }
 
@@ -149,38 +155,22 @@ struct ServerSetupView: View {
                     .padding(.trailing, 4)
                 }
 
-                Button {
-                    isShowingLocalTailscaleHelp.toggle()
-                } label: {
-                    Image(systemName: "questionmark.circle.fill")
-                        .font(.title3)
-                        .symbolRenderingMode(.hierarchical)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Tailscale serve help")
-                .help(store.remoteHelpCommand)
-                .popover(isPresented: $isShowingLocalTailscaleHelp) {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text(
-                            "Expose your local \(AppEnvironment.shared.appName) server via HTTPS with Tailscale Serve."
-                        )
+                HelpButton(accessibilityLabel: "Tailscale serve help") {
+                    Text("Expose your local \(AppEnvironment.shared.appName) server via HTTPS with Tailscale Serve.")
                         .font(.headline)
 
-                        Text(store.remoteHelpCommand)
-                            .font(.system(.body, design: .monospaced))
-                            .textSelection(.enabled)
+                    Text(store.remoteHelpCommand)
+                        .font(.system(.body, design: .monospaced))
+                        .textSelection(.enabled)
 
-                        Button {
-                            copyToPasteboard(store.remoteHelpCommand)
-                            isShowingLocalTailscaleHelp = false
-                        } label: {
-                            Label("Copy command", systemImage: "doc.on.doc")
-                        }
-                        .buttonStyle(.borderedProminent)
+                    Button {
+                        copyToPasteboard(store.remoteHelpCommand)
+                    } label: {
+                        Label("Copy command", systemImage: "doc.on.doc")
                     }
-                    .padding(16)
-                    .frame(minWidth: 260)
+                    .buttonStyle(.borderedProminent)
                 }
+                .help(store.remoteHelpCommand)
             }
         }
     }
@@ -218,24 +208,17 @@ struct ServerSetupView: View {
                     .buttonStyle(.bordered)
                 }
 
-                Button {
-                    isShowingPasswordHelp.toggle()
-                } label: {
-                    Image(systemName: "questionmark.circle.fill")
-                        .font(.title3)
-                        .symbolRenderingMode(.hierarchical)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Server password help")
-                .popover(isPresented: $isShowingPasswordHelp) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Optional. Adds an extra lock on top of Tailscale.")
-                        Text("If your Tailscale network is private (only your devices), you can leave it empty.")
-                    }
-                    .padding(16)
-                    .frame(minWidth: 260)
+                HelpButton(accessibilityLabel: "Server password help") {
+                    serverPasswordHelpContent
                 }
             }
+        }
+    }
+
+    private var serverPasswordHelpContent: some View {
+        Group {
+            Text("Optional. Adds an extra lock on top of Tailscale.")
+            Text("If your network is private (only your devices), you can leave it empty.")
         }
     }
 

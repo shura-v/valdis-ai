@@ -1015,6 +1015,8 @@ private actor TestEventEmitter: RealtimeEventEmitting {
         stateChanges.append(dto)
     }
 
+    func sendConversationDeleted(conversationId _: UUID) async {}
+
     func broadcastToAllConnections(
         _ event: any RealtimeEvent
     ) async {

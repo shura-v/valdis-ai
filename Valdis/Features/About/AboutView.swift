@@ -13,8 +13,11 @@ struct AboutView: View {
     }
 
     var body: some View {
-        Group {
-            family
+        VStack(spacing: 24) {
+            Family(
+                maxHeight: 280,
+                shadowColor: .gray.opacity(0.22)
+            )
             form
         }
         .padding(.top, 16)
@@ -22,16 +25,6 @@ struct AboutView: View {
         .task {
             info = await AboutInfo.make(appName: appName)
         }
-    }
-
-    private var family: some View {
-        Image("Family")
-            .resizable()
-            .scaledToFit()
-            .frame(maxHeight: 280)
-            .frame(maxWidth: .infinity, alignment: .center)
-            .padding(.horizontal, 32)
-            .accessibilityHidden(true)
     }
 
     private var form: some View {
