@@ -30,7 +30,7 @@ extension RealValdisApp {
                 }
                 // .frame(minWidth: 1280, minHeight: 800 - 52 - 36)
             }
-            .defaultSize(width: 600, height: 640)
+            .defaultSize(width: 600, height: 680)
             // .defaultSize(width: 1280, height: 800 - 52 - 36)
             // .windowResizability(.contentSize)
 
