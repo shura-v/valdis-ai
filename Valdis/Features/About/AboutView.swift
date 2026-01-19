@@ -13,9 +13,15 @@ struct AboutView: View {
     }
 
     var body: some View {
+        #if os(iOS)
+        let maxHeight: CGFloat = 240
+        #else
+        let maxHeight: CGFloat = 280
+        #endif
+        
         VStack(spacing: 24) {
             Family(
-                maxHeight: 280,
+                maxHeight: maxHeight,
                 shadowColor: .gray.opacity(0.22)
             )
             form
