@@ -175,20 +175,6 @@ extension ServerBackedMessageFacet {
             )
         )
 
-        if await realtimeBlocks.isBlockedMessageCreation(request.conversationID) {
-            logger.warning(
-                "Submit request skipped due to realtime transport block",
-                metadata: conversationMetadata(
-                    request.conversationID,
-                    extra: [
-                        "providerId": uuidMetadata(request.provider.id),
-                        "requestId": uuidMetadata(request.requestID)
-                    ]
-                )
-            )
-            throw InferenceSessionsError.sessionNotConnected(.llm)
-        }
-
         let sessionState: SessionState
         do {
             sessionState = try await resolveSessionState(

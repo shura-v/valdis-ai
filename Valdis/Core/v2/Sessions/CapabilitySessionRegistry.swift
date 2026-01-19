@@ -83,7 +83,6 @@ actor CapabilitySessionRegistry {
     let logger: Logger
     let providerInstances: StorageProviderInstancesClient
     let storageSelections: StorageSelectionClient
-    let realtimeBlocks: RealtimeBlocksRegistry?
 
     var selectedLlmProvider: ProviderSnapshot?
     var selectedSttProvider: ProviderSnapshot?
@@ -113,7 +112,6 @@ actor CapabilitySessionRegistry {
         policy: SessionPolicy,
         providerInstances: StorageProviderInstancesClient = .noop,
         storageSelections: StorageSelectionClient = .noop,
-        realtimeBlocks: RealtimeBlocksRegistry? = nil,
         logger: Logger = Logger(label: "CapabilitySessions")
     ) {
         self.llmFactory = llmFactory
@@ -124,6 +122,5 @@ actor CapabilitySessionRegistry {
         self.logger = logger
         self.storageSelections = storageSelections
         self.providerInstances = providerInstances
-        self.realtimeBlocks = realtimeBlocks
     }
 }
