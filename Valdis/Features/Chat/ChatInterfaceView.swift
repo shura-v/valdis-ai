@@ -77,9 +77,12 @@ struct ChatInterfaceView: View {
             } else {
                 let speechState = speechStore.withState { ($0.status, $0.errorMessage) }
                 let isAssistantSpeaking = speechState.0 == .speaking
-                let audioError = audioStore.withState(\.error) ?? speechState.1
-                let isAudioPreparing = audioStore.withState(\.isPreparing)
-                let isAudioRecording = audioStore.withState(\.recording.isRecording)
+                let audioError = audioStore.withState(\.error)
+                let speechError = speechState.1
+                let audioStatusMessage = audioStore.withState(\.microphoneStatusMessage)
+                let isAudioStarting = audioStore.withState(\.isStarting)
+                let isAudioStopping = audioStore.withState(\.isStopping)
+                let isAudioRecording = audioStore.withState(\.isRecording)
                 GeometryReader { geometry in
                     ChatConversationView(
                         conversationId: IdGenerator.null,
@@ -96,10 +99,15 @@ struct ChatInterfaceView: View {
                         editingMessageId: nil,
                         onEdit: { _ in },
                         historyPhase: .idle,
-                        audioErrorMessage: audioError,
-                        isAudioPreparing: isAudioPreparing,
+                        audioErrorMessage: audioError ?? speechError,
+                        audioStatusMessage: audioStatusMessage,
+                        isAudioStarting: isAudioStarting,
+                        isAudioStopping: isAudioStopping,
                         isAudioRecording: isAudioRecording,
-                        isAssistantSpeaking: isAssistantSpeaking
+                        isAssistantSpeaking: isAssistantSpeaking,
+                        onDismissAudioError: audioError == nil ? nil : {
+                            audioStore.send(.dismissError)
+                        }
                     )
                 }
             }

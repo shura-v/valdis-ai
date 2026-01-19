@@ -3,6 +3,8 @@ import SwiftUI
 struct ChatBannerContent {
     let message: String
     let style: ChatBannerView.Style
+    let isError: Bool
+    let onDismiss: (() -> Void)?
 }
 
 struct ChatBannerView: View {
@@ -10,13 +12,13 @@ struct ChatBannerView: View {
         let iconName: String?
         let foreground: Color
         let background: AnyShapeStyle
-
+        
         static let error = Style(
             iconName: "xmark.octagon.fill",
             foreground: .red,
             background: AnyShapeStyle(.thinMaterial)
         )
-
+        
         static func transcript(color: Color = .primary) -> Style {
             .init(
                 iconName: nil,
@@ -24,72 +26,136 @@ struct ChatBannerView: View {
                 background: AnyShapeStyle(.thinMaterial)
             )
         }
-
+        
         static func status(color: Color = .primary) -> Style {
             transcript(color: color)
         }
     }
-
+    
     let message: String
+    let isError: Bool
+    let onDismiss: (() -> Void)?
     var style: Style = .error
+    @State private var isDismissed = false
 
-    init(message: String, style: Style = .error) {
+    init(message: String, style: Style = .error, isError: Bool = false, onDismiss: (() -> Void)? = nil) {
         self.message = message
         self.style = style
+        self.isError = isError
+        self.onDismiss = onDismiss
     }
 
     init(content: ChatBannerContent) {
         self.message = content.message
         self.style = content.style
+        self.isError = content.isError
+        self.onDismiss = content.onDismiss
+    }
+    
+    var body: some View {
+        Group {
+            if isDismissed == false {
+                content
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.spring(response: 0.35, dampingFraction: 0.8), value: isDismissed)
+        .onChange(of: message) { _, _ in
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
+                isDismissed = false
+            }
+        }
     }
 
-    var body: some View {
+    var content: some View {
         HStack(spacing: 8) {
             if let iconName = style.iconName {
                 Image(systemName: iconName)
             }
             Text(message)
+                .multilineTextAlignment(.center)
+            if isError, onDismiss != nil {
+                Button(action: {
+                    withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
+                        isDismissed = true
+                    }
+                    onDismiss?()
+                }) {
+                    Image(systemName: "xmark")
+                        .accessibilityHidden(true)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Dismiss error")
+            }
         }
-        .padding(.vertical, 12)
+        .padding(.vertical, 8)
         .padding(.horizontal, 12)
-        .font(.system(size: 15))
+        .font(.system(size: 14))
         .foregroundStyle(style.foreground)
         .background(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .fill(style.background)
         )
+        .frame(maxWidth: .infinity, alignment: .center)
     }
 }
 
 extension ChatBannerContent {
     static func statusBannerContent(
+        statusMessage: String?,
         errorMessage: String?,
-        isPreparing: Bool,
+        isStarting: Bool,
+        isStopping: Bool,
         isPreparingLong: Bool,
         isRecording: Bool,
         isAssistantSpeaking: Bool,
-        conversationState: ConversationState?
+        conversationState: ConversationState?,
+        onDismissError: (() -> Void)?
     ) -> ChatBannerContent? {
         if let error = errorMessage?.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty {
             return .init(
                 message: error,
-                style: .status(color: .red)
+                style: .status(color: .red),
+                isError: true,
+                onDismiss: onDismissError
             )
         }
 
-        if isPreparing {
+        if let status = statusMessage?.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty {
+            return .init(
+                message: status,
+                style: .status(color: .red),
+                isError: false,
+                onDismiss: nil
+            )
+        }
+
+        if isStopping {
+            return .init(
+                message: "Stopping…",
+                style: .status(color: .secondary),
+                isError: false,
+                onDismiss: nil
+            )
+        }
+
+        if isStarting {
             return .init(
                 message: isPreparingLong
-                    ? "Initializing… this may take a while. Waking up the llama 🦙🎧"
-                    : "Initializing…",
-                style: .status(color: .secondary)
+                    ? "Starting… this may take a while.\nWaking up the llama 🦙🎧"
+                    : "Starting…",
+                style: .status(color: .secondary),
+                isError: false,
+                onDismiss: nil
             )
         }
 
         if isRecording && !isAssistantSpeaking {
             return .init(
                 message: "Listening…",
-                style: .status(color: .primary)
+                style: .status(color: .primary),
+                isError: false,
+                onDismiss: nil
             )
         }
 
@@ -105,7 +171,9 @@ extension ChatBannerContent {
         case .streaming:
             return .init(
                 message: "Valdis is thinking…",
-                style: .status(color: .primary)
+                style: .status(color: .primary),
+                isError: false,
+                onDismiss: nil
             )
         case .error(let error):
             let text: String = {
@@ -138,43 +206,57 @@ extension ChatBannerContent {
             }()
             return .init(
                 message: text,
-                style: .status(color: .red)
+                style: .status(color: .red),
+                isError: true,
+                onDismiss: nil
             )
         }
     }
 
     static func audioOnlyStatus(
+        statusMessage: String?,
         errorMessage: String?,
-        isPreparing: Bool,
+        isStarting: Bool,
+        isStopping: Bool,
         isPreparingLong: Bool,
         isRecording: Bool,
-        isAssistantSpeaking: Bool
+        isAssistantSpeaking: Bool,
+        onDismissError: (() -> Void)?
     ) -> ChatBannerContent? {
         statusBannerContent(
+            statusMessage: statusMessage,
             errorMessage: errorMessage,
-            isPreparing: isPreparing,
+            isStarting: isStarting,
+            isStopping: isStopping,
             isPreparingLong: isPreparingLong,
             isRecording: isRecording,
             isAssistantSpeaking: isAssistantSpeaking,
-            conversationState: nil
+            conversationState: nil,
+            onDismissError: onDismissError
         )
     }
 
     static func fullStatus(
+        statusMessage: String?,
         errorMessage: String?,
-        isPreparing: Bool,
+        isStarting: Bool,
+        isStopping: Bool,
         isPreparingLong: Bool,
         isRecording: Bool,
         isAssistantSpeaking: Bool,
-        conversationState: ConversationState?
+        conversationState: ConversationState?,
+        onDismissError: (() -> Void)?
     ) -> ChatBannerContent? {
         statusBannerContent(
+            statusMessage: statusMessage,
             errorMessage: errorMessage,
-            isPreparing: isPreparing,
+            isStarting: isStarting,
+            isStopping: isStopping,
             isPreparingLong: isPreparingLong,
             isRecording: isRecording,
             isAssistantSpeaking: isAssistantSpeaking,
-            conversationState: conversationState
+            conversationState: conversationState,
+            onDismissError: onDismissError
         )
     }
 }

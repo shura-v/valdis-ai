@@ -10,28 +10,88 @@ import AVFoundation
 struct ChatAudioFeature {
     @ObservableState
     struct State: Equatable {
+        enum MicrophoneStatus: Equatable {
+            case ok
+            case disconnected(message: String)
+
+            var isDisconnected: Bool {
+                if case .disconnected = self { return true }
+                return false
+            }
+
+            var message: String? {
+                if case let .disconnected(message) = self { return message }
+                return nil
+            }
+        }
+
+        enum Lifecycle: Equatable {
+            case idle
+            case starting
+            case recording
+            case stopping
+            case failed(message: String)
+
+            var isStarting: Bool {
+                if case .starting = self { return true }
+                return false
+            }
+
+            var isStopping: Bool {
+                if case .stopping = self { return true }
+                return false
+            }
+
+            var isBusy: Bool {
+                isStarting || isStopping
+            }
+
+            var errorMessage: String? {
+                if case let .failed(message) = self { return message }
+                return nil
+            }
+        }
+
         var sttSnapshot = SetupAggregator.Snapshot(channels: [:])
         var sessionState: SessionState?
 
-        var recording = RecordingContext()
-        var error: String?
+        var recordingIntentID: UUID?
+        var recordingKey: RecordingKey?
+        var microphoneStatus: MicrophoneStatus = .ok
         var isObserving = false
-        var isPreparing = false
+        var lifecycle: Lifecycle = .idle
         var activeTranscriptionID: UUID?
         var pendingStartID: UUID?
+        var pendingMicReconnect = false
         var activeConversationId: UUID?
         var languageCode: String? = AppSettingsFeature.defaultLanguageCode()
-        var isSttSuppressedWhileTtsSpeaking = false
+        var isSuppressed = false
         var lastTranscriptMessage: String?
         var resumeRecordingAfterLifecycle = false
 
-        struct RecordingContext: Equatable, Sendable {
-            var intentID: UUID?
-            var key: RecordingKey?
+        var isRecording: Bool {
+            recordingIntentID != nil
+        }
 
-            var isRecording: Bool {
-                return intentID != nil
-            }
+        var error: String? {
+            lifecycle.errorMessage
+        }
+
+        var isPreparing: Bool {
+            lifecycle.isBusy
+        }
+
+        var isStarting: Bool {
+            lifecycle.isStarting
+        }
+
+        var isStopping: Bool {
+            lifecycle.isStopping
+        }
+
+        var microphoneStatusMessage: String? {
+            guard lifecycle != .idle else { return nil }
+            return microphoneStatus.message
         }
     }
 
@@ -46,10 +106,12 @@ struct ChatAudioFeature {
         case setupSnapshotUpdated(SetupAggregator.Snapshot)
         case sttSessionUpdated(SessionState)
         case languageUpdated(String?)
+        case audioInputEvent(WhisperTranscriberClient.AudioInputEvent)
         case recordButtonTapped
         case stopTapped
         case stopCompleted
         case transcriptionEvent(TranscriptionEvent)
+        case dismissError
         case appWillResignActive
         case appDidBecomeActive
         case delegate(DelegateAction)
@@ -72,7 +134,9 @@ struct ChatAudioFeature {
     @Dependency(\.storageClient) private var storageClient
     @Dependency(\.capabilityEvents) private var capabilityEvents
     @Dependency(\.uuid) private var uuid
+    @Dependency(\.whisperTranscriber) private var whisperTranscriber
     private let logger = Logger(label: "Chat.AudioFeature")
+    private let microphoneUnavailableMessage = "Microphone not available. Please enable a microphone."
 
     private enum CancelID: Hashable {
         case setupSnapshot
@@ -80,6 +144,8 @@ struct ChatAudioFeature {
         case transcription
         case language
         case appLifecycle
+        case audioInputEvents
+        case inputSuppression
     }
 
     var body: some ReducerOf<Self> {
@@ -104,7 +170,8 @@ struct ChatAudioFeature {
                     .cancel(id: CancelID.setupSnapshot),
                     .cancel(id: CancelID.session),
                     .cancel(id: CancelID.language),
-                    .cancel(id: CancelID.appLifecycle)
+                    .cancel(id: CancelID.appLifecycle),
+                    .cancel(id: CancelID.audioInputEvents)
                 )
 
             case let .setupSnapshotUpdated(snapshot):
@@ -118,9 +185,84 @@ struct ChatAudioFeature {
                 state.sessionState = sessionState
                 return updateRecordingKeyIfNeeded(&state)
 
-        case let .languageUpdated(language):
+            case let .languageUpdated(language):
                 state.languageCode = (language?.nonEmpty) ?? AppSettingsFeature.defaultLanguageCode()
                 return updateRecordingKeyIfNeeded(&state)
+
+            case let .audioInputEvent(event):
+                switch event {
+                case .available:
+                    state.microphoneStatus = .ok
+                    if state.pendingMicReconnect, state.recordingIntentID != nil {
+                        state.pendingMicReconnect = false
+                        guard state.hasSetupIssue == false else {
+                            state.lifecycle = .failed(
+                                message: state.setupIssueMessage ?? "Configure speech recognition in Setup."
+                            )
+                            return updateInputSuppression(
+                                isSuppressedByTts: state.isSuppressed,
+                                microphoneStatus: state.microphoneStatus
+                            )
+                        }
+                        guard let sessionState = state.sessionState else {
+                            state.lifecycle = .failed(message: "Speech session unavailable.")
+                            return updateInputSuppression(
+                                isSuppressedByTts: state.isSuppressed,
+                                microphoneStatus: state.microphoneStatus
+                            )
+                        }
+                        guard sessionState.phase == .connected else {
+                            state.lifecycle = .failed(message: "Speech session is not connected.")
+                            return updateInputSuppression(
+                                isSuppressedByTts: state.isSuppressed,
+                                microphoneStatus: state.microphoneStatus
+                            )
+                        }
+                        guard sessionState.provider?.kind == .whisper else {
+                            state.lifecycle = .failed(message: "Unsupported STT provider.")
+                            return updateInputSuppression(
+                                isSuppressedByTts: state.isSuppressed,
+                                microphoneStatus: state.microphoneStatus
+                            )
+                        }
+                        state.lifecycle = .starting
+                        let transcriptionID = uuid.next()
+                        state.activeTranscriptionID = transcriptionID
+                        state.pendingStartID = transcriptionID
+                        return .merge(
+                            updateInputSuppression(
+                                isSuppressedByTts: state.isSuppressed,
+                                microphoneStatus: state.microphoneStatus
+                            ),
+                            startRecording(
+                                sessionState: sessionState,
+                                transcriptionID: transcriptionID,
+                                languageCode: state.languageCode?.nonEmpty
+                            )
+                        )
+                    }
+                case .unavailable:
+                    state.microphoneStatus = .disconnected(message: microphoneUnavailableMessage)
+                    guard state.recordingIntentID != nil else {
+                        break
+                    }
+                    state.pendingMicReconnect = true
+                    let transcriptionID = state.activeTranscriptionID ?? state.pendingStartID
+                    state.activeTranscriptionID = nil
+                    state.pendingStartID = nil
+                    return .merge(
+                        .cancel(id: CancelID.transcription),
+                        endTranscriptionSilently(transcriptionID),
+                        updateInputSuppression(
+                            isSuppressedByTts: state.isSuppressed,
+                            microphoneStatus: state.microphoneStatus
+                        )
+                    )
+                }
+                return updateInputSuppression(
+                    isSuppressedByTts: state.isSuppressed,
+                    microphoneStatus: state.microphoneStatus
+                )
 
             case .recordButtonTapped:
                 guard state.isPreparing == false else {
@@ -130,29 +272,31 @@ struct ChatAudioFeature {
                     )
                     return .none
                 }
-                guard state.recording.isRecording == false else { return .none }
+                guard state.isRecording == false else { return .none }
                 guard state.hasSetupIssue == false else {
-                    state.error = state.setupIssueMessage ?? "Configure speech recognition in Setup."
+                    state.lifecycle = .failed(
+                        message: state.setupIssueMessage ?? "Configure speech recognition in Setup."
+                    )
                     return .none
                 }
                 guard let sessionState = state.sessionState else {
-                    state.error = "Speech session unavailable."
+                    state.lifecycle = .failed(message: "Speech session unavailable.")
                     return .none
                 }
                 guard sessionState.phase == .connected else {
-                    state.error = "Speech session is not connected."
+                    state.lifecycle = .failed(message: "Speech session is not connected.")
                     return .none
                 }
                 guard sessionState.provider?.kind == .whisper else {
-                    state.error = "Unsupported STT provider."
+                    state.lifecycle = .failed(message: "Unsupported STT provider.")
                     return .none
                 }
-                state.error = nil
-                state.isPreparing = true
+                state.lifecycle = .starting
+                state.pendingMicReconnect = false
                 let intentID = uuid.next()
-                let previousIntentID = state.recording.intentID
-                state.recording.intentID = intentID
-                state.recording.key = Self.makeRecordingKey(for: state)
+                let previousIntentID = state.recordingIntentID
+                state.recordingIntentID = intentID
+                state.recordingKey = Self.makeRecordingKey(for: state)
                 let transcriptionID = uuid.next()
                 state.activeTranscriptionID = transcriptionID
                 state.pendingStartID = transcriptionID
@@ -160,7 +304,7 @@ struct ChatAudioFeature {
                 return .merge(
                     updateAudioSessionForIntentChange(
                         previousIntentID: previousIntentID,
-                        currentIntentID: state.recording.intentID
+                        currentIntentID: state.recordingIntentID
                     ),
                     startRecording(
                     sessionState: sessionState,
@@ -170,38 +314,43 @@ struct ChatAudioFeature {
                 )
 
             case .stopTapped:
-                guard state.recording.isRecording else { return .none }
-                let previousIntentID = state.recording.intentID
-                state.recording.intentID = nil
+                guard state.isRecording else { return .none }
+                let previousIntentID = state.recordingIntentID
+                state.recordingIntentID = nil
+                state.pendingMicReconnect = false
                 logger.info(
                     "Transcription stop tapped",
                     metadata: recordingMetadata(state: state, reason: "stopTapped")
                 )
-                state.error = nil
-                state.isPreparing = true
+                state.lifecycle = .stopping
                 let transcriptionID = state.activeTranscriptionID ?? state.pendingStartID
                 state.activeTranscriptionID = nil
                 state.pendingStartID = nil
                 clearRecordingIntent(&state)
                 return .merge(
                     .cancel(id: CancelID.transcription),
+                    .cancel(id: CancelID.audioInputEvents),
                     endTranscription(transcriptionID),
                     updateAudioSessionForIntentChange(
                         previousIntentID: previousIntentID,
-                        currentIntentID: state.recording.intentID
+                        currentIntentID: state.recordingIntentID
                     )
                 )
 
             case .stopCompleted:
-                state.isPreparing = false
+                state.lifecycle = .idle
+                state.pendingMicReconnect = false
                 return .none
 
             case .transcriptionEvent(.started):
+                guard state.recordingIntentID != nil, state.pendingStartID != nil else {
+                    return .none
+                }
                 logger.debug("Transcription started")
-                state.isPreparing = false
+                state.lifecycle = .recording
                 state.pendingStartID = nil
-                state.error = nil
-                return .none
+                // Invariant: mic availability monitoring starts only after recording begins.
+                return observeAudioInputEvents()
 
             case let .transcriptionEvent(.transcriptedSegments(snapshot)):
                 logger.debug(
@@ -210,7 +359,6 @@ struct ChatAudioFeature {
                         "transcriptCount": .string("\(snapshot.transcripts.count)"),
                     ]
                 )
-                state.error = nil
                 let message = snapshot.text.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard message.isEmpty == false else {
                     return .none
@@ -233,15 +381,19 @@ struct ChatAudioFeature {
                     "Transcription finished event",
                     metadata: recordingMetadata(state: state, reason: "finished")
                 )
-                let previousIntentID = state.recording.intentID
+                let previousIntentID = state.recordingIntentID
                 state.activeTranscriptionID = nil
                 state.pendingStartID = nil
-                state.recording.intentID = nil
-                state.isPreparing = false
+                state.recordingIntentID = nil
+                state.pendingMicReconnect = false
+                state.lifecycle = .idle
                 clearRecordingIntent(&state)
-                return updateAudioSessionForIntentChange(
-                    previousIntentID: previousIntentID,
-                    currentIntentID: state.recording.intentID
+                return .merge(
+                    .cancel(id: CancelID.audioInputEvents),
+                    updateAudioSessionForIntentChange(
+                        previousIntentID: previousIntentID,
+                        currentIntentID: state.recordingIntentID
+                    )
                 )
 
             case let .transcriptionEvent(.error(error)):
@@ -250,26 +402,32 @@ struct ChatAudioFeature {
                     metadata: recordingMetadata(state: state, reason: "error", error: error.message)
                 )
                 let modelCleanupEffect = cleanupMissingModelEffect(error, state: state)
-                let previousIntentID = state.recording.intentID
-                state.recording.intentID = nil
-                state.error = error.message
-                state.isPreparing = false
+                let previousIntentID = state.recordingIntentID
+                state.recordingIntentID = nil
+                state.lifecycle = .failed(message: error.message)
                 state.activeTranscriptionID = nil
                 state.pendingStartID = nil
+                state.pendingMicReconnect = false
                 return .merge(
+                    .cancel(id: CancelID.audioInputEvents),
                     modelCleanupEffect,
                     updateAudioSessionForIntentChange(
                         previousIntentID: previousIntentID,
-                        currentIntentID: state.recording.intentID
+                        currentIntentID: state.recordingIntentID
                     )
                 )
 
             case .transcriptionEvent:
                 return .none
 
+            case .dismissError:
+                if case .failed = state.lifecycle {
+                    state.lifecycle = .idle
+                }
+                return .none
+
             case .appWillResignActive:
-                guard state.recording.intentID == nil else { return .none }
-                return stopRecordingForLifecycle(&state)
+                return .none
 
             case .appDidBecomeActive:
                 guard state.resumeRecordingAfterLifecycle else { return .none }
@@ -282,33 +440,34 @@ struct ChatAudioFeature {
                 }
                 state.resumeRecordingAfterLifecycle = false
                 guard state.hasSetupIssue == false else {
-                    state.error = state.setupIssueMessage ?? "Configure speech recognition in Setup."
+                    state.lifecycle = .failed(
+                        message: state.setupIssueMessage ?? "Configure speech recognition in Setup."
+                    )
                     return .none
                 }
                 guard let sessionState = state.sessionState else {
-                    state.error = "Speech session unavailable."
+                    state.lifecycle = .failed(message: "Speech session unavailable.")
                     return .none
                 }
                 guard sessionState.phase == .connected else {
-                    state.error = "Speech session is not connected."
+                    state.lifecycle = .failed(message: "Speech session is not connected.")
                     return .none
                 }
                 guard sessionState.provider?.kind == .whisper else {
-                    state.error = "Unsupported STT provider."
+                    state.lifecycle = .failed(message: "Unsupported STT provider.")
                     return .none
                 }
-                state.error = nil
-                state.isPreparing = true
+                state.lifecycle = .starting
                 let intentID = uuid.next()
-                let previousIntentID = state.recording.intentID
-                state.recording.intentID = intentID
-                state.recording.key = Self.makeRecordingKey(for: state)
-                guard let key = state.recording.key, key.intentID == intentID else {
-                    state.isPreparing = false
-                    state.recording.intentID = nil
+                let previousIntentID = state.recordingIntentID
+                state.recordingIntentID = intentID
+                state.recordingKey = Self.makeRecordingKey(for: state)
+                guard let key = state.recordingKey, key.intentID == intentID else {
+                    state.lifecycle = .idle
+                    state.recordingIntentID = nil
                     return updateAudioSessionForIntentChange(
                         previousIntentID: previousIntentID,
-                        currentIntentID: state.recording.intentID
+                        currentIntentID: state.recordingIntentID
                     )
                 }
                 let transcriptionID = uuid.next()
@@ -318,7 +477,7 @@ struct ChatAudioFeature {
                 return .merge(
                     updateAudioSessionForIntentChange(
                         previousIntentID: previousIntentID,
-                        currentIntentID: state.recording.intentID
+                        currentIntentID: state.recordingIntentID
                     ),
                     startRecording(
                         sessionState: sessionState,
@@ -337,14 +496,20 @@ struct ChatAudioFeature {
                 return updateRecordingKeyIfNeeded(&state)
 
             case .pauseForPlayback:
-                guard state.isSttSuppressedWhileTtsSpeaking == false else { return .none }
-                state.isSttSuppressedWhileTtsSpeaking = true
-                return updateInputSuppression(true)
+                guard state.isSuppressed == false else { return .none }
+                state.isSuppressed = true
+                return updateInputSuppression(
+                    isSuppressedByTts: state.isSuppressed,
+                    microphoneStatus: state.microphoneStatus
+                )
 
             case .resumeForPlayback:
-                guard state.isSttSuppressedWhileTtsSpeaking else { return .none }
-                state.isSttSuppressedWhileTtsSpeaking = false
-                return updateInputSuppression(false)
+                guard state.isSuppressed else { return .none }
+                state.isSuppressed = false
+                return updateInputSuppression(
+                    isSuppressedByTts: state.isSuppressed,
+                    microphoneStatus: state.microphoneStatus
+                )
 
             }
         }
@@ -417,14 +582,25 @@ private extension ChatAudioFeature {
         #endif
     }
 
+    func observeAudioInputEvents() -> Effect<Action> {
+        .run { [whisperTranscriber] send in
+            let stream = await whisperTranscriber.audioInputEvents()
+            for await event in stream {
+                guard Task.isCancelled == false else { break }
+                await send(.audioInputEvent(event))
+            }
+        }
+        .cancellable(id: CancelID.audioInputEvents, cancelInFlight: true)
+    }
+
     func updateRecordingKeyIfNeeded(
         _ state: inout State,
         allowRestart: Bool = true
     ) -> Effect<Action> {
         let newKey = Self.makeRecordingKey(for: state)
-        guard state.recording.key != newKey else { return .none }
-        state.recording.key = newKey
-        guard state.recording.key != nil else {
+        guard state.recordingKey != newKey else { return .none }
+        state.recordingKey = newKey
+        guard state.recordingKey != nil else {
             return stopRecordingForInvalidState(&state)
         }
         guard allowRestart else { return .none }
@@ -434,11 +610,11 @@ private extension ChatAudioFeature {
     func restartTranscriptionForKeyChange(
         _ state: inout State
     ) -> Effect<Action> {
-        guard state.recording.isRecording else { return .none }
+        guard state.isRecording else { return .none }
         guard let sessionState = state.sessionState else {
             return stopRecordingForInvalidState(&state)
         }
-        guard let _ = state.recording.key else {
+        guard let _ = state.recordingKey else {
             return stopRecordingForInvalidState(&state)
         }
         guard let currentTranscriptionID = state.activeTranscriptionID else {
@@ -448,8 +624,7 @@ private extension ChatAudioFeature {
         let newTranscriptionID = uuid.next()
         state.activeTranscriptionID = newTranscriptionID
         state.pendingStartID = newTranscriptionID
-        state.error = nil
-        state.isPreparing = true
+        state.lifecycle = .starting
 
         return .merge(
             .cancel(id: CancelID.transcription),
@@ -482,6 +657,25 @@ private extension ChatAudioFeature {
             },
             .send(.stopCompleted)
         )
+    }
+
+    func endTranscriptionSilently(_ transcriptionID: UUID?) -> Effect<Action> {
+        guard let transcriptionID else { return .none }
+        return .run { [capabilitySessions, logger] _ in
+            do {
+                try await capabilitySessions.withSttSession { session, _ in
+                    try await session.endTranscribe(transcriptionID: transcriptionID)
+                }
+            } catch {
+                logger.debug(
+                    "Failed to end transcription",
+                    metadata: [
+                        "transcriptionId": .string(transcriptionID.uuidString),
+                        "error": .string(String(describing: error))
+                    ]
+                )
+            }
+        }
     }
 
     func pauseTranscription(_ transcriptionID: UUID) -> Effect<Action> {
@@ -624,25 +818,26 @@ private extension ChatAudioFeature {
     func stopRecordingForInvalidState(
         _ state: inout State
     ) -> Effect<Action> {
-        guard state.recording.isRecording else { return .none }
-        let previousIntentID = state.recording.intentID
+        guard state.isRecording else { return .none }
+        let previousIntentID = state.recordingIntentID
         logger.info(
             "Stopping recording due to invalid state",
             metadata: recordingMetadata(state: state, reason: "invalidState")
         )
-        state.recording.intentID = nil
-        state.error = nil
-        state.isPreparing = false
+        state.recordingIntentID = nil
+        state.pendingMicReconnect = false
+        state.lifecycle = .stopping
         state.resumeRecordingAfterLifecycle = true
         let transcriptionID = state.activeTranscriptionID ?? state.pendingStartID
         state.activeTranscriptionID = nil
         state.pendingStartID = nil
         clearRecordingIntent(&state)
         return .merge(
+            .cancel(id: CancelID.audioInputEvents),
             endTranscription(transcriptionID),
             updateAudioSessionForIntentChange(
                 previousIntentID: previousIntentID,
-                currentIntentID: state.recording.intentID
+                currentIntentID: state.recordingIntentID
             )
         )
     }
@@ -650,7 +845,7 @@ private extension ChatAudioFeature {
     static func makeRecordingKey(
         for state: State
     ) -> RecordingKey? {
-        guard let intentID = state.recording.intentID else { return nil }
+        guard let intentID = state.recordingIntentID else { return nil }
         guard state.hasSetupIssue == false else { return nil }
         guard
             let sessionState = state.sessionState,
@@ -668,33 +863,8 @@ private extension ChatAudioFeature {
     }
 
     func clearRecordingIntent(_ state: inout State) {
-        state.recording.intentID = nil
-        state.recording.key = nil
-    }
-
-    func stopRecordingForLifecycle(_ state: inout State) -> Effect<Action> {
-        guard state.recording.isRecording else { return .none }
-        let previousIntentID = state.recording.intentID
-        logger.info(
-            "Stopping transcription due to app resigning active",
-            metadata: recordingMetadata(state: state, reason: "lifecycle")
-        )
-        let transcriptionID = state.activeTranscriptionID
-        state.resumeRecordingAfterLifecycle = true
-        state.recording.intentID = nil
-        state.error = nil
-        state.isPreparing = false
-        state.activeTranscriptionID = nil
-        state.pendingStartID = nil
-        clearRecordingIntent(&state)
-        return .merge(
-            .cancel(id: CancelID.transcription),
-            endTranscription(transcriptionID),
-            updateAudioSessionForIntentChange(
-                previousIntentID: previousIntentID,
-                currentIntentID: state.recording.intentID
-            )
-        )
+        state.recordingIntentID = nil
+        state.recordingKey = nil
     }
 
 }
@@ -723,7 +893,7 @@ private extension ChatAudioFeature {
     ) -> Logger.Metadata {
         var metadata: Logger.Metadata = [
             "reason": .string(reason),
-            "intentId": .string(state.recording.intentID?.uuidString ?? "nil"),
+            "intentId": .string(state.recordingIntentID?.uuidString ?? "nil"),
             "activeConversationId": .string(state.activeConversationId?.uuidString ?? "nil"),
             "activeTranscriptionId": .string(state.activeTranscriptionID?.uuidString ?? "nil"),
             "sessionPhase": .string(String(describing: state.sessionState?.phase)),
@@ -731,7 +901,7 @@ private extension ChatAudioFeature {
             "sttResource": .string(state.sttChannel?.resource.issueMessage ?? "ok"),
             "sttResourceId": .string(state.sttChannel?.resourceID ?? "nil"),
             "language": .string(state.languageCode?.nonEmpty ?? "nil"),
-            "recordingKey": .string(state.recording.key == nil ? "nil" : "set")
+            "recordingKey": .string(state.recordingKey == nil ? "nil" : "set")
         ]
         if let error {
             metadata["error"] = .string(error)
@@ -760,7 +930,12 @@ private extension ChatAudioFeature {
                             try session.setCategory(
                                 .playAndRecord,
                                 mode: .voiceChat,
-                                options: [.defaultToSpeaker, .allowBluetoothHFP, .duckOthers]
+                                options: [
+                                    .defaultToSpeaker,
+                                    .allowBluetoothHFP,
+                                    .allowBluetoothA2DP,
+                                    .duckOthers
+                                ]
                             )
                             try session.setActive(true, options: .notifyOthersOnDeactivation)
                             logger.info(
@@ -790,13 +965,23 @@ private extension ChatAudioFeature {
         #endif
     }
 
-    func updateInputSuppression(_ suppressed: Bool) -> Effect<Action> {
-        .run { _ in
-            if suppressed == false {
-                try? await Task.sleep(nanoseconds: 500_000_000)
+    func updateInputSuppression(
+        isSuppressedByTts: Bool,
+        microphoneStatus: State.MicrophoneStatus
+    ) -> Effect<Action> {
+        let shouldSuppress = isSuppressedByTts || microphoneStatus.isDisconnected
+        return .run { _ in
+            if shouldSuppress == false {
+                do {
+                    try await Task.sleep(nanoseconds: 500_000_000)
+                } catch {
+                    return
+                }
             }
-            AudioInputSuppression.shared.setSuppressed(suppressed)
+            guard Task.isCancelled == false else { return }
+            AudioInputSuppression.shared.setSuppressed(shouldSuppress)
         }
+        .cancellable(id: CancelID.inputSuppression, cancelInFlight: true)
     }
 
     func cleanupMissingModelEffect(
