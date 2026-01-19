@@ -8,7 +8,7 @@ struct SessionPolicy: Equatable, Sendable {
         var maximumAttempts: Int?
 
         init(
-            delay: Duration = .seconds(10),
+            delay: Duration = .seconds(3),
             maximumAttempts: Int? = nil
         ) {
             self.delay = delay
@@ -26,10 +26,10 @@ struct SessionPolicy: Equatable, Sendable {
 
     init(
         eventBufferLimit: Int = 128,
-        reconnectDelay: Duration = .seconds(10),
-        requestTimeout: Duration = .seconds(10),
+        reconnectDelay: Duration = .seconds(2),
+        requestTimeout: Duration = .seconds(15),
         retryPolicy: RetryPolicy = RetryPolicy(),
-        periodicProbeInterval: Duration? = .seconds(10)
+        periodicProbeInterval: Duration? = .seconds(5)
     ) {
         self.eventBufferLimit = eventBufferLimit
         self.reconnectDelay = reconnectDelay
