@@ -131,11 +131,8 @@ struct RealValdisApp: App {
             let initialSettingsSnapshot = RootFeature.SettingsSnapshot.make(from: initialSettingsState)
             let initialRoute = RootFeature.Route.resolve(from: initialSettingsSnapshot)
 
-            var customizedPolicy = SessionPolicy()
-            customizedPolicy.periodicProbeInterval = .seconds(120)
-            customizedPolicy.pingInterval = .seconds(5)
-            let sessionPolicy = customizedPolicy
             let storageClient = StorageClient.live(storage: storage)
+            let sessionPolicy = SessionPolicy()
             let transportFactory = TransportFactory(
                 serverBackedRemote: { snapshot in
                     try ServerBackedWebSocketConnection(

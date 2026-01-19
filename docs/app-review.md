@@ -19,12 +19,13 @@ Apple Foundation Models (on-device)
 - If supported on the device, Valdis can use Apple Foundation Models on iPhone.
 - Requires Apple Intelligence enabled in Settings.
 - Optional; if not available, the app continues to work using the selected backend/provider.
+- iOS can also run fully offline without a Mac server or cloud providers by using Apple Foundation Models where available.
 
 Sync
 
 - Sync is enabled when using the “Your Mac” provider (iPhone ↔ Mac).
-- When enabled, sync uses a WebSocket server running on the user’s Mac.
-- Users can connect over local network, VPN, or Tailscale (recommended but not required).
+- When enabled, sync uses a WebSocket server running on the user’s Mac (user-initiated, local network only).
+- Users can connect over local network, VPN, or Tailscale (recommended but not required; no account or VPN required).
 
 Background audio
 
@@ -38,4 +39,4 @@ Testing notes
 
 Diagnostics
 
-- Valdis → About → Copy diagnostics (version/build/device).
+- Valdis → About → Copy diagnostics (version/build/device; no content or usage data).
