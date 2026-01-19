@@ -134,7 +134,7 @@ struct ChatConversationView: View {
                 )
                 .frame(maxWidth: maxWidth)
             }
-            .rowChrome(scrollbarWidth: latestMetrics.scrollbarWidth)
+            .rowChrome(scrollbarWidth: latestMetrics.scrollbarWidth, verticalInsets: false)
             .id(bottomID)
         }
         .listStyle(.plain)
@@ -281,13 +281,16 @@ struct ChatConversationView: View {
 }
 
 extension View {
-    fileprivate func rowChrome(scrollbarWidth: CGFloat) -> some View {
+    fileprivate func rowChrome(
+        scrollbarWidth: CGFloat,
+        verticalInsets: Bool = true
+    ) -> some View {
         self
             .listRowSeparator(.hidden)
             #if os(iOS)
-                .listRowInsets(.init(top: 8, leading: 16, bottom: 8, trailing: 8))
+                .listRowInsets(.init(top: 8, leading: 16, bottom: 0, trailing: 8))
             #else
-                .listRowInsets(.init(top: 4, leading: 0, bottom: 4, trailing: 0))
+                .listRowInsets(.init(top: verticalInsets ? 4 : 0, leading: 0, bottom: 0, trailing: 0))
             #endif
             .padding(.leading, scrollbarWidth)
             .padding(.trailing, 0)
