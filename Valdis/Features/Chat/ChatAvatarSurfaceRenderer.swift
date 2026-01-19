@@ -62,8 +62,10 @@ struct ChatAvatarSurfaceRenderer: View {
         ChatAvatarSurfaceView(
             avatarGender: avatarGender,
             avatarControl: avatarControl,
-            isRecording: audioStore.recording.isRecording,
+            isRecording: audioStore.isRecording,
             isPreparing: audioStore.isPreparing,
+            isStarting: audioStore.isStarting,
+            isStopping: audioStore.isStopping,
             errorMessage: audioStore.error,
             statusMessage: audioStore.microphoneStatusMessage,
             conversationState: currentConversationState,
@@ -80,13 +82,16 @@ struct ChatAvatarSurfaceRenderer: View {
                 onToggleMute()
             },
             onCancelTap: {
-                if audioStore.withState(\.recording.isRecording) {
+                if audioStore.withState(\.isRecording) {
                     audioStore.send(.stopTapped)
                 }
                 if speechStore.withState(\.status) == .speaking {
                     speechStore.send(.stop)
                 }
                 surface = .messages
+            },
+            onDismissError: {
+                audioStore.send(.dismissError)
             }
         )
         .frame(maxWidth: .infinity, maxHeight: .infinity)

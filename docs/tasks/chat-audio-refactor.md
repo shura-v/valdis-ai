@@ -1,32 +1,33 @@
 # Chat audio refactor
 
-- [ ] Define explicit ChatAudioFeature lifecycle enum: idle, starting (was preparing), recording, stopping, failed
-- [ ] Move microphone status message into MicrophoneStatus enum instead of a separate field
-- [ ] Rename isSttSuppressedWhileTtsSpeaking to isSuppressed
+- [x] Define explicit ChatAudioFeature lifecycle enum: idle, starting (was preparing), recording, stopping, failed
+- [x] Move microphone status message into MicrophoneStatus enum instead of a separate field
+- [x] Rename isSttSuppressedWhileTtsSpeaking to isSuppressed
 - [ ] Collapse recording flags into the lifecycle enum + derived computed properties (single source of truth)
-- [ ] Document key lifecycle transitions (action → state) to keep reducer changes safe
+- [x] Document key lifecycle transitions (action → state) to keep reducer changes safe
 
 ## Current lifecycle transitions (implicit)
 
-**Legend**
-- Idle: `recording.intentID == nil`, `isPreparing == false`
-- Starting: `isPreparing == true`, `recording.intentID != nil`, `pendingStartID == transcriptionID`
-- Recording: `recording.intentID != nil`, `isPreparing == false`, `pendingStartID == nil`
-- Stopping: in-flight stop while effects complete (not encoded; currently split)
-- Failed: `error != nil`, IDs cleared, `isPreparing == false`
+**Legend (current)**
+- Idle: `lifecycle == .idle`
+- Starting: `lifecycle == .starting`
+- Recording: `lifecycle == .recording`
+- Stopping: `lifecycle == .stopping`
+- Failed: `lifecycle == .failed(...)`
 
 ### Action → transition
-- `recordButtonTapped` (valid state) → Starting (sets intent, `isPreparing = true`, `pendingStartID`)
+- `recordButtonTapped` (valid state) → Starting (sets intent, `lifecycle = .starting`)
 - `appDidBecomeActive` (resume path) → Starting (same as record tap)
 - `restartTranscriptionForKeyChange` → Starting (new `pendingStartID`, cancels previous)
-- `transcriptionEvent(.started)` → Recording (clears `isPreparing`, `pendingStartID`)
-- `transcriptionEvent(.finished)` → Idle (clears intent/IDs, `isPreparing = false`)
-- `stopTapped` → Stopping (sets `isPreparing = true`, clears intent/IDs, fires end, then `.stopCompleted` → Idle)
-- `stopCompleted` → Idle (`isPreparing = false`)
-- `stopRecordingForLifecycle` → Idle (clears intent/IDs immediately; end runs async)
-- `stopRecordingForInvalidState` → Idle (clears intent/IDs immediately; end runs async)
-- `transcriptionEvent(.error)` → Failed (clears intent/IDs, `error` set)
+- `transcriptionEvent(.started)` → Recording
+- `transcriptionEvent(.finished)` → Idle
+- `stopTapped` → Stopping (clears intent/IDs, ends transcription, then `.stopCompleted` → Idle)
+- `stopCompleted` → Idle
+- `stopRecordingForInvalidState` → Stopping (clears intent/IDs immediately; end runs async, then `.stopCompleted` → Idle)
+- `transcriptionEvent(.error)` → Failed (clears intent/IDs, `lifecycle = .failed`)
 
 ### Notes
-- “Stopping” is inconsistent today: `stopTapped` marks `isPreparing = true`, while lifecycle/invalid-state stops jump straight to Idle even though `endTranscription` is still running.
+- App lifecycle: `appWillResignActive` does not stop recording.
+- “Stopping” is still async: `stopRecordingForInvalidState` enters Stopping while `endTranscription` completes.
 - Suppression (`pauseForPlayback`/`resumeForPlayback`) does not change lifecycle; it only gates audio buffers.
+- Mic availability is observed only after `.transcriptionEvent(.started)` (we intentionally do not watch availability while idle).

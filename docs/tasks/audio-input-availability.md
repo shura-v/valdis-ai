@@ -8,7 +8,8 @@
 
 ## Инварианты
 - Для детекта доступности входа используем только таймер (polling). Никаких подписок на системные события.
-- UI copy для баннера: `Microphone not available. Stop and start recording to retry.`
+- UI copy для баннера: `Microphone not available. Please enable a microphone.`
+- Баннер доступности микрофона показываем только во время активной записи; в idle он скрыт.
 
 ## Задачи
 - [x] Добавить `AudioInputEvent` и `audioInputEvents` в `WhisperTranscriberClient` + Runtime: таймер (общий для iOS/macOS), раз в секунду проверяет доступность input и публикует только при изменении состояния.

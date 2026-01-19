@@ -1,3 +1,8 @@
+## 2026-01-19 11:55 – Chat audio lifecycle refinements
+- Refined chat audio lifecycle states and UI wiring for starting/stopping, banner dismissal, and state flags.
+- Preserve mic intent across disconnects by stopping only the active transcription and auto-restarting when input returns.
+- App backgrounding no longer stops active recording, and mic-missing banner copy now prompts enabling a microphone.
+
 ## 2026-01-18 12:54 – Realtime block removal cleanup
 - Removed realtime block tracking and alerts so transports retry without block gates.
 - Updated STT installable test stub to create model folders for Whisper startup validation.
