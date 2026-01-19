@@ -33,10 +33,11 @@
 		BF5A3EB32F1B0E99005CEAB0 /* Valdis.xctestplan */ = {isa = PBXFileReference; lastKnownFileType = text; path = Valdis.xctestplan; sourceTree = "<group>"; };
 		BFCDDB912EAE9C030027105A /* Package.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Package.swift; sourceTree = "<group>"; };
 		BFD43F792EAABB2A009EDA89 /* ValdisTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ValdisTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		BFE39EC12F1CF9090004F6A8 /* AGENTS.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = AGENTS.md; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
-		BF2C1E412ED1191000A55245 /* Exceptions for "Valdis" folder in "Valdis" target */ = {
+		BFDC5D432F1CCA2B0016DCBE /* Exceptions for "Valdis" folder in "Valdis" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				Info.plist,
@@ -49,7 +50,7 @@
 		BF2078EE2E2BC46200801105 /* Valdis */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			exceptions = (
-				BF2C1E412ED1191000A55245 /* Exceptions for "Valdis" folder in "Valdis" target */,
+				BFDC5D432F1CCA2B0016DCBE /* Exceptions for "Valdis" folder in "Valdis" target */,
 			);
 			path = Valdis;
 			sourceTree = "<group>";
@@ -92,6 +93,7 @@
 		BF2078E32E2BC46200801105 = {
 			isa = PBXGroup;
 			children = (
+				BFE39EC12F1CF9090004F6A8 /* AGENTS.md */,
 				BF5A3EB32F1B0E99005CEAB0 /* Valdis.xctestplan */,
 				BFCDDB912EAE9C030027105A /* Package.swift */,
 				BF276D032E92112A004DEA37 /* docs */,
@@ -413,7 +415,7 @@
 				INFOPLIST_KEY_CFBundleDisplayName = Valdis;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Your audio is processed on-device. Valdis needs microphone access so you can talk to your assistant.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Valdis needs microphone access for voice chat. Speech is transcribed on your device. If you choose a cloud LLM provider, text is sent to that provider.";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphoneos*]" = YES;
@@ -481,7 +483,7 @@
 				INFOPLIST_KEY_CFBundleDisplayName = Valdis;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Your audio is processed on-device. Valdis needs microphone access so you can talk to your assistant.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Valdis needs microphone access for voice chat. Speech is transcribed on your device. If you choose a cloud LLM provider, text is sent to that provider.";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphoneos*]" = YES;

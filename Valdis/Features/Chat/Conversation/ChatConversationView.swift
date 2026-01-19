@@ -17,9 +17,12 @@ struct ChatConversationView: View {
     let onEdit: (MessageSnapshot) -> Void
     let historyPhase: ChatConversationFeature.State.HistoryPhase
     let audioErrorMessage: String?
-    let isAudioPreparing: Bool
+    let audioStatusMessage: String?
+    let isAudioStarting: Bool
+    let isAudioStopping: Bool
     let isAudioRecording: Bool
     let isAssistantSpeaking: Bool
+    let onDismissAudioError: (() -> Void)?
 
     private struct ScrollMetrics: Equatable {
         var isAtBottom: Bool
@@ -92,9 +95,9 @@ struct ChatConversationView: View {
                 statusOverlay(banner)
             }
         }
-        .task(id: isAudioPreparing) {
+        .task(id: isAudioStarting) {
             isPreparingLong = false
-            guard isAudioPreparing else { return }
+            guard isAudioStarting else { return }
             do {
                 try await Task.sleep(for: .seconds(5))
             } catch {
@@ -110,6 +113,7 @@ struct ChatConversationView: View {
     var content: some View {
         List {
             ForEach(messages, id: \.id) { message in
+                let isAssistant = message.role == .assistant
                 ChatMessageRowView(
                     message: message,
                     isSpeaking: isSpeaking(message.id),
@@ -120,8 +124,8 @@ struct ChatConversationView: View {
                 .frame(maxWidth: maxWidth)
                 .opacity(message.id == editingMessageId ? 0.3 : 1)
                 .id(message.id)
+                .rowChrome(scrollbarWidth: latestMetrics.scrollbarWidth, verticalInsets: !isAssistant)
             }
-            .rowChrome(scrollbarWidth: latestMetrics.scrollbarWidth)
 
             VStack {
                 ChatConversationStatusIndicator(
@@ -133,7 +137,7 @@ struct ChatConversationView: View {
                 )
                 .frame(maxWidth: maxWidth)
             }
-            .rowChrome(scrollbarWidth: latestMetrics.scrollbarWidth)
+            .rowChrome(scrollbarWidth: latestMetrics.scrollbarWidth, verticalInsets: false)
             .id(bottomID)
         }
         .listStyle(.plain)
@@ -269,23 +273,29 @@ struct ChatConversationView: View {
 
     private var bannerContent: ChatBannerContent? {
         return ChatBannerContent.audioOnlyStatus(
+            statusMessage: audioStatusMessage,
             errorMessage: audioErrorMessage,
-            isPreparing: isAudioPreparing,
+            isStarting: isAudioStarting,
+            isStopping: isAudioStopping,
             isPreparingLong: isPreparingLong,
             isRecording: isAudioRecording,
-            isAssistantSpeaking: isAssistantSpeaking
+            isAssistantSpeaking: isAssistantSpeaking,
+            onDismissError: onDismissAudioError
         )
     }
 }
 
 extension View {
-    fileprivate func rowChrome(scrollbarWidth: CGFloat) -> some View {
+    fileprivate func rowChrome(
+        scrollbarWidth: CGFloat,
+        verticalInsets: Bool = true
+    ) -> some View {
         self
             .listRowSeparator(.hidden)
             #if os(iOS)
-                .listRowInsets(.init(top: 8, leading: 16, bottom: 8, trailing: 8))
+                .listRowInsets(.init(top: 8, leading: 16, bottom: 0, trailing: 8))
             #else
-                .listRowInsets(.init(top: 4, leading: 0, bottom: 4, trailing: 0))
+                .listRowInsets(.init(top: verticalInsets ? 2 : 0, leading: 0, bottom: 0, trailing: 0))
             #endif
             .padding(.leading, scrollbarWidth)
             .padding(.trailing, 0)

@@ -224,7 +224,7 @@ struct ServerBackedSetupFeature {
             if sessionState?.phase == .connected {
                 state.lastConnectionFailure = nil
                 state.lastFailure = nil
-            } else if sessionState?.phase == .failed, let failure = sessionState?.failure {
+            } else if let failure = sessionState?.failure {
                 if Self.isWebSocketConnectionFailure(failure) {
                     state.lastConnectionFailure = failure
                 } else {
@@ -488,6 +488,12 @@ struct ServerBackedSetupFeature {
     }
 
     private static func isWebSocketConnectionFailure(_ failure: SessionFailure) -> Bool {
+        if case .realtime(.socketNotConnected) = failure.appError?.code {
+            return true
+        }
+        if case .realtime(.connectionRefused) = failure.appError?.code {
+            return true
+        }
         let message = failure.message?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         guard message.isEmpty == false else { return false }
         return message.localizedCaseInsensitiveContains("WebSocket connection is not established")

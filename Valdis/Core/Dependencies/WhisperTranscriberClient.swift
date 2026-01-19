@@ -8,10 +8,16 @@ import XCTestDynamicOverlay
 typealias AppLogger = Logger
 
 struct WhisperTranscriberClient: Sendable {
+    enum AudioInputEvent: Sendable, Equatable {
+        case available
+        case unavailable
+    }
+
     var startRecording: @Sendable (_ configuration: Configuration) async throws -> AsyncStream<TranscriptionEvent>
     var stopRecording: @Sendable () async -> Void
     var pauseRecording: @Sendable () async -> Void
     var resumeRecording: @Sendable () async throws -> Void
+    var audioInputEvents: @Sendable () async -> AsyncStream<AudioInputEvent>
 }
 
 final class AudioInputSuppression: @unchecked Sendable {
@@ -62,6 +68,9 @@ extension WhisperTranscriberClient {
             },
             resumeRecording: {
                 try await runtime.resumeRecording()
+            },
+            audioInputEvents: {
+                await runtime.audioInputEvents()
             }
         )
     }
@@ -76,13 +85,19 @@ extension WhisperTranscriberClient {
             },
         stopRecording: @escaping @Sendable () async -> Void = {},
         pauseRecording: @escaping @Sendable () async -> Void = {},
-        resumeRecording: @escaping @Sendable () async throws -> Void = {}
+        resumeRecording: @escaping @Sendable () async throws -> Void = {},
+        audioInputEvents: @escaping @Sendable () async -> AsyncStream<AudioInputEvent> = {
+            AsyncStream { continuation in
+                continuation.finish()
+            }
+        }
     ) -> Self {
         Self(
             startRecording: startRecording,
             stopRecording: stopRecording,
             pauseRecording: pauseRecording,
-            resumeRecording: resumeRecording
+            resumeRecording: resumeRecording,
+            audioInputEvents: audioInputEvents
         )
     }
 
@@ -99,6 +114,10 @@ extension WhisperTranscriberClient {
         },
         resumeRecording: {
             XCTFail("WhisperTranscriberClient.resumeRecording is unimplemented")
+        },
+        audioInputEvents: {
+            XCTFail("WhisperTranscriberClient.audioInputEvents is unimplemented")
+            return AsyncStream { $0.finish() }
         }
     )
 }
@@ -109,41 +128,25 @@ private final actor WhisperTranscriberRuntime {
     private var languageCode: String?
     private var activeTranscriber: LiveAudioStreamTranscriber?
     private var hasStarted: Bool = false
+    private var audioInputContinuationToken: UUID?
 
     private struct RecordingContext {
         let continuation: AsyncStream<TranscriptionEvent>.Continuation
         var task: Task<Void, Never>
     }
     private var activeContext: RecordingContext?
-    private var startWatchdogTask: Task<Void, Never>?
-    private let startWatchdogTimeoutNanoseconds: UInt64 = 7_000_000_000
-    #if os(iOS)
-        private var routeChangeObserver: NSObjectProtocol?
-    #endif
+    private var audioInputMonitorTask: Task<Void, Never>?
+    private var audioInputContinuation: AsyncStream<WhisperTranscriberClient.AudioInputEvent>.Continuation?
+    private var lastAudioInputAvailable: Bool?
+    private let audioInputCheckIntervalNanoseconds: UInt64 = 1_000_000_000
 
     init(logger: AppLogger) {
         self.logger = logger
-
-        Task.detached { [weak self] in
-            let center = NotificationCenter.default
-            for await _ in center.notifications(named: .AVAudioEngineConfigurationChange) {
-                guard let self else { return }
-                await self.handleAudioEngineConfigChange()
-            }
-        }
-        #if os(iOS)
-            Task {
-                await subscribeToRouteChanges()
-            }
-        #endif
     }
 
     deinit {
-        #if os(iOS)
-            if let observer = routeChangeObserver {
-                NotificationCenter.default.removeObserver(observer)
-            }
-        #endif
+        audioInputMonitorTask?.cancel()
+        audioInputContinuation?.finish()
     }
 
     func startRecording(configuration: WhisperTranscriberClient.Configuration) async throws -> AsyncStream<
@@ -215,13 +218,10 @@ private final actor WhisperTranscriberRuntime {
                     await self.stopRecording()
                 },
             )
-            self.scheduleStartWatchdog()
         }
     }
 
     func stopRecording() async {
-        cancelStartWatchdog()
-
         if let context = activeContext {
             context.task.cancel()
             context.continuation.yield(.finished)
@@ -251,6 +251,14 @@ private final actor WhisperTranscriberRuntime {
         try await transcriber.resumeStreamTranscription()
     }
 
+    func audioInputEvents() -> AsyncStream<WhisperTranscriberClient.AudioInputEvent> {
+        AsyncStream { continuation in
+            Task<Void, Never> { [weak self, continuation] in
+                await self?.setAudioInputContinuation(continuation)
+            }
+        }
+    }
+
     private func ensureAudioInputAvailable() throws {
         #if os(macOS)
             let availableInputs = AudioProcessor.getAudioDevices()
@@ -262,63 +270,65 @@ private final actor WhisperTranscriberRuntime {
         #endif
     }
 
-    private func handleAudioEngineConfigChange() async {
-        logger.debug("Audio engine configuration changed")
-        await stopRecording()
-    }
-
-    #if os(iOS)
-        private func subscribeToRouteChanges() async {
-            routeChangeObserver = NotificationCenter.default.addObserver(
-                forName: AVAudioSession.routeChangeNotification,
-                object: nil,
-                queue: nil
-            ) { notification in
-                // Локально достаём всё, что нужно, пока мы ещё на том же потоке
-                let reasonValue = notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt
-                let reason = reasonValue.flatMap { AVAudioSession.RouteChangeReason(rawValue: $0) }
-                let hasInput = AVAudioSession.sharedInstance().currentRoute.inputs.isEmpty == false
-
-                // В актор прыгаем уже с безопасными Sendable-значениями
-                Task { [weak self] in
-                    guard let self else { return }
-                    await self.handleRouteChange(reason: reason, hasInput: hasInput)
-                }
+    private func setAudioInputContinuation(
+        _ continuation: AsyncStream<WhisperTranscriberClient.AudioInputEvent>.Continuation
+    ) {
+        let token = UUID()
+        audioInputContinuation?.finish()
+        audioInputContinuation = continuation
+        audioInputContinuationToken = token
+        continuation.onTermination = { [weak self] _ in
+            Task<Void, Never> { [weak self] in
+                await self?.clearAudioInputContinuation(token: token)
             }
         }
+        let hasInput = checkAudioInputAvailable()
+        lastAudioInputAvailable = hasInput
+        let event: WhisperTranscriberClient.AudioInputEvent = hasInput ? .available : .unavailable
+        continuation.yield(event)
+        startAudioInputMonitorIfNeeded()
+    }
 
-        private func handleRouteChange(
-            reason: AVAudioSession.RouteChangeReason?,
-            hasInput: Bool
-        ) async {
-            logger.info(
-                "Audio route changed",
-                metadata: [
-                    "reason": .string(reason.map { String(describing: $0) } ?? "unknown"),
-                    "hasInput": .string("\(hasInput)")
-                ]
-            )
+    private func clearAudioInputContinuation(token: UUID) {
+        guard audioInputContinuationToken == token else { return }
+        audioInputContinuation = nil
+        audioInputContinuationToken = nil
+        audioInputMonitorTask?.cancel()
+        audioInputMonitorTask = nil
+        lastAudioInputAvailable = nil
+    }
 
-            guard hasInput == false else { return }
+    private func startAudioInputMonitorIfNeeded() {
+        guard audioInputMonitorTask == nil else { return }
+        audioInputMonitorTask = Task<Void, Never> { [weak self] in
+            guard let self else { return }
+            await self.monitorAudioInputAvailability()
+        }
+    }
+
+    private func monitorAudioInputAvailability() async {
+        while Task.isCancelled == false {
+            let hasInput = checkAudioInputAvailable()
+            if lastAudioInputAvailable != hasInput {
+                lastAudioInputAvailable = hasInput
+                let event: WhisperTranscriberClient.AudioInputEvent = hasInput ? .available : .unavailable
+                audioInputContinuation?.yield(event)
+            }
             do {
-                try await Task.sleep(nanoseconds: 500_000_000)
+                try await Task.sleep(nanoseconds: audioInputCheckIntervalNanoseconds)
             } catch {
                 return
             }
-            let hasInputAfterDelay = AVAudioSession.sharedInstance().currentRoute.inputs.isEmpty == false
-            if hasInputAfterDelay {
-                logger.info(
-                    "Audio input recovered after route change",
-                    metadata: ["reason": .string(reason.map { String(describing: $0) } ?? "unknown")]
-                )
-            } else {
-                logger.info(
-                    "Audio input still unavailable after route change",
-                    metadata: ["reason": .string(reason.map { String(describing: $0) } ?? "unknown")]
-                )
-            }
         }
-    #endif
+    }
+
+    private func checkAudioInputAvailable() -> Bool {
+        #if os(iOS)
+            return AVAudioSession.sharedInstance().currentRoute.inputs.isEmpty == false
+        #else
+            return AudioProcessor.getAudioDevices().isEmpty == false
+        #endif
+    }
 
     #if os(iOS)
         private func resetAudioSession() async {
@@ -380,28 +390,6 @@ extension WhisperTranscriberRuntime {
         await stopRecording()
     }
 
-    private func scheduleStartWatchdog() {
-        startWatchdogTask?.cancel()
-        startWatchdogTask = Task { [weak self] in
-            guard let self else { return }
-            try? await Task.sleep(nanoseconds: startWatchdogTimeoutNanoseconds)
-            await self.handleStartWatchdog()
-        }
-    }
-
-    private func cancelStartWatchdog() {
-        startWatchdogTask?.cancel()
-        startWatchdogTask = nil
-    }
-
-    private func handleStartWatchdog() async {
-        guard let context = activeContext, hasStarted == false else { return }
-        logger.error("Microphone stream failed to start")
-        let error = CapabilityError(code: .microphoneInputSilent)
-        context.continuation.yield(.error(error))
-        await stopRecording()
-    }
-
     fileprivate func handleTranscriberEvent(
         event: LiveAudioStreamEvent
     ) async {
@@ -412,7 +400,6 @@ extension WhisperTranscriberRuntime {
             if hasStarted == false {
                 hasStarted = true
                 activeContext = context
-                cancelStartWatchdog()
                 context.continuation.yield(.started)
             }
 

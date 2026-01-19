@@ -33,17 +33,11 @@ extension ServerBackedWebSocketConnection {
     ) async throws {
         logOutbound(envelope)
         let data = try encodeEnvelope(envelope)
-        let payloadBytes = data.count
         if let string = String(data: data, encoding: .utf8) {
             try await task.send(.string(string))
         } else {
             try await task.send(.data(data))
         }
-        trackPendingSend(
-            envelope,
-            payloadBytes: payloadBytes,
-            payloadLimitBytes: snapshot.realtimePayloadLimitBytes
-        )
     }
 
     internal func processInboundEnvelope(_ envelope: RealtimeEventEnvelope) async -> RealtimeEventEnvelope? {

@@ -14,28 +14,26 @@ final class ChatAudioFeatureRapidToggleTests: XCTestCase {
         for _ in 0..<cycles {
             await store.send(.recordButtonTapped) {
                 let sttChannel = $0.sttSnapshot.channels[.stt]
-                $0.recording.intentID = intentID
-                $0.recording.key = ChatAudioFeature.RecordingKey(
+                $0.recordingIntentID = intentID
+                $0.recordingKey = ChatAudioFeature.RecordingKey(
                     intentID: intentID,
                     sttChannel: sttChannel,
                     languageCode: $0.languageCode?.nonEmpty,
                     conversationID: nil
                 )
-                $0.isPreparing = true
-                $0.error = nil
+                $0.lifecycle = .starting
                 $0.activeTranscriptionID = intentID
                 $0.pendingStartID = intentID
             }
             await store.send(.stopTapped) {
                 $0.activeTranscriptionID = nil
                 $0.pendingStartID = nil
-                $0.recording.intentID = nil
-                $0.recording.key = nil
-                $0.isPreparing = true
-                $0.error = nil
+                $0.recordingIntentID = nil
+                $0.recordingKey = nil
+                $0.lifecycle = .stopping
             }
             await store.receive(.stopCompleted) {
-                $0.isPreparing = false
+                $0.lifecycle = .idle
             }
         }
         await store.finish()
@@ -55,28 +53,26 @@ final class ChatAudioFeatureRapidToggleTests: XCTestCase {
 
         await store.send(.recordButtonTapped) {
             let sttChannel = $0.sttSnapshot.channels[.stt]
-            $0.recording.intentID = intentID
-            $0.recording.key = ChatAudioFeature.RecordingKey(
+            $0.recordingIntentID = intentID
+            $0.recordingKey = ChatAudioFeature.RecordingKey(
                 intentID: intentID,
                 sttChannel: sttChannel,
                 languageCode: $0.languageCode?.nonEmpty,
                 conversationID: nil
             )
-            $0.isPreparing = true
-            $0.error = nil
+            $0.lifecycle = .starting
             $0.activeTranscriptionID = intentID
             $0.pendingStartID = intentID
         }
         await store.send(.stopTapped) {
             $0.activeTranscriptionID = nil
             $0.pendingStartID = nil
-            $0.recording.intentID = nil
-            $0.recording.key = nil
-            $0.isPreparing = true
-            $0.error = nil
+            $0.recordingIntentID = nil
+            $0.recordingKey = nil
+            $0.lifecycle = .stopping
         }
         await store.receive(.stopCompleted) {
-            $0.isPreparing = false
+            $0.lifecycle = .idle
         }
         await testClock.advance(by: .seconds(5))
         await store.finish()

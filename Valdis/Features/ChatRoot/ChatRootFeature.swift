@@ -251,7 +251,7 @@ struct ChatRootFeature {
                 let playbackEffect: Effect<Action>
                 if sttDeafDuringPlaybackEnabled,
                    state.speech.status == .speaking,
-                   state.audio.isSttSuppressedWhileTtsSpeaking == false,
+                   state.audio.isSuppressed == false,
                    case .transcriptionEvent(.started) = audioAction {
                     playbackEffect = .send(.audio(.pauseForPlayback))
                 } else {
@@ -265,10 +265,10 @@ struct ChatRootFeature {
                     guard shouldMuteDuringPlayback else { return .none }
                     switch speechAction {
                     case .ttsEvent(.started):
-                        guard state.audio.isSttSuppressedWhileTtsSpeaking == false else { return .none }
+                        guard state.audio.isSuppressed == false else { return .none }
                         return .send(.audio(.pauseForPlayback))
                     case .ttsEvent(.failed), .playbackFinished, .playbackFailed, .stop:
-                        guard state.audio.isSttSuppressedWhileTtsSpeaking else { return .none }
+                        guard state.audio.isSuppressed else { return .none }
                         return .send(.audio(.resumeForPlayback))
                     default:
                         return .none
@@ -321,7 +321,7 @@ struct ChatRootFeature {
                 return .send(isMuted ? .speech(.resumePlayback) : .speech(.pausePlayback))
 
             case .micToggleTapped:
-                let isRecording = state.audio.recording.isRecording
+                let isRecording = state.audio.isRecording
                 if isRecording {
                     return .send(.audio(.stopTapped))
                 } else {
@@ -399,14 +399,14 @@ private extension ChatRootFeature {
             return .none
         }
         let shouldAutoPlay = state.isAvatarSurfaceActive
-            || (state.surface == .messages && state.audio.recording.isRecording)
+            || (state.surface == .messages && state.audio.isRecording)
         guard shouldAutoPlay else {
             Self.logger.info(
                 "Autoplay skipped by guard",
                 metadata: [
                     "conversationId": .string(conversationID.uuidString),
                     "surface": .string("\(state.surface)"),
-                    "isRecording": .string("\(state.audio.recording.isRecording)"),
+                    "isRecording": .string("\(state.audio.isRecording)"),
                     "voiceEnabled": .string("\(state.isAvatarSurfaceActive)")
                 ]
             )
@@ -417,7 +417,7 @@ private extension ChatRootFeature {
             metadata: [
                 "conversationId": .string(conversationID.uuidString),
                 "surface": .string("\(state.surface)"),
-                "isRecording": .string("\(state.audio.recording.isRecording)"),
+                "isRecording": .string("\(state.audio.isRecording)"),
                 "voiceEnabled": .string("\(state.isAvatarSurfaceActive)")
             ]
         )
@@ -438,7 +438,7 @@ private extension ChatRootFeature {
             metadata: [
                 "conversationId": .string(conversationID.uuidString),
                 "surface": .string("\(state.surface)"),
-                "isRecording": .string("\(state.audio.recording.isRecording)"),
+                "isRecording": .string("\(state.audio.isRecording)"),
                 "voiceEnabled": .string("\(state.isAvatarSurfaceActive)")
             ]
         )
@@ -475,7 +475,7 @@ private extension ChatRootFeature {
         #if os(iOS)
             guard let baseline = state.initialIdleTimerDisabled else { return .none }
             let shouldKeepAwake = state.isAvatarSurfaceActive
-                && (state.audio.recording.isRecording || state.speech.status != .idle)
+                && (state.audio.isRecording || state.speech.status != .idle)
             let target = shouldKeepAwake ? true : baseline
             return .run { _ in
                 await MainActor.run {
