@@ -83,7 +83,7 @@ private struct ChatListTCARenderer: View {
             }
 
             if case let .error(message) = listStatus {
-                ChatBannerView(message: message)
+                ChatBannerView(message: message, isError: true)
                     .padding(.horizontal, 16)
                     .padding(.bottom, 12)
                     .transition(

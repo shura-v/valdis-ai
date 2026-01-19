@@ -137,6 +137,7 @@ final class SessionOrchestrator {
 
 ## Notes
 - Document additional migration findings here to prevent regressions.
+- Local note: I can reference `/Users/super/git/WhisperKit` for implementation details; if access is missing, I will ask for it.
 - Current work targets the in-flight MVP only; assume a closed system with no legacy clients or phased deployments. Plan migrations accordingly (no mixed-client rollout phase).
 - **Incremental guardrail:** перед началом миграции проговаривай с пользователем границы шага. Не выполняй широкие рефакторинги “по цепочке”, если чеклист требует поэтапного включения. Сначала зафиксируй минимальный инкремент (scope, затрагиваемые подпункты), затем действуй в его рамках и синхронизируй дальнейшие шаги отдельно.
 - **Code review etiquette:** после ревью обсуждай замечания, прежде чем вносить правки. Не начинай фиксы “с места в карьер” — сначала уточни намерение (особенно если поведение могло быть ожидаемым) и жди явного “поправь” от пользователя.
