@@ -12,7 +12,9 @@ struct ChatComposerView: View {
     var onStopInference: () -> Void
     var onToggleMute: () -> Void
     var onCancel: () -> Void
-    var isAudioActive: Bool
+    var isAudioRecording: Bool
+    var isAudioStarting: Bool
+    var isAudioStopping: Bool
     var onStartAudio: () -> Void
     var onStopAudio: () -> Void
     var speechStatus: ChatSpeechFeature.State.Status
@@ -20,7 +22,9 @@ struct ChatComposerView: View {
 
     @FocusState private var isFocused: Bool
     private let audioIcon = "waveform"
+    private let audioStartIcon = "waveform.low"
     private let audioStopIcon = "waveform.badge.xmark"
+    private let audioStoppingIcon = "waveform.slash"
 
     private func sendTapped() {
         #if os(iOS)
@@ -75,7 +79,7 @@ struct ChatComposerView: View {
                 Image(systemName: mainButtonIcon)
                     .transition(mainButtonTransition)
                     .id(mainButtonIcon)
-                    .listeningPulse(isActive: mainButtonMode == .audioStop)
+                    .listeningPulse(isActive: mainButtonMode == .audioStop || mainButtonMode == .audioStarting)
             }
             .frame(width: 24, height: 24)
             .font(.system(size: 18, weight: .semibold))
@@ -85,11 +89,17 @@ struct ChatComposerView: View {
         .clipShape(.circle)
         .accessibilityLabel(mainButtonAccessibility)
         .help(mainButtonHelp)
-        .disabled(isEditing && text.isEmpty)
+        .disabled(isMainButtonDisabled)
 
-        button
-            .buttonStyle(.borderedProminent)
-            .tint(mainButtonMode == .audioStop ? .red : .accentColor)
+        if isMainButtonBusy {
+            button
+                .buttonStyle(.bordered)
+                .tint(mainButtonTint)
+        } else {
+            button
+                .buttonStyle(.borderedProminent)
+                .tint(mainButtonTint)
+        }
     }
 
     private var stopButton: some View {
@@ -137,12 +147,20 @@ struct ChatComposerView: View {
 
     private enum MainButtonMode: Equatable {
         case audioStart
+        case audioStarting
         case audioStop
+        case audioStopping
         case send
     }
 
     private var mainButtonMode: MainButtonMode {
-        if isAudioActive {
+        if isAudioStopping {
+            return .audioStopping
+        }
+        if isAudioStarting {
+            return .audioStarting
+        }
+        if isAudioRecording {
             return .audioStop
         }
         if isEditing {
@@ -158,8 +176,12 @@ struct ChatComposerView: View {
         switch mainButtonMode {
         case .audioStart:
             return audioIcon
+        case .audioStarting:
+            return audioStartIcon
         case .audioStop:
             return audioStopIcon
+        case .audioStopping:
+            return audioStoppingIcon
         case .send:
             return "arrow.up"
         }
@@ -169,7 +191,11 @@ struct ChatComposerView: View {
         switch mainButtonMode {
         case .audioStart:
             return .move(edge: .top).combined(with: .opacity)
+        case .audioStarting:
+            return .move(edge: .top).combined(with: .opacity)
         case .audioStop:
+            return .move(edge: .bottom).combined(with: .opacity)
+        case .audioStopping:
             return .move(edge: .bottom).combined(with: .opacity)
         case .send:
             return .move(edge: .bottom).combined(with: .opacity)
@@ -180,8 +206,12 @@ struct ChatComposerView: View {
         switch mainButtonMode {
         case .audioStart:
             return "Start audio input"
+        case .audioStarting:
+            return "Starting audio input"
         case .audioStop:
             return "Stop audio input"
+        case .audioStopping:
+            return "Stopping audio input"
         case .send:
             return "Send message"
         }
@@ -191,8 +221,12 @@ struct ChatComposerView: View {
         switch mainButtonMode {
         case .audioStart:
             return "Start audio input"
+        case .audioStarting:
+            return "Starting audio input"
         case .audioStop:
             return "Stop audio input"
+        case .audioStopping:
+            return "Stopping audio input"
         case .send:
             return "Send message"
         }
@@ -202,10 +236,33 @@ struct ChatComposerView: View {
         switch mainButtonMode {
         case .audioStart:
             onStartAudio()
+        case .audioStarting:
+            return
         case .audioStop:
             onStopAudio()
+        case .audioStopping:
+            return
         case .send:
             sendTapped()
+        }
+    }
+
+    private var isMainButtonDisabled: Bool {
+        (isEditing && text.isEmpty) || isAudioStarting || isAudioStopping
+    }
+
+    private var isMainButtonBusy: Bool {
+        isAudioStarting || isAudioStopping
+    }
+
+    private var mainButtonTint: Color {
+        switch mainButtonMode {
+        case .audioStop:
+            return .red
+        case .audioStarting, .audioStopping:
+            return .secondary
+        case .audioStart, .send:
+            return .accentColor
         }
     }
 }

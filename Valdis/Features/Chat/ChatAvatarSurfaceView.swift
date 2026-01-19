@@ -7,6 +7,8 @@ struct ChatAvatarSurfaceView: View {
     var avatarControl: AvatarControl
     var isRecording: Bool
     var isPreparing: Bool
+    var isStarting: Bool
+    var isStopping: Bool
     var errorMessage: String?
     var statusMessage: String?
     var conversationState: ConversationState
@@ -17,6 +19,7 @@ struct ChatAvatarSurfaceView: View {
     var onStopInference: () -> Void
     var onToggleMute: () -> Void
     var onCancelTap: () -> Void
+    var onDismissError: (() -> Void)?
 
     @State private var isPreparingLong: Bool = false
 
@@ -39,6 +42,8 @@ struct ChatAvatarSurfaceView: View {
                 ChatAvatarControls(
                     isRecording: isRecording,
                     isBusy: isPreparing,
+                    isStarting: isStarting,
+                    isStopping: isStopping,
                     isInferenceRunning: conversationState == .streaming,
                     isAssistantSpeaking: isAssistantSpeaking,
                     isPlaybackPaused: isPlaybackPaused,
@@ -51,9 +56,9 @@ struct ChatAvatarSurfaceView: View {
             }
         }
         .toolbarBackgroundVisibility(.hidden)
-        .task(id: isPreparing) {
+        .task(id: isStarting) {
             isPreparingLong = false
-            guard isPreparing else { return }
+            guard isStarting else { return }
             do {
                 try await Task.sleep(for: .seconds(5))
             } catch {
@@ -117,11 +122,13 @@ struct ChatAvatarSurfaceView: View {
         ChatBannerContent.fullStatus(
             statusMessage: statusMessage,
             errorMessage: trimmedError,
-            isPreparing: isPreparing,
+            isStarting: isStarting,
+            isStopping: isStopping,
             isPreparingLong: isPreparingLong,
             isRecording: isRecording,
             isAssistantSpeaking: isAssistantSpeaking,
-            conversationState: conversationState
+            conversationState: conversationState,
+            onDismissError: onDismissError
         )
     }
 
@@ -130,6 +137,8 @@ struct ChatAvatarSurfaceView: View {
 private struct ChatAvatarControls: View {
     var isRecording: Bool
     var isBusy: Bool
+    var isStarting: Bool
+    var isStopping: Bool
     var isInferenceRunning: Bool
     var isAssistantSpeaking: Bool
     var isPlaybackPaused: Bool
@@ -163,9 +172,9 @@ private struct ChatAvatarControls: View {
 
     var micButton: some View {
         Button(action: onToggleRecording) {
-            Image(systemName: isRecording ? "microphone.fill" : "microphone")
+            Image(systemName: micButtonIcon)
                 .accessibilityHidden(true)
-                .listeningPulse(isActive: isRecording)
+            .listeningPulse(isActive: isRecording || isStarting)
         }
         .buttonStyle(
             CircleButtonStyle(
@@ -176,6 +185,16 @@ private struct ChatAvatarControls: View {
         )
         .disabled(isBusy)
         .accessibilityLabel(isRecording ? "Stop voice input" : "Start voice input")
+    }
+
+    private var micButtonIcon: String {
+        if isStarting {
+            return "waveform.low"
+        }
+        if isStopping {
+            return "waveform.slash"
+        }
+        return isRecording ? "microphone.fill" : "microphone"
     }
 
     var stopButton: some View {

@@ -15,7 +15,7 @@ final class ChatAudioFeatureTests: XCTestCase {
         )
 
         await store.send(.pauseForPlayback) {
-            $0.isSttSuppressedWhileTtsSpeaking = true
+            $0.isSuppressed = true
         }
         await store.send(.onDisappear)
         await store.finish()
@@ -37,7 +37,7 @@ final class ChatAudioFeatureTests: XCTestCase {
         )
 
         await store.send(.resumeForPlayback) {
-            $0.isSttSuppressedWhileTtsSpeaking = false
+            $0.isSuppressed = false
         }
         await store.send(.onDisappear)
         await store.finish()
@@ -57,7 +57,7 @@ final class ChatAudioFeatureTests: XCTestCase {
         )
 
         await store.send(.resumeForPlayback) {
-            $0.isSttSuppressedWhileTtsSpeaking = false
+            $0.isSuppressed = false
         }
         await store.finish()
 
@@ -76,14 +76,13 @@ final class ChatAudioFeatureTests: XCTestCase {
 
         await store.send(.stopTapped) {
             $0.activeTranscriptionID = nil
-            $0.recording.intentID = nil
-            $0.recording.key = nil
-            $0.isPreparing = true
-            $0.error = nil
+            $0.recordingIntentID = nil
+            $0.recordingKey = nil
+            $0.lifecycle = .stopping
             $0.activeConversationId = nil
         }
         await store.receive(.stopCompleted) {
-            $0.isPreparing = false
+            $0.lifecycle = .idle
         }
         await store.finish()
 
@@ -97,15 +96,14 @@ final class ChatAudioFeatureTests: XCTestCase {
         await store.send(.recordButtonTapped) {
             let intentID = UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
             let sttChannel = $0.sttSnapshot.channels[.stt]
-            $0.recording.intentID = intentID
-            $0.recording.key = ChatAudioFeature.RecordingKey(
+            $0.recordingIntentID = intentID
+            $0.recordingKey = ChatAudioFeature.RecordingKey(
                 intentID: intentID,
                 sttChannel: sttChannel,
                 languageCode: $0.languageCode?.nonEmpty,
                 conversationID: nil
             )
-            $0.isPreparing = true
-            $0.error = nil
+            $0.lifecycle = .starting
             $0.activeTranscriptionID = intentID
             $0.pendingStartID = intentID
         }
@@ -115,13 +113,12 @@ final class ChatAudioFeatureTests: XCTestCase {
         await store.send(.stopTapped) {
             $0.activeTranscriptionID = nil
             $0.pendingStartID = nil
-            $0.recording.intentID = nil
-            $0.recording.key = nil
-            $0.isPreparing = true
-            $0.error = nil
+            $0.recordingIntentID = nil
+            $0.recordingKey = nil
+            $0.lifecycle = .stopping
         }
         await store.receive(.stopCompleted) {
-            $0.isPreparing = false
+            $0.lifecycle = .idle
         }
 
         let snapshot = TranscriptionEvent.Snapshot(
@@ -326,15 +323,16 @@ private extension ChatAudioFeatureTests {
         state.sessionState = sessionState
         state.activeTranscriptionID = isRecording ? transcriptionID : nil
         if isRecording {
-            state.recording.intentID = UUID()
-            state.recording.key = ChatAudioFeature.RecordingKey(
-                intentID: state.recording.intentID!,
+            state.recordingIntentID = UUID()
+            state.recordingKey = ChatAudioFeature.RecordingKey(
+                intentID: state.recordingIntentID!,
                 sttChannel: nil,
                 languageCode: nil,
                 conversationID: nil
             )
+            state.lifecycle = .recording
         }
-        state.isSttSuppressedWhileTtsSpeaking = isPaused
+        state.isSuppressed = isPaused
         state.sttSnapshot = SetupAggregator.Snapshot(
             channels: [
                 .stt: SetupAggregator.CapabilityChannels(
