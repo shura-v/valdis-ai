@@ -474,8 +474,8 @@ private extension ChatRootFeature {
     func updateIdleTimer(state: State) -> Effect<Action> {
         #if os(iOS)
             guard let baseline = state.initialIdleTimerDisabled else { return .none }
-            let shouldKeepAwake = state.isAvatarSurfaceActive
-                && (state.audio.isRecording || state.speech.status != .idle)
+            let shouldKeepAwake = state.audio.isStarting
+                || (state.isAvatarSurfaceActive && (state.audio.isRecording || state.speech.status != .idle))
             let target = shouldKeepAwake ? true : baseline
             return .run { _ in
                 await MainActor.run {

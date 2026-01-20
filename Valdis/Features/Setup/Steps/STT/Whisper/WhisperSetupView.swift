@@ -8,6 +8,9 @@
 import ComposableArchitecture
 import Foundation
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
 private struct SessionTaskKey: Equatable {
     var providerID: UUID?
@@ -37,6 +40,9 @@ struct WhisperSetupView: View {
     @EnvironmentObject private var capabilityStore: StoreOf<CapabilityStore>
     @EnvironmentObject private var sessionStateStore: StoreOf<SessionStateFeature>
     @EnvironmentObject private var appSettingsStore: StoreOf<AppSettingsFeature>
+    #if os(iOS)
+    @State private var idleTimerBaseline: Bool?
+    #endif
 
     init(store: StoreOf<WhisperSelectionFeature>) {
         self.store = store
@@ -82,6 +88,24 @@ struct WhisperSetupView: View {
                 }
             }
             .frame(maxHeight: .infinity)
+            .onAppear {
+                #if os(iOS)
+                if idleTimerBaseline == nil {
+                    idleTimerBaseline = UIApplication.shared.isIdleTimerDisabled
+                }
+                updateIdleTimer(isDownloading: store.isDownloading)
+                #endif
+            }
+            .onChange(of: store.isDownloading) { _, newValue in
+                #if os(iOS)
+                updateIdleTimer(isDownloading: newValue)
+                #endif
+            }
+            .onDisappear {
+                #if os(iOS)
+                restoreIdleTimer()
+                #endif
+            }
     }
 
     @ViewBuilder
@@ -201,4 +225,16 @@ struct WhisperSetupView: View {
     private func isDistilModel(_ model: String) -> Bool {
         WhisperSelectionFeature.isDistilModel(model)
     }
+
+    #if os(iOS)
+    private func updateIdleTimer(isDownloading: Bool) {
+        guard let baseline = idleTimerBaseline else { return }
+        UIApplication.shared.isIdleTimerDisabled = isDownloading ? true : baseline
+    }
+
+    private func restoreIdleTimer() {
+        guard let baseline = idleTimerBaseline else { return }
+        UIApplication.shared.isIdleTimerDisabled = baseline
+    }
+    #endif
 }

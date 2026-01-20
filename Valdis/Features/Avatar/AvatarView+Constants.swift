@@ -9,9 +9,9 @@ extension AvatarView {
         /// Aim height along the avatar (0 = feet, 1 = top of head).
         /// Lower than the camera height so the head sits higher in frame while the avatar still "looks" at the camera position.
         #if os(iOS)
-        static let aimHeightFactor: Float = 0.60
+        static let aimHeightFactor: Float = 0.66
         #else
-        static let aimHeightFactor: Float = 0.7
+        static let aimHeightFactor: Float = 0.75
         #endif
 
         /// Small safety margin to avoid clipping while still filling the viewport height.
@@ -20,7 +20,7 @@ extension AvatarView {
         static let cameraFovDegrees: Float = 42
         /// Extra distance multiplier so the avatar comfortably fits in frame (keep >= 1 to avoid clipping).
         #if os(iOS)
-        static let cameraDistanceMultiplier: Float = 0.68
+        static let cameraDistanceMultiplier: Float = 0.72
         #else
         static let cameraDistanceMultiplier: Float = 0.42
         #endif
