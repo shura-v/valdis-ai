@@ -418,7 +418,6 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Valdis/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Valdis;
-				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Valdis needs microphone access for voice chat. Speech is transcribed on your device. If you choose a cloud LLM provider, text is sent to that provider.";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
@@ -489,7 +488,6 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Valdis/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Valdis;
-				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Valdis needs microphone access for voice chat. Speech is transcribed on your device. If you choose a cloud LLM provider, text is sent to that provider.";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
@@ -623,7 +621,7 @@
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/shura-v/WhisperKit.git";
 			requirement = {
-				branch = main;
+				branch = "add-audio-buffer-filter-hook";
 				kind = branch;
 			};
 		};

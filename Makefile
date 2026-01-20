@@ -8,12 +8,11 @@ TESTS ?=
 APP_NAME ?= Valdis
 
 ARCHIVE_MACOS ?= build/Valdis-macos.xcarchive
-ARCHIVE_IOS ?= build/Valdis-ios.xcarchive
-DMG_MACOS ?= build/Valdis-macos.dmg
-EXPORT_IOS ?= build/Valdis-ios-export
 EXPORT_MACOS ?= build/Valdis-macos-export
-EXPORT_OPTIONS_IOS ?= ExportOptions-iOS.plist
-EXPORT_OPTIONS_MACOS ?= ExportOptions-macOS.plist
+DMG_MACOS ?= build/Valdis-macos.dmg
+MOUNT_DIR ?= build/dmg-macos-mount
+NOTARY_PROFILE ?= valdis-notary
+EXPORT_OPTIONS_MACOS ?= ExportOptions-macOS-DeveloperID.plist
 
 ARCHS ?= arm64
 ONLY_ACTIVE_ARCH ?= YES
@@ -39,57 +38,7 @@ endef
 
 TEST_FLAGS := $(foreach t,$(subst ,, ,$(TESTS)),-only-testing:$(call normalize_test,$(t)))
 
-.PHONY: archive-macos
-archive-macos:
-	rm -rf $(ARCHIVE_MACOS)
-	xcodebuild archive \
-		-project $(PROJECT) \
-		-scheme $(SCHEME) \
-		-destination '$(DESTINATION)' \
-		ARCHS=$(ARCHS) ONLY_ACTIVE_ARCH=$(ONLY_ACTIVE_ARCH) EXCLUDED_ARCHS=$(EXCLUDED_ARCHS) \
-		-archivePath $(ARCHIVE_MACOS)
-
-.PHONY: archive-ios
-archive-ios:
-	rm -rf $(ARCHIVE_IOS)
-	xcodebuild archive \
-		-project $(PROJECT) \
-		-scheme $(SCHEME) \
-		-destination 'generic/platform=iOS' \
-		-archivePath $(ARCHIVE_IOS)
-
-.PHONY: export-ios
-export-ios:
-	test -d $(ARCHIVE_IOS)
-	rm -rf $(EXPORT_IOS)
-	xcodebuild -exportArchive \
-		-archivePath $(ARCHIVE_IOS) \
-		-exportPath $(EXPORT_IOS) \
-		-exportOptionsPlist $(EXPORT_OPTIONS_IOS)
-
-.PHONY: export-macos
-export-macos:
-	test -d $(ARCHIVE_MACOS)
-	rm -rf $(EXPORT_MACOS)
-	xcodebuild -exportArchive \
-		-archivePath $(ARCHIVE_MACOS) \
-		-exportPath $(EXPORT_MACOS) \
-		-exportOptionsPlist $(EXPORT_OPTIONS_MACOS)
-
-.PHONY: dmg-macos
-dmg-macos:
-	test -d $(ARCHIVE_MACOS)
-	rm -rf build/dmg-macos
-	rm -f $(DMG_MACOS)
-	mkdir -p build/dmg-macos
-	cp -R $(ARCHIVE_MACOS)/Products/Applications/$(APP_NAME).app build/dmg-macos/
-	ln -s /Applications build/dmg-macos/Applications
-	hdiutil create \
-		-volname $(APP_NAME) \
-		-srcfolder build/dmg-macos \
-		-ov \
-		-format UDZO \
-		$(DMG_MACOS)
+### Тесты
 
 .PHONY: test
 test:
@@ -100,14 +49,76 @@ test:
 		ARCHS=$(ARCHS) ONLY_ACTIVE_ARCH=$(ONLY_ACTIVE_ARCH) EXCLUDED_ARCHS=$(EXCLUDED_ARCHS) \
 		$(TEST_FLAGS)
 
-.PHONY: build
-build:
-	xcodebuild build \
-		-project $(PROJECT) \
-		-scheme $(SCHEME) \
-		-destination '$(DESTINATION)' \
-		ARCHS=$(ARCHS) ONLY_ACTIVE_ARCH=$(ONLY_ACTIVE_ARCH) EXCLUDED_ARCHS=$(EXCLUDED_ARCHS)
-
 .PHONY: stest
 stest:
 	swift test --disable-swift-testing $(if $(TESTS),--filter $(subst $(comma),|,$(TESTS)),)
+
+
+### Сборка macOS Developer ID
+### Важно: Developer ID подпись и secure timestamp появляются при exportArchive,
+### а не в .xcarchive/Products. Поэтому DMG собираем из export.
+
+.PHONY: archive-macos
+archive-macos:
+	rm -rf $(ARCHIVE_MACOS)
+	xcodebuild archive \
+		-project $(PROJECT) \
+		-scheme $(SCHEME) \
+		-destination '$(DESTINATION)' \
+		ARCHS=$(ARCHS) ONLY_ACTIVE_ARCH=$(ONLY_ACTIVE_ARCH) EXCLUDED_ARCHS=$(EXCLUDED_ARCHS) \
+		-archivePath $(ARCHIVE_MACOS)
+
+.PHONY: export-macos
+export-macos: archive-macos
+	test -d $(ARCHIVE_MACOS)
+	rm -rf $(EXPORT_MACOS)
+	# ExportOptions задает method=developer-id и teamID, чтобы получить валидную Developer ID подпись.
+	xcodebuild -exportArchive \
+		-archivePath $(ARCHIVE_MACOS) \
+		-exportPath $(EXPORT_MACOS) \
+		-exportOptionsPlist $(EXPORT_OPTIONS_MACOS)
+
+.PHONY: dmg-macos
+dmg-macos: export-macos
+	test -d $(EXPORT_MACOS)
+	rm -rf build/dmg-macos
+	rm -f $(DMG_MACOS)
+	mkdir -p build/dmg-macos
+	# Берем .app из export, иначе подпись может быть Apple Development и notarytool упадет.
+	cp -R $(EXPORT_MACOS)/$(APP_NAME).app build/dmg-macos/
+	ln -s /Applications build/dmg-macos/Applications
+	hdiutil create \
+		-volname $(APP_NAME) \
+		-srcfolder build/dmg-macos \
+		-ov \
+		-format UDZO \
+		$(DMG_MACOS)
+
+.PHONY: verify-signature
+verify-signature: dmg-macos
+	@test -d $(EXPORT_MACOS)
+	@test -f $(DMG_MACOS)
+	# Проверка подписи .app из export (Developer ID + строгая валидация).
+	@codesign --verify --deep --strict --verbose=4 $(EXPORT_MACOS)/$(APP_NAME).app
+	# Проверка .app политикой Gatekeeper (ожидаем "Notarized Developer ID").
+	@spctl -a -vv --type exec $(EXPORT_MACOS)/$(APP_NAME).app
+	# Проверка, что DMG корректно "стейплен".
+	@xcrun stapler validate $(DMG_MACOS) >/dev/null
+	@echo "stapler validate: OK"
+	# Проверка Gatekeeper по .app внутри DMG (то, что реально увидит юзер).
+	@set -e; \
+	rm -rf $(MOUNT_DIR); \
+	mkdir -p $(MOUNT_DIR); \
+	hdiutil attach -quiet -nobrowse -mountpoint $(MOUNT_DIR) $(DMG_MACOS) >/dev/null; \
+	spctl -a -vv --type exec $(MOUNT_DIR)/$(APP_NAME).app; \
+	hdiutil detach -quiet $(MOUNT_DIR) >/dev/null
+
+.PHONY: notarize-dmg-macos
+notarize-dmg-macos: dmg-macos
+	test -f $(DMG_MACOS)
+	xcrun notarytool submit $(DMG_MACOS) --keychain-profile $(NOTARY_PROFILE) --wait
+	xcrun stapler staple $(DMG_MACOS)
+	xcrun stapler validate $(DMG_MACOS)
+
+.PHONY: release
+release: notarize-dmg-macos verify-signature
