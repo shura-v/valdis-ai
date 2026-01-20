@@ -1,8 +1,10 @@
+import ComposableArchitecture
 import Foundation
 import SwiftUI
 
 struct AboutView: View {
     @Environment(\.openURL) private var openURL
+    @EnvironmentObject private var appSettingsStore: StoreOf<AppSettingsFeature>
 
     let appName: String
     @State private var info: AboutInfo
@@ -41,13 +43,29 @@ struct AboutView: View {
                 LabeledContent("Distribution", value: info.distributionLabel)
                 LabeledContent("System", value: info.systemLabel)
 
-                LabeledContent("Copy diagnostics") {
+                LabeledContent("Copy system info") {
                     CopyToClipboardButton(
                         text: diagnosticsText(info: info),
-                        help: "Copy diagnostics",
+                        help: "Copy system info",
                         buttonStyle: .borderless
                     )
                 }
+            }
+
+            Section("Diagnostics") {
+                Toggle(
+                    "Debug logging",
+                    isOn: Binding(
+                        get: { appSettingsStore.withState(\.isDebugLoggingEnabled) },
+                        set: { newValue in
+                            appSettingsStore.send(.setDebugLoggingEnabled(newValue))
+                        }
+                    )
+                )
+                Text("Changes take effect after restarting the app.")
+                    .foregroundStyle(.secondary)
+                Text("Logs exclude sensitive content (prompts, context, and message text).")
+                    .foregroundStyle(.secondary)
             }
 
             Section("Support") {
@@ -58,7 +76,7 @@ struct AboutView: View {
                 .fixedSize(horizontal: false, vertical: true)
 
                 Button("Open website") {
-                    openURL(AppEnvironment.shared.siteURL)
+                    openURL(AppEnvironment.shared.siteURL.appendingPathComponent("faq"))
                 }
             }
 

@@ -64,6 +64,7 @@ struct SetupTabsView: View {
                     if availableSteps.contains(.about) {
                         tab(.about, title: "About", systemImage: "info.circle") {
                             AboutView(appName: AppEnvironment.shared.appName)
+                                .environmentObject(appSettingsStore)
                                 .navigationTitle("About \(AppEnvironment.shared.appName)")
                         }
                     }

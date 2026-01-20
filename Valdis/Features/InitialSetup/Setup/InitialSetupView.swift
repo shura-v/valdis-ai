@@ -115,6 +115,7 @@ struct InitialSetupView: View {
                 .environmentObject(appSettingsStore)
         case .about:
             AboutView(appName: AppEnvironment.shared.appName)
+                .environmentObject(appSettingsStore)
         }
     }
 
