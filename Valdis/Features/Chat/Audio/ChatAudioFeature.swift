@@ -134,7 +134,6 @@ struct ChatAudioFeature {
     @Dependency(\.storageClient) private var storageClient
     @Dependency(\.capabilityEvents) private var capabilityEvents
     @Dependency(\.uuid) private var uuid
-    @Dependency(\.whisperTranscriber) private var whisperTranscriber
     @Dependency(\.audioInputAvailability) private var audioInputAvailability
     private let logger = Logger(label: "Chat.AudioFeature")
     private let microphoneUnavailableMessage = "Microphone not available. Please enable a microphone."
@@ -980,7 +979,7 @@ private extension ChatAudioFeature {
         isSuppressedByTts: Bool
     ) -> Effect<Action> {
         let shouldSuppress = isSuppressedByTts
-        return .run { _ in
+        return .run { [capabilitySessions, logger] _ in
             if shouldSuppress == false {
                 do {
                     try await Task.sleep(nanoseconds: 500_000_000)
@@ -989,7 +988,16 @@ private extension ChatAudioFeature {
                 }
             }
             guard Task.isCancelled == false else { return }
-            AudioInputSuppression.shared.setSuppressed(shouldSuppress)
+            do {
+                try await capabilitySessions.withSttSession { session, _ in
+                    await session.setInputSuppressed(shouldSuppress)
+                }
+            } catch {
+                logger.debug(
+                    "Input suppression skipped",
+                    metadata: ["error": .string(String(describing: error))]
+                )
+            }
         }
         .cancellable(id: CancelID.inputSuppression, cancelInFlight: true)
     }

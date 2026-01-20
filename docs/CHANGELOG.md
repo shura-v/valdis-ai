@@ -1,3 +1,6 @@
+## 2026-01-20 20:02 – STT suppression routing
+- Route input suppression through the STT capability session instead of the direct transcriber client.
+
 ## 2026-01-20 07:57 – Chat composer and mic availability tweaks
 - Show a dedicated send button when text exists during recording, without hiding the mic toggle.
 - Escape now stops active streaming when the composer is focused on macOS.

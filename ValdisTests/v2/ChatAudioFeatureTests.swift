@@ -6,7 +6,6 @@ import XCTest
 @MainActor
 final class ChatAudioFeatureTests: XCTestCase {
     func testPauseForPlaybackPausesActiveTranscription() async throws {
-        AudioInputSuppression.shared.setSuppressed(false)
         let transcriptionID = UUID()
         let (store, capability) = try await makeStore(
             transcriptionID: transcriptionID,
@@ -23,12 +22,10 @@ final class ChatAudioFeatureTests: XCTestCase {
         let calls = await capability.calls()
         XCTAssertTrue(calls.pauseIDs.isEmpty)
         XCTAssertTrue(calls.resumeIDs.isEmpty)
-        XCTAssertTrue(AudioInputSuppression.shared.isSuppressed())
-        AudioInputSuppression.shared.setSuppressed(false)
+        XCTAssertEqual(calls.suppressionValues, [true])
     }
 
     func testResumeForPlaybackResumesOnlyWhenRecording() async throws {
-        AudioInputSuppression.shared.setSuppressed(true)
         let transcriptionID = UUID()
         let (store, capability) = try await makeStore(
             transcriptionID: transcriptionID,
@@ -44,11 +41,10 @@ final class ChatAudioFeatureTests: XCTestCase {
 
         let calls = await capability.calls()
         XCTAssertTrue(calls.resumeIDs.isEmpty)
-        XCTAssertFalse(AudioInputSuppression.shared.isSuppressed())
+        XCTAssertEqual(calls.suppressionValues, [false])
     }
 
     func testResumeForPlaybackIgnoredWhenIdle() async throws {
-        AudioInputSuppression.shared.setSuppressed(true)
         let transcriptionID = UUID()
         let (store, capability) = try await makeStore(
             transcriptionID: transcriptionID,
@@ -63,7 +59,7 @@ final class ChatAudioFeatureTests: XCTestCase {
 
         let calls = await capability.calls()
         XCTAssertTrue(calls.resumeIDs.isEmpty)
-        XCTAssertFalse(AudioInputSuppression.shared.isSuppressed())
+        XCTAssertEqual(calls.suppressionValues, [false])
     }
 
     func testStopEndsTranscriptionWhilePaused() async throws {
@@ -492,6 +488,7 @@ private struct RecordingSttCalls: Equatable, Sendable {
     var endIDs: [UUID]
     var pauseIDs: [UUID]
     var resumeIDs: [UUID]
+    var suppressionValues: [Bool]
 }
 
 private final actor StreamingSttCapability: SttCapability, @unchecked Sendable {
@@ -544,6 +541,7 @@ private final actor RecordingSttCapability: SttCapability, @unchecked Sendable {
     private var endIDs: [UUID] = []
     private var pauseIDs: [UUID] = []
     private var resumeIDs: [UUID] = []
+    private var suppressionValues: [Bool] = []
 
     nonisolated func listModels(_ request: SttModelListRequest) async throws {
         await recordListModels(request)
@@ -563,6 +561,10 @@ private final actor RecordingSttCapability: SttCapability, @unchecked Sendable {
 
     nonisolated func resumeTranscribe(transcriptionID: UUID) async throws {
         await recordResume(id: transcriptionID)
+    }
+
+    nonisolated func setInputSuppressed(_ isSuppressed: Bool) async {
+        await recordSuppression(isSuppressed)
     }
 
     nonisolated func events() -> AsyncStream<SttSessionEvent> {
@@ -591,12 +593,17 @@ private final actor RecordingSttCapability: SttCapability, @unchecked Sendable {
         resumeIDs.append(id)
     }
 
+    private func recordSuppression(_ isSuppressed: Bool) {
+        suppressionValues.append(isSuppressed)
+    }
+
     func calls() -> RecordingSttCalls {
         RecordingSttCalls(
             startIDs: startIDs,
             endIDs: endIDs,
             pauseIDs: pauseIDs,
-            resumeIDs: resumeIDs
+            resumeIDs: resumeIDs,
+            suppressionValues: suppressionValues
         )
     }
 }

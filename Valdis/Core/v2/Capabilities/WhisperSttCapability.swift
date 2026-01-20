@@ -191,6 +191,10 @@ final actor WhisperSttCapability: SttCapability {
         try await performResumeTranscribe(transcriptionID: transcriptionID)
     }
 
+    nonisolated func setInputSuppressed(_ isSuppressed: Bool) async {
+        await performSetInputSuppressed(isSuppressed)
+    }
+
     nonisolated func events() -> AsyncStream<SttSessionEvent> {
         AsyncStream(
             bufferingPolicy: .bufferingOldest(eventBufferLimit)
@@ -229,6 +233,10 @@ extension WhisperSttCapability {
             )
             throw error
         }
+    }
+
+    fileprivate func performSetInputSuppressed(_ isSuppressed: Bool) async {
+        await transcriber.setInputSuppressed(isSuppressed)
     }
 
     fileprivate func install(continuation: AsyncStream<SttSessionEvent>.Continuation) {
