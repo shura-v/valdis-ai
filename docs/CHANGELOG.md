@@ -15,6 +15,9 @@
 ## 2026-01-20 06:01 – Transcript redactions
 - Added STT redaction pass to strip configured phrases (e.g., [BLANK_AUDIO]) before blacklist dropping.
 
+## 2026-01-20 08:05 – Audio input availability coverage
+- Added chat audio tests for microphone availability banner state, intent gating, and restart behavior.
+
 ## 2026-01-19 12:32 – Session policy tuning
 - Reduced websocket reconnect delay and probe interval for faster iOS↔Mac recovery.
 - Increased request timeout to 15s for large payloads.
