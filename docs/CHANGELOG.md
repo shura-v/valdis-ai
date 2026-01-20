@@ -1,3 +1,20 @@
+## 2026-01-20 07:57 – Chat composer and mic availability tweaks
+- Show a dedicated send button when text exists during recording, without hiding the mic toggle.
+- Escape now stops active streaming when the composer is focused on macOS.
+- iOS mic availability checks now use `AVAudioSession.isInputAvailable` for stability.
+
+## 2026-01-20 06:22 – Shared mic availability polling
+- Reused a single mic-availability polling task across subscribers while still delivering the latest status on subscribe.
+
+## 2026-01-20 06:16 – Remove unused microphone disconnect error
+- Dropped the unused LiveAudioStreamTranscriber microphone-disconnect error case and mapping.
+
+## 2026-01-20 06:10 – STT microphone preflight removal
+- Removed macOS STT preflight microphone availability check to rely on runtime audio input events.
+
+## 2026-01-20 06:01 – Transcript redactions
+- Added STT redaction pass to strip configured phrases (e.g., [BLANK_AUDIO]) before blacklist dropping.
+
 ## 2026-01-19 12:32 – Session policy tuning
 - Reduced websocket reconnect delay and probe interval for faster iOS↔Mac recovery.
 - Increased request timeout to 15s for large payloads.

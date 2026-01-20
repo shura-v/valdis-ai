@@ -16,7 +16,6 @@ struct LiveAudioStreamTranscriberError: Swift.Error, Equatable, Sendable {
     enum Code: String, Equatable, Sendable {
         case unknown
         case microphonePermissionDenied
-        case microphoneDisconnected
         case microphoneInputSilent
         case streamingLoopFailed
         case chunkTranscriptionFailed
@@ -41,8 +40,6 @@ struct LiveAudioStreamTranscriberError: Swift.Error, Equatable, Sendable {
             return "Unknown error."
         case .microphonePermissionDenied:
             return "Microphone access was not granted."
-        case .microphoneDisconnected:
-            return "Microphone disconnected."
         case .microphoneInputSilent:
             return "Microphone input produced no audio."
         case .streamingLoopFailed:
