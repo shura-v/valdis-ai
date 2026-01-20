@@ -217,32 +217,32 @@ struct ServerBackedSetupView: View {
 
     @ViewBuilder
     private func statusMessageForFailure(message: String) -> some View {
+        let messages = uniqueMessages([
+            store.lastConnectionFailure?.displayMessage,
+            message,
+        ])
         HStack(spacing: 8) {
             Image(systemName: "xmark.octagon.fill")
                 .foregroundStyle(.red)
             VStack(alignment: .leading, spacing: 2) {
-                if let connectionMessage = store.lastConnectionFailure?.displayMessage {
-                    Text(connectionMessage)
+                ForEach(messages, id: \.self) { item in
+                    Text(item)
                         .foregroundStyle(.red)
                         .textSelection(.enabled)
                 }
-                Text(message)
-                    .foregroundStyle(.red)
-                    .textSelection(.enabled)
             }
         }
     }
 
     @ViewBuilder
     private func connectionFailureStack() -> some View {
+        let messages = uniqueMessages([
+            store.lastConnectionFailure?.displayMessage,
+            store.lastFailure?.displayMessage,
+        ])
         VStack(alignment: .leading, spacing: 2) {
-            if let connectionMessage = store.lastConnectionFailure?.displayMessage {
-                Text(connectionMessage)
-                    .foregroundStyle(.red)
-                    .textSelection(.enabled)
-            }
-            if let failureMessage = store.lastFailure?.displayMessage {
-                Text(failureMessage)
+            ForEach(messages, id: \.self) { item in
+                Text(item)
                     .foregroundStyle(.red)
                     .textSelection(.enabled)
             }
@@ -277,5 +277,17 @@ struct ServerBackedSetupView: View {
         }
 
         return trimmed
+    }
+
+    private func uniqueMessages(_ messages: [String?]) -> [String] {
+        var unique: [String] = []
+        for message in messages {
+            let trimmed = message?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            guard trimmed.isEmpty == false else { continue }
+            if unique.contains(trimmed) == false {
+                unique.append(trimmed)
+            }
+        }
+        return unique
     }
 }

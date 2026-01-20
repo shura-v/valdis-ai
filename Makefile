@@ -2,7 +2,7 @@ SHELL := /bin/sh
 
 SCHEME ?= Valdis
 PROJECT ?= Valdis.xcodeproj
-DESTINATION ?= platform=macOS
+DESTINATION ?= platform=macOS,arch=arm64
 TESTS ?=
 
 APP_NAME ?= Valdis
@@ -10,6 +10,14 @@ APP_NAME ?= Valdis
 ARCHIVE_MACOS ?= build/Valdis-macos.xcarchive
 ARCHIVE_IOS ?= build/Valdis-ios.xcarchive
 DMG_MACOS ?= build/Valdis-macos.dmg
+EXPORT_IOS ?= build/Valdis-ios-export
+EXPORT_MACOS ?= build/Valdis-macos-export
+EXPORT_OPTIONS_IOS ?= ExportOptions-iOS.plist
+EXPORT_OPTIONS_MACOS ?= ExportOptions-macOS.plist
+
+ARCHS ?= arm64
+ONLY_ACTIVE_ARCH ?= YES
+EXCLUDED_ARCHS ?= x86_64
 
 empty :=
 space := $(empty) $(empty)
@@ -37,7 +45,8 @@ archive-macos:
 	xcodebuild archive \
 		-project $(PROJECT) \
 		-scheme $(SCHEME) \
-		-destination 'platform=macOS' \
+		-destination '$(DESTINATION)' \
+		ARCHS=$(ARCHS) ONLY_ACTIVE_ARCH=$(ONLY_ACTIVE_ARCH) EXCLUDED_ARCHS=$(EXCLUDED_ARCHS) \
 		-archivePath $(ARCHIVE_MACOS)
 
 .PHONY: archive-ios
@@ -49,12 +58,32 @@ archive-ios:
 		-destination 'generic/platform=iOS' \
 		-archivePath $(ARCHIVE_IOS)
 
+.PHONY: export-ios
+export-ios:
+	test -d $(ARCHIVE_IOS)
+	rm -rf $(EXPORT_IOS)
+	xcodebuild -exportArchive \
+		-archivePath $(ARCHIVE_IOS) \
+		-exportPath $(EXPORT_IOS) \
+		-exportOptionsPlist $(EXPORT_OPTIONS_IOS)
+
+.PHONY: export-macos
+export-macos:
+	test -d $(ARCHIVE_MACOS)
+	rm -rf $(EXPORT_MACOS)
+	xcodebuild -exportArchive \
+		-archivePath $(ARCHIVE_MACOS) \
+		-exportPath $(EXPORT_MACOS) \
+		-exportOptionsPlist $(EXPORT_OPTIONS_MACOS)
+
 .PHONY: dmg-macos
-dmg-macos: archive-macos
+dmg-macos:
+	test -d $(ARCHIVE_MACOS)
 	rm -rf build/dmg-macos
 	rm -f $(DMG_MACOS)
 	mkdir -p build/dmg-macos
 	cp -R $(ARCHIVE_MACOS)/Products/Applications/$(APP_NAME).app build/dmg-macos/
+	ln -s /Applications build/dmg-macos/Applications
 	hdiutil create \
 		-volname $(APP_NAME) \
 		-srcfolder build/dmg-macos \
@@ -68,7 +97,16 @@ test:
 		-project $(PROJECT) \
 		-scheme $(SCHEME) \
 		-destination '$(DESTINATION)' \
+		ARCHS=$(ARCHS) ONLY_ACTIVE_ARCH=$(ONLY_ACTIVE_ARCH) EXCLUDED_ARCHS=$(EXCLUDED_ARCHS) \
 		$(TEST_FLAGS)
+
+.PHONY: build
+build:
+	xcodebuild build \
+		-project $(PROJECT) \
+		-scheme $(SCHEME) \
+		-destination '$(DESTINATION)' \
+		ARCHS=$(ARCHS) ONLY_ACTIVE_ARCH=$(ONLY_ACTIVE_ARCH) EXCLUDED_ARCHS=$(EXCLUDED_ARCHS)
 
 .PHONY: stest
 stest:

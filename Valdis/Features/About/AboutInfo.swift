@@ -6,9 +6,6 @@
 //
 import Foundation
 import SwiftUI
-#if os(macOS)
-    import StoreKit
-#endif
 
 
 struct AboutInfo {
@@ -128,26 +125,16 @@ private enum AppDistribution {
     #if os(macOS)
         @MainActor
         private static func resolveMacDistribution() async -> AppDistribution {
-            do {
-                let transaction = try await AppTransaction.shared
-                switch transaction {
-                case .verified(let transaction):
-                    switch transaction.environment {
-                    case .production:
-                        return .macAppStore
-                    case .sandbox, .xcode:
-                        return .sandbox
-                    default:
-                        return .direct
-                    }
-                case .unverified:
-                    return .sandbox
-                @unknown default:
-                    return .direct
-                }
-            } catch {
+            guard let receiptURL = Bundle.main.appStoreReceiptURL else {
                 return .direct
             }
+            if !FileManager.default.fileExists(atPath: receiptURL.path) {
+                return .direct
+            }
+            if receiptURL.lastPathComponent == "sandboxReceipt" {
+                return .sandbox
+            }
+            return .macAppStore
         }
     #endif
 }
