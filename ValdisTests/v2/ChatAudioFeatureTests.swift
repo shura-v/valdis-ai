@@ -177,6 +177,88 @@ final class ChatAudioFeatureTests: XCTestCase {
         XCTAssertTrue(calls.pauseIDs.isEmpty)
         XCTAssertTrue(calls.resumeIDs.isEmpty)
     }
+
+    func testAudioInputUnavailableShowsBannerWhenRecordingIntentActive() async throws {
+        let transcriptionID = UUID(uuidString: "00000000-0000-0000-0000-000000000002")!
+        let (store, capability) = try await makeStore(
+            transcriptionID: transcriptionID,
+            isPaused: false,
+            isRecording: true
+        )
+
+        await store.send(.pauseForPlayback) {
+            $0.isSuppressed = true
+        }
+        await store.send(.audioInputEvent(.unavailable)) {
+            $0.microphoneStatus = .disconnected(
+                message: "Microphone not available. Please enable a microphone."
+            )
+            $0.pendingMicReconnect = true
+        }
+        XCTAssertEqual(
+            store.state.microphoneStatusMessage,
+            "Microphone not available. Please enable a microphone."
+        )
+        XCTAssertEqual(store.state.activeTranscriptionID, transcriptionID)
+
+        let calls = await capability.calls()
+        XCTAssertTrue(calls.endIDs.isEmpty)
+        await store.finish()
+    }
+
+    func testAudioInputUnavailableDoesNotShowBannerWithoutIntent() async throws {
+        let transcriptionID = UUID(uuidString: "00000000-0000-0000-0000-000000000002")!
+        let (store, _) = try await makeStore(
+            transcriptionID: transcriptionID,
+            isPaused: false,
+            isRecording: false
+        )
+
+        await store.send(.pauseForPlayback) {
+            $0.isSuppressed = true
+        }
+        await store.send(.audioInputEvent(.unavailable)) {
+            $0.microphoneStatus = .disconnected(
+                message: "Microphone not available. Please enable a microphone."
+            )
+            $0.pendingMicReconnect = false
+        }
+        XCTAssertNil(store.state.microphoneStatusMessage)
+        XCTAssertNil(store.state.recordingIntentID)
+        await store.finish()
+    }
+
+    func testAudioInputAvailableRestartsWhenPendingIntent() async throws {
+        let transcriptionID = UUID(uuidString: "00000000-0000-0000-0000-000000000002")!
+        let (store, capability) = try await makeStore(
+            transcriptionID: transcriptionID,
+            isPaused: false,
+            isRecording: true
+        )
+
+        await store.send(.pauseForPlayback) {
+            $0.isSuppressed = true
+        }
+        await store.send(.audioInputEvent(.unavailable)) {
+            $0.microphoneStatus = .disconnected(
+                message: "Microphone not available. Please enable a microphone."
+            )
+            $0.pendingMicReconnect = true
+        }
+        await store.send(.audioInputEvent(.available))
+
+        let newTranscriptionID = store.state.activeTranscriptionID
+        XCTAssertEqual(store.state.lifecycle, .starting)
+        XCTAssertNotEqual(newTranscriptionID, transcriptionID)
+        XCTAssertEqual(store.state.pendingStartID, newTranscriptionID)
+        XCTAssertFalse(store.state.pendingMicReconnect)
+
+        await store.finish()
+        let calls = await capability.calls()
+        XCTAssertEqual(calls.endIDs, [transcriptionID])
+        XCTAssertEqual(calls.startIDs.last, newTranscriptionID)
+        XCTAssertEqual(calls.startIDs.count, 2)
+    }
 }
 
 private extension ChatAudioFeatureTests {
