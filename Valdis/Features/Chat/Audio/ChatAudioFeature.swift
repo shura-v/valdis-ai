@@ -177,6 +177,10 @@ struct ChatAudioFeature {
 
             case let .setupSnapshotUpdated(snapshot):
                 state.sttSnapshot = snapshot
+                logger.debug(
+                    "STT setup snapshot updated",
+                    metadata: recordingMetadata(state: state, reason: "setupSnapshotUpdated")
+                )
                 return updateRecordingKeyIfNeeded(
                     &state,
                     allowRestart: state.hasSetupIssue == false
@@ -184,10 +188,18 @@ struct ChatAudioFeature {
 
             case let .sttSessionUpdated(sessionState):
                 state.sessionState = sessionState
+                logger.debug(
+                    "STT session updated",
+                    metadata: recordingMetadata(state: state, reason: "sttSessionUpdated")
+                )
                 return updateRecordingKeyIfNeeded(&state)
 
             case let .languageUpdated(language):
                 state.languageCode = (language?.nonEmpty) ?? AppSettingsFeature.defaultLanguageCode()
+                logger.debug(
+                    "STT language updated",
+                    metadata: recordingMetadata(state: state, reason: "languageUpdated")
+                )
                 return updateRecordingKeyIfNeeded(&state)
 
             case let .audioInputEvent(event):
@@ -570,6 +582,15 @@ private extension ChatAudioFeature {
     ) -> Effect<Action> {
         let newKey = Self.makeRecordingKey(for: state)
         guard state.recordingKey != newKey else { return .none }
+        logger.info(
+            "STT recording key changed",
+            metadata: recordingKeyMetadata(
+                old: state.recordingKey,
+                new: newKey,
+                state: state,
+                allowRestart: allowRestart
+            )
+        )
         state.recordingKey = newKey
         guard state.recordingKey != nil else {
             return stopRecordingForInvalidState(&state)
@@ -877,6 +898,25 @@ private extension ChatAudioFeature {
         if let error {
             metadata["error"] = .string(error)
         }
+        return metadata
+    }
+
+    func recordingKeyMetadata(
+        old: RecordingKey?,
+        new: RecordingKey?,
+        state: State,
+        allowRestart: Bool
+    ) -> Logger.Metadata {
+        var metadata = recordingMetadata(state: state, reason: "recordingKeyChanged")
+        metadata["allowRestart"] = .string(allowRestart ? "true" : "false")
+        metadata["oldKeyIntentId"] = .string(old?.intentID.uuidString ?? "nil")
+        metadata["newKeyIntentId"] = .string(new?.intentID.uuidString ?? "nil")
+        metadata["oldKeyResourceId"] = .string(old?.sttChannel?.resourceID ?? "nil")
+        metadata["newKeyResourceId"] = .string(new?.sttChannel?.resourceID ?? "nil")
+        metadata["oldKeyLanguage"] = .string(old?.languageCode?.nonEmpty ?? "nil")
+        metadata["newKeyLanguage"] = .string(new?.languageCode?.nonEmpty ?? "nil")
+        metadata["oldKeyConversationId"] = .string(old?.conversationID?.uuidString ?? "nil")
+        metadata["newKeyConversationId"] = .string(new?.conversationID?.uuidString ?? "nil")
         return metadata
     }
 }

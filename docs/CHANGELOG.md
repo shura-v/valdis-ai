@@ -1,3 +1,8 @@
+## 2026-01-20 07:57 – Chat composer and mic availability tweaks
+- Show a dedicated send button when text exists during recording, without hiding the mic toggle.
+- Escape now stops active streaming when the composer is focused on macOS.
+- iOS mic availability checks now use `AVAudioSession.isInputAvailable` for stability.
+
 ## 2026-01-20 06:22 – Shared mic availability polling
 - Reused a single mic-availability polling task across subscribers while still delivering the latest status on subscribe.
 
