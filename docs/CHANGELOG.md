@@ -1,3 +1,8 @@
+## 2026-01-19 12:32 – Session policy tuning
+- Reduced websocket reconnect delay and probe interval for faster iOS↔Mac recovery.
+- Increased request timeout to 15s for large payloads.
+- Shortened retry delay for conversation operations.
+
 ## 2026-01-19 11:55 – Chat audio lifecycle refinements
 - Refined chat audio lifecycle states and UI wiring for starting/stopping, banner dismissal, and state flags.
 - Preserve mic intent across disconnects by stopping only the active transcription and auto-restarting when input returns.

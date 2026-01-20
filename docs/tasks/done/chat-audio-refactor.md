@@ -3,7 +3,7 @@
 - [x] Define explicit ChatAudioFeature lifecycle enum: idle, starting (was preparing), recording, stopping, failed
 - [x] Move microphone status message into MicrophoneStatus enum instead of a separate field
 - [x] Rename isSttSuppressedWhileTtsSpeaking to isSuppressed
-- [ ] Collapse recording flags into the lifecycle enum + derived computed properties (single source of truth)
+- [x] Collapse recording flags into the lifecycle enum + derived computed properties (single source of truth; intent is the deliberate exception)
 - [x] Document key lifecycle transitions (action → state) to keep reducer changes safe
 
 ## Current lifecycle transitions (implicit)

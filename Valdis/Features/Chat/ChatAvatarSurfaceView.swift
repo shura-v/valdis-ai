@@ -26,6 +26,7 @@ struct ChatAvatarSurfaceView: View {
     var body: some View {
         ZStack {
             backgroundLayer
+                .ignoresSafeArea(edges: .all)
             avatarLayer
 
             VStack(spacing: 16) {
@@ -55,6 +56,7 @@ struct ChatAvatarSurfaceView: View {
                 .frame(maxWidth: .infinity, alignment: .center)
             }
         }
+        .ignoresSafeArea(edges: .vertical)
         .toolbarBackgroundVisibility(.hidden)
         .task(id: isStarting) {
             isPreparingLong = false
@@ -73,40 +75,21 @@ struct ChatAvatarSurfaceView: View {
 
     @ViewBuilder
     private var backgroundLayer: some View {
-#if os(iOS)
         WavyBackground(
             backgroundShadeIntensity: 0.1,
             waveSpeedMultiplier: 0.25
         )
         .opacity(0.2)
-        .ignoresSafeArea(edges: .bottom)
-#else
-        WavyBackground(
-            backgroundShadeIntensity: 0.1,
-            waveSpeedMultiplier: 0.25
-        )
-        .opacity(0.2)
-#endif
     }
 
     @ViewBuilder
     private var avatarLayer: some View {
-#if os(iOS)
         AvatarView(
             gender: avatarGender,
             speakLevel: clampedSpeakLevel,
             control: avatarControl,
             lightIntensityMultiplier: colorScheme == .dark ? 2.5 : 4
         )
-        .ignoresSafeArea(edges: .bottom)
-#else
-        AvatarView(
-            gender: avatarGender,
-            speakLevel: clampedSpeakLevel,
-            control: avatarControl,
-            lightIntensityMultiplier: colorScheme == .dark ? 2.5 : 4
-        )
-#endif
     }
 
     private var trimmedError: String? {

@@ -20,7 +20,7 @@ struct TranscriptFilter {
         let patterns = [
             #"(?i)\bd\wm\w\s?(T|Т)\S*k\b"#, // DimaTorzok
             #"А\.Семкин"#,
-            #"(?i)^\s*(thank\s*you[.,]*)+\s*$"#,
+            #"(?i)^\s*(thank\s*you[.,]*\s*)+\s*$"#,
             #"^.зв$"#,
             #"(?i)\bСпасибо за просмотр\b"#
         ]

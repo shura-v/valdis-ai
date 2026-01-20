@@ -54,14 +54,6 @@ struct RealValdisApp: App {
     internal let alertClient: AlertClient
 
     @MainActor init() {
-        if CommandLine.arguments.contains("--trace-log") {
-            Self.initializeLogging(level: .trace)
-        } else if CommandLine.arguments.contains("--debug") {
-            Self.initializeLogging(level: .debug)
-        } else {
-            Self.initializeLogging(level: .info)
-        }
-
         let appName = AppEnvironment.shared.appName
         self.appName = appName
         self.appIdentifier = appName.lowercased()
@@ -69,6 +61,15 @@ struct RealValdisApp: App {
         let defaults = UserDefaultsService()
         if CommandLine.arguments.contains("--reset-settings") {
             AppSettingsFeature.reset(defaults: defaults)
+        }
+
+        let debugLoggingEnabled = defaults.get(Bool.self, forKey: .isDebugLoggingEnabled) ?? false
+        let captureEnabled = debugLoggingEnabled
+
+        if debugLoggingEnabled {
+            Self.initializeLogging(level: .debug, capture: captureEnabled)
+        } else {
+            Self.initializeLogging(level: .info, capture: captureEnabled)
         }
 
         let schema = Schema([
@@ -131,11 +132,8 @@ struct RealValdisApp: App {
             let initialSettingsSnapshot = RootFeature.SettingsSnapshot.make(from: initialSettingsState)
             let initialRoute = RootFeature.Route.resolve(from: initialSettingsSnapshot)
 
-            var customizedPolicy = SessionPolicy()
-            customizedPolicy.periodicProbeInterval = .seconds(120)
-            customizedPolicy.pingInterval = .seconds(5)
-            let sessionPolicy = customizedPolicy
             let storageClient = StorageClient.live(storage: storage)
+            let sessionPolicy = SessionPolicy()
             let transportFactory = TransportFactory(
                 serverBackedRemote: { snapshot in
                     try ServerBackedWebSocketConnection(
@@ -397,6 +395,7 @@ struct RealValdisApp: App {
                 sessionPolicy: sessionPolicy,
                 capabilityEvents: capabilityEvents,
                 whisperTranscriber: whisperTranscriberClient,
+                audioInputAvailability: .live,
                 setupAggregator: .unimplemented,
                 appSettingsOpener: .live,
                 chatSelection: chatSelectionClient,

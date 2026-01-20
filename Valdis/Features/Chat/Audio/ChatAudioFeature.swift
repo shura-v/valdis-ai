@@ -106,7 +106,7 @@ struct ChatAudioFeature {
         case setupSnapshotUpdated(SetupAggregator.Snapshot)
         case sttSessionUpdated(SessionState)
         case languageUpdated(String?)
-        case audioInputEvent(WhisperTranscriberClient.AudioInputEvent)
+        case audioInputEvent(AudioInputAvailability)
         case recordButtonTapped
         case stopTapped
         case stopCompleted
@@ -135,6 +135,7 @@ struct ChatAudioFeature {
     @Dependency(\.capabilityEvents) private var capabilityEvents
     @Dependency(\.uuid) private var uuid
     @Dependency(\.whisperTranscriber) private var whisperTranscriber
+    @Dependency(\.audioInputAvailability) private var audioInputAvailability
     private let logger = Logger(label: "Chat.AudioFeature")
     private let microphoneUnavailableMessage = "Microphone not available. Please enable a microphone."
 
@@ -199,70 +200,40 @@ struct ChatAudioFeature {
                             state.lifecycle = .failed(
                                 message: state.setupIssueMessage ?? "Configure speech recognition in Setup."
                             )
-                            return updateInputSuppression(
-                                isSuppressedByTts: state.isSuppressed,
-                                microphoneStatus: state.microphoneStatus
-                            )
+                            return updateInputSuppression(isSuppressedByTts: state.isSuppressed)
                         }
                         guard let sessionState = state.sessionState else {
                             state.lifecycle = .failed(message: "Speech session unavailable.")
-                            return updateInputSuppression(
-                                isSuppressedByTts: state.isSuppressed,
-                                microphoneStatus: state.microphoneStatus
-                            )
+                            return updateInputSuppression(isSuppressedByTts: state.isSuppressed)
                         }
                         guard sessionState.phase == .connected else {
                             state.lifecycle = .failed(message: "Speech session is not connected.")
-                            return updateInputSuppression(
-                                isSuppressedByTts: state.isSuppressed,
-                                microphoneStatus: state.microphoneStatus
-                            )
+                            return updateInputSuppression(isSuppressedByTts: state.isSuppressed)
                         }
                         guard sessionState.provider?.kind == .whisper else {
                             state.lifecycle = .failed(message: "Unsupported STT provider.")
-                            return updateInputSuppression(
-                                isSuppressedByTts: state.isSuppressed,
-                                microphoneStatus: state.microphoneStatus
-                            )
+                            return updateInputSuppression(isSuppressedByTts: state.isSuppressed)
                         }
                         state.lifecycle = .starting
+                        let previousTranscriptionID = state.activeTranscriptionID
                         let transcriptionID = uuid.next()
                         state.activeTranscriptionID = transcriptionID
                         state.pendingStartID = transcriptionID
                         return .merge(
-                            updateInputSuppression(
-                                isSuppressedByTts: state.isSuppressed,
-                                microphoneStatus: state.microphoneStatus
-                            ),
+                            updateInputSuppression(isSuppressedByTts: state.isSuppressed),
                             startRecording(
                                 sessionState: sessionState,
                                 transcriptionID: transcriptionID,
+                                previousTranscriptionID: previousTranscriptionID,
                                 languageCode: state.languageCode?.nonEmpty
                             )
                         )
                     }
                 case .unavailable:
                     state.microphoneStatus = .disconnected(message: microphoneUnavailableMessage)
-                    guard state.recordingIntentID != nil else {
-                        break
-                    }
-                    state.pendingMicReconnect = true
-                    let transcriptionID = state.activeTranscriptionID ?? state.pendingStartID
-                    state.activeTranscriptionID = nil
-                    state.pendingStartID = nil
-                    return .merge(
-                        .cancel(id: CancelID.transcription),
-                        endTranscriptionSilently(transcriptionID),
-                        updateInputSuppression(
-                            isSuppressedByTts: state.isSuppressed,
-                            microphoneStatus: state.microphoneStatus
-                        )
-                    )
+                    state.pendingMicReconnect = state.recordingIntentID != nil
                 }
-                return updateInputSuppression(
-                    isSuppressedByTts: state.isSuppressed,
-                    microphoneStatus: state.microphoneStatus
-                )
+                return updateInputSuppression(isSuppressedByTts: state.isSuppressed)
 
             case .recordButtonTapped:
                 guard state.isPreparing == false else {
@@ -498,18 +469,12 @@ struct ChatAudioFeature {
             case .pauseForPlayback:
                 guard state.isSuppressed == false else { return .none }
                 state.isSuppressed = true
-                return updateInputSuppression(
-                    isSuppressedByTts: state.isSuppressed,
-                    microphoneStatus: state.microphoneStatus
-                )
+                return updateInputSuppression(isSuppressedByTts: state.isSuppressed)
 
             case .resumeForPlayback:
                 guard state.isSuppressed else { return .none }
                 state.isSuppressed = false
-                return updateInputSuppression(
-                    isSuppressedByTts: state.isSuppressed,
-                    microphoneStatus: state.microphoneStatus
-                )
+                return updateInputSuppression(isSuppressedByTts: state.isSuppressed)
 
             }
         }
@@ -583,8 +548,8 @@ private extension ChatAudioFeature {
     }
 
     func observeAudioInputEvents() -> Effect<Action> {
-        .run { [whisperTranscriber] send in
-            let stream = await whisperTranscriber.audioInputEvents()
+        .run { [audioInputAvailability] send in
+            let stream = audioInputAvailability.observe()
             for await event in stream {
                 guard Task.isCancelled == false else { break }
                 await send(.audioInputEvent(event))
@@ -966,10 +931,9 @@ private extension ChatAudioFeature {
     }
 
     func updateInputSuppression(
-        isSuppressedByTts: Bool,
-        microphoneStatus: State.MicrophoneStatus
+        isSuppressedByTts: Bool
     ) -> Effect<Action> {
-        let shouldSuppress = isSuppressedByTts || microphoneStatus.isDisconnected
+        let shouldSuppress = isSuppressedByTts
         return .run { _ in
             if shouldSuppress == false {
                 do {

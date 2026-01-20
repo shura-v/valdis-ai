@@ -22,6 +22,7 @@ struct AppDependencies {
     let sessionPolicy: SessionPolicy
     let capabilityEvents: CapabilityEvents
     let whisperTranscriber: WhisperTranscriberClient
+    let audioInputAvailability: AudioInputAvailabilityClient
     var setupAggregator: SetupAggregatorClient
     let appSettingsOpener: AppSettingsOpener
     let chatSelection: ChatSelectionClient
@@ -51,6 +52,7 @@ struct AppDependencies {
         values.sessionPolicy = sessionPolicy
         values.capabilityEvents = capabilityEvents
         values.whisperTranscriber = whisperTranscriber
+        values.audioInputAvailability = audioInputAvailability
         values.appSettingsOpener = appSettingsOpener
         values.setupAggregator = setupAggregator
         values.chatSelection = chatSelection
