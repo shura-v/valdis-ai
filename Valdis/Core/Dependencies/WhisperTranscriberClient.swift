@@ -149,9 +149,6 @@ private final actor WhisperTranscriberRuntime {
             throw CapabilityError(code: .tokenizerUnavailable)
         }
 
-        // Ensure microphone before model load / prewarm
-        try ensureAudioInputAvailable()
-
         // Create our live transcriber
         let transcriber = LiveAudioStreamTranscriber(
             audioEncoder: kit.audioEncoder,
@@ -224,17 +221,6 @@ private final actor WhisperTranscriberRuntime {
         try await transcriber.resumeStreamTranscription()
     }
 
-    private func ensureAudioInputAvailable() throws {
-        #if os(macOS)
-            let availableInputs = AudioProcessor.getAudioDevices()
-            guard availableInputs.isEmpty == false else {
-                logger.error("No audio input devices detected")
-                throw CapabilityError(code: .microphoneUnavailable)
-            }
-            logger.info("Audio inputs", metadata: ["inputs": .string(describeInputs(availableInputs))])
-        #endif
-    }
-
     #if os(iOS)
         private func resetAudioSession() async {
             let session = AVAudioSession.sharedInstance()
@@ -255,9 +241,6 @@ private final actor WhisperTranscriberRuntime {
         InstallableResource.ensureBaseURL(capability: .stt, providerKind: .whisper)
     }
 
-    private func describeInputs(_ inputs: [AudioDevice]) -> String {
-        inputs.map { "\($0.name):\($0.id)" }.joined(separator: ", ")
-    }
 }
 
 extension WhisperTranscriberRuntime {
@@ -348,8 +331,6 @@ extension CapabilityError {
             code = .unknown
         case .microphonePermissionDenied:
             code = .microphonePermissionDenied
-        case .microphoneDisconnected:
-            code = .microphoneUnavailable
         case .microphoneInputSilent:
             code = .microphoneInputSilent
         case .streamingLoopFailed, .chunkTranscriptionFailed, .startFailed:

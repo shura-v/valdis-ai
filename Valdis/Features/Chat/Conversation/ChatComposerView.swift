@@ -33,12 +33,19 @@ struct ChatComposerView: View {
         onSend()
     }
 
+    private func escapeTapped() -> Bool {
+        guard isStopInferenceEnabled else { return false }
+        onStopInference()
+        return true
+    }
+
     var body: some View {
         VStack(spacing: spacing) {
             MultilineTextInput(
                 text: $text,
                 focusBinding: $isFocused,
-                onSend: sendTapped
+                onSend: sendTapped,
+                onEscape: escapeTapped
             )
             .onChange(of: isEditing) { _, newValue in
                 guard newValue else { return }
@@ -57,7 +64,12 @@ struct ChatComposerView: View {
                     cancelButton
                 }
                 mainButton
+                if shouldShowSend {
+                    sendButton
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
             }
+            .animation(.spring(response: 0.35, dampingFraction: 0.8), value: shouldShowSend)
         }
         .appComposerPadding()
         .frame(maxWidth: AppStyles.mainContainerMaxWidth)
@@ -262,5 +274,23 @@ struct ChatComposerView: View {
         case .audioStart, .audioStarting, .send:
             return .accentColor
         }
+    }
+
+    private var shouldShowSend: Bool {
+        isAudioRecording && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+    }
+
+    private var sendButton: some View {
+        Button(action: sendTapped) {
+            Image(systemName: "arrow.up")
+                .accessibilityHidden(true)
+                .frame(width: 24, height: 24)
+                .font(.system(size: 18, weight: .semibold))
+        }
+        .buttonBorderShape(.circle)
+        .clipShape(.circle)
+        .buttonStyle(.borderedProminent)
+        .accessibilityLabel("Send message")
+        .help("Send message")
     }
 }
