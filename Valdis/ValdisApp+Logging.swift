@@ -2,12 +2,11 @@ import Foundation
 import Logging
 
 extension RealValdisApp {
-    static func initializeLogging(level: Logger.Level = .debug) {
-        #if DEBUG
-        let buffer = LogCapture.shared
-        #else
-        let buffer: LogBuffer? = nil
-        #endif
+    static func initializeLogging(
+        level: Logger.Level = .debug,
+        capture: Bool = false
+    ) {
+        let buffer: LogBuffer? = capture ? LogCapture.shared : nil
         LoggingSystem.bootstrap { label in
             var handler = MillisecondLogHandler(label: label, buffer: buffer)
             handler.logLevel = level
@@ -45,11 +44,9 @@ final class LogBuffer: @unchecked Sendable {
     }
 }
 
-#if DEBUG
 enum LogCapture {
     static let shared = LogBuffer(maxLines: 1000)
 }
-#endif
 
 private struct MillisecondLogHandler: LogHandler {
     private enum Timestamp {
