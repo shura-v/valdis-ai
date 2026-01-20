@@ -330,7 +330,13 @@ struct ChatAudioFeature {
                         "transcriptCount": .string("\(snapshot.transcripts.count)"),
                     ]
                 )
-                let message = snapshot.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                let rawMessage = snapshot.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard rawMessage.isEmpty == false else {
+                    return .none
+                }
+                let message = TranscriptFilter
+                    .redactedText(rawMessage)
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
                 guard message.isEmpty == false else {
                     return .none
                 }
