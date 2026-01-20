@@ -34,7 +34,7 @@ extension RealValdisApp {
             // .defaultSize(width: 1280, height: 800 - 52 - 36)
             // .windowResizability(.contentSize)
 
-            AboutScene(appName: appName)
+            AboutScene(appName: appName, appSettingsStore: appSettingsStore)
         #else
             WindowGroup(appName, id: appIdentifier) {
                 applyAppEnvironment {

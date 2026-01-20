@@ -257,11 +257,9 @@ struct ChatComposerView: View {
 
     private var mainButtonTint: Color {
         switch mainButtonMode {
-        case .audioStop:
+        case .audioStop, .audioStopping:
             return .red
-        case .audioStarting, .audioStopping:
-            return .secondary
-        case .audioStart, .send:
+        case .audioStart, .audioStarting, .send:
             return .accentColor
         }
     }

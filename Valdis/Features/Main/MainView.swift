@@ -21,6 +21,7 @@ struct MainView: View {
     @EnvironmentObject private var healthCheckStore: StoreOf<SetupHealthCheckFeature>
     @EnvironmentObject private var chatRootStore: StoreOf<ChatRootFeature>
     @EnvironmentObject private var sessionStateFeatureStore: StoreOf<SessionStateFeature>
+    @EnvironmentObject private var appSettingsStore: StoreOf<AppSettingsFeature>
 
     private let store: StoreOf<MainFeature>
     @ObservedObject private var viewStore: ViewStoreOf<MainFeature>
@@ -167,11 +168,11 @@ struct MainView: View {
                 }
             #endif
 
-            #if DEBUG
+            if appSettingsStore.withState(\.isDebugLoggingEffective) {
                 ToolbarItem(placement: .principal) {
                     copyLogsButton
                 }
-            #endif
+            }
 
             ToolbarItemGroup(placement: .primaryAction) {
                 ChatSurfaceToggleButton(surface: chatSurfaceBinding)
@@ -205,7 +206,6 @@ struct MainView: View {
         }
     }
 
-    #if DEBUG
     private var copyLogsButton: some View {
         Button(action: copyLogsToPasteboard) {
             Image(systemName: "doc.on.doc")
@@ -213,7 +213,6 @@ struct MainView: View {
         .accessibilityLabel("Copy logs")
         .help("Copy logs")
     }
-    #endif
 
     // MARK: - Computed Properties
 
@@ -257,7 +256,6 @@ struct MainView: View {
         #endif
     }
 
-    #if DEBUG
     private func copyLogsToPasteboard() {
         let text = LogCapture.shared.snapshot(maxLines: 1000)
         #if os(iOS)
@@ -268,7 +266,6 @@ struct MainView: View {
         pasteboard.setString(text, forType: .string)
         #endif
     }
-    #endif
 
     // MARK: - Bindings
 

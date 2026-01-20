@@ -40,7 +40,6 @@ enum ProviderDefaults {
             static let deepSeekBaseURL: String = "https://api.deepseek.com"
             static let grokBaseURL: String = "https://api.x.ai/v1"
             static let maxPromptTokens: Int = Ollama.maxPromptTokens
-            static let attributionURL: URL = AppEnvironment.shared.siteURL
             static let maxOutputTokens: Int = 5_000
 
             static func baseURL(for kind: String) -> String {

@@ -113,7 +113,6 @@ struct ChatConversationView: View {
     var content: some View {
         List {
             ForEach(messages, id: \.id) { message in
-                let isAssistant = message.role == .assistant
                 ChatMessageRowView(
                     message: message,
                     isSpeaking: isSpeaking(message.id),
@@ -124,7 +123,12 @@ struct ChatConversationView: View {
                 .frame(maxWidth: maxWidth)
                 .opacity(message.id == editingMessageId ? 0.3 : 1)
                 .id(message.id)
-                .rowChrome(scrollbarWidth: latestMetrics.scrollbarWidth, verticalInsets: !isAssistant)
+                .rowChrome(scrollbarWidth: latestMetrics.scrollbarWidth)
+                #if os(iOS)
+                    .listRowInsets(.init(top: 0, leading: 16, bottom: 16, trailing: 8))
+                #else
+                    .listRowInsets(.init(top: 0, leading: 0, bottom: 2, trailing: 0))
+                #endif
             }
 
             VStack {
@@ -137,7 +141,12 @@ struct ChatConversationView: View {
                 )
                 .frame(maxWidth: maxWidth)
             }
-            .rowChrome(scrollbarWidth: latestMetrics.scrollbarWidth, verticalInsets: false)
+            .rowChrome(scrollbarWidth: latestMetrics.scrollbarWidth)
+            #if os(iOS)
+                .listRowInsets(.init(top: 0, leading: 16, bottom: 0, trailing: 8))
+            #else
+                .listRowInsets(.init(top: 0, leading: 0, bottom: 0, trailing: 0))
+            #endif
             .id(bottomID)
         }
         .listStyle(.plain)
@@ -287,16 +296,10 @@ struct ChatConversationView: View {
 
 extension View {
     fileprivate func rowChrome(
-        scrollbarWidth: CGFloat,
-        verticalInsets: Bool = true
+        scrollbarWidth: CGFloat
     ) -> some View {
         self
             .listRowSeparator(.hidden)
-            #if os(iOS)
-                .listRowInsets(.init(top: 8, leading: 16, bottom: 0, trailing: 8))
-            #else
-                .listRowInsets(.init(top: verticalInsets ? 2 : 0, leading: 0, bottom: 0, trailing: 0))
-            #endif
             .padding(.leading, scrollbarWidth)
             .padding(.trailing, 0)
             .frame(maxWidth: .infinity)
