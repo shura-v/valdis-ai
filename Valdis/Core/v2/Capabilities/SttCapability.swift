@@ -36,6 +36,7 @@ protocol SttCapability: Sendable {
     func endTranscribe(transcriptionID: UUID) async throws
     func pauseTranscribe(transcriptionID: UUID) async throws
     func resumeTranscribe(transcriptionID: UUID) async throws
+    func setInputSuppressed(_ isSuppressed: Bool) async
     func events() -> AsyncStream<SttSessionEvent>
 }
 
@@ -43,4 +44,5 @@ extension SttCapability {
     var supportedLanguages: [String]? { nil }
     func pauseTranscribe(transcriptionID _: UUID) async throws {}
     func resumeTranscribe(transcriptionID _: UUID) async throws {}
+    func setInputSuppressed(_ isSuppressed: Bool) async {}
 }

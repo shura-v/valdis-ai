@@ -95,6 +95,10 @@ actor SttSession {
         try await capability.resumeTranscribe(transcriptionID: transcriptionID)
     }
 
+    func setInputSuppressed(_ isSuppressed: Bool) async {
+        await capability.setInputSuppressed(isSuppressed)
+    }
+
     func events() -> AsyncStream<SttSessionEvent> {
         let identifier = UUID()
         let (stream, continuation) = AsyncStream.makeStream(
