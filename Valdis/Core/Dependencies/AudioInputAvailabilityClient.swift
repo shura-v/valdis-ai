@@ -15,7 +15,7 @@ struct AudioInputAvailabilityClient: Sendable {
 }
 
 extension AudioInputAvailabilityClient {
-    private static let pollingIntervalNanoseconds: UInt64 = 1_000_000_000
+    private static let broadcaster = AudioInputAvailabilityBroadcaster()
 
     static let unimplemented = Self(
         observe: {
@@ -29,35 +29,21 @@ extension AudioInputAvailabilityClient {
     static let live = Self(
         observe: {
             AsyncStream { continuation in
-                let task = Task<Void, Never> {
-                    var lastStatus: AudioInputAvailability?
-                    let isAvailable = Self.isAudioInputAvailable()
-                    let status: AudioInputAvailability = isAvailable ? .available : .unavailable
-                    lastStatus = status
-                    continuation.yield(status)
-                    while Task.isCancelled == false {
-                        let isAvailable = Self.isAudioInputAvailable()
-                        let status: AudioInputAvailability = isAvailable ? .available : .unavailable
-                        if status != lastStatus {
-                            lastStatus = status
-                            continuation.yield(status)
-                        }
-                        do {
-                            try await Task.sleep(nanoseconds: pollingIntervalNanoseconds)
-                        } catch {
-                            break
-                        }
-                    }
-                    continuation.finish()
+                let observerID = UUID()
+                let addTask = Task {
+                    await Self.broadcaster.addObserver(observerID, continuation: continuation)
                 }
                 continuation.onTermination = { _ in
-                    task.cancel()
+                    addTask.cancel()
+                    Task {
+                        await Self.broadcaster.removeObserver(observerID)
+                    }
                 }
             }
         }
     )
 
-    private static func isAudioInputAvailable() -> Bool {
+    fileprivate static func isAudioInputAvailable() -> Bool {
         #if os(iOS)
             return AVAudioSession.sharedInstance().currentRoute.inputs.isEmpty == false
         #elseif os(macOS)
@@ -86,5 +72,76 @@ extension DependencyValues {
     var audioInputAvailability: AudioInputAvailabilityClient {
         get { self[AudioInputAvailabilityClientKey.self] }
         set { self[AudioInputAvailabilityClientKey.self] = newValue }
+    }
+}
+
+private actor AudioInputAvailabilityBroadcaster {
+    private static let pollingIntervalNanoseconds: UInt64 = 1_000_000_000
+    private var observers: [UUID: AsyncStream<AudioInputAvailability>.Continuation] = [:]
+    private var cancelledObserverIDs: Set<UUID> = []
+    private var lastStatus: AudioInputAvailability?
+    private var pollTask: Task<Void, Never>?
+
+    func addObserver(
+        _ id: UUID,
+        continuation: AsyncStream<AudioInputAvailability>.Continuation
+    ) {
+        if Task.isCancelled {
+            return
+        }
+        if cancelledObserverIDs.remove(id) != nil {
+            return
+        }
+        observers[id] = continuation
+        if let lastStatus {
+            continuation.yield(lastStatus)
+        } else {
+            let isAvailable = AudioInputAvailabilityClient.isAudioInputAvailable()
+            let status: AudioInputAvailability = isAvailable ? .available : .unavailable
+            lastStatus = status
+            continuation.yield(status)
+        }
+        startPollingIfNeeded()
+    }
+
+    func removeObserver(_ id: UUID) {
+        if observers.removeValue(forKey: id) == nil {
+            cancelledObserverIDs.insert(id)
+        }
+        guard observers.isEmpty else { return }
+        lastStatus = nil
+        pollTask?.cancel()
+        pollTask = nil
+    }
+
+    func broadcast(_ status: AudioInputAvailability) {
+        guard observers.isEmpty == false else { return }
+        guard status != lastStatus else { return }
+        lastStatus = status
+        for continuation in observers.values {
+            continuation.yield(status)
+        }
+    }
+
+    private func startPollingIfNeeded() {
+        guard pollTask == nil else { return }
+        pollTask = Task {
+            await Self.pollLoop(broadcaster: self)
+        }
+    }
+
+    nonisolated private static func pollLoop(
+        broadcaster: AudioInputAvailabilityBroadcaster
+    ) async {
+        while Task.isCancelled == false {
+            let isAvailable = AudioInputAvailabilityClient.isAudioInputAvailable()
+            let status: AudioInputAvailability = isAvailable ? .available : .unavailable
+            await broadcaster.broadcast(status)
+            do {
+                try await Task.sleep(nanoseconds: pollingIntervalNanoseconds)
+            } catch {
+                break
+            }
+        }
     }
 }

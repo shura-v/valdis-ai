@@ -1,3 +1,12 @@
+## 2026-01-20 06:22 – Shared mic availability polling
+- Reused a single mic-availability polling task across subscribers while still delivering the latest status on subscribe.
+
+## 2026-01-20 06:16 – Remove unused microphone disconnect error
+- Dropped the unused LiveAudioStreamTranscriber microphone-disconnect error case and mapping.
+
+## 2026-01-20 06:10 – STT microphone preflight removal
+- Removed macOS STT preflight microphone availability check to rely on runtime audio input events.
+
 ## 2026-01-20 06:01 – Transcript redactions
 - Added STT redaction pass to strip configured phrases (e.g., [BLANK_AUDIO]) before blacklist dropping.
 
