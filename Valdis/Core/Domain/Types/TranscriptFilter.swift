@@ -1,6 +1,15 @@
 import Foundation
 
 struct TranscriptFilter {
+    static func redactedText(_ text: String) -> String {
+        var updated = text
+        for expression in redactions {
+            let range = NSRange(updated.startIndex..<updated.endIndex, in: updated)
+            updated = expression.stringByReplacingMatches(in: updated, range: range, withTemplate: "")
+        }
+        return updated
+    }
+
     static func shouldDrop(_ text: String) -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed.isEmpty == false else { return true }
@@ -22,7 +31,15 @@ struct TranscriptFilter {
             #"А\.Семкин"#,
             #"(?i)^\s*(thank\s*you[.,]*\s*)+\s*$"#,
             #"^.зв$"#,
-            #"(?i)\bСпасибо за просмотр\b"#
+            #"(?i)\bСпасибо за просмотр\b"#,
+            #"^\*\S.{0,30}$"#
+        ]
+        return patterns.compactMap { try? NSRegularExpression(pattern: $0) }
+    }()
+
+    private static let redactions: [NSRegularExpression] = {
+        let patterns = [
+            #"(?i)\[\s*blank[ _]+audio\s*\]"#
         ]
         return patterns.compactMap { try? NSRegularExpression(pattern: $0) }
     }()
