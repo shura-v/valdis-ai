@@ -5,6 +5,7 @@ struct MultilineTextInput: View {
     var focusBinding: FocusState<Bool>.Binding?
     @State var placeholderText = "Ask a question…"
     var onSend: () -> Void
+    var onEscape: () -> Bool
     private let maxEditorHeight: CGFloat = 200
     private let maxEditorLengthBytes: Int = 12 * 1024
 
@@ -43,6 +44,9 @@ struct MultilineTextInput: View {
                     }
                     trySend()
                     return .handled
+                }
+                .onKeyPress(.escape, phases: .down) { _ in
+                    return onEscape() ? .handled : .ignored
                 }
             #endif
             .onSubmit { trySend() }
