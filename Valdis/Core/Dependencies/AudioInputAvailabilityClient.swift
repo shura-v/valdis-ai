@@ -1,5 +1,6 @@
 import Dependencies
 import Foundation
+import Logging
 import XCTestDynamicOverlay
 #if canImport(AVFoundation)
 @preconcurrency import AVFoundation
@@ -15,6 +16,7 @@ struct AudioInputAvailabilityClient: Sendable {
 }
 
 extension AudioInputAvailabilityClient {
+    private static let logger = Logger(label: "AudioInputAvailabilityClient")
     private static let broadcaster = AudioInputAvailabilityBroadcaster()
 
     static let unimplemented = Self(
@@ -45,7 +47,19 @@ extension AudioInputAvailabilityClient {
 
     fileprivate static func isAudioInputAvailable() -> Bool {
         #if os(iOS)
-            return AVAudioSession.sharedInstance().currentRoute.inputs.isEmpty == false
+            let session = AVAudioSession.sharedInstance()
+            let isAvailable = session.isInputAvailable
+            let inputs = session.availableInputs ?? []
+            logger.debug(
+                "Audio input availability check",
+                metadata: [
+                    "platform": .string("iOS"),
+                    "available": .string(isAvailable ? "true" : "false"),
+                    "inputCount": .string("\(inputs.count)"),
+                    "inputs": .string(inputs.map { "\($0.portType.rawValue):\($0.portName)" }.joined(separator: ", "))
+                ]
+            )
+            return isAvailable
         #elseif os(macOS)
             let discovery = AVCaptureDevice.DiscoverySession(
                 deviceTypes: [
@@ -55,7 +69,17 @@ extension AudioInputAvailabilityClient {
                 mediaType: .audio,
                 position: .unspecified
             )
-            return discovery.devices.isEmpty == false
+            let isAvailable = discovery.devices.isEmpty == false
+            logger.debug(
+                "Audio input availability check",
+                metadata: [
+                    "platform": .string("macOS"),
+                    "available": .string(isAvailable ? "true" : "false"),
+                    "inputCount": .string("\(discovery.devices.count)"),
+                    "inputs": .string(discovery.devices.map { "\($0.deviceType):\($0.localizedName)" }.joined(separator: ", "))
+                ]
+            )
+            return isAvailable
         #else
             return false
         #endif
