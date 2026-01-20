@@ -39,4 +39,5 @@ Testing notes
 
 Diagnostics
 
-- Valdis → About → Copy diagnostics (version/build/device; no content or usage data).
+- Valdis → About → Copy system info (version/build/device; no content or usage data).
+- When Debug logging is enabled, users can copy recent app logs (no prompts, context, or message text).
