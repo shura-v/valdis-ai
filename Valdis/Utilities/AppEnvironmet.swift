@@ -18,5 +18,5 @@ struct AppEnvironment {
     let siteURL = URL(string: "https://valdis.app")!
     let tailscaleHelpLink = URL(string: "https://valdis.app/tailscale")!
     let emailMeLink = URL(string: "mailto:info@valdis.app?subject=Valdis%20feedback")!
-    let issuesLink = URL(string: "https://github.com/valdis-app/valdis-issues/issues")!
+    let issuesLink = URL(string: "https://github.com/valdis-app/valdis/issues")!
 }
