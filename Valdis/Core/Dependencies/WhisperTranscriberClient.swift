@@ -1,8 +1,8 @@
-@preconcurrency import AVFoundation
-import struct os.OSAllocatedUnfairLock
+import AVFoundation
 import Dependencies
+import Foundation
 import Logging
-import WhisperKit
+@preconcurrency import WhisperKit
 import XCTestDynamicOverlay
 
 typealias AppLogger = Logger
@@ -12,29 +12,7 @@ struct WhisperTranscriberClient: Sendable {
     var stopRecording: @Sendable () async -> Void
     var pauseRecording: @Sendable () async -> Void
     var resumeRecording: @Sendable () async throws -> Void
-}
-
-final class AudioInputSuppression: @unchecked Sendable {
-    static let shared = AudioInputSuppression()
-    private let lock = OSAllocatedUnfairLock(initialState: false)
-
-    func setSuppressed(_ suppressed: Bool) {
-        lock.withLock { value in
-            value = suppressed
-        }
-    }
-
-    func isSuppressed() -> Bool {
-        lock.withLock { value in
-            value
-        }
-    }
-}
-
-final class SuppressingAudioProcessor: AudioProcessor, @unchecked Sendable {
-    override func shouldAcceptBuffer(_ buffer: AVAudioPCMBuffer) -> Bool {
-        return AudioInputSuppression.shared.isSuppressed() == false
-    }
+    var setInputSuppressed: @Sendable (_ isSuppressed: Bool) async -> Void
 }
 
 extension WhisperTranscriberClient {
@@ -62,6 +40,9 @@ extension WhisperTranscriberClient {
             },
             resumeRecording: {
                 try await runtime.resumeRecording()
+            },
+            setInputSuppressed: { isSuppressed in
+                await runtime.setInputSuppressed(isSuppressed)
             }
         )
     }
@@ -76,13 +57,15 @@ extension WhisperTranscriberClient {
             },
         stopRecording: @escaping @Sendable () async -> Void = {},
         pauseRecording: @escaping @Sendable () async -> Void = {},
-        resumeRecording: @escaping @Sendable () async throws -> Void = {}
+        resumeRecording: @escaping @Sendable () async throws -> Void = {},
+        setInputSuppressed: @escaping @Sendable (_ isSuppressed: Bool) async -> Void = { _ in }
     ) -> Self {
         Self(
             startRecording: startRecording,
             stopRecording: stopRecording,
             pauseRecording: pauseRecording,
-            resumeRecording: resumeRecording
+            resumeRecording: resumeRecording,
+            setInputSuppressed: setInputSuppressed
         )
     }
 
@@ -99,6 +82,9 @@ extension WhisperTranscriberClient {
         },
         resumeRecording: {
             XCTFail("WhisperTranscriberClient.resumeRecording is unimplemented")
+        },
+        setInputSuppressed: { _ in
+            XCTFail("WhisperTranscriberClient.setInputSuppressed is unimplemented")
         }
     )
 }
@@ -109,6 +95,8 @@ private final actor WhisperTranscriberRuntime {
     private var languageCode: String?
     private var activeTranscriber: LiveAudioStreamTranscriber?
     private var hasStarted: Bool = false
+    private var activeAudioProcessor: AudioProcessor?
+    private var isInputSuppressed = false
     private struct RecordingContext {
         let continuation: AsyncStream<TranscriptionEvent>.Continuation
         var task: Task<Void, Never>
@@ -131,10 +119,20 @@ private final actor WhisperTranscriberRuntime {
         let modelFolder = configuration.modelFolder
         languageCode = configuration.languageCode
 
+        let audioProcessor = AudioProcessor()
+        audioProcessor.setInputSuppressed(isInputSuppressed)
+        activeAudioProcessor = audioProcessor
+        logger.debug(
+            "SUPPRESS activeAudioProcessor assigned",
+            metadata: [
+                "id": "\(ObjectIdentifier(audioProcessor))",
+                "suppressed": "\(isInputSuppressed)"
+            ]
+        )
         let config = WhisperKitConfig(
             model: modelID,
             modelFolder: modelFolder.path,
-            audioProcessor: SuppressingAudioProcessor(),
+            audioProcessor: audioProcessor,
             verbose: true,
             logLevel: .info,
             prewarm: false,
@@ -203,6 +201,15 @@ private final actor WhisperTranscriberRuntime {
             await transcriber.stopStreamTranscription()
             activeTranscriber = nil
         }
+        if let activeAudioProcessor {
+            logger.debug(
+                "SUPPRESS activeAudioProcessor cleared",
+                metadata: ["id": "\(ObjectIdentifier(activeAudioProcessor))"]
+            )
+        } else {
+            logger.debug("SUPPRESS activeAudioProcessor cleared (nil)")
+        }
+        activeAudioProcessor = nil
 
         #if os(iOS)
             await resetAudioSession()
@@ -219,6 +226,25 @@ private final actor WhisperTranscriberRuntime {
     func resumeRecording() async throws {
         guard let transcriber = activeTranscriber else { return }
         try await transcriber.resumeStreamTranscription()
+    }
+
+    func setInputSuppressed(_ isSuppressed: Bool) {
+        isInputSuppressed = isSuppressed
+        if let activeAudioProcessor {
+            logger.debug(
+                "SUPPRESS setInputSuppressed",
+                metadata: [
+                    "id": "\(ObjectIdentifier(activeAudioProcessor))",
+                    "suppressed": "\(isSuppressed)"
+                ]
+            )
+            activeAudioProcessor.setInputSuppressed(isSuppressed)
+        } else {
+            logger.debug(
+                "SUPPRESS setInputSuppressed (nil)",
+                metadata: ["suppressed": "\(isSuppressed)"]
+            )
+        }
     }
 
     #if os(iOS)
