@@ -621,7 +621,7 @@
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/shura-v/WhisperKit.git";
 			requirement = {
-				branch = "add-audio-buffer-filter-hook";
+				branch = main;
 				kind = branch;
 			};
 		};

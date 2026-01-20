@@ -465,8 +465,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/shura-v/WhisperKit.git",
       "state" : {
-        "branch" : "add-audio-buffer-filter-hook",
-        "revision" : "d1d7e5e033616da27a084af447a8fd94fd30f53f"
+        "branch" : "main",
+        "revision" : "7613d8fbc5d66aa82d06bd5f6a39317404ef8e78"
       }
     },
     {

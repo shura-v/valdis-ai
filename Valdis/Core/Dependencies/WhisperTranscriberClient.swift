@@ -122,13 +122,6 @@ private final actor WhisperTranscriberRuntime {
         let audioProcessor = AudioProcessor()
         audioProcessor.setInputSuppressed(isInputSuppressed)
         activeAudioProcessor = audioProcessor
-        logger.debug(
-            "SUPPRESS activeAudioProcessor assigned",
-            metadata: [
-                "id": "\(ObjectIdentifier(audioProcessor))",
-                "suppressed": "\(isInputSuppressed)"
-            ]
-        )
         let config = WhisperKitConfig(
             model: modelID,
             modelFolder: modelFolder.path,
@@ -201,14 +194,6 @@ private final actor WhisperTranscriberRuntime {
             await transcriber.stopStreamTranscription()
             activeTranscriber = nil
         }
-        if let activeAudioProcessor {
-            logger.debug(
-                "SUPPRESS activeAudioProcessor cleared",
-                metadata: ["id": "\(ObjectIdentifier(activeAudioProcessor))"]
-            )
-        } else {
-            logger.debug("SUPPRESS activeAudioProcessor cleared (nil)")
-        }
         activeAudioProcessor = nil
 
         #if os(iOS)
@@ -230,21 +215,8 @@ private final actor WhisperTranscriberRuntime {
 
     func setInputSuppressed(_ isSuppressed: Bool) {
         isInputSuppressed = isSuppressed
-        if let activeAudioProcessor {
-            logger.debug(
-                "SUPPRESS setInputSuppressed",
-                metadata: [
-                    "id": "\(ObjectIdentifier(activeAudioProcessor))",
-                    "suppressed": "\(isSuppressed)"
-                ]
-            )
-            activeAudioProcessor.setInputSuppressed(isSuppressed)
-        } else {
-            logger.debug(
-                "SUPPRESS setInputSuppressed (nil)",
-                metadata: ["suppressed": "\(isSuppressed)"]
-            )
-        }
+        guard let activeAudioProcessor else { return }
+        activeAudioProcessor.setInputSuppressed(isSuppressed)
     }
 
     #if os(iOS)
