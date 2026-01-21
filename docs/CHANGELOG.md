@@ -1,3 +1,7 @@
+## 2026-01-22 01:08 – Ollama empty-state guidance
+- Ollama setup empty state now links to the models library with starter model suggestions.
+- Setup footnote help text aligns to leading for consistency.
+
 ## 2026-01-21 18:42 – Test target and audio restart updates
 - Fix `make test` filtering to avoid empty `-only-testing` flags and allow comma-separated lists.
 - Re-enable chat composer controls for pause/stop/edit/send actions.

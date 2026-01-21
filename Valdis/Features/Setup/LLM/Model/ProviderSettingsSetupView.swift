@@ -94,13 +94,13 @@ struct ProviderSettingsSetupView: View {
             }
             .disabled(store.isLoading)
 
-#if os(macOS)
-            if showsAppleIntelligenceHelp {
-                Button("Open System Settings") {
-                    Task { await SystemSettingsOpener.openAppleIntelligenceSettings() }
+            #if os(macOS)
+                if showsAppleIntelligenceHelp {
+                    Button("Open System Settings") {
+                        Task { await SystemSettingsOpener.openAppleIntelligenceSettings() }
+                    }
                 }
-            }
-#endif
+            #endif
         }
     }
 
@@ -110,6 +110,13 @@ struct ProviderSettingsSetupView: View {
                 emptyStateMessage,
                 systemImage: "exclamationmark.triangle.fill"
             )
+            if providerKind == .ollama {
+                Text(
+                    .init(
+                        "[Download models](https://ollama.com/library). Good starters: `llama3`, `qwen` and `mistral` — try a few and see what clicks 😉"
+                    )
+                )
+            }
             refreshButton
         }
     }
