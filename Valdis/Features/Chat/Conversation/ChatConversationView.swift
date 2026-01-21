@@ -61,9 +61,6 @@ struct ChatConversationView: View {
             resetScrollMetrics()
         }
         .id(conversationId)
-        #if os(iOS)
-            .hideKeyboardOnTap()
-        #endif
         .onScrollGeometryChange(for: ScrollMetrics.self) { geo in
             let bottomGap = geo.contentSize.height - (geo.contentOffset.y + geo.containerSize.height)
             let isAtBottom = bottomGap <= 8
@@ -151,6 +148,9 @@ struct ChatConversationView: View {
             #endif
             .id(bottomID)
         }
+        #if os(iOS)
+        .scrollDismissesKeyboard(.immediately)
+        #endif
         .listStyle(.plain)
         .simultaneousGesture(
             DragGesture(minimumDistance: 1).onChanged { _ in

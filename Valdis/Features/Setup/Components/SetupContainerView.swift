@@ -19,8 +19,5 @@ struct SetupContainerView<Content: View>: View {
             content()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        #if os(iOS)
-//            .hideKeyboardOnTap()
-        #endif
     }
 }
