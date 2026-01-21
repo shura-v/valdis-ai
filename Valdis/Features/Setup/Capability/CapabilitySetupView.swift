@@ -455,6 +455,7 @@ extension CapabilitySetupView {
             Text("Some models hallucinate more than others — pick conservatively if accuracy matters.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
+                .multilineTextAlignment(.leading)
         default:
             EmptyView()
         }

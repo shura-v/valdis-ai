@@ -222,7 +222,7 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
                 models: models.map { .init(id: $0) }
             )
         )
-
+        
         async let list = capability.listModels(LlmModelListRequest(requestID: identifier))
         try await Task.sleep(nanoseconds: 10_000_000)
         await transport.yield(.message(responseEnvelope))
