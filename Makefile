@@ -36,7 +36,8 @@ define normalize_test
 $(if $(findstring /,$(1)),$(1),ValdisTests/$(1))
 endef
 
-TEST_FLAGS := $(foreach t,$(subst ,, ,$(TESTS)),-only-testing:$(call normalize_test,$(t)))
+TEST_LIST := $(filter-out ,$(subst $(comma),$(space),$(TESTS)))
+TEST_FLAGS := $(foreach t,$(TEST_LIST),-only-testing:$(call normalize_test,$(t)))
 
 ### Тесты
 

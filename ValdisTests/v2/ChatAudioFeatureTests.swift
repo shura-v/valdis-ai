@@ -241,7 +241,14 @@ final class ChatAudioFeatureTests: XCTestCase {
             )
             $0.pendingMicReconnect = true
         }
-        await store.send(.audioInputEvent(.available))
+        let expectedTranscriptionID = UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
+        await store.send(.audioInputEvent(.available)) {
+            $0.microphoneStatus = .ok
+            $0.lifecycle = .starting
+            $0.activeTranscriptionID = expectedTranscriptionID
+            $0.pendingStartID = expectedTranscriptionID
+            $0.pendingMicReconnect = false
+        }
 
         let newTranscriptionID = store.state.activeTranscriptionID
         XCTAssertEqual(store.state.lifecycle, .starting)
@@ -251,7 +258,7 @@ final class ChatAudioFeatureTests: XCTestCase {
 
         await store.finish()
         let calls = await capability.calls()
-        XCTAssertEqual(calls.endIDs, [transcriptionID])
+        XCTAssertEqual(calls.endIDs, [transcriptionID, expectedTranscriptionID])
         XCTAssertEqual(calls.startIDs.last, newTranscriptionID)
         XCTAssertEqual(calls.startIDs.count, 2)
     }

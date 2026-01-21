@@ -1,3 +1,8 @@
+## 2026-01-21 18:42 – Test target and audio restart updates
+- Fix `make test` filtering to avoid empty `-only-testing` flags and allow comma-separated lists.
+- Re-enable chat composer controls for pause/stop/edit/send actions.
+- Update audio restart and overflow summarizer tests to match new behavior.
+
 ## 2026-01-20 20:02 – STT suppression routing
 - Route input suppression through the STT capability session instead of the direct transcriber client.
 
