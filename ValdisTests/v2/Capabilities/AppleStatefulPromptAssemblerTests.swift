@@ -2,6 +2,7 @@ import FoundationModels
 import XCTest
 @testable import Valdis
 
+@available(iOS 26, macOS 26, *)
 final class AppleStatefulPromptAssemblerTests: XCTestCase {
     func testInitialSummaryBuildsTranscriptAndAddsSummaryToInstructions() async throws {
         let conversationId = UUID()
@@ -18,7 +19,10 @@ final class AppleStatefulPromptAssemblerTests: XCTestCase {
             promptOrchestrator: promptOrchestrator,
             promptConfigResolver: promptConfigResolver,
             languageResolver: { "en" },
-            summarizeClosure: { transcript, prompt in
+            summarizeClosure: { transcriptPayload, prompt in
+                guard let transcript = transcriptPayload as? Transcript else {
+                    return "SUMMARY0"
+                }
                 await capture.record(transcript: transcript, prompt: prompt)
                 return "SUMMARY0"
             }
@@ -73,7 +77,7 @@ final class AppleStatefulPromptAssemblerTests: XCTestCase {
         XCTAssertEqual(prompt?.summary, "SUMMARY0")
         XCTAssertEqual(prompt?.userText, "question")
         let recorded = await capture.values()
-        XCTAssertEqual(recorded.prompt, AppleStatefulPromptAssembler.summarizerPrompt)
+        XCTAssertEqual(recorded.prompt, SummarizerPrompt.text)
 
         let entries = try transcriptEntries(recorded.transcript)
         XCTAssertEqual(
@@ -400,6 +404,7 @@ final class AppleStatefulPromptAssemblerTests: XCTestCase {
     }
 }
 
+@available(iOS 26, macOS 26, *)
 private actor SummaryCapture {
     private var transcript: Transcript?
     private var prompt: String?
@@ -464,6 +469,7 @@ private func makeAppleProvider() -> ProviderSnapshot {
     )
 }
 
+@available(iOS 26, macOS 26, *)
 private func transcriptEntries(_ transcript: Transcript?) throws -> [(role: String, text: String)] {
     guard let transcript else { return [] }
     let data = try JSONEncoder().encode(transcript)

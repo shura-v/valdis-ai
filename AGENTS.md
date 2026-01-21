@@ -20,7 +20,7 @@
 - **Patch etiquette.** Make the smallest diff; no refactors/renames/new files unless requested. Treat warnings as errors (`-warn-concurrency` clean). Prefer explicit types when the compiler reports ambiguity.
 - **Review stale code.** During review, look for APIs, fields, reducers, or helpers that are no longer referenced after the change. Call them out explicitly in the review comment (e.g. "this looks unused now — can we remove it or mark it deprecated?"). Prefer removal over keeping dead code.
 - **Access control.** Default to internal. Avoid `public`/`open`. Use `@testable import` in tests. Discuss exported APIs in review before widening visibility.
-- **Platforms.** Target **macOS 26** / **iOS 26** or newer (Foundation Models requirement). Do not use APIs deprecated before these.
+- **Platforms.** Target **macOS 15** / **iOS 18** or newer. Do not use APIs deprecated before these.
 - **Tests.** Follow `docs/tests.md` for Swift 6 testing rules (concurrency, TCA clients, event streams, and checklists).
 - **Tests.** Run tests at your discretion when you think it is useful; prefer `xcodebuild`.
 - **Acceptance (global).** Build is clean; follows rules below; conforms to sections by role.

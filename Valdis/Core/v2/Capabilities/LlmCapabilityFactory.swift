@@ -111,14 +111,19 @@ extension LlmCapabilityFactory {
             case .onDevice:
                 switch snapshot.kind {
                 case .apple:
-                    let capability = AppleFoundationLlmCapability(
-                        snapshot: snapshot,
-                        languageResolver: appleLanguageResolver,
-                        dateProvider: dateProvider,
-                        uuidProvider: uuidProvider,
-                        runtimeStore: runtimeStore
+                    if #available(iOS 26, macOS 26, *) {
+                        let capability = AppleFoundationLlmCapability(
+                            snapshot: snapshot,
+                            languageResolver: appleLanguageResolver,
+                            dateProvider: dateProvider,
+                            uuidProvider: uuidProvider,
+                            runtimeStore: runtimeStore
+                        )
+                        return (capability, nil)
+                    }
+                    throw ProviderError.capabilityUnavailable(
+                        "Apple Foundation Models require iOS/macOS 26 or newer"
                     )
-                    return (capability, nil)
                 default:
                     throw ProviderError.capabilityUnavailable(
                         "No on-device LLM capability registered for kind \(snapshot.kind.rawValue)"

@@ -11,11 +11,6 @@ import FoundationModels
 import Logging
 
 struct AppleStatefulPromptAssembler: StatefulPromptAssembling {
-    static let summarizerPrompt = """
-    Summarize the conversation above concisely for future turns.
-    Return only the summary text, starting with "Conversation summary:".
-    """
-
     private let runtimeStore: ConversationRuntimeStore
     private let promptOrchestrator: PromptOrchestrator
     private let promptConfigResolver: @Sendable (_ provider: ProviderSnapshot?, _ params: LLMParams?) -> PromptOrchestratorConfig?
@@ -114,6 +109,7 @@ struct AppleStatefulPromptAssembler: StatefulPromptAssembling {
 
 /// Wraps `LanguageModelSession` to satisfy `StatefulSession`.
 /// Not thread-safe — use only on `AppleFoundationLlmCapability` actor.
+@available(iOS 26, macOS 26, *)
 final class AppleStatefulSessionBox: StatefulSession, @unchecked Sendable {
     let session: LanguageModelSession
 
@@ -153,16 +149,17 @@ extension AppleStatefulPromptAssembler {
         let historyForSummary = Array(request.history.dropLast())
         if historyForSummary.isEmpty { return nil }
 
-        guard let summaryText = await summarizer.summarizeHistory(
+        guard #available(iOS 26, macOS 26, *) else {
+            return nil
+        }
+        guard let summaryText = await summarizer.summarizeHistoryAvailable(
             conversationId: request.conversationId,
             snapshots: historyForSummary,
             mode: mode,
             params: request.params,
             provider: request.session.provider,
             dropLastHistoryEntry: true
-        ) else {
-            return nil
-        }
+        ) else { return nil }
 
         guard await runtimeStore.matches(
             conversationId: request.conversationId,

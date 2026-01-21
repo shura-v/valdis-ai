@@ -3,6 +3,7 @@ import XCTest
 import FoundationModels
 import Vapor
 
+@available(iOS 26, macOS 26, *)
 final class StatelessPromptAssemblyTests: XCTestCase {
     func testStatelessPromptIncludesSummaryAndAnchoredTail() async throws {
         let promptOrchestrator = PromptOrchestrator(promptTemplates: .testValue)

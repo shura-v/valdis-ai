@@ -1,6 +1,7 @@
 import Foundation
 import FoundationModels
 
+@available(iOS 26, macOS 26, *)
 struct AppleTranscriptUtils {
     struct ParsedTranscript {
         var instructions: [String]
@@ -89,7 +90,7 @@ struct AppleTranscriptUtils {
         from history: [PromptChunk],
         dropLast: Bool
     ) -> [[String: Any]] {
-        let shouldDropLast = dropLast && history.last?.content == AppleStatefulPromptAssembler.summarizerPrompt
+        let shouldDropLast = dropLast && history.last?.content == SummarizerPrompt.text
         let filteredHistory: ArraySlice<PromptChunk> = shouldDropLast ? history.dropLast() : history[...]
         return filteredHistory.compactMap { chunk in
             switch chunk.role {

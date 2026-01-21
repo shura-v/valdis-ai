@@ -1,5 +1,4 @@
 import Foundation
-import FoundationModels
 import Logging
 
 struct StatefulPromptAssemblerPassthrough: StatefulPromptAssembling {

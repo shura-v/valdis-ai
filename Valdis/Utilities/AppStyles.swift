@@ -137,6 +137,36 @@ extension View {
                 .padding(.top, 4)
             #endif
     }
+
+    @ViewBuilder
+    func appGlassEffect(_ style: AppGlassStyle = .regular) -> some View {
+        if #available(iOS 26, macOS 26, *) {
+            self.glassEffect(style.glassStyle)
+        } else {
+            self.background(.regularMaterial)
+        }
+    }
+
+    @ViewBuilder
+    func appGlassEffect(_ style: AppGlassStyle = .regular, in shape: some Shape) -> some View {
+        if #available(iOS 26, macOS 26, *) {
+            self.glassEffect(style.glassStyle, in: shape)
+        } else {
+            self.background(.regularMaterial, in: shape)
+        }
+    }
+}
+
+enum AppGlassStyle {
+    case regular
+
+    @available(iOS 26, macOS 26, *)
+    var glassStyle: Glass {
+        switch self {
+        case .regular:
+            return .regular
+        }
+    }
 }
 
 private struct AutoAppBackground: ViewModifier {
