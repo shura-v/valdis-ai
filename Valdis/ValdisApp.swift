@@ -10,6 +10,9 @@ import Dependencies
 import Foundation
 import IssueReporting
 import Logging
+#if canImport(FoundationModels)
+import FoundationModels
+#endif
 import SwiftData
 import SwiftUI
 
@@ -256,6 +259,16 @@ struct RealValdisApp: App {
                 logger: Logger(label: "Inference.StatefulPromptAssembler")
             )
 
+            let defaultSummarizer: (any LlmSummarizer)?
+            #if canImport(FoundationModels)
+            if #available(iOS 26, macOS 26, *) {
+                defaultSummarizer = AppleDefaultSummarizer()
+            } else {
+                defaultSummarizer = nil
+            }
+            #else
+            defaultSummarizer = nil
+            #endif
             let inferenceRunner = InferenceRunner(
                 conversationRepo: storage.conversations,
                 messageRepo: storage.messages,
@@ -267,7 +280,8 @@ struct RealValdisApp: App {
                 promptConfigResolver: promptConfigResolver,
                 languageResolver: languageResolver,
                 titleGenerator: conversationTitleGeneratorActor,
-                statefulPromptAssembler: statefulPromptAssembler
+                statefulPromptAssembler: statefulPromptAssembler,
+                defaultSummarizer: defaultSummarizer
             )
 
             let localMessageFacetActor = LocalMessageFacet(
@@ -660,6 +674,29 @@ struct RealValdisApp: App {
         .environmentObject(capabilityStore)
     }
 }
+
+#if canImport(FoundationModels)
+@available(iOS 26, macOS 26, *)
+private struct AppleDefaultSummarizer: LlmSummarizer {
+    func summarize(
+        request: LlmInferenceRequest,
+        promptEnvelope: PromptEnvelope
+    ) async throws -> String {
+        _ = request
+        guard let transcript = AppleTranscriptUtils().transcript(
+            systemPrompts: promptEnvelope.systemPrompts,
+            history: promptEnvelope.history,
+            dropLastHistoryEntry: true
+        ) else {
+            throw ProviderError.operationFailed("Failed to build transcript for default summary")
+        }
+        return try await AppleSummarizer.defaultSummarize(
+            transcript: transcript,
+            prompt: SummarizerPrompt.text
+        )
+    }
+}
+#endif
 
 #if !SWIFTPM
     @main

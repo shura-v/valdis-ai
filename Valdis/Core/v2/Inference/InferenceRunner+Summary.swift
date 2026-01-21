@@ -1,5 +1,4 @@
 import Foundation
-import FoundationModels
 import Logging
 
 extension InferenceRunner {
@@ -468,37 +467,6 @@ extension InferenceRunner {
         inferenceId: UUID? = nil
     ) async -> String? {
         guard let provider = request.session.provider else { return nil }
-        let appleTokenizerOverride = appleTokenizer(params: request.params)
-        var appleSummary: String?
-        let shouldUseAppleSummarizer = useAppleSummarizer && appleSummarizationAvailable()
-        if shouldUseAppleSummarizer {
-            if let envelopeParts = await makeSummarizerEnvelope(
-                request: request,
-                provider: provider,
-                dropLastHistoryEntry: dropLastHistoryEntry,
-                tokenizerOverride: appleTokenizerOverride
-            ) {
-                let (appleEnvelope, appleSnapshots) = envelopeParts
-                if provider.kind == .apple {
-                    return await summarizeWithProviderSession(
-                        request: request,
-                        provider: provider,
-                        envelope: appleEnvelope,
-                        adjustedSnapshots: appleSnapshots,
-                        inferenceId: inferenceId
-                    )
-                }
-                if let summary = await summarizeWithApple(
-                    envelope: appleEnvelope
-                ) {
-                    appleSummary = summary
-                }
-            }
-        }
-        if let appleSummary {
-            return appleSummary
-        }
-
         guard let envelopeParts = await makeSummarizerEnvelope(
             request: request,
             provider: provider,
@@ -522,33 +490,6 @@ extension InferenceRunner {
         case .serverBacked, .whisper:
             return nil
         }
-    }
-
-    private func summarizeWithApple(
-        envelope: PromptEnvelope
-    ) async -> String? {
-        guard let prompt = envelope.history.last(where: { $0.role == .user }) else {
-            return nil
-        }
-        let transcriptUtils = AppleTranscriptUtils()
-        guard let transcript = transcriptUtils.transcript(
-            systemPrompts: envelope.systemPrompts,
-            history: Array(envelope.history.dropLast()),
-            dropLastHistoryEntry: false
-        ) else {
-            return nil
-        }
-        let summarizer = overflowSummarizer ?? AppleSummarizer(
-            promptOrchestrator: promptOrchestrator,
-            promptConfigResolver: promptConfigResolver,
-            languageResolver: languageResolver,
-            logger: logger
-        )
-
-        return await summarizer.summarizeHistory(
-            transcript: transcript,
-            prompt: prompt.content
-        )
     }
 
     private func summarizeWithProviderSession(
@@ -581,7 +522,27 @@ extension InferenceRunner {
             let summary = try await inferenceSessions.withActiveLlmSession(
                 capability: .llm
             ) { session in
-                try await session.summarize(
+                if let defaultSummarizer = self.defaultSummarizer {
+                    do {
+                        return try await defaultSummarizer.summarize(
+                            request: inferenceRequest,
+                            promptEnvelope: envelope
+                        )
+                    } catch is CancellationError {
+                        throw CancellationError()
+                    } catch {
+                        let metadata: Logger.Metadata = [
+                            "conversationId": .string(request.conversationId.uuidString),
+                            "providerKind": .string(provider.kind.rawValue),
+                            "error": .string(String(describing: error))
+                        ]
+                        self.logger.error(
+                            "Default summarizer failed; falling back to provider",
+                            metadata: metadata
+                        )
+                    }
+                }
+                return try await session.summarize(
                     request: inferenceRequest,
                     promptEnvelope: envelope
                 )
@@ -655,7 +616,7 @@ extension InferenceRunner {
                 isDeleted: false,
                 role: .user,
                 origin: .text,
-                text: AppleStatefulPromptAssembler.summarizerPrompt,
+                text: SummarizerPrompt.text,
                 createdAt: dateProvider.now(),
                 updatedAt: dateProvider.now()
             )
@@ -694,7 +655,7 @@ extension InferenceRunner {
         )
         let trailingPrompt = PromptChunk(
             role: .user,
-            content: AppleStatefulPromptAssembler.summarizerPrompt
+            content: SummarizerPrompt.text
         )
         let trimmedHistory = await promptOrchestrator.trimHistoryByTokens(
             systemPrompts: systemPrompts,
@@ -716,18 +677,5 @@ extension InferenceRunner {
         )
     }
 
-    private func appleSummarizationAvailable() -> Bool {
-        SystemLanguageModel.default.availability == .available
-    }
-
-    private func appleTokenizer(params: LLMParams?) -> PromptOrchestratorConfig.TokenCounter? {
-        let appleSnapshot = ProviderSnapshot(
-            id: UUID(),
-            capability: .llm,
-            kind: .apple,
-            label: "Apple",
-            baseURL: ""
-        )
-        return promptConfigResolver(appleSnapshot, params)?.tokenizer
-    }
+    
 }

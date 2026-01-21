@@ -71,9 +71,6 @@ struct SetupFooterView<Content: View>: View {
         .frame(height: SetupFooterStyle.height)
         .background(.ultraThinMaterial)
         .ignoresSafeArea(edges: .bottom)
-        #if os(iOS)
-            .hideKeyboardOnTap()
-        #endif
     }
 }
 

@@ -2,6 +2,7 @@ import XCTest
 @testable import Valdis
 import FoundationModels
 
+@available(iOS 26, macOS 26, *)
 final class PromptOrchestratorTrimmingTests: XCTestCase {
     func testSummarizerTrimmingKeepsLastTurnAndDropsTrailingPrompt() async {
         let orchestrator = PromptOrchestrator(promptTemplates: .testValue)
@@ -25,7 +26,7 @@ final class PromptOrchestratorTrimmingTests: XCTestCase {
         ]
         let trailingPrompt = PromptChunk(
             role: .user,
-            content: AppleStatefulPromptAssembler.summarizerPrompt
+            content: SummarizerPrompt.text
         )
 
         let trimmed = await orchestrator.trimHistoryByTokens(
@@ -65,6 +66,7 @@ final class PromptOrchestratorTrimmingTests: XCTestCase {
     }
 }
 
+@available(iOS 26, macOS 26, *)
 private func transcriptEntries(_ transcript: FoundationModels.Transcript?) throws -> [(role: String, text: String)] {
     guard let transcript else { return [] }
     let data = try JSONEncoder().encode(transcript)
