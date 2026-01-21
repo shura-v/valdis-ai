@@ -113,7 +113,7 @@ struct ProviderSettingsSetupView: View {
             if providerKind == .ollama {
                 Text(
                     .init(
-                        "[Download models](https://ollama.com/library). Good starters: `llama3`, `qwen` and `mistral` — try a few and see what clicks 😉"
+                        "[Download models](https://ollama.com/library). Good starters: `llama3`, `qwen` and `mistral` — try and see what clicks 😉"
                     )
                 )
             }
