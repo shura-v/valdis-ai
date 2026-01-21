@@ -126,7 +126,7 @@ struct ChatConversationView: View {
                 #if os(iOS)
                     .listRowInsets(.init(top: isFirst ? 16 : 0, leading: 16, bottom: 16, trailing: 8))
                 #else
-                    .listRowInsets(.init(top: isFirst ? 16 : 0, leading: 0, bottom: 2, trailing: 0))
+                    .listRowInsets(.init(top: isFirst ? 16 : 2, leading: 0, bottom: 2, trailing: 0))
                 #endif
             }
 
