@@ -76,20 +76,20 @@ struct ChatComposerView: View {
 
             HStack(alignment: .bottom, spacing: 8) {
                 Spacer(minLength: 0)
-//                if isPauseEnabled {
+                if isPauseEnabled {
                     pauseResumeButton
-//                }
-//                if isStopInferenceEnabled {
+                }
+                if isStopInferenceEnabled {
                     stopButton
-//                }
-//                if isEditing {
+                }
+                if isEditing {
                     cancelButton
-//                }
-//                mainButton
-//                if shouldShowSend {
+                }
+                mainButton
+                if shouldShowSend {
                     sendButton
                         .transition(.move(edge: .bottom).combined(with: .opacity))
-//                }
+                }
             }
             .animation(.spring(response: 0.35, dampingFraction: 0.8), value: shouldShowSend)
         }

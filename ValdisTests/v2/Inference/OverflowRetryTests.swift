@@ -307,8 +307,8 @@ final class OverflowRetryTests: XCTestCase {
         let transcripts = await transcriptCapture.values()
         XCTAssertEqual(transcripts.count, 1)
         let entries = try transcriptEntries(transcripts.first)
-        XCTAssertEqual(entries.map(\.role), ["instructions", "user", "response"])
-        XCTAssertEqual(entries.map(\.text), ["CTX_SYS", "u1", "a1"])
+        XCTAssertEqual(entries.map(\.role), ["instructions", "user", "response", "user"])
+        XCTAssertEqual(entries.map(\.text), ["CTX_SYS", "u1", "a1", SummarizerPrompt.text])
 
         let ensured = capability.ensureInstructions()
         XCTAssertEqual(
