@@ -75,7 +75,6 @@ struct ChatComposerTCARenderer: View {
             speechStatus: speechStatusValue,
             isSpeechPaused: isSpeechPausedValue
         )
-        .appComposerContainerPadding()
         .onReceive(speechStore.publisher.status.removeDuplicates()) { status in
             withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
                 speechStatusValue = status

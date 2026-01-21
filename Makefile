@@ -53,6 +53,18 @@ test:
 stest:
 	swift test --disable-swift-testing $(if $(TESTS),--filter $(subst $(comma),|,$(TESTS)),)
 
+### Сборка macOS (без archive/export)
+
+.PHONY: debug
+debug:
+	xcodebuild build \
+		-project $(PROJECT) \
+		-scheme $(SCHEME) \
+		-configuration Release \
+		-destination '$(DESTINATION)' \
+		ARCHS=$(ARCHS) ONLY_ACTIVE_ARCH=$(ONLY_ACTIVE_ARCH) EXCLUDED_ARCHS=$(EXCLUDED_ARCHS)
+	mkdir -p build/debug
+	cp -R ~/Library/Developer/Xcode/DerivedData/Build/Products/Debug/Valdis.app build/debug/
 
 ### Сборка macOS Developer ID
 ### Важно: Developer ID подпись и secure timestamp появляются при exportArchive,

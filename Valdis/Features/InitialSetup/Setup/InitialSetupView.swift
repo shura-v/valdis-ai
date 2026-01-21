@@ -68,7 +68,7 @@ struct InitialSetupView: View {
                             .disabled(!initialSetupStore.currentIsValid)
                     }
                     .padding(.vertical, 24)
-                    .padding(.horizontal)
+                    .padding(.horizontal, 24)
                     .frame(height: SetupFooterStyle.height)
                 }
             #endif

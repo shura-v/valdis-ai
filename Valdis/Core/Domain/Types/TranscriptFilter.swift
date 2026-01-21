@@ -13,10 +13,16 @@ struct TranscriptFilter {
     static func shouldDrop(_ text: String) -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed.isEmpty == false else { return true }
+        if containsLettersOrDigits(trimmed) == false {
+            return true
+        }
         if isBlacklisted(trimmed) {
             return true
         }
         if isShortServiceNote(trimmed) {
+            return true
+        }
+        if isSingleWordParenthetical(trimmed) {
             return true
         }
         guard let body = removingTrailingEllipsis(from: trimmed) else {
@@ -72,6 +78,19 @@ struct TranscriptFilter {
         let secondIndex = scalars.index(after: scalars.startIndex)
         let second = scalars[secondIndex]
         return second != " "
+    }
+
+    private static func isSingleWordParenthetical(_ text: String) -> Bool {
+        guard text.first == "(", text.last == ")" else { return false }
+        let innerStart = text.index(after: text.startIndex)
+        let innerEnd = text.index(before: text.endIndex)
+        let inner = text[innerStart..<innerEnd].trimmingCharacters(in: .whitespacesAndNewlines)
+        guard inner.isEmpty == false else { return false }
+        return inner.contains { $0.isWhitespace } == false
+    }
+
+    private static func containsLettersOrDigits(_ text: String) -> Bool {
+        text.unicodeScalars.contains { CharacterSet.alphanumerics.contains($0) }
     }
 
     private static func isHyphenLike(_ scalar: UnicodeScalar?) -> Bool {

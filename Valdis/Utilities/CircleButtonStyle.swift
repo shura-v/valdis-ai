@@ -7,33 +7,73 @@
 import SwiftUI
 
 struct CircleButtonStyle: ButtonStyle {
+    enum Size {
+        case small
+        case large
+    }
+
     var color: Color? = nil
+    var tint: TintShapeStyle? = nil
+    var material: Material? = nil
     var iconColor: Color = .white
+    var size: Size = .large
 
-    var size: CGFloat {
-        #if os(macOS)
-            return 48
-        #else
-            return 64
-        #endif
+    var width: CGFloat {
+        switch size {
+        case .large:
+            #if os(macOS)
+                return 48
+            #else
+                return 64
+            #endif
+        case .small:
+            #if os(iOS)
+                return 42
+            #else
+                return 32
+            #endif
+        }
     }
 
-    var fontSize: CGFloat {
-        #if os(macOS)
-            return 18
-        #else
-            return 24
-        #endif
+    var iconSize: CGFloat {
+        switch size {
+        case .large:
+            #if os(macOS)
+                return 18
+            #else
+                return 24
+            #endif
+        case .small:
+            #if os(iOS)
+                return 20
+            #else
+                return 16
+            #endif
+        }
     }
-    
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: fontSize, weight: .semibold))
-            .frame(width: size, height: size)
+            .font(.system(size: iconSize, weight: .semibold))
+            .frame(width: width, height: width)
             .background(color)
-            .clipShape(Circle())
+            .material(material)
+            .clipShape(.circle)
+            .tint(tint)
             .foregroundColor(iconColor)
             .scaleEffect(configuration.isPressed ? 0.93 : 1)
             .animation(.easeOut(duration: 0.15), value: configuration.isPressed)
+    }
+}
+
+
+private extension View {
+    @ViewBuilder
+    func material(_ material: Material?) -> some View {
+        if let material {
+            self.background(material)
+        } else {
+            self
+        }
     }
 }

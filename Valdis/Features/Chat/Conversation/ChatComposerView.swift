@@ -32,7 +32,7 @@ struct ChatComposerView: View {
         if #available(iOS 26, macOS 26, *) {
             return "waveform.badge.xmark"
         }
-        return "record.circle"
+        return "microphone.fill"
     }
     private let audioStoppingIcon = "waveform.slash"
 
@@ -49,16 +49,20 @@ struct ChatComposerView: View {
         return true
     }
 
-    var buttonSpacing: CGFloat {
-        #if os(iOS)
-            return 2
-        #else
-            return 8
-        #endif
+    var body: some View {
+        content
+            .padding(.horizontal, 8)
+            .padding(.bottom, 8)
     }
 
-    var body: some View {
-        VStack(spacing: spacing) {
+    private var content: some View {
+        #if os(macOS)
+            let spacing: CGFloat = 4
+        #else
+            let spacing: CGFloat = 0
+        #endif
+
+        return VStack(spacing: spacing) {
             MultilineTextInput(
                 text: $text,
                 focusBinding: $isFocused,
@@ -70,109 +74,36 @@ struct ChatComposerView: View {
                 isFocused = true
             }
 
-            HStack(alignment: .bottom, spacing: buttonSpacing) {
+            HStack(alignment: .bottom, spacing: 8) {
                 Spacer(minLength: 0)
-                if isPauseEnabled {
-                    pauseButton
-                }
-                if isStopInferenceEnabled {
+//                if isPauseEnabled {
+                    pauseResumeButton
+//                }
+//                if isStopInferenceEnabled {
                     stopButton
-                }
-                if isEditing {
+//                }
+//                if isEditing {
                     cancelButton
-                }
-                mainButton
-                if shouldShowSend {
+//                }
+//                mainButton
+//                if shouldShowSend {
                     sendButton
                         .transition(.move(edge: .bottom).combined(with: .opacity))
-                }
+//                }
             }
             .animation(.spring(response: 0.35, dampingFraction: 0.8), value: shouldShowSend)
         }
-        .appComposerPadding()
+        #if os(macOS)
+            .padding(.top, 12)
+        #else
+            .ignoresSafeArea(edges: .bottom)
+            .padding(.top, 4)
+        #endif
+        .padding(.horizontal, 10)
+        .padding(.bottom, 10)
         .frame(maxWidth: AppStyles.mainContainerMaxWidth)
         .appGlassEffect(in: .rect(cornerRadius: 20))
-    }
 
-    private var spacing: CGFloat {
-        #if os(macOS)
-            4
-        #else
-            0
-        #endif
-    }
-
-    @ViewBuilder
-    private var mainButton: some View {
-        let button = Button(action: mainButtonAction) {
-            ZStack {
-                Image(systemName: mainButtonIcon)
-                    .transition(mainButtonTransition)
-                    .id(mainButtonIcon)
-                    .listeningPulse(isActive: mainButtonMode == .audioStop || mainButtonMode == .audioStarting)
-            }
-            .frame(width: 24, height: 24)
-            .font(.system(size: 18, weight: .semibold))
-            .animation(.spring(response: 0.35, dampingFraction: 0.8), value: mainButtonMode)
-        }
-        .buttonBorderShape(.circle)
-        .clipShape(.circle)
-        .accessibilityLabel(mainButtonAccessibility)
-        .help(mainButtonHelp)
-        .disabled(isMainButtonDisabled)
-
-        if isMainButtonBusy {
-            button
-                .buttonStyle(.bordered)
-                .tint(mainButtonTint)
-        } else {
-            button
-                .buttonStyle(.borderedProminent)
-                .tint(mainButtonTint)
-        }
-    }
-
-    private var stopButton: some View {
-        Button(action: onStopInference) {
-            Image(systemName: "stop.fill")
-                .accessibilityHidden(true)
-                .frame(width: 24, height: 24)
-                .font(.system(size: 16, weight: .semibold))
-        }
-        .buttonBorderShape(.circle)
-        .clipShape(.circle)
-        .buttonStyle(.bordered)
-        .accessibilityLabel("Stop response or playback")
-        .help("Stop response or playback")
-    }
-
-    private var pauseButton: some View {
-        Button(action: onToggleMute) {
-            Image(systemName: isSpeechPaused ? "play.fill" : "pause.fill")
-                .accessibilityHidden(true)
-                .frame(width: 24, height: 24)
-                .font(.system(size: 16, weight: .semibold))
-        }
-        .buttonBorderShape(.circle)
-        .clipShape(.circle)
-        .buttonStyle(.bordered)
-        .tint(.yellow)
-        .accessibilityLabel(isSpeechPaused ? "Resume playback" : "Pause playback")
-        .help(isSpeechPaused ? "Resume playback" : "Pause playback")
-    }
-
-    private var cancelButton: some View {
-        Button(action: onCancel) {
-            Image(systemName: "xmark")
-                .accessibilityHidden(true)
-                .frame(width: 24, height: 24)
-                .font(.system(size: 16, weight: .semibold))
-        }
-        .buttonBorderShape(.circle)
-        .clipShape(.circle)
-        .buttonStyle(.bordered)
-        .accessibilityLabel("Cancel edit")
-        .help("Cancel edit")
     }
 
     private enum MainButtonMode: Equatable {
@@ -285,7 +216,73 @@ struct ChatComposerView: View {
         isAudioStarting || isAudioStopping
     }
 
-    private var mainButtonTint: Color {
+    private var shouldShowSend: Bool {
+        isAudioRecording && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+    }
+}
+
+extension ChatComposerView {
+    fileprivate var stopButton: some View {
+        Button(action: onStopInference) {
+            Image(systemName: "stop.fill")
+        }
+        .buttonStyle(
+            CircleButtonStyle(
+                color: .gray.opacity(0.15),
+                iconColor: .gray,
+                size: .small
+            )
+        )
+        .accessibilityLabel("Stop response or playback")
+        .help("Stop response or playback")
+    }
+
+    fileprivate var cancelButton: some View {
+        Button(action: onCancel) {
+            Image(systemName: "xmark")
+        }
+        .buttonStyle(
+            CircleButtonStyle(
+                color: .gray.opacity(0.15),
+                iconColor: .gray,
+                size: .small,
+            )
+        )
+        .accessibilityLabel("Cancel edit")
+        .help("Cancel edit")
+    }
+
+    fileprivate var pauseResumeButton: some View {
+        Button(action: onToggleMute) {
+            Image(systemName: isSpeechPaused ? "play.fill" : "pause.fill")
+        }
+        .buttonStyle(
+            CircleButtonStyle(
+                color: .orange,
+                iconColor: .white,
+                size: .small
+            )
+        )
+        .accessibilityLabel(isSpeechPaused ? "Resume playback" : "Pause playback")
+        .help(isSpeechPaused ? "Resume playback" : "Pause playback")
+    }
+
+    fileprivate var sendButton: some View {
+        Button(action: sendTapped) {
+            Image(systemName: "arrow.up")
+        }
+        .buttonStyle(
+            CircleButtonStyle(
+                color: .accentColor,
+                iconColor: .white,
+                size: .small
+            )
+        )
+        .accessibilityLabel("Send message")
+        .help("Send message")
+    }
+
+    fileprivate var mainButtonColor: Color? {
         switch mainButtonMode {
         case .audioStop, .audioStopping:
             return .red
@@ -294,21 +291,27 @@ struct ChatComposerView: View {
         }
     }
 
-    private var shouldShowSend: Bool {
-        isAudioRecording && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
-    }
-
-    private var sendButton: some View {
-        Button(action: sendTapped) {
-            Image(systemName: "arrow.up")
-                .accessibilityHidden(true)
-                .frame(width: 24, height: 24)
-                .font(.system(size: 18, weight: .semibold))
+    @ViewBuilder
+    private var mainButton: some View {
+        Button(action: mainButtonAction) {
+            ZStack {
+                Image(systemName: mainButtonIcon)
+                    .transition(mainButtonTransition)
+                    .id(mainButtonIcon)
+                    .listeningPulse(isActive: mainButtonMode == .audioStop || mainButtonMode == .audioStarting)
+            }
+            .animation(.spring(response: 0.35, dampingFraction: 0.8), value: mainButtonMode)
         }
-        .buttonBorderShape(.circle)
-        .clipShape(.circle)
-        .buttonStyle(.borderedProminent)
-        .accessibilityLabel("Send message")
-        .help("Send message")
+        .buttonStyle(
+            CircleButtonStyle(
+                color: mainButtonColor,
+                iconColor: .white,
+                size: .small
+            )
+        )
+        .accessibilityLabel(mainButtonAccessibility)
+        .help(mainButtonHelp)
+        .disabled(isMainButtonDisabled)
+        .opacity(isMainButtonDisabled ? 0.3 : 1)
     }
 }
