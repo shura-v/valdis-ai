@@ -125,13 +125,15 @@ protocol LlmCapability: Sendable {
     func unloadModel(_ modelID: String) async throws
 }
 
-/// Optional capability support for running a summary without emitting conversation events.
-protocol SummarizingLlmCapability: LlmCapability {
+protocol LlmSummarizer: Sendable {
     func summarize(
-        _ request: LlmInferenceRequest,
+        request: LlmInferenceRequest,
         promptEnvelope: PromptEnvelope
     ) async throws -> String
 }
+
+/// Optional capability support for running a summary without emitting conversation events.
+protocol SummarizingLlmCapability: LlmCapability, LlmSummarizer {}
 
 protocol StatefulLlmCapability: LlmCapability {
     /// Create or reset a stateful session with given instructions.

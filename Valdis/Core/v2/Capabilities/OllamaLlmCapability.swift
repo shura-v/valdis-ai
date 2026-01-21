@@ -472,7 +472,7 @@ private extension OllamaLlmCapability {
 
 extension OllamaLlmCapability: SummarizingLlmCapability {
     func summarize(
-        _ request: LlmInferenceRequest,
+        request: LlmInferenceRequest,
         promptEnvelope: PromptEnvelope
     ) async throws -> String {
         let requestContext = LogMetadataContext(

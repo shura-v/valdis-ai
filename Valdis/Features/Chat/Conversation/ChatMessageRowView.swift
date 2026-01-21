@@ -34,12 +34,6 @@ struct ChatMessageRowView: View {
                     .animation(.easeInOut(duration: 0.2), value: showsToolbar)
             }
         }
-        .background(
-            // Невидимый фон для расширения области взаимодействия
-            Rectangle()
-                .fill(Color.clear)
-                .contentShape(.rect)
-        )
         #if os(macOS)
             .onHover { isHovering in
                 self.isHovering = isHovering
@@ -218,9 +212,9 @@ extension ChatMessageRowView {
             )
             
             if isSpeaking {
-                button.buttonStyle(.bordered).tint(.red)
+                button.tint(.red)
             } else {
-                button.buttonStyle(.bordered)
+                button
             }
         } else {
             EmptyView()
@@ -243,7 +237,6 @@ extension ChatMessageRowView {
                 help: "Edit message",
                 action: onEdit
             )
-            .buttonStyle(.bordered)
         } else {
             EmptyView()
         }
@@ -260,6 +253,7 @@ extension ChatMessageRowView {
                 .smallButtonImage()
         }
         .smallButton()
+        .buttonStyle(.bordered)
         .help(help)
     }
 }

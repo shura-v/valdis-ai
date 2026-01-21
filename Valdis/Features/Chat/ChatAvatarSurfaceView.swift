@@ -146,8 +146,8 @@ private struct ChatAvatarControls: View {
             .padding(.vertical, 12)
             .background {
                 Color.clear
-                .glassEffect(.regular)
-                .opacity(0.5)
+                    .appGlassEffect(.regular, in: .rect(cornerRadius: 48))
+                    .opacity(0.5)
             }
         }
         .padding(.bottom, 16)
@@ -157,13 +157,11 @@ private struct ChatAvatarControls: View {
         Button(action: onToggleRecording) {
             Image(systemName: micButtonIcon)
                 .accessibilityHidden(true)
-            .listeningPulse(isActive: isRecording || isStarting)
+                .listeningPulse(isActive: isRecording || isStarting)
         }
         .buttonStyle(
             CircleButtonStyle(
                 color: isBusy ? .gray.opacity(0.6) : (isRecording ? .red : .blue),
-                size: 48,
-                fontSize: 20
             )
         )
         .disabled(isBusy)
@@ -172,7 +170,10 @@ private struct ChatAvatarControls: View {
 
     private var micButtonIcon: String {
         if isStarting {
-            return "waveform.low"
+            if #available(iOS 26, macOS 26, *) {
+                return "waveform.low"
+            }
+            return "waveform"
         }
         if isStopping {
             return "waveform.slash"
@@ -189,9 +190,7 @@ private struct ChatAvatarControls: View {
         .buttonStyle(
             CircleButtonStyle(
                 color: isEnabled ? .orange : .gray.opacity(0.6),
-                iconColor: isEnabled ? .white : .white.opacity(0.2),
-                size: 48,
-                fontSize: 16
+                iconColor: isEnabled ? .white : .white.opacity(0.2)
             )
         )
         .disabled(isEnabled == false)
@@ -206,9 +205,7 @@ private struct ChatAvatarControls: View {
         .buttonStyle(
             CircleButtonStyle(
                 color: .yellow,
-                iconColor: .white,
-                size: 48,
-                fontSize: 16
+                iconColor: .white
             )
         )
         .accessibilityLabel(isPlaybackPaused ? "Resume playback" : "Pause playback")
@@ -219,7 +216,9 @@ private struct ChatAvatarControls: View {
             Image(systemName: "xmark")
                 .accessibilityHidden(true)
         }
-        .buttonStyle(CircleButtonStyle(color: .gray.opacity(0.6), size: 48, fontSize: 16))
+        .buttonStyle(
+            CircleButtonStyle(color: .gray.opacity(0.6))
+        )
         .accessibilityLabel("Cancel")
     }
 }

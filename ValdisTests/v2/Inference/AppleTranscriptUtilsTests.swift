@@ -2,6 +2,7 @@ import XCTest
 @testable import Valdis
 import FoundationModels
 
+@available(iOS 26, macOS 26, *)
 final class AppleTranscriptUtilsTests: XCTestCase {
     func testExtractMapsResponseAndDropsLastUser() throws {
         let transcript = try makeTranscript(entries: [
@@ -30,7 +31,7 @@ final class AppleTranscriptUtilsTests: XCTestCase {
         let history = [
             PromptChunk(role: .user, content: "Q1"),
             PromptChunk(role: .assistant, content: "A1"),
-            PromptChunk(role: .user, content: AppleStatefulPromptAssembler.summarizerPrompt)
+            PromptChunk(role: .user, content: SummarizerPrompt.text)
         ]
 
         let transcript = AppleTranscriptUtils().transcript(
@@ -51,6 +52,7 @@ final class AppleTranscriptUtilsTests: XCTestCase {
     }
 }
 
+@available(iOS 26, macOS 26, *)
 private func makeTranscript(entries: [[String: Any]]) throws -> Transcript {
     let json: [String: Any] = [
         "version": 1,
@@ -63,6 +65,7 @@ private func makeTranscript(entries: [[String: Any]]) throws -> Transcript {
     return try JSONDecoder().decode(Transcript.self, from: data)
 }
 
+@available(iOS 26, macOS 26, *)
 private func transcriptEntries(_ transcript: Transcript?) throws -> [(role: String, text: String)] {
     guard let transcript else { return [] }
     let data = try JSONEncoder().encode(transcript)

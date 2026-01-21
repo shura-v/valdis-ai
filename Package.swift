@@ -5,8 +5,8 @@ let package = Package(
     name: "Valdis",
     defaultLocalization: "en",
     platforms: [
-        .macOS(.v26),
-        .iOS(.v26)
+        .macOS(.v15),
+        .iOS(.v18)
     ],
     products: [
         // Пока только библиотека, чтобы тесты и линтеры могли линковаться

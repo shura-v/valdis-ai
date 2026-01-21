@@ -8,9 +8,7 @@ import SwiftUI
 
 extension View {
     func smallButton() -> some View {
-        self
-            .controlSize(.mini)
-            .frame(height: 28)
+        self.controlSize(.small)
     }
 
     func smallButtonImage() -> some View {
@@ -20,7 +18,6 @@ extension View {
             #else
                 .font(.system(size: 10))
             #endif
-            .foregroundStyle(.secondary)
-            .frame(width: 16, height: 20)
+                .frame(width: 16, height: 20)
     }
 }

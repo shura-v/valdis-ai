@@ -1,10 +1,8 @@
+import AVFoundation
 import Dependencies
 import Foundation
 import Logging
 import XCTestDynamicOverlay
-#if canImport(AVFoundation)
-@preconcurrency import AVFoundation
-#endif
 
 enum AudioInputAvailability: String, Sendable, Equatable {
     case available

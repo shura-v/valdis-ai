@@ -145,7 +145,26 @@ extension InferenceRunner {
             summaryText = try await inferenceSessions.withActiveLlmSession(
                 capability: .llm
             ) { session in
-                try await session.summarize(
+                if let defaultSummarizer = self.defaultSummarizer {
+                    do {
+                        return try await defaultSummarizer.summarize(
+                            request: inferenceRequest,
+                            promptEnvelope: promptEnvelope
+                        )
+                    } catch is CancellationError {
+                        throw CancellationError()
+                    } catch {
+                        let metadata: Logger.Metadata = [
+                            "conversationId": .string(request.conversationId.uuidString),
+                            "error": .string(String(describing: error))
+                        ]
+                        self.logger.error(
+                            "Default summarizer failed; falling back to provider",
+                            metadata: metadata
+                        )
+                    }
+                }
+                return try await session.summarize(
                     request: inferenceRequest,
                     promptEnvelope: promptEnvelope
                 )
