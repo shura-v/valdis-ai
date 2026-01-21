@@ -74,7 +74,10 @@ actor LlmSession {
         guard let summarizing = capability as? any SummarizingLlmCapability else {
             throw ProviderError.operationFailed("Capability does not support summarize")
         }
-        return try await summarizing.summarize(request, promptEnvelope: promptEnvelope)
+        return try await summarizing.summarize(
+            request: request,
+            promptEnvelope: promptEnvelope
+        )
     }
 
     func modelListError(for requestID: UUID) async -> String? {
@@ -169,3 +172,5 @@ actor LlmSession {
         conversationsFacet
     }
 }
+
+extension LlmSession: LlmSummarizer {}

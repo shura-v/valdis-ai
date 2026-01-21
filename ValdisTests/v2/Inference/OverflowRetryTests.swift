@@ -4,6 +4,7 @@ import FoundationModels
 import Vapor
 import Logging
 
+@available(iOS 26, macOS 26, *)
 final class OverflowRetryTests: XCTestCase {
     func testDropLastUserSkipsWhenHistoryEndsWithAssistant() async {
         let context = StatefulTranscriptContext(
@@ -181,16 +182,17 @@ final class OverflowRetryTests: XCTestCase {
             return PromptOrchestratorConfig(maxPromptTokens: 1024)
         }
         let transcriptCapture = TranscriptCapture()
-        let summarizer = AppleSummarizer(
-            promptOrchestrator: promptOrchestrator,
-            promptConfigResolver: promptConfigResolver,
-            languageResolver: { "en" },
-            summarizeClosure: { transcript, _ in
-                await transcriptCapture.record(transcript)
+        let summarizer = TestLlmSummarizer { _, envelope in
+            guard let transcript = AppleTranscriptUtils().transcript(
+                systemPrompts: envelope.systemPrompts,
+                history: envelope.history,
+                dropLastHistoryEntry: true
+            ) else {
                 return "SUMMARY_LIVE"
-            },
-            logger: Logger(label: "Test.AppleSummarizer")
-        )
+            }
+            await transcriptCapture.record(transcript)
+            return "SUMMARY_LIVE"
+        }
 
         let capability = FakeOverflowCapability(
             context: StatefulTranscriptContext(
@@ -247,7 +249,7 @@ final class OverflowRetryTests: XCTestCase {
             promptConfigResolver: promptConfigResolver,
             languageResolver: { "en" },
             statefulPromptAssembler: StatefulPromptAssemblerPassthrough(),
-            overflowSummarizer: summarizer
+            defaultSummarizer: summarizer
         )
 
         let now = Date(timeIntervalSince1970: 0)
@@ -445,6 +447,7 @@ final class OverflowRetryTests: XCTestCase {
     }
 }
 
+@available(iOS 26, macOS 26, *)
 private func makeTranscript(system: [String], history: [PromptChunk]) throws -> Transcript {
     let utils = AppleTranscriptUtils()
     return try XCTUnwrap(
@@ -494,6 +497,18 @@ private struct NoopEventEmitter: RealtimeEventEmitting {
     func sendError(msg: String, ws: WebSocket?, conversationId: UUID?, details: [String: String]) async {}
 }
 
+private struct TestLlmSummarizer: LlmSummarizer {
+    let handler: @Sendable (LlmInferenceRequest, PromptEnvelope) async throws -> String
+
+    func summarize(
+        request: LlmInferenceRequest,
+        promptEnvelope: PromptEnvelope
+    ) async throws -> String {
+        try await handler(request, promptEnvelope)
+    }
+}
+
+@available(iOS 26, macOS 26, *)
 private actor TranscriptCapture {
     private var items: [Transcript] = []
 
@@ -506,6 +521,7 @@ private actor TranscriptCapture {
     }
 }
 
+@available(iOS 26, macOS 26, *)
 private final class FakeOverflowCapability: StatefulLlmCapability, SummarizingLlmCapability, @unchecked Sendable {
     var modelProvisioning: ModelProvisioning? { nil }
     var conversationsFacet: LlmConversationsFacet? { nil }
@@ -613,14 +629,15 @@ private final class FakeOverflowCapability: StatefulLlmCapability, SummarizingLl
     }
 
     func summarize(
-        _ request: LlmInferenceRequest,
+        request: LlmInferenceRequest,
         promptEnvelope: PromptEnvelope
     ) async throws -> String {
+        _ = request
         let utils = AppleTranscriptUtils()
         var history = promptEnvelope.history
         history.removeAll {
             $0.role == .user
-                && $0.content == AppleStatefulPromptAssembler.summarizerPrompt
+                && $0.content == SummarizerPrompt.text
         }
         if let transcript = utils.transcript(
             systemPrompts: promptEnvelope.systemPrompts,
@@ -655,6 +672,7 @@ private func makeAppleProvider() -> ProviderSnapshot {
     )
 }
 
+@available(iOS 26, macOS 26, *)
 private func transcriptEntries(_ transcript: Transcript?) throws -> [(role: String, text: String)] {
     guard let transcript else { return [] }
     let data = try JSONEncoder().encode(transcript)

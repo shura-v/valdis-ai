@@ -4,6 +4,7 @@ import Logging
 
 private typealias MetadataValue = Logger.MetadataValue
 
+@available(iOS 26, macOS 26, *)
 final actor AppleFoundationLlmCapability: StatefulLlmCapability, SummarizingLlmCapability {
     private static let isLanguageValidationEnabled = false
     private struct LogMetadataContext: Sendable {
@@ -337,7 +338,7 @@ final actor AppleFoundationLlmCapability: StatefulLlmCapability, SummarizingLlmC
     }
 
     func summarize(
-        _ request: LlmInferenceRequest,
+        request: LlmInferenceRequest,
         promptEnvelope: PromptEnvelope
     ) async throws -> String {
         try validateAvailability()
@@ -404,6 +405,7 @@ final actor AppleFoundationLlmCapability: StatefulLlmCapability, SummarizingLlmC
     }
 }
 
+@available(iOS 26, macOS 26, *)
 extension AppleFoundationLlmCapability {
     func performListModels(_ request: LlmModelListRequest) async throws -> [LlmModel] {
         try Task.checkCancellation()
@@ -509,6 +511,7 @@ extension AppleFoundationLlmCapability {
     }
 }
 
+@available(iOS 26, macOS 26, *)
 private extension AppleFoundationLlmCapability {
     static func getConversationSession(
         runtimeStore: ConversationRuntimeStore,
@@ -522,6 +525,7 @@ private extension AppleFoundationLlmCapability {
 
 }
 
+@available(iOS 26, macOS 26, *)
 private extension AppleFoundationLlmCapability {
     func extractContext(
         from session: LanguageModelSession,

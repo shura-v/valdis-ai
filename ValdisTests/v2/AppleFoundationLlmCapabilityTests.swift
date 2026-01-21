@@ -2,6 +2,7 @@ import FoundationModels
 import XCTest
 @testable import Valdis
 
+@available(iOS 26, macOS 26, *)
 final class AppleFoundationLlmCapabilityTests: XCTestCase {
     func testListModelsReflectsSystemAvailability() async throws {
         let runtimeStore = ConversationRuntimeStore()

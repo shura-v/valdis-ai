@@ -7,8 +7,7 @@ struct AppleSummarizer: Sendable {
     private let promptConfigResolver:
         @Sendable (_ provider: ProviderSnapshot?, _ params: LLMParams?) -> PromptOrchestratorConfig?
     private let languageResolver: @Sendable () async -> String
-    private let summarizeClosure: @Sendable (_ transcript: Transcript, _ prompt: String) async throws -> String
-    private let transcriptUtils = AppleTranscriptUtils()
+    private let summarizeClosure: @Sendable (_ transcriptPayload: Any, _ prompt: String) async throws -> String
     private let logger: Logger
 
     init(
@@ -16,8 +15,8 @@ struct AppleSummarizer: Sendable {
         promptConfigResolver:
             @escaping @Sendable (_ provider: ProviderSnapshot?, _ params: LLMParams?) -> PromptOrchestratorConfig?,
         languageResolver: @escaping @Sendable () async -> String,
-        summarizeClosure: @escaping @Sendable (_ transcript: Transcript, _ prompt: String) async throws -> String = {
-            try await AppleSummarizer.defaultSummarize(transcript: $0, prompt: $1)
+        summarizeClosure: @escaping @Sendable (_ transcriptPayload: Any, _ prompt: String) async throws -> String = {
+            try await AppleSummarizer.defaultSummarize(transcriptPayload: $0, prompt: $1)
         },
         logger: Logger = Logger(label: "Capabilities.AppleSummarizer")
     ) {
@@ -28,9 +27,10 @@ struct AppleSummarizer: Sendable {
         self.logger = logger
     }
 
+    @available(iOS 26, macOS 26, *)
     func summarizeHistory(
         transcript: Transcript,
-        prompt: String = AppleStatefulPromptAssembler.summarizerPrompt
+        prompt: String = SummarizerPrompt.text
     ) async -> String? {
         do {
             return try await summarizeClosure(transcript, prompt)
@@ -47,7 +47,8 @@ struct AppleSummarizer: Sendable {
         }
     }
 
-    func summarizeHistory(
+    @available(iOS 26, macOS 26, *)
+    func summarizeHistoryAvailable(
         conversationId: UUID,
         snapshots: [MessageSnapshot],
         mode: PromptMode,
@@ -74,11 +75,12 @@ struct AppleSummarizer: Sendable {
         }
         return await summarizeHistory(
             transcript: transcript,
-            prompt: AppleStatefulPromptAssembler.summarizerPrompt
+            prompt: SummarizerPrompt.text
         )
     }
 
-    func summarizeHistory(
+    @available(iOS 26, macOS 26, *)
+    func summarizeHistoryAvailable(
         conversationId: UUID,
         systemPrompts: [PromptChunk],
         history: [PromptChunk],
@@ -107,12 +109,10 @@ struct AppleSummarizer: Sendable {
         }
         return await summarizeHistory(
             transcript: transcript,
-            prompt: AppleStatefulPromptAssembler.summarizerPrompt
+            prompt: SummarizerPrompt.text
         )
     }
-}
 
-private extension AppleSummarizer {
     func trimmedEnvelope(
         conversationId: UUID,
         history: [MessageSnapshot],
@@ -134,7 +134,7 @@ private extension AppleSummarizer {
                 isDeleted: false,
                 role: .user,
                 origin: .text,
-                text: AppleStatefulPromptAssembler.summarizerPrompt,
+                text: SummarizerPrompt.text,
                 createdAt: Date(),
                 updatedAt: Date()
             )
@@ -166,7 +166,7 @@ private extension AppleSummarizer {
         }
         let trailingPrompt = PromptChunk(
             role: .user,
-            content: AppleStatefulPromptAssembler.summarizerPrompt
+            content: SummarizerPrompt.text
         )
         let trimmedHistory = await promptOrchestrator.trimHistoryByTokens(
             systemPrompts: systemPrompts,
@@ -184,18 +184,37 @@ private extension AppleSummarizer {
         )
     }
 
+    @available(iOS 26, macOS 26, *)
     func transcript(
         systemPrompts: [PromptChunk],
         history: [PromptChunk],
         dropLastHistoryEntry: Bool
     ) -> Transcript? {
-        transcriptUtils.transcript(
+        let transcriptUtils = AppleTranscriptUtils()
+        return transcriptUtils.transcript(
             systemPrompts: systemPrompts,
             history: history,
             dropLastHistoryEntry: dropLastHistoryEntry
         )
     }
 
+    static func defaultSummarize(
+        transcriptPayload: Any,
+        prompt: String
+    ) async throws -> String {
+        guard #available(iOS 26, macOS 26, *) else {
+            throw ProviderError.capabilityUnavailable("Apple Intelligence requires iOS/macOS 26.")
+        }
+        guard let transcript = transcriptPayload as? Transcript else {
+            throw ProviderError.operationFailed("Invalid transcript payload")
+        }
+        return try await defaultSummarize(
+            transcript: transcript,
+            prompt: prompt
+        )
+    }
+
+    @available(iOS 26, macOS 26, *)
     static func defaultSummarize(
         transcript: Transcript,
         prompt: String
@@ -221,6 +240,7 @@ private extension AppleSummarizer {
         )
     }
 
+    @available(iOS 26, macOS 26, *)
     static func streamTextResponse(
         from session: LanguageModelSession,
         prompt: String

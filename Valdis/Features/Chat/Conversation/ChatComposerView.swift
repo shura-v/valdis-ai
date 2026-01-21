@@ -22,8 +22,18 @@ struct ChatComposerView: View {
 
     @FocusState private var isFocused: Bool
     private let audioIcon = "waveform"
-    private let audioStartIcon = "waveform.low"
-    private let audioStopIcon = "waveform.badge.xmark"
+    private var audioStartIcon: String {
+        if #available(iOS 26, macOS 26, *) {
+            return "waveform.low"
+        }
+        return "waveform"
+    }
+    private var audioStopIcon: String {
+        if #available(iOS 26, macOS 26, *) {
+            return "waveform.badge.xmark"
+        }
+        return "record.circle"
+    }
     private let audioStoppingIcon = "waveform.slash"
 
     private func sendTapped() {
@@ -39,6 +49,14 @@ struct ChatComposerView: View {
         return true
     }
 
+    var buttonSpacing: CGFloat {
+        #if os(iOS)
+            return 2
+        #else
+            return 8
+        #endif
+    }
+
     var body: some View {
         VStack(spacing: spacing) {
             MultilineTextInput(
@@ -52,7 +70,7 @@ struct ChatComposerView: View {
                 isFocused = true
             }
 
-            HStack(alignment: .bottom, spacing: 8) {
+            HStack(alignment: .bottom, spacing: buttonSpacing) {
                 Spacer(minLength: 0)
                 if isPauseEnabled {
                     pauseButton
@@ -73,7 +91,7 @@ struct ChatComposerView: View {
         }
         .appComposerPadding()
         .frame(maxWidth: AppStyles.mainContainerMaxWidth)
-        .glassEffect(in: .rect(cornerRadius: 20))
+        .appGlassEffect(in: .rect(cornerRadius: 20))
     }
 
     private var spacing: CGFloat {
