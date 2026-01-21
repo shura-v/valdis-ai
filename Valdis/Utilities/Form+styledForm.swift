@@ -12,7 +12,7 @@ extension View {
         self
             #if os(iOS)
                 .listStyle(.insetGrouped)
-                .scrollDismissesKeyboard(.interactively)
+                .scrollDismissesKeyboard(.immediately)
             #else
                 .formStyle(.grouped)
             #endif
