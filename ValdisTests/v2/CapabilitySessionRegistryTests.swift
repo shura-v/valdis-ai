@@ -1092,6 +1092,57 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         XCTAssertEqual(current.inventory, expectedInventory)
     }
 
+    func testTtsRefreshUsesUpdatedVoicesAfterInvalidation() async throws {
+        let initialVoices = [
+            TTSVoice(id: "ava", name: "Ava", language: "en-US")
+        ]
+        let updatedVoices = initialVoices + [
+            TTSVoice(id: "liam", name: "Liam", language: "en-GB")
+        ]
+        let capability = InventoryReportingTtsCapability(voices: initialVoices)
+        let sessionRegistry = CapabilitySessionStateRegistry()
+        let providerStore = ProviderSnapshotStore()
+        let invalidations = InvocationRecorder<UUID>()
+        let registry = CapabilitySessionRegistry(
+            sessionRegistry: sessionRegistry,
+            llmFactory: .unsupported,
+            sttFactory: .unsupported,
+            ttsFactory: TtsCapabilityFactory { _ in capability },
+            policy: SessionPolicy(),
+            providerInstances: .test(store: providerStore),
+            storageSelections: .noop,
+            ttsVoiceCacheInvalidator: { [capability, invalidations] in
+                await invalidations.record(UUID())
+                await capability.invalidateCache()
+            }
+        )
+
+        let snapshot = makeSnapshot(
+            capability: .tts,
+            kind: .apple,
+            baseURL: "https://example.com"
+        )
+
+        try await applySelection(snapshot, capability: .tts, registry: registry, store: providerStore)
+
+        let initialInventory = initialVoices.map { CapabilityInventoryItem.ttsVoice($0) }
+        let initialLoaded = await awaitState(sessionRegistry, capability: .tts) { state in
+            state.phase == .connected && state.inventory == initialInventory
+        }
+        XCTAssertTrue(initialLoaded)
+
+        await capability.updateVoices(updatedVoices)
+        await registry.refreshInventory(capability: .tts)
+
+        let updatedInventory = updatedVoices.map { CapabilityInventoryItem.ttsVoice($0) }
+        let updatedLoaded = await awaitState(sessionRegistry, capability: .tts) { state in
+            state.phase == .connected && state.inventory == updatedInventory
+        }
+        XCTAssertTrue(updatedLoaded)
+        let invalidationCount = await invalidations.count()
+        XCTAssertEqual(invalidationCount, 1)
+    }
+
     func testTransportReconnectTriggersHandshake() async throws {
         let capability = CountingLlmCapability()
         let llmFactory = LlmCapabilityFactory { _ in
@@ -1960,7 +2011,8 @@ private final actor PauseResumeTrackingSttCapability: SttCapability, @unchecked 
 private final actor InventoryReportingTtsCapability: TtsCapability, @unchecked Sendable {
     nonisolated var modelProvisioning: ModelProvisioning? { nil }
 
-    private let voices: [TTSVoice]
+    private var voices: [TTSVoice]
+    private var cachedVoices: [TTSVoice]?
     private let bufferLimit: Int
     private var continuation: AsyncStream<TtsSessionEvent>.Continuation?
     private var pending: [TtsSessionEvent] = []
@@ -1970,9 +2022,20 @@ private final actor InventoryReportingTtsCapability: TtsCapability, @unchecked S
         self.bufferLimit = bufferLimit
     }
 
+    func updateVoices(_ voices: [TTSVoice]) {
+        self.voices = voices
+    }
+
+    func invalidateCache() {
+        cachedVoices = nil
+    }
+
     nonisolated func listModels(_ request: TtsModelListRequest) async throws {
         try Task.checkCancellation()
-        let response = TtsVoiceListResponseEvent(requestID: request.requestID, voices: voices)
+        let response = TtsVoiceListResponseEvent(
+            requestID: request.requestID,
+            voices: await loadVoices()
+        )
         await emit(.voiceListResponse(response))
     }
 
@@ -2024,6 +2087,14 @@ private final actor InventoryReportingTtsCapability: TtsCapability, @unchecked S
 
     private func handleTermination() {
         continuation = nil
+    }
+
+    private func loadVoices() -> [TTSVoice] {
+        if let cachedVoices {
+            return cachedVoices
+        }
+        cachedVoices = voices
+        return voices
     }
 }
 

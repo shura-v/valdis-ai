@@ -5,15 +5,9 @@
 //  Created by Alexander Vlasov on 14. 8. 2025..
 //
 
-import AVFoundation
 import ComposableArchitecture
 import Foundation
 import SwiftUI
-
-private struct SessionTaskKey: Equatable {
-    var providerID: UUID?
-    var phase: SessionPhase
-}
 
 struct AppleTTSSetupView: View {
     private var store: StoreOf<TTSSelectionFeature>
@@ -29,16 +23,12 @@ struct AppleTTSSetupView: View {
         let capabilityEntry = capabilityStore.withState { $0.entry(for: .tts) }
         let sessionState = sessionStateStore.withState { $0.sessionState(for: .tts) }
         let sharedLanguage = appSettingsStore.withState { $0.languageCode }
-        let sessionTaskID = SessionTaskKey(
-            providerID: sessionState?.provider?.id,
-            phase: sessionState?.phase ?? .idle
-        )
 
         return content
             .task(id: capabilityEntry) {
                 await store.send(.capabilityEntryUpdated(capabilityEntry)).finish()
             }
-            .task(id: sessionTaskID) {
+            .task(id: sessionState) {
                 guard let sessionState else { return }
                 await store.send(.sessionStateUpdated(sessionState)).finish()
             }

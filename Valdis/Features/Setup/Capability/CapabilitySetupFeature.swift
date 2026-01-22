@@ -108,6 +108,7 @@ struct CapabilitySetupFeature {
     }
 
     @Dependency(\.storageClient) private var storageClient
+    @Dependency(\.appleTTSVoices) private var appleTTSVoices
     @Dependency(\.appSettings) private var appSettings
     @Dependency(\.appSettingsClient) private var appSettingsClient
 
@@ -206,9 +207,9 @@ struct CapabilitySetupFeature {
             case .loadLanguages:
                 guard state.capability == .llm else { return .none }
                 state.isLoadingLanguages = true
-                return .run { [logger] send in
+                return .run { [appleTTSVoices, logger] send in
                     logger.info("tts_languages_load_requested")
-                    let voices = await AppleTTSVoiceCatalog.shared.load(forceRefresh: false)
+                    let voices = await appleTTSVoices.loadVoices(false)
                     let languages = Self.extractLanguages(from: voices)
                     await send(.languagesResponse(.loaded(languages)))
                 }

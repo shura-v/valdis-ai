@@ -982,7 +982,7 @@ private extension ChatAudioFeature {
         return .run { [capabilitySessions, logger] _ in
             if shouldSuppress == false {
                 do {
-                    try await Task.sleep(nanoseconds: 500_000_000)
+                try await Task.sleep(nanoseconds: 200_000_000)
                 } catch {
                     return
                 }

@@ -4,59 +4,31 @@ import Foundation
 actor AppleTTSVoiceCatalog {
     static let shared = AppleTTSVoiceCatalog()
 
-    private var cachedVoices: [TTSVoice]? = nil
-    private var ongoingTask: Task<[TTSVoice], Never>? = nil
-    private var generation: UInt64 = 0
-
     func load(forceRefresh: Bool) async -> [TTSVoice] {
-        if forceRefresh {
-            generation &+= 1
-            cachedVoices = nil
-            ongoingTask?.cancel()
-            ongoingTask = nil
-        } else if let cached = cachedVoices {
-            return cached
-        } else if let current = ongoingTask {
-            return await current.value
+        _ = forceRefresh
+        let result = await MainActor.run {
+            AVSpeechSynthesisVoice
+                .speechVoices()
+                .map {
+                    TTSVoice(
+                        id: $0.identifier,
+                        name: $0.name,
+                        language: $0.language,
+                        quality: Self.qualityRank($0.quality),
+                        gender: Self.normalizedGender($0.gender)
+                    )
+                }
         }
-
-        let currentGeneration = generation
-        let task = Task<[TTSVoice], Never> {
-            await MainActor.run {
-                AVSpeechSynthesisVoice
-                    .speechVoices()
-                    .map {
-                        TTSVoice(
-                            id: $0.identifier,
-                            name: $0.name,
-                            language: $0.language,
-                            quality: Self.qualityRank($0.quality),
-                            gender: Self.normalizedGender($0.gender)
-                        )
-                    }
-            }
-        }
-        ongoingTask = task
-
-        let result = await task.value
         let sorted = result.sorted { lhs, rhs in
             if lhs.quality != rhs.quality { return lhs.quality < rhs.quality }
             let nameOrder = lhs.name.localizedCaseInsensitiveCompare(rhs.name)
             if nameOrder != .orderedSame { return nameOrder == .orderedAscending }
             return lhs.id < rhs.id
         }
-        if generation == currentGeneration {
-            cachedVoices = sorted
-            ongoingTask = nil
-        }
         return sorted
     }
 
     func invalidate() {
-        generation &+= 1
-        cachedVoices = nil
-        ongoingTask?.cancel()
-        ongoingTask = nil
     }
 
     private static func qualityRank(_ quality: AVSpeechSynthesisVoiceQuality) -> Int {
