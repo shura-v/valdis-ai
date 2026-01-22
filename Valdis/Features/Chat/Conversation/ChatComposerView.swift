@@ -301,7 +301,7 @@ extension ChatComposerView {
                     .transition(mainButtonTransition)
                     .id(mainButtonIcon)
                     .listeningPulse(
-                        isActive: !isPauseEnabled && (mainButtonMode == .audioStop || mainButtonMode == .audioStarting)
+                        isActive: mainButtonMode == .audioStop || mainButtonMode == .audioStarting
                     )
             }
             .animation(.spring(response: 0.35, dampingFraction: 0.8), value: mainButtonMode)
