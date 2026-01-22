@@ -4,6 +4,9 @@ import Logging
 extension CapabilitySessionRegistry {
     internal func refreshInventory(capability: Capability) async {
         let state = await sessionStateRegistry.currentState(for: capability)
+        if capability == .tts, state.provider?.kind == .apple {
+            await ttsVoiceCacheInvalidator()
+        }
 
         switch state.phase {
         case .connecting:

@@ -393,6 +393,71 @@ final class TTSSelectionFeatureTests: XCTestCase {
         }
     }
 
+    func testSessionStateUpdatesVoicesEvenWhenUnchanged() async {
+        let instanceId = UUID()
+        let provider = ProviderSnapshot(
+            id: instanceId,
+            capability: .tts,
+            kind: .apple,
+            label: "Apple TTS",
+            baseURL: "",
+            authKind: .none
+        )
+        let voices = [
+            TTSVoice(id: "ava", name: "Ava", language: "en-US"),
+            TTSVoice(id: "liam", name: "Liam", language: "en-GB")
+        ]
+        let inventory = voices.map { CapabilityInventoryItem.ttsVoice($0) }
+
+        var initialState = TTSSelectionFeature.State()
+        initialState.instanceId = instanceId
+        initialState.provider = provider
+        initialState.voices = voices
+        initialState.selectedVoiceID = "ava"
+        initialState.isSelectionValid = true
+
+        let store = TestStore(initialState: initialState) {
+            TTSSelectionFeature()
+        }
+        store.exhaustivity = .off
+        store.dependencies.storageClient = .testNoop
+        store.dependencies.capabilitySessions = .noop
+
+        let sessionState = SessionState(
+            capability: .tts,
+            provider: provider,
+            phase: .connected,
+            failure: nil,
+            inventory: inventory
+        )
+
+        await store.send(.sessionStateUpdated(sessionState)) { state in
+            state.sessionState = sessionState
+        }
+
+        await store.receive(
+            .response(
+                .voicesUpdated(
+                    .init(instanceId: instanceId, items: voices)
+                )
+            )
+        ) { state in
+            state.voices = voices
+            state.isBusy = false
+            state.isSelectionValid = true
+        }
+
+        await store.receive(.validateSelection)
+
+        await store.receive(
+            .response(
+                .validationUpdated(
+                    .init(instanceId: instanceId, isValid: true)
+                )
+            )
+        )
+    }
+
     func testRefreshVoicesTriggersCapabilityUpdate() async {
         let instanceId = UUID()
         let provider = ProviderSnapshot(

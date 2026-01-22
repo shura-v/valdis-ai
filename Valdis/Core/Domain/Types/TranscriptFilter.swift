@@ -38,7 +38,8 @@ struct TranscriptFilter {
             #"(?i)^\s*(thank\s*you[.,]*\s*)+\s*$"#,
             #"^.зв$"#,
             #"(?i)\bСпасибо за просмотр\b"#,
-            #"^\*\S.{0,30}$"#
+            #"^\*\S.{0,30}$"#,
+            #"^\s*\(.*$"#
         ]
         return patterns.compactMap { try? NSRegularExpression(pattern: $0) }
     }()

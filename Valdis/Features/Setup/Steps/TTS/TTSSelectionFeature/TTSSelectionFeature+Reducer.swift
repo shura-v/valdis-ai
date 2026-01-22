@@ -58,17 +58,15 @@ extension TTSSelectionFeature {
                     return effects.isEmpty ? .none : .merge(effects)
                 }
     
-                if voices != state.voices {
-                    effects.append(
-                        .send(
-                            .response(
-                                .voicesUpdated(
-                                    .init(instanceId: instanceId, items: voices)
-                                )
+                effects.append(
+                    .send(
+                        .response(
+                            .voicesUpdated(
+                                .init(instanceId: instanceId, items: voices)
                             )
                         )
                     )
-                }
+                )
             }
     
             return effects.isEmpty ? .none : .merge(effects)

@@ -10,6 +10,7 @@ import XCTestDynamicOverlay
 
 struct AppleTTSVoicesClient: Sendable {
     var invalidateVoiceCache: @Sendable () async -> Void
+    var loadVoices: @Sendable (_ forceRefresh: Bool) async -> [TTSVoice]
 }
 
 extension AppleTTSVoicesClient {
@@ -17,6 +18,9 @@ extension AppleTTSVoicesClient {
         Self(
             invalidateVoiceCache: {
                 await AppleTTSVoiceCatalog.shared.invalidate()
+            },
+            loadVoices: { forceRefresh in
+                await AppleTTSVoiceCatalog.shared.load(forceRefresh: forceRefresh)
             }
         )
     }
@@ -26,6 +30,10 @@ extension AppleTTSVoicesClient {
     static let unimplemented = Self(
         invalidateVoiceCache: {
             XCTFail("AppleTTSVoicesClient.invalidateVoiceCache is unimplemented")
+        },
+        loadVoices: { _ in
+            XCTFail("AppleTTSVoicesClient.loadVoices is unimplemented")
+            return []
         }
     )
 }

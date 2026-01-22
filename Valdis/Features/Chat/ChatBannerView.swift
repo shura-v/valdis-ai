@@ -112,6 +112,13 @@ extension ChatBannerContent {
         conversationState: ConversationState?,
         onDismissError: (() -> Void)?
     ) -> ChatBannerContent? {
+        switch conversationState {
+        case .streaming, .error:
+            return conversationStateStatus(conversationState)
+        default:
+            break
+        }
+        
         if let error = errorMessage?.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty {
             return .init(
                 message: error,
@@ -159,57 +166,58 @@ extension ChatBannerContent {
             )
         }
 
-        if isAssistantSpeaking {
-            return nil
-        }
+        return nil
+    }
 
-        guard let conversationState else { return nil }
-
-        switch conversationState {
-        case .idle:
-            return nil
-        case .streaming:
-            return .init(
-                message: "Valdis is thinking…",
-                style: .status(color: .primary),
-                isError: false,
-                onDismiss: nil
-            )
-        case .error(let error):
-            let text: String = {
-                switch error {
-                case .unfinishedResponse:
-                    return "Unfinished response"
-                case .cancelled:
-                    return "Response was cancelled"
-                case .unsupportedLanguage:
-                    return "Unsupported language."
-                case .capabilityUnavailable:
-                    return "Capability unavailable."
-                case .guardrailViolation:
-                    return "Response blocked by guardrails."
-                case .rateLimited:
-                    return "Too many requests. Try again."
-                case .concurrentRequests:
-                    return "Another request is in progress."
-                case .assetsUnavailable:
-                    return "Required assets are unavailable."
-                case .decodingFailure:
-                    return "Failed to decode response."
-                case .refusal:
-                    return "The model refused to answer."
-                case .unsupportedGuide:
-                    return "Unsupported guide."
-                case .failed:
-                    return "Something went wrong."
-                }
-            }()
-            return .init(
-                message: text,
-                style: .status(color: .red),
-                isError: true,
-                onDismiss: nil
-            )
+    private static var conversationStateStatus: (ConversationState?) -> ChatBannerContent? {
+        { conversationState in
+            guard let conversationState else { return nil }
+            switch conversationState {
+            case .idle:
+                return nil
+            case .streaming:
+                return .init(
+                    message: "Valdis is thinking…",
+                    style: .status(color: .primary),
+                    isError: false,
+                    onDismiss: nil
+                )
+            case .error(let error):
+                let text: String = {
+                    switch error {
+                    case .unfinishedResponse:
+                        return "Unfinished response"
+                    case .cancelled:
+                        return "Response was cancelled"
+                    case .unsupportedLanguage:
+                        return "Unsupported language."
+                    case .capabilityUnavailable:
+                        return "Capability unavailable."
+                    case .guardrailViolation:
+                        return "Response blocked by guardrails."
+                    case .rateLimited:
+                        return "Too many requests. Try again."
+                    case .concurrentRequests:
+                        return "Another request is in progress."
+                    case .assetsUnavailable:
+                        return "Required assets are unavailable."
+                    case .decodingFailure:
+                        return "Failed to decode response."
+                    case .refusal:
+                        return "The model refused to answer."
+                    case .unsupportedGuide:
+                        return "Unsupported guide."
+                    case .failed:
+                        return "Something went wrong."
+                    }
+                }()
+                return .init(
+                    message: text,
+                    style: .status(color: .red),
+                    isError: true,
+                    onDismiss: nil
+                )
+            }
         }
     }
 

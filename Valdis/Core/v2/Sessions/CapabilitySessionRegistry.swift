@@ -83,6 +83,7 @@ actor CapabilitySessionRegistry {
     let logger: Logger
     let providerInstances: StorageProviderInstancesClient
     let storageSelections: StorageSelectionClient
+    let ttsVoiceCacheInvalidator: @Sendable () async -> Void
 
     var selectedLlmProvider: ProviderSnapshot?
     var selectedSttProvider: ProviderSnapshot?
@@ -112,7 +113,10 @@ actor CapabilitySessionRegistry {
         policy: SessionPolicy,
         providerInstances: StorageProviderInstancesClient = .noop,
         storageSelections: StorageSelectionClient = .noop,
-        logger: Logger = Logger(label: "CapabilitySessions")
+        logger: Logger = Logger(label: "CapabilitySessions"),
+        ttsVoiceCacheInvalidator: @escaping @Sendable () async -> Void = {
+            await AppleTTSVoiceCatalog.shared.invalidate()
+        }
     ) {
         self.llmFactory = llmFactory
         self.sttFactory = sttFactory
@@ -122,5 +126,6 @@ actor CapabilitySessionRegistry {
         self.logger = logger
         self.storageSelections = storageSelections
         self.providerInstances = providerInstances
+        self.ttsVoiceCacheInvalidator = ttsVoiceCacheInvalidator
     }
 }
