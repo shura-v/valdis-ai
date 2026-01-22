@@ -479,7 +479,7 @@ extension CapabilitySetupView {
     }
 
     fileprivate func openAICompatibleFooter(provider: ProviderSnapshot?) -> some View {
-        let kind = provider?.params.openAICompatibleKind?.lowercased() ?? "openai"
+        let kind = provider?.params.openAICompatibleKind?.lowercased()
         return setupFooterContainer {
             switch kind {
             case "openrouter":
@@ -494,12 +494,20 @@ extension CapabilitySetupView {
                     title: "Get a DeepSeek API key",
                     url: URL(string: "https://platform.deepseek.com")!
                 )
-            default:
+            case "openai":
                 SetupFooterText("OpenAI is ready. Just add your API key to start chatting.")
                 SetupFooterLink(
                     title: "Get an OpenAI API key",
                     url: URL(string: "https://platform.openai.com")!
                 )
+            case "grok":
+                SetupFooterText("Grok is ready. Just add your API key to start chatting.")
+                SetupFooterLink(
+                    title: "Get a Grok API key",
+                    url: URL(string: "https://docs.x.ai/docs/tutorial")!
+                )
+            default:
+                EmptyView()
             }
         }
     }
