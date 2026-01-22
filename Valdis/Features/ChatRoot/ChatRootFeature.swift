@@ -355,7 +355,10 @@ extension ChatRootFeature {
         .run { [messages] send in
             do {
                 let latestMessages = try await messages.latestMessages(conversationID, 1)
-                guard let latestMessage = latestMessages.last, latestMessage.role == .assistant else { return }
+                guard let latestMessage = latestMessages.last,
+                      latestMessage.role == .assistant,
+                      latestMessage.kind == .chat
+                else { return }
                 let trimmed = latestMessage.text.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard trimmed.isEmpty == false else { return }
                 let key = PlaybackKey(
