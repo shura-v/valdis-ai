@@ -38,8 +38,11 @@ struct WelcomeView: View {
                 }
             }
             .foregroundStyle(.white)
-            .padding(.vertical, 32)
+            .padding(.vertical, 42)
             .padding(.horizontal, 24)
         }
+        #if os(macOS)
+            .ignoresSafeArea(edges: .top)
+        #endif
     }
 }
