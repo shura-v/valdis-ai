@@ -157,7 +157,7 @@ private struct ChatAvatarControls: View {
         Button(action: onToggleRecording) {
             Image(systemName: micButtonIcon)
                 .accessibilityHidden(true)
-                .listeningPulse(isActive: !isAssistantSpeaking && (isRecording || isStarting))
+                .listeningPulse(isActive: isRecording || isStarting)
         }
         .buttonStyle(
             CircleButtonStyle(
