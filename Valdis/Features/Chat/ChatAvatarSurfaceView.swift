@@ -133,14 +133,14 @@ private struct ChatAvatarControls: View {
     var body: some View {
         VStack {
             HStack(spacing: 12) {
-              micButton
-              if isInferenceRunning || isAssistantSpeaking {
-                  stopButton
-              }
-              if isAssistantSpeaking {
-                  muteButton
-              }
-              closeButton
+                micButton
+                if isInferenceRunning || isAssistantSpeaking {
+                    stopButton
+                }
+                if isAssistantSpeaking {
+                    muteButton
+                }
+                closeButton
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
@@ -157,11 +157,15 @@ private struct ChatAvatarControls: View {
         Button(action: onToggleRecording) {
             Image(systemName: micButtonIcon)
                 .accessibilityHidden(true)
-                .listeningPulse(isActive: isRecording || isStarting)
+                .listeningPulse(isActive: !isAssistantSpeaking && (isRecording || isStarting))
         }
         .buttonStyle(
             CircleButtonStyle(
-                color: isBusy ? .gray.opacity(0.6) : (isRecording ? .red : .blue),
+                color: isBusy
+                    ? .gray.opacity(0.6)
+                    : isAssistantSpeaking
+                        ? .orange
+                        : isRecording ? .red : .blue
             )
         )
         .disabled(isBusy)

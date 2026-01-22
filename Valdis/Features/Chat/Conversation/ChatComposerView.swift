@@ -284,8 +284,10 @@ extension ChatComposerView {
 
     fileprivate var mainButtonColor: Color? {
         switch mainButtonMode {
-        case .audioStop, .audioStopping:
-            return .red
+        case .audioStop:
+            return isPauseEnabled ? .orange : .red
+        case .audioStopping:
+            return .red.opacity(0.5)
         case .audioStart, .audioStarting, .send:
             return .accentColor
         }
@@ -298,7 +300,9 @@ extension ChatComposerView {
                 Image(systemName: mainButtonIcon)
                     .transition(mainButtonTransition)
                     .id(mainButtonIcon)
-                    .listeningPulse(isActive: mainButtonMode == .audioStop || mainButtonMode == .audioStarting)
+                    .listeningPulse(
+                        isActive: !isPauseEnabled && (mainButtonMode == .audioStop || mainButtonMode == .audioStarting)
+                    )
             }
             .animation(.spring(response: 0.35, dampingFraction: 0.8), value: mainButtonMode)
         }
