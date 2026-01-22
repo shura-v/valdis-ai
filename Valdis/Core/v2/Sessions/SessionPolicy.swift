@@ -29,7 +29,7 @@ struct SessionPolicy: Equatable, Sendable {
         reconnectDelay: Duration = .seconds(2),
         requestTimeout: Duration = .seconds(15),
         retryPolicy: RetryPolicy = RetryPolicy(),
-        periodicProbeInterval: Duration? = .seconds(5)
+        periodicProbeInterval: Duration? = .seconds(20)
     ) {
         self.eventBufferLimit = eventBufferLimit
         self.reconnectDelay = reconnectDelay

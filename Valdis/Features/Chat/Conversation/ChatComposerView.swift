@@ -258,7 +258,7 @@ extension ChatComposerView {
         }
         .buttonStyle(
             CircleButtonStyle(
-                color: .orange,
+                color: .clear,
                 iconColor: .white,
                 size: .small
             )

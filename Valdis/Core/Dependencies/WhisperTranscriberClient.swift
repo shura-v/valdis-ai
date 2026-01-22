@@ -265,7 +265,7 @@ extension WhisperTranscriberRuntime {
             // Порог уверенности (avgLogprob). Выше (например -0.8) = строже, ниже (например -1.2) = мягче.
             logProbThreshold: -0.7,
             // Порог «нет речи» (noSpeechProb). Выше = мягче, ниже = строже режет тишину/шум.
-            noSpeechThreshold: 0.2
+            noSpeechThreshold: 0.3
         )
         return options
     }
