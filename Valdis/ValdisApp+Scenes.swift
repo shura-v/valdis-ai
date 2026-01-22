@@ -13,7 +13,6 @@ extension RealValdisApp {
                     .frame(minWidth: mainWindowSize.width, minHeight: mainWindowSize.height)
             }
             .defaultSize(mainWindowSize)
-            .windowStyle(.hiddenTitleBar)
             .windowResizability(.contentMinSize)
             .commands {
                 AboutCommands(appName: appName)

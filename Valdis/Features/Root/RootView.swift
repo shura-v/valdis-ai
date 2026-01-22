@@ -32,11 +32,13 @@ struct RootView: View {
             switch store.route {
             case .welcome:
                 WelcomeView()
+                    .hideTitlebar()
             case .setup:
                 InitialSetupView(
                     appSettingsStore: appSettingsStore,
                     serverSetupStore: serverSetupStore
                 )
+                .hideTitlebar()
             case .main:
                 MainView(store: mainStore)
             }
@@ -55,21 +57,32 @@ struct RootView: View {
     }
 
     #if os(iOS)
-    private func goNext() {
-        guard initialSetupStore.currentIsValid else { return }
-        if initialSetupStore.isLastStep {
-            store.send(.completeInitialSetup)
-        } else {
-            initialSetupStore.send(.goNext)
+        private func goNext() {
+            guard initialSetupStore.currentIsValid else { return }
+            if initialSetupStore.isLastStep {
+                store.send(.completeInitialSetup)
+            } else {
+                initialSetupStore.send(.goNext)
+            }
         }
-    }
 
-    private func goPrev() {
-        if initialSetupStore.isFirstStep {
-            store.send(.showWelcome)
-        } else {
-            initialSetupStore.send(.goPrevious)
+        private func goPrev() {
+            if initialSetupStore.isFirstStep {
+                store.send(.showWelcome)
+            } else {
+                initialSetupStore.send(.goPrevious)
+            }
         }
-    }
     #endif
+}
+
+extension View {
+
+    fileprivate func hideTitlebar() -> some View {
+        self
+            #if os(macOS)
+                .toolbar(removing: .title)
+                .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+            #endif
+    }
 }

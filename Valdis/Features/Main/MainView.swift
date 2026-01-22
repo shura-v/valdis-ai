@@ -169,10 +169,6 @@ struct MainView: View {
             }
 
             ToolbarItemGroup(placement: .automatic) {
-                #if os(macOS)
-                Spacer()
-                #endif
-
                 ChatSurfaceToggleButton(surface: chatSurfaceBinding)
                 HealthCheckButton(
                     action: { store.send(.setHealthCheckPresented(true)) },
