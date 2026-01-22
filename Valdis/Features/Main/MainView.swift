@@ -163,12 +163,16 @@ struct MainView: View {
             #endif
 
             if appSettingsStore.withState(\.isDebugLoggingEffective) {
-                ToolbarItem(placement: .principal) {
+                ToolbarItem(placement: .secondaryAction) {
                     copyLogsButton
                 }
             }
 
-            ToolbarItemGroup(placement: .primaryAction) {
+            ToolbarItemGroup(placement: .automatic) {
+                #if os(macOS)
+                Spacer()
+                #endif
+
                 ChatSurfaceToggleButton(surface: chatSurfaceBinding)
                 HealthCheckButton(
                     action: { store.send(.setHealthCheckPresented(true)) },

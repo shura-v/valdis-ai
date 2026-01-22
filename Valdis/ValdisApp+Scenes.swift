@@ -2,68 +2,68 @@ import SwiftUI
 
 extension RealValdisApp {
     @SceneBuilder @MainActor var body: some Scene {
+        let mainWindowSize: CGSize = .init(width: 748, height: 580)
+        // let mainWindowSize: CGSize = .init(width: 1280, height: 800 - 52) // for screenshots
+        let settingsWindowSize: CGSize = .init(width: 600, height: 580)
+        // let settingsWindowSize: CGSize = .init(width: 1280, height: 800 - 52 - 36) // for screenshots
+
         #if os(macOS)
             Window(appName, id: appIdentifier) {
-                applyAppEnvironment {
-                    RootView(
-                        appSettingsStore: appSettingsStore,
-                        mainStore: mainStore,
-                        serverSetupStore: serverSetupStore,
-                        alertStore: alertStore
-                    )
-                    // .frame(width: 1280, height: 800 - 52)
-                }
+                applyAppEnvironment { mainContent }
+                    .frame(minWidth: mainWindowSize.width, minHeight: mainWindowSize.height)
             }
-            .defaultSize(width: 740, height: 640)
-            // .defaultSize(width: 1280, height: 800 - 52)
-            // .windowResizability(.contentSize)
+            .defaultSize(mainWindowSize)
+            .windowStyle(.hiddenTitleBar)
+            .windowResizability(.contentMinSize)
             .commands {
                 AboutCommands(appName: appName)
             }
+
             Settings {
-                applyAppEnvironment {
-                    SetupTabsView(
-                        store: setupTabsStore,
-                        appSettingsStore: appSettingsStore,
-                        serverSetupStore: serverSetupStore
-                    )
-                }
-                // .frame(minWidth: 1280, minHeight: 800 - 52 - 36)
+                applyAppEnvironment { settingsContent }
+                    .frame(width: settingsWindowSize.width, height: settingsWindowSize.height)
             }
-            .defaultSize(width: 600, height: 680)
-            // .defaultSize(width: 1280, height: 800 - 52 - 36)
-            // .windowResizability(.contentSize)
+            .defaultSize(settingsWindowSize)
+            .windowResizability(.contentMinSize)
 
             AboutScene(appName: appName, appSettingsStore: appSettingsStore)
         #else
             WindowGroup(appName, id: appIdentifier) {
                 applyAppEnvironment {
-                    RootView(
-                        appSettingsStore: appSettingsStore,
-                        mainStore: mainStore,
-                        serverSetupStore: serverSetupStore,
-                        alertStore: alertStore
-                    )
-                    .fullScreenCover(isPresented: $setupPresentation.isSheetPresented) {
-                        NavigationStack {
-                            applyAppEnvironment {
-                                SetupTabsView(
-                                    store: setupTabsStore,
-                                    appSettingsStore: appSettingsStore,
-                                    serverSetupStore: serverSetupStore
-                                )
-                                .presentationDetents([.medium, .large])
-                            }
-                            .toolbar {
-                                ToolbarItem(placement: .topBarTrailing) {
-                                    Button("Done") { setupPresentation.handleDismiss() }
-                                }
+                    mainContent
+                        .fullScreenCover(isPresented: $setupPresentation.isSheetPresented) {
+                            NavigationStack {
+                                settingsContent
+                                    .presentationDetents([.medium, .large])
+                                    .toolbar {
+                                        ToolbarItem(placement: .topBarTrailing) {
+                                            Button("Done") { setupPresentation.handleDismiss() }
+                                        }
+                                    }
                             }
                         }
-                    }
-                    .frame(maxHeight: .infinity)
+                        .frame(maxHeight: .infinity)
                 }
             }
         #endif
+    }
+
+    @MainActor
+    var mainContent: some View {
+        RootView(
+            appSettingsStore: appSettingsStore,
+            mainStore: mainStore,
+            serverSetupStore: serverSetupStore,
+            alertStore: alertStore
+        )
+    }
+
+    @MainActor
+    var settingsContent: some View {
+        SetupTabsView(
+            store: setupTabsStore,
+            appSettingsStore: appSettingsStore,
+            serverSetupStore: serverSetupStore
+        )
     }
 }
