@@ -1,3 +1,6 @@
+## 2026-01-22 05:13 – Autoplay skips summaries
+- TTS autoplay now ignores summary checkpoints to avoid reading them aloud.
+
 ## 2026-01-22 01:08 – Ollama empty-state guidance
 - Ollama setup empty state now links to the models library with starter model suggestions.
 - Setup footnote help text aligns to leading for consistency.
