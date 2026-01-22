@@ -20,7 +20,6 @@ struct SetupContainerTitle: View {
                 Text(.init(self.text))
                     .font(.title)
                     .bold()
-                    .padding(.top, 24)
             }
         #endif
     }
