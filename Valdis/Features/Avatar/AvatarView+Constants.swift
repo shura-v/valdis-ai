@@ -11,7 +11,7 @@ extension AvatarView {
         #if os(iOS)
             static let aimHeightFactor: Float = 0.66
         #else
-            static let aimHeightFactor: Float = 0.75
+            static let aimHeightFactor: Float = 0.74
         #endif
 
         /// Small safety margin to avoid clipping while still filling the viewport height.
