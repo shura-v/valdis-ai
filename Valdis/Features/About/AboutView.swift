@@ -82,13 +82,11 @@ struct AboutView: View {
 
             Section("Feedback") {
                 Text("Questions, issues, or feedback — I\u{00A0}read every message.")
-                HStack {
-                    Button("Email me") {
-                        openURL(AppEnvironment.shared.emailMeLink)
-                    }
-                    Button("Open issues") {
-                        openURL(AppEnvironment.shared.issuesLink)
-                    }
+                Button("Email me") {
+                    openURL(AppEnvironment.shared.emailMeLink)
+                }
+                Button("Open issues") {
+                    openURL(AppEnvironment.shared.issuesLink)
                 }
             }
 
