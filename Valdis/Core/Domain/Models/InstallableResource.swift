@@ -29,6 +29,7 @@ import Foundation
     var resourceID: String = ""       // канонический id варианта
     var localPath: String = ""        // "" = нет; относительный путь от App Support
     var sizeBytes: Int64 = 0
+    var isComplete: Bool = true
     var metadataJSON: Data = Data()
     var updatedAt: Date = Date.init()
 
@@ -111,6 +112,18 @@ import Foundation
 
     /// Returns a URL built from the stored `localPath`.
     func getLocalUrl() -> URL? {
+        getLocalUrl(allowIncomplete: false)
+    }
+
+    /// Returns a URL for cleanup even if the download is incomplete.
+    func getLocalUrlForMaintenance() -> URL? {
+        getLocalUrl(allowIncomplete: true)
+    }
+
+    private func getLocalUrl(allowIncomplete: Bool) -> URL? {
+        if allowIncomplete == false, isComplete == false {
+            return nil
+        }
         guard !localPath.isEmpty else { return nil }
         if localPath.hasPrefix("/") {
             let directoryURL = URL(fileURLWithPath: localPath, isDirectory: true)
@@ -129,8 +142,9 @@ import Foundation
 
     /// Update `sizeBytes` from the current `localPath` and return the new value.
     @discardableResult
-    func refreshSizeFromDisk() -> Int64 {
-        let s = getLocalUrl()?.size() ?? 0
+    func refreshSizeFromDisk(allowIncomplete: Bool = false) -> Int64 {
+        let url = allowIncomplete ? getLocalUrlForMaintenance() : getLocalUrl()
+        let s = url?.size() ?? 0
         self.sizeBytes = s
         self.touch()
         return s
@@ -144,9 +158,10 @@ struct InstallableResourceSnapshot: Equatable, Sendable {
     var resourceID: String
     var localPath: String
     var sizeBytes: Int64
+    var isComplete: Bool
     var updatedAt: Date
 
-    var isInstalled: Bool { sizeBytes > 0 && localPath.isEmpty == false }
+    var isInstalled: Bool { isComplete && sizeBytes > 0 && localPath.isEmpty == false }
 }
 
 extension InstallableResource {
@@ -158,6 +173,7 @@ extension InstallableResource {
             resourceID: resourceID,
             localPath: localPath,
             sizeBytes: sizeBytes,
+            isComplete: isComplete,
             updatedAt: updatedAt
         )
     }

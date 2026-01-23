@@ -75,23 +75,12 @@ struct RealValdisApp: App {
             Self.initializeLogging(level: .info, capture: captureEnabled)
         }
 
-        let schema = Schema([
-            // TODO: later iCloud schema
-            Conversation.self,
-            Message.self,
-            // TODO: later local schema
-            ProviderInstance.self,
-            RoleSelection.self,
-            LastInstance.self,
-            LastResource.self,
-            InstallableResource.self,
-            TempConversation.self,
-            TempMessage.self,
-            HistoryState.self,
-        ])
-
         do {
-            let container = try ModelContainer(for: schema)
+            let schema = Schema(versionedSchema: AppSchemaV2.self)
+            let container = try ModelContainer(
+                for: schema,
+                migrationPlan: AppMigrationPlan.self
+            )
             self.modelContainer = container
 
             if CommandLine.arguments.contains("--reset-data") {

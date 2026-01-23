@@ -53,26 +53,39 @@ final actor WhisperSttCapability: SttCapability {
             self.logger = logger
         }
 
-        func downloadModel(_ request: ModelProvisioningRequest) -> AsyncStream<ProvisionEvent> {
+        func downloadModel(_ request: ModelProvisioningRequest) -> ModelProvisioningHandle {
             stream(for: request, operation: .download)
         }
 
-        func ensureModelAvailable(_ request: ModelProvisioningRequest) -> AsyncStream<ProvisionEvent> {
+        func ensureModelAvailable(_ request: ModelProvisioningRequest) -> ModelProvisioningHandle {
             stream(for: request, operation: .ensure)
         }
 
-        func pullModel(_ request: ModelProvisioningRequest) -> AsyncStream<ProvisionEvent> {
+        func pullModel(_ request: ModelProvisioningRequest) -> ModelProvisioningHandle {
             stream(for: request, operation: .pull)
         }
 
         private enum Operation: String { case download, ensure, pull }
 
+        private actor TaskHolder {
+            private var task: Task<Void, Never>?
+
+            func set(_ task: Task<Void, Never>) {
+                self.task = task
+            }
+
+            func cancel() {
+                task?.cancel()
+            }
+        }
+
         private func stream(
             for request: ModelProvisioningRequest,
             operation: Operation
-        ) -> AsyncStream<ProvisionEvent> {
-            AsyncStream { continuation in
-                let task = Task<Void, Never> {
+        ) -> ModelProvisioningHandle {
+            let taskHolder = TaskHolder()
+            let stream = AsyncStream<ProvisionEvent> { continuation in
+                let downloadTask = Task<Void, Never> {
                     continuation.yield(.started)
                     do {
                         let useBackground = Self.useBackgroundFlag(from: request.metadata)
@@ -85,24 +98,56 @@ final actor WhisperSttCapability: SttCapability {
                     } catch is CancellationError {
                         continuation.yield(.cancelled)
                     } catch let error as ProviderError {
-                        continuation.yield(.failed(error))
+                        if case .cancelled = error {
+                            continuation.yield(.cancelled)
+                        } else {
+                            continuation.yield(.failed(error))
+                        }
                     } catch {
-                        logger.warning(
-                            "Provisioning failed",
-                            metadata: [
-                                "operation": .string(operation.rawValue),
-                                "error": .string(String(describing: error)),
-                            ]
-                        )
-                        continuation.yield(.failed(.operationFailed(String(describing: error))))
+                        if Self.isCancellationError(error) {
+                            continuation.yield(.cancelled)
+                        } else {
+                            logger.warning(
+                                "Provisioning failed",
+                                metadata: [
+                                    "operation": .string(operation.rawValue),
+                                    "error": .string(String(describing: error)),
+                                ]
+                            )
+                            continuation.yield(.failed(.operationFailed(String(describing: error))))
+                        }
                     }
                     continuation.finish()
                 }
+                Task {
+                    await taskHolder.set(downloadTask)
+                }
 
                 continuation.onTermination = { _ in
-                    task.cancel()
+                    Task {
+                        await taskHolder.cancel()
+                    }
                 }
             }
+            return ModelProvisioningHandle(
+                stream: stream,
+                cancel: {
+                    Task {
+                        await taskHolder.cancel()
+                    }
+                }
+            )
+        }
+
+        private static func isCancellationError(_ error: Error) -> Bool {
+            if error is CancellationError {
+                return true
+            }
+            if let urlError = error as? URLError, urlError.code == .cancelled {
+                return true
+            }
+            let nsError = error as NSError
+            return nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled
         }
 
         private static func useBackgroundFlag(from metadata: [String: JSONValue]) -> Bool {

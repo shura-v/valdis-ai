@@ -12,8 +12,13 @@ struct ModelProvisioningRequest: Equatable, Sendable {
     }
 }
 
+struct ModelProvisioningHandle: Sendable {
+    var stream: AsyncStream<ProvisionEvent>
+    var cancel: @Sendable () -> Void
+}
+
 protocol ModelProvisioning: Sendable {
-    func downloadModel(_ request: ModelProvisioningRequest) -> AsyncStream<ProvisionEvent>
-    func ensureModelAvailable(_ request: ModelProvisioningRequest) -> AsyncStream<ProvisionEvent>
-    func pullModel(_ request: ModelProvisioningRequest) -> AsyncStream<ProvisionEvent>
+    func downloadModel(_ request: ModelProvisioningRequest) -> ModelProvisioningHandle
+    func ensureModelAvailable(_ request: ModelProvisioningRequest) -> ModelProvisioningHandle
+    func pullModel(_ request: ModelProvisioningRequest) -> ModelProvisioningHandle
 }
