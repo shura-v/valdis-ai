@@ -59,6 +59,7 @@ struct CircleButtonStyle: ButtonStyle {
             .background(color)
             .material(material)
             .clipShape(.circle)
+            .contentShape(.circle)
             .tint(tint)
             .foregroundColor(iconColor)
             .scaleEffect(configuration.isPressed ? 0.93 : 1)
