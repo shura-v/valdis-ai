@@ -160,6 +160,9 @@ private struct ServerBackedPayloadSettingsView: View {
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
+                HelpButton(accessibilityLabel: "Payload limit help") {
+                    Text("Limits how much data Valdis sends in one message to your Mac. If the connection drops during large transfers (e.g. after loading a long chat), lower this value.")
+                }
             }
 
             Slider(
