@@ -58,6 +58,7 @@ extension WhisperSelectionFeature.Action {
     struct SelectionEvaluated: Equatable {
         var installedSize: Int64
         var isValid: Bool
+        var isComplete: Bool
     }
 
     struct DownloadStarted: Equatable {}

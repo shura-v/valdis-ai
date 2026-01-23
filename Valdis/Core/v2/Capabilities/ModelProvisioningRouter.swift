@@ -17,7 +17,7 @@ struct ModelProvisioningRouter {
         _ request: ModelProvisioningRequest,
         storageKind: StorageKind,
         connectionType: ConnectionType
-    ) throws -> AsyncStream<ProvisionEvent> {
+    ) throws -> ModelProvisioningHandle {
         switch storageKind {
         case .appSupport:
             return capability.downloadModel(request)

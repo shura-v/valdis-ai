@@ -13,6 +13,9 @@ struct StorageInstallablesClient: Sendable {
     var edit: @Sendable (StorageInstallableEdit) async -> Void
     var delete: @Sendable (StorageInstallableDelete) async -> Bool
     var localURL: @Sendable (_ capability: Capability, _ kind: ProviderKind, _ resourceID: String) async -> URL?
+    var snapshot: @Sendable (_ capability: Capability, _ kind: ProviderKind, _ resourceID: String) async -> InstallableResourceSnapshot?
+    var markIncomplete:
+        @Sendable (_ capability: Capability, _ kind: ProviderKind, _ resourceID: String, _ localPath: URL?) async -> Void
     var observe: @Sendable (_ capability: Capability, _ replayCurrent: Bool) async -> AsyncStream<[InstallableResourceSnapshot]>
 }
 
@@ -54,6 +57,21 @@ extension StorageInstallablesClient {
                     resourceID: resourceID
                 )
             },
+            snapshot: { capability, kind, resourceID in
+                await storage.installables.snapshot(
+                    cap: capability,
+                    kind: kind,
+                    resourceID: resourceID
+                )
+            },
+            markIncomplete: { capability, kind, resourceID, localPath in
+                await storage.installables.markIncomplete(
+                    capability: capability,
+                    kind: kind,
+                    resourceID: resourceID,
+                    localPath: localPath
+                )
+            },
             observe: { capability, replayCurrent in
                 await storage.installables.observe(
                     capability: capability,
@@ -76,6 +94,13 @@ extension StorageInstallablesClient {
                 XCTFail("StorageInstallablesClient.localURL is unimplemented")
                 return nil
             },
+            snapshot: { _, _, _ in
+                XCTFail("StorageInstallablesClient.snapshot is unimplemented")
+                return nil
+            },
+            markIncomplete: { _, _, _, _ in
+                XCTFail("StorageInstallablesClient.markIncomplete is unimplemented")
+            },
             observe: { capability, _ in
                 XCTFail("StorageInstallablesClient.observe(\(capability)) is unimplemented")
                 return AsyncStream { $0.finish() }
@@ -88,6 +113,8 @@ extension StorageInstallablesClient {
             edit: { _ in },
             delete: { _ in false },
             localURL: { _, _, _ in nil },
+            snapshot: { _, _, _ in nil },
+            markIncomplete: { _, _, _, _ in },
             observe: { _, _ in AsyncStream { $0.finish() } }
         )
     }
