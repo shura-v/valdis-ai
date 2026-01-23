@@ -188,7 +188,7 @@ struct WhisperSetupView: View {
                         .foregroundStyle(.yellow)
                 }
             }
-            if store.installedSize == 0 {
+            if store.installedSize == 0 || store.hasIncompleteDownload {
                 modelDownloader
             }
         }
@@ -203,16 +203,32 @@ struct WhisperSetupView: View {
                 if store.errorMessage == nil {
                     Text("Please don’t leave this screen while the model is downloading")
                 }
-            } else {
-                Button("Download") {
-                    store.send(.downloadModel)
+                Button("Cancel download") {
+                    store.send(.cancelDownload)
                 }
-                .buttonStyle(.borderedProminent)
-                .disabled((store.selectedModel?.isEmpty ?? true) || store.provider == nil)
+                .buttonStyle(.bordered)
+                .frame(maxWidth: .infinity, alignment: .center)
+            } else {
+                if store.errorMessage != nil {
+                    Button("Retry download") {
+                        store.send(.downloadModel)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled((store.selectedModel?.isEmpty ?? true) || store.provider == nil)
+                } else {
+                    let downloadLabel = store.hasIncompleteDownload ? "Resume" : "Download"
+                    Button(downloadLabel) {
+                        store.send(.downloadModel)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled((store.selectedModel?.isEmpty ?? true) || store.provider == nil)
+                }
             }
 
             if let err = store.errorMessage {
-                Text(err).foregroundStyle(.red)
+                Text(err)
+                    .foregroundStyle(.red)
+                    .textSelection(.enabled)
             }
         }
         .frame(maxWidth: .infinity, alignment: .center)

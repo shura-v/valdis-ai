@@ -103,7 +103,7 @@ final actor ServerBackedLlmCapability: LlmCapability {
         self.logger = logger
         self.transport = transport
 
-        provisioning = ServerBackedModelProvisioning(transport: transport)
+        provisioning = nil
         conversations = ServerBackedConversationsFacet(
             snapshot: snapshot,
             transport: transport,
@@ -188,7 +188,7 @@ private extension ServerBackedLlmCapability {
                 }
 
                 guard let result = try await group.next() else {
-                    throw ProviderError.operationFailed("Model list cancelled")
+                    throw ProviderError.cancelled
                 }
 
                 return result
@@ -422,7 +422,7 @@ private extension ServerBackedLlmCapability {
         case .disconnected(let disconnection):
             let trimmed = disconnection.reason?.trimmingCharacters(in: .whitespacesAndNewlines)
             let reason = (trimmed?.isEmpty == false)
-                ? "Provider disconnected: \(trimmed!)"
+                ? "Provider disconnected: \(trimmed ?? "")"
                 : "Provider disconnected"
             await failAll(error: ProviderError.operationFailed(reason))
 
@@ -619,28 +619,5 @@ private extension ServerBackedLlmCapability {
         responseByConversation.removeAll()
         responseCommands.removeAll()
         responseContexts.removeAll()
-    }
-}
-
-private struct ServerBackedModelProvisioning: ModelProvisioning {
-    private let transport: any TransportConnection
-
-    init(transport: any TransportConnection) {
-        self.transport = transport
-    }
-
-    func downloadModel(_ request: ModelProvisioningRequest) -> AsyncStream<ProvisionEvent> {
-        _ = request
-        return transport.provisioningEvents()
-    }
-
-    func ensureModelAvailable(_ request: ModelProvisioningRequest) -> AsyncStream<ProvisionEvent> {
-        _ = request
-        return transport.provisioningEvents()
-    }
-
-    func pullModel(_ request: ModelProvisioningRequest) -> AsyncStream<ProvisionEvent> {
-        _ = request
-        return transport.provisioningEvents()
     }
 }
