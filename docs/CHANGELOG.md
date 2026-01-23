@@ -1,3 +1,8 @@
+## 2026-01-23 14:05 – UI copy and tap target tweaks
+- Simplified the About feedback actions into standalone buttons.
+- Added payload limit help text in setup to explain transfer sizing.
+- Improved circular button hit testing with explicit content shape.
+
 ## 2026-01-22 05:13 – Autoplay skips summaries
 - TTS autoplay now ignores summary checkpoints to avoid reading them aloud.
 
