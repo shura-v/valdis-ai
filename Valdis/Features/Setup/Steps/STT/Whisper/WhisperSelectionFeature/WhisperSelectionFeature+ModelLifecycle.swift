@@ -10,6 +10,70 @@ import ComposableArchitecture
 import Logging
 
 extension WhisperSelectionFeature {
+    private struct DownloadKey: Hashable, Sendable {
+        let instanceId: UUID
+        let modelId: String
+    }
+
+    private actor DownloadCancelRegistry {
+        private struct Entry: Sendable {
+            var requested: Bool
+            var cancel: (@Sendable () -> Void)?
+        }
+
+        private var entries: [DownloadKey: Entry] = [:]
+
+        func register(_ key: DownloadKey, cancel: @escaping @Sendable () -> Void) {
+            if var entry = entries[key] {
+                entry.cancel = cancel
+                entries[key] = entry
+                if entry.requested {
+                    cancel()
+                }
+            } else {
+                entries[key] = Entry(requested: false, cancel: cancel)
+            }
+        }
+
+        func requestCancel(_ key: DownloadKey) -> Bool {
+            if var entry = entries[key] {
+                let wasRequested = entry.requested
+                entry.requested = true
+                entries[key] = entry
+                entry.cancel?()
+                return wasRequested == false
+            } else {
+                entries[key] = Entry(requested: true, cancel: nil)
+                return true
+            }
+        }
+
+        func isCancelled(_ key: DownloadKey) -> Bool {
+            entries[key]?.requested ?? false
+        }
+
+        func clear(_ key: DownloadKey) {
+            entries[key] = nil
+        }
+    }
+
+    private static let downloadCancelRegistry = DownloadCancelRegistry()
+
+    private actor CancelNotifier {
+        private let instanceId: UUID
+        private var didNotify = false
+
+        init(instanceId: UUID) {
+            self.instanceId = instanceId
+        }
+
+        func notify(send: Send<WhisperSelectionFeature.Action>) async {
+            guard didNotify == false else { return }
+            didNotify = true
+            await send(.response(.downloadCancelled(instanceId, .init())))
+        }
+    }
+
     func runApplySelection(
         instanceId: UUID,
         providerKind: ProviderKind,
@@ -45,6 +109,16 @@ extension WhisperSelectionFeature {
         }
     }
 
+    internal func runCancelDownload(instanceId: UUID, modelId: String) -> Effect<Action> {
+        .run { send in
+            let key = DownloadKey(instanceId: instanceId, modelId: modelId)
+            let didCancel = await Self.downloadCancelRegistry.requestCancel(key)
+            if didCancel {
+                await send(.response(.downloadCancelled(instanceId, .init())))
+            }
+        }
+    }
+
     internal func runValidateSelection(instanceId: UUID, providerKind: ProviderKind, modelId: String?) -> Effect<Action>
     {
         .run { send in
@@ -55,7 +129,8 @@ extension WhisperSelectionFeature {
                             instanceId,
                             .init(
                                 installedSize: 0,
-                                isValid: false
+                                isValid: false,
+                                isComplete: false
                             )
                         )
                     )
@@ -63,6 +138,8 @@ extension WhisperSelectionFeature {
                 return
             }
 
+            let snapshot = await storageClient.installables.snapshot(.stt, providerKind, modelId)
+            let snapshotSize = snapshot?.sizeBytes ?? 0
             if let localURL = await storageClient.installables.localURL(.stt, providerKind, modelId) {
                 let size = localURL.size()
                 await send(
@@ -71,7 +148,8 @@ extension WhisperSelectionFeature {
                             instanceId,
                             .init(
                                 installedSize: size,
-                                isValid: size > 0
+                                isValid: snapshot?.isComplete == true && size > 0,
+                                isComplete: snapshot?.isComplete == true
                             )
                         )
                     )
@@ -82,8 +160,9 @@ extension WhisperSelectionFeature {
                         .selectionEvaluated(
                             instanceId,
                             .init(
-                                installedSize: 0,
-                                isValid: false
+                                installedSize: snapshotSize,
+                                isValid: false,
+                                isComplete: false
                             )
                         )
                     )
@@ -94,6 +173,8 @@ extension WhisperSelectionFeature {
 
     internal func runDownload(instanceId: UUID, provider: ProviderSnapshot, modelId: String) -> Effect<Action> {
         .run { [instanceId, provider, capabilitySessions, storageClient, logger] send in
+            let cancelNotifier = CancelNotifier(instanceId: instanceId)
+            let downloadKey = DownloadKey(instanceId: instanceId, modelId: modelId)
             await send(.response(.downloadStarted(instanceId, .init())))
             do {
                 try await capabilitySessions.withSttSession { session, _ in
@@ -108,11 +189,17 @@ extension WhisperSelectionFeature {
                     metadata["useBackgroundSession"] = .bool(false)
                     let request = ModelProvisioningRequest(modelID: modelId, metadata: metadata)
                     let router = ModelProvisioningRouter(capability: provisioning)
-                    let stream = try router.route(
+                    let handle = try router.route(
                         request,
                         storageKind: provider.storageKind,
                         connectionType: provider.connectionType
                     )
+                    await Self.downloadCancelRegistry.register(downloadKey, cancel: handle.cancel)
+                    defer {
+                        Task {
+                            await Self.downloadCancelRegistry.clear(downloadKey)
+                        }
+                    }
 
                     var logMetadata: Logger.Metadata = [
                         "providerId": .string(provider.id.uuidString),
@@ -121,21 +208,39 @@ extension WhisperSelectionFeature {
                     logger.debug("STT download started", metadata: logMetadata)
 
                     do {
-                        let localURL = try await Self.consumeProvisioningStream(
-                            stream,
-                            onProgress: { fraction in
-                                Task {
-                                    await send(
-                                        .response(
-                                            .downloadProgress(
-                                                instanceId,
-                                                .init(fraction: fraction)
+                        let localURL = try await withTaskCancellationHandler {
+                            try await Self.consumeProvisioningStream(
+                                handle.stream,
+                                onProgress: { fraction in
+                                    Task {
+                                        await send(
+                                            .response(
+                                                .downloadProgress(
+                                                    instanceId,
+                                                    .init(fraction: fraction)
+                                                )
                                             )
                                         )
-                                    )
+                                    }
                                 }
+                            )
+                        } onCancel: {
+                            handle.cancel()
+                            Task {
+                                await cancelNotifier.notify(send: send)
                             }
-                        )
+                        }
+
+                        if await Self.downloadCancelRegistry.isCancelled(downloadKey) {
+                            await storageClient.installables.markIncomplete(
+                                .stt,
+                                provider.kind,
+                                modelId,
+                                localURL
+                            )
+                            await cancelNotifier.notify(send: send)
+                            return
+                        }
 
                         await storageClient.installables.edit(
                             StorageInstallableEdit(
@@ -157,22 +262,26 @@ extension WhisperSelectionFeature {
                                     instanceId,
                                     .init(
                                         installedSize: size,
-                                        isValid: size > 0
+                                        isValid: size > 0,
+                                        isComplete: true
                                     )
                                 )
                             )
                         )
                     } catch {
+                        if Self.isCancellationError(error) {
+                            throw CancellationError()
+                        }
                         logMetadata["error"] = .string(String(describing: error))
                         logger.warning("STT download failed", metadata: logMetadata)
                         throw error
                     }
                 }
             } catch is CancellationError {
-                await send(.response(.downloadCancelled(instanceId, .init())))
+                await cancelNotifier.notify(send: send)
             } catch {
                 await send(.response(.failed(instanceId, .init(message: error.localizedDescription))))
-                await send(.response(.downloadCancelled(instanceId, .init())))
+                await cancelNotifier.notify(send: send)
             }
         }
         .cancellable(id: CancelID.sttDownload(instanceId, modelId), cancelInFlight: true)
@@ -198,7 +307,8 @@ extension WhisperSelectionFeature {
                         instanceId,
                         .init(
                             installedSize: 0,
-                            isValid: false
+                            isValid: false,
+                            isComplete: false
                         )
                     )
                 )
@@ -212,7 +322,6 @@ extension WhisperSelectionFeature {
     ) async throws -> URL {
         var iterator = stream.makeAsyncIterator()
         while let event = await iterator.next() {
-            try Task.checkCancellation()
             switch event {
             case .started:
                 continue
@@ -238,5 +347,16 @@ extension WhisperSelectionFeature {
             code: .unknown,
             message: "Provisioning finished without completion"
         )
+    }
+
+    private static func isCancellationError(_ error: Error) -> Bool {
+        if error is CancellationError {
+            return true
+        }
+        if let urlError = error as? URLError, urlError.code == .cancelled {
+            return true
+        }
+        let nsError = error as NSError
+        return nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled
     }
 }

@@ -30,6 +30,10 @@ actor InstallableResourceRepo {
         return get(cap: cap, kind: kind, resourceID: resourceID)?.getLocalUrl()
     }
 
+    func snapshot(cap: Capability = .stt, kind: ProviderKind = .whisper, resourceID: String) -> InstallableResourceSnapshot? {
+        return get(cap: cap, kind: kind, resourceID: resourceID)?.toSnapshot()
+    }
+
     /// Update existing installable's path/size; create if it doesn't exist
     @discardableResult
     func edit(
@@ -40,6 +44,7 @@ actor InstallableResourceRepo {
     ) -> UUID {
         if let x = get(cap: capability, kind: kind, resourceID: resourceID) {
             x.setLocalPath(url: localPath)
+            x.isComplete = true
             x.refreshSizeFromDisk()
             try? modelContext.save()
             notifyCapabilityObservers(capability: capability)
@@ -63,11 +68,40 @@ actor InstallableResourceRepo {
     ) -> UUID {
         let x = InstallableResource.make(capability: capability, providerKind: kind, resourceID: resourceID)
         x.setLocalPath(url: localPath)
+        x.isComplete = true
         x.refreshSizeFromDisk()
         modelContext.insert(x)
         try? modelContext.save()
         notifyCapabilityObservers(capability: capability)
         return x.id
+    }
+
+    func markIncomplete(
+        capability: Capability,
+        kind: ProviderKind,
+        resourceID: String,
+        localPath: URL? = nil
+    ) {
+        if let x = get(cap: capability, kind: kind, resourceID: resourceID) {
+            if let localPath {
+                x.setLocalPath(url: localPath)
+                x.refreshSizeFromDisk(allowIncomplete: true)
+            }
+            x.isComplete = false
+            x.touch()
+            try? modelContext.save()
+            notifyCapabilityObservers(capability: capability)
+        } else {
+            let x = InstallableResource.make(capability: capability, providerKind: kind, resourceID: resourceID)
+            if let localPath {
+                x.setLocalPath(url: localPath)
+                x.refreshSizeFromDisk(allowIncomplete: true)
+            }
+            x.isComplete = false
+            modelContext.insert(x)
+            try? modelContext.save()
+            notifyCapabilityObservers(capability: capability)
+        }
     }
 
     /// Delete only the local payload (file or directory) for the installable resource and keep the DB row.
@@ -79,11 +113,12 @@ actor InstallableResourceRepo {
         resourceID: String
     ) -> Bool {
         guard let x = get(cap: capability, kind: kind, resourceID: resourceID) else { return false }
-        guard let url = x.getLocalUrl() else { return false }
+        guard let url = x.getLocalUrlForMaintenance() else { return false }
         do {
             try FileManager.default.removeItem(at: url)
             // Recompute size (will become 0) and persist
-            x.refreshSizeFromDisk()
+            x.refreshSizeFromDisk(allowIncomplete: true)
+            x.isComplete = false
             try? modelContext.save()
             notifyCapabilityObservers(capability: capability)
             return true
@@ -103,7 +138,7 @@ actor InstallableResourceRepo {
         removeFiles: Bool = true
     ) -> Bool {
         guard let x = get(cap: capability, kind: kind, resourceID: resourceID) else { return false }
-        if removeFiles, let url = x.getLocalUrl() {
+        if removeFiles, let url = x.getLocalUrlForMaintenance() {
             _ = try? FileManager.default.removeItem(at: url)
         }
         modelContext.delete(x)
@@ -132,7 +167,7 @@ actor InstallableResourceRepo {
             var touchedCapabilities = Set<Capability>()
             for x in all {
                 touchedCapabilities.insert(x.capability)
-                if removeFiles, let url = x.getLocalUrl() {
+                if removeFiles, let url = x.getLocalUrlForMaintenance() {
                     _ = try? FileManager.default.removeItem(at: url)
                 }
                 modelContext.delete(x)
