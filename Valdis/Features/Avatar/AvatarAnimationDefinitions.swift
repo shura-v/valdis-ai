@@ -22,7 +22,7 @@ enum LibraryAnimation: Hashable, Sendable {
     var baseRotationDegrees: SIMD3<Float> {
         switch self {
         case .mixamoStandingIdle:
-            return SIMD3(0, 0, 0)
+            return SIMD3(1, -1, 0)
         case .mixamoBreathingIdle:
             return SIMD3(-5, 6, 0)
         }
@@ -59,14 +59,14 @@ struct AvatarDefaults: Sendable {
 enum AvatarDefaultsCatalog {
     nonisolated static let avatarsByGender: [AvatarGender: [AvatarDefaults]] = [
         .female: [
-//            AvatarDefaults(
-//                name: "f-asian-dress",
-//                smileIdle: 0.2,
-//                smileSpeaking: 0.3,
-//                animations: [
-//                    .idle: .mixamoStandingIdle
-//                ]
-//            ),
+            AvatarDefaults(
+                name: "f-asian-dress",
+                smileIdle: 0.2,
+                smileSpeaking: 0.3,
+                animations: [
+                    .idle: .mixamoStandingIdle
+                ]
+            ),
             AvatarDefaults(
                 name: "f-pink-hair",
                 smileIdle: 0.2,
