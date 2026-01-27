@@ -263,6 +263,8 @@ private extension ServerBackedWebSocketConnection {
             timeout: policy.requestTimeout
         )
 
+        // URLSessionWebSocketTask uses the default max message size (~1 MiB).
+        // Align maximumMessageSize with the server-side limit if/when we customize the session.
         let task = urlSession.webSocketTask(with: request)
         self.task = task
         task.resume()
