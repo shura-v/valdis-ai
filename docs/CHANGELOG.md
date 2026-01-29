@@ -1,3 +1,6 @@
+## 2026-01-29 15:10 – Version bump
+- Bumped marketing version to 1.1.4.
+
 ## 2026-01-23 14:05 – UI copy and tap target tweaks
 - Improved onboarding clarity (payload size limits)
 - Better tap targets for round controls
