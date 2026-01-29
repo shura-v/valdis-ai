@@ -82,7 +82,7 @@ archive-macos:
 		-archivePath $(ARCHIVE_MACOS)
 
 .PHONY: export-macos
-export-macos: archive-macos
+export-macos:
 	test -d $(ARCHIVE_MACOS)
 	rm -rf $(EXPORT_MACOS)
 	# ExportOptions задает method=developer-id и teamID, чтобы получить валидную Developer ID подпись.
@@ -92,7 +92,7 @@ export-macos: archive-macos
 		-exportOptionsPlist $(EXPORT_OPTIONS_MACOS)
 
 .PHONY: dmg-macos
-dmg-macos: export-macos
+dmg-macos:
 	test -d $(EXPORT_MACOS)
 	rm -rf build/dmg-macos
 	rm -f $(DMG_MACOS)
@@ -107,8 +107,15 @@ dmg-macos: export-macos
 		-format UDZO \
 		$(DMG_MACOS)
 
+.PHONY: notarize-dmg-macos
+notarize-dmg-macos:
+	test -f $(DMG_MACOS)
+	xcrun notarytool submit $(DMG_MACOS) --keychain-profile $(NOTARY_PROFILE) --wait
+	xcrun stapler staple $(DMG_MACOS)
+	xcrun stapler validate $(DMG_MACOS)
+
 .PHONY: verify-signature
-verify-signature: dmg-macos
+verify-signature:
 	@test -d $(EXPORT_MACOS)
 	@test -f $(DMG_MACOS)
 	# Проверка подписи .app из export (Developer ID + строгая валидация).
@@ -126,12 +133,10 @@ verify-signature: dmg-macos
 	spctl -a -vv --type exec $(MOUNT_DIR)/$(APP_NAME).app; \
 	hdiutil detach -quiet $(MOUNT_DIR) >/dev/null
 
-.PHONY: notarize-dmg-macos
-notarize-dmg-macos: dmg-macos
-	test -f $(DMG_MACOS)
-	xcrun notarytool submit $(DMG_MACOS) --keychain-profile $(NOTARY_PROFILE) --wait
-	xcrun stapler staple $(DMG_MACOS)
-	xcrun stapler validate $(DMG_MACOS)
-
 .PHONY: release
-release: notarize-dmg-macos verify-signature
+release:
+	$(MAKE) archive-macos
+	$(MAKE) export-macos
+	$(MAKE) dmg-macos
+	$(MAKE) notarize-dmg-macos
+	$(MAKE) verify-signature
