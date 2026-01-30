@@ -43,6 +43,8 @@ extension StorageClient {
                 edit: { _ in },
                 delete: { _ in false },
                 localURL: { _, _, _ in nil },
+                snapshot: { _, _, _ in nil },
+                markIncomplete: { _, _, _, _ in },
                 observe: { _, _ in AsyncStream { $0.finish() } }
             ),
             conversations: .init(

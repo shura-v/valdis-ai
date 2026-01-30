@@ -59,8 +59,21 @@ final class OverflowRetryTests: XCTestCase {
             label: "Apple",
             baseURL: ""
         )
+        let sessionState = SessionState(
+            capability: .llm,
+            provider: provider,
+            phase: .connected,
+            failure: nil
+        )
+        let request = InferenceRequest(
+            session: sessionState,
+            conversationId: UUID(),
+            model: "model",
+            params: nil
+        )
 
         let systemPrompts = await runner.makeSystemPrompts(
+            request: request,
             provider: provider,
             mode: .text,
             params: nil
@@ -108,8 +121,21 @@ final class OverflowRetryTests: XCTestCase {
             label: "Apple",
             baseURL: ""
         )
+        let sessionState = SessionState(
+            capability: .llm,
+            provider: provider,
+            phase: .connected,
+            failure: nil
+        )
+        let request = InferenceRequest(
+            session: sessionState,
+            conversationId: UUID(),
+            model: "model",
+            params: nil
+        )
 
         let systemPrompts = await runner.makeSystemPrompts(
+            request: request,
             provider: provider,
             mode: .text,
             params: nil
