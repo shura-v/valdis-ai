@@ -163,7 +163,7 @@ struct MainView: View {
             #endif
 
             if appSettingsStore.withState(\.isDebugLoggingEffective) {
-                ToolbarItem(placement: .secondaryAction) {
+                ToolbarItem(placement: .principal) {
                     copyLogsButton
                 }
             }

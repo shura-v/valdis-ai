@@ -333,7 +333,7 @@ struct WhisperSelectionFeature {
                 if progress.isActive { state.errorMessage = nil }
                 return .none
 
-            case let .failed(_, error):
+            case .failed:
                 state.isLoadingSupport = false
                 state.errorMessage = "An error occurred while downloading."
                 if state.isDownloading {
