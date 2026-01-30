@@ -1,3 +1,8 @@
+## 2026-01-30 05:25 – Server-backed language and test updates
+- Added `language_code` to server-backed inference events and centralized language fallback for Mac-hosted inference.
+- Updated Whisper and installables tests to reflect current selection and provisioning behavior.
+- Cleaned up setup error handling expectations and documentation copy.
+
 ## 2026-01-29 15:10 – Version bump
 - Bumped marketing version to 1.1.4.
 
