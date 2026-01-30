@@ -15,6 +15,7 @@ struct InferenceRequest: Equatable, Sendable {
     var replyToMessageID: UUID?
     var history: [MessageSnapshot]
     var promptMode: PromptMode
+    var languageCode: String?
 
     init(
         session: SessionState,
@@ -25,7 +26,8 @@ struct InferenceRequest: Equatable, Sendable {
         responseID: UUID? = nil,
         replyToMessageID: UUID? = nil,
         history: [MessageSnapshot] = [],
-        promptMode: PromptMode = .text
+        promptMode: PromptMode = .text,
+        languageCode: String? = nil
     ) {
         self.session = session
         self.conversationId = conversationId
@@ -36,6 +38,7 @@ struct InferenceRequest: Equatable, Sendable {
         self.replyToMessageID = replyToMessageID
         self.history = history
         self.promptMode = promptMode
+        self.languageCode = languageCode
     }
 }
 
@@ -236,7 +239,7 @@ extension InferenceRunner {
         guard let config = promptConfigResolver(request.session.provider, request.params) else {
             return nil
         }
-        let language = await languageResolver()
+        let language = await resolvedPromptLanguage(for: request)
         return await promptOrchestrator.makeEnvelope(
             mode: mode,
             language: language,
@@ -245,6 +248,13 @@ extension InferenceRunner {
             config: config,
             provider: request.session.provider
         )
+    }
+
+    func resolvedPromptLanguage(for request: InferenceRequest) async -> String {
+        if let languageCode = request.languageCode?.nonEmpty {
+            return languageCode
+        }
+        return await languageResolver()
     }
 
     func promptAssemblyMode(for session: SessionState) -> PromptAssemblyMode {

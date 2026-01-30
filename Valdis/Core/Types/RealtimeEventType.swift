@@ -199,19 +199,22 @@ struct ConversationItemsCreateEvent: RealtimeEvent {
         let model: String
         let params: LLMParams?
         let prompt_mode: PromptMode?
+        let language_code: String?
 
         init(
             response_id: UUID,
             reply_to: UUID?,
             model: String,
             params: LLMParams?,
-            prompt_mode: PromptMode? = nil
+            prompt_mode: PromptMode? = nil,
+            language_code: String? = nil
         ) {
             self.response_id = response_id
             self.reply_to = reply_to
             self.model = model
             self.params = params
             self.prompt_mode = prompt_mode
+            self.language_code = language_code
         }
     }
 
@@ -286,6 +289,7 @@ struct ConversationResponseCreateEvent: RealtimeEvent {
     let model: String
     let params: LLMParams?
     let prompt_mode: PromptMode?
+    let language_code: String?
 
     init(
         request_id: UUID,
@@ -294,7 +298,8 @@ struct ConversationResponseCreateEvent: RealtimeEvent {
         response_id: UUID,
         model: String,
         params: LLMParams?,
-        prompt_mode: PromptMode? = nil
+        prompt_mode: PromptMode? = nil,
+        language_code: String? = nil
     ) {
         self.request_id = request_id
         self.conversation_id = conversation_id
@@ -303,6 +308,7 @@ struct ConversationResponseCreateEvent: RealtimeEvent {
         self.model = model
         self.params = params
         self.prompt_mode = prompt_mode
+        self.language_code = language_code
     }
 }
 
