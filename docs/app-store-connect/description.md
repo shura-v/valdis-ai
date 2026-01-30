@@ -6,6 +6,7 @@ At home, chat in text or voice — with your Mac doing the heavy lifting (local 
 You can also send images in chat — pick from Photos, the camera, files, or paste/drag-and-drop. Valdis passes images to supported multimodal models so you can ask about what you see.
 
 When you step outside, switch to Walk & Talk for hands-free voice.
+By default, Valdis on iPhone uses your Mac as the backend (local Ollama) when it’s available.
 On a plane or without internet, use Apple’s on-device model (Foundation Models) on supported Apple Intelligence devices.
 Back online, switch back to your Mac — or to a cloud provider you choose — and keep going without resetting.
 
