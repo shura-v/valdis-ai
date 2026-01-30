@@ -72,7 +72,8 @@ extension InferenceRunner {
             params: request.params,
             history: request.history,
             promptEnvelope: promptEnvelope,
-            promptMode: request.promptMode
+            promptMode: request.promptMode,
+            languageCode: request.languageCode
         )
         return try await inferenceSessions.runInference(
             InferenceCommand(sessionState: currentState, request: inferenceRequest)
@@ -99,6 +100,7 @@ extension InferenceRunner {
                 tokenizer: .noOp
             )
         let baseSystemPrompts = await makeSystemPrompts(
+            request: request,
             provider: request.session.provider,
             mode: request.promptMode,
             params: request.params

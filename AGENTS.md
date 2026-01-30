@@ -5,7 +5,8 @@
 ---
 
 ## Global (applies to all agents)
-- **Prefer simpler solutions.** If the user suggests a complex approach, look for a simpler, more elegant variant and propose it. Avoid speculative "for the future" abstractions; the project is pre-MVP and breaking changes without migrations are acceptable.
+- **Prefer simpler solutions.** If the user suggests a complex approach, look for a simpler, more elegant variant and propose it. Avoid speculative "for the future" abstractions.
+- **Production compatibility.** The app is in production; preserve backward compatibility and avoid breaking changes without explicit migration or approval.
 - **No gold-plating.** Every edit must serve the current task directly. Do not introduce extra layers “just in case”; unnecessary patterns slow us down and hide bugs.
 - **No implicit caches.** Never add caching or reuse short-circuits (skipping work because “we already have data”) unless the user explicitly asks for it; prefer re-running the flow even if it costs extra work.
 - Never pull legacy APIs or temporary adapters into new architecture work; build against the target entities and mark legacy touchpoints for removal.
