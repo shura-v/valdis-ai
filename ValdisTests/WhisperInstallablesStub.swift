@@ -14,6 +14,8 @@ enum WhisperInstallablesStub {
                 try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
                 return root
             },
+            snapshot: { _, _, _ in nil },
+            markIncomplete: { _, _, _, _ in },
             observe: { _, _ in AsyncStream { $0.finish() } }
         )
     }
