@@ -42,7 +42,7 @@ extension SelectionBootstrapper {
         _ = await storage.providerInstances.create(
             capability: .llm,
             providerKind: .openAICompatible,
-            label: "Grok",
+            label: "xAI (Grok)",
             baseURL: ProviderDefaults.LLM.OpenAICompatible.grokBaseURL,
             authKind: AuthKind.bearer,
             params: grokParams

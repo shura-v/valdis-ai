@@ -506,7 +506,7 @@ extension CapabilitySetupView {
             case "grok":
                 SetupFooterText("Grok is ready. Just add your API key to start chatting.")
                 SetupFooterLink(
-                    title: "Get a Grok API key",
+                    title: "Get an xAI API key",
                     url: URL(string: "https://docs.x.ai/docs/tutorial")!
                 )
             default:
