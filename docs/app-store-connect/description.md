@@ -30,3 +30,8 @@ LOCAL-FIRST & NO TELEMETRY
 CLOUD (BRING YOUR OWN KEY)
 Use cloud providers with your own API key — only if you choose to use them.
 Supports OpenAI, xAI (Grok), OpenRouter, DeepSeek, and Anthropic (Claude).
+
+WHAT’S NEW (VERSION 1.1.5)
+• Server‑backed responses now follow your iPhone language setting.
+• Whisper setup and provisioning checks refined.
+• Stability and text polish.
