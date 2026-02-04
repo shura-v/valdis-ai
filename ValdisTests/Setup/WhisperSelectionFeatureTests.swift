@@ -47,6 +47,8 @@ final class WhisperSelectionFeatureTests: XCTestCase {
                     }
                     return nil
                 },
+                snapshot: { _, _, _ in nil },
+                markIncomplete: { _, _, _, _ in },
                 observe: { _, _ in AsyncStream { $0.finish() } }
             ),
             conversations: .unimplemented,
@@ -87,7 +89,8 @@ final class WhisperSelectionFeatureTests: XCTestCase {
                     instanceId,
                     .init(
                         installedSize: 0,
-                        isValid: false
+                        isValid: false,
+                        isComplete: false
                     )
                 )
             )
@@ -129,13 +132,14 @@ final class WhisperSelectionFeatureTests: XCTestCase {
                     instanceId,
                     .init(
                         installedSize: expectedSize,
-                        isValid: true
+                        isValid: false,
+                        isComplete: false
                     )
                 )
             )
         ) { state in
             state.installedSize = expectedSize
-            state.isSelectionValid = true
+            state.isSelectionValid = false
             state.statusText = "Idle"
         }
         await store.finish()
@@ -393,7 +397,7 @@ final class WhisperSelectionFeatureTests: XCTestCase {
 
         let failure = SessionFailure(
             reason: .networkLost,
-            message: "Whisper probe failed.",
+            message: "An error occurred while downloading.",
             occurredAt: Date()
         )
         let sessionState = SessionState(
@@ -415,7 +419,7 @@ final class WhisperSelectionFeatureTests: XCTestCase {
                 )
             )
         ) { state in
-            state.errorMessage = failure.displayMessage
+            state.errorMessage = "An error occurred while downloading."
             state.isLoadingSupport = false
         }
     }

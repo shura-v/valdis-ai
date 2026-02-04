@@ -16,7 +16,8 @@ extension ChatConversationFeature {
             localMessageFacet,
             serverBackedMessageFacet,
             messages,
-            uuid
+            uuid,
+            appSettings
         ] send in
             var pendingItems = items
             let requestedCount = items.count
@@ -142,6 +143,9 @@ extension ChatConversationFeature {
                 await send(._flushDeferred(conversationId))
                 return
             }
+            let languageCode = await MainActor.run {
+                appSettings().withState { $0.languageCode }
+            }
             let submitRequest = ServerBackedMessageSubmitRequest(
                 provider: provider,
                 conversationID: conversationId,
@@ -150,7 +154,8 @@ extension ChatConversationFeature {
                 items: pendingItems,
                 model: selection?.resourceID ?? "",
                 params: selection?.params,
-                promptMode: promptMode
+                promptMode: promptMode,
+                languageCode: languageCode
             )
             do {
                 sendLogger.info(

@@ -95,7 +95,8 @@ final class RealtimeRoutes: @unchecked Sendable {
             replyTo: event.reply_to,
             requestID: event.request_id,
             responseID: event.response_id,
-            promptMode: promptMode
+            promptMode: promptMode,
+            languageCode: event.language_code
         )
 
         do {
@@ -631,7 +632,8 @@ final class RealtimeRoutes: @unchecked Sendable {
             replyTo: envelope.reply_to,
             requestID: event.request_id,
             responseID: envelope.response_id,
-            promptMode: promptMode
+            promptMode: promptMode,
+            languageCode: envelope.language_code
         )
 
         do {

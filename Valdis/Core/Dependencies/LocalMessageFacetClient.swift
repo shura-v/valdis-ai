@@ -14,6 +14,7 @@ struct LocalMessageRequest: Sendable, Equatable {
     var responseID: UUID?
     var promptMode: PromptMode
     var isEdit: Bool
+    var languageCode: String?
 
     init(
         session: SessionState? = nil,
@@ -26,7 +27,8 @@ struct LocalMessageRequest: Sendable, Equatable {
         requestID: UUID? = nil,
         responseID: UUID? = nil,
         promptMode: PromptMode = .text,
-        isEdit: Bool = false
+        isEdit: Bool = false,
+        languageCode: String? = nil
     ) {
         self.session = session
         self.conversationID = conversationID
@@ -39,6 +41,7 @@ struct LocalMessageRequest: Sendable, Equatable {
         self.responseID = responseID
         self.promptMode = promptMode
         self.isEdit = isEdit
+        self.languageCode = languageCode
     }
 }
 
