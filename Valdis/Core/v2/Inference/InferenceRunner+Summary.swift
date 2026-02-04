@@ -82,6 +82,7 @@ extension InferenceRunner {
             summarizerSystemPrompts = instructions.map { PromptChunk(role: .system, content: $0) }
         } else {
             summarizerSystemPrompts = await makeSystemPrompts(
+                request: request,
                 provider: request.session.provider,
                 mode: request.promptMode,
                 params: request.params
@@ -126,6 +127,7 @@ extension InferenceRunner {
         )
 
         let systemPrompts = await makeSystemPrompts(
+            request: request,
             provider: request.session.provider,
             mode: request.promptMode,
             params: request.params
@@ -165,6 +167,7 @@ extension InferenceRunner {
         let summaryText = summaryEntry.element.text
 
         let baseSystemPrompts = await makeSystemPrompts(
+            request: request,
             provider: request.session.provider,
             mode: request.promptMode,
             params: request.params
@@ -296,6 +299,7 @@ extension InferenceRunner {
         }
 
         guard let baseSystemPrompts = await makeSystemPrompts(
+            request: request,
             provider: request.session.provider,
             mode: request.promptMode,
             params: request.params
@@ -340,7 +344,8 @@ extension InferenceRunner {
             params: request.params,
             history: [summarySnapshot, latestUser],
             promptEnvelope: promptEnvelope,
-            promptMode: request.promptMode
+            promptMode: request.promptMode,
+            languageCode: request.languageCode
         )
 
         return try? await inferenceSessions.runInference(
@@ -510,7 +515,8 @@ extension InferenceRunner {
             params: request.params,
             history: adjustedSnapshots,
             promptEnvelope: envelope,
-            promptMode: request.promptMode
+            promptMode: request.promptMode,
+            languageCode: request.languageCode
         )
 
         let metadata: Logger.Metadata = [
@@ -601,7 +607,7 @@ extension InferenceRunner {
             maxPromptTokens: contextWindow,
             tokenizer: tokenizerOverride ?? config.tokenizer
         )
-        let language = await languageResolver()
+        let language = await resolvedPromptLanguage(for: request)
 
         var adjustedSnapshots = request.history
         if dropLastHistoryEntry {

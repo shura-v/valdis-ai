@@ -104,10 +104,10 @@ final class WhisperSttCapabilityTests: XCTestCase {
             variant: nil,
             metadata: ["useBackgroundSession": .bool(true)]
         )
-        let stream = provisioning.downloadModel(request)
-        var iterator = stream.makeAsyncIterator()
+        let handle = provisioning.downloadModel(request)
+        var iterator = handle.stream.makeAsyncIterator()
 
-        let started = await iterator.next()
+        let started: ProvisionEvent? = await iterator.next()
         XCTAssertEqual(started, .started)
 
         if case let .progress(progress)? = await iterator.next() {

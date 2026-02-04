@@ -5,7 +5,8 @@
 ---
 
 ## Global (applies to all agents)
-- **Prefer simpler solutions.** If the user suggests a complex approach, look for a simpler, more elegant variant and propose it. Avoid speculative "for the future" abstractions; the project is pre-MVP and breaking changes without migrations are acceptable.
+- **Prefer simpler solutions.** If the user suggests a complex approach, look for a simpler, more elegant variant and propose it. Avoid speculative "for the future" abstractions.
+- **Production compatibility.** The app is in production; preserve backward compatibility and avoid breaking changes without explicit migration or approval.
 - **No gold-plating.** Every edit must serve the current task directly. Do not introduce extra layers “just in case”; unnecessary patterns slow us down and hide bugs.
 - **No implicit caches.** Never add caching or reuse short-circuits (skipping work because “we already have data”) unless the user explicitly asks for it; prefer re-running the flow even if it costs extra work.
 - Never pull legacy APIs or temporary adapters into new architecture work; build against the target entities and mark legacy touchpoints for removal.
@@ -144,6 +145,7 @@ final class SessionOrchestrator {
 - **Incremental guardrail:** перед началом миграции проговаривай с пользователем границы шага. Не выполняй широкие рефакторинги “по цепочке”, если чеклист требует поэтапного включения. Сначала зафиксируй минимальный инкремент (scope, затрагиваемые подпункты), затем действуй в его рамках и синхронизируй дальнейшие шаги отдельно.
 - **Code review etiquette:** после ревью обсуждай замечания, прежде чем вносить правки. Не начинай фиксы “с места в карьер” — сначала уточни намерение (особенно если поведение могло быть ожидаемым) и жди явного “поправь” от пользователя.
 - **Commit policy:** не создавай коммиты по собственной инициативе. Держи изменения в рабочем дереве, пока пользователь явно не попросит “коммитим”. Перед коммитом обязательно обнови changelog и актуальные чекбоксы в задаче.
+- **Release meaning:** когда пользователь просит “сделать релиз”, это означает: взять все новые записи из `docs/CHANGELOG.md`, определить текущую версию из проекта, и добавить в `docs/whats-new.md` только пользовательские изменения (без внутренней/технической информации).
 - **Commit messages:** использовать Conventional Commits (например, `feat: ...`, `fix: ...`, `chore: ...`).
 - **Large blast-radius edits:** если изменение требует массового обновления тестов/контрактов или затрагивает общие зависимости, обязательно обсуди подход с пользователем до начала работ.
 - For full detail and rationale, see `docs/codestyle.md`.

@@ -482,7 +482,8 @@ extension ChatConversationFeature {
                 chatSelection,
                 uuid,
                 promptMode,
-                providerSnapshot
+                providerSnapshot,
+                appSettings
             ] send in
                 if isServerBacked {
                     do {
@@ -500,12 +501,16 @@ extension ChatConversationFeature {
                             await send(._editRequestFailed("Missing model selection"))
                             return
                         }
+                        let languageCode = await MainActor.run {
+                            appSettings().withState { $0.languageCode }
+                        }
                         let responseEnvelope = ConversationItemsCreateEvent.ResponseEnvelope(
                             response_id: uuid.next(),
                             reply_to: messageId,
                             model: model,
                             params: selectionContext.selection?.params,
-                            prompt_mode: promptMode
+                            prompt_mode: promptMode,
+                            language_code: languageCode
                         )
                         let request = ServerBackedMessageEditRequest(
                             conversationID: conversationId,

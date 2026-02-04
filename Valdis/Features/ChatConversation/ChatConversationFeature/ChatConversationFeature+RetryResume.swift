@@ -106,7 +106,8 @@ extension ChatConversationFeature {
             uuid,
             providerSnapshot,
             isSessionConnected,
-            conversationId
+            conversationId,
+            appSettings
         ] send in
             if providerSnapshot.requiresConnection && isSessionConnected == false {
                 return
@@ -152,6 +153,9 @@ extension ChatConversationFeature {
                 let requestID = uuid.next()
                 let responseID = uuid.next()
 
+                let languageCode = await MainActor.run {
+                    appSettings().withState { $0.languageCode }
+                }
                 let resumeRequest = ServerBackedResponseResumeRequest(
                     provider: provider,
                     conversationID: conversationId,
@@ -160,7 +164,8 @@ extension ChatConversationFeature {
                     model: selection?.resourceID ?? "",
                     params: selection?.params,
                     replyTo: nil,
-                    promptMode: promptMode
+                    promptMode: promptMode,
+                    languageCode: languageCode
                 )
 
                 try await serverBackedMessageFacet.resumeResponse(resumeRequest)

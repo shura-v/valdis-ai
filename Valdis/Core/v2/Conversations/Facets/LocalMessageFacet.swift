@@ -483,7 +483,8 @@ private extension LocalMessageFacet {
                 responseID: enrichedRequest.responseID,
                 replyToMessageID: enrichedRequest.replyTo ?? enrichedRequest.items.last?.id ?? enrichedRequest.requestID,
                 history: history,
-                promptMode: enrichedRequest.promptMode
+                promptMode: enrichedRequest.promptMode,
+                languageCode: enrichedRequest.languageCode
             )
             latestRequests[conversationId] = inferenceRequest
             try await inferenceRunner.run(inferenceRequest)

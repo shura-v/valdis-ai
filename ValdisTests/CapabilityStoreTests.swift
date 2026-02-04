@@ -128,6 +128,7 @@ final class CapabilityStoreTests: XCTestCase {
                 resourceID: "small",
                 localPath: "/tmp/whisper-small.bin",
                 sizeBytes: 512,
+                isComplete: true,
                 updatedAt: .now
             ),
             InstallableResourceSnapshot(
@@ -137,6 +138,7 @@ final class CapabilityStoreTests: XCTestCase {
                 resourceID: "medium",
                 localPath: "/tmp/whisper-medium.bin",
                 sizeBytes: 1024,
+                isComplete: true,
                 updatedAt: .now
             )
         ]

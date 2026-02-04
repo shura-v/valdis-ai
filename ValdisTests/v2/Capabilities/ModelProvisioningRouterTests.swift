@@ -82,26 +82,30 @@ private final class StubProvisioning: ModelProvisioning {
     var ensureCalled: Bool { ensureCalledBox.get() }
     var pullCalled: Bool { pullCalledBox.get() }
 
-    func downloadModel(_ request: ModelProvisioningRequest) -> AsyncStream<ProvisionEvent> {
+    func downloadModel(_ request: ModelProvisioningRequest) -> ModelProvisioningHandle {
         downloadCalledBox.set(true)
         return .empty()
     }
 
-    func ensureModelAvailable(_ request: ModelProvisioningRequest) -> AsyncStream<ProvisionEvent> {
+    func ensureModelAvailable(_ request: ModelProvisioningRequest) -> ModelProvisioningHandle {
         ensureCalledBox.set(true)
         return .empty()
     }
 
-    func pullModel(_ request: ModelProvisioningRequest) -> AsyncStream<ProvisionEvent> {
+    func pullModel(_ request: ModelProvisioningRequest) -> ModelProvisioningHandle {
         pullCalledBox.set(true)
         return .empty()
     }
 }
 
-private extension AsyncStream where Element == ProvisionEvent {
-    static func empty() -> AsyncStream<ProvisionEvent> {
-        AsyncStream { continuation in
+private extension ModelProvisioningHandle {
+    static func empty() -> ModelProvisioningHandle {
+        let stream = AsyncStream<ProvisionEvent> { continuation in
             continuation.finish()
         }
+        return ModelProvisioningHandle(
+            stream: stream,
+            cancel: {}
+        )
     }
 }

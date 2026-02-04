@@ -198,7 +198,8 @@ extension ServerBackedMessageFacet {
             items: request.items,
             modelID: request.model,
             params: request.params,
-            promptMode: request.promptMode
+            promptMode: request.promptMode,
+            languageCode: request.languageCode
         )
 
         let inferenceTask: Task<LlmResponseResult, Error>
@@ -322,7 +323,8 @@ extension ServerBackedMessageFacet {
             replyToMessageID: request.replyTo,
             modelID: request.model,
             params: request.params,
-            promptMode: request.promptMode
+            promptMode: request.promptMode,
+            languageCode: request.languageCode
         )
 
         logger.info(
@@ -356,7 +358,8 @@ extension ServerBackedMessageFacet {
             items: [],
             model: request.model,
             params: request.params,
-            promptMode: request.promptMode
+            promptMode: request.promptMode,
+            languageCode: request.languageCode
         )
         observeInferenceResult(task: inferenceTask, request: trackingRequest)
     }
