@@ -1,7 +1,7 @@
 Valdis is an AI companion that keeps one conversation going across your Mac and iPhone — at home, on a walk, and offline.
 Valdis is built natively for macOS and iOS — no Electron, no fake web UI.
 
-At home, chat in text or voice — with your Mac doing the heavy lifting (local Ollama by default).
+At home, chat in text or voice — with your Mac doing the heavy lifting (local Ollama by default, with LM Studio as a local-first alternative).
 When you step outside, switch to Walk & Talk for hands-free voice.
 On a plane or without internet, use Apple’s on-device model (Foundation Models) on supported Apple Intelligence devices.
 Back online, switch back to your Mac — or to a cloud provider you choose — and keep going without resetting.
@@ -24,7 +24,7 @@ Requires Apple Intelligence to be enabled in Settings.
 MAC-POWERED INFERENCE
 
 Run bigger models on your Mac and talk to them from your iPhone:
-- macOS runs local Ollama by default
+- macOS runs local Ollama by default (LM Studio is also supported!)
 - Your iPhone can use your Mac for inference while you’re out
 
 CLOUD (BRING YOUR OWN KEY)
@@ -44,4 +44,3 @@ LOCAL FIRST
 - Your Mac app can act as your backend (and sync host) when your iPhone uses it as the provider.
 - Cloud providers are opt-in and used for inference only.
 - Zero telemetry: no analytics, no crash reporting.
-- Your conversations stay on your devices by default.

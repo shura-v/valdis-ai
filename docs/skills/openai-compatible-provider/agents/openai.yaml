@@ -1,0 +1,3 @@
+interface:
+  display_name: "OpenAI-Compatible Provider"
+  short_description: "Onboard OpenAI-compatible LLM providers in valdis-swift"

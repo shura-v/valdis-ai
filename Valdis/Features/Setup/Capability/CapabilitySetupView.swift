@@ -509,6 +509,10 @@ extension CapabilitySetupView {
                     title: "Get an xAI API key",
                     url: URL(string: "https://docs.x.ai/docs/tutorial")!
                 )
+            case "lmstudio":
+                SetupFooterText("Start LM Studio local service using either option:")
+                SetupFooterText("Option 1: Run `lms server start` in command line.")
+                SetupFooterText("Option 2: App Settings -> Settings -> Developer -> Local LLM Service (headless) -> Enable Local LLM Service.")
             default:
                 EmptyView()
             }

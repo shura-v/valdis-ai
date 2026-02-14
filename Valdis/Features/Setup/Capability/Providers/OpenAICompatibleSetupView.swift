@@ -20,19 +20,47 @@ struct OpenAICompatibleSetupView: View {
 
     var body: some View {
         VStack(spacing: 16) {
+            if store.openAICompatibleKind.lowercased() == "lmstudio" {
+                baseURLField
+            }
             apiKeyField
             actionRow
         }
     }
 
+    private var baseURLField: some View {
+        TextField(
+            "LM Studio base URL",
+            text: Binding(
+                get: { store.baseURL },
+                set: { store.send(.setBaseURL($0)) }
+            )
+        )
+        .submitLabel(.go)
+        #if !os(macOS)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled(true)
+            .keyboardType(.URL)
+            .textContentType(.URL)
+        #endif
+        .onSubmit { store.send(.submit) }
+    }
+
     private var apiKeyField: some View {
-        SecureField("API key", text: bearerBinding)
+        SecureField(apiFieldTitle, text: bearerBinding)
             .privacySensitive()
             #if !os(macOS)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled(true)
             #endif
             .onSubmit { store.send(.submit) }
+    }
+
+    private var apiFieldTitle: String {
+        if store.openAICompatibleKind.lowercased() == "lmstudio" {
+            return "Bearer (optional)"
+        }
+        return "API key"
     }
 
     private var actionRow: some View {

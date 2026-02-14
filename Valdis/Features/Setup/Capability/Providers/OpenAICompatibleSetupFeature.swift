@@ -44,6 +44,7 @@ struct OpenAICompatibleSetupFeature {
     enum Action: Equatable {
         case reset
         case loadInitial(InitialPayload)
+        case setBaseURL(String)
         case setBearer(String)
         case updateMaxPromptTokens(Int)
         case submit
@@ -81,11 +82,17 @@ struct OpenAICompatibleSetupFeature {
             state.instanceId = payload.instanceId
             state.providerKind = payload.providerKind
             state.openAICompatibleKind = payload.openAICompatibleKind.nonEmpty ?? "openai"
-            state.baseURL = state.configBaseURL
+            state.baseURL = payload.baseURL.nonEmpty ?? state.configBaseURL
             state.keychainRef = payload.keychainRef
             state.hasStoredSecret = payload.hasStoredSecret
             state.maxPromptTokens = Self.sanitizeMaxPromptTokens(payload.maxPromptTokens)
             return .cancel(id: CancelID.configure)
+
+        case let .setBaseURL(raw):
+            if state.baseURL != raw {
+                state.baseURL = raw
+            }
+            return .none
 
         case let .setBearer(raw):
             let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -104,12 +111,28 @@ struct OpenAICompatibleSetupFeature {
 
             state.isSubmitting = true
 
-            let normalizedBaseURL = state.configBaseURL.normalizedURL(defaultScheme: "https")
             let kind = state.openAICompatibleKind.nonEmpty ?? "openai"
+            let usesOptionalBearer = kind == "lmstudio"
+            let resolvedAuthKind: AuthKind
+            if usesOptionalBearer, state.bearer.isEmpty, state.hasStoredSecret == false {
+                resolvedAuthKind = .none
+            } else {
+                resolvedAuthKind = .bearer
+            }
+            let normalizedBaseURL: String
+            if kind == "lmstudio" {
+                normalizedBaseURL = state.baseURL.normalizedURL(defaultScheme: "http")
+            } else {
+                normalizedBaseURL = state.configBaseURL.normalizedURL(defaultScheme: "https")
+            }
+            state.baseURL = normalizedBaseURL
             let promptTokens = Self.sanitizeMaxPromptTokens(state.maxPromptTokens)
+            let hasStoredSecret = state.hasStoredSecret
 
             let secret: String?
-            if state.bearer.isEmpty {
+            if usesOptionalBearer, resolvedAuthKind == .none {
+                secret = ""
+            } else if state.bearer.isEmpty {
                 secret = state.hasStoredSecret ? nil : ""
             } else {
                 secret = state.bearer
@@ -125,6 +148,9 @@ struct OpenAICompatibleSetupFeature {
                 providerKind,
                 normalizedBaseURL,
                 kind,
+                resolvedAuthKind,
+                usesOptionalBearer,
+                hasStoredSecret,
                 secret,
                 storageClient,
                 secretsClient,
@@ -133,14 +159,26 @@ struct OpenAICompatibleSetupFeature {
             ] send in
                 let currentSnapshot = await storageClient.providerInstances.snapshot(instanceId)
                 let shouldUpdateSecret = secret.map { $0.isEmpty == false } ?? false
+                let shouldClearSecret = usesOptionalBearer &&
+                    resolvedAuthKind == .none &&
+                    (hasStoredSecret || (currentSnapshot?.keychainRef.isEmpty == false))
                 var params = currentSnapshot?.params ?? ProviderInstanceParams()
                 params.openAICompatibleKind = kind
 
                 let shouldUpdateProvider = currentSnapshot == nil ||
                     currentSnapshot?.baseURL != normalizedBaseURL ||
+                    currentSnapshot?.authKind != resolvedAuthKind ||
+                    shouldClearSecret ||
                     shouldUpdateSecret ||
                     currentSnapshot?.params != params
-                let secretArgument = shouldUpdateSecret ? secret : nil
+                let secretArgument: String?
+                if shouldClearSecret {
+                    secretArgument = ""
+                } else if shouldUpdateSecret {
+                    secretArgument = secret
+                } else {
+                    secretArgument = nil
+                }
 
                 if shouldUpdateProvider {
                     logger.info(
@@ -154,7 +192,7 @@ struct OpenAICompatibleSetupFeature {
                         StorageProviderInstanceEdit(
                             id: instanceId,
                             baseURL: normalizedBaseURL,
-                            authKind: .bearer,
+                            authKind: resolvedAuthKind,
                             secret: secretArgument,
                             secretSynchronizable: nil,
                             params: params
@@ -222,6 +260,8 @@ struct OpenAICompatibleSetupFeature {
                 let hasSecret: Bool
                 if let secretArgument {
                     hasSecret = !secretArgument.isEmpty
+                } else if resolvedAuthKind == .none {
+                    hasSecret = false
                 } else {
                     hasSecret = await secretsClient.hasSecret(resolvedKeychainRef)
                 }
@@ -235,7 +275,7 @@ struct OpenAICompatibleSetupFeature {
                                 baseURL: resolvedBaseURL,
                                 keychainRef: resolvedKeychainRef,
                                 hasStoredSecret: hasSecret,
-                                authKind: .bearer,
+                                authKind: resolvedAuthKind,
                                 openAICompatibleKind: params.openAICompatibleKind ?? "openai",
                                 maxPromptTokens: promptTokens
                             )

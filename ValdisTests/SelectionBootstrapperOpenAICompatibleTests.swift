@@ -21,6 +21,7 @@ final class SelectionBootstrapperOpenAICompatibleTests: XCTestCase {
         XCTAssertTrue(kinds.contains("openrouter"))
         XCTAssertTrue(kinds.contains("deepseek"))
         XCTAssertTrue(kinds.contains("grok"))
+        XCTAssertTrue(kinds.contains("lmstudio"))
 
         let deepSeek = openAICompatible.first { $0.params.openAICompatibleKind?.lowercased() == "deepseek" }
         XCTAssertEqual(deepSeek?.baseURL, ProviderDefaults.LLM.OpenAICompatible.deepSeekBaseURL)
@@ -29,6 +30,10 @@ final class SelectionBootstrapperOpenAICompatibleTests: XCTestCase {
         let grok = openAICompatible.first { $0.params.openAICompatibleKind?.lowercased() == "grok" }
         XCTAssertEqual(grok?.baseURL, ProviderDefaults.LLM.OpenAICompatible.grokBaseURL)
         XCTAssertEqual(grok?.authKind, .bearer)
+
+        let lmStudio = openAICompatible.first { $0.params.openAICompatibleKind?.lowercased() == "lmstudio" }
+        XCTAssertEqual(lmStudio?.baseURL, ProviderDefaults.LLM.OpenAICompatible.lmStudioBaseURL)
+        XCTAssertEqual(lmStudio?.authKind, .bearer)
     }
 
     func testParsingOptionsForOpenAICompatibleProviders() {
@@ -36,6 +41,7 @@ final class SelectionBootstrapperOpenAICompatibleTests: XCTestCase {
         XCTAssertEqual(OpenAICompatibleLlmCapability.parsingOptions(for: "openrouter"), .relaxed)
         XCTAssertEqual(OpenAICompatibleLlmCapability.parsingOptions(for: "deepseek"), .relaxed)
         XCTAssertEqual(OpenAICompatibleLlmCapability.parsingOptions(for: "grok"), .relaxed)
+        XCTAssertEqual(OpenAICompatibleLlmCapability.parsingOptions(for: "lmstudio"), .relaxed)
     }
 
     func testAnthropicSeedCreated() async throws {

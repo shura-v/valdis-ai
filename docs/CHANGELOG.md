@@ -1,3 +1,10 @@
+## 2026-02-14 17:02 – LM Studio openai-compatible support
+- Added LM Studio as an OpenAI-compatible provider with default `http://localhost:1234/v1` seeding and setup visibility.
+- Enabled LM Studio-specific editable base URL in setup, optional bearer auth, and footer guidance for local service startup.
+- Updated capability/session auth behavior so LM Studio can run without credentials while other HTTP providers keep credential requirements.
+- Added and updated tests for provider seeding, setup state handling, parsing behavior, and session skip rules.
+- Updated App Store description copy to mention LM Studio as a local-first inference option.
+
 ## 2026-01-30 05:25 – Server-backed language and test updates
 - Added `language_code` to server-backed inference events and centralized language fallback for Mac-hosted inference.
 - Updated Whisper and installables tests to reflect current selection and provisioning behavior.

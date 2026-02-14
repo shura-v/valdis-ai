@@ -103,6 +103,10 @@ extension CapabilitySessionRegistry {
         if provider.kind == .ollama, provider.baseURL.nonEmpty == nil {
             return "ollama provider has no endpoint"
         }
+        let openAICompatibleKind = provider.params.openAICompatibleKind?.lowercased()
+        if provider.kind == .openAICompatible, openAICompatibleKind == "lmstudio" {
+            return nil
+        }
         let resolvedAuth = (try? provider.authCredentials.resolved(using: .live)) ?? .none
         if (provider.kind == .openAICompatible || provider.kind == .anthropic), resolvedAuth == .none {
             return "HTTP provider has no credentials"
