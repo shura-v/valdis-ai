@@ -513,6 +513,10 @@ extension CapabilitySetupView {
                 SetupFooterText("Start LM Studio local service using either option:")
                 SetupFooterText("Option 1: Run `lms server start` in command line.")
                 SetupFooterText("Option 2: App Settings -> Settings -> Developer -> Local LLM Service (headless) -> Enable Local LLM Service.")
+                SetupFooterLink(
+                    title: "Download LM Studio",
+                    url: URL(string: "https://lmstudio.ai/download")!
+                )
             default:
                 EmptyView()
             }
