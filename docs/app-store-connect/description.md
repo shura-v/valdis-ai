@@ -44,4 +44,3 @@ LOCAL FIRST
 - Your Mac app can act as your backend (and sync host) when your iPhone uses it as the provider.
 - Cloud providers are opt-in and used for inference only.
 - Zero telemetry: no analytics, no crash reporting.
-- Your conversations stay on your devices by default.
