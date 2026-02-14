@@ -135,6 +135,44 @@ final class LocalMessageFacetTests: XCTestCase {
         XCTAssertEqual(recorded.first?.promptMode, .voice)
     }
 
+    func testSubmitPropagatesVoiceGenderHint() async throws {
+        let storage = try Valdis.Storage.makeInMemoryTestStorage()
+        let conversationRepo = storage.conversations
+        let messageRepo = storage.messages
+        let eventEmitter = TestEventEmitter()
+        let runner = InferenceRunnerStub()
+        let runtimeStore = ConversationRuntimeStore()
+        let provider = makeProviderSnapshot()
+        let session = makeSessionState(provider: provider)
+        let facet = LocalMessageFacet(
+            conversationRepo: conversationRepo,
+            messageRepo: messageRepo,
+            inferenceRunner: runner,
+            eventEmitter: eventEmitter,
+            runtimeStore: runtimeStore,
+            dateProvider: DateProvider(now: { localFacetFixedDate }),
+            inferenceSessions: makeInferenceSessionsStub(session: session)
+        )
+
+        let conversationID = UUID()
+        let messageID = UUID()
+        let request = LocalMessageRequest(
+            session: session,
+            conversationID: conversationID,
+            items: [.init(text: "Hint", id: messageID)],
+            model: "gemma",
+            params: nil,
+            source: .ui,
+            voiceGenderHint: .female
+        )
+
+        try await facet.submit(request)
+
+        let recorded = await runner.recordedRequests()
+        XCTAssertEqual(recorded.count, 1)
+        XCTAssertEqual(recorded.first?.voiceGenderHint, .female)
+    }
+
     func testIngestPersistsMessagesWithoutRunningInference() async throws {
         let storage = try Valdis.Storage.makeInMemoryTestStorage()
         let conversationRepo = storage.conversations
@@ -382,7 +420,7 @@ final class LocalMessageFacetTests: XCTestCase {
         XCTAssertEqual(recorded.first?.session, session)
     }
 
-    func testEditUsesHistoryFromCheckpointToEditedMessage() async throws {
+    func testEditStartResponseUsesUnifiedNonDeletedHistory() async throws {
         let storage = try Valdis.Storage.makeInMemoryTestStorage()
         let conversationRepo = storage.conversations
         let messageRepo = storage.messages
@@ -465,6 +503,10 @@ final class LocalMessageFacetTests: XCTestCase {
             updatedAt: localFacetFixedDate.addingTimeInterval(4)
         )
         try await messageRepo.upsert(laterAssistant)
+        _ = try await messageRepo.markDeletedAfter(
+            reference: editedUser,
+            updatedAt: localFacetFixedDate.addingTimeInterval(5)
+        )
 
         let request = LocalMessageRequest(
             session: session,
@@ -475,8 +517,7 @@ final class LocalMessageFacetTests: XCTestCase {
             source: .ui,
             replyTo: editedUserId,
             requestID: UUID(),
-            responseID: UUID(),
-            isEdit: true
+            responseID: UUID()
         )
 
         try await facet.startResponse(request)
@@ -485,7 +526,7 @@ final class LocalMessageFacetTests: XCTestCase {
         XCTAssertEqual(recorded.count, 1)
         XCTAssertEqual(
             recorded.first?.history.map(\.text),
-            ["SUMMARY_BEFORE", "edited user text"]
+            ["u0", "a0", "SUMMARY_BEFORE", "edited user text"]
         )
         XCTAssertEqual(recorded.first?.replyToMessageID, editedUserId)
     }

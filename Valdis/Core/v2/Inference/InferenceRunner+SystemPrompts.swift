@@ -9,11 +9,39 @@ extension InferenceRunner {
     ) async -> [PromptChunk]? {
         guard promptConfigResolver(provider, params) != nil else { return nil }
         let language = await resolvedPromptLanguage(for: request)
-        return promptOrchestrator.makeSystemPrompts(
+        var prompts = promptOrchestrator.makeSystemPrompts(
             mode: mode,
             language: language,
             userCustomPrompt: params?.userCustomPrompt,
             provider: provider
         )
+        if let genderInstruction = promptVoiceGenderInstruction(for: request, mode: mode, provider: provider) {
+            prompts.append(PromptChunk(role: .system, content: genderInstruction))
+        }
+        return prompts
+    }
+
+    private func promptVoiceGenderInstruction(
+        for request: InferenceRequest,
+        mode: PromptMode,
+        provider: ProviderSnapshot?
+    ) -> String? {
+        guard mode == .text || mode == .voice else { return nil }
+        guard provider?.kind != .apple else { return nil }
+        guard let resolved = request.voiceGenderHint?.normalizedForInference else { return nil }
+        switch resolved {
+        case .female:
+            return """
+            Follow this strictly in this reply: speak in a feminine voice style.
+            When the language has grammatical gender, use feminine self-reference and agreement consistently.
+            Example: "Я сказала, что готова."
+            """
+        case .male, .unknown:
+            return """
+            Follow this strictly in this reply: speak in a masculine voice style.
+            When the language has grammatical gender, use masculine self-reference and agreement consistently.
+            Example: "Я сказал, что готов."
+            """
+        }
     }
 }

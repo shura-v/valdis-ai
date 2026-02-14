@@ -345,7 +345,8 @@ extension InferenceRunner {
             history: [summarySnapshot, latestUser],
             promptEnvelope: promptEnvelope,
             promptMode: request.promptMode,
-            languageCode: request.languageCode
+            languageCode: request.languageCode,
+            voiceGenderHint: request.voiceGenderHint
         )
 
         return try? await inferenceSessions.runInference(
@@ -516,7 +517,8 @@ extension InferenceRunner {
             history: adjustedSnapshots,
             promptEnvelope: envelope,
             promptMode: request.promptMode,
-            languageCode: request.languageCode
+            languageCode: request.languageCode,
+            voiceGenderHint: request.voiceGenderHint
         )
 
         let metadata: Logger.Metadata = [

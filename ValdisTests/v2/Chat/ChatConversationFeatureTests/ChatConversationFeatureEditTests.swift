@@ -73,6 +73,7 @@ final class ChatConversationFeatureEditTests: XCTestCase {
             $0.serverBackedMessageFacet = serverFacet
             $0.localMessageFacet = .testValue
             $0.chatSettings = .testValue
+            $0.capabilitySessions = .noop
             $0.promptTemplates = .testValue
             $0.tokenCounter = .testValue
             $0.uuid = IdGenerator {
@@ -183,6 +184,7 @@ final class ChatConversationFeatureEditTests: XCTestCase {
             $0.chatSettings = .testValue
             $0.serverBackedMessageFacet = .testValue
             $0.localMessageFacet = localFacet
+            $0.capabilitySessions = .noop
             $0.promptTemplates = .testValue
             $0.tokenCounter = .testValue
             $0.uuid = IdGenerator {
@@ -223,7 +225,6 @@ final class ChatConversationFeatureEditTests: XCTestCase {
         XCTAssertEqual(capturedStarts.first?.replyTo, messageID)
         XCTAssertEqual(capturedStarts.first?.requestID, responseRequestID)
         XCTAssertEqual(capturedStarts.first?.responseID, responseID)
-        XCTAssertEqual(capturedStarts.first?.isEdit, true)
         XCTAssertEqual(capturedStarts.first?.promptMode, .text)
         XCTAssertEqual(capturedStarts.first?.model, selection.resourceID)
     }
@@ -301,6 +302,7 @@ final class ChatConversationFeatureEditTests: XCTestCase {
             $0.serverBackedMessageFacet = serverFacet
             $0.localMessageFacet = .testValue
             $0.chatSettings = .testValue
+            $0.capabilitySessions = .noop
             $0.promptTemplates = .testValue
             $0.tokenCounter = .testValue
             $0.uuid = IdGenerator {

@@ -264,6 +264,8 @@ extension ChatConversationFeature {
                 .run { [
                     chatSettings,
                     chatSelection,
+                    capabilitySessions,
+                    capabilityStore,
                     localMessageFacet,
                     timestamp,
                     serverBackedMessageFacet,
@@ -300,6 +302,10 @@ extension ChatConversationFeature {
 
                     let selection = selectionContext.selection
                     let authority = provider.conversationAuthority
+                    let voiceGenderHint = await resolveVoiceGenderHint(
+                        capabilityStore: capabilityStore,
+                        capabilitySessions: capabilitySessions
+                    )
 
                     if authority.isServerBacked {
                         let stageRequest = ServerBackedMessageStageRequest(
@@ -400,7 +406,8 @@ extension ChatConversationFeature {
                         replyTo: messageId,
                         requestID: requestID,
                         responseID: responseID,
-                        promptMode: promptMode
+                        promptMode: promptMode,
+                        voiceGenderHint: voiceGenderHint
                     )
 
                     do {
@@ -428,7 +435,8 @@ extension ChatConversationFeature {
                             replyTo: messageId,
                             requestID: requestID,
                             responseID: responseID,
-                            promptMode: promptMode
+                            promptMode: promptMode,
+                            voiceGenderHint: voiceGenderHint
                         )
                         try await localMessageFacet.startResponse(responseRequest)
                         sendLogger.info(
@@ -480,11 +488,17 @@ extension ChatConversationFeature {
                 requestId,
                 localMessageFacet,
                 chatSelection,
+                capabilitySessions,
+                capabilityStore,
                 uuid,
                 promptMode,
                 providerSnapshot,
                 appSettings
             ] send in
+                let voiceGenderHint = await resolveVoiceGenderHint(
+                    capabilityStore: capabilityStore,
+                    capabilitySessions: capabilitySessions
+                )
                 if isServerBacked {
                     do {
                         let selectionContext = await chatSelection.llmContext()
@@ -510,7 +524,8 @@ extension ChatConversationFeature {
                             model: model,
                             params: selectionContext.selection?.params,
                             prompt_mode: promptMode,
-                            language_code: languageCode
+                            language_code: languageCode,
+                            voice_gender_hint: voiceGenderHint
                         )
                         let request = ServerBackedMessageEditRequest(
                             conversationID: conversationId,
@@ -574,7 +589,7 @@ extension ChatConversationFeature {
                     requestID: uuid.next(),
                     responseID: uuid.next(),
                     promptMode: promptMode,
-                    isEdit: true
+                    voiceGenderHint: voiceGenderHint
                 )
                 do {
                     try await localMessageFacet.startResponse(responseRequest)

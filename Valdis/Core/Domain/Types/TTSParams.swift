@@ -24,6 +24,15 @@ extension TTSVoiceGender {
             return .unknown
         }
     }
+
+    var normalizedForInference: TTSVoiceGender {
+        switch self {
+        case .female:
+            return .female
+        case .male, .unknown:
+            return .male
+        }
+    }
 }
 
 struct TTSVoice: Codable, Equatable, Sendable {
