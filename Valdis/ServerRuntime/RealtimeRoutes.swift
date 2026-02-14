@@ -96,7 +96,8 @@ final class RealtimeRoutes: @unchecked Sendable {
             requestID: event.request_id,
             responseID: event.response_id,
             promptMode: promptMode,
-            languageCode: event.language_code
+            languageCode: event.language_code,
+            voiceGenderHint: event.voice_gender_hint
         )
 
         do {
@@ -497,7 +498,8 @@ final class RealtimeRoutes: @unchecked Sendable {
             source: .realtime,
             requestID: resolvedEvent.request_id,
             responseID: nil,
-            promptMode: resolvedEvent.create_response?.prompt_mode ?? .text
+            promptMode: resolvedEvent.create_response?.prompt_mode ?? .text,
+            voiceGenderHint: resolvedEvent.create_response?.voice_gender_hint
         )
 
         do {
@@ -633,7 +635,8 @@ final class RealtimeRoutes: @unchecked Sendable {
             requestID: event.request_id,
             responseID: envelope.response_id,
             promptMode: promptMode,
-            languageCode: envelope.language_code
+            languageCode: envelope.language_code,
+            voiceGenderHint: envelope.voice_gender_hint
         )
 
         do {

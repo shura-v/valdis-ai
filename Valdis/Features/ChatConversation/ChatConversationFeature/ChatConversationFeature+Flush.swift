@@ -13,6 +13,8 @@ extension ChatConversationFeature {
         guard items.isEmpty == false else { return .none }
         return .run { [
             chatSelection,
+            capabilitySessions,
+            capabilityStore,
             localMessageFacet,
             serverBackedMessageFacet,
             messages,
@@ -55,6 +57,10 @@ extension ChatConversationFeature {
                 return
             }
             let selection = selectionContext.selection
+            let voiceGenderHint = await resolveVoiceGenderHint(
+                capabilityStore: capabilityStore,
+                capabilitySessions: capabilitySessions
+            )
             let requestID = pendingItems.first?.id ?? uuid.next()
             let responseID = uuid.next()
             let batchMessageIDs = pendingItems
@@ -78,7 +84,8 @@ extension ChatConversationFeature {
                     items: pendingItems,
                     params: selection?.params,
                     source: .ui,
-                    promptMode: promptMode
+                    promptMode: promptMode,
+                    voiceGenderHint: voiceGenderHint
                 )
 
                 do {
@@ -100,7 +107,8 @@ extension ChatConversationFeature {
                         replyTo: pendingItems.last?.id,
                         requestID: requestID,
                         responseID: responseID,
-                        promptMode: promptMode
+                        promptMode: promptMode,
+                        voiceGenderHint: voiceGenderHint
                     )
                     let messageIds = pendingItems.map(\.id)
                     await send(
@@ -155,7 +163,8 @@ extension ChatConversationFeature {
                 model: selection?.resourceID ?? "",
                 params: selection?.params,
                 promptMode: promptMode,
-                languageCode: languageCode
+                languageCode: languageCode,
+                voiceGenderHint: voiceGenderHint
             )
             do {
                 sendLogger.info(

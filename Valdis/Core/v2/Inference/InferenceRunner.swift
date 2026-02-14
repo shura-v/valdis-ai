@@ -16,6 +16,7 @@ struct InferenceRequest: Equatable, Sendable {
     var history: [MessageSnapshot]
     var promptMode: PromptMode
     var languageCode: String?
+    var voiceGenderHint: TTSVoiceGender?
 
     init(
         session: SessionState,
@@ -27,7 +28,8 @@ struct InferenceRequest: Equatable, Sendable {
         replyToMessageID: UUID? = nil,
         history: [MessageSnapshot] = [],
         promptMode: PromptMode = .text,
-        languageCode: String? = nil
+        languageCode: String? = nil,
+        voiceGenderHint: TTSVoiceGender? = nil
     ) {
         self.session = session
         self.conversationId = conversationId
@@ -39,6 +41,7 @@ struct InferenceRequest: Equatable, Sendable {
         self.history = history
         self.promptMode = promptMode
         self.languageCode = languageCode
+        self.voiceGenderHint = voiceGenderHint
     }
 }
 

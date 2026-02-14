@@ -181,6 +181,37 @@ final class RealtimeRoutesTests: XCTestCase {
         XCTAssertEqual(started.first?.promptMode, .voice)
     }
 
+    func testHandleConversationItemsCreatePassesVoiceGenderHintFromEnvelope() async throws {
+        let system = try await makeSystem()
+        let clientId = UUID()
+        let conversationId = UUID()
+        let messageId = UUID()
+        let requestId = UUID()
+        let responseId = UUID()
+
+        let envelope = ConversationItemsCreateEvent.ResponseEnvelope(
+            response_id: responseId,
+            reply_to: messageId,
+            model: "llama",
+            params: nil,
+            prompt_mode: .voice,
+            voice_gender_hint: .female
+        )
+        let event = ConversationItemsCreateEvent(
+            request_id: requestId,
+            conversation_id: conversationId,
+            items: [.init(text: "Hello", id: messageId)],
+            create_response: envelope
+        )
+
+        await system.selection.setProvider(kind: .ollama)
+        await system.routes.handleConversationItemsCreate(event, clientId: clientId)
+
+        let started = await system.facet.recordedStartRequests()
+        XCTAssertEqual(started.count, 1)
+        XCTAssertEqual(started.first?.voiceGenderHint, .female)
+    }
+
     func testHandleConversationResponseCreateDelegatesToLocalFacetStart() async throws {
         let system = try await makeSystem()
         let clientId = UUID()
@@ -232,6 +263,32 @@ final class RealtimeRoutesTests: XCTestCase {
         let started = await system.facet.recordedStartRequests()
         XCTAssertEqual(started.count, 1)
         XCTAssertEqual(started.first?.promptMode, .voice)
+    }
+
+    func testHandleConversationResponseCreatePassesVoiceGenderHint() async throws {
+        let system = try await makeSystem()
+        let clientId = UUID()
+        let conversationId = UUID()
+        let requestId = UUID()
+        let responseId = UUID()
+
+        let event = ConversationResponseCreateEvent(
+            request_id: requestId,
+            conversation_id: conversationId,
+            reply_to: UUID(),
+            response_id: responseId,
+            model: "llama",
+            params: nil,
+            prompt_mode: .voice,
+            voice_gender_hint: .female
+        )
+
+        await system.selection.setProvider(kind: .ollama)
+        await system.routes.handleConversationResponseCreate(event, clientId: clientId)
+
+        let started = await system.facet.recordedStartRequests()
+        XCTAssertEqual(started.count, 1)
+        XCTAssertEqual(started.first?.voiceGenderHint, .female)
     }
 
     func testHandleConversationResponseCreateAttachesSessionState() async throws {
