@@ -155,17 +155,18 @@ private struct ChatAvatarControls: View {
 
     var micButton: some View {
         Button(action: onToggleRecording) {
+            let isPulsating = (isRecording || isStarting) && !isAssistantSpeaking
             Image(systemName: micButtonIcon)
                 .accessibilityHidden(true)
-                .listeningPulse(isActive: isRecording || isStarting)
+                .listeningPulse(isActive: isPulsating)
         }
         .buttonStyle(
             CircleButtonStyle(
                 color: isBusy
                     ? .gray.opacity(0.6)
-                    : isAssistantSpeaking
-                        ? .orange
-                        : isRecording ? .red : .blue
+                    : isRecording
+                        ? .red
+                        : .blue
             )
         )
         .disabled(isBusy)
@@ -193,7 +194,7 @@ private struct ChatAvatarControls: View {
         }
         .buttonStyle(
             CircleButtonStyle(
-                color: isEnabled ? .orange : .gray.opacity(0.6),
+                color: isEnabled ? .gray.opacity(0.6) : .gray.opacity(0.6),
                 iconColor: isEnabled ? .white : .white.opacity(0.2)
             )
         )
@@ -208,7 +209,7 @@ private struct ChatAvatarControls: View {
         }
         .buttonStyle(
             CircleButtonStyle(
-                color: .yellow,
+                color: .orange,
                 iconColor: .white
             )
         )
@@ -221,7 +222,7 @@ private struct ChatAvatarControls: View {
                 .accessibilityHidden(true)
         }
         .buttonStyle(
-            CircleButtonStyle(color: .gray.opacity(0.6))
+            CircleButtonStyle(color: .clear)
         )
         .accessibilityLabel("Cancel")
     }
