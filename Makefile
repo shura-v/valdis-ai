@@ -112,7 +112,7 @@ dmg-macos:
 .PHONY: notarize-dmg-macos
 notarize-dmg-macos:
 	test -f $(DMG_MACOS)
-	xcrun notarytool submit $(DMG_MACOS) --keychain-profile $(NOTARY_PROFILE) --wait
+	xcrun notarytool submit $(DMG_MACOS) --keychain-profile $(NOTARY_PROFILE) --wait --timeout 2h
 	xcrun stapler staple $(DMG_MACOS)
 	xcrun stapler validate $(DMG_MACOS)
 
