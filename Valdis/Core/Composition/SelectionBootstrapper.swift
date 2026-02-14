@@ -37,6 +37,7 @@ actor SelectionBootstrapper {
         let hasOpenRouterSeed = existingOpenAICompatible.contains { $0.params.openAICompatibleKind?.lowercased() == "openrouter" }
         let hasDeepSeekSeed = existingOpenAICompatible.contains { $0.params.openAICompatibleKind?.lowercased() == "deepseek" }
         let hasGrokSeed = existingOpenAICompatible.contains { $0.params.openAICompatibleKind?.lowercased() == "grok" }
+        let hasLMStudioSeed = existingOpenAICompatible.contains { $0.params.openAICompatibleKind?.lowercased() == "lmstudio" }
         let hasAnthropicSeed = existing.contains { $0.kind == .anthropic }
         #if os(macOS)
             let requiredKinds: [ProviderKind] = [.ollama, .apple, .serverBacked]
@@ -90,6 +91,9 @@ actor SelectionBootstrapper {
         }
         if hasGrokSeed == false {
             await createGrokSeed(storage: storage)
+        }
+        if hasLMStudioSeed == false {
+            await createLMStudioSeed(storage: storage)
         }
         if hasAnthropicSeed == false {
             await createAnthropicSeed(storage: storage)

@@ -49,10 +49,17 @@ extension OpenAICompatibleLlmCapability {
 
     func displayNamesForModels(kind: String, usesRelaxedParsing: Bool) async -> [String: String?] {
         guard usesRelaxedParsing else { return [:] }
-        guard
-            let token = try? resolvedToken(),
-            let fetched = try? await fetchModelsWithNames(token: token, kind: kind)
-        else {
+        let token: String
+        do {
+            guard let resolved = try resolvedToken(for: kind), resolved.isEmpty == false else {
+                return [:]
+            }
+            token = resolved
+        } catch {
+            return [:]
+        }
+
+        guard let fetched = try? await fetchModelsWithNames(token: token, kind: kind) else {
             return [:]
         }
         return Dictionary(
@@ -64,7 +71,7 @@ extension OpenAICompatibleLlmCapability {
     }
 
     func performGrokListModels(kind: String) async throws -> [LlmModel] {
-        let token = try resolvedToken()
+        let token = try requiredToken(for: kind)
         let url = try modelsURL(kind: kind)
 
         var request = URLRequest(url: url)

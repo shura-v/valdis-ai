@@ -305,7 +305,6 @@ extension OpenAICompatibleLlmCapability {
 
 extension OpenAICompatibleLlmCapability {
     func makeClient() throws -> OpenAI {
-        let token = try resolvedToken()
         guard let components = URLComponents(string: snapshot.baseURL), let host = components.host else {
             throw URLError(.badURL)
         }
@@ -315,6 +314,7 @@ extension OpenAICompatibleLlmCapability {
               kindRaw.isEmpty == false else {
             throw ProviderError.operationFailed("Missing OpenAI-compatible provider kind")
         }
+        let token = try resolvedToken(for: kindRaw)
         let basePath = URLComponents(string: snapshot.baseURL)?.path.nonEmpty ?? "/"
 
         var headers: [String: String] = [:]
@@ -364,9 +364,21 @@ extension OpenAICompatibleLlmCapability {
         kind.lowercased() == "openai" ? [] : .relaxed
     }
 
-    func resolvedToken() throws -> String {
+    func resolvedToken(for kind: String) throws -> String? {
         let resolvedAuth = try snapshot.authCredentials.resolved(using: keychain)
-        guard case let .bearer(token) = resolvedAuth else {
+        if case let .bearer(token) = resolvedAuth {
+            return token
+        }
+        if kind.lowercased() == "lmstudio" {
+            return nil
+        }
+        throw ProviderError.operationFailed("Missing API key")
+    }
+}
+
+extension OpenAICompatibleLlmCapability {
+    func requiredToken(for kind: String) throws -> String {
+        guard let token = try resolvedToken(for: kind) else {
             throw ProviderError.operationFailed("Missing API key")
         }
         return token
