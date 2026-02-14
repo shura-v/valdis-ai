@@ -1,3 +1,9 @@
+### v1.2.2 (2026-02-14)
+
+- Assistant replies now better match the selected TTS voice gender.
+- Improved reliability when regenerating a reply after editing a user message.
+- Better compatibility with some OpenRouter providers that omit timestamp fields in successful responses.
+
 ### v1.2.1 (2026-02-14)
 
 - Added LM Studio as a local-first provider (OpenAI-compatible) with default local endpoint support.

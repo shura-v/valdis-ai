@@ -18,6 +18,8 @@ extension ChatConversationFeature {
         return .run { [
             messages,
             chatSelection,
+            capabilitySessions,
+            capabilityStore,
             localMessageFacet,
             uuid,
             providerSnapshot,
@@ -55,6 +57,10 @@ extension ChatConversationFeature {
                 }
 
                 let selection = selectionContext.selection
+                let voiceGenderHint = await resolveVoiceGenderHint(
+                    capabilityStore: capabilityStore,
+                    capabilitySessions: capabilitySessions
+                )
                 let requestID = uuid.next()
                 let responseID = uuid.next()
 
@@ -67,7 +73,8 @@ extension ChatConversationFeature {
                     replyTo: replyTo,
                     requestID: requestID,
                     responseID: responseID,
-                    promptMode: promptMode
+                    promptMode: promptMode,
+                    voiceGenderHint: voiceGenderHint
                 )
 
                 try await localMessageFacet.startResponse(request)
@@ -102,6 +109,8 @@ extension ChatConversationFeature {
             messages,
             conversations,
             chatSelection,
+            capabilitySessions,
+            capabilityStore,
             serverBackedMessageFacet,
             uuid,
             providerSnapshot,
@@ -150,6 +159,10 @@ extension ChatConversationFeature {
                 }
 
                 let selection = selectionContext.selection
+                let voiceGenderHint = await resolveVoiceGenderHint(
+                    capabilityStore: capabilityStore,
+                    capabilitySessions: capabilitySessions
+                )
                 let requestID = uuid.next()
                 let responseID = uuid.next()
 
@@ -165,7 +178,8 @@ extension ChatConversationFeature {
                     params: selection?.params,
                     replyTo: nil,
                     promptMode: promptMode,
-                    languageCode: languageCode
+                    languageCode: languageCode,
+                    voiceGenderHint: voiceGenderHint
                 )
 
                 try await serverBackedMessageFacet.resumeResponse(resumeRequest)

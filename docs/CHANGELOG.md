@@ -1,3 +1,8 @@
+## 2026-02-14 21:17 – Gender-aware inference prompt
+- Added voice-gender hint propagation from TTS selection through local/server-backed chat request paths into inference prompt assembly.
+- Unified edit replay to use the same inference flow as normal sends and removed edit-specific `isEdit` request plumbing.
+- Kept OpenRouter compatibility patch for successful responses missing `created`, and expanded tests for local facets, realtime routing, and prompt assembly behavior.
+
 ## 2026-02-14 17:02 – LM Studio openai-compatible support
 - Added LM Studio as an OpenAI-compatible provider with default `http://localhost:1234/v1` seeding and setup visibility.
 - Enabled LM Studio-specific editable base URL in setup, optional bearer auth, and footer guidance for local service startup.

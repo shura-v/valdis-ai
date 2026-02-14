@@ -21,5 +21,6 @@ struct SetupFooterText: View {
         #else
             .font(.system(size: 13))
         #endif
+            .textSelection(.enabled)
     }
 }

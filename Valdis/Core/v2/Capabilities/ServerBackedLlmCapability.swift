@@ -375,7 +375,8 @@ private extension ServerBackedLlmCapability {
             model: request.modelID,
             params: request.params,
             prompt_mode: request.promptMode,
-            language_code: request.languageCode
+            language_code: request.languageCode,
+            voice_gender_hint: request.voiceGenderHint
         )
 
         let itemsEvent = ConversationItemsCreateEvent(
@@ -404,7 +405,8 @@ private extension ServerBackedLlmCapability {
             model: request.modelID,
             params: request.params,
             prompt_mode: request.promptMode,
-            language_code: request.languageCode
+            language_code: request.languageCode,
+            voice_gender_hint: request.voiceGenderHint
         )
 
         try await sendCommand(

@@ -40,6 +40,7 @@ struct ServerBackedMessageSubmitRequest: Sendable, Equatable {
     var params: LLMParams?
     var promptMode: PromptMode
     var languageCode: String?
+    var voiceGenderHint: TTSVoiceGender?
 
     init(
         provider: ProviderSnapshot,
@@ -50,7 +51,8 @@ struct ServerBackedMessageSubmitRequest: Sendable, Equatable {
         model: String,
         params: LLMParams?,
         promptMode: PromptMode = .text,
-        languageCode: String? = nil
+        languageCode: String? = nil,
+        voiceGenderHint: TTSVoiceGender? = nil
     ) {
         self.provider = provider
         self.conversationID = conversationID
@@ -61,6 +63,7 @@ struct ServerBackedMessageSubmitRequest: Sendable, Equatable {
         self.params = params
         self.promptMode = promptMode
         self.languageCode = languageCode
+        self.voiceGenderHint = voiceGenderHint
     }
 }
 
@@ -82,6 +85,7 @@ struct ServerBackedResponseResumeRequest: Sendable, Equatable {
     var replyTo: UUID?
     var promptMode: PromptMode
     var languageCode: String?
+    var voiceGenderHint: TTSVoiceGender?
 
     init(
         provider: ProviderSnapshot,
@@ -92,7 +96,8 @@ struct ServerBackedResponseResumeRequest: Sendable, Equatable {
         params: LLMParams?,
         replyTo: UUID?,
         promptMode: PromptMode = .text,
-        languageCode: String? = nil
+        languageCode: String? = nil,
+        voiceGenderHint: TTSVoiceGender? = nil
     ) {
         self.provider = provider
         self.conversationID = conversationID
@@ -103,6 +108,7 @@ struct ServerBackedResponseResumeRequest: Sendable, Equatable {
         self.replyTo = replyTo
         self.promptMode = promptMode
         self.languageCode = languageCode
+        self.voiceGenderHint = voiceGenderHint
     }
 }
 
