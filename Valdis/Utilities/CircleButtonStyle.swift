@@ -21,10 +21,10 @@ struct CircleButtonStyle: ButtonStyle {
     var width: CGFloat {
         switch size {
         case .large:
-            #if os(macOS)
-                return 48
+            #if os(iOS)
+                return 60
             #else
-                return 64
+                return 42
             #endif
         case .small:
             #if os(iOS)
@@ -67,10 +67,9 @@ struct CircleButtonStyle: ButtonStyle {
     }
 }
 
-
-private extension View {
+extension View {
     @ViewBuilder
-    func material(_ material: Material?) -> some View {
+    fileprivate func material(_ material: Material?) -> some View {
         if let material {
             self.background(material)
         } else {
