@@ -127,6 +127,41 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         XCTAssertTrue(invocations.isEmpty)
     }
 
+    func testLMStudioDoesNotSkipWhenCredentialsMissing() async throws {
+        let llmRecorder = InvocationRecorder<ProviderSnapshot>()
+        let sessionRegistry = CapabilitySessionStateRegistry()
+        let providerStore = ProviderSnapshotStore()
+
+        let registry = CapabilitySessionRegistry(
+            sessionRegistry: sessionRegistry,
+            llmFactory: LlmCapabilityFactory { snapshot in
+                await llmRecorder.record(snapshot)
+                return (TestLlmCapability(), nil)
+            },
+            sttFactory: .unsupported,
+            ttsFactory: .unsupported,
+            policy: SessionPolicy(),
+            providerInstances: .test(store: providerStore),
+            storageSelections: .noop
+        )
+
+        let llmSelection = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .openAICompatible,
+            label: "LM Studio",
+            baseURL: ProviderDefaults.LLM.OpenAICompatible.lmStudioBaseURL,
+            authKind: .none,
+            keychainRef: "",
+            credentials: nil,
+            updatedAt: Date(timeIntervalSince1970: 0),
+            params: ProviderInstanceParams(openAICompatibleKind: "lmstudio")
+        )
+
+        try await registry.ensureLlmConnection(snapshot: llmSelection)
+        await assertRecorderCount(llmRecorder, equals: 1)
+    }
+
     func testAnthropicSkippedWhenMissingCredentials() async throws {
         let llmRecorder = InvocationRecorder<ProviderSnapshot>()
         let sessionRegistry = CapabilitySessionStateRegistry()
