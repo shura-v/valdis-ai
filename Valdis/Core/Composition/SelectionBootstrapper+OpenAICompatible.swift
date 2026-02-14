@@ -48,4 +48,16 @@ extension SelectionBootstrapper {
             params: grokParams
         )
     }
+
+    func createLMStudioSeed(storage: Storage) async {
+        let lmStudioParams = ProviderInstanceParams(openAICompatibleKind: "lmstudio")
+        _ = await storage.providerInstances.create(
+            capability: .llm,
+            providerKind: .openAICompatible,
+            label: "LM Studio",
+            baseURL: ProviderDefaults.LLM.OpenAICompatible.lmStudioBaseURL,
+            authKind: AuthKind.bearer,
+            params: lmStudioParams
+        )
+    }
 }
