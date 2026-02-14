@@ -139,7 +139,8 @@ extension InferenceRunner {
             history: request.history,
             promptEnvelope: promptEnvelope,
             promptMode: request.promptMode,
-            languageCode: request.languageCode
+            languageCode: request.languageCode,
+            voiceGenderHint: request.voiceGenderHint
         )
 
         let summaryText: String

@@ -13,8 +13,8 @@ struct LocalMessageRequest: Sendable, Equatable {
     var requestID: UUID?
     var responseID: UUID?
     var promptMode: PromptMode
-    var isEdit: Bool
     var languageCode: String?
+    var voiceGenderHint: TTSVoiceGender?
 
     init(
         session: SessionState? = nil,
@@ -27,8 +27,8 @@ struct LocalMessageRequest: Sendable, Equatable {
         requestID: UUID? = nil,
         responseID: UUID? = nil,
         promptMode: PromptMode = .text,
-        isEdit: Bool = false,
-        languageCode: String? = nil
+        languageCode: String? = nil,
+        voiceGenderHint: TTSVoiceGender? = nil
     ) {
         self.session = session
         self.conversationID = conversationID
@@ -40,8 +40,8 @@ struct LocalMessageRequest: Sendable, Equatable {
         self.requestID = requestID
         self.responseID = responseID
         self.promptMode = promptMode
-        self.isEdit = isEdit
         self.languageCode = languageCode
+        self.voiceGenderHint = voiceGenderHint
     }
 }
 

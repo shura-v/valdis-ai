@@ -164,6 +164,7 @@ struct ChatConversationFeature {
     @Dependency(\.promptTemplates) var promptTemplates
     @Dependency(\.tokenCounter) var tokenCounter
     @Dependency(\.appSettings) var appSettings
+    @Dependency(\.capabilityStoreDependency) var capabilityStore
 
     enum CancelID: Hashable {
         case sessionStream
