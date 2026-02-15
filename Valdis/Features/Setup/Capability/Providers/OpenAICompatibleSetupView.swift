@@ -58,7 +58,7 @@ struct OpenAICompatibleSetupView: View {
 
     private var apiFieldTitle: String {
         if store.openAICompatibleKind.lowercased() == "lmstudio" {
-            return "Bearer (optional)"
+            return "API Token (optional)"
         }
         return "API key"
     }

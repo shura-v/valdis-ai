@@ -1,3 +1,6 @@
+## 2026-02-16 01:28 – LM Studio token label
+- Renamed LM Studio setup secret field label from `Bearer (optional)` to `API Token (optional)` in OpenAI-compatible setup UI.
+
 ## 2026-02-14 21:17 – Gender-aware inference prompt
 - Added voice-gender hint propagation from TTS selection through local/server-backed chat request paths into inference prompt assembly.
 - Unified edit replay to use the same inference flow as normal sends and removed edit-specific `isEdit` request plumbing.
