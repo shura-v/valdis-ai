@@ -78,6 +78,7 @@ extension ChatConversationFeatureHistoryTests {
         } withDependencies: {
             $0.chatSelection = selectionClient
             $0.chatSettings = .testValue
+            $0.capabilitySessions = .noop
             $0.serverBackedMessageFacet = .testValue
             $0.messages = messagesClient
             $0.storageClient = emptyStorageClient()
@@ -228,6 +229,7 @@ extension ChatConversationFeatureHistoryTests {
         } withDependencies: {
             $0.chatSelection = selectionClient
             $0.chatSettings = .testValue
+            $0.capabilitySessions = .noop
             $0.serverBackedMessageFacet = .testValue
             $0.messages = messagesClient
             $0.storageClient = storageClient
@@ -366,6 +368,7 @@ extension ChatConversationFeatureHistoryTests {
             ChatConversationFeature()
         } withDependencies: {
             $0.chatSettings = .testValue
+            $0.capabilitySessions = .noop
             $0.chatSelection = selectionClient
             $0.localMessageFacet = .testValue
             $0.serverBackedMessageFacet = serverFacet
@@ -543,6 +546,7 @@ extension ChatConversationFeatureHistoryTests {
             ChatConversationFeature()
         } withDependencies: {
             $0.chatSettings = .testValue
+            $0.capabilitySessions = .noop
             $0.chatSelection = selectionClient
             $0.localMessageFacet = .testValue
             $0.serverBackedMessageFacet = serverFacet
