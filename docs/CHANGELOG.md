@@ -1,3 +1,6 @@
+## 2026-02-16 01:32 – Responses research notes
+- Added `docs/research/responses.md` with a provider status snapshot for Responses API adoption, current Valdis usage, and migration blockers.
+
 ## 2026-02-16 01:28 – LM Studio token label
 - Renamed LM Studio setup secret field label from `Bearer (optional)` to `API Token (optional)` in OpenAI-compatible setup UI.
 
