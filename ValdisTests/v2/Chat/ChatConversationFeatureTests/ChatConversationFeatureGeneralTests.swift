@@ -46,6 +46,7 @@ final class ChatConversationFeatureGeneralTests: XCTestCase {
             $0.serverBackedMessageFacet = .testValue
             $0.localMessageFacet = .testValue
             $0.chatSettings = .testValue
+            $0.capabilitySessions = .noop
             $0.uuid = IdGenerator {
                 uuidValues.withValue { $0.removeFirst() }
             }
