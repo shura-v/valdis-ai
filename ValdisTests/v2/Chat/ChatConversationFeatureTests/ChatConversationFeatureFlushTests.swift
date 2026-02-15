@@ -161,6 +161,7 @@ final class ChatConversationFeatureFlushTests: XCTestCase {
             ChatConversationFeature()
         } withDependencies: {
             $0.chatSettings = .testValue
+            $0.capabilitySessions = .noop
             $0.chatSelection = selectionClient
             $0.localMessageFacet = .testValue
             $0.serverBackedMessageFacet = facetClient
@@ -252,6 +253,7 @@ final class ChatConversationFeatureFlushTests: XCTestCase {
             ChatConversationFeature()
         } withDependencies: {
             $0.chatSettings = .testValue
+            $0.capabilitySessions = .noop
             $0.chatSelection = selectionClient
             $0.localMessageFacet = .testValue
             $0.serverBackedMessageFacet = serverFacet
@@ -461,6 +463,7 @@ final class ChatConversationFeatureFlushTests: XCTestCase {
             $0.messages = messagesClient
             $0.conversations = conversationsClient
             $0.chatSettings = .testValue
+            $0.capabilitySessions = .noop
             $0.storageClient = storageClient
         }
 
