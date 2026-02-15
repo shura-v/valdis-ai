@@ -1,3 +1,7 @@
+## 2026-02-16 01:32 – Image support research docs
+- Added `docs/research/images.md` with provider/API image-input support matrix and Valdis integration notes.
+- Added `docs/tasks/images.md` as a placeholder task linking to the research notes for later planning.
+
 ## 2026-02-16 01:32 – Responses research notes
 - Added `docs/research/responses.md` with a provider status snapshot for Responses API adoption, current Valdis usage, and migration blockers.
 
