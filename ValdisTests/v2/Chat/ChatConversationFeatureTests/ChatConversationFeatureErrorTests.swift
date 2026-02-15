@@ -235,6 +235,7 @@ final class ChatConversationFeatureErrorTests: XCTestCase {
         } withDependencies: {
             $0.conversations = .testValue
             $0.chatSettings = .testValue
+            $0.capabilitySessions = .noop
             $0.chatSelection = selectionClient
             $0.serverBackedMessageFacet = serverFacet
             $0.localMessageFacet = .testValue
