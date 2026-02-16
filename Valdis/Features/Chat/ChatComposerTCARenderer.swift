@@ -1,6 +1,8 @@
 import ComposableArchitecture
+import PhotosUI
 import SwiftData
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct ChatComposerTCARenderer: View {
     let store: StoreOf<ChatConversationFeature>
@@ -20,6 +22,7 @@ struct ChatComposerTCARenderer: View {
     @State private var audioIsRecordingValue: Bool
     @State private var audioIsStartingValue: Bool
     @State private var audioIsStoppingValue: Bool
+    @State private var selectedPhotoItems: [PhotosPickerItem]
 
     init(
         store: StoreOf<ChatConversationFeature>,
@@ -44,6 +47,7 @@ struct ChatComposerTCARenderer: View {
         self._audioIsRecordingValue = State(initialValue: audioStore.withState(\.isRecording))
         self._audioIsStartingValue = State(initialValue: audioStore.withState(\.isStarting))
         self._audioIsStoppingValue = State(initialValue: audioStore.withState(\.isStopping))
+        self._selectedPhotoItems = State(initialValue: [])
 
         if let conversationId {
             _conversation = Query(
@@ -73,8 +77,33 @@ struct ChatComposerTCARenderer: View {
             onStartAudio: startAudioRecording,
             onStopAudio: stopAudioRecording,
             speechStatus: speechStatusValue,
-            isSpeechPaused: isSpeechPausedValue
+            isSpeechPaused: isSpeechPausedValue,
+            onCameraTap: openCamera,
+            onGalleryTap: openGallery,
+            onAttachFileTap: openFileImporter
         )
+        #if os(iOS)
+            .fullScreenCover(isPresented: cameraPickerPresentedBinding) {
+                CameraCaptureView(
+                    onCancel: {
+                        store.send(.setCameraPickerPresented(false))
+                    },
+                    onCapture: { _ in
+                        store.send(.setCameraPickerPresented(false))
+                    }
+                )
+            }
+        #endif
+        .photosPicker(
+            isPresented: galleryPickerPresentedBinding,
+            selection: $selectedPhotoItems,
+            matching: .images
+        )
+        .fileImporter(
+            isPresented: fileImporterPresentedBinding,
+            allowedContentTypes: [.image],
+            allowsMultipleSelection: true
+        ) { _ in }
         .onReceive(speechStore.publisher.status.removeDuplicates()) { status in
             withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
                 speechStatusValue = status
@@ -147,6 +176,56 @@ struct ChatComposerTCARenderer: View {
 
     private func stopAudioRecording() {
         onToggleAudio()
+    }
+
+    private func openGallery() {
+        store.send(.galleryButtonTapped)
+    }
+
+    private func openFileImporter() {
+        store.send(.attachFileButtonTapped)
+    }
+
+    #if os(iOS)
+        private func openCamera() {
+            guard CameraCaptureView.isCameraAvailable else { return }
+            store.send(.cameraButtonTapped)
+        }
+    #else
+        private func openCamera() {}
+    #endif
+
+    private var cameraPickerPresentedBinding: Binding<Bool> {
+        Binding(
+            get: {
+                store.withState(\.isCameraPickerPresented)
+            },
+            set: { isPresented in
+                store.send(.setCameraPickerPresented(isPresented))
+            }
+        )
+    }
+
+    private var galleryPickerPresentedBinding: Binding<Bool> {
+        Binding(
+            get: {
+                store.withState(\.isGalleryPickerPresented)
+            },
+            set: { isPresented in
+                store.send(.setGalleryPickerPresented(isPresented))
+            }
+        )
+    }
+
+    private var fileImporterPresentedBinding: Binding<Bool> {
+        Binding(
+            get: {
+                store.withState(\.isFileImporterPresented)
+            },
+            set: { isPresented in
+                store.send(.setFileImporterPresented(isPresented))
+            }
+        )
     }
 
     private var isInferenceRunning: Bool {

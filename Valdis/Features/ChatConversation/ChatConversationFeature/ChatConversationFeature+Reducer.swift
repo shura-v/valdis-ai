@@ -149,6 +149,51 @@ extension ChatConversationFeature {
             state.setDraft(draft, for: state.activeDraftKey)
             return .none
 
+        case .cameraButtonTapped:
+            guard state.isCameraPickerPresented == false,
+                  state.isGalleryPickerPresented == false,
+                  state.isFileImporterPresented == false else { return .none }
+            state.isCameraPickerPresented = true
+            return .none
+
+        case .galleryButtonTapped:
+            guard state.isGalleryPickerPresented == false,
+                  state.isCameraPickerPresented == false,
+                  state.isFileImporterPresented == false else { return .none }
+            state.isGalleryPickerPresented = true
+            return .none
+
+        case .attachFileButtonTapped:
+            guard state.isFileImporterPresented == false,
+                  state.isGalleryPickerPresented == false,
+                  state.isCameraPickerPresented == false else { return .none }
+            state.isFileImporterPresented = true
+            return .none
+
+        case let .setCameraPickerPresented(isPresented):
+            if isPresented {
+                state.isGalleryPickerPresented = false
+                state.isFileImporterPresented = false
+            }
+            state.isCameraPickerPresented = isPresented
+            return .none
+
+        case let .setGalleryPickerPresented(isPresented):
+            if isPresented {
+                state.isCameraPickerPresented = false
+                state.isFileImporterPresented = false
+            }
+            state.isGalleryPickerPresented = isPresented
+            return .none
+
+        case let .setFileImporterPresented(isPresented):
+            if isPresented {
+                state.isCameraPickerPresented = false
+                state.isGalleryPickerPresented = false
+            }
+            state.isFileImporterPresented = isPresented
+            return .none
+
         case let .beginEdit(messageId, draftBackup, draft):
             state.editingMessageId = messageId
             state.editingDraftBackup = draftBackup
