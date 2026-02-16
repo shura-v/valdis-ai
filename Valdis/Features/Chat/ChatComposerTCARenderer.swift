@@ -214,7 +214,10 @@ struct ChatComposerTCARenderer: View {
             await MainActor.run {
                 selectedPhotoItems = []
                 store.send(.setGalleryPickerPresented(false))
-                guard payloads.isEmpty == false else { return }
+                guard payloads.isEmpty == false else {
+                    store.send(.ingestGalleryLoadFailed(items.count))
+                    return
+                }
                 store.send(.ingestGalleryItems(payloads))
             }
         }

@@ -8,14 +8,16 @@ extension ChatConversationFeature {
     func intakeImageDataEffect(
         _ items: [State.IntakeImageData],
         source: IntakeReport.Source,
-        initialOrderIndex: Int
+        initialOrderIndex: Int,
+        draftKey: DraftKey
     ) -> Effect<Action> {
         guard items.isEmpty == false else { return .none }
-        return .run { [date, items, source, storageClient, uuid] send in
+        return .run { [date, draftKey, items, source, storageClient, uuid] send in
             let report = await Self.ingestImageData(
                 items,
                 source: source,
                 initialOrderIndex: initialOrderIndex,
+                draftKey: draftKey,
                 now: date(),
                 makeID: { uuid.next() },
                 storageClient: storageClient
@@ -26,13 +28,15 @@ extension ChatConversationFeature {
 
     func intakeFileURLEffect(
         _ urls: [URL],
-        initialOrderIndex: Int
+        initialOrderIndex: Int,
+        draftKey: DraftKey
     ) -> Effect<Action> {
         guard urls.isEmpty == false else { return .none }
-        return .run { [date, storageClient, urls, uuid] send in
+        return .run { [date, draftKey, storageClient, urls, uuid] send in
             let report = await Self.ingestFileURLs(
                 urls,
                 initialOrderIndex: initialOrderIndex,
+                draftKey: draftKey,
                 now: date(),
                 makeID: { uuid.next() },
                 storageClient: storageClient
@@ -74,12 +78,18 @@ private extension ChatConversationFeature {
         _ items: [State.IntakeImageData],
         source: IntakeReport.Source,
         initialOrderIndex: Int,
+        draftKey: DraftKey,
         now: Date,
         makeID: () -> UUID,
         storageClient: StorageClient
     ) async -> IntakeReport {
         guard let rootURL = ensureAttachmentsRootURL() else {
-            return IntakeReport(source: source, added: [], skippedCount: items.count)
+            return IntakeReport(
+                source: source,
+                added: [],
+                skippedCount: items.count,
+                draftKey: draftKey
+            )
         }
 
         var added: [State.DraftAttachmentRef] = []
@@ -109,7 +119,12 @@ private extension ChatConversationFeature {
             }
         }
 
-        return IntakeReport(source: source, added: added, skippedCount: skippedCount)
+        return IntakeReport(
+            source: source,
+            added: added,
+            skippedCount: skippedCount,
+            draftKey: draftKey
+        )
     }
 
     static func cleanupDraftAttachments(
@@ -131,6 +146,7 @@ private extension ChatConversationFeature {
     static func ingestFileURLs(
         _ urls: [URL],
         initialOrderIndex: Int,
+        draftKey: DraftKey,
         now: Date,
         makeID: () -> UUID,
         storageClient: StorageClient
@@ -151,6 +167,7 @@ private extension ChatConversationFeature {
             items,
             source: .fileImporter,
             initialOrderIndex: initialOrderIndex,
+            draftKey: draftKey,
             now: now,
             makeID: makeID,
             storageClient: storageClient
@@ -159,7 +176,8 @@ private extension ChatConversationFeature {
         return IntakeReport(
             source: result.source,
             added: result.added,
-            skippedCount: result.skippedCount + skippedCount
+            skippedCount: result.skippedCount + skippedCount,
+            draftKey: result.draftKey
         )
     }
 

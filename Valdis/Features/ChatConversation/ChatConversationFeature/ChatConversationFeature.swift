@@ -146,6 +146,7 @@ struct ChatConversationFeature {
         case removeDraftAttachment(UUID)
         case clearDraftAttachments
         case ingestGalleryItems([State.IntakeImageData])
+        case ingestGalleryLoadFailed(Int)
         case ingestCameraCapture(State.IntakeImageData)
         case ingestFileURLs([URL])
         case _intakeCompleted(IntakeReport)
@@ -212,6 +213,19 @@ struct ChatConversationFeature {
         var source: Source
         var added: [State.DraftAttachmentRef]
         var skippedCount: Int
+        var draftKey: DraftKey
+
+        init(
+            source: Source,
+            added: [State.DraftAttachmentRef],
+            skippedCount: Int,
+            draftKey: DraftKey = .newConversation
+        ) {
+            self.source = source
+            self.added = added
+            self.skippedCount = skippedCount
+            self.draftKey = draftKey
+        }
     }
 
     @Dependency(\.chatSettings) var chatSettings
