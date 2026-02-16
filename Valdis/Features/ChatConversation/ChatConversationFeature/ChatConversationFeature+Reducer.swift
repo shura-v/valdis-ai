@@ -188,10 +188,11 @@ extension ChatConversationFeature {
                 return .none
             }
             state.isAttachmentIntakeInFlight = true
+            let existingAttachmentIDs = state.currentComposerDraft.attachments.map(\.id)
             return intakeImageDataEffect(
                 items,
                 source: .gallery,
-                initialOrderIndex: state.currentComposerDraft.attachments.count,
+                existingAttachmentIDs: existingAttachmentIDs,
                 draftKey: state.activeDraftKey,
                 initialSkippedCount: skippedCount
             )
@@ -199,19 +200,21 @@ extension ChatConversationFeature {
         case let .ingestCameraCapture(item):
             guard state.isAttachmentIntakeInFlight == false else { return .none }
             state.isAttachmentIntakeInFlight = true
+            let existingAttachmentIDs = state.currentComposerDraft.attachments.map(\.id)
             return intakeImageDataEffect(
                 [item],
                 source: .camera,
-                initialOrderIndex: state.currentComposerDraft.attachments.count,
+                existingAttachmentIDs: existingAttachmentIDs,
                 draftKey: state.activeDraftKey
             )
 
         case let .ingestFileURLs(urls):
             guard state.isAttachmentIntakeInFlight == false else { return .none }
             state.isAttachmentIntakeInFlight = true
+            let existingAttachmentIDs = state.currentComposerDraft.attachments.map(\.id)
             return intakeFileURLEffect(
                 urls,
-                initialOrderIndex: state.currentComposerDraft.attachments.count,
+                existingAttachmentIDs: existingAttachmentIDs,
                 draftKey: state.activeDraftKey
             )
 
