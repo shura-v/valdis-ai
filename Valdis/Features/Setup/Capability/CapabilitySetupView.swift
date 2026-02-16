@@ -56,11 +56,13 @@ struct CapabilitySetupView: View {
 
                 #if os(iOS)
                     if shouldShowFooter(for: store.capability, providerKind: store.providerKind) {
-                        Section(footer: footer(
-                            for: store.capability,
-                            providerKind: store.providerKind,
-                            provider: capabilityEntry.provider
-                        )) {
+                        Section(
+                            footer: footer(
+                                for: store.capability,
+                                providerKind: store.providerKind,
+                                provider: capabilityEntry.provider
+                            )
+                        ) {
                             EmptyView()
                         }
                     }
@@ -161,7 +163,9 @@ private struct ServerBackedPayloadSettingsView: View {
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
                 HelpButton(accessibilityLabel: "Payload limit help") {
-                    Text("Limits how much data Valdis sends in one message to your Mac. If the connection drops during large transfers (e.g. after loading a long chat), lower this value.")
+                    Text(
+                        "Limits how much data Valdis sends in one message to your Mac. If the connection drops during large transfers (e.g. after loading a long chat), lower this value."
+                    )
                 }
             }
 
@@ -170,7 +174,9 @@ private struct ServerBackedPayloadSettingsView: View {
                     get: { Double(store.payloadLimitSlider) },
                     set: { store.send(.setPayloadLimitSlider(Int($0.rounded()))) }
                 ),
-                in: Double(ServerBackedSetupFeature.minPayloadLimitKiB)...Double(ServerBackedSetupFeature.maxPayloadLimitKiB),
+                in: Double(
+                    ServerBackedSetupFeature.minPayloadLimitKiB
+                )...Double(ServerBackedSetupFeature.maxPayloadLimitKiB),
                 step: 10,
                 onEditingChanged: { isEditing in
                     if isEditing == false {
@@ -300,7 +306,8 @@ extension CapabilitySetupView {
                 action: \.llm
             )
             if store.providerKind == .serverBacked,
-               let serverBackedStore = modeStore.scope(state: \.serverBacked, action: \.serverBacked) {
+                let serverBackedStore = modeStore.scope(state: \.serverBacked, action: \.serverBacked)
+            {
                 VStack(spacing: 16) {
                     ProviderSettingsSetupView(store: resourceStore)
                     ServerBackedPayloadSettingsView(store: serverBackedStore)
@@ -366,11 +373,11 @@ extension CapabilitySetupView {
         }
         switch snapshot.kind {
         case .serverBacked:
-#if os(macOS)
-            return "Another Mac"
-#else
-            return "Your Mac"
-#endif
+            #if os(macOS)
+                return "Another Mac"
+            #else
+                return "Your Mac"
+            #endif
         case .apple:
             return "Apple on-device"
         default:
@@ -510,9 +517,9 @@ extension CapabilitySetupView {
                     url: URL(string: "https://docs.x.ai/docs/tutorial")!
                 )
             case "lmstudio":
-                SetupFooterText("Start LM Studio local service using either option:")
-                SetupFooterText("Option 1: Run `lms server start` in command line.")
-                SetupFooterText("Option 2: App Settings -> Settings -> Developer -> Local LLM Service (headless) -> Enable Local LLM Service.")
+                SetupFooterText(
+                    "To let \(AppEnvironment.shared.appName) work with LM Studio, enable Local Server. [See the docs](https://lmstudio.ai/docs/developer/core/server#running-the-server)."
+                )
                 SetupFooterLink(
                     title: "Download LM Studio",
                     url: URL(string: "https://lmstudio.ai/download")!
