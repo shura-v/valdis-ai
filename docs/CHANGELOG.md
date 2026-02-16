@@ -1,3 +1,6 @@
+## 2026-02-16 15:18 – Composer attachment icon contrast fix
+- Updated `RectangleButtonStyle` icon color to `.primary` so media action icons stay visible in light theme.
+
 ## 2026-02-16 14:53 – Images task planning update
 - Expanded `docs/tasks/images.md` from placeholder to an agreed plan with data model invariants for `Attachment`-only storage.
 - Documented normalization and deletion contracts (`Message` soft delete + `Attachment` hard delete with cleanup guarantees).
