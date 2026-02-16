@@ -60,16 +60,46 @@ extension ChatConversationFeature.State {
         composerDraft(for: conversationId).text
     }
 
+    mutating func updateDraftText(_ text: String, for key: ChatConversationFeature.DraftKey) {
+        let existing = drafts[key] ?? .empty
+        setComposerDraft(ComposerDraft(text: text, attachments: existing.attachments), for: key)
+    }
+
     mutating func setDraft(_ draft: String, for key: ChatConversationFeature.DraftKey) {
-        setComposerDraft(ComposerDraft(text: draft), for: key)
+        setComposerDraft(ComposerDraft(text: draft, attachments: []), for: key)
     }
 
     mutating func setComposerDraft(_ draft: ComposerDraft, for key: ChatConversationFeature.DraftKey) {
-        if draft.text.isEmpty {
+        if draft.text.isEmpty && draft.attachments.isEmpty {
             drafts.removeValue(forKey: key)
             return
         }
         drafts[key] = draft
+    }
+
+    mutating func addDraftAttachments(
+        _ attachments: [DraftAttachmentRef],
+        for key: ChatConversationFeature.DraftKey
+    ) {
+        guard attachments.isEmpty == false else { return }
+        var draft = drafts[key] ?? .empty
+        draft.attachments.append(contentsOf: attachments)
+        setComposerDraft(draft, for: key)
+    }
+
+    mutating func removeDraftAttachment(
+        id: UUID,
+        for key: ChatConversationFeature.DraftKey
+    ) {
+        var draft = drafts[key] ?? .empty
+        draft.attachments.removeAll { $0.id == id }
+        setComposerDraft(draft, for: key)
+    }
+
+    mutating func clearDraftAttachments(for key: ChatConversationFeature.DraftKey) {
+        var draft = drafts[key] ?? .empty
+        draft.attachments.removeAll()
+        setComposerDraft(draft, for: key)
     }
 
     mutating func clearDraft(for key: ChatConversationFeature.DraftKey) {

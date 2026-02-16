@@ -5,10 +5,30 @@ import Foundation
 struct ChatConversationFeature {
     @ObservableState
     struct State: Equatable {
+        struct DraftAttachmentRef: Equatable, Sendable, Identifiable {
+            enum UIStatus: Equatable, Sendable {
+                case ready
+            }
+
+            var id: UUID
+            var status: UIStatus
+
+            init(id: UUID, status: UIStatus = .ready) {
+                self.id = id
+                self.status = status
+            }
+        }
+
         struct ComposerDraft: Equatable, Sendable {
             var text: String
+            var attachments: [DraftAttachmentRef]
 
-            static let empty = ComposerDraft(text: "")
+            init(text: String, attachments: [DraftAttachmentRef] = []) {
+                self.text = text
+                self.attachments = attachments
+            }
+
+            static let empty = ComposerDraft(text: "", attachments: [])
         }
 
         enum ConnectionState: Equatable {
@@ -118,6 +138,9 @@ struct ChatConversationFeature {
         case setActiveConversation(UUID?)
         case sendText(String)
         case updateDraft(String)
+        case addDraftAttachments([State.DraftAttachmentRef])
+        case removeDraftAttachment(UUID)
+        case clearDraftAttachments
         case cameraButtonTapped
         case galleryButtonTapped
         case attachFileButtonTapped
