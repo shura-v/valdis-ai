@@ -43,6 +43,9 @@ struct ChatConversationFeature {
         var drafts: [DraftKey: String]
         var shouldClearNewDraftOnAccept: Bool
         var shouldRestoreDraftOnCancel: Bool
+        var isGalleryPickerPresented: Bool
+        var isFileImporterPresented: Bool
+        var isCameraPickerPresented: Bool
 
         init(
             presentedError: String? = nil,
@@ -62,7 +65,10 @@ struct ChatConversationFeature {
             conversationState: ConversationState = .idle,
             drafts: [DraftKey: String] = [:],
             shouldClearNewDraftOnAccept: Bool = false,
-            shouldRestoreDraftOnCancel: Bool = true
+            shouldRestoreDraftOnCancel: Bool = true,
+            isGalleryPickerPresented: Bool = false,
+            isFileImporterPresented: Bool = false,
+            isCameraPickerPresented: Bool = false
         ) {
             self.presentedError = presentedError
             self.activeConversationId = activeConversationId
@@ -89,6 +95,9 @@ struct ChatConversationFeature {
             self.drafts = drafts
             self.shouldClearNewDraftOnAccept = shouldClearNewDraftOnAccept
             self.shouldRestoreDraftOnCancel = shouldRestoreDraftOnCancel
+            self.isGalleryPickerPresented = isGalleryPickerPresented
+            self.isFileImporterPresented = isFileImporterPresented
+            self.isCameraPickerPresented = isCameraPickerPresented
         }
     }
 
@@ -103,6 +112,12 @@ struct ChatConversationFeature {
         case setActiveConversation(UUID?)
         case sendText(String)
         case updateDraft(String)
+        case cameraButtonTapped
+        case galleryButtonTapped
+        case attachFileButtonTapped
+        case setCameraPickerPresented(Bool)
+        case setGalleryPickerPresented(Bool)
+        case setFileImporterPresented(Bool)
         case beginEdit(messageId: UUID, draftBackup: String, draft: String)
         case cancelEdit
         case submitEdit(String)
