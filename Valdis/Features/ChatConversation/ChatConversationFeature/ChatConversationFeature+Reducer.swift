@@ -146,7 +146,19 @@ extension ChatConversationFeature {
             return .none
 
         case let .updateDraft(draft):
-            state.setDraft(draft, for: state.activeDraftKey)
+            state.updateDraftText(draft, for: state.activeDraftKey)
+            return .none
+
+        case let .addDraftAttachments(attachments):
+            state.addDraftAttachments(attachments, for: state.activeDraftKey)
+            return .none
+
+        case let .removeDraftAttachment(attachmentID):
+            state.removeDraftAttachment(id: attachmentID, for: state.activeDraftKey)
+            return .none
+
+        case .clearDraftAttachments:
+            state.clearDraftAttachments(for: state.activeDraftKey)
             return .none
 
         case .cameraButtonTapped:
@@ -196,10 +208,13 @@ extension ChatConversationFeature {
 
         case let .beginEdit(messageId, draftBackup, draft):
             state.editingMessageId = messageId
-            state.editingDraftBackup = .init(text: draftBackup)
+            state.editingDraftBackup = .init(
+                text: draftBackup,
+                attachments: state.currentComposerDraft.attachments
+            )
             state.shouldRestoreDraftOnCancel = true
             state.presentedError = nil
-            state.setDraft(draft, for: state.activeDraftKey)
+            state.setComposerDraft(.init(text: draft, attachments: []), for: state.activeDraftKey)
             return .none
 
         case .cancelEdit:

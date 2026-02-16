@@ -147,13 +147,13 @@
 
 ### Phase 1: Draft attachments persistence and state
 
-- [ ] Расширить `ComposerDraft` полем `attachments: [DraftAttachmentRef]` (ссылки на persisted `DraftAttachment`).
-- [ ] Ввести persisted `DraftAttachment` (id, kindRaw, mimeType, width, height, byteSize, sha256, originalRelativePath, previewRelativePath, createdAt, orderIndex, caption).
-- [ ] Ввести lightweight `DraftAttachmentRef` для feature-state (id + UI status).
-- [ ] Добавить reducer actions: `addDraftAttachments`, `removeDraftAttachment`, `clearDraftAttachments`.
-- [ ] Обновить `cancelEdit`/`beginEdit` инварианты для attachments в драфте.
-- [ ] Обновить тесты `ChatConversationFeature` на новый draft contract.
-- [ ] Зафиксировать storage lifecycle: intake сразу создаёт persisted `DraftAttachment`; UI работает только через ссылки.
+- [x] Расширить `ComposerDraft` полем `attachments: [DraftAttachmentRef]` (ссылки на persisted `DraftAttachment`).
+- [x] Ввести persisted `DraftAttachment` (id, kindRaw, mimeType, width, height, byteSize, sha256, originalRelativePath, previewRelativePath, createdAt, orderIndex, caption).
+- [x] Ввести lightweight `DraftAttachmentRef` для feature-state (id + UI status).
+- [x] Добавить reducer actions: `addDraftAttachments`, `removeDraftAttachment`, `clearDraftAttachments`.
+- [x] Обновить `cancelEdit`/`beginEdit` инварианты для attachments в драфте.
+- [x] Обновить тесты `ChatConversationFeature` на новый draft contract.
+- [x] Зафиксировать storage lifecycle: intake сразу создаёт persisted `DraftAttachment`; UI работает только через ссылки.
 
 ### Phase 2: Intake from pickers/camera/file
 

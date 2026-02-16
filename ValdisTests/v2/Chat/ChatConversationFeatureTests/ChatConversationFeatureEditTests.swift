@@ -5,6 +5,90 @@ import XCTest
 
 @MainActor
 final class ChatConversationFeatureEditTests: XCTestCase {
+    func testDraftAttachmentActionsMutateCurrentDraft() async {
+        let attachmentA = UUID()
+        let attachmentB = UUID()
+
+        let store = TestStore(
+            initialState: ChatConversationFeature.State()
+        ) {
+            ChatConversationFeature()
+        }
+
+        await store.send(
+            .addDraftAttachments([
+                .init(id: attachmentA),
+                .init(id: attachmentB),
+            ])
+        ) {
+            $0.drafts[.newConversation] = .init(
+                text: "",
+                attachments: [.init(id: attachmentA), .init(id: attachmentB)]
+            )
+        }
+
+        await store.send(.removeDraftAttachment(attachmentA)) {
+            $0.drafts[.newConversation] = .init(
+                text: "",
+                attachments: [.init(id: attachmentB)]
+            )
+        }
+
+        await store.send(.clearDraftAttachments) {
+            $0.drafts = [:]
+        }
+    }
+
+    func testBeginEditAndCancelRestoresAttachmentBackup() async {
+        let messageID = UUID()
+        let attachmentID = UUID()
+        let existingConversationID = UUID()
+
+        let store = TestStore(
+            initialState: ChatConversationFeature.State(
+                activeConversationId: existingConversationID,
+                drafts: [
+                    .existing(existingConversationID): .init(
+                        text: "before",
+                        attachments: [.init(id: attachmentID)]
+                    )
+                ]
+            )
+        ) {
+            ChatConversationFeature()
+        }
+
+        await store.send(
+            .beginEdit(
+                messageId: messageID,
+                draftBackup: "before",
+                draft: "editing"
+            )
+        ) {
+            $0.editingMessageId = messageID
+            $0.editingDraftBackup = .init(
+                text: "before",
+                attachments: [.init(id: attachmentID)]
+            )
+            $0.presentedError = nil
+            $0.drafts[.existing(existingConversationID)] = .init(
+                text: "editing",
+                attachments: []
+            )
+        }
+
+        await store.send(.cancelEdit) {
+            $0.editingMessageId = nil
+            $0.editingDraftBackup = .empty
+            $0.shouldRestoreDraftOnCancel = true
+            $0.presentedError = nil
+            $0.drafts[.existing(existingConversationID)] = .init(
+                text: "before",
+                attachments: [.init(id: attachmentID)]
+            )
+        }
+    }
+
     func testServerBackedSubmitEditSendsRequestAndCancelsEditing() async {
         let conversationID = UUID()
         let messageID = UUID()

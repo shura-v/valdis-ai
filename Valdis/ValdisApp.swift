@@ -76,7 +76,7 @@ struct RealValdisApp: App {
         }
 
         do {
-            let schema = Schema(versionedSchema: AppSchemaV2.self)
+            let schema = Schema(versionedSchema: AppSchemaV3.self)
             let container = try ModelContainer(
                 for: schema,
                 migrationPlan: AppMigrationPlan.self
@@ -621,6 +621,7 @@ struct RealValdisApp: App {
     static func resetHistory(context: ModelContext) {
         do {
             for x in try context.fetch(FetchDescriptor<Message>()) { context.delete(x) }
+            for x in try context.fetch(FetchDescriptor<DraftAttachment>()) { context.delete(x) }
             for x in try context.fetch(FetchDescriptor<TempMessage>()) { context.delete(x) }
             for x in try context.fetch(FetchDescriptor<Conversation>()) { context.delete(x) }
             for x in try context.fetch(FetchDescriptor<TempConversation>()) { context.delete(x) }

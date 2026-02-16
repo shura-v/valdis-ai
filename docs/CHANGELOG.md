@@ -1,3 +1,10 @@
+## 2026-02-16 21:27 – Draft attachment persistence phase 1
+- Added persisted `DraftAttachment` model and repository scaffolding, including schema migration to `AppSchemaV3`.
+- Extended composer drafts with attachment references and added reducer actions for add/remove/clear draft attachments.
+- Updated edit draft backup/cancel invariants to preserve and restore draft attachments correctly.
+- Added chat conversation edit tests for the new draft attachment contract.
+- Marked Phase 1 checklist items as completed in `docs/tasks/images.md`.
+
 ## 2026-02-16 19:02 – Picker selection limits for image attachments
 - Added gallery pre-selection cap via `PhotosPicker.maxSelectionCount`.
 - Added file picker post-selection cap by trimming selected URLs to the configured attachment limit.
