@@ -15,7 +15,7 @@ struct CircleButtonStyle: ButtonStyle {
     var color: Color? = nil
     var tint: TintShapeStyle? = nil
     var material: Material? = nil
-    var iconColor: Color = .white
+    var iconColor: Color = .primary
     var size: Size = .large
 
     var width: CGFloat {
