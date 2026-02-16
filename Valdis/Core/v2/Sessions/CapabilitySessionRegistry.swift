@@ -115,7 +115,7 @@ actor CapabilitySessionRegistry {
         storageSelections: StorageSelectionClient = .noop,
         logger: Logger = Logger(label: "CapabilitySessions"),
         ttsVoiceCacheInvalidator: @escaping @Sendable () async -> Void = {
-            await AppleTTSVoiceCatalog.shared.invalidate()
+            AppleTTSVoiceCatalog.shared.invalidate()
         }
     ) {
         self.llmFactory = llmFactory
