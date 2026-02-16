@@ -174,6 +174,7 @@ extension ChatConversationFeature {
             return cleanupDraftAttachmentsEffect(ids: attachmentIDs)
 
         case let .ingestGalleryItems(items, skippedCount):
+            guard state.isAttachmentIntakeInFlight == false else { return .none }
             guard items.isEmpty == false else {
                 guard skippedCount > 0 else { return .none }
                 state.presentedError = intakeSkippedMessage(
@@ -186,6 +187,7 @@ extension ChatConversationFeature {
                 )
                 return .none
             }
+            state.isAttachmentIntakeInFlight = true
             return intakeImageDataEffect(
                 items,
                 source: .gallery,
@@ -195,6 +197,8 @@ extension ChatConversationFeature {
             )
 
         case let .ingestCameraCapture(item):
+            guard state.isAttachmentIntakeInFlight == false else { return .none }
+            state.isAttachmentIntakeInFlight = true
             return intakeImageDataEffect(
                 [item],
                 source: .camera,
@@ -203,6 +207,8 @@ extension ChatConversationFeature {
             )
 
         case let .ingestFileURLs(urls):
+            guard state.isAttachmentIntakeInFlight == false else { return .none }
+            state.isAttachmentIntakeInFlight = true
             return intakeFileURLEffect(
                 urls,
                 initialOrderIndex: state.currentComposerDraft.attachments.count,
@@ -210,6 +216,7 @@ extension ChatConversationFeature {
             )
 
         case let ._intakeCompleted(report):
+            state.isAttachmentIntakeInFlight = false
             if report.added.isEmpty == false {
                 state.addDraftAttachments(report.added, for: report.draftKey)
             }
@@ -223,21 +230,24 @@ extension ChatConversationFeature {
         case .cameraButtonTapped:
             guard state.isCameraPickerPresented == false,
                   state.isGalleryPickerPresented == false,
-                  state.isFileImporterPresented == false else { return .none }
+                  state.isFileImporterPresented == false,
+                  state.isAttachmentIntakeInFlight == false else { return .none }
             state.isCameraPickerPresented = true
             return .none
 
         case .galleryButtonTapped:
             guard state.isGalleryPickerPresented == false,
                   state.isCameraPickerPresented == false,
-                  state.isFileImporterPresented == false else { return .none }
+                  state.isFileImporterPresented == false,
+                  state.isAttachmentIntakeInFlight == false else { return .none }
             state.isGalleryPickerPresented = true
             return .none
 
         case .attachFileButtonTapped:
             guard state.isFileImporterPresented == false,
                   state.isGalleryPickerPresented == false,
-                  state.isCameraPickerPresented == false else { return .none }
+                  state.isCameraPickerPresented == false,
+                  state.isAttachmentIntakeInFlight == false else { return .none }
             state.isFileImporterPresented = true
             return .none
 

@@ -70,13 +70,16 @@ final class ChatConversationFeatureEditTests: XCTestCase {
             $0.uuid = .incrementing
         }
 
-        await store.send(.ingestGalleryItems([.init(data: Data("not-an-image".utf8))], skippedCount: 0))
+        await store.send(.ingestGalleryItems([.init(data: Data("not-an-image".utf8))], skippedCount: 0)) {
+            $0.isAttachmentIntakeInFlight = true
+        }
 
         await store.receive(
             ._intakeCompleted(
                 .init(source: .gallery, added: [], skippedCount: 1)
             )
         ) {
+            $0.isAttachmentIntakeInFlight = false
             $0.presentedError = "No valid photos were selected."
         }
     }
@@ -91,6 +94,18 @@ final class ChatConversationFeatureEditTests: XCTestCase {
         await store.send(.ingestGalleryItems([], skippedCount: 3)) {
             $0.presentedError = "No valid photos were selected."
         }
+    }
+
+    func testGalleryIntakeIgnoredWhileAnotherIntakeInFlight() async {
+        let store = TestStore(
+            initialState: ChatConversationFeature.State(isAttachmentIntakeInFlight: true)
+        ) {
+            ChatConversationFeature()
+        }
+
+        await store.send(
+            .ingestGalleryItems([.init(data: Data("x".utf8))], skippedCount: 0)
+        )
     }
 
     func testGalleryIntakePartialFailureShowsSkippedWarning() async {
@@ -209,13 +224,16 @@ final class ChatConversationFeatureEditTests: XCTestCase {
             $0.uuid = .incrementing
         }
 
-        await store.send(.ingestFileURLs([tempURL]))
+        await store.send(.ingestFileURLs([tempURL])) {
+            $0.isAttachmentIntakeInFlight = true
+        }
 
         await store.receive(
             ._intakeCompleted(
                 .init(source: .fileImporter, added: [], skippedCount: 1)
             )
         ) {
+            $0.isAttachmentIntakeInFlight = false
             $0.presentedError = "No valid images were selected. Only image files are supported."
         }
     }

@@ -1,3 +1,9 @@
+## 2026-02-16 22:44 – Prevent overlapping attachment intake
+- Added `isAttachmentIntakeInFlight` to chat conversation state to serialize media intake operations.
+- Blocked gallery/camera/file intake actions while an intake effect is running, preventing duplicate `orderIndex` assignment on overlapping imports.
+- Disabled media action buttons in `ChatComposerView` during intake to keep UI behavior aligned with reducer guards.
+- Added/updated chat conversation attachment tests for in-flight intake transitions and overlap rejection.
+
 ## 2026-02-16 22:31 – Conversation switch edit-cancel parity fixes
 - Treated conversation switch as `cancelEdit` semantics so edit draft attachments are now restored/cleaned consistently instead of being dropped on direct state reset.
 - Added shared reducer helper for edit-cancel attachment cleanup to keep `.cancelEdit` and `.setActiveConversation` behavior aligned.

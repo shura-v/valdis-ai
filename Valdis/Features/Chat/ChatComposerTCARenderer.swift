@@ -82,6 +82,7 @@ struct ChatComposerTCARenderer: View {
             onStopAudio: stopAudioRecording,
             speechStatus: speechStatusValue,
             isSpeechPaused: isSpeechPausedValue,
+            isAttachmentIntakeInFlight: isAttachmentIntakeInFlight,
             onCameraTap: openCamera,
             onGalleryTap: openGallery,
             onAttachFileTap: openFileImporter
@@ -286,6 +287,10 @@ struct ChatComposerTCARenderer: View {
 
     private var isEditing: Bool {
         store.withState(\.isEditing)
+    }
+
+    private var isAttachmentIntakeInFlight: Bool {
+        store.withState(\.isAttachmentIntakeInFlight)
     }
 
     private var isSpeechPausedState: Bool {

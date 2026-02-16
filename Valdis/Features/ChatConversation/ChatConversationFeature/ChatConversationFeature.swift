@@ -76,6 +76,7 @@ struct ChatConversationFeature {
         var isGalleryPickerPresented: Bool
         var isFileImporterPresented: Bool
         var isCameraPickerPresented: Bool
+        var isAttachmentIntakeInFlight: Bool
 
         init(
             presentedError: String? = nil,
@@ -98,7 +99,8 @@ struct ChatConversationFeature {
             shouldRestoreDraftOnCancel: Bool = true,
             isGalleryPickerPresented: Bool = false,
             isFileImporterPresented: Bool = false,
-            isCameraPickerPresented: Bool = false
+            isCameraPickerPresented: Bool = false,
+            isAttachmentIntakeInFlight: Bool = false
         ) {
             self.presentedError = presentedError
             self.activeConversationId = activeConversationId
@@ -128,6 +130,7 @@ struct ChatConversationFeature {
             self.isGalleryPickerPresented = isGalleryPickerPresented
             self.isFileImporterPresented = isFileImporterPresented
             self.isCameraPickerPresented = isCameraPickerPresented
+            self.isAttachmentIntakeInFlight = isAttachmentIntakeInFlight
         }
     }
 

@@ -19,6 +19,7 @@ struct ChatComposerView: View {
     var onStopAudio: () -> Void
     var speechStatus: ChatSpeechFeature.State.Status
     var isSpeechPaused: Bool
+    var isAttachmentIntakeInFlight: Bool = false
     var onCameraTap: () -> Void = {}
     var onGalleryTap: () -> Void = {}
     var onAttachFileTap: () -> Void = {}
@@ -138,6 +139,7 @@ internal extension ChatComposerView {
             Image(systemName: "camera")
         }
         .buttonStyle(RectangleButtonStyle())
+        .disabled(isAttachmentIntakeInFlight)
         .accessibilityLabel("Open camera")
         .help("Open camera")
     }
@@ -147,6 +149,7 @@ internal extension ChatComposerView {
             Image(systemName: "photo")
         }
         .buttonStyle(RectangleButtonStyle())
+        .disabled(isAttachmentIntakeInFlight)
         .accessibilityLabel("Open gallery")
         .help("Open gallery")
     }
@@ -156,6 +159,7 @@ internal extension ChatComposerView {
             Image(systemName: "paperclip")
         }
         .buttonStyle(RectangleButtonStyle())
+        .disabled(isAttachmentIntakeInFlight)
         .accessibilityLabel("Attach file")
         .help("Attach file")
     }
