@@ -118,6 +118,31 @@ final class ChatConversationFeatureEditTests: XCTestCase {
         }
     }
 
+    func testIntakeCompletedClearsStaleErrorAfterSuccessfulImport() async {
+        let attachmentID = UUID()
+        let store = TestStore(
+            initialState: ChatConversationFeature.State(presentedError: "No valid photos were selected.")
+        ) {
+            ChatConversationFeature()
+        }
+
+        await store.send(
+            ._intakeCompleted(
+                .init(
+                    source: .gallery,
+                    added: [.init(id: attachmentID)],
+                    skippedCount: 0
+                )
+            )
+        ) {
+            $0.drafts[.newConversation] = .init(
+                text: "",
+                attachments: [.init(id: attachmentID)]
+            )
+            $0.presentedError = nil
+        }
+    }
+
     func testCancelEditWithoutRestoreCleansBackupAttachments() async {
         let conversationID = UUID()
         let attachmentID = UUID()
@@ -279,6 +304,67 @@ final class ChatConversationFeatureEditTests: XCTestCase {
                 attachments: [.init(id: attachmentID)]
             )
         }
+    }
+
+    func testSetActiveConversationNilCancelsEditAndCleansEditingAttachments() async {
+        let conversationID = UUID()
+        let editingAttachmentID = UUID()
+        let backupAttachmentID = UUID()
+        let deletedIDs = LockIsolated<[UUID]>([])
+        var initialState = ChatConversationFeature.State(
+            activeConversationId: conversationID,
+            editingMessageId: UUID(),
+            drafts: [
+                .existing(conversationID): .init(
+                    text: "editing",
+                    attachments: [.init(id: editingAttachmentID)]
+                )
+            ]
+        )
+        initialState.editingDraftBackup = .init(
+            text: "backup",
+            attachments: [.init(id: backupAttachmentID)]
+        )
+
+        let store = TestStore(initialState: initialState) {
+            ChatConversationFeature()
+        } withDependencies: {
+            $0.chatSettings = .testValue
+            $0.storageClient = StorageClient(
+                draftAttachments: StorageDraftAttachmentsClient(
+                    snapshot: { _ in nil },
+                    snapshots: { _ in [] },
+                    upsert: { _ in },
+                    delete: { _ in },
+                    deleteMany: { ids in
+                        deletedIDs.withValue { $0 = ids }
+                    }
+                )
+            )
+        }
+
+        store.exhaustivity = .off
+
+        await store.send(.setActiveConversation(nil)) {
+            $0.activeConversationId = nil
+            $0.isSending = false
+            $0.pendingSentMessageId = nil
+            $0.sendValidationState = .idle
+            $0.editingMessageId = nil
+            $0.editingDraftBackup = .empty
+            $0.isSessionConnected = false
+            $0.presentedError = nil
+            $0.isFlushInFlight = false
+            $0.historyPhase = .idle
+            $0.connectionState = .idle
+            $0.drafts[.existing(conversationID)] = .init(
+                text: "backup",
+                attachments: [.init(id: backupAttachmentID)]
+            )
+        }
+
+        await store.finish()
+        XCTAssertEqual(deletedIDs.withValue { $0 }, [editingAttachmentID])
     }
 
     func testServerBackedSubmitEditSendsRequestAndCancelsEditing() async {
