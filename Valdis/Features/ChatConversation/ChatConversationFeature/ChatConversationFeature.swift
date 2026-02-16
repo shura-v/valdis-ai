@@ -31,6 +31,10 @@ struct ChatConversationFeature {
             static let empty = ComposerDraft(text: "", attachments: [])
         }
 
+        struct IntakeImageData: Equatable, Sendable {
+            var data: Data
+        }
+
         enum ConnectionState: Equatable {
             case idle
             case connecting
@@ -141,6 +145,10 @@ struct ChatConversationFeature {
         case addDraftAttachments([State.DraftAttachmentRef])
         case removeDraftAttachment(UUID)
         case clearDraftAttachments
+        case ingestGalleryItems([State.IntakeImageData])
+        case ingestCameraCapture(State.IntakeImageData)
+        case ingestFileURLs([URL])
+        case _intakeCompleted(IntakeReport)
         case cameraButtonTapped
         case galleryButtonTapped
         case attachFileButtonTapped
@@ -192,6 +200,18 @@ struct ChatConversationFeature {
     enum DraftKey: Hashable, Sendable {
         case existing(UUID)
         case newConversation
+    }
+
+    struct IntakeReport: Equatable, Sendable {
+        enum Source: Equatable, Sendable {
+            case gallery
+            case camera
+            case fileImporter
+        }
+
+        var source: Source
+        var added: [State.DraftAttachmentRef]
+        var skippedCount: Int
     }
 
     @Dependency(\.chatSettings) var chatSettings

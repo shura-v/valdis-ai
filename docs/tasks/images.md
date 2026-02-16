@@ -157,12 +157,12 @@
 
 ### Phase 2: Intake from pickers/camera/file
 
-- [ ] Прокинуть результаты `PhotosPicker` в reducer (не терять selected items).
-- [ ] Прокинуть результаты `fileImporter` в reducer.
-- [ ] Прокинуть capture result камеры в reducer.
-- [ ] Добавить user-visible ошибку для non-image в `Attach File` (images only).
-- [ ] Добавить per-item partial accept (невалидные отбрасываем, валидные принимаем).
-- [ ] Сразу после intake выполнять normalizer + запись файлов на диск + создание persisted `DraftAttachment` (не держать сырые картинки в RAM).
+- [x] Прокинуть результаты `PhotosPicker` в reducer (не терять selected items).
+- [x] Прокинуть результаты `fileImporter` в reducer.
+- [x] Прокинуть capture result камеры в reducer.
+- [x] Добавить user-visible ошибку для non-image в `Attach File` (images only).
+- [x] Добавить per-item partial accept (невалидные отбрасываем, валидные принимаем).
+- [x] Сразу после intake выполнять normalizer + запись файлов на диск + создание persisted `DraftAttachment` (не держать сырые картинки в RAM).
 
 ### Phase 3: Image processing pipeline
 

@@ -1,10 +1,86 @@
 import ComposableArchitecture
+import Foundation
 import XCTest
 
 @testable import Valdis
 
 @MainActor
 final class ChatConversationFeatureEditTests: XCTestCase {
+    func testIntakeCompletedAddsDraftAttachmentRefs() async {
+        let attachmentID = UUID()
+        let store = TestStore(
+            initialState: ChatConversationFeature.State()
+        ) {
+            ChatConversationFeature()
+        } withDependencies: {
+            $0.date = DateGenerator { Date(timeIntervalSince1970: 1_700_000_000) }
+            $0.uuid = .incrementing
+        }
+
+        await store.send(
+            ._intakeCompleted(
+                .init(
+                    source: .gallery,
+                    added: [.init(id: attachmentID)],
+                    skippedCount: 0
+                )
+            )
+        ) {
+            $0.drafts[.newConversation] = .init(
+                text: "",
+                attachments: [.init(id: attachmentID)]
+            )
+        }
+    }
+
+    func testGalleryIntakeRejectsInvalidImageData() async {
+        let store = TestStore(
+            initialState: ChatConversationFeature.State()
+        ) {
+            ChatConversationFeature()
+        } withDependencies: {
+            $0.date = DateGenerator { Date(timeIntervalSince1970: 1_700_000_000) }
+            $0.uuid = .incrementing
+        }
+
+        await store.send(.ingestGalleryItems([.init(data: Data("not-an-image".utf8))]))
+
+        await store.receive(
+            ._intakeCompleted(
+                .init(source: .gallery, added: [], skippedCount: 1)
+            )
+        ) {
+            $0.presentedError = "No valid photos were selected."
+        }
+    }
+
+    func testFileIntakeShowsImagesOnlyErrorForNonImage() async throws {
+        let tempURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString)
+            .appendingPathExtension("txt")
+        try Data("hello".utf8).write(to: tempURL, options: .atomic)
+        defer { try? FileManager.default.removeItem(at: tempURL) }
+
+        let store = TestStore(
+            initialState: ChatConversationFeature.State()
+        ) {
+            ChatConversationFeature()
+        } withDependencies: {
+            $0.date = DateGenerator { Date(timeIntervalSince1970: 1_700_000_000) }
+            $0.uuid = .incrementing
+        }
+
+        await store.send(.ingestFileURLs([tempURL]))
+
+        await store.receive(
+            ._intakeCompleted(
+                .init(source: .fileImporter, added: [], skippedCount: 1)
+            )
+        ) {
+            $0.presentedError = "No valid images were selected. Only image files are supported."
+        }
+    }
+
     func testDraftAttachmentActionsMutateCurrentDraft() async {
         let attachmentA = UUID()
         let attachmentB = UUID()
@@ -13,6 +89,8 @@ final class ChatConversationFeatureEditTests: XCTestCase {
             initialState: ChatConversationFeature.State()
         ) {
             ChatConversationFeature()
+        } withDependencies: {
+            $0.storageClient = .testNoop
         }
 
         await store.send(

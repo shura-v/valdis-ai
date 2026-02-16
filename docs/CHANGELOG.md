@@ -1,3 +1,11 @@
+## 2026-02-16 21:42 – Attachment intake phase 2 and review fixes
+- Wired gallery, file importer, and iOS camera results into `ChatConversationFeature` intake actions.
+- Added intake processing that decodes image payloads, writes attachment files to `Application Support/Attachments`, and persists `DraftAttachment` rows while keeping only refs in draft state.
+- Added user-facing images-only validation for file attach and partial-accept handling for mixed/invalid selections.
+- Fixed draft attachment cleanup on remove/clear by deleting persisted rows and corresponding files to avoid orphans.
+- Optimized draft attachment batch repo operations to avoid full-table fetch-and-filter scans.
+- Added/updated chat conversation tests for intake and attachment draft flows, and marked Phase 2 checklist items complete.
+
 ## 2026-02-16 21:27 – Draft attachment persistence phase 1
 - Added persisted `DraftAttachment` model and repository scaffolding, including schema migration to `AppSchemaV3`.
 - Extended composer drafts with attachment references and added reducer actions for add/remove/clear draft attachments.
