@@ -204,21 +204,23 @@ struct ChatComposerTCARenderer: View {
         Task {
             var payloads: [ChatConversationFeature.State.IntakeImageData] = []
             payloads.reserveCapacity(items.count)
+            var skippedCount = 0
             for item in items {
                 if let data = try? await item.loadTransferable(type: Data.self),
                    data.isEmpty == false {
                     payloads.append(.init(data: data))
+                } else {
+                    skippedCount += 1
                 }
             }
 
             await MainActor.run {
                 selectedPhotoItems = []
                 store.send(.setGalleryPickerPresented(false))
-                guard payloads.isEmpty == false else {
-                    store.send(.ingestGalleryLoadFailed(items.count))
+                guard payloads.isEmpty == false || skippedCount > 0 else {
                     return
                 }
-                store.send(.ingestGalleryItems(payloads))
+                store.send(.ingestGalleryItems(payloads, skippedCount: skippedCount))
             }
         }
     }

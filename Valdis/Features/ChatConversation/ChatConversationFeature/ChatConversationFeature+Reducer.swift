@@ -162,25 +162,26 @@ extension ChatConversationFeature {
             state.clearDraftAttachments(for: state.activeDraftKey)
             return cleanupDraftAttachmentsEffect(ids: attachmentIDs)
 
-        case let .ingestGalleryItems(items):
+        case let .ingestGalleryItems(items, skippedCount):
+            guard items.isEmpty == false else {
+                guard skippedCount > 0 else { return .none }
+                state.presentedError = intakeSkippedMessage(
+                    for: .init(
+                        source: .gallery,
+                        added: [],
+                        skippedCount: skippedCount,
+                        draftKey: state.activeDraftKey
+                    )
+                )
+                return .none
+            }
             return intakeImageDataEffect(
                 items,
                 source: .gallery,
                 initialOrderIndex: state.currentComposerDraft.attachments.count,
-                draftKey: state.activeDraftKey
+                draftKey: state.activeDraftKey,
+                initialSkippedCount: skippedCount
             )
-
-        case let .ingestGalleryLoadFailed(skippedCount):
-            guard skippedCount > 0 else { return .none }
-            state.presentedError = intakeSkippedMessage(
-                for: .init(
-                    source: .gallery,
-                    added: [],
-                    skippedCount: skippedCount,
-                    draftKey: state.activeDraftKey
-                )
-            )
-            return .none
 
         case let .ingestCameraCapture(item):
             return intakeImageDataEffect(
@@ -263,7 +264,9 @@ extension ChatConversationFeature {
             return .none
 
         case .cancelEdit:
-            if state.shouldRestoreDraftOnCancel {
+            let shouldRestoreDraft = state.shouldRestoreDraftOnCancel
+            let backupAttachmentIDs = state.editingDraftBackup.attachments.map(\.id)
+            if shouldRestoreDraft {
                 let draftBackup = state.editingDraftBackup
                 state.setComposerDraft(draftBackup, for: state.activeDraftKey)
             } else {
@@ -273,7 +276,10 @@ extension ChatConversationFeature {
             state.editingDraftBackup = .empty
             state.shouldRestoreDraftOnCancel = true
             state.presentedError = nil
-            return .none
+            if backupAttachmentIDs.isEmpty || shouldRestoreDraft {
+                return .none
+            }
+            return cleanupDraftAttachmentsEffect(ids: backupAttachmentIDs)
 
         case let .submitEdit(text):
             guard state.editingMessageId != nil else { return .none }

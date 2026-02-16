@@ -145,8 +145,7 @@ struct ChatConversationFeature {
         case addDraftAttachments([State.DraftAttachmentRef])
         case removeDraftAttachment(UUID)
         case clearDraftAttachments
-        case ingestGalleryItems([State.IntakeImageData])
-        case ingestGalleryLoadFailed(Int)
+        case ingestGalleryItems([State.IntakeImageData], skippedCount: Int)
         case ingestCameraCapture(State.IntakeImageData)
         case ingestFileURLs([URL])
         case _intakeCompleted(IntakeReport)
