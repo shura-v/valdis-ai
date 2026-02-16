@@ -118,6 +118,8 @@ private struct TextualStructured: View {
             .textual.structuredTextStyle(.gitHub)
             .textual.codeBlockStyle(NonScrollableCodeBlockStyle())
             .textual.textSelection(.enabled)
+            .textual.overflowMode(.wrap)
+            .textual.codeBlockStyle(.gitHub)
     }
 }
 
