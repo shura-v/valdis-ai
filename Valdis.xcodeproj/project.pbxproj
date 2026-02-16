@@ -423,6 +423,7 @@
 				INFOPLIST_FILE = Valdis/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Valdis;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Valdis uses the camera so you can snap what you see and ask questions about it.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Valdis needs microphone access for voice chat. Speech is transcribed on your device. If you choose a cloud LLM provider, text is sent to that provider.";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
@@ -493,6 +494,7 @@
 				INFOPLIST_FILE = Valdis/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Valdis;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Valdis uses the camera so you can snap what you see and ask questions about it.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Valdis needs microphone access for voice chat. Speech is transcribed on your device. If you choose a cloud LLM provider, text is sent to that provider.";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
