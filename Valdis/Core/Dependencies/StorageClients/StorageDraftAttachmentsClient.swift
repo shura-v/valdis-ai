@@ -10,6 +10,13 @@ struct StorageDraftAttachmentsClient: Sendable {
 }
 
 extension StorageDraftAttachmentsClient {
+    func deleteManyWithFiles(_ ids: [UUID]) async throws {
+        guard ids.isEmpty == false else { return }
+        let records = try await snapshots(ids)
+        try await deleteMany(ids)
+        DraftAttachmentFileCleanup.removeFiles(for: records)
+    }
+
     static func live(storage: Storage) -> Self {
         Self(
             snapshot: { id in

@@ -265,7 +265,8 @@ extension ChatConversationFeature {
 
         case .cancelEdit:
             let shouldRestoreDraft = state.shouldRestoreDraftOnCancel
-            let backupAttachmentIDs = state.editingDraftBackup.attachments.map(\.id)
+            let currentDraftAttachmentIDs = Set(state.currentComposerDraft.attachments.map(\.id))
+            let backupAttachmentIDs = Set(state.editingDraftBackup.attachments.map(\.id))
             if shouldRestoreDraft {
                 let draftBackup = state.editingDraftBackup
                 state.setComposerDraft(draftBackup, for: state.activeDraftKey)
@@ -276,10 +277,18 @@ extension ChatConversationFeature {
             state.editingDraftBackup = .empty
             state.shouldRestoreDraftOnCancel = true
             state.presentedError = nil
-            if backupAttachmentIDs.isEmpty || shouldRestoreDraft {
+
+            let cleanupAttachmentIDs: [UUID] = {
+                if shouldRestoreDraft {
+                    return Array(currentDraftAttachmentIDs.subtracting(backupAttachmentIDs))
+                }
+                return Array(currentDraftAttachmentIDs.union(backupAttachmentIDs))
+            }()
+
+            if cleanupAttachmentIDs.isEmpty {
                 return .none
             }
-            return cleanupDraftAttachmentsEffect(ids: backupAttachmentIDs)
+            return cleanupDraftAttachmentsEffect(ids: cleanupAttachmentIDs)
 
         case let .submitEdit(text):
             guard state.editingMessageId != nil else { return .none }
@@ -590,7 +599,6 @@ extension ChatConversationFeature {
             let requestId = uuid.next()
             let promptMode = state.promptMode
             state.presentedError = nil
-            state.setDraft("", for: state.activeDraftKey)
             state.shouldRestoreDraftOnCancel = false
 
             return .run { [
