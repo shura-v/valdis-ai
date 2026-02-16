@@ -155,10 +155,40 @@ extension ChatConversationFeature {
 
         case let .removeDraftAttachment(attachmentID):
             state.removeDraftAttachment(id: attachmentID, for: state.activeDraftKey)
-            return .none
+            return cleanupDraftAttachmentsEffect(ids: [attachmentID])
 
         case .clearDraftAttachments:
+            let attachmentIDs = state.currentComposerDraft.attachments.map(\.id)
             state.clearDraftAttachments(for: state.activeDraftKey)
+            return cleanupDraftAttachmentsEffect(ids: attachmentIDs)
+
+        case let .ingestGalleryItems(items):
+            return intakeImageDataEffect(
+                items,
+                source: .gallery,
+                initialOrderIndex: state.currentComposerDraft.attachments.count
+            )
+
+        case let .ingestCameraCapture(item):
+            return intakeImageDataEffect(
+                [item],
+                source: .camera,
+                initialOrderIndex: state.currentComposerDraft.attachments.count
+            )
+
+        case let .ingestFileURLs(urls):
+            return intakeFileURLEffect(
+                urls,
+                initialOrderIndex: state.currentComposerDraft.attachments.count
+            )
+
+        case let ._intakeCompleted(report):
+            if report.added.isEmpty == false {
+                state.addDraftAttachments(report.added, for: state.activeDraftKey)
+            }
+            if report.skippedCount > 0 {
+                state.presentedError = intakeSkippedMessage(for: report)
+            }
             return .none
 
         case .cameraButtonTapped:

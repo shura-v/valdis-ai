@@ -92,7 +92,8 @@ struct ChatComposerTCARenderer: View {
                     onCancel: {
                         store.send(.setCameraPickerPresented(false))
                     },
-                    onCapture: { _ in
+                    onCapture: { image in
+                        handleCameraCapture(image)
                         store.send(.setCameraPickerPresented(false))
                     }
                 )
@@ -110,7 +111,12 @@ struct ChatComposerTCARenderer: View {
             allowsMultipleSelection: true
         ) { result in
             guard case let .success(urls) = result else { return }
-            _ = Array(urls.prefix(AttachmentLimits.maxSelectionCount))
+            let limited = Array(urls.prefix(AttachmentLimits.maxSelectionCount))
+            store.send(.ingestFileURLs(limited))
+        }
+        .onChange(of: selectedPhotoItems) { _, items in
+            guard items.isEmpty == false else { return }
+            loadSelectedPhotoItems(items)
         }
         .onReceive(speechStore.publisher.status.removeDuplicates()) { status in
             withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
@@ -194,10 +200,35 @@ struct ChatComposerTCARenderer: View {
         store.send(.attachFileButtonTapped)
     }
 
+    private func loadSelectedPhotoItems(_ items: [PhotosPickerItem]) {
+        Task {
+            var payloads: [ChatConversationFeature.State.IntakeImageData] = []
+            payloads.reserveCapacity(items.count)
+            for item in items {
+                if let data = try? await item.loadTransferable(type: Data.self),
+                   data.isEmpty == false {
+                    payloads.append(.init(data: data))
+                }
+            }
+
+            await MainActor.run {
+                selectedPhotoItems = []
+                store.send(.setGalleryPickerPresented(false))
+                guard payloads.isEmpty == false else { return }
+                store.send(.ingestGalleryItems(payloads))
+            }
+        }
+    }
+
     #if os(iOS)
         private func openCamera() {
             guard CameraCaptureView.isCameraAvailable else { return }
             store.send(.cameraButtonTapped)
+        }
+
+        private func handleCameraCapture(_ image: UIImage) {
+            guard let data = image.intakeEncodedData else { return }
+            store.send(.ingestCameraCapture(.init(data: data)))
         }
     #else
         private func openCamera() {}
@@ -256,3 +287,26 @@ struct ChatComposerTCARenderer: View {
         isSpeechPausedValue
     }
 }
+
+#if os(iOS)
+    private extension UIImage {
+        var intakeEncodedData: Data? {
+            if hasAlphaChannel {
+                return pngData()
+            }
+            return jpegData(compressionQuality: 0.9)
+        }
+
+        var hasAlphaChannel: Bool {
+            guard let cgImage else { return false }
+            switch cgImage.alphaInfo {
+            case .first, .last, .premultipliedFirst, .premultipliedLast:
+                return true
+            case .alphaOnly, .none, .noneSkipFirst, .noneSkipLast:
+                return false
+            @unknown default:
+                return false
+            }
+        }
+    }
+#endif

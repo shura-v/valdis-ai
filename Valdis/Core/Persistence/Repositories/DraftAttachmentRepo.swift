@@ -10,10 +10,15 @@ actor DraftAttachmentRepo {
 
     func snapshots(ids: [UUID]) async throws -> [DraftAttachmentSnapshot] {
         guard ids.isEmpty == false else { return [] }
-        let records = try modelContext.fetch(FetchDescriptor<DraftAttachment>())
-            .filter { ids.contains($0.id) }
-        let byID = Dictionary(uniqueKeysWithValues: records.map { ($0.id, $0.toSnapshot()) })
-        return ids.compactMap { byID[$0] }
+        var results: [DraftAttachmentSnapshot] = []
+        results.reserveCapacity(ids.count)
+        for id in ids {
+            let fetch = FetchDescriptor<DraftAttachment>(predicate: #Predicate { $0.id == id })
+            if let record = try modelContext.fetch(fetch).first {
+                results.append(record.toSnapshot())
+            }
+        }
+        return results
     }
 
     func upsert(_ value: DraftAttachmentSnapshot) async throws {
@@ -49,8 +54,14 @@ actor DraftAttachmentRepo {
 
     func delete(ids: [UUID]) async throws {
         guard ids.isEmpty == false else { return }
-        let records = try modelContext.fetch(FetchDescriptor<DraftAttachment>())
-            .filter { ids.contains($0.id) }
+        var records: [DraftAttachment] = []
+        records.reserveCapacity(ids.count)
+        for id in ids {
+            let fetch = FetchDescriptor<DraftAttachment>(predicate: #Predicate { $0.id == id })
+            if let record = try modelContext.fetch(fetch).first {
+                records.append(record)
+            }
+        }
         guard records.isEmpty == false else { return }
         for record in records {
             modelContext.delete(record)

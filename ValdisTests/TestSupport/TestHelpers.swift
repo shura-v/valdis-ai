@@ -80,7 +80,14 @@ extension StorageClient {
                 deleteMessage: { _ async throws in },
                 conversationSnapshot: { _ async throws in nil }
             ),
-            lastResource: .init(snapshot: { _ in nil })
+            lastResource: .init(snapshot: { _ in nil }),
+            draftAttachments: .init(
+                snapshot: { _ in nil },
+                snapshots: { _ in [] },
+                upsert: { _ in },
+                delete: { _ in },
+                deleteMany: { _ in }
+            )
         )
     }
 }
@@ -93,6 +100,7 @@ extension Storage {
         let schema: Schema = Schema([
             Conversation.self,
             Message.self,
+            DraftAttachment.self,
             ProviderInstance.self,
             RoleSelection.self,
             LastInstance.self,
