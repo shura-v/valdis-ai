@@ -66,7 +66,7 @@ extension ChatConversationFeature {
             state.activeConversationId = id
             state.sendValidationState = .idle
             state.editingMessageId = nil
-            state.editingDraftBackup = ""
+            state.editingDraftBackup = .empty
             if id == nil || (shouldBootstrap && providerWasNil) {
                 state.hasRequestedPrimarySync = false
             }
@@ -196,7 +196,7 @@ extension ChatConversationFeature {
 
         case let .beginEdit(messageId, draftBackup, draft):
             state.editingMessageId = messageId
-            state.editingDraftBackup = draftBackup
+            state.editingDraftBackup = .init(text: draftBackup)
             state.shouldRestoreDraftOnCancel = true
             state.presentedError = nil
             state.setDraft(draft, for: state.activeDraftKey)
@@ -205,12 +205,12 @@ extension ChatConversationFeature {
         case .cancelEdit:
             if state.shouldRestoreDraftOnCancel {
                 let draftBackup = state.editingDraftBackup
-                state.setDraft(draftBackup, for: state.activeDraftKey)
+                state.setComposerDraft(draftBackup, for: state.activeDraftKey)
             } else {
                 state.setDraft("", for: state.activeDraftKey)
             }
             state.editingMessageId = nil
-            state.editingDraftBackup = ""
+            state.editingDraftBackup = .empty
             state.shouldRestoreDraftOnCancel = true
             state.presentedError = nil
             return .none
