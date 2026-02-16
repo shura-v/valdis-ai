@@ -1,3 +1,9 @@
+## 2026-02-16 22:31 – Conversation switch edit-cancel parity fixes
+- Treated conversation switch as `cancelEdit` semantics so edit draft attachments are now restored/cleaned consistently instead of being dropped on direct state reset.
+- Added shared reducer helper for edit-cancel attachment cleanup to keep `.cancelEdit` and `.setActiveConversation` behavior aligned.
+- Cleared stale intake warnings after a fully successful attachment intake retry.
+- Added regression tests for conversation-switch cleanup and stale error reset after successful intake.
+
 ## 2026-02-16 22:15 – Centralized draft attachment file cleanup
 - Added a shared draft-attachment cleanup helper and routed storage deletion through a single `deleteManyWithFiles` path.
 - Fixed edit cancel cleanup to remove attachments added during edit (not only backup refs), preventing orphaned rows/files.

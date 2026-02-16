@@ -42,6 +42,7 @@ extension ChatConversationFeature {
 
         case let .setActiveConversation(id):
             let previousConversationId = state.activeConversationId
+            let previousDraftKey = state.activeDraftKey
             let isSameConversation = previousConversationId == id
             let providerWasNil = state.sessionState?.provider == nil
             let wasConnected = state.hasConnectedSession
@@ -53,6 +54,15 @@ extension ChatConversationFeature {
 
             if isSameConversation, shouldBootstrap == false {
                 return .none
+            }
+
+            var editCleanupEffect: Effect<Action> = .none
+            if previousConversationId != id, state.isEditing {
+                let cleanupAttachmentIDs = cancelEditAndCollectCleanupAttachmentIDs(
+                    state: &state,
+                    draftKey: previousDraftKey
+                )
+                editCleanupEffect = cleanupDraftAttachmentsEffect(ids: cleanupAttachmentIDs)
             }
 
             if id == nil {
@@ -81,6 +91,7 @@ extension ChatConversationFeature {
             }
 
             var effects: [Effect<Action>] = [
+                editCleanupEffect,
                 .run { [chatSettings] _ in
                     await chatSettings.setActiveConversationId(id)
                 }
@@ -204,6 +215,8 @@ extension ChatConversationFeature {
             }
             if report.skippedCount > 0 {
                 state.presentedError = intakeSkippedMessage(for: report)
+            } else if report.added.isEmpty == false {
+                state.presentedError = nil
             }
             return .none
 
@@ -264,27 +277,10 @@ extension ChatConversationFeature {
             return .none
 
         case .cancelEdit:
-            let shouldRestoreDraft = state.shouldRestoreDraftOnCancel
-            let currentDraftAttachmentIDs = Set(state.currentComposerDraft.attachments.map(\.id))
-            let backupAttachmentIDs = Set(state.editingDraftBackup.attachments.map(\.id))
-            if shouldRestoreDraft {
-                let draftBackup = state.editingDraftBackup
-                state.setComposerDraft(draftBackup, for: state.activeDraftKey)
-            } else {
-                state.setDraft("", for: state.activeDraftKey)
-            }
-            state.editingMessageId = nil
-            state.editingDraftBackup = .empty
-            state.shouldRestoreDraftOnCancel = true
-            state.presentedError = nil
-
-            let cleanupAttachmentIDs: [UUID] = {
-                if shouldRestoreDraft {
-                    return Array(currentDraftAttachmentIDs.subtracting(backupAttachmentIDs))
-                }
-                return Array(currentDraftAttachmentIDs.union(backupAttachmentIDs))
-            }()
-
+            let cleanupAttachmentIDs = cancelEditAndCollectCleanupAttachmentIDs(
+                state: &state,
+                draftKey: state.activeDraftKey
+            )
             if cleanupAttachmentIDs.isEmpty {
                 return .none
             }
@@ -950,6 +946,34 @@ extension ChatConversationFeature {
             state.promptMode = mode
             return .none
         }
+    }
+}
+
+private extension ChatConversationFeature {
+    func cancelEditAndCollectCleanupAttachmentIDs(
+        state: inout State,
+        draftKey: DraftKey
+    ) -> [UUID] {
+        let shouldRestoreDraft = state.shouldRestoreDraftOnCancel
+        let currentDraftAttachmentIDs = Set((state.drafts[draftKey] ?? .empty).attachments.map(\.id))
+        let backupAttachmentIDs = Set(state.editingDraftBackup.attachments.map(\.id))
+
+        if shouldRestoreDraft {
+            let draftBackup = state.editingDraftBackup
+            state.setComposerDraft(draftBackup, for: draftKey)
+        } else {
+            state.setDraft("", for: draftKey)
+        }
+
+        state.editingMessageId = nil
+        state.editingDraftBackup = .empty
+        state.shouldRestoreDraftOnCancel = true
+        state.presentedError = nil
+
+        if shouldRestoreDraft {
+            return Array(currentDraftAttachmentIDs.subtracting(backupAttachmentIDs))
+        }
+        return Array(currentDraftAttachmentIDs.union(backupAttachmentIDs))
     }
 }
 
