@@ -21,6 +21,14 @@
 - Переиспользования файлов между сообщениями нет; many-to-many нет.
 - Дедупликации нет (можно рассмотреть отдельно позже).
 
+### Draft attachments (agreed)
+
+- Для черновиков вводим отдельную persisted сущность `DraftAttachment`.
+- `DraftAttachment` не привязан к `Message`; используется только до отправки.
+- На send выполняем promotion: `DraftAttachment -> Attachment`.
+- После успешного promotion draft-строки удаляем.
+- На cancel/clear draft делаем hard-delete `DraftAttachment` и его файлов.
+
 Поля `Attachment`:
 - `id: UUID`
 - `messageId: UUID`
@@ -48,7 +56,11 @@
 - Для `image`: `width > 0` и `height > 0`.
 - Для будущих non-image kind (если появятся): `width == 0` и `height == 0` до ввода отдельного контракта.
 - `byteSize` должен соответствовать фактическому размеру файла по `relativePath`; проверка может выполняться async и не должна блокировать запись.
+- При несовпадении `byteSize`: помечаем запись как corrupted и запускаем cleanup (удаление записей/файлов по policy).
 - `relativePath` хранится относительно корня `Application Support/Attachments` (имя каталога зафиксировать в реализации) и считается immutable после создания.
+- `mimeType` определяем по `UTType`/декоду контента (magic/header), а не по расширению файла.
+- При конфликте между расширением и фактическим содержимым доверяем содержимому.
+- Если тип по содержимому не определяется — файл отклоняется с явной ошибкой.
 
 ## Deletion policy
 
@@ -70,8 +82,154 @@
 
 ## Research: limits (size/count) across AI chat apps
 
+## Image normalization policy (agreed, no tiling)
+
+- Тайлить длинные изображения не будем.
+- Перед отправкой/подготовкой вложения для `image`:
+- Пропекать EXIF orientation в пиксели до любых дальнейших шагов обработки и сохранения.
+- Целевой color space для сохранённых артефактов: `sRGB`.
+- Ограничить длинную сторону: `maxLongEdge = 2048 px` (пропорциональный downscale).
+- Ограничить мегапиксели: `maxMegapixels = 4` (если выше, downscale дополнительно).
+- Ограничить экстремальный aspect ratio: `maxAspectRatio = 8:1` (и `1:8`); если после downscale не проходит — показать явную ошибку.
+- Формат:
+- Фото без alpha: JPEG (`quality ~ 0.8`).
+- Изображения с alpha/прозрачностью: PNG (не перекодировать в JPEG, чтобы не терять прозрачность).
+- UX:
+- После авто-оптимизации показывать короткую подсказку с исходным и итоговым размером (например `8200x1200 -> 2048x300`).
+- Если изображение не удаётся привести к лимитам — явная ошибка.
+- Валидация по каждому файлу отдельно: невалидные изображения автоматически исключаются из набора, валидные продолжают добавляться (partial accept, без отката всего выбора).
+
+## Inference image context policy (cost-first)
+
+- Image recall не поддерживаем.
+- Для каждого нового inference отправляем не весь исторический набор изображений.
+- Правило отбора:
+- Идём по истории с конца.
+- Берём только `user`-сообщения с attachments.
+- Stop condition: первое сообщение, где `role != user`.
+- В запрос попадают только изображения из этого непрочитанного хвоста user-сообщений.
+- Изображения из более старых user-сообщений (до stop condition) не отправляем повторно.
+- Если в непрочитанном хвосте изображений больше лимита — берём последние `10` изображений (от наиболее новых к более старым), остальные не отправляем.
+- Если сработало ограничение до последних `10`, показываем верхний alert: "We can only send the last 10 images."
+
+## Thumbnail policy
+
+- Для каждого `image` создаём thumbnail `PNG 256x256`.
+- Алгоритм: `aspectFill` + `center crop`.
+- Практически: масштабируем изображение так, чтобы меньшая сторона стала `256`, затем кропаем центр до `256x256`.
+- В UI thumbnail показываем размером `128x128`.
+- В draft strip у каждого thumbnail есть маленькая круглая кнопка `X` для удаления.
+
+## Thumbnail runtime memory policy
+
+- Источник правды для preview: файл thumbnail на диске (`previewRelativePath`), не full-size image в RAM.
+- В `ComposerDraft` храним только метаданные/пути для preview, без raw image bytes.
+- В памяти держим только то, что отображается в текущем viewport thumbnail strip.
+- При закрытии экрана/очистке draft освобождаем in-memory preview state; на диске остаются только файлы, привязанные к draft/message lifecycle.
+- Стартовая реализация без отдельного глобального cache-слоя; при необходимости добавим explicit LRU позже отдельным шагом.
+
 ## Server-backed synchronization
 
 ## Drag and drop: macOS (and possible iPad)
 
 ## Copy & Paste: files and external sources (e.g. browser)
+
+## Plan (checklist)
+
+### Phase 0: Current baseline (already done)
+
+- [x] В composer добавлены action buttons для вложений (platform-aware).
+- [x] Подключены презентации `PhotosPicker` и `fileImporter`.
+- [x] Для iOS добавлено открытие камеры (presentation-level).
+- [x] Для галереи включён pre-limit по количеству выбора.
+- [x] Для `fileImporter` включён post-limit (обрезка результата после выбора).
+- [x] Рефактор драфтов: `ComposerDraft { text }` вместо string-only хранения.
+
+### Phase 1: Draft attachments persistence and state
+
+- [ ] Расширить `ComposerDraft` полем `attachments: [DraftAttachmentRef]` (ссылки на persisted `DraftAttachment`).
+- [ ] Ввести persisted `DraftAttachment` (id, kindRaw, mimeType, width, height, byteSize, sha256, originalRelativePath, previewRelativePath, createdAt, orderIndex, caption).
+- [ ] Ввести lightweight `DraftAttachmentRef` для feature-state (id + UI status).
+- [ ] Добавить reducer actions: `addDraftAttachments`, `removeDraftAttachment`, `clearDraftAttachments`.
+- [ ] Обновить `cancelEdit`/`beginEdit` инварианты для attachments в драфте.
+- [ ] Обновить тесты `ChatConversationFeature` на новый draft contract.
+- [ ] Зафиксировать storage lifecycle: intake сразу создаёт persisted `DraftAttachment`; UI работает только через ссылки.
+
+### Phase 2: Intake from pickers/camera/file
+
+- [ ] Прокинуть результаты `PhotosPicker` в reducer (не терять selected items).
+- [ ] Прокинуть результаты `fileImporter` в reducer.
+- [ ] Прокинуть capture result камеры в reducer.
+- [ ] Добавить user-visible ошибку для non-image в `Attach File` (images only).
+- [ ] Добавить per-item partial accept (невалидные отбрасываем, валидные принимаем).
+- [ ] Сразу после intake выполнять normalizer + запись файлов на диск + создание persisted `DraftAttachment` (не держать сырые картинки в RAM).
+
+### Phase 3: Image processing pipeline
+
+- [ ] Добавить `ImageNormalizer` (long edge, megapixels, aspect ratio).
+- [ ] Пропекать EXIF orientation в пиксели перед нормализацией.
+- [ ] Приводить выходные артефакты к `sRGB`.
+- [ ] Добавить `ImageEncoder` policy: JPEG для non-alpha, PNG для alpha.
+- [ ] Добавить thumbnail генерацию: `PNG 256x256` (`aspectFill` + `center crop`).
+- [ ] Сохранять результат оптимизации для user hint (`from -> to`).
+- [ ] Добавить явные ошибки normalizer/decoder/encoder.
+
+### Phase 4: Persistence model and storage
+
+- [ ] Добавить SwiftData модель `Attachment` по согласованной схеме.
+- [ ] Добавить storage mapping с empty-string normalization (`nil <-> ""`).
+- [ ] Добавить файловый layout под `Application Support/Attachments`.
+- [ ] Зафиксировать immutable `relativePath` после создания.
+- [ ] Добавить репозиторный API CRUD для attachments без dedup.
+
+### Phase 5: Composer UI (thumbnail strip)
+
+- [ ] Добавить thumbnail strip над `ChatComposerView` (над полем ввода/кнопками) с превью `128x128`.
+- [ ] Показ strip только когда в draft есть attachments.
+- [ ] Добавить удаление thumbnail из драфта (tap/remove).
+- [ ] Добавить круглый `X` на каждом thumbnail для удаления.
+- [ ] Добавить tap по thumbnail для открытия preview исходного изображения.
+- [ ] Добавить состояние загрузки/ошибки на thumbnail.
+- [ ] Добавить ограничение количества thumbnails в UI (с учётом picker limit).
+- [ ] Сохранить текущий layout secondary/main actions без регрессий.
+- [ ] Реализовать runtime memory policy для preview (без хранения raw image bytes в `ComposerDraft`).
+
+### Phase 6: Message submit integration
+
+- [ ] При send сохранять attachments вместе с user message.
+- [ ] Реализовать order contract через `orderIndex`.
+- [ ] Интегрировать inference image context policy (unread user tail only).
+- [ ] Для inference не отправлять старые картинки за пределами stop condition (`role != user`).
+- [ ] При обрезке image-context до лимита показывать верхний alert про отправку только последних `10` изображений.
+- [ ] Добавить tests на selection policy для image context.
+
+### Phase 7: Deletion and cleanup
+
+- [ ] Удаление `Message` (soft) должно запускать hard-delete `Attachment`.
+- [ ] Гарантировать файловый cleanup в том же transactional flow или через retry job.
+- [ ] Добавить orphan cleanup job для сбоев удаления.
+- [ ] Логировать ошибки удаления файлов через structured logging.
+- [ ] Добавить тесты на cleanup/orphan scenarios.
+
+### Phase 8: Server-backed sync
+
+- [ ] Расширить server-backed message payload для attachments.
+- [ ] Добавить sync mapping для attachment metadata.
+- [ ] Гарантировать совместимость с текущими server-backed facet flows.
+- [ ] Добавить обработку soft-delete message + hard-delete attachments на sync.
+- [ ] Добавить интеграционные тесты local/server-backed parity.
+
+### Phase 9: Input UX extensions
+
+- [ ] Copy & Paste image/file из буфера обмена в draft attachments.
+- [ ] Paste из внешних источников (браузер) с той же нормализацией.
+- [ ] Drag and Drop на macOS (и iPad при поддержке) в composer.
+- [ ] Переиспользовать общий ingestion pipeline для picker/paste/dnd.
+- [ ] Добавить UX ошибки и hints для этих каналов.
+
+### Phase 10: Final hardening
+
+- [ ] Прогнать полный `make test`.
+- [ ] Добавить targeted tests для limits/normalization/thumbnail generation.
+- [ ] Проверить memory/disk impact на больших изображениях.
+- [ ] Актуализировать `docs/CHANGELOG.md` и закрыть чекбоксы по факту.
