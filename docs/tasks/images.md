@@ -167,6 +167,33 @@
 - [x] На send очищать persisted draft attachments (rows + files), а не только refs в draft state.
 - [x] Для gallery all-fail path показывать user-visible ошибку (не молча дропать выбор).
 
+### Phase 2.5: Shared intake orchestration in ChatRoot (Composer + Avatar Surface)
+
+- [ ] Вынести intake lifecycle orchestration из `ChatConversationFeature` в общий child reducer под `ChatRootFeature`.
+- [ ] Ввести единый `AttachmentIntakeSession` state в root (in-flight, pending submit, error/progress), доступный обеим поверхностям.
+- [ ] Добавить в `AttachmentIntakeSession` поле `pendingSubmitAfterIntake: Bool` (не очередь, один флаг).
+- [ ] Перенести `isAttachmentIntakeInFlight` + submit-gating в root как кросс-поверхностный UX-контракт.
+  - Терминология: `sendTrigger` = любой триггер отправки (`sendText` или `autosubmitSTT`).
+  - Контракт (самый простой): `sendTrigger` НЕ блокируем по умолчанию во время inflight intake.
+  - В обоих режимах: если пользователь инициировал `sendTrigger` во время inflight intake:
+    - submit НЕ выполняем, ставим `pendingSubmitAfterIntake = true` и применяем mode-specific UI блокировку (text: disabled send; audio: mic неактивен через `isSuppressed`).
+  - На `intakeCompleted(success)`: если `pendingSubmitAfterIntake == true` → сбросить флаг и выполнить submit.
+  - На `intakeCompleted(failure)` или cancel: показать ошибку/состояние, сбросить флаг, разблокировать `sendTrigger`.
+- [ ] Унифицировать STT suppression для playback/intake:
+  - Использовать общее состояние `isSuppressed` (без привязки к TTS в нейминге).
+  - Провести рефакторинг нейминга c `isSuppressedByTts` на `isSuppressed` в затронутых API/хелперах.
+  - Во время deferred `autosubmitSTT` на inflight intake подавлять STT-ввод через этот общий флаг, чтобы не прилетал второй autosubmit.
+  - Переиспользовать существующую логику отображения/состояния подавленного микрофона (новый UX-механизм для mic не вводим).
+- [ ] Для text-path добавить только disable `sendTrigger` на время deferred submit при inflight intake (без изменения текущей mic suppression логики).
+- [ ] Добавить общий intake pipeline/client (single implementation) для camera/gallery/file без дублирования между `ChatComposer` и `AvatarSurface`.
+- [ ] Привязать intake session к `draftKey`, а не к конкретной surface/view.
+- [ ] Гарантировать continuity: user может начать intake в `AvatarSurface`, переключиться в `Conversation` (и обратно) без потери/перезапуска сессии.
+- [ ] Разрешить повторные переключения между surface во время intake без нарушения состояния.
+- [ ] Зафиксировать инвариант: максимум одна активная intake session на `draftKey`.
+- [ ] Поддержать cancel active intake из любой surface (единый cancel path в root).
+- [ ] После завершения intake root решает submit gating (включая `pendingSubmitAfterIntake`) одинаково для text/audio и для обеих surface.
+- [ ] Обновить тесты на root-level orchestration и cross-surface continuity сценарии.
+
 ### Phase 3: Image processing pipeline
 
 - [ ] Добавить `ImageNormalizer` (long edge, megapixels, aspect ratio).
