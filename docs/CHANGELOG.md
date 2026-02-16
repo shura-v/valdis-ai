@@ -1,3 +1,9 @@
+## 2026-02-16 22:15 – Centralized draft attachment file cleanup
+- Added a shared draft-attachment cleanup helper and routed storage deletion through a single `deleteManyWithFiles` path.
+- Fixed edit cancel cleanup to remove attachments added during edit (not only backup refs), preventing orphaned rows/files.
+- Removed premature draft clearing in validated edit flow so attachment cleanup can run on cancel path deterministically.
+- Updated `--reset-history` cleanup to remove draft attachment files from `Application Support/Attachments` alongside SwiftData rows.
+
 ## 2026-02-16 22:05 – Edit cleanup and gallery skipped-count fixes
 - Fixed edit completion cleanup: when canceling edit without draft restore, backup draft attachments are now hard-deleted from storage/files to avoid orphans.
 - Fixed gallery ingestion reporting to preserve partial load failures (`skippedCount`) even when some selected photos load successfully.

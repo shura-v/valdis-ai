@@ -72,7 +72,6 @@ extension ChatConversationFeature {
 
 private extension ChatConversationFeature {
     enum AttachmentIngestConstants {
-        static let rootDirectoryName = "Attachments"
         static let jpegCompressionQuality = 0.82
     }
 
@@ -136,11 +135,7 @@ private extension ChatConversationFeature {
     ) async {
         guard ids.isEmpty == false else { return }
         do {
-            let snapshots = try await storageClient.draftAttachments.snapshots(ids)
-            try await storageClient.draftAttachments.deleteMany(ids)
-            for snapshot in snapshots {
-                removeAttachmentFiles(for: snapshot)
-            }
+            try await storageClient.draftAttachments.deleteManyWithFiles(ids)
         } catch {
             // Ignore cleanup failures; orphan sweeper/next cleanup pass can recover.
         }
@@ -185,26 +180,7 @@ private extension ChatConversationFeature {
     }
 
     static func ensureAttachmentsRootURL() -> URL? {
-        guard let appSupport = FileManager.default.urls(
-            for: .applicationSupportDirectory,
-            in: .userDomainMask
-        ).first else {
-            return nil
-        }
-
-        let rootURL = appSupport.appendingPathComponent(
-            AttachmentIngestConstants.rootDirectoryName,
-            isDirectory: true
-        )
-        do {
-            try FileManager.default.createDirectory(
-                at: rootURL,
-                withIntermediateDirectories: true
-            )
-            return rootURL
-        } catch {
-            return nil
-        }
+        DraftAttachmentFileCleanup.attachmentsRootURL(createIfMissing: true)
     }
 
     static func loadScopedData(from url: URL) -> Data? {
@@ -215,18 +191,6 @@ private extension ChatConversationFeature {
             }
         }
         return try? Data(contentsOf: url)
-    }
-
-    static func removeAttachmentFiles(for snapshot: DraftAttachmentSnapshot) {
-        guard let rootURL = ensureAttachmentsRootURL() else { return }
-        removeAttachmentFile(relativePath: snapshot.originalRelativePath, rootURL: rootURL)
-        removeAttachmentFile(relativePath: snapshot.previewRelativePath, rootURL: rootURL)
-    }
-
-    static func removeAttachmentFile(relativePath: String, rootURL: URL) {
-        guard relativePath.isEmpty == false else { return }
-        let fileURL = rootURL.appendingPathComponent(relativePath, isDirectory: false)
-        try? FileManager.default.removeItem(at: fileURL)
     }
 
     struct ProcessedDraftAttachment {
