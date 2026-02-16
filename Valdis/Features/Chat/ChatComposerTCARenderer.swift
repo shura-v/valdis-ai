@@ -5,6 +5,10 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct ChatComposerTCARenderer: View {
+    private enum AttachmentLimits {
+        static let maxSelectionCount = 10
+    }
+
     let store: StoreOf<ChatConversationFeature>
     @Binding var surface: ChatSurface
     /// STT recording/transcription state/actions.
@@ -97,13 +101,17 @@ struct ChatComposerTCARenderer: View {
         .photosPicker(
             isPresented: galleryPickerPresentedBinding,
             selection: $selectedPhotoItems,
+            maxSelectionCount: AttachmentLimits.maxSelectionCount,
             matching: .images
         )
         .fileImporter(
             isPresented: fileImporterPresentedBinding,
             allowedContentTypes: [.image],
             allowsMultipleSelection: true
-        ) { _ in }
+        ) { result in
+            guard case let .success(urls) = result else { return }
+            _ = Array(urls.prefix(AttachmentLimits.maxSelectionCount))
+        }
         .onReceive(speechStore.publisher.status.removeDuplicates()) { status in
             withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
                 speechStatusValue = status

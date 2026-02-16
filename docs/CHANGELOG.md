@@ -1,3 +1,8 @@
+## 2026-02-16 19:02 – Picker selection limits for image attachments
+- Added gallery pre-selection cap via `PhotosPicker.maxSelectionCount`.
+- Added file picker post-selection cap by trimming selected URLs to the configured attachment limit.
+- Unified both flows under a shared attachment selection limit constant in composer renderer.
+
 ## 2026-02-16 18:33 – Composer draft model refactor
 - Replaced string-only draft storage with `ComposerDraft` in `ChatConversationFeature` state while preserving current text behavior.
 - Migrated edit draft backup from `String` to `ComposerDraft` to keep edit/cancel flow consistent with the new draft model.
