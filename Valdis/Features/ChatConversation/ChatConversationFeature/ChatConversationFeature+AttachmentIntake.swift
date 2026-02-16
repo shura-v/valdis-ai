@@ -9,15 +9,17 @@ extension ChatConversationFeature {
         _ items: [State.IntakeImageData],
         source: IntakeReport.Source,
         initialOrderIndex: Int,
-        draftKey: DraftKey
+        draftKey: DraftKey,
+        initialSkippedCount: Int = 0
     ) -> Effect<Action> {
         guard items.isEmpty == false else { return .none }
-        return .run { [date, draftKey, items, source, storageClient, uuid] send in
+        return .run { [date, draftKey, initialSkippedCount, items, source, storageClient, uuid] send in
             let report = await Self.ingestImageData(
                 items,
                 source: source,
                 initialOrderIndex: initialOrderIndex,
                 draftKey: draftKey,
+                initialSkippedCount: initialSkippedCount,
                 now: date(),
                 makeID: { uuid.next() },
                 storageClient: storageClient
@@ -79,6 +81,7 @@ private extension ChatConversationFeature {
         source: IntakeReport.Source,
         initialOrderIndex: Int,
         draftKey: DraftKey,
+        initialSkippedCount: Int = 0,
         now: Date,
         makeID: () -> UUID,
         storageClient: StorageClient
@@ -87,13 +90,13 @@ private extension ChatConversationFeature {
             return IntakeReport(
                 source: source,
                 added: [],
-                skippedCount: items.count,
+                skippedCount: items.count + initialSkippedCount,
                 draftKey: draftKey
             )
         }
 
         var added: [State.DraftAttachmentRef] = []
-        var skippedCount = 0
+        var skippedCount = initialSkippedCount
 
         for item in items {
             let orderIndex = initialOrderIndex + added.count

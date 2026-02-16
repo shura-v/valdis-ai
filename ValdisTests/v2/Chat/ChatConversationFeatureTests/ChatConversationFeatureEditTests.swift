@@ -70,7 +70,7 @@ final class ChatConversationFeatureEditTests: XCTestCase {
             $0.uuid = .incrementing
         }
 
-        await store.send(.ingestGalleryItems([.init(data: Data("not-an-image".utf8))]))
+        await store.send(.ingestGalleryItems([.init(data: Data("not-an-image".utf8))], skippedCount: 0))
 
         await store.receive(
             ._intakeCompleted(
@@ -81,16 +81,91 @@ final class ChatConversationFeatureEditTests: XCTestCase {
         }
     }
 
-    func testGalleryLoadFailedShowsError() async {
+    func testGalleryLoadFailureWithoutPayloadShowsError() async {
         let store = TestStore(
             initialState: ChatConversationFeature.State()
         ) {
             ChatConversationFeature()
         }
 
-        await store.send(.ingestGalleryLoadFailed(3)) {
+        await store.send(.ingestGalleryItems([], skippedCount: 3)) {
             $0.presentedError = "No valid photos were selected."
         }
+    }
+
+    func testGalleryIntakePartialFailureShowsSkippedWarning() async {
+        let attachmentID = UUID()
+        let store = TestStore(
+            initialState: ChatConversationFeature.State()
+        ) {
+            ChatConversationFeature()
+        }
+
+        await store.send(
+            ._intakeCompleted(
+                .init(
+                    source: .gallery,
+                    added: [.init(id: attachmentID)],
+                    skippedCount: 1
+                )
+            )
+        ) {
+            $0.drafts[.newConversation] = .init(
+                text: "",
+                attachments: [.init(id: attachmentID)]
+            )
+            $0.presentedError = "Some selected photos were skipped because they could not be processed."
+        }
+    }
+
+    func testCancelEditWithoutRestoreCleansBackupAttachments() async {
+        let conversationID = UUID()
+        let attachmentID = UUID()
+        let deletedIDs = LockIsolated<[UUID]>([])
+        var initialState = ChatConversationFeature.State(
+            activeConversationId: conversationID,
+            editingMessageId: UUID(),
+            editingDraftBackup: "backup",
+            drafts: [
+                .existing(conversationID): .init(text: "editing", attachments: [])
+            ],
+            shouldRestoreDraftOnCancel: false
+        )
+        initialState.editingDraftBackup = .init(
+            text: "backup",
+            attachments: [.init(id: attachmentID)]
+        )
+
+        let store = TestStore(
+            initialState: initialState
+        ) {
+            ChatConversationFeature()
+        } withDependencies: {
+            $0.storageClient = StorageClient(
+                draftAttachments: StorageDraftAttachmentsClient(
+                    snapshot: { _ in nil },
+                    snapshots: { _ in [] },
+                    upsert: { _ in },
+                    delete: { _ in },
+                    deleteMany: { ids in
+                        deletedIDs.withValue { $0 = ids }
+                    }
+                )
+            )
+        }
+
+        store.exhaustivity = .off
+
+        await store.send(.cancelEdit) {
+            $0.editingMessageId = nil
+            $0.editingDraftBackup = .empty
+            $0.shouldRestoreDraftOnCancel = true
+            $0.presentedError = nil
+            $0.drafts = [:]
+        }
+
+        await store.finish()
+        XCTAssertEqual(deletedIDs.withValue { $0 }, [attachmentID])
     }
 
     func testFileIntakeShowsImagesOnlyErrorForNonImage() async throws {

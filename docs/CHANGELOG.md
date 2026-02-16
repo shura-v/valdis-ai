@@ -1,3 +1,9 @@
+## 2026-02-16 22:05 – Edit cleanup and gallery skipped-count fixes
+- Fixed edit completion cleanup: when canceling edit without draft restore, backup draft attachments are now hard-deleted from storage/files to avoid orphans.
+- Fixed gallery ingestion reporting to preserve partial load failures (`skippedCount`) even when some selected photos load successfully.
+- Unified gallery intake path by carrying pre-load skipped count through reducer and intake processing.
+- Added regression tests for no-restore edit cleanup and gallery partial-failure warning behavior.
+
 ## 2026-02-16 21:51 – Attachment intake review follow-up
 - Fixed async intake routing to apply completion into the initiating composer draft key instead of the current active draft.
 - Added draft attachment cleanup on send so persisted rows/files are deleted when the draft is cleared.
