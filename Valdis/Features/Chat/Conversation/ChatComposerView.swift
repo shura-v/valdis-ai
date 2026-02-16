@@ -229,7 +229,6 @@ extension ChatComposerView {
         .buttonStyle(
             CircleButtonStyle(
                 color: .gray.opacity(0.15),
-                iconColor: .white,
                 size: .small
             )
         )
@@ -244,7 +243,6 @@ extension ChatComposerView {
         .buttonStyle(
             CircleButtonStyle(
                 color: .gray.opacity(0.15),
-                iconColor: .white,
                 size: .small,
             )
         )
@@ -259,7 +257,6 @@ extension ChatComposerView {
         .buttonStyle(
             CircleButtonStyle(
                 color: .clear,
-                iconColor: .white,
                 size: .small
             )
         )
