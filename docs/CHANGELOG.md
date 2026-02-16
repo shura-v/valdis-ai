@@ -1,3 +1,9 @@
+## 2026-02-16 21:51 – Attachment intake review follow-up
+- Fixed async intake routing to apply completion into the initiating composer draft key instead of the current active draft.
+- Added draft attachment cleanup on send so persisted rows/files are deleted when the draft is cleared.
+- Added explicit gallery all-fail handling to surface a user-facing error when selected items cannot be loaded.
+- Added regression tests for draft-key-bound intake completion and gallery all-fail error reporting.
+
 ## 2026-02-16 21:42 – Attachment intake phase 2 and review fixes
 - Wired gallery, file importer, and iOS camera results into `ChatConversationFeature` intake actions.
 - Added intake processing that decodes image payloads, writes attachment files to `Application Support/Attachments`, and persists `DraftAttachment` rows while keeping only refs in draft state.

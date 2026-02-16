@@ -33,6 +33,33 @@ final class ChatConversationFeatureEditTests: XCTestCase {
         }
     }
 
+    func testIntakeCompletedUsesOriginDraftKey() async {
+        let originConversationID = UUID()
+        let activeConversationID = UUID()
+        let attachmentID = UUID()
+        let store = TestStore(
+            initialState: ChatConversationFeature.State(activeConversationId: activeConversationID)
+        ) {
+            ChatConversationFeature()
+        }
+
+        await store.send(
+            ._intakeCompleted(
+                .init(
+                    source: .gallery,
+                    added: [.init(id: attachmentID)],
+                    skippedCount: 0,
+                    draftKey: .existing(originConversationID)
+                )
+            )
+        ) {
+            $0.drafts[.existing(originConversationID)] = .init(
+                text: "",
+                attachments: [.init(id: attachmentID)]
+            )
+        }
+    }
+
     func testGalleryIntakeRejectsInvalidImageData() async {
         let store = TestStore(
             initialState: ChatConversationFeature.State()
@@ -50,6 +77,18 @@ final class ChatConversationFeatureEditTests: XCTestCase {
                 .init(source: .gallery, added: [], skippedCount: 1)
             )
         ) {
+            $0.presentedError = "No valid photos were selected."
+        }
+    }
+
+    func testGalleryLoadFailedShowsError() async {
+        let store = TestStore(
+            initialState: ChatConversationFeature.State()
+        ) {
+            ChatConversationFeature()
+        }
+
+        await store.send(.ingestGalleryLoadFailed(3)) {
             $0.presentedError = "No valid photos were selected."
         }
     }

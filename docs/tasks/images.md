@@ -163,6 +163,9 @@
 - [x] Добавить user-visible ошибку для non-image в `Attach File` (images only).
 - [x] Добавить per-item partial accept (невалидные отбрасываем, валидные принимаем).
 - [x] Сразу после intake выполнять normalizer + запись файлов на диск + создание persisted `DraftAttachment` (не держать сырые картинки в RAM).
+- [x] Привязать intake completion к initiating `draftKey` (без перетекания вложений между чатами при async completion).
+- [x] На send очищать persisted draft attachments (rows + files), а не только refs в draft state.
+- [x] Для gallery all-fail path показывать user-visible ошибку (не молча дропать выбор).
 
 ### Phase 3: Image processing pipeline
 

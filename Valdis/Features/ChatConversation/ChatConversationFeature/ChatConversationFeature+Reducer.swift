@@ -166,25 +166,40 @@ extension ChatConversationFeature {
             return intakeImageDataEffect(
                 items,
                 source: .gallery,
-                initialOrderIndex: state.currentComposerDraft.attachments.count
+                initialOrderIndex: state.currentComposerDraft.attachments.count,
+                draftKey: state.activeDraftKey
             )
+
+        case let .ingestGalleryLoadFailed(skippedCount):
+            guard skippedCount > 0 else { return .none }
+            state.presentedError = intakeSkippedMessage(
+                for: .init(
+                    source: .gallery,
+                    added: [],
+                    skippedCount: skippedCount,
+                    draftKey: state.activeDraftKey
+                )
+            )
+            return .none
 
         case let .ingestCameraCapture(item):
             return intakeImageDataEffect(
                 [item],
                 source: .camera,
-                initialOrderIndex: state.currentComposerDraft.attachments.count
+                initialOrderIndex: state.currentComposerDraft.attachments.count,
+                draftKey: state.activeDraftKey
             )
 
         case let .ingestFileURLs(urls):
             return intakeFileURLEffect(
                 urls,
-                initialOrderIndex: state.currentComposerDraft.attachments.count
+                initialOrderIndex: state.currentComposerDraft.attachments.count,
+                draftKey: state.activeDraftKey
             )
 
         case let ._intakeCompleted(report):
             if report.added.isEmpty == false {
-                state.addDraftAttachments(report.added, for: state.activeDraftKey)
+                state.addDraftAttachments(report.added, for: report.draftKey)
             }
             if report.skippedCount > 0 {
                 state.presentedError = intakeSkippedMessage(for: report)
@@ -306,7 +321,9 @@ extension ChatConversationFeature {
             }
 
             state.sendValidationState = .accepted
-            state.setDraft("", for: state.activeDraftKey)
+            let draftKey = state.activeDraftKey
+            let draftAttachmentIDs = state.currentComposerDraft.attachments.map(\.id)
+            state.setDraft("", for: draftKey)
 
             var conversationId = state.activeConversationId
             var createdConversationId: UUID?
@@ -329,6 +346,7 @@ extension ChatConversationFeature {
             if let createdConversationId {
                 effects.append(.send(.delegate(.activeConversationCreated(createdConversationId))))
             }
+            effects.append(cleanupDraftAttachmentsEffect(ids: draftAttachmentIDs))
 
             if state.shouldClearNewDraftOnAccept {
                 state.clearDraft(for: .newConversation)
