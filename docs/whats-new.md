@@ -1,3 +1,7 @@
+### v1.2.3 (2026-02-16)
+
+- Fixed chat action button icon visibility in light mode for better readability.
+
 ### v1.2.2 (2026-02-14)
 
 - Assistant replies now better match the selected TTS voice gender.

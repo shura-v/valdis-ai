@@ -166,7 +166,8 @@ private struct ChatAvatarControls: View {
                     ? .gray.opacity(0.6)
                     : isRecording
                         ? .red
-                        : .blue
+                        : .blue,
+                iconColor: .white
             )
         )
         .disabled(isBusy)
@@ -194,8 +195,8 @@ private struct ChatAvatarControls: View {
         }
         .buttonStyle(
             CircleButtonStyle(
-                color: isEnabled ? .gray.opacity(0.6) : .gray.opacity(0.6),
-                iconColor: isEnabled ? .white : .white.opacity(0.2)
+                color: .gray.opacity(0.6),
+                iconColor: isEnabled ? .primary : .primary.opacity(0.2)
             )
         )
         .disabled(isEnabled == false)

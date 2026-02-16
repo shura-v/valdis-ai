@@ -1,3 +1,8 @@
+## 2026-02-16 15:31 – Chat control icon contrast hotfix
+- Fixed icon contrast in light theme for chat control buttons by switching circular button defaults to theme-aware foreground colors.
+- Kept key avatar-surface controls readable by explicitly preserving white icons where needed.
+- Prepared release version bump to `1.2.3`.
+
 ## 2026-02-16 01:32 – Image support research docs
 - Added `docs/research/images.md` with provider/API image-input support matrix and Valdis integration notes.
 - Added `docs/tasks/images.md` as a placeholder task linking to the research notes for later planning.
