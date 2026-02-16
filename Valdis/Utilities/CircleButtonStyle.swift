@@ -76,7 +76,7 @@ struct RectangleButtonStyle: ButtonStyle {
     var color: Color = .clear
     var hoverColor: Color = .gray.opacity(0.2)
     var pressedColor: Color = .gray.opacity(0.3)
-    var iconColor: Color = .white
+    var iconColor: Color = .primary
     var size: Size = .small
     var cornerRadius: CGFloat = 10
 
