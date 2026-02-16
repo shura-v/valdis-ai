@@ -1,3 +1,9 @@
+## 2026-02-16 14:53 – Images task planning update
+- Expanded `docs/tasks/images.md` from placeholder to an agreed plan with data model invariants for `Attachment`-only storage.
+- Documented normalization and deletion contracts (`Message` soft delete + `Attachment` hard delete with cleanup guarantees).
+- Switched implementation order to UI-first and fixed picker direction to modern APIs (`PhotosPicker` + `fileImporter`) without `PHPickerViewController`/`spatialMedia`.
+- Added planning headers for limits research, server-backed sync, drag-and-drop, and copy/paste sources.
+
 ## 2026-02-16 01:32 – Image support research docs
 - Added `docs/research/images.md` with provider/API image-input support matrix and Valdis integration notes.
 - Added `docs/tasks/images.md` as a placeholder task linking to the research notes for later planning.
