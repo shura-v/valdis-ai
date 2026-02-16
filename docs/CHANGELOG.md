@@ -1,3 +1,8 @@
+## 2026-02-16 15:31 – Chat control icon contrast hotfix
+- Fixed icon contrast in light theme for chat control buttons by switching circular button defaults to theme-aware foreground colors.
+- Kept key avatar-surface controls readable by explicitly preserving white icons where needed.
+- Prepared release version bump to `1.2.3`.
+
 ## 2026-02-16 15:18 – Composer attachment icon contrast fix
 - Updated `RectangleButtonStyle` icon color to `.primary` so media action icons stay visible in light theme.
 
