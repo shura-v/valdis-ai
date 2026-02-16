@@ -8,12 +8,25 @@ extension ChatConversationFeature {
     func intakeImageDataEffect(
         _ items: [State.IntakeImageData],
         source: IntakeReport.Source,
-        initialOrderIndex: Int,
+        existingAttachmentIDs: [UUID],
         draftKey: DraftKey,
         initialSkippedCount: Int = 0
     ) -> Effect<Action> {
         guard items.isEmpty == false else { return .none }
-        return .run { [date, draftKey, initialSkippedCount, items, source, storageClient, uuid] send in
+        return .run { [
+            date,
+            draftKey,
+            existingAttachmentIDs,
+            initialSkippedCount,
+            items,
+            source,
+            storageClient,
+            uuid
+        ] send in
+            let initialOrderIndex = await Self.nextDraftAttachmentOrderIndex(
+                for: existingAttachmentIDs,
+                storageClient: storageClient
+            )
             let report = await Self.ingestImageData(
                 items,
                 source: source,
@@ -30,11 +43,15 @@ extension ChatConversationFeature {
 
     func intakeFileURLEffect(
         _ urls: [URL],
-        initialOrderIndex: Int,
+        existingAttachmentIDs: [UUID],
         draftKey: DraftKey
     ) -> Effect<Action> {
         guard urls.isEmpty == false else { return .none }
-        return .run { [date, draftKey, storageClient, urls, uuid] send in
+        return .run { [date, draftKey, existingAttachmentIDs, storageClient, urls, uuid] send in
+            let initialOrderIndex = await Self.nextDraftAttachmentOrderIndex(
+                for: existingAttachmentIDs,
+                storageClient: storageClient
+            )
             let report = await Self.ingestFileURLs(
                 urls,
                 initialOrderIndex: initialOrderIndex,
@@ -138,6 +155,20 @@ private extension ChatConversationFeature {
             try await storageClient.draftAttachments.deleteManyWithFiles(ids)
         } catch {
             // Ignore cleanup failures; orphan sweeper/next cleanup pass can recover.
+        }
+    }
+
+    static func nextDraftAttachmentOrderIndex(
+        for attachmentIDs: [UUID],
+        storageClient: StorageClient
+    ) async -> Int {
+        guard attachmentIDs.isEmpty == false else { return 0 }
+        do {
+            let snapshots = try await storageClient.draftAttachments.snapshots(attachmentIDs)
+            let maxOrderIndex = snapshots.map(\.orderIndex).max() ?? -1
+            return maxOrderIndex + 1
+        } catch {
+            return attachmentIDs.count
         }
     }
 
