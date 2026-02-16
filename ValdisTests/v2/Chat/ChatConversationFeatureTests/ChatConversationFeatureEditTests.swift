@@ -90,7 +90,7 @@ final class ChatConversationFeatureEditTests: XCTestCase {
 
         await store.receive(.cancelEdit) {
             $0.editingMessageId = nil
-            $0.editingDraftBackup = ""
+            $0.editingDraftBackup = .empty
             $0.presentedError = nil
             $0.shouldRestoreDraftOnCancel = true
         }
@@ -201,7 +201,7 @@ final class ChatConversationFeatureEditTests: XCTestCase {
 
         await store.receive(.cancelEdit) {
             $0.editingMessageId = nil
-            $0.editingDraftBackup = ""
+            $0.editingDraftBackup = .empty
             $0.presentedError = nil
             $0.shouldRestoreDraftOnCancel = true
         }
@@ -324,7 +324,7 @@ final class ChatConversationFeatureEditTests: XCTestCase {
         await store.finish()
 
         XCTAssertEqual(store.state.editingMessageId, messageID)
-        XCTAssertEqual(store.state.editingDraftBackup, "draft")
+        XCTAssertEqual(store.state.editingDraftBackup, .init(text: "draft"))
         XCTAssertFalse(store.state.shouldRestoreDraftOnCancel)
     }
 }

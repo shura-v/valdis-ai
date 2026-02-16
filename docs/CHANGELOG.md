@@ -1,3 +1,8 @@
+## 2026-02-16 18:33 – Composer draft model refactor
+- Replaced string-only draft storage with `ComposerDraft` in `ChatConversationFeature` state while preserving current text behavior.
+- Migrated edit draft backup from `String` to `ComposerDraft` to keep edit/cancel flow consistent with the new draft model.
+- Updated chat conversation edit tests to validate the new draft type contract.
+
 ## 2026-02-16 15:31 – Chat control icon contrast hotfix
 - Fixed icon contrast in light theme for chat control buttons by switching circular button defaults to theme-aware foreground colors.
 - Kept key avatar-surface controls readable by explicitly preserving white icons where needed.

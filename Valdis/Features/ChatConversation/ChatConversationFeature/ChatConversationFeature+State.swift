@@ -38,27 +38,38 @@ extension ChatConversationFeature.State {
         return .newConversation
     }
 
-    var currentDraft: String {
-        drafts[activeDraftKey] ?? ""
+    var currentComposerDraft: ComposerDraft {
+        drafts[activeDraftKey] ?? .empty
     }
 
-    func draft(for conversationId: UUID?) -> String {
+    var currentDraft: String {
+        currentComposerDraft.text
+    }
+
+    func composerDraft(for conversationId: UUID?) -> ComposerDraft {
         let key: ChatConversationFeature.DraftKey = {
             if let conversationId {
                 return .existing(conversationId)
             }
             return .newConversation
         }()
-        return drafts[key] ?? ""
+        return drafts[key] ?? .empty
+    }
+
+    func draft(for conversationId: UUID?) -> String {
+        composerDraft(for: conversationId).text
     }
 
     mutating func setDraft(_ draft: String, for key: ChatConversationFeature.DraftKey) {
-        let trimmed = draft
-        if trimmed.isEmpty {
+        setComposerDraft(ComposerDraft(text: draft), for: key)
+    }
+
+    mutating func setComposerDraft(_ draft: ComposerDraft, for key: ChatConversationFeature.DraftKey) {
+        if draft.text.isEmpty {
             drafts.removeValue(forKey: key)
             return
         }
-        drafts[key] = trimmed
+        drafts[key] = draft
     }
 
     mutating func clearDraft(for key: ChatConversationFeature.DraftKey) {

@@ -5,6 +5,12 @@ import Foundation
 struct ChatConversationFeature {
     @ObservableState
     struct State: Equatable {
+        struct ComposerDraft: Equatable, Sendable {
+            var text: String
+
+            static let empty = ComposerDraft(text: "")
+        }
+
         enum ConnectionState: Equatable {
             case idle
             case connecting
@@ -38,9 +44,9 @@ struct ChatConversationFeature {
         var sessionState: SessionState?
         var sendValidationState: SendValidationState
         var editingMessageId: UUID?
-        var editingDraftBackup: String
+        var editingDraftBackup: ComposerDraft
         var conversationState: ConversationState
-        var drafts: [DraftKey: String]
+        var drafts: [DraftKey: ComposerDraft]
         var shouldClearNewDraftOnAccept: Bool
         var shouldRestoreDraftOnCancel: Bool
         var isGalleryPickerPresented: Bool
@@ -63,7 +69,7 @@ struct ChatConversationFeature {
             editingMessageId: UUID? = nil,
             editingDraftBackup: String = "",
             conversationState: ConversationState = .idle,
-            drafts: [DraftKey: String] = [:],
+            drafts: [DraftKey: ComposerDraft] = [:],
             shouldClearNewDraftOnAccept: Bool = false,
             shouldRestoreDraftOnCancel: Bool = true,
             isGalleryPickerPresented: Bool = false,
@@ -90,7 +96,7 @@ struct ChatConversationFeature {
             self.sessionState = sessionState
             self.sendValidationState = sendValidationState
             self.editingMessageId = editingMessageId
-            self.editingDraftBackup = editingDraftBackup
+            self.editingDraftBackup = ComposerDraft(text: editingDraftBackup)
             self.conversationState = conversationState
             self.drafts = drafts
             self.shouldClearNewDraftOnAccept = shouldClearNewDraftOnAccept
