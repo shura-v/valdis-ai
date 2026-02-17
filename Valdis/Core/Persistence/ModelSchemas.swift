@@ -63,26 +63,9 @@ enum AppSchemaV3: VersionedSchema {
     ]
 }
 
-enum AppSchemaV4: VersionedSchema {
-    static let versionIdentifier = Schema.Version(4, 0, 0)
-    static let models: [any PersistentModel.Type] = [
-        Conversation.self,
-        Message.self,
-        Attachment.self,
-        ProviderInstance.self,
-        RoleSelection.self,
-        LastInstance.self,
-        LastResource.self,
-        InstallableResource.self,
-        TempConversation.self,
-        TempMessage.self,
-        HistoryState.self,
-    ]
-}
-
 enum AppMigrationPlan: SchemaMigrationPlan {
     static var schemas: [VersionedSchema.Type] {
-        [AppSchemaV1.self, AppSchemaV2.self, AppSchemaV3.self, AppSchemaV4.self]
+        [AppSchemaV1.self, AppSchemaV2.self, AppSchemaV3.self]
     }
 
     static var stages: [MigrationStage] {
@@ -132,7 +115,6 @@ enum AppMigrationPlan: SchemaMigrationPlan {
                     }
                 }
             ),
-            .lightweight(fromVersion: AppSchemaV3.self, toVersion: AppSchemaV4.self),
         ]
     }
 }
