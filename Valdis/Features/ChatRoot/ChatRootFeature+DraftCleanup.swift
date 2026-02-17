@@ -15,7 +15,12 @@ extension ChatRootFeature {
 }
 
 extension ChatRootFeature {
-    private func cleanupIDsForDraftCancel(currentDraft: ComposerDraft) -> Set<UUID> {
+    private func cleanupIDsForNewDraftCancel(currentDraft: ComposerDraft) -> Set<UUID> {
+        Set(currentDraft.attachments.map(\.id))
+            .union(currentDraft.markedDeleted)
+    }
+
+    private func cleanupIDsForEditCancel(currentDraft: ComposerDraft) -> Set<UUID> {
         let currentAttachmentIDs = Set(currentDraft.attachments.map(\.id))
         let initialAttachmentIDs = Set(currentDraft.initialAttachments)
         return currentAttachmentIDs.subtracting(initialAttachmentIDs)
@@ -30,9 +35,11 @@ extension ChatRootFeature {
         let resolvedDraftKey = draftKey ?? draftState.activeDraftKey
         let shouldRestoreDraft = draftState.shouldRestoreDraftOnCancel
         let currentDraft = draftState.drafts[resolvedDraftKey] ?? .empty
-        var cleanupIDs = cleanupIDsForDraftCancel(currentDraft: currentDraft)
+        var cleanupIDs = cleanupIDsForEditCancel(currentDraft: currentDraft)
         if shouldRestoreDraft == false {
-            cleanupIDs.formUnion(draftState.editingDraftBackup.attachments.map(\.id))
+            cleanupIDs.formUnion(
+                cleanupIDsForNewDraftCancel(currentDraft: draftState.editingDraftBackup)
+            )
         }
 
         if shouldRestoreDraft {

@@ -149,8 +149,8 @@
 ### Phase 5 — Draft/edit lifecycle hardening
 
 - [x] Заменить `editingMessageId` на `editingMessage { conversationId, messageId }`, делать hard reset edit-состояния только при смене edit-target (а не при любом switch conversation), и добавить индикатор (pencil) в списке conversations для `editingMessage.conversationId`.
-- [ ] New draft cancel: delete all added.
-- [ ] Edit cancel: delete only `(current - initial)`.
+- [x] New draft cancel: delete all added.
+- [x] Edit cancel: delete only `(current - initial)`.
 - [ ] Finish new/edit: корректный перенос ids + no-return-to-draft.
 - [ ] Проверить сценарии switch conversation во время edit/intake.
 
