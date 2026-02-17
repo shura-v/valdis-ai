@@ -879,4 +879,133 @@ final class ChatRootFeatureDraftSessionTests: XCTestCase {
                 .sorted { $0.uuidString < $1.uuidString }
         )
     }
+
+    func testCancelEditDeletesOnlyEditAddedAttachments() async {
+        let conversationID = UUID()
+        let messageID = UUID()
+        let initialKeptID = UUID()
+        let initialRemovedID = UUID()
+        let addedCurrentID = UUID()
+        let addedThenRemovedID = UUID()
+        let deletedIDs = LockIsolated<[UUID]>([])
+
+        var initialState = ChatRootFeature.State()
+        initialState.conversation.activeConversationId = conversationID
+        initialState.conversation.editingMessage = .init(
+            conversationId: conversationID,
+            messageId: messageID
+        )
+        initialState.draftSession.activeConversationId = conversationID
+        initialState.draftSession.shouldRestoreDraftOnCancel = true
+        initialState.draftSession.editingDraftBackup = .init(text: "restored")
+        initialState.draftSession.drafts[.existing(conversationID)] = .init(
+            text: "editing",
+            attachments: [.init(id: initialKeptID), .init(id: addedCurrentID)],
+            initialAttachments: [initialKeptID, initialRemovedID],
+            markedDeleted: [initialRemovedID, addedThenRemovedID]
+        )
+
+        let store = TestStore(initialState: initialState) {
+            ChatRootFeature()
+        } withDependencies: {
+            $0.date = DateGenerator { Date(timeIntervalSince1970: 0) }
+            $0.chatSettings = .testValue
+            $0.historyPipeline = .unimplemented
+            $0.capabilitySessions = .noop
+            $0.messages = .testValue
+            $0.textToSpeech = .test()
+            $0.storageClient = StorageClient(
+                attachments: StorageAttachmentsClient(
+                    snapshot: { _ in nil },
+                    snapshots: { _ in [] },
+                    upsert: { _ in },
+                    delete: { _ in },
+                    deleteMany: { ids in
+                        deletedIDs.withValue { $0 = ids.sorted { $0.uuidString < $1.uuidString } }
+                    }
+                )
+            )
+        }
+        store.exhaustivity = .off
+
+        await store.send(.conversation(.cancelEdit)) {
+            $0.conversation.editingMessage = nil
+            $0.conversation.presentedError = nil
+            $0.draftSession.editingDraftBackup = .empty
+            $0.draftSession.shouldRestoreDraftOnCancel = true
+            $0.draftSession.drafts[.existing(conversationID)] = .init(text: "restored")
+        }
+
+        await store.finish()
+        XCTAssertEqual(
+            deletedIDs.withValue { $0 },
+            [addedCurrentID, addedThenRemovedID].sorted { $0.uuidString < $1.uuidString }
+        )
+    }
+
+    func testCancelEditAfterSubmitDeletesAllAddedBackupAttachments() async {
+        let conversationID = UUID()
+        let messageID = UUID()
+        let backupAddedID = UUID()
+        let backupAddedThenRemovedID = UUID()
+        let deletedIDs = LockIsolated<[UUID]>([])
+
+        var initialState = ChatRootFeature.State()
+        initialState.conversation.activeConversationId = conversationID
+        initialState.conversation.editingMessage = .init(
+            conversationId: conversationID,
+            messageId: messageID
+        )
+        initialState.draftSession.activeConversationId = conversationID
+        initialState.draftSession.shouldRestoreDraftOnCancel = false
+        initialState.draftSession.editingDraftBackup = .init(
+            text: "",
+            attachments: [.init(id: backupAddedID)],
+            markedDeleted: [backupAddedThenRemovedID]
+        )
+        initialState.draftSession.drafts[.existing(conversationID)] = .init(
+            text: "editing",
+            attachments: [],
+            initialAttachments: [],
+            markedDeleted: []
+        )
+
+        let store = TestStore(initialState: initialState) {
+            ChatRootFeature()
+        } withDependencies: {
+            $0.date = DateGenerator { Date(timeIntervalSince1970: 0) }
+            $0.chatSettings = .testValue
+            $0.historyPipeline = .unimplemented
+            $0.capabilitySessions = .noop
+            $0.messages = .testValue
+            $0.textToSpeech = .test()
+            $0.storageClient = StorageClient(
+                attachments: StorageAttachmentsClient(
+                    snapshot: { _ in nil },
+                    snapshots: { _ in [] },
+                    upsert: { _ in },
+                    delete: { _ in },
+                    deleteMany: { ids in
+                        deletedIDs.withValue { $0 = ids.sorted { $0.uuidString < $1.uuidString } }
+                    }
+                )
+            )
+        }
+        store.exhaustivity = .off
+
+        await store.send(.conversation(.cancelEdit)) {
+            $0.conversation.editingMessage = nil
+            $0.conversation.presentedError = nil
+            $0.draftSession.editingDraftBackup = .empty
+            $0.draftSession.shouldRestoreDraftOnCancel = true
+            $0.draftSession.drafts[.existing(conversationID)] = nil
+        }
+
+        await store.finish()
+        XCTAssertEqual(
+            deletedIDs.withValue { $0 },
+            [backupAddedID, backupAddedThenRemovedID]
+                .sorted { $0.uuidString < $1.uuidString }
+        )
+    }
 }

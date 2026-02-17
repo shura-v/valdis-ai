@@ -1,3 +1,12 @@
+## 2026-02-18 02:02 – Draft/edit cancel cleanup split
+- Split attachment cleanup semantics for cancel paths in `ChatRootFeature`:
+  - new draft cancel deletes all added attachments
+  - edit cancel deletes only attachments outside the initial edit baseline
+- Added targeted draft-session tests for both cancel flows, including `markedDeleted` coverage.
+- Marked Phase 5 checklist items complete in `docs/tasks/images.md`:
+  - `New draft cancel: delete all added`
+  - `Edit cancel: delete only (current - initial)`
+
 ## 2026-02-18 01:46 – TempConversation runtime removal and migration-only fallback
 - Removed runtime `TempConversation` paths from storage clients/facets/repos; durable `Conversation` is now the only conversation runtime source.
 - Deleted `TempConversationRepo` and removed conversation-level temp-history API surface (`create/promote/delete/snapshot` for temp conversations).
