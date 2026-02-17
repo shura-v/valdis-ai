@@ -2032,7 +2032,7 @@
 - Selection gate now tracks how many windows/scenes are visible so multi-window setups (macOS/iPadOS) keep `SelectionClient` observing even if one scene closes.
 - Bootstrap failures no longer block the UI: we log the error, mark the gate as ready, and let users continue while observation retries in the background.
 
-## 2026-02-17 22:27 – Images v2: attachment lifecycle and queue alignment
+## 2026-02-17 22:27 – Images: attachment lifecycle and queue alignment
 - Перевели attachment lifecycle на модель без ownership в `Attachment`: owner-контекст теперь задаётся переносом `attachmentIds` между draft/temp/durable сообщениями.
 - Убрали runtime-зависимость от `TempConversation` в server-backed flow и выровняли создание conversation с durable-путём.
 - Зафиксировали правила cleanup: без auto-delete на fail-path, с lifecycle-удалением только по cancel/finish/delete owner.
