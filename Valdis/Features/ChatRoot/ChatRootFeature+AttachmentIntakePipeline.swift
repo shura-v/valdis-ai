@@ -4,12 +4,12 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
-extension ChatConversationFeature {
+extension ChatRootFeature {
     func intakeImageDataEffect(
-        _ items: [State.IntakeImageData],
-        source: IntakeReport.Source,
+        _ items: [Data],
+        source: AttachmentIntakeReport.Source,
         existingAttachmentIDs: [UUID],
-        draftKey: DraftKey,
+        draftKey: ChatDraftKey,
         initialSkippedCount: Int = 0
     ) -> Effect<Action> {
         guard items.isEmpty == false else { return .none }
@@ -37,14 +37,14 @@ extension ChatConversationFeature {
                 makeID: { uuid.next() },
                 storageClient: storageClient
             )
-            await send(._intakeCompleted(report))
+            await send(._attachmentIntakeCompleted(report))
         }
     }
 
     func intakeFileURLEffect(
         _ urls: [URL],
         existingAttachmentIDs: [UUID],
-        draftKey: DraftKey
+        draftKey: ChatDraftKey
     ) -> Effect<Action> {
         guard urls.isEmpty == false else { return .none }
         return .run { [date, draftKey, existingAttachmentIDs, storageClient, urls, uuid] send in
@@ -60,50 +60,46 @@ extension ChatConversationFeature {
                 makeID: { uuid.next() },
                 storageClient: storageClient
             )
-            await send(._intakeCompleted(report))
+            await send(._attachmentIntakeCompleted(report))
         }
     }
 
-    func intakeSkippedMessage(for report: IntakeReport) -> String {
-        switch report.source {
+    func attachmentIntakeSkippedMessage(
+        source: AttachmentIntakeReport.Source,
+        hasAdded: Bool
+    ) -> String {
+        switch source {
         case .fileImporter:
-            return report.added.isEmpty
-                ? "No valid images were selected. Only image files are supported."
-                : "Some files were skipped. Only image files are supported."
+            return hasAdded
+                ? "Some files were skipped. Only image files are supported."
+                : "No valid images were selected. Only image files are supported."
         case .gallery:
-            return report.added.isEmpty
-                ? "No valid photos were selected."
-                : "Some selected photos were skipped because they could not be processed."
+            return hasAdded
+                ? "Some selected photos were skipped because they could not be processed."
+                : "No valid photos were selected."
         case .camera:
             return "Captured photo could not be processed."
         }
     }
-
-    func cleanupDraftAttachmentsEffect(ids: [UUID]) -> Effect<Action> {
-        guard ids.isEmpty == false else { return .none }
-        return .run { [ids, storageClient] _ in
-            await Self.cleanupDraftAttachments(ids: ids, storageClient: storageClient)
-        }
-    }
 }
 
-private extension ChatConversationFeature {
+private extension ChatRootFeature {
     enum AttachmentIngestConstants {
         static let jpegCompressionQuality = 0.82
     }
 
     static func ingestImageData(
-        _ items: [State.IntakeImageData],
-        source: IntakeReport.Source,
+        _ items: [Data],
+        source: AttachmentIntakeReport.Source,
         initialOrderIndex: Int,
-        draftKey: DraftKey,
+        draftKey: ChatDraftKey,
         initialSkippedCount: Int = 0,
         now: Date,
         makeID: () -> UUID,
         storageClient: StorageClient
-    ) async -> IntakeReport {
+    ) async -> AttachmentIntakeReport {
         guard let rootURL = ensureAttachmentsRootURL() else {
-            return IntakeReport(
+            return AttachmentIntakeReport(
                 source: source,
                 added: [],
                 skippedCount: items.count + initialSkippedCount,
@@ -111,7 +107,7 @@ private extension ChatConversationFeature {
             )
         }
 
-        var added: [State.DraftAttachmentRef] = []
+        var added: [DraftAttachmentRef] = []
         var skippedCount = initialSkippedCount
 
         for item in items {
@@ -119,7 +115,7 @@ private extension ChatConversationFeature {
             let id = makeID()
             do {
                 let artifact = try processImageData(
-                    item.data,
+                    item,
                     id: id,
                     createdAt: now,
                     orderIndex: orderIndex,
@@ -138,24 +134,12 @@ private extension ChatConversationFeature {
             }
         }
 
-        return IntakeReport(
+        return AttachmentIntakeReport(
             source: source,
             added: added,
             skippedCount: skippedCount,
             draftKey: draftKey
         )
-    }
-
-    static func cleanupDraftAttachments(
-        ids: [UUID],
-        storageClient: StorageClient
-    ) async {
-        guard ids.isEmpty == false else { return }
-        do {
-            try await storageClient.draftAttachments.deleteManyWithFiles(ids)
-        } catch {
-            // Ignore cleanup failures; orphan sweeper/next cleanup pass can recover.
-        }
     }
 
     static func nextDraftAttachmentOrderIndex(
@@ -175,18 +159,18 @@ private extension ChatConversationFeature {
     static func ingestFileURLs(
         _ urls: [URL],
         initialOrderIndex: Int,
-        draftKey: DraftKey,
+        draftKey: ChatDraftKey,
         now: Date,
         makeID: () -> UUID,
         storageClient: StorageClient
-    ) async -> IntakeReport {
-        var items: [State.IntakeImageData] = []
+    ) async -> AttachmentIntakeReport {
+        var items: [Data] = []
         var skippedCount = 0
         items.reserveCapacity(urls.count)
 
         for url in urls {
             if let data = loadScopedData(from: url) {
-                items.append(.init(data: data))
+                items.append(data)
             } else {
                 skippedCount += 1
             }
@@ -202,7 +186,7 @@ private extension ChatConversationFeature {
             storageClient: storageClient
         )
 
-        return IntakeReport(
+        return AttachmentIntakeReport(
             source: result.source,
             added: result.added,
             skippedCount: result.skippedCount + skippedCount,

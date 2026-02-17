@@ -5,36 +5,6 @@ import Foundation
 struct ChatConversationFeature {
     @ObservableState
     struct State: Equatable {
-        struct DraftAttachmentRef: Equatable, Sendable, Identifiable {
-            enum UIStatus: Equatable, Sendable {
-                case ready
-            }
-
-            var id: UUID
-            var status: UIStatus
-
-            init(id: UUID, status: UIStatus = .ready) {
-                self.id = id
-                self.status = status
-            }
-        }
-
-        struct ComposerDraft: Equatable, Sendable {
-            var text: String
-            var attachments: [DraftAttachmentRef]
-
-            init(text: String, attachments: [DraftAttachmentRef] = []) {
-                self.text = text
-                self.attachments = attachments
-            }
-
-            static let empty = ComposerDraft(text: "", attachments: [])
-        }
-
-        struct IntakeImageData: Equatable, Sendable {
-            var data: Data
-        }
-
         enum ConnectionState: Equatable {
             case idle
             case connecting
@@ -68,11 +38,7 @@ struct ChatConversationFeature {
         var sessionState: SessionState?
         var sendValidationState: SendValidationState
         var editingMessageId: UUID?
-        var editingDraftBackup: ComposerDraft
         var conversationState: ConversationState
-        var drafts: [DraftKey: ComposerDraft]
-        var shouldClearNewDraftOnAccept: Bool
-        var shouldRestoreDraftOnCancel: Bool
 
         init(
             presentedError: String? = nil,
@@ -88,11 +54,7 @@ struct ChatConversationFeature {
             sessionState: SessionState? = nil,
             sendValidationState: SendValidationState = .idle,
             editingMessageId: UUID? = nil,
-            editingDraftBackup: String = "",
-            conversationState: ConversationState = .idle,
-            drafts: [DraftKey: ComposerDraft] = [:],
-            shouldClearNewDraftOnAccept: Bool = false,
-            shouldRestoreDraftOnCancel: Bool = true
+            conversationState: ConversationState = .idle
         ) {
             self.presentedError = presentedError
             self.activeConversationId = activeConversationId
@@ -114,11 +76,7 @@ struct ChatConversationFeature {
             self.sessionState = sessionState
             self.sendValidationState = sendValidationState
             self.editingMessageId = editingMessageId
-            self.editingDraftBackup = ComposerDraft(text: editingDraftBackup)
             self.conversationState = conversationState
-            self.drafts = drafts
-            self.shouldClearNewDraftOnAccept = shouldClearNewDraftOnAccept
-            self.shouldRestoreDraftOnCancel = shouldRestoreDraftOnCancel
         }
     }
 
@@ -133,13 +91,9 @@ struct ChatConversationFeature {
         case setActiveConversation(UUID?)
         case sendText(String)
         case updateDraft(String)
-        case addDraftAttachments([State.DraftAttachmentRef])
+        case addDraftAttachments([DraftAttachmentRef])
         case removeDraftAttachment(UUID)
         case clearDraftAttachments
-        case ingestGalleryItems([State.IntakeImageData], skippedCount: Int)
-        case ingestCameraCapture(State.IntakeImageData)
-        case ingestFileURLs([URL])
-        case _intakeCompleted(IntakeReport)
         case beginEdit(messageId: UUID, draftBackup: String, draft: String)
         case cancelEdit
         case submitEdit(String)
@@ -180,36 +134,6 @@ struct ChatConversationFeature {
 
         var queueOperations: [ConversationOp]
         var recovery: Recovery?
-    }
-
-    enum DraftKey: Hashable, Sendable {
-        case existing(UUID)
-        case newConversation
-    }
-
-    struct IntakeReport: Equatable, Sendable {
-        enum Source: Equatable, Sendable {
-            case gallery
-            case camera
-            case fileImporter
-        }
-
-        var source: Source
-        var added: [State.DraftAttachmentRef]
-        var skippedCount: Int
-        var draftKey: DraftKey
-
-        init(
-            source: Source,
-            added: [State.DraftAttachmentRef],
-            skippedCount: Int,
-            draftKey: DraftKey = .newConversation
-        ) {
-            self.source = source
-            self.added = added
-            self.skippedCount = skippedCount
-            self.draftKey = draftKey
-        }
     }
 
     @Dependency(\.chatSettings) var chatSettings

@@ -20,16 +20,16 @@ extension ChatRootFeature {
             case setCameraPickerPresented(Bool)
             case setGalleryPickerPresented(Bool)
             case setFileImporterPresented(Bool)
-            case ingestGalleryItems([ChatConversationFeature.State.IntakeImageData], skippedCount: Int)
-            case ingestCameraCapture(ChatConversationFeature.State.IntakeImageData)
+            case ingestGalleryItems([Data], skippedCount: Int)
+            case ingestCameraCapture(Data)
             case ingestFileURLs([URL])
             case intakeCompleted
             case delegate(DelegateAction)
         }
 
         enum DelegateAction: Equatable {
-            case ingestGalleryItems([ChatConversationFeature.State.IntakeImageData], skippedCount: Int)
-            case ingestCameraCapture(ChatConversationFeature.State.IntakeImageData)
+            case ingestGalleryItems([Data], skippedCount: Int)
+            case ingestCameraCapture(Data)
             case ingestFileURLs([URL])
         }
 
