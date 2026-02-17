@@ -138,6 +138,7 @@
 - [x] Удалены термины/сущности `DraftAttachment*`.
 - [x] Ownership реализован только переносом `attachmentIds` между Draft/Temp/Message.
 - [x] Убран runtime-path `TempConversation` (create/read/promote); durable `Conversation` остаётся источником истины.
+- [ ] Полностью удалить `TempConversation` из кода и тестов (включая promote/исторические runtime-path), оставить только durable `Conversation`.
 
 ### Phase 4 — Send queue and flush semantics
 
@@ -148,6 +149,7 @@
 
 ### Phase 5 — Draft/edit lifecycle hardening
 
+- [x] Заменить `editingMessageId` на `editingMessage { conversationId, messageId }`, делать hard reset edit-состояния только при смене edit-target (а не при любом switch conversation), и добавить индикатор (pencil) в списке conversations для `editingMessage.conversationId`.
 - [ ] New draft cancel: delete all added.
 - [ ] Edit cancel: delete only `(current - initial)`.
 - [ ] Finish new/edit: корректный перенос ids + no-return-to-draft.

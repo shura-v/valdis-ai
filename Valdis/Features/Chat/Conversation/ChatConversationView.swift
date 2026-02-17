@@ -14,6 +14,7 @@ struct ChatConversationView: View {
     let isSpeaking: (UUID) -> Bool
     let onSpeechToggle: (MessageSnapshot) -> Void
     let editingMessageId: UUID?
+    let isEditEnabled: Bool
     let onEdit: (MessageSnapshot) -> Void
     let historyPhase: ChatConversationFeature.State.HistoryPhase
     let audioErrorMessage: String?
@@ -117,7 +118,7 @@ struct ChatConversationView: View {
                     isSpeaking: isSpeaking(message.id),
                     onToggleSpeech: { onSpeechToggle(message) },
                     onEdit: { onEdit(message) },
-                    isEditEnabled: false,
+                    isEditEnabled: isEditEnabled,
                     isLast: message.id == messages.last?.id
                 )
                 .frame(maxWidth: maxWidth)

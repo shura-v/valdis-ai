@@ -62,17 +62,7 @@ extension ChatRootFeature {
                 return .none
 
             case let .conversation(.setActiveConversation(conversationID)):
-                // Intentional: leaving a conversation acts as full edit-context exit.
-                // We do not auto-restore pre-edit draft on switch; see docs/tasks/imagesv2.md (Increment 2).
                 let previousConversationID = state.conversation.activeConversationId
-                let hasConversationChanged = previousConversationID != conversationID
-                let editCleanupEffect: Effect<Action>
-                if hasConversationChanged, state.conversation.editingMessageId != nil {
-                    let cleanupAttachmentIDs = discardEditAndCollectCleanupAttachmentIDs(state: &state)
-                    editCleanupEffect = cleanupAttachmentsEffect(ids: cleanupAttachmentIDs)
-                } else {
-                    editCleanupEffect = .none
-                }
                 if previousConversationID != conversationID {
                     Self.logger.info(
                         "Stopping playback on conversation change",
@@ -90,7 +80,6 @@ extension ChatRootFeature {
                     )
                 state.wasStreaming = false
                 return .merge(
-                    editCleanupEffect,
                     .send(.session(.conversationChanged(conversationID))),
                     .send(.draftSession(.setActiveConversation(conversationID))),
                     stopEffect,
@@ -138,10 +127,38 @@ extension ChatRootFeature {
                 state.draftSession.clearAttachments(for: state.draftSession.activeDraftKey)
                 return .none
 
-            case let .conversation(.beginEdit(_, draftBackup, draft)):
+            case let .conversation(.beginEdit(messageId, _, draft)):
+                let incomingConversationId = state.conversation.activeConversationId
+                guard incomingConversationId != nil else { return .none }
+                guard state.conversation.editSubmissionPhase == .idle else { return .none }
+                let incomingEdit = incomingConversationId.map {
+                    ChatConversationFeature.State.EditingMessage(
+                        conversationId: $0,
+                        messageId: messageId
+                    )
+                }
+                let previousEdit = state.conversation.editingMessage
+                let cleanupAttachmentIDs: [UUID]
+                if previousEdit == incomingEdit {
+                    return .none
+                }
+                if let previousEdit {
+                    if previousEdit.conversationId == incomingEdit?.conversationId {
+                        cleanupAttachmentIDs = cancelEditAndCollectCleanupAttachmentIDs(
+                            state: &state
+                        )
+                    } else {
+                        cleanupAttachmentIDs = cancelEditAndCollectCleanupAttachmentIDs(
+                            state: &state,
+                            draftKey: .existing(previousEdit.conversationId)
+                        )
+                    }
+                } else {
+                    cleanupAttachmentIDs = []
+                }
                 let currentDraft = state.draftSession.currentComposerDraft
                 state.draftSession.editingDraftBackup = .init(
-                    text: draftBackup,
+                    text: currentDraft.text,
                     attachments: currentDraft.attachments,
                     initialAttachments: currentDraft.initialAttachments,
                     markedDeleted: currentDraft.markedDeleted
@@ -156,11 +173,15 @@ extension ChatRootFeature {
                     ),
                     for: state.draftSession.activeDraftKey
                 )
-                return .none
+                return cleanupAttachmentsEffect(ids: cleanupAttachmentIDs)
 
             case .conversation(.cancelEdit):
+                let editDraftKey = state.conversation.editingMessage.map {
+                    ChatDraftKey.existing($0.conversationId)
+                }
                 let cleanupAttachmentIDs = cancelEditAndCollectCleanupAttachmentIDs(
-                    state: &state
+                    state: &state,
+                    draftKey: editDraftKey
                 )
                 if cleanupAttachmentIDs.isEmpty {
                     return .none
@@ -181,7 +202,7 @@ extension ChatRootFeature {
 
             case let .conversation(.sendText(text)):
                 let normalized = text.trimmingCharacters(in: .whitespacesAndNewlines)
-                if normalized.isEmpty == false, state.conversation.editingMessageId == nil {
+                if normalized.isEmpty == false, state.conversation.isEditing == false {
                     state.draftSession.shouldClearNewDraftOnAccept =
                         state.conversation.activeConversationId == nil
                 }

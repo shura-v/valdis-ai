@@ -50,6 +50,9 @@ struct ChatInterfaceView: View {
                     return state.provider != nil
                 }
                 let editingMessageId = conversationStore.withState(\.editingMessageId)
+                let isEditEnabled = conversationStore.withState { state in
+                    state.editSubmissionPhase == .idle
+                }
                 let speechStore = store.scope(state: \.speech, action: \.speech)
                 GeometryReader { geometry in
                     ChatConversationTCARenderer(
@@ -63,8 +66,8 @@ struct ChatInterfaceView: View {
                         audioStore: audioStore,
                         surface: surface,
                         editingMessageId: editingMessageId,
+                        isEditEnabled: isEditEnabled,
                         onEdit: { message in
-                            guard editingMessageId == nil else { return }
                             conversationStore.send(
                                 .beginEdit(
                                     messageId: message.id,
@@ -99,6 +102,7 @@ struct ChatInterfaceView: View {
                         isSpeaking: { _ in false },
                         onSpeechToggle: { _ in },
                         editingMessageId: nil,
+                        isEditEnabled: false,
                         onEdit: { _ in },
                         historyPhase: .idle,
                         audioErrorMessage: audioError ?? speechError,

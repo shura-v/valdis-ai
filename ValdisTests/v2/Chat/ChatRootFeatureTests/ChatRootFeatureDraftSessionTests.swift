@@ -202,7 +202,10 @@ final class ChatRootFeatureDraftSessionTests: XCTestCase {
 
         var initialState = ChatRootFeature.State()
         initialState.conversation.activeConversationId = conversationID
-        initialState.conversation.editingMessageId = messageID
+        initialState.conversation.editingMessage = .init(
+            conversationId: conversationID,
+            messageId: messageID
+        )
         initialState.draftSession.activeConversationId = conversationID
         initialState.draftSession.editingDraftBackup = .init(
             text: "backup",
@@ -246,7 +249,7 @@ final class ChatRootFeatureDraftSessionTests: XCTestCase {
             [backupAttachmentID, newAttachmentID].sorted { $0.uuidString < $1.uuidString }
         )
         XCTAssertNil(store.state.draftSession.drafts[.existing(conversationID)])
-        XCTAssertNil(store.state.conversation.editingMessageId)
+        XCTAssertNil(store.state.conversation.editingMessage)
     }
 
     func testBeginEditAndCancelRestoresDraftFromBackup() async {
@@ -267,7 +270,10 @@ final class ChatRootFeatureDraftSessionTests: XCTestCase {
         await store.send(
             .conversation(.beginEdit(messageId: messageID, draftBackup: "before", draft: "editing"))
         ) {
-            $0.conversation.editingMessageId = messageID
+            $0.conversation.editingMessage = .init(
+                conversationId: conversationID,
+                messageId: messageID
+            )
             $0.conversation.presentedError = nil
             $0.draftSession.editingDraftBackup = .init(
                 text: "before",
@@ -280,13 +286,135 @@ final class ChatRootFeatureDraftSessionTests: XCTestCase {
         }
 
         await store.send(.conversation(.cancelEdit)) {
-            $0.conversation.editingMessageId = nil
+            $0.conversation.editingMessage = nil
             $0.conversation.presentedError = nil
             $0.draftSession.editingDraftBackup = .empty
             $0.draftSession.shouldRestoreDraftOnCancel = true
             $0.draftSession.drafts[.existing(conversationID)] = .init(
                 text: "before",
                 attachments: [.init(id: attachmentID)]
+            )
+        }
+    }
+
+    func testBeginEditWhileEditingSameConversationSwitchesTargetAndKeepsBackupDraft() async {
+        let conversationID = UUID()
+        let oldMessageID = UUID()
+        let newMessageID = UUID()
+        let backupAttachmentID = UUID()
+        let oldEditAttachmentID = UUID()
+        let initialEditedAttachmentID = UUID()
+        let deletedIDs = LockIsolated<[UUID]>([])
+
+        var initialState = ChatRootFeature.State()
+        initialState.conversation.activeConversationId = conversationID
+        initialState.conversation.editingMessage = .init(
+            conversationId: conversationID,
+            messageId: oldMessageID
+        )
+        initialState.draftSession.activeConversationId = conversationID
+        initialState.draftSession.editingDraftBackup = .init(
+            text: "before",
+            attachments: [.init(id: backupAttachmentID)]
+        )
+        initialState.draftSession.drafts[.existing(conversationID)] = .init(
+            text: "editing old",
+            attachments: [.init(id: oldEditAttachmentID)],
+            initialAttachments: [initialEditedAttachmentID]
+        )
+
+        let store = TestStore(initialState: initialState) {
+            ChatRootFeature()
+        } withDependencies: {
+            $0.date = DateGenerator { Date(timeIntervalSince1970: 0) }
+            $0.chatSettings = .testValue
+            $0.historyPipeline = .unimplemented
+            $0.capabilitySessions = .noop
+            $0.messages = .testValue
+            $0.textToSpeech = .test()
+            $0.storageClient = StorageClient(
+                attachments: StorageAttachmentsClient(
+                    snapshot: { _ in nil },
+                    snapshots: { _ in [] },
+                    upsert: { _ in },
+                    delete: { _ in },
+                    deleteMany: { ids in
+                        deletedIDs.withValue { $0 = ids.sorted { $0.uuidString < $1.uuidString } }
+                    }
+                )
+            )
+        }
+        store.exhaustivity = .off
+
+        await store.send(
+            .conversation(.beginEdit(messageId: newMessageID, draftBackup: "ignored", draft: "editing new"))
+        ) {
+            $0.conversation.editingMessage = .init(
+                conversationId: conversationID,
+                messageId: newMessageID
+            )
+            $0.conversation.presentedError = nil
+            $0.draftSession.editingDraftBackup = .init(
+                text: "before",
+                attachments: [.init(id: backupAttachmentID)]
+            )
+            $0.draftSession.shouldRestoreDraftOnCancel = true
+            $0.draftSession.drafts[.existing(conversationID)] = .init(
+                text: "editing new",
+                attachments: []
+            )
+        }
+
+        await store.finish()
+        XCTAssertEqual(deletedIDs.withValue { $0 }, [oldEditAttachmentID])
+    }
+
+    func testBeginEditInAnotherConversationRestoresPreviousConversationDraft() async {
+        let conversationA = UUID()
+        let messageA = UUID()
+        let conversationB = UUID()
+        let messageB = UUID()
+        let draftAttachmentA = UUID()
+        let editAttachmentA = UUID()
+
+        var initialState = ChatRootFeature.State()
+        initialState.conversation.activeConversationId = conversationB
+        initialState.conversation.editingMessage = .init(
+            conversationId: conversationA,
+            messageId: messageA
+        )
+        initialState.draftSession.activeConversationId = conversationB
+        initialState.draftSession.editingDraftBackup = .init(
+            text: "draft a",
+            attachments: [.init(id: draftAttachmentA)]
+        )
+        initialState.draftSession.drafts[.existing(conversationA)] = .init(
+            text: "editing a",
+            attachments: [.init(id: editAttachmentA)]
+        )
+
+        let store = makeChatRootFeatureTestStore(initialState: initialState)
+
+        await store.send(
+            .conversation(.beginEdit(messageId: messageB, draftBackup: "", draft: "editing b"))
+        ) {
+            $0.conversation.editingMessage = .init(
+                conversationId: conversationB,
+                messageId: messageB
+            )
+            $0.conversation.presentedError = nil
+            $0.draftSession.shouldRestoreDraftOnCancel = true
+            $0.draftSession.editingDraftBackup = .init(
+                text: "",
+                attachments: []
+            )
+            $0.draftSession.drafts[.existing(conversationA)] = .init(
+                text: "draft a",
+                attachments: [.init(id: draftAttachmentA)]
+            )
+            $0.draftSession.drafts[.existing(conversationB)] = .init(
+                text: "editing b",
+                attachments: []
             )
         }
     }
@@ -400,7 +528,7 @@ final class ChatRootFeatureDraftSessionTests: XCTestCase {
         XCTAssertFalse(draftSession.shouldClearNewDraftOnAccept)
     }
 
-    func testSetActiveConversationDuringEditCleansTemporaryAttachments() async {
+    func testSetActiveConversationDuringEditKeepsEditContext() async {
         let conversationA = UUID()
         let conversationB = UUID()
         let messageID = UUID()
@@ -411,7 +539,10 @@ final class ChatRootFeatureDraftSessionTests: XCTestCase {
         var initialState = ChatRootFeature.State()
         initialState.conversation.activeConversationId = conversationA
         initialState.draftSession.activeConversationId = conversationA
-        initialState.conversation.editingMessageId = messageID
+        initialState.conversation.editingMessage = .init(
+            conversationId: conversationA,
+            messageId: messageID
+        )
         initialState.draftSession.editingDraftBackup = .init(
             text: "before",
             attachments: [.init(id: backupAttachmentID)]
@@ -446,19 +577,23 @@ final class ChatRootFeatureDraftSessionTests: XCTestCase {
         store.exhaustivity = .off
 
         await store.send(.conversation(.setActiveConversation(conversationB))) {
-            $0.conversation.editingMessageId = nil
-            $0.conversation.presentedError = nil
-            $0.draftSession.editingDraftBackup = .empty
-            $0.draftSession.shouldRestoreDraftOnCancel = true
-            $0.draftSession.drafts[.existing(conversationA)] = nil
             $0.wasStreaming = false
         }
 
         await store.finish()
 
+        XCTAssertEqual(deletedIDs.withValue { $0 }, [])
         XCTAssertEqual(
-            deletedIDs.withValue { $0 },
-            [backupAttachmentID, editAttachmentID].sorted { $0.uuidString < $1.uuidString }
+            store.state.conversation.editingMessage,
+            .init(conversationId: conversationA, messageId: messageID)
+        )
+        XCTAssertEqual(
+            store.state.draftSession.drafts[.existing(conversationA)],
+            .init(
+                text: "editing",
+                attachments: [.init(id: editAttachmentID)],
+                initialAttachments: [backupAttachmentID]
+            )
         )
     }
 
@@ -630,5 +765,118 @@ final class ChatRootFeatureDraftSessionTests: XCTestCase {
             ]
             $0.conversation.presentedError = nil
         }
+    }
+
+    func testBeginEditDoesNotMutateDraftWhenEditSubmissionInFlight() async {
+        let conversationID = UUID()
+        let currentAttachmentID = UUID()
+        let initialAttachmentID = UUID()
+        let markedDeletedID = UUID()
+
+        var initialState = ChatRootFeature.State()
+        initialState.conversation.activeConversationId = conversationID
+        initialState.conversation.editSubmissionPhase = .requestInFlight
+        initialState.draftSession.activeConversationId = conversationID
+        initialState.draftSession.drafts[.existing(conversationID)] = .init(
+            text: "current",
+            attachments: [.init(id: currentAttachmentID)],
+            initialAttachments: [initialAttachmentID],
+            markedDeleted: [markedDeletedID]
+        )
+        initialState.draftSession.editingDraftBackup = .init(text: "backup")
+
+        let store = makeChatRootFeatureTestStore(initialState: initialState)
+
+        await store.send(
+            .conversation(.beginEdit(messageId: UUID(), draftBackup: "backup", draft: "edit"))
+        )
+
+        XCTAssertEqual(
+            store.state.draftSession.drafts[.existing(conversationID)],
+            .init(
+                text: "current",
+                attachments: [.init(id: currentAttachmentID)],
+                initialAttachments: [initialAttachmentID],
+                markedDeleted: [markedDeletedID]
+            )
+        )
+        XCTAssertEqual(store.state.draftSession.editingDraftBackup.text, "backup")
+    }
+
+    func testCancelEditUsesEditingConversationDraftKeyAfterConversationSwitch() async {
+        let conversationA = UUID()
+        let conversationB = UUID()
+        let messageA = UUID()
+        let backupAttachmentA = UUID()
+        let newAttachmentA = UUID()
+        let deletedAttachmentA = UUID()
+        let initialAttachmentA = UUID()
+        let attachmentB = UUID()
+        let deletedIDs = LockIsolated<[UUID]>([])
+
+        var initialState = ChatRootFeature.State()
+        initialState.conversation.activeConversationId = conversationB
+        initialState.conversation.editingMessage = .init(
+            conversationId: conversationA,
+            messageId: messageA
+        )
+        initialState.draftSession.activeConversationId = conversationB
+        initialState.draftSession.shouldRestoreDraftOnCancel = false
+        initialState.draftSession.editingDraftBackup = .init(
+            text: "backup a",
+            attachments: [.init(id: backupAttachmentA)]
+        )
+        initialState.draftSession.drafts[.existing(conversationA)] = .init(
+            text: "editing a",
+            attachments: [.init(id: newAttachmentA)],
+            initialAttachments: [initialAttachmentA],
+            markedDeleted: [deletedAttachmentA]
+        )
+        initialState.draftSession.drafts[.existing(conversationB)] = .init(
+            text: "draft b",
+            attachments: [.init(id: attachmentB)]
+        )
+
+        let store = TestStore(initialState: initialState) {
+            ChatRootFeature()
+        } withDependencies: {
+            $0.date = DateGenerator { Date(timeIntervalSince1970: 0) }
+            $0.chatSettings = .testValue
+            $0.historyPipeline = .unimplemented
+            $0.capabilitySessions = .noop
+            $0.messages = .testValue
+            $0.textToSpeech = .test()
+            $0.storageClient = StorageClient(
+                attachments: StorageAttachmentsClient(
+                    snapshot: { _ in nil },
+                    snapshots: { _ in [] },
+                    upsert: { _ in },
+                    delete: { _ in },
+                    deleteMany: { ids in
+                        deletedIDs.withValue { $0 = ids.sorted { $0.uuidString < $1.uuidString } }
+                    }
+                )
+            )
+        }
+        store.exhaustivity = .off
+
+        await store.send(.conversation(.cancelEdit)) {
+            $0.conversation.editingMessage = nil
+            $0.conversation.presentedError = nil
+            $0.draftSession.editingDraftBackup = .empty
+            $0.draftSession.shouldRestoreDraftOnCancel = true
+            $0.draftSession.drafts[.existing(conversationA)] = nil
+            $0.draftSession.drafts[.existing(conversationB)] = .init(
+                text: "draft b",
+                attachments: [.init(id: attachmentB)]
+            )
+        }
+
+        await store.finish()
+        XCTAssertEqual(
+            deletedIDs.withValue { $0 },
+            [backupAttachmentA, deletedAttachmentA, newAttachmentA]
+                .sorted { $0.uuidString < $1.uuidString }
+        )
     }
 }

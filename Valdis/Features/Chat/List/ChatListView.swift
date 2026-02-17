@@ -46,6 +46,7 @@ private struct ChatListTCARenderer: View {
     @State private var isTransportBlocked = false
     @State private var listStatus: ChatListFeature.State.Status = .idle
     @State private var isManualTransportRetryInFlight = false
+    @State private var editingConversationId: UUID?
 
     var body: some View {
         let listStore = store.scope(state: \.list, action: \.list)
@@ -135,6 +136,7 @@ private struct ChatListTCARenderer: View {
             ForEach(conversations, id: \.id) { conversation in
                 ChatListRow(
                     conversation: conversation,
+                    isEditingConversation: editingConversationId == conversation.id,
                     onRename: {
                         renamingConversation = ConversationPresentation(
                             id: conversation.id,
@@ -185,6 +187,11 @@ private struct ChatListTCARenderer: View {
                 selection = newValue
             }
         }
+        .onReceive(
+            conversationStore.publisher
+                .map(\.editingConversationId)
+                .removeDuplicates()
+        ) { editingConversationId = $0 }
         .onReceive(
             listStore.publisher
                 .map(\.regeneratingTitleIds)

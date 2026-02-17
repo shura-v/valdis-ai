@@ -67,7 +67,6 @@ extension ChatConversationFeature {
             state.sendValidationState = .idle
             state.pendingSendAttachmentIDs = []
             state.pendingSendCleanupAttachmentIDs = []
-            state.editingMessageId = nil
             if id == nil || (shouldBootstrap && providerWasNil) {
                 state.hasRequestedPrimarySync = false
             }
@@ -108,7 +107,7 @@ extension ChatConversationFeature {
             return .merge(effects)
 
         case let .sendText(text):
-            guard state.editingMessageId == nil else { return .none }
+            guard state.isEditing == false else { return .none }
             let normalized = text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard normalized.isEmpty == false else { return .none }
             state.presentedError = nil
@@ -164,20 +163,25 @@ extension ChatConversationFeature {
         case let .beginEdit(messageId, draftBackup, draft):
             _ = draftBackup
             _ = draft
-            state.editingMessageId = messageId
+            guard state.editSubmissionPhase == .idle else { return .none }
+            guard let conversationId = state.activeConversationId else { return .none }
+            state.editingMessage = .init(conversationId: conversationId, messageId: messageId)
             state.presentedError = nil
             return .none
 
         case .cancelEdit:
-            state.editingMessageId = nil
+            state.editingMessage = nil
+            state.editSubmissionPhase = .idle
             state.presentedError = nil
             return .none
 
         case let .submitEdit(text):
-            guard state.editingMessageId != nil else { return .none }
+            guard state.isEditing else { return .none }
+            guard state.editSubmissionPhase == .idle else { return .none }
             let normalized = text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard normalized.isEmpty == false else { return .none }
             state.presentedError = nil
+            state.editSubmissionPhase = .validating
             let promptMode = state.promptMode
 
             return .run { [
@@ -455,12 +459,18 @@ extension ChatConversationFeature {
             return .merge(effects)
 
         case let ._editValidationFailed(message):
+            state.editSubmissionPhase = .idle
             state.presentedError = message
             return .none
 
         case let ._editValidated(normalized):
-            guard let conversationId = state.activeConversationId else { return .none }
-            guard let messageId = state.editingMessageId else { return .none }
+            guard let editingMessage = state.editingMessage else {
+                state.editSubmissionPhase = .idle
+                return .none
+            }
+            let conversationId = editingMessage.conversationId
+            let messageId = editingMessage.messageId
+            state.editSubmissionPhase = .requestInFlight
             let providerSnapshot = state.provider
             let isServerBacked = providerSnapshot?.conversationAuthority.isServerBacked ?? false
             let requestId = uuid.next()
@@ -598,6 +608,7 @@ extension ChatConversationFeature {
             }
 
         case let ._editRequestFailed(message):
+            state.editSubmissionPhase = .idle
             state.presentedError = message
             return .none
 

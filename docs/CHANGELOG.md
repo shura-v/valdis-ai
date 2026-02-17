@@ -1,3 +1,10 @@
+## 2026-02-18 01:08 – Cross-conversation edit lifecycle hardening
+- Replaced edit submit in-flight booleans with `editSubmissionPhase` to keep edit enablement deterministic (`idle`/`validating`/`requestInFlight`).
+- Fixed async edit validation handoff to dispatch by persisted `editingMessage` target, so edit submit is not dropped after conversation switch.
+- Routed root `cancelEdit` cleanup to the original edit conversation draft key instead of `activeDraftKey`, preventing wrong-draft mutation/attachment cleanup.
+- Added pencil indicator wiring for conversations containing the active edit target.
+- Expanded reducer tests for cross-conversation edit submit/cancel races and draft isolation invariants.
+
 ## 2026-02-17 15:57 – Attachment ownership simplification and deletion invariant
 - Replaced `DraftAttachment` naming with `Attachment` across model, storage client, repo, file cleanup, and related file names.
 - Unified persisted ownership around `messageId` (`uuid_null` means draft) and removed separate owner-kind semantics.

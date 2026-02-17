@@ -25,6 +25,18 @@ extension ChatConversationFeature.State {
 }
 
 extension ChatConversationFeature.State {
+    var editingConversationId: UUID? {
+        editingMessage?.conversationId
+    }
+
+    var editingMessageId: UUID? {
+        guard let editingMessage else { return nil }
+        guard editingMessage.conversationId == activeConversationId else { return nil }
+        return editingMessage.messageId
+    }
+}
+
+extension ChatConversationFeature.State {
     var isEditing: Bool {
         editingMessageId != nil
     }

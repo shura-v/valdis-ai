@@ -5,6 +5,11 @@ import Foundation
 struct ChatConversationFeature {
     @ObservableState
     struct State: Equatable {
+        struct EditingMessage: Equatable, Sendable {
+            var conversationId: UUID
+            var messageId: UUID
+        }
+
         enum ConnectionState: Equatable {
             case idle
             case connecting
@@ -25,6 +30,12 @@ struct ChatConversationFeature {
             case rejected
         }
 
+        enum EditSubmissionPhase: Equatable {
+            case idle
+            case validating
+            case requestInFlight
+        }
+
         var presentedError: String?
         var activeConversationId: UUID?
         var promptMode: PromptMode
@@ -37,9 +48,10 @@ struct ChatConversationFeature {
         var historyPhase: HistoryPhase
         var sessionState: SessionState?
         var sendValidationState: SendValidationState
+        var editSubmissionPhase: EditSubmissionPhase
         var pendingSendAttachmentIDs: [UUID]
         var pendingSendCleanupAttachmentIDs: [UUID]
-        var editingMessageId: UUID?
+        var editingMessage: EditingMessage?
         var conversationState: ConversationState
 
         init(
@@ -55,9 +67,10 @@ struct ChatConversationFeature {
             historyPhase: HistoryPhase = .idle,
             sessionState: SessionState? = nil,
             sendValidationState: SendValidationState = .idle,
+            editSubmissionPhase: EditSubmissionPhase = .idle,
             pendingSendAttachmentIDs: [UUID] = [],
             pendingSendCleanupAttachmentIDs: [UUID] = [],
-            editingMessageId: UUID? = nil,
+            editingMessage: EditingMessage? = nil,
             conversationState: ConversationState = .idle
         ) {
             self.presentedError = presentedError
@@ -79,9 +92,10 @@ struct ChatConversationFeature {
             self.historyPhase = historyPhase
             self.sessionState = sessionState
             self.sendValidationState = sendValidationState
+            self.editSubmissionPhase = editSubmissionPhase
             self.pendingSendAttachmentIDs = pendingSendAttachmentIDs
             self.pendingSendCleanupAttachmentIDs = pendingSendCleanupAttachmentIDs
-            self.editingMessageId = editingMessageId
+            self.editingMessage = editingMessage
             self.conversationState = conversationState
         }
     }
