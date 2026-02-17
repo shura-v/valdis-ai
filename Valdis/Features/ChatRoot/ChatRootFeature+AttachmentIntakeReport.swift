@@ -11,18 +11,18 @@ extension ChatRootFeature {
         var source: Source
         var added: [DraftAttachmentRef]
         var skippedCount: Int
-        var draftKey: ChatDraftKey
+        var jobId: UUID
 
         init(
             source: Source,
             added: [DraftAttachmentRef],
             skippedCount: Int,
-            draftKey: ChatDraftKey = .newConversation
+            jobId: UUID
         ) {
             self.source = source
             self.added = added
             self.skippedCount = skippedCount
-            self.draftKey = draftKey
+            self.jobId = jobId
         }
     }
 }

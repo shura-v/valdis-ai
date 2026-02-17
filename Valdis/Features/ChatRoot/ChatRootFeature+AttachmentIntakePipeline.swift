@@ -6,19 +6,19 @@ import UniformTypeIdentifiers
 
 extension ChatRootFeature {
     func intakeImageDataEffect(
+        jobId: UUID,
         _ items: [Data],
         source: AttachmentIntakeReport.Source,
         existingAttachmentIDs: [UUID],
-        draftKey: ChatDraftKey,
         initialSkippedCount: Int = 0
     ) -> Effect<Action> {
         guard items.isEmpty == false else { return .none }
         return .run { [
             date,
-            draftKey,
             existingAttachmentIDs,
             initialSkippedCount,
             items,
+            jobId,
             source,
             storageClient,
             uuid
@@ -31,7 +31,7 @@ extension ChatRootFeature {
                 items,
                 source: source,
                 initialOrderIndex: initialOrderIndex,
-                draftKey: draftKey,
+                jobId: jobId,
                 initialSkippedCount: initialSkippedCount,
                 now: date(),
                 makeID: { uuid.next() },
@@ -42,12 +42,12 @@ extension ChatRootFeature {
     }
 
     func intakeFileURLEffect(
+        jobId: UUID,
         _ urls: [URL],
-        existingAttachmentIDs: [UUID],
-        draftKey: ChatDraftKey
+        existingAttachmentIDs: [UUID]
     ) -> Effect<Action> {
         guard urls.isEmpty == false else { return .none }
-        return .run { [date, draftKey, existingAttachmentIDs, storageClient, urls, uuid] send in
+        return .run { [date, existingAttachmentIDs, jobId, storageClient, urls, uuid] send in
             let initialOrderIndex = await Self.nextDraftAttachmentOrderIndex(
                 for: existingAttachmentIDs,
                 storageClient: storageClient
@@ -55,7 +55,7 @@ extension ChatRootFeature {
             let report = await Self.ingestFileURLs(
                 urls,
                 initialOrderIndex: initialOrderIndex,
-                draftKey: draftKey,
+                jobId: jobId,
                 now: date(),
                 makeID: { uuid.next() },
                 storageClient: storageClient
@@ -92,7 +92,7 @@ private extension ChatRootFeature {
         _ items: [Data],
         source: AttachmentIntakeReport.Source,
         initialOrderIndex: Int,
-        draftKey: ChatDraftKey,
+        jobId: UUID,
         initialSkippedCount: Int = 0,
         now: Date,
         makeID: () -> UUID,
@@ -103,7 +103,7 @@ private extension ChatRootFeature {
                 source: source,
                 added: [],
                 skippedCount: items.count + initialSkippedCount,
-                draftKey: draftKey
+                jobId: jobId
             )
         }
 
@@ -138,7 +138,7 @@ private extension ChatRootFeature {
             source: source,
             added: added,
             skippedCount: skippedCount,
-            draftKey: draftKey
+            jobId: jobId
         )
     }
 
@@ -159,7 +159,7 @@ private extension ChatRootFeature {
     static func ingestFileURLs(
         _ urls: [URL],
         initialOrderIndex: Int,
-        draftKey: ChatDraftKey,
+        jobId: UUID,
         now: Date,
         makeID: () -> UUID,
         storageClient: StorageClient
@@ -180,7 +180,7 @@ private extension ChatRootFeature {
             items,
             source: .fileImporter,
             initialOrderIndex: initialOrderIndex,
-            draftKey: draftKey,
+            jobId: jobId,
             now: now,
             makeID: makeID,
             storageClient: storageClient
@@ -190,7 +190,7 @@ private extension ChatRootFeature {
             source: result.source,
             added: result.added,
             skippedCount: result.skippedCount + skippedCount,
-            draftKey: result.draftKey
+            jobId: result.jobId
         )
     }
 

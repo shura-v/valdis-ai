@@ -210,10 +210,9 @@ extension ChatRootFeature {
                 return cleanupDraftAttachmentsEffect(ids: attachmentIDs)
 
             case let .attachmentIntake(.delegate(delegateAction)):
-                let draftKey = state.draftSession.activeDraftKey
                 let existingAttachmentIDs = state.draftSession.currentComposerDraft.attachments.map(\.id)
                 switch delegateAction {
-                case let .ingestGalleryItems(items, skippedCount):
+                case let .ingestGalleryItems(jobId, items, skippedCount):
                     guard items.isEmpty == false else {
                         guard skippedCount > 0 else { return .none }
                         state.conversation.presentedError = attachmentIntakeSkippedMessage(
@@ -222,32 +221,52 @@ extension ChatRootFeature {
                         )
                         return .none
                     }
+                    state.attachmentIntake.bindJobOwner(
+                        jobId,
+                        owner: .draft(state.draftSession.activeDraftKey),
+                        conversationIdAtStart: state.conversation.activeConversationId
+                    )
                     return intakeImageDataEffect(
+                        jobId: jobId,
                         items,
                         source: .gallery,
                         existingAttachmentIDs: existingAttachmentIDs,
-                        draftKey: draftKey,
                         initialSkippedCount: skippedCount
                     )
-                case let .ingestCameraCapture(item):
+                case let .ingestCameraCapture(jobId, item):
+                    state.attachmentIntake.bindJobOwner(
+                        jobId,
+                        owner: .draft(state.draftSession.activeDraftKey),
+                        conversationIdAtStart: state.conversation.activeConversationId
+                    )
                     return intakeImageDataEffect(
+                        jobId: jobId,
                         [item],
                         source: .camera,
-                        existingAttachmentIDs: existingAttachmentIDs,
-                        draftKey: draftKey
+                        existingAttachmentIDs: existingAttachmentIDs
                     )
-                case let .ingestFileURLs(urls):
+                case let .ingestFileURLs(jobId, urls):
+                    state.attachmentIntake.bindJobOwner(
+                        jobId,
+                        owner: .draft(state.draftSession.activeDraftKey),
+                        conversationIdAtStart: state.conversation.activeConversationId
+                    )
                     return intakeFileURLEffect(
+                        jobId: jobId,
                         urls,
-                        existingAttachmentIDs: existingAttachmentIDs,
-                        draftKey: draftKey
+                        existingAttachmentIDs: existingAttachmentIDs
                     )
                 }
 
             case let ._attachmentIntakeCompleted(report):
-                state.attachmentIntake.isAttachmentIntakeInFlight = false
-                if report.added.isEmpty == false {
-                    state.draftSession.addDraftAttachments(report.added, for: report.draftKey)
+                let job = state.attachmentIntake.finishJob(report.jobId)
+                if report.added.isEmpty == false, let job {
+                    switch job.owner {
+                    case let .draft(draftKey):
+                        state.draftSession.addDraftAttachments(report.added, for: draftKey)
+                    case .sendWorkItem, .tempMessage:
+                        break
+                    }
                 }
                 if report.skippedCount > 0 {
                     state.conversation.presentedError = attachmentIntakeSkippedMessage(

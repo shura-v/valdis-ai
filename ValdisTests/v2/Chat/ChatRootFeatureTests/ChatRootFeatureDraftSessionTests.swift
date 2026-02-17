@@ -115,7 +115,16 @@ final class ChatRootFeatureDraftSessionTests: XCTestCase {
 
     func testAttachmentIntakeCompletionUpdatesDraftSessionAndError() async {
         let attachmentID = UUID()
-        let store = makeChatRootFeatureTestStore(initialState: ChatRootFeature.State())
+        let jobID = UUID()
+        var initialState = ChatRootFeature.State()
+        initialState.attachmentIntake.jobs[jobID] = .init(
+            owner: .draft(.newConversation),
+            conversationIdAtStart: nil,
+            phase: .running,
+            source: .gallery,
+            error: ""
+        )
+        let store = makeChatRootFeatureTestStore(initialState: initialState)
 
         await store.send(
             ._attachmentIntakeCompleted(
@@ -123,11 +132,11 @@ final class ChatRootFeatureDraftSessionTests: XCTestCase {
                     source: .gallery,
                     added: [.init(id: attachmentID)],
                     skippedCount: 1,
-                    draftKey: .newConversation
+                    jobId: jobID
                 )
             )
         ) {
-            $0.attachmentIntake.isAttachmentIntakeInFlight = false
+            $0.attachmentIntake.jobs[jobID] = nil
             $0.draftSession.drafts[.newConversation] = .init(
                 text: "",
                 attachments: [.init(id: attachmentID)]

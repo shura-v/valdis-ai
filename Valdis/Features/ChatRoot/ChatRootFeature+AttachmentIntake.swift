@@ -4,12 +4,36 @@ import Foundation
 extension ChatRootFeature {
     @Reducer
     struct AttachmentIntakeFeature {
+        enum JobOwnerRef: Equatable, Sendable {
+            case draft(ChatDraftKey)
+            case sendWorkItem(UUID)
+            case tempMessage(UUID)
+        }
+
+        struct IntakeJob: Equatable, Sendable {
+            enum Phase: Equatable, Sendable {
+                case running
+                case completed
+                case failed
+            }
+
+            var owner: JobOwnerRef
+            var conversationIdAtStart: UUID?
+            var phase: Phase
+            var source: AttachmentIntakeReport.Source
+            var error: String
+        }
+
         @ObservableState
         struct State: Equatable {
             var isGalleryPickerPresented = false
             var isFileImporterPresented = false
             var isCameraPickerPresented = false
-            var isAttachmentIntakeInFlight = false
+            var jobs: [UUID: IntakeJob] = [:]
+
+            var isAttachmentIntakeInFlight: Bool {
+                jobs.values.contains { $0.phase == .running }
+            }
         }
 
         @CasePathable
@@ -23,15 +47,16 @@ extension ChatRootFeature {
             case ingestGalleryItems([Data], skippedCount: Int)
             case ingestCameraCapture(Data)
             case ingestFileURLs([URL])
-            case intakeCompleted
             case delegate(DelegateAction)
         }
 
         enum DelegateAction: Equatable {
-            case ingestGalleryItems([Data], skippedCount: Int)
-            case ingestCameraCapture(Data)
-            case ingestFileURLs([URL])
+            case ingestGalleryItems(UUID, [Data], skippedCount: Int)
+            case ingestCameraCapture(UUID, Data)
+            case ingestFileURLs(UUID, [URL])
         }
+
+        @Dependency(\.uuid) var uuid
 
         var body: some ReducerOf<Self> {
             Reduce { state, action in
@@ -86,29 +111,68 @@ extension ChatRootFeature {
 
                 case let .ingestGalleryItems(items, skippedCount):
                     guard state.isAttachmentIntakeInFlight == false else { return .none }
-                    if items.isEmpty == false {
-                        state.isAttachmentIntakeInFlight = true
+                    guard items.isEmpty == false else {
+                        return .send(.delegate(.ingestGalleryItems(uuid.next(), items, skippedCount: skippedCount)))
                     }
-                    return .send(.delegate(.ingestGalleryItems(items, skippedCount: skippedCount)))
+                    let jobId = uuid.next()
+                    state.jobs[jobId] = .init(
+                        owner: .draft(.newConversation),
+                        conversationIdAtStart: nil,
+                        phase: .running,
+                        source: .gallery,
+                        error: ""
+                    )
+                    return .send(.delegate(.ingestGalleryItems(jobId, items, skippedCount: skippedCount)))
 
                 case let .ingestCameraCapture(item):
                     guard state.isAttachmentIntakeInFlight == false else { return .none }
-                    state.isAttachmentIntakeInFlight = true
-                    return .send(.delegate(.ingestCameraCapture(item)))
+                    let jobId = uuid.next()
+                    state.jobs[jobId] = .init(
+                        owner: .draft(.newConversation),
+                        conversationIdAtStart: nil,
+                        phase: .running,
+                        source: .camera,
+                        error: ""
+                    )
+                    return .send(.delegate(.ingestCameraCapture(jobId, item)))
 
                 case let .ingestFileURLs(urls):
                     guard state.isAttachmentIntakeInFlight == false else { return .none }
-                    state.isAttachmentIntakeInFlight = true
-                    return .send(.delegate(.ingestFileURLs(urls)))
-
-                case .intakeCompleted:
-                    state.isAttachmentIntakeInFlight = false
-                    return .none
+                    let jobId = uuid.next()
+                    state.jobs[jobId] = .init(
+                        owner: .draft(.newConversation),
+                        conversationIdAtStart: nil,
+                        phase: .running,
+                        source: .fileImporter,
+                        error: ""
+                    )
+                    return .send(.delegate(.ingestFileURLs(jobId, urls)))
 
                 case .delegate:
                     return .none
                 }
             }
         }
+    }
+}
+
+extension ChatRootFeature.AttachmentIntakeFeature.State {
+    mutating func bindJobOwner(
+        _ jobId: UUID,
+        owner: ChatRootFeature.AttachmentIntakeFeature.JobOwnerRef,
+        conversationIdAtStart: UUID?
+    ) {
+        guard var job = jobs[jobId] else { return }
+        job.owner = owner
+        job.conversationIdAtStart = conversationIdAtStart
+        jobs[jobId] = job
+    }
+
+    mutating func finishJob(_ jobId: UUID, error: String = "") -> ChatRootFeature.AttachmentIntakeFeature.IntakeJob? {
+        guard var job = jobs[jobId] else { return nil }
+        job.phase = error.isEmpty ? .completed : .failed
+        job.error = error
+        jobs.removeValue(forKey: jobId)
+        return job
     }
 }
