@@ -42,7 +42,6 @@ extension ChatConversationFeature {
 
         case let .setActiveConversation(id):
             let previousConversationId = state.activeConversationId
-            let previousDraftKey = state.activeDraftKey
             let isSameConversation = previousConversationId == id
             let providerWasNil = state.sessionState?.provider == nil
             let wasConnected = state.hasConnectedSession
@@ -56,15 +55,6 @@ extension ChatConversationFeature {
                 return .none
             }
 
-            var editCleanupEffect: Effect<Action> = .none
-            if previousConversationId != id, state.isEditing {
-                let cleanupAttachmentIDs = cancelEditAndCollectCleanupAttachmentIDs(
-                    state: &state,
-                    draftKey: previousDraftKey
-                )
-                editCleanupEffect = cleanupDraftAttachmentsEffect(ids: cleanupAttachmentIDs)
-            }
-
             if id == nil {
                 state.isSending = false
                 state.pendingSentMessageId = nil
@@ -76,7 +66,6 @@ extension ChatConversationFeature {
             state.activeConversationId = id
             state.sendValidationState = .idle
             state.editingMessageId = nil
-            state.editingDraftBackup = .empty
             if id == nil || (shouldBootstrap && providerWasNil) {
                 state.hasRequestedPrimarySync = false
             }
@@ -91,7 +80,6 @@ extension ChatConversationFeature {
             }
 
             var effects: [Effect<Action>] = [
-                editCleanupEffect,
                 .run { [chatSettings] _ in
                     await chatSettings.setActiveConversationId(id)
                 }
@@ -123,7 +111,15 @@ extension ChatConversationFeature {
             guard normalized.isEmpty == false else { return .none }
             state.presentedError = nil
             state.sendValidationState = .validating
-            state.shouldClearNewDraftOnAccept = state.activeConversationId == nil
+            if let provider = state.provider,
+               provider.requiresConnection,
+               provider.hasConfiguredEndpoint == false {
+                return .send(
+                    ._sendTextValidationFailed(
+                        "Endpoint is not configured. Add a Base URL and try again."
+                    )
+                )
+            }
             let promptMode = state.promptMode
 
             return .run { [
@@ -153,96 +149,25 @@ extension ChatConversationFeature {
         case let ._sendTextValidationFailed(message):
             state.sendValidationState = .rejected
             state.presentedError = message
-            state.shouldClearNewDraftOnAccept = false
             return .none
 
-        case let .updateDraft(draft):
-            state.updateDraftText(draft, for: state.activeDraftKey)
-            return .none
-
-        case let .addDraftAttachments(attachments):
-            state.addDraftAttachments(attachments, for: state.activeDraftKey)
-            return .none
-
-        case let .removeDraftAttachment(attachmentID):
-            state.removeDraftAttachment(id: attachmentID, for: state.activeDraftKey)
-            return cleanupDraftAttachmentsEffect(ids: [attachmentID])
-
-        case .clearDraftAttachments:
-            let attachmentIDs = state.currentComposerDraft.attachments.map(\.id)
-            state.clearDraftAttachments(for: state.activeDraftKey)
-            return cleanupDraftAttachmentsEffect(ids: attachmentIDs)
-
-        case let .ingestGalleryItems(items, skippedCount):
-            guard items.isEmpty == false else {
-                guard skippedCount > 0 else { return .none }
-                state.presentedError = intakeSkippedMessage(
-                    for: .init(
-                        source: .gallery,
-                        added: [],
-                        skippedCount: skippedCount,
-                        draftKey: state.activeDraftKey
-                    )
-                )
-                return .none
-            }
-            let existingAttachmentIDs = state.currentComposerDraft.attachments.map(\.id)
-            return intakeImageDataEffect(
-                items,
-                source: .gallery,
-                existingAttachmentIDs: existingAttachmentIDs,
-                draftKey: state.activeDraftKey,
-                initialSkippedCount: skippedCount
-            )
-
-        case let .ingestCameraCapture(item):
-            let existingAttachmentIDs = state.currentComposerDraft.attachments.map(\.id)
-            return intakeImageDataEffect(
-                [item],
-                source: .camera,
-                existingAttachmentIDs: existingAttachmentIDs,
-                draftKey: state.activeDraftKey
-            )
-
-        case let .ingestFileURLs(urls):
-            let existingAttachmentIDs = state.currentComposerDraft.attachments.map(\.id)
-            return intakeFileURLEffect(
-                urls,
-                existingAttachmentIDs: existingAttachmentIDs,
-                draftKey: state.activeDraftKey
-            )
-
-        case let ._intakeCompleted(report):
-            if report.added.isEmpty == false {
-                state.addDraftAttachments(report.added, for: report.draftKey)
-            }
-            if report.skippedCount > 0 {
-                state.presentedError = intakeSkippedMessage(for: report)
-            } else if report.added.isEmpty == false {
-                state.presentedError = nil
-            }
+        case .updateDraft,
+             .addDraftAttachments,
+             .removeDraftAttachment,
+             .clearDraftAttachments:
             return .none
 
         case let .beginEdit(messageId, draftBackup, draft):
+            _ = draftBackup
+            _ = draft
             state.editingMessageId = messageId
-            state.editingDraftBackup = .init(
-                text: draftBackup,
-                attachments: state.currentComposerDraft.attachments
-            )
-            state.shouldRestoreDraftOnCancel = true
             state.presentedError = nil
-            state.setComposerDraft(.init(text: draft, attachments: []), for: state.activeDraftKey)
             return .none
 
         case .cancelEdit:
-            let cleanupAttachmentIDs = cancelEditAndCollectCleanupAttachmentIDs(
-                state: &state,
-                draftKey: state.activeDraftKey
-            )
-            if cleanupAttachmentIDs.isEmpty {
-                return .none
-            }
-            return cleanupDraftAttachmentsEffect(ids: cleanupAttachmentIDs)
+            state.editingMessageId = nil
+            state.presentedError = nil
+            return .none
 
         case let .submitEdit(text):
             guard state.editingMessageId != nil else { return .none }
@@ -250,7 +175,6 @@ extension ChatConversationFeature {
             guard normalized.isEmpty == false else { return .none }
             state.presentedError = nil
             let promptMode = state.promptMode
-            state.shouldRestoreDraftOnCancel = false
 
             return .run { [
                 chatSelection,
@@ -278,21 +202,7 @@ extension ChatConversationFeature {
 
         case let ._sendTextValidated(normalized):
             state.presentedError = nil
-
-            if let provider = state.provider,
-               provider.requiresConnection,
-               provider.hasConfiguredEndpoint == false {
-                state.sendValidationState = .rejected
-                state.presentedError = "Endpoint is not configured. Add a Base URL and try again."
-                state.isSending = false
-                state.pendingSentMessageId = nil
-                return .none
-            }
-
             state.sendValidationState = .accepted
-            let draftKey = state.activeDraftKey
-            let draftAttachmentIDs = state.currentComposerDraft.attachments.map(\.id)
-            state.setDraft("", for: draftKey)
 
             var conversationId = state.activeConversationId
             var createdConversationId: UUID?
@@ -315,12 +225,6 @@ extension ChatConversationFeature {
             if let createdConversationId {
                 effects.append(.send(.delegate(.activeConversationCreated(createdConversationId))))
             }
-            effects.append(cleanupDraftAttachmentsEffect(ids: draftAttachmentIDs))
-
-            if state.shouldClearNewDraftOnAccept {
-                state.clearDraft(for: .newConversation)
-            }
-            state.shouldClearNewDraftOnAccept = false
 
             let messageId = uuid.next()
             let now = date()
@@ -542,7 +446,6 @@ extension ChatConversationFeature {
 
         case let ._editValidationFailed(message):
             state.presentedError = message
-            state.shouldRestoreDraftOnCancel = true
             return .none
 
         case let ._editValidated(normalized):
@@ -553,7 +456,6 @@ extension ChatConversationFeature {
             let requestId = uuid.next()
             let promptMode = state.promptMode
             state.presentedError = nil
-            state.shouldRestoreDraftOnCancel = false
 
             return .run { [
                 serverBackedMessageFacet,
@@ -904,34 +806,6 @@ extension ChatConversationFeature {
             state.promptMode = mode
             return .none
         }
-    }
-}
-
-private extension ChatConversationFeature {
-    func cancelEditAndCollectCleanupAttachmentIDs(
-        state: inout State,
-        draftKey: DraftKey
-    ) -> [UUID] {
-        let shouldRestoreDraft = state.shouldRestoreDraftOnCancel
-        let currentDraftAttachmentIDs = Set((state.drafts[draftKey] ?? .empty).attachments.map(\.id))
-        let backupAttachmentIDs = Set(state.editingDraftBackup.attachments.map(\.id))
-
-        if shouldRestoreDraft {
-            let draftBackup = state.editingDraftBackup
-            state.setComposerDraft(draftBackup, for: draftKey)
-        } else {
-            state.setDraft("", for: draftKey)
-        }
-
-        state.editingMessageId = nil
-        state.editingDraftBackup = .empty
-        state.shouldRestoreDraftOnCancel = true
-        state.presentedError = nil
-
-        if shouldRestoreDraft {
-            return Array(currentDraftAttachmentIDs.subtracting(backupAttachmentIDs))
-        }
-        return Array(currentDraftAttachmentIDs.union(backupAttachmentIDs))
     }
 }
 

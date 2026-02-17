@@ -28,6 +28,7 @@ struct ChatInterfaceView: View {
 
     private var messagesSurfaceView: some View {
         let conversationStore = store.scope(state: \.conversation, action: \.conversation)
+        let draftStore = store.scope(state: \.draftSession, action: \.draftSession)
         let attachmentIntakeStore = store.scope(state: \.attachmentIntake, action: \.attachmentIntake)
         let activeConversationId = conversationStore.withState(\.activeConversationId)
         /// TTS playback state/actions.
@@ -67,7 +68,7 @@ struct ChatInterfaceView: View {
                             conversationStore.send(
                                 .beginEdit(
                                     messageId: message.id,
-                                    draftBackup: conversationStore.withState(\.currentDraft),
+                                    draftBackup: draftStore.withState(\.currentDraft),
                                     draft: message.text
                                 )
                             )
@@ -117,6 +118,7 @@ struct ChatInterfaceView: View {
         .safeAreaInset(edge: .bottom) {
             ChatComposerTCARenderer(
                 conversationStore: conversationStore,
+                draftStore: draftStore,
                 attachmentIntakeStore: attachmentIntakeStore,
                 interaction: $surface,
                 audioStore: audioStore,

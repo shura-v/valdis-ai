@@ -1,4 +1,5 @@
 import ComposableArchitecture
+import Foundation
 
 @testable import Valdis
 
@@ -9,6 +10,7 @@ func makeChatRootFeatureTestStore(
     TestStore(initialState: initialState) {
         ChatRootFeature()
     } withDependencies: {
+        $0.date = DateGenerator { Date(timeIntervalSince1970: 0) }
         $0.chatSettings = .testValue
         $0.historyPipeline = .unimplemented
         $0.capabilitySessions = .noop

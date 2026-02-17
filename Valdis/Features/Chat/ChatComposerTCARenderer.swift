@@ -10,6 +10,7 @@ struct ChatComposerTCARenderer: View {
     }
 
     let conversationStore: StoreOf<ChatConversationFeature>
+    let draftStore: StoreOf<ChatRootFeature.DraftSessionFeature>
     let attachmentIntakeStore: StoreOf<ChatRootFeature.AttachmentIntakeFeature>
     @Binding var surface: ChatSurface
     /// STT recording/transcription state/actions.
@@ -31,6 +32,7 @@ struct ChatComposerTCARenderer: View {
 
     init(
         conversationStore: StoreOf<ChatConversationFeature>,
+        draftStore: StoreOf<ChatRootFeature.DraftSessionFeature>,
         attachmentIntakeStore: StoreOf<ChatRootFeature.AttachmentIntakeFeature>,
         interaction: Binding<ChatSurface>,
         audioStore: StoreOf<ChatAudioFeature>,
@@ -41,6 +43,7 @@ struct ChatComposerTCARenderer: View {
         onToggleAudio: @escaping () -> Void
     ) {
         self.conversationStore = conversationStore
+        self.draftStore = draftStore
         self.attachmentIntakeStore = attachmentIntakeStore
         self._surface = interaction
         self.audioStore = audioStore
@@ -152,10 +155,10 @@ struct ChatComposerTCARenderer: View {
     private var draftBinding: Binding<String> {
         Binding(
             get: {
-                conversationStore.withState(\.currentDraft)
+                draftStore.withState(\.currentDraft)
             },
             set: {
-                conversationStore.send(.updateDraft($0))
+                draftStore.send(.updateDraft($0))
             }
         )
     }
@@ -206,13 +209,13 @@ struct ChatComposerTCARenderer: View {
 
     private func loadSelectedPhotoItems(_ items: [PhotosPickerItem]) {
         Task {
-            var payloads: [ChatConversationFeature.State.IntakeImageData] = []
+            var payloads: [Data] = []
             payloads.reserveCapacity(items.count)
             var skippedCount = 0
             for item in items {
                 if let data = try? await item.loadTransferable(type: Data.self),
                    data.isEmpty == false {
-                    payloads.append(.init(data: data))
+                    payloads.append(data)
                 } else {
                     skippedCount += 1
                 }
@@ -239,7 +242,7 @@ struct ChatComposerTCARenderer: View {
 
         private func handleCameraCapture(_ image: UIImage) {
             guard let data = image.intakeEncodedData else { return }
-            attachmentIntakeStore.send(.ingestCameraCapture(.init(data: data)))
+            attachmentIntakeStore.send(.ingestCameraCapture(data))
         }
     #else
         private func openCamera() {}
