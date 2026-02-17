@@ -169,7 +169,7 @@
 
 ### Phase 2.5: Shared intake orchestration in ChatRoot (Composer + Avatar Surface)
 
-- [ ] Вынести intake lifecycle orchestration из `ChatConversationFeature` в общий child reducer под `ChatRootFeature`.
+- [x] Вынести intake lifecycle orchestration из `ChatConversationFeature` в общий child reducer под `ChatRootFeature`.
 - [ ] Ввести единый `AttachmentIntakeSession` state в root (in-flight, pending submit, error/progress), доступный обеим поверхностям.
 - [ ] Добавить в `AttachmentIntakeSession` поле `pendingSubmitAfterIntake: Bool` (не очередь, один флаг).
 - [ ] Перенести `isAttachmentIntakeInFlight` + submit-gating в root как кросс-поверхностный UX-контракт.

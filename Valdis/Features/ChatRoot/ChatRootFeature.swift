@@ -19,6 +19,7 @@ struct ChatRootFeature {
         var sessionState: SessionState?
         var audio = ChatAudioFeature.State()
         var speech = ChatSpeechFeature.State()
+        var attachmentIntake = AttachmentIntakeFeature.State()
         var surface: ChatSurface = .messages
         var isAvatarSurfaceActive = false
         var wasStreaming = false
@@ -30,6 +31,7 @@ struct ChatRootFeature {
             sessionState: SessionState? = nil,
             audio: ChatAudioFeature.State = .init(),
             speech: ChatSpeechFeature.State = .init(),
+            attachmentIntake: AttachmentIntakeFeature.State = .init(),
             surface: ChatSurface = .messages,
             isAvatarSurfaceActive: Bool = false,
             wasStreaming: Bool = false
@@ -41,6 +43,7 @@ struct ChatRootFeature {
             self.sessionState = sessionState
             self.audio = audio
             self.speech = speech
+            self.attachmentIntake = attachmentIntake
             self.surface = surface
             self.isAvatarSurfaceActive = isAvatarSurfaceActive
             self.wasStreaming = wasStreaming
@@ -59,6 +62,7 @@ struct ChatRootFeature {
         case sessionStateUpdated(SessionState)
         case audio(ChatAudioFeature.Action)
         case speech(ChatSpeechFeature.Action)
+        case attachmentIntake(AttachmentIntakeFeature.Action)
         case conversationObservationUpdated(ConversationSnapshot?)
         case setSurface(ChatSurface)
         case autoPlayLatestAssistant(UUID)
@@ -180,10 +184,26 @@ struct ChatRootFeature {
                 guard state.conversation.activeConversationId == id else { return .none }
                 return .send(.conversation(.setActiveConversation(nil)))
 
+            case .conversation(._intakeCompleted):
+                return .send(.attachmentIntake(.intakeCompleted))
+
+            case let .attachmentIntake(.delegate(delegateAction)):
+                switch delegateAction {
+                case let .ingestGalleryItems(items, skippedCount):
+                    return .send(.conversation(.ingestGalleryItems(items, skippedCount: skippedCount)))
+                case let .ingestCameraCapture(item):
+                    return .send(.conversation(.ingestCameraCapture(item)))
+                case let .ingestFileURLs(urls):
+                    return .send(.conversation(.ingestFileURLs(urls)))
+                }
+
             case .list, .conversation:
                 return .none
 
             case .session:
+                return .none
+
+            case .attachmentIntake:
                 return .none
 
             case let .sessionStateUpdated(sessionState):
@@ -335,6 +355,9 @@ struct ChatRootFeature {
         }
         Scope(state: \.conversation, action: \.conversation) {
             ChatConversationFeature()
+        }
+        Scope(state: \.attachmentIntake, action: \.attachmentIntake) {
+            AttachmentIntakeFeature()
         }
         Scope(state: \.session, action: \.session) {
             SessionCoordinator()
