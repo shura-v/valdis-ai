@@ -174,7 +174,6 @@ extension ChatConversationFeature {
             return cleanupDraftAttachmentsEffect(ids: attachmentIDs)
 
         case let .ingestGalleryItems(items, skippedCount):
-            guard state.isAttachmentIntakeInFlight == false else { return .none }
             guard items.isEmpty == false else {
                 guard skippedCount > 0 else { return .none }
                 state.presentedError = intakeSkippedMessage(
@@ -187,7 +186,6 @@ extension ChatConversationFeature {
                 )
                 return .none
             }
-            state.isAttachmentIntakeInFlight = true
             let existingAttachmentIDs = state.currentComposerDraft.attachments.map(\.id)
             return intakeImageDataEffect(
                 items,
@@ -198,8 +196,6 @@ extension ChatConversationFeature {
             )
 
         case let .ingestCameraCapture(item):
-            guard state.isAttachmentIntakeInFlight == false else { return .none }
-            state.isAttachmentIntakeInFlight = true
             let existingAttachmentIDs = state.currentComposerDraft.attachments.map(\.id)
             return intakeImageDataEffect(
                 [item],
@@ -209,8 +205,6 @@ extension ChatConversationFeature {
             )
 
         case let .ingestFileURLs(urls):
-            guard state.isAttachmentIntakeInFlight == false else { return .none }
-            state.isAttachmentIntakeInFlight = true
             let existingAttachmentIDs = state.currentComposerDraft.attachments.map(\.id)
             return intakeFileURLEffect(
                 urls,
@@ -219,7 +213,6 @@ extension ChatConversationFeature {
             )
 
         case let ._intakeCompleted(report):
-            state.isAttachmentIntakeInFlight = false
             if report.added.isEmpty == false {
                 state.addDraftAttachments(report.added, for: report.draftKey)
             }
@@ -228,54 +221,6 @@ extension ChatConversationFeature {
             } else if report.added.isEmpty == false {
                 state.presentedError = nil
             }
-            return .none
-
-        case .cameraButtonTapped:
-            guard state.isCameraPickerPresented == false,
-                  state.isGalleryPickerPresented == false,
-                  state.isFileImporterPresented == false,
-                  state.isAttachmentIntakeInFlight == false else { return .none }
-            state.isCameraPickerPresented = true
-            return .none
-
-        case .galleryButtonTapped:
-            guard state.isGalleryPickerPresented == false,
-                  state.isCameraPickerPresented == false,
-                  state.isFileImporterPresented == false,
-                  state.isAttachmentIntakeInFlight == false else { return .none }
-            state.isGalleryPickerPresented = true
-            return .none
-
-        case .attachFileButtonTapped:
-            guard state.isFileImporterPresented == false,
-                  state.isGalleryPickerPresented == false,
-                  state.isCameraPickerPresented == false,
-                  state.isAttachmentIntakeInFlight == false else { return .none }
-            state.isFileImporterPresented = true
-            return .none
-
-        case let .setCameraPickerPresented(isPresented):
-            if isPresented {
-                state.isGalleryPickerPresented = false
-                state.isFileImporterPresented = false
-            }
-            state.isCameraPickerPresented = isPresented
-            return .none
-
-        case let .setGalleryPickerPresented(isPresented):
-            if isPresented {
-                state.isCameraPickerPresented = false
-                state.isFileImporterPresented = false
-            }
-            state.isGalleryPickerPresented = isPresented
-            return .none
-
-        case let .setFileImporterPresented(isPresented):
-            if isPresented {
-                state.isCameraPickerPresented = false
-                state.isGalleryPickerPresented = false
-            }
-            state.isFileImporterPresented = isPresented
             return .none
 
         case let .beginEdit(messageId, draftBackup, draft):

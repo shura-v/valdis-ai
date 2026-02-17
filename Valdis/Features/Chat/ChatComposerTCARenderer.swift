@@ -9,7 +9,8 @@ struct ChatComposerTCARenderer: View {
         static let maxSelectionCount = 10
     }
 
-    let store: StoreOf<ChatConversationFeature>
+    let conversationStore: StoreOf<ChatConversationFeature>
+    let attachmentIntakeStore: StoreOf<ChatRootFeature.AttachmentIntakeFeature>
     @Binding var surface: ChatSurface
     /// STT recording/transcription state/actions.
     let audioStore: StoreOf<ChatAudioFeature>
@@ -29,7 +30,8 @@ struct ChatComposerTCARenderer: View {
     @State private var selectedPhotoItems: [PhotosPickerItem]
 
     init(
-        store: StoreOf<ChatConversationFeature>,
+        conversationStore: StoreOf<ChatConversationFeature>,
+        attachmentIntakeStore: StoreOf<ChatRootFeature.AttachmentIntakeFeature>,
         interaction: Binding<ChatSurface>,
         audioStore: StoreOf<ChatAudioFeature>,
         speechStore: StoreOf<ChatSpeechFeature>,
@@ -38,7 +40,8 @@ struct ChatComposerTCARenderer: View {
         onToggleMute: @escaping () -> Void,
         onToggleAudio: @escaping () -> Void
     ) {
-        self.store = store
+        self.conversationStore = conversationStore
+        self.attachmentIntakeStore = attachmentIntakeStore
         self._surface = interaction
         self.audioStore = audioStore
         self.speechStore = speechStore
@@ -91,11 +94,11 @@ struct ChatComposerTCARenderer: View {
             .fullScreenCover(isPresented: cameraPickerPresentedBinding) {
                 CameraCaptureView(
                     onCancel: {
-                        store.send(.setCameraPickerPresented(false))
+                        attachmentIntakeStore.send(.setCameraPickerPresented(false))
                     },
                     onCapture: { image in
                         handleCameraCapture(image)
-                        store.send(.setCameraPickerPresented(false))
+                        attachmentIntakeStore.send(.setCameraPickerPresented(false))
                     }
                 )
             }
@@ -113,7 +116,7 @@ struct ChatComposerTCARenderer: View {
         ) { result in
             guard case let .success(urls) = result else { return }
             let limited = Array(urls.prefix(AttachmentLimits.maxSelectionCount))
-            store.send(.ingestFileURLs(limited))
+            attachmentIntakeStore.send(.ingestFileURLs(limited))
         }
         .onChange(of: selectedPhotoItems) { _, items in
             guard items.isEmpty == false else { return }
@@ -149,28 +152,28 @@ struct ChatComposerTCARenderer: View {
     private var draftBinding: Binding<String> {
         Binding(
             get: {
-                store.withState(\.currentDraft)
+                conversationStore.withState(\.currentDraft)
             },
             set: {
-                store.send(.updateDraft($0))
+                conversationStore.send(.updateDraft($0))
             }
         )
     }
 
     private func sendMessage() {
         let message = draftBinding.wrappedValue
-        let isEditing = store.withState(\.isEditing)
+        let isEditing = conversationStore.withState(\.isEditing)
         if isEditing {
             let normalized = message.trimmingCharacters(in: .whitespacesAndNewlines)
             guard normalized.isEmpty == false else { return }
-            store.send(.submitEdit(message))
+            conversationStore.send(.submitEdit(message))
             return
         }
-        store.send(.sendText(message))
+        conversationStore.send(.sendText(message))
     }
 
     private func cancelEdit() {
-        store.send(.cancelEdit)
+        conversationStore.send(.cancelEdit)
     }
 
     private func stopOutputs() {
@@ -194,11 +197,11 @@ struct ChatComposerTCARenderer: View {
     }
 
     private func openGallery() {
-        store.send(.galleryButtonTapped)
+        attachmentIntakeStore.send(.galleryButtonTapped)
     }
 
     private func openFileImporter() {
-        store.send(.attachFileButtonTapped)
+        attachmentIntakeStore.send(.attachFileButtonTapped)
     }
 
     private func loadSelectedPhotoItems(_ items: [PhotosPickerItem]) {
@@ -217,11 +220,13 @@ struct ChatComposerTCARenderer: View {
 
             await MainActor.run {
                 selectedPhotoItems = []
-                store.send(.setGalleryPickerPresented(false))
+                attachmentIntakeStore.send(.setGalleryPickerPresented(false))
                 guard payloads.isEmpty == false || skippedCount > 0 else {
                     return
                 }
-                store.send(.ingestGalleryItems(payloads, skippedCount: skippedCount))
+                attachmentIntakeStore.send(
+                    .ingestGalleryItems(payloads, skippedCount: skippedCount)
+                )
             }
         }
     }
@@ -229,12 +234,12 @@ struct ChatComposerTCARenderer: View {
     #if os(iOS)
         private func openCamera() {
             guard CameraCaptureView.isCameraAvailable else { return }
-            store.send(.cameraButtonTapped)
+            attachmentIntakeStore.send(.cameraButtonTapped)
         }
 
         private func handleCameraCapture(_ image: UIImage) {
             guard let data = image.intakeEncodedData else { return }
-            store.send(.ingestCameraCapture(.init(data: data)))
+            attachmentIntakeStore.send(.ingestCameraCapture(.init(data: data)))
         }
     #else
         private func openCamera() {}
@@ -243,10 +248,10 @@ struct ChatComposerTCARenderer: View {
     private var cameraPickerPresentedBinding: Binding<Bool> {
         Binding(
             get: {
-                store.withState(\.isCameraPickerPresented)
+                attachmentIntakeStore.withState(\.isCameraPickerPresented)
             },
             set: { isPresented in
-                store.send(.setCameraPickerPresented(isPresented))
+                attachmentIntakeStore.send(.setCameraPickerPresented(isPresented))
             }
         )
     }
@@ -254,10 +259,10 @@ struct ChatComposerTCARenderer: View {
     private var galleryPickerPresentedBinding: Binding<Bool> {
         Binding(
             get: {
-                store.withState(\.isGalleryPickerPresented)
+                attachmentIntakeStore.withState(\.isGalleryPickerPresented)
             },
             set: { isPresented in
-                store.send(.setGalleryPickerPresented(isPresented))
+                attachmentIntakeStore.send(.setGalleryPickerPresented(isPresented))
             }
         )
     }
@@ -265,10 +270,10 @@ struct ChatComposerTCARenderer: View {
     private var fileImporterPresentedBinding: Binding<Bool> {
         Binding(
             get: {
-                store.withState(\.isFileImporterPresented)
+                attachmentIntakeStore.withState(\.isFileImporterPresented)
             },
             set: { isPresented in
-                store.send(.setFileImporterPresented(isPresented))
+                attachmentIntakeStore.send(.setFileImporterPresented(isPresented))
             }
         )
     }
@@ -286,11 +291,11 @@ struct ChatComposerTCARenderer: View {
     }
 
     private var isEditing: Bool {
-        store.withState(\.isEditing)
+        conversationStore.withState(\.isEditing)
     }
 
     private var isAttachmentIntakeInFlight: Bool {
-        store.withState(\.isAttachmentIntakeInFlight)
+        attachmentIntakeStore.withState(\.isAttachmentIntakeInFlight)
     }
 
     private var isSpeechPausedState: Bool {

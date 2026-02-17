@@ -73,10 +73,6 @@ struct ChatConversationFeature {
         var drafts: [DraftKey: ComposerDraft]
         var shouldClearNewDraftOnAccept: Bool
         var shouldRestoreDraftOnCancel: Bool
-        var isGalleryPickerPresented: Bool
-        var isFileImporterPresented: Bool
-        var isCameraPickerPresented: Bool
-        var isAttachmentIntakeInFlight: Bool
 
         init(
             presentedError: String? = nil,
@@ -96,11 +92,7 @@ struct ChatConversationFeature {
             conversationState: ConversationState = .idle,
             drafts: [DraftKey: ComposerDraft] = [:],
             shouldClearNewDraftOnAccept: Bool = false,
-            shouldRestoreDraftOnCancel: Bool = true,
-            isGalleryPickerPresented: Bool = false,
-            isFileImporterPresented: Bool = false,
-            isCameraPickerPresented: Bool = false,
-            isAttachmentIntakeInFlight: Bool = false
+            shouldRestoreDraftOnCancel: Bool = true
         ) {
             self.presentedError = presentedError
             self.activeConversationId = activeConversationId
@@ -127,10 +119,6 @@ struct ChatConversationFeature {
             self.drafts = drafts
             self.shouldClearNewDraftOnAccept = shouldClearNewDraftOnAccept
             self.shouldRestoreDraftOnCancel = shouldRestoreDraftOnCancel
-            self.isGalleryPickerPresented = isGalleryPickerPresented
-            self.isFileImporterPresented = isFileImporterPresented
-            self.isCameraPickerPresented = isCameraPickerPresented
-            self.isAttachmentIntakeInFlight = isAttachmentIntakeInFlight
         }
     }
 
@@ -152,12 +140,6 @@ struct ChatConversationFeature {
         case ingestCameraCapture(State.IntakeImageData)
         case ingestFileURLs([URL])
         case _intakeCompleted(IntakeReport)
-        case cameraButtonTapped
-        case galleryButtonTapped
-        case attachFileButtonTapped
-        case setCameraPickerPresented(Bool)
-        case setGalleryPickerPresented(Bool)
-        case setFileImporterPresented(Bool)
         case beginEdit(messageId: UUID, draftBackup: String, draft: String)
         case cancelEdit
         case submitEdit(String)

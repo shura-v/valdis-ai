@@ -1,3 +1,9 @@
+## 2026-02-17 07:35 – Move attachment intake orchestration to ChatRoot child reducer
+- Added `ChatRootFeature.AttachmentIntakeFeature` as a shared child reducer for attachment picker presentation and intake in-flight lifecycle.
+- Rewired `ChatComposerTCARenderer` to use separate stores: conversation state for draft/edit and root intake state for camera/gallery/file flows.
+- Kept `ChatConversationFeature` focused on intake processing and draft persistence by removing picker/in-flight UI orchestration state/actions.
+- Updated chat conversation tests accordingly and marked the Phase 2.5 orchestration checkbox in `docs/tasks/images.md`.
+
 ## 2026-02-16 22:44 – Prevent overlapping attachment intake
 - Added `isAttachmentIntakeInFlight` to chat conversation state to serialize media intake operations.
 - Blocked gallery/camera/file intake actions while an intake effect is running, preventing duplicate `orderIndex` assignment on overlapping imports.
