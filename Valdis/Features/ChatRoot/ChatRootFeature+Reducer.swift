@@ -1,4 +1,5 @@
 import ComposableArchitecture
+import Foundation
 
 extension ChatRootFeature {
     func reducerBody() -> some ReducerOf<Self> {
@@ -196,7 +197,20 @@ extension ChatRootFeature {
                 return cleanupDraftAttachmentsEffect(ids: attachmentIDs)
 
             case .conversation(._sendTextValidated):
-                state.draftSession.stagePendingSendCleanupForCurrentDraft()
+                let sendRequestId = uuid.next()
+                let draftOwner: AttachmentIntakeFeature.JobOwnerRef = .draft(state.draftSession.activeDraftKey)
+                let reboundJobIDs = state.attachmentIntake.runningJobIDs(boundTo: draftOwner)
+                state.draftSession.stagePendingSendCleanupForCurrentDraft(
+                    sendRequestId: sendRequestId,
+                    reboundIntakeJobIDs: reboundJobIDs
+                )
+                for jobID in reboundJobIDs {
+                    state.attachmentIntake.bindJobOwner(
+                        jobID,
+                        owner: .sendWorkItem(sendRequestId),
+                        conversationIdAtStart: state.conversation.activeConversationId
+                    )
+                }
                 return .none
 
             case .conversation(._localSubmissionFinished), .conversation(._serverSubmissionFinished):
@@ -260,13 +274,25 @@ extension ChatRootFeature {
 
             case let ._attachmentIntakeCompleted(report):
                 let job = state.attachmentIntake.finishJob(report.jobId)
+                var cleanupAttachmentIDs: [UUID] = []
                 if report.added.isEmpty == false, let job {
                     switch job.owner {
                     case let .draft(draftKey):
                         state.draftSession.addDraftAttachments(report.added, for: draftKey)
-                    case .sendWorkItem, .tempMessage:
-                        break
+                    case let .sendWorkItem(sendRequestID):
+                        let addedIDs = report.added.map(\.id)
+                        let wasAppended = state.draftSession.appendPendingSendCleanupAttachments(
+                            sendRequestId: sendRequestID,
+                            attachmentIDs: addedIDs
+                        )
+                        if wasAppended == false {
+                            cleanupAttachmentIDs.append(contentsOf: addedIDs)
+                        }
+                    case .tempMessage:
+                        cleanupAttachmentIDs.append(contentsOf: report.added.map(\.id))
                     }
+                } else if report.added.isEmpty == false {
+                    cleanupAttachmentIDs.append(contentsOf: report.added.map(\.id))
                 }
                 if report.skippedCount > 0 {
                     state.conversation.presentedError = attachmentIntakeSkippedMessage(
@@ -276,7 +302,7 @@ extension ChatRootFeature {
                 } else if report.added.isEmpty == false {
                     state.conversation.presentedError = nil
                 }
-                return .none
+                return cleanupDraftAttachmentsEffect(ids: cleanupAttachmentIDs)
 
             case .list, .conversation:
                 return .none

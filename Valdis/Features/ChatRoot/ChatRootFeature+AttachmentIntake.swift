@@ -157,6 +157,16 @@ extension ChatRootFeature {
 }
 
 extension ChatRootFeature.AttachmentIntakeFeature.State {
+    func runningJobIDs(
+        boundTo owner: ChatRootFeature.AttachmentIntakeFeature.JobOwnerRef
+    ) -> [UUID] {
+        jobs.compactMap { entry in
+            let (jobID, job) = entry
+            guard job.phase == .running, job.owner == owner else { return nil }
+            return jobID
+        }
+    }
+
     mutating func bindJobOwner(
         _ jobId: UUID,
         owner: ChatRootFeature.AttachmentIntakeFeature.JobOwnerRef,
