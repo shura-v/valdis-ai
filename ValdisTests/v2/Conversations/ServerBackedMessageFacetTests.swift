@@ -4,7 +4,7 @@ import XCTest
 @testable import Valdis
 
 final class ServerBackedMessageFacetTests: XCTestCase {
-    func testStageCreatesTempAndDurableConversation() async throws {
+    func testStageCreatesDurableConversationWithoutTempConversation() async throws {
         let storage = try Storage.makeInMemoryTestStorage()
         let storageClient = StorageClient.live(storage: storage)
         let conversationsClient = ConversationsClient.live(storageClient: storageClient)
@@ -36,7 +36,7 @@ final class ServerBackedMessageFacetTests: XCTestCase {
         XCTAssertEqual(durable?.state, .idle)
 
         let tempConversations = try await storage.tempConversations.listOrderedByActivity()
-        XCTAssertTrue(tempConversations.contains { $0.id == conversationID })
+        XCTAssertFalse(tempConversations.contains { $0.id == conversationID })
 
         let tempMessage = try await fetchTempMessage(id: messageID, storage: storage)
         XCTAssertEqual(tempMessage?.id, messageID)
@@ -366,11 +366,13 @@ final class ServerBackedMessageFacetTests: XCTestCase {
             role: .assistant,
             text: "Original",
             createdAt: Date(timeIntervalSince1970: 1_700_000_100),
-            updatedAt: Date(timeIntervalSince1970: 1_700_000_100)
+            updatedAt: Date(timeIntervalSince1970: 1_700_000_100),
+            attachmentIDs: [UUID()]
         )
         try await storage.messages.upsert(original)
 
         let updatedAt = Date(timeIntervalSince1970: 1_700_000_300)
+        let updatedAttachmentID = UUID()
         let updatedEvent = ConversationItemUpdatedEvent(
             conversation_id: conversationID,
             message: MessageDTO(
@@ -380,6 +382,7 @@ final class ServerBackedMessageFacetTests: XCTestCase {
                 is_deleted: false,
                 role: .assistant,
                 text: "Updated text",
+                attachment_ids: [updatedAttachmentID],
                 created_at: original.createdAt,
                 updated_at: updatedAt
             )
@@ -390,6 +393,7 @@ final class ServerBackedMessageFacetTests: XCTestCase {
         let durableMessage = try await storage.messages.getSnapshot(messageID)
         XCTAssertEqual(durableMessage?.text, "Updated text")
         XCTAssertEqual(durableMessage?.updatedAt, updatedAt)
+        XCTAssertEqual(durableMessage?.attachmentIDs, [updatedAttachmentID])
 
         let activity = try await storage.conversations.snapshot(conversationID)
         XCTAssertEqual(activity?.lastActivityAt, updatedAt)

@@ -17,10 +17,19 @@ struct AttachmentRef: Equatable, Sendable, Identifiable {
 struct ComposerDraft: Equatable, Sendable {
     var text: String
     var attachments: [AttachmentRef]
+    var initialAttachments: [UUID]
+    var markedDeleted: Set<UUID>
 
-    init(text: String, attachments: [AttachmentRef] = []) {
+    init(
+        text: String,
+        attachments: [AttachmentRef] = [],
+        initialAttachments: [UUID] = [],
+        markedDeleted: Set<UUID> = []
+    ) {
         self.text = text
         self.attachments = attachments
+        self.initialAttachments = initialAttachments
+        self.markedDeleted = markedDeleted
     }
 
     static let empty = ComposerDraft(text: "", attachments: [])

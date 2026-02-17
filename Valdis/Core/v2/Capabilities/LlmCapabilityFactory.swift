@@ -47,6 +47,7 @@ extension LlmCapabilityFactory {
     static func live(
         keychain: KeychainClient = .live,
         networkClient: OllamaLlmCapability.NetworkClient = .live(),
+        conversations: ConversationsClient,
         transportFactory: TransportFactory = TransportFactory(),
         policy: SessionPolicy = SessionPolicy(),
         dateProvider: @escaping @Sendable () -> Date = Date.init,
@@ -98,6 +99,7 @@ extension LlmCapabilityFactory {
                     let capability = try ServerBackedLlmCapability(
                         snapshot: snapshot,
                         transport: transport,
+                        conversationsClient: conversations,
                         policy: policy,
                         dateProvider: dateProvider,
                         uuidProvider: uuidProvider

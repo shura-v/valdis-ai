@@ -5,25 +5,10 @@ enum AttachmentKind: String, Codable, CaseIterable, Sendable {
     case image
 }
 
-struct AttachmentOwner: Sendable, Equatable {
-    var messageId: UUID
-
-    static let draft = AttachmentOwner(messageId: IdGenerator.null)
-
-    var isDraft: Bool {
-        messageId == IdGenerator.null
-    }
-
-    static func message(_ id: UUID) -> Self {
-        .init(messageId: id)
-    }
-}
-
 @Model
 final class Attachment {
     var id: UUID = IdGenerator.null
     var kindRaw: String = AttachmentKind.image.rawValue
-    @Attribute(originalName: "ownerId") var messageId: UUID = IdGenerator.null
     var mimeType: String = ""
     var width: Int = 0
     var height: Int = 0
@@ -39,15 +24,9 @@ final class Attachment {
         set { kindRaw = newValue.rawValue }
     }
 
-    var owner: AttachmentOwner {
-        get { AttachmentOwner(messageId: messageId) }
-        set { messageId = newValue.messageId }
-    }
-
     init(
         id: UUID = UUID(),
         kind: AttachmentKind = .image,
-        owner: AttachmentOwner = .draft,
         mimeType: String,
         width: Int,
         height: Int,
@@ -60,7 +39,6 @@ final class Attachment {
     ) {
         self.id = id
         self.kindRaw = kind.rawValue
-        self.messageId = owner.messageId
         self.mimeType = mimeType
         self.width = width
         self.height = height
@@ -76,7 +54,6 @@ final class Attachment {
 struct AttachmentSnapshot: Sendable, Identifiable, Equatable {
     let id: UUID
     let kind: AttachmentKind
-    let owner: AttachmentOwner
     let mimeType: String
     let width: Int
     let height: Int
@@ -90,7 +67,6 @@ struct AttachmentSnapshot: Sendable, Identifiable, Equatable {
     init(
         id: UUID,
         kind: AttachmentKind = .image,
-        owner: AttachmentOwner = .draft,
         mimeType: String,
         width: Int,
         height: Int,
@@ -103,7 +79,6 @@ struct AttachmentSnapshot: Sendable, Identifiable, Equatable {
     ) {
         self.id = id
         self.kind = kind
-        self.owner = owner
         self.mimeType = mimeType
         self.width = width
         self.height = height
@@ -121,7 +96,6 @@ extension Attachment {
         AttachmentSnapshot(
             id: id,
             kind: kind,
-            owner: owner,
             mimeType: mimeType,
             width: width,
             height: height,
@@ -140,7 +114,6 @@ extension AttachmentSnapshot {
         Attachment(
             id: id,
             kind: kind,
-            owner: owner,
             mimeType: mimeType,
             width: width,
             height: height,

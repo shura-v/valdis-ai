@@ -152,6 +152,7 @@ struct RealValdisApp: App {
             let runtimeStore = ConversationRuntimeStore()
 
             let llmCapabilityFactory = LlmCapabilityFactory.live(
+                conversations: ConversationsClient.live(storageClient: storageClient),
                 transportFactory: transportFactory,
                 appleLanguageResolver: languageResolver,
                 runtimeStore: runtimeStore
@@ -290,7 +291,6 @@ struct RealValdisApp: App {
             let localConversationsFacetActor = LocalConversationsFacet(
                 conversations: conversationsClient,
                 messages: messagesClient,
-                tempHistory: storageClient.tempHistory,
                 eventEmitter: eventEmitter,
                 runtimeStore: runtimeStore,
                 dateProvider: .live

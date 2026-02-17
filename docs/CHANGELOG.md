@@ -2032,6 +2032,13 @@
 - Selection gate now tracks how many windows/scenes are visible so multi-window setups (macOS/iPadOS) keep `SelectionClient` observing even if one scene closes.
 - Bootstrap failures no longer block the UI: we log the error, mark the gate as ready, and let users continue while observation retries in the background.
 
+## 2026-02-17 22:27 – Images v2: attachment lifecycle and queue alignment
+- Перевели attachment lifecycle на модель без ownership в `Attachment`: owner-контекст теперь задаётся переносом `attachmentIds` между draft/temp/durable сообщениями.
+- Убрали runtime-зависимость от `TempConversation` в server-backed flow и выровняли создание conversation с durable-путём.
+- Зафиксировали правила cleanup: без auto-delete на fail-path, с lifecycle-удалением только по cancel/finish/delete owner.
+- Исправили race в send-пайплайне: staging/cleanup attachment ids теперь берутся из актуального draft в `._sendTextValidated`, а не из раннего snapshot на `sendText`.
+- Добавили/обновили покрытие для ChatRoot draft session и server-backed promotion/queue сценариев.
+
 ## 2025-11-07 07:33 – Stage F cleanup checklist
 - Audited chat, history, keep-alive, realtime, and inference surfaces to ensure they run purely through `CapabilitySessionsClient`/`InferenceSessionsClient`, with no remaining `ProviderDescriptor`/`SelectionContext` adapters in the code paths.
 - Updated `docs/tasks/done/migration.md` Stage F to reflect the completed cleanup and cross-linked the selection task notes for future telemetry/throttling follow-ups.

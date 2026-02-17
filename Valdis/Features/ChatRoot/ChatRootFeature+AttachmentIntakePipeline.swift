@@ -9,7 +9,6 @@ extension ChatRootFeature {
         jobId: UUID,
         _ items: [Data],
         source: AttachmentIntakeReport.Source,
-        draftKey: ChatDraftKey,
         initialSkippedCount: Int = 0
     ) -> Effect<Action> {
         guard items.isEmpty == false else { return .none }
@@ -26,7 +25,6 @@ extension ChatRootFeature {
                 items,
                 source: source,
                 jobId: jobId,
-                messageId: Self.messageId(for: draftKey),
                 initialSkippedCount: initialSkippedCount,
                 now: date(),
                 makeID: { uuid.next() },
@@ -38,15 +36,13 @@ extension ChatRootFeature {
 
     func intakeFileURLEffect(
         jobId: UUID,
-        _ urls: [URL],
-        draftKey: ChatDraftKey
+        _ urls: [URL]
     ) -> Effect<Action> {
         guard urls.isEmpty == false else { return .none }
         return .run { [date, jobId, storageClient, urls, uuid] send in
             let report = await Self.ingestFileURLs(
                 urls,
                 jobId: jobId,
-                messageId: Self.messageId(for: draftKey),
                 now: date(),
                 makeID: { uuid.next() },
                 storageClient: storageClient
@@ -83,7 +79,6 @@ private extension ChatRootFeature {
         _ items: [Data],
         source: AttachmentIntakeReport.Source,
         jobId: UUID,
-        messageId: UUID,
         initialSkippedCount: Int = 0,
         now: Date,
         makeID: () -> UUID,
@@ -107,7 +102,6 @@ private extension ChatRootFeature {
                 let artifact = try processImageData(
                     item,
                     id: id,
-                    messageId: messageId,
                     createdAt: now,
                     rootURL: rootURL
                 )
@@ -135,7 +129,6 @@ private extension ChatRootFeature {
     static func ingestFileURLs(
         _ urls: [URL],
         jobId: UUID,
-        messageId: UUID,
         now: Date,
         makeID: () -> UUID,
         storageClient: StorageClient
@@ -156,7 +149,6 @@ private extension ChatRootFeature {
             items,
             source: .fileImporter,
             jobId: jobId,
-            messageId: messageId,
             now: now,
             makeID: makeID,
             storageClient: storageClient
@@ -192,7 +184,6 @@ private extension ChatRootFeature {
     static func processImageData(
         _ data: Data,
         id: UUID,
-        messageId: UUID,
         createdAt: Date,
         rootURL: URL
     ) throws -> ProcessedAttachment {
@@ -221,7 +212,6 @@ private extension ChatRootFeature {
         let snapshot = AttachmentSnapshot(
             id: id,
             kind: .image,
-            owner: .init(messageId: messageId),
             mimeType: mimeType,
             width: cgImage.width,
             height: cgImage.height,
@@ -259,15 +249,6 @@ private extension ChatRootFeature {
     static func sha256(_ data: Data) -> String {
         let digest = SHA256.hash(data: data)
         return digest.map { String(format: "%02x", $0) }.joined()
-    }
-
-    static func messageId(for draftKey: ChatDraftKey) -> UUID {
-        switch draftKey {
-        case .existing:
-            return IdGenerator.null
-        case .newConversation:
-            return IdGenerator.null
-        }
     }
 }
 

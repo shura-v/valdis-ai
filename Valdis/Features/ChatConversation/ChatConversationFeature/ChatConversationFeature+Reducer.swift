@@ -65,6 +65,8 @@ extension ChatConversationFeature {
 
             state.activeConversationId = id
             state.sendValidationState = .idle
+            state.pendingSendAttachmentIDs = []
+            state.pendingSendCleanupAttachmentIDs = []
             state.editingMessageId = nil
             if id == nil || (shouldBootstrap && providerWasNil) {
                 state.hasRequestedPrimarySync = false
@@ -148,6 +150,8 @@ extension ChatConversationFeature {
 
         case let ._sendTextValidationFailed(message):
             state.sendValidationState = .rejected
+            state.pendingSendAttachmentIDs = []
+            state.pendingSendCleanupAttachmentIDs = []
             state.presentedError = message
             return .none
 
@@ -203,6 +207,9 @@ extension ChatConversationFeature {
         case let ._sendTextValidated(normalized):
             state.presentedError = nil
             state.sendValidationState = .accepted
+            let pendingAttachmentIDs = state.pendingSendAttachmentIDs
+            state.pendingSendAttachmentIDs = []
+            state.pendingSendCleanupAttachmentIDs = []
 
             var conversationId = state.activeConversationId
             var createdConversationId: UUID?
@@ -254,6 +261,7 @@ extension ChatConversationFeature {
                     messageOrigin,
                     resolvedConversationID,
                     messageId,
+                    pendingAttachmentIDs,
                     normalized,
                     shouldFlushImmediately,
                     uuid
@@ -296,7 +304,8 @@ extension ChatConversationFeature {
                             text: normalized,
                             origin: messageOrigin,
                             createdAt: timestamp,
-                            isNewConversation: createdConversationID != nil
+                            isNewConversation: createdConversationID != nil,
+                            attachmentIDs: pendingAttachmentIDs
                         )
 
                         do {
@@ -378,7 +387,8 @@ extension ChatConversationFeature {
                         items: [
                             ConversationItemsCreateEvent.Item(
                                 text: normalized,
-                                id: messageId
+                                id: messageId,
+                                attachmentIDs: pendingAttachmentIDs
                             )
                         ],
                         model: selection?.resourceID,

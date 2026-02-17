@@ -10,6 +10,7 @@ struct ServerBackedMessageStageRequest: Sendable, Equatable {
     var origin: MessageOrigin
     var createdAt: Date
     var isNewConversation: Bool
+    var attachmentIDs: [UUID]
 
     init(
         provider: ProviderSnapshot,
@@ -18,7 +19,8 @@ struct ServerBackedMessageStageRequest: Sendable, Equatable {
         text: String,
         origin: MessageOrigin = .text,
         createdAt: Date,
-        isNewConversation: Bool
+        isNewConversation: Bool,
+        attachmentIDs: [UUID] = []
     ) {
         self.provider = provider
         self.conversationID = conversationID
@@ -27,6 +29,7 @@ struct ServerBackedMessageStageRequest: Sendable, Equatable {
         self.origin = origin
         self.createdAt = createdAt
         self.isNewConversation = isNewConversation
+        self.attachmentIDs = attachmentIDs
     }
 }
 

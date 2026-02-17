@@ -65,13 +65,27 @@ extension ChatRootFeature {
                     return .none
 
                 case let .beginEdit(draftBackup, draft):
+                    let currentDraft = state.currentComposerDraft
+                    // UX invariant: entering edit mode is only allowed from a plain composer draft.
+                    // Review note: keep this assert to guarantee no pending deletion metadata is dropped.
+                    assert(
+                        currentDraft.initialAttachments.isEmpty && currentDraft.markedDeleted.isEmpty,
+                        "beginEdit expects a plain draft without deferred attachment metadata"
+                    )
                     state.editingDraftBackup = .init(
                         text: draftBackup,
-                        attachments: state.currentComposerDraft.attachments
+                        attachments: currentDraft.attachments,
+                        initialAttachments: currentDraft.initialAttachments,
+                        markedDeleted: currentDraft.markedDeleted
                     )
                     state.shouldRestoreDraftOnCancel = true
                     state.setComposerDraft(
-                        .init(text: draft, attachments: []),
+                        .init(
+                            text: draft,
+                            attachments: [],
+                            initialAttachments: [],
+                            markedDeleted: []
+                        ),
                         for: state.activeDraftKey
                     )
                     return .none
@@ -99,7 +113,15 @@ extension ChatRootFeature.DraftSessionFeature.State {
 
     mutating func updateDraftText(_ text: String, for key: ChatDraftKey) {
         let existing = drafts[key] ?? .empty
-        setComposerDraft(.init(text: text, attachments: existing.attachments), for: key)
+        setComposerDraft(
+            .init(
+                text: text,
+                attachments: existing.attachments,
+                initialAttachments: existing.initialAttachments,
+                markedDeleted: existing.markedDeleted
+            ),
+            for: key
+        )
     }
 
     mutating func setDraft(_ draft: String, for key: ChatDraftKey) {
@@ -110,7 +132,10 @@ extension ChatRootFeature.DraftSessionFeature.State {
         _ draft: ComposerDraft,
         for key: ChatDraftKey
     ) {
-        if draft.text.isEmpty && draft.attachments.isEmpty {
+        if draft.text.isEmpty
+            && draft.attachments.isEmpty
+            && draft.initialAttachments.isEmpty
+            && draft.markedDeleted.isEmpty {
             drafts.removeValue(forKey: key)
             return
         }
@@ -123,6 +148,10 @@ extension ChatRootFeature.DraftSessionFeature.State {
     ) {
         guard attachments.isEmpty == false else { return }
         var draft = drafts[key] ?? .empty
+        let addedIDs = Set(attachments.map(\.id))
+        if addedIDs.isEmpty == false {
+            draft.markedDeleted.subtract(addedIDs)
+        }
         draft.attachments.append(contentsOf: attachments)
         setComposerDraft(draft, for: key)
     }
@@ -132,12 +161,19 @@ extension ChatRootFeature.DraftSessionFeature.State {
         for key: ChatDraftKey
     ) {
         var draft = drafts[key] ?? .empty
+        let hadAttachment = draft.attachments.contains { $0.id == id }
         draft.attachments.removeAll { $0.id == id }
+        if hadAttachment {
+            draft.markedDeleted.insert(id)
+        }
         setComposerDraft(draft, for: key)
     }
 
     mutating func clearAttachments(for key: ChatDraftKey) {
         var draft = drafts[key] ?? .empty
+        for attachment in draft.attachments {
+            draft.markedDeleted.insert(attachment.id)
+        }
         draft.attachments.removeAll()
         setComposerDraft(draft, for: key)
     }
@@ -148,13 +184,15 @@ extension ChatRootFeature.DraftSessionFeature.State {
 
     mutating func stagePendingSendCleanupForCurrentDraft(
         sendRequestId: UUID,
-        reboundIntakeJobIDs: [UUID]
+        reboundIntakeJobIDs: [UUID],
+        attachmentIDs: [UUID]? = nil
     ) {
         let draftKey = activeDraftKey
+        let stagedAttachmentIDs = attachmentIDs ?? currentComposerDraft.attachments.map(\.id)
         let item = SendWorkItem(
             id: sendRequestId,
             draftKey: draftKey,
-            attachmentIDs: currentComposerDraft.attachments.map(\.id),
+            attachmentIDs: stagedAttachmentIDs,
             reboundIntakeJobIDs: reboundIntakeJobIDs,
             shouldClearNewDraftOnAccept: shouldClearNewDraftOnAccept,
             phase: reboundIntakeJobIDs.isEmpty ? .readyToSubmit : .collecting

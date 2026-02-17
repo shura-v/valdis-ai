@@ -30,11 +30,6 @@ protocol LlmConversationsFacet: Sendable {
     /// echo the same identifier in its acknowledgement so retries remain idempotent.
     func deleteConversation(id: UUID) async throws
 
-    /// Recomputes active conversation queues after snapshot hydration completes.
-    ///
-    /// Providers owning server-backed history should use this hook to unblock any
-    /// deferred `response.create` commands that waited for snapshot confirmation.
-    func recomputeActiveQueues() async
 }
 
 struct NoopConversationsFacet: LlmConversationsFacet {
@@ -79,7 +74,4 @@ struct NoopConversationsFacet: LlmConversationsFacet {
         )
     }
 
-    func recomputeActiveQueues() async {
-        logger.debug("Ignoring recomputeActiveQueues for client-authority provider")
-    }
 }

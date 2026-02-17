@@ -191,6 +191,7 @@ final class ChatConversationFeatureFlushTests: XCTestCase {
     func testServerFlushUsesSessionStateConnection() async {
         let conversationID = UUID()
         let messageID = UUID()
+        let attachmentID = UUID()
         let provider = ProviderSnapshot(
             id: UUID(),
             capability: .llm,
@@ -212,7 +213,8 @@ final class ChatConversationFeatureFlushTests: XCTestCase {
                     role: .user,
                     text: "Hi",
                     createdAt: Date(),
-                    updatedAt: Date()
+                    updatedAt: Date(),
+                    attachmentIDs: [attachmentID]
                 )
             ]
         )
@@ -270,7 +272,13 @@ final class ChatConversationFeatureFlushTests: XCTestCase {
         await store.receive(
             ChatConversationFeature.Action._flushPrepared(
                 conversationID,
-                [ConversationItemsCreateEvent.Item(text: "Hi", id: messageID)]
+                [
+                    ConversationItemsCreateEvent.Item(
+                        text: "Hi",
+                        id: messageID,
+                        attachmentIDs: [attachmentID]
+                    )
+                ]
             )
         )
 
@@ -286,6 +294,7 @@ final class ChatConversationFeatureFlushTests: XCTestCase {
 
         XCTAssertEqual(submissions.value.count, 1)
         XCTAssertEqual(submissions.value.first?.items.map(\.id), [messageID])
+        XCTAssertEqual(submissions.value.first?.items.first?.attachmentIDs, [attachmentID])
     }
 
     func testFlushResolvesWhenMessagesAlreadyPersisted() async {
