@@ -177,9 +177,7 @@ extension ChatConversationFeatureHistoryTests {
         )
 
         let tempHistory = StorageTempHistoryClient(
-            createConversation: { _ in },
             createMessage: { _ in },
-            promoteConversation: { _, _ in },
             promoteMessage: { _, _ in
                 MessagePromotionResult(
                     promotedMessageIDs: [],
@@ -202,9 +200,7 @@ extension ChatConversationFeatureHistoryTests {
                 ]
             },
             markMessagesAcknowledged: { _ in },
-            deleteConversation: { _ in },
             deleteMessage: { _ in },
-            conversationSnapshot: { _ in nil }
         )
 
         let storageClient = StorageClient(
@@ -300,9 +296,7 @@ extension ChatConversationFeatureHistoryTests {
         )
 
         let tempHistory = StorageTempHistoryClient(
-            createConversation: { _ in },
             createMessage: { _ in },
-            promoteConversation: { _, _ in },
             promoteMessage: { temp, durable in
                 pendingMessages.withValue { snapshots in
                     snapshots.removeAll { $0.id == temp.id }
@@ -324,9 +318,7 @@ extension ChatConversationFeatureHistoryTests {
                 }
             },
             markMessagesAcknowledged: { _ in },
-            deleteConversation: { _ in },
             deleteMessage: { _ in },
-            conversationSnapshot: { _ in nil }
         )
 
         let storageClient = StorageClient(
@@ -1203,9 +1195,7 @@ private func emptyStorageClient() -> StorageClient {
         installables: .unimplemented,
         conversations: .unimplemented,
         tempHistory: StorageTempHistoryClient(
-            createConversation: { _ in },
             createMessage: { _ in },
-            promoteConversation: { _, _ in },
             promoteMessage: { _, _ in
                 MessagePromotionResult(
                     promotedMessageIDs: [],
@@ -1216,9 +1206,7 @@ private func emptyStorageClient() -> StorageClient {
             hasPendingMessages: { _ in false },
             pendingMessages: { _ in [] },
             markMessagesAcknowledged: { _ in },
-            deleteConversation: { _ in },
             deleteMessage: { _ in },
-            conversationSnapshot: { _ in nil }
         ),
         lastResource: .unimplemented
     )

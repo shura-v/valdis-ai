@@ -138,7 +138,7 @@
 - [x] Удалены термины/сущности `DraftAttachment*`.
 - [x] Ownership реализован только переносом `attachmentIds` между Draft/Temp/Message.
 - [x] Убран runtime-path `TempConversation` (create/read/promote); durable `Conversation` остаётся источником истины.
-- [ ] Полностью удалить `TempConversation` из кода и тестов (включая promote/исторические runtime-path), оставить только durable `Conversation`.
+- [x] Полностью удалить `TempConversation` из кода и тестов (включая promote/исторические runtime-path), оставить только durable `Conversation`.
 
 ### Phase 4 — Send queue and flush semantics
 

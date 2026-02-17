@@ -1,3 +1,12 @@
+## 2026-02-18 01:46 – TempConversation runtime removal and migration-only fallback
+- Removed runtime `TempConversation` paths from storage clients/facets/repos; durable `Conversation` is now the only conversation runtime source.
+- Deleted `TempConversationRepo` and removed conversation-level temp-history API surface (`create/promote/delete/snapshot` for temp conversations).
+- Simplified history sync mutations by dropping `promoteConversation` and keeping message-level temp promotion only.
+- Kept `TempConversation` as migration-only model, marked deprecated, and removed `TempConversationSnapshot`.
+- Added custom migration backfill/cleanup (`AppSchemaV2 -> AppSchemaV3`) to merge legacy `TempConversation` rows into durable conversations and delete temp rows.
+- Kept legacy `resetHistory` cleanup for `TempConversation` as a safety guard while the model remains in schema.
+- Updated affected tests and test storage schema to remove runtime dependence on `TempConversation`.
+
 ## 2026-02-18 01:08 – Cross-conversation edit lifecycle hardening
 - Replaced edit submit in-flight booleans with `editSubmissionPhase` to keep edit enablement deterministic (`idle`/`validating`/`requestInFlight`).
 - Fixed async edit validation handoff to dispatch by persisted `editingMessage` target, so edit submit is not dropped after conversation switch.
