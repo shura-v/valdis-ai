@@ -170,28 +170,52 @@
 ### Phase 2.5: Shared intake orchestration in ChatRoot (Composer + Avatar Surface)
 
 - [x] Вынести intake lifecycle orchestration из `ChatConversationFeature` в общий child reducer под `ChatRootFeature`.
-- [ ] Ввести единый `AttachmentIntakeSession` state в root (in-flight, pending submit, error/progress), доступный обеим поверхностям.
-- [ ] Добавить в `AttachmentIntakeSession` поле `pendingSubmitAfterIntake: Bool` (не очередь, один флаг).
-- [ ] Перенести `isAttachmentIntakeInFlight` + submit-gating в root как кросс-поверхностный UX-контракт.
-  - Терминология: `sendTrigger` = любой триггер отправки (`sendText` или `autosubmitSTT`).
-  - Контракт (самый простой): `sendTrigger` НЕ блокируем по умолчанию во время inflight intake.
-  - В обоих режимах: если пользователь инициировал `sendTrigger` во время inflight intake:
-    - submit НЕ выполняем, ставим `pendingSubmitAfterIntake = true` и применяем mode-specific UI блокировку (text: disabled send; audio: mic неактивен через `isSuppressed`).
-  - На `intakeCompleted(success)`: если `pendingSubmitAfterIntake == true` → сбросить флаг и выполнить submit.
-  - На `intakeCompleted(failure)` или cancel: показать ошибку/состояние, сбросить флаг, разблокировать `sendTrigger`.
-- [ ] Унифицировать STT suppression для playback/intake:
-  - Использовать общее состояние `isSuppressed` (без привязки к TTS в нейминге).
-  - Провести рефакторинг нейминга c `isSuppressedByTts` на `isSuppressed` в затронутых API/хелперах.
-  - Во время deferred `autosubmitSTT` на inflight intake подавлять STT-ввод через этот общий флаг, чтобы не прилетал второй autosubmit.
-  - Переиспользовать существующую логику отображения/состояния подавленного микрофона (новый UX-механизм для mic не вводим).
-- [ ] Для text-path добавить только disable `sendTrigger` на время deferred submit при inflight intake (без изменения текущей mic suppression логики).
-- [ ] Добавить общий intake pipeline/client (single implementation) для camera/gallery/file без дублирования между `ChatComposer` и `AvatarSurface`.
-- [ ] Привязать intake session к `draftKey`, а не к конкретной surface/view.
-- [ ] Гарантировать continuity: user может начать intake в `AvatarSurface`, переключиться в `Conversation` (и обратно) без потери/перезапуска сессии.
-- [ ] Разрешить повторные переключения между surface во время intake без нарушения состояния.
-- [ ] Зафиксировать инвариант: максимум одна активная intake session на `draftKey`.
-- [ ] Поддержать cancel active intake из любой surface (единый cancel path в root).
-- [ ] После завершения intake root решает submit gating (включая `pendingSubmitAfterIntake`) одинаково для text/audio и для обеих surface.
+- [x] Добавить общий intake pipeline/client (single implementation) для camera/gallery/file без дублирования между `ChatComposer` и `AvatarSurface`.
+
+#### Intentional behavior (review note)
+
+- [x] Conversation switch while editing is treated as hard exit from edit mode.
+- [x] On `.setActiveConversation(...)` we do not restore pre-edit draft automatically.
+- [x] Temporary edit draft/attachment cleanup on conversation switch is handled via explicit cancel/reset flow in root.
+- [x] This is intentional UX: switching conversation means abandoning in-progress edit context.
+
+#### Send ownership invariant (approved)
+
+Приоритет и порядок зависимостей для Phase 2.5:
+- Сначала: внедряем ownership-инвариант (`send` -> `TempMessage` + snapshot/rebind активных intake-сессий + немедленная очистка draft UI).
+- Затем: реализуем FIFO-очередь `SendWorkItem` как runtime-механизм, который доводит этот ownership до submit/cleanup.
+- Если поведение очереди конфликтует с ownership-инвариантом, приоритет у ownership-инварианта.
+
+Контракт:
+- Intake всегда стартует в текущий draft.
+- При старте intake job сразу фиксируем binding: `jobId -> ownerRef = .draft(draftAtStart)` и `conversationIdAtStart` (не через `activeDraftKey` на completion).
+- На `send` синхронно создаём `TempMessage`, ставим соответствующий `SendWorkItem` в очередь, делаем snapshot множества `jobId` уже in-flight intake jobs и выполняем rebind ownerRef этих `jobId` на `.sendWorkItem(...)`.
+- Порядок вокруг `send` должен быть атомарным: `send -> snapshot jobId set -> rebind -> create new draftKey`; новые `startIntake` принимаем только после этого и направляем в новый draft.
+- Любой intake, начатый после этого `send`, идёт в новый драфт.
+- Приземление результата происходит на completion: запись идёт в bound owner конкретного job (после rebind), а не в "что сейчас активно" в UI.
+- Если completion приходит для job, чей draft-owner уже недоступен (чат переключён/драфт сброшен), результат не восстанавливает draft и уходит в cleanup/ignored+cleanup path.
+- Результат: пользователь может сразу начинать набирать следующее сообщение, без конфликтов ownership вложений при overlapping sends.
+
+- [ ] Расширить текущий `AttachmentIntakeFeature.State` в root: хранить owner per job (`jobId -> ownerRef`, где ownerRef = `draft` или `sendWorkItem/tempMessage`) и progress/error, вместо неявной привязки к `activeDraftKey`.
+- [ ] Хранить owner map per job в root-state отдельно от draft UI state; owner map должен жить дольше очистки draft UI до completion/cleanup соответствующих jobs.
+- [ ] Имплементировать ownership в root строго по блоку `Send ownership invariant (approved)` выше (start in draft -> send snapshot/rebind -> completion lands by bound owner).
+- [ ] Ввести root-level FIFO очередь `SendWorkItem` (per-send ownership), вместо single-slot cleanup, в соответствии с `Send ownership invariant (approved)`.
+  - Каждый item хранит связку `sendRequestId + tempMessageId + conversationId + ownedDraftAttachmentIds`.
+  - `sendRequestId` используем как correlation id для provider callbacks и cleanup-маршрутизации.
+  - `SendWorkItem` имеет фазу: `collecting -> readyToSubmit -> submitting -> done/failed`.
+  - Источник истины для `readyToSubmit` — завершение rebounded intake jobs, а не `ownedDraftAttachmentIds`.
+  - Для барьера `readyToSubmit` завершение job = `success` или `failure/cancel` (в `failure/cancel` job завершён с `0` добавленных attachments).
+  - `ownedDraftAttachmentIds` — производный результат завершённых jobs (не критерий готовности).
+  - Если у item нет rebounded jobs на момент создания (`0`), item сразу `readyToSubmit`.
+  - Cleanup/finish/failure коррелируем строго по item id (без глобального `pendingSendCleanup`).
+  - Поддержать overlapping sends без конфликтов ownership и без утечек файлов.
+- [ ] Перевести runtime `flush` на очередь `SendWorkItem` (FIFO по ownership), а не на full pending scan.
+  - Runtime scheduler отправляет только head item, затем переходит к следующему.
+  - Submit concurrency: `1` in-flight submit per conversation (FIFO).
+  - Переходы фаз `SendWorkItem` и cleanup должны быть сериализованы одним owner (root reducer/actor), чтобы избежать гонок конкурентных callbacks.
+  - `tempHistory.pendingMessages(...)` оставляем для recovery/bootstrap, не как основной scheduler в активной сессии.
+- [ ] TBD/TODO: Политика отказов для очереди отправки — `stop-the-line` vs `allow skip`; определить UX для retry/skip.
+- [ ] Удостовериться тестами и ручной проверкой, что повторные переключения между surface во время intake не нарушают состояние/ownership.
 - [ ] Обновить тесты на root-level orchestration и cross-surface continuity сценарии.
 
 ### Phase 3: Image processing pipeline
