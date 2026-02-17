@@ -145,7 +145,6 @@
 - [x] Queue работает как `SendWorkItem`-based flow (вместо single-slot cleanup).
 - [x] `TempMessage -> Message` переносит ids без удаления файлов.
 - [x] Fail-path не удаляет attachments автоматически.
-- [ ] Формально зафиксировать и покрыть policy отказов очереди (`stop-the-line` vs `skip/retry`) в UX/редьюсере.
 
 ### Phase 5 — Draft/edit lifecycle hardening
 
@@ -172,6 +171,10 @@
 - [ ] Copy/Paste image/file.
 - [ ] Drag & Drop (macOS, при возможности iPad).
 - [ ] Единый ingestion pipeline для picker/paste/dnd.
+
+### Phase 8.5 — Failure policy
+
+- [ ] Формально зафиксировать и покрыть policy отказов очереди (`stop-the-line` vs `skip/retry`) в UX/редьюсере.
 
 ### Phase 9 — Final hardening
 
