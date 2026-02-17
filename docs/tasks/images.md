@@ -151,8 +151,8 @@
 - [x] Заменить `editingMessageId` на `editingMessage { conversationId, messageId }`, делать hard reset edit-состояния только при смене edit-target (а не при любом switch conversation), и добавить индикатор (pencil) в списке conversations для `editingMessage.conversationId`.
 - [x] New draft cancel: delete all added.
 - [x] Edit cancel: delete only `(current - initial)`.
-- [ ] Finish new/edit: корректный перенос ids + no-return-to-draft.
-- [ ] Проверить сценарии switch conversation во время edit/intake.
+- [x] Finish new/edit: корректный перенос ids + no-return-to-draft.
+- [x] Проверить сценарии switch conversation во время edit/intake.
 
 ### Phase 6 — Processing and preview UX
 
