@@ -23,12 +23,13 @@ extension ChatRootFeature {
     }
 
     func cancelEditAndCollectCleanupAttachmentIDs(
-        state: inout State
+        state: inout State,
+        draftKey: ChatDraftKey? = nil
     ) -> [UUID] {
         let draftState = state.draftSession
-        let draftKey = draftState.activeDraftKey
+        let resolvedDraftKey = draftKey ?? draftState.activeDraftKey
         let shouldRestoreDraft = draftState.shouldRestoreDraftOnCancel
-        let currentDraft = draftState.drafts[draftKey] ?? .empty
+        let currentDraft = draftState.drafts[resolvedDraftKey] ?? .empty
         var cleanupIDs = cleanupIDsForDraftCancel(currentDraft: currentDraft)
         if shouldRestoreDraft == false {
             cleanupIDs.formUnion(draftState.editingDraftBackup.attachments.map(\.id))
@@ -36,12 +37,12 @@ extension ChatRootFeature {
 
         if shouldRestoreDraft {
             let draftBackup = draftState.editingDraftBackup
-            state.draftSession.setComposerDraft(draftBackup, for: draftKey)
+            state.draftSession.setComposerDraft(draftBackup, for: resolvedDraftKey)
         } else {
-            state.draftSession.setDraft("", for: draftKey)
+            state.draftSession.setDraft("", for: resolvedDraftKey)
         }
 
-        state.conversation.editingMessageId = nil
+        state.conversation.editingMessage = nil
         state.draftSession.editingDraftBackup = .empty
         state.draftSession.shouldRestoreDraftOnCancel = true
         state.conversation.presentedError = nil
@@ -49,21 +50,4 @@ extension ChatRootFeature {
         return Array(cleanupIDs)
     }
 
-    func discardEditAndCollectCleanupAttachmentIDs(
-        state: inout State
-    ) -> [UUID] {
-        let draftState = state.draftSession
-        let draftKey = draftState.activeDraftKey
-        let currentDraft = draftState.drafts[draftKey] ?? .empty
-        var cleanupIDs = cleanupIDsForDraftCancel(currentDraft: currentDraft)
-        cleanupIDs.formUnion(draftState.editingDraftBackup.attachments.map(\.id))
-
-        state.draftSession.setDraft("", for: draftKey)
-        state.conversation.editingMessageId = nil
-        state.draftSession.editingDraftBackup = .empty
-        state.draftSession.shouldRestoreDraftOnCancel = true
-        state.conversation.presentedError = nil
-
-        return Array(cleanupIDs)
-    }
 }

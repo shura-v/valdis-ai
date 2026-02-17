@@ -64,7 +64,7 @@ final class ChatConversationFeatureEditTests: XCTestCase {
                 presentedError: "Old error",
                 activeConversationId: conversationID,
                 sessionState: sessionState,
-                editingMessageId: messageID
+                editingMessage: .init(conversationId: conversationID, messageId: messageID)
             )
         ) {
             ChatConversationFeature()
@@ -83,12 +83,16 @@ final class ChatConversationFeatureEditTests: XCTestCase {
 
         await store.send(.submitEdit("  Edited message  ")) {
             $0.presentedError = nil
+            $0.editSubmissionPhase = .validating
         }
 
-        await store.receive(._editValidated("Edited message"))
+        await store.receive(._editValidated("Edited message")) {
+            $0.editSubmissionPhase = .requestInFlight
+        }
 
         await store.receive(.cancelEdit) {
-            $0.editingMessageId = nil
+            $0.editingMessage = nil
+            $0.editSubmissionPhase = .idle
             $0.presentedError = nil
         }
 
@@ -171,7 +175,7 @@ final class ChatConversationFeatureEditTests: XCTestCase {
                 presentedError: "Old error",
                 activeConversationId: conversationID,
                 sessionState: sessionState,
-                editingMessageId: messageID
+                editingMessage: .init(conversationId: conversationID, messageId: messageID)
             )
         ) {
             ChatConversationFeature()
@@ -190,12 +194,16 @@ final class ChatConversationFeatureEditTests: XCTestCase {
 
         await store.send(.submitEdit("Edited locally")) {
             $0.presentedError = nil
+            $0.editSubmissionPhase = .validating
         }
 
-        await store.receive(._editValidated("Edited locally"))
+        await store.receive(._editValidated("Edited locally")) {
+            $0.editSubmissionPhase = .requestInFlight
+        }
 
         await store.receive(.cancelEdit) {
-            $0.editingMessageId = nil
+            $0.editingMessage = nil
+            $0.editSubmissionPhase = .idle
             $0.presentedError = nil
         }
 
@@ -285,7 +293,7 @@ final class ChatConversationFeatureEditTests: XCTestCase {
                 presentedError: "Old error",
                 activeConversationId: conversationID,
                 sessionState: sessionState,
-                editingMessageId: messageID
+                editingMessage: .init(conversationId: conversationID, messageId: messageID)
             )
         ) {
             ChatConversationFeature()
@@ -304,16 +312,168 @@ final class ChatConversationFeatureEditTests: XCTestCase {
 
         await store.send(.submitEdit("Edited message")) {
             $0.presentedError = nil
+            $0.editSubmissionPhase = .validating
         }
 
-        await store.receive(._editValidated("Edited message"))
+        await store.receive(._editValidated("Edited message")) {
+            $0.editSubmissionPhase = .requestInFlight
+        }
 
         await store.receive(._editRequestFailed("Provider changed")) {
+            $0.editSubmissionPhase = .idle
             $0.presentedError = "Provider changed"
         }
 
         await store.finish()
 
-        XCTAssertEqual(store.state.editingMessageId, messageID)
+        XCTAssertEqual(store.state.editingMessage?.messageId, messageID)
+        XCTAssertEqual(store.state.editingMessage?.conversationId, conversationID)
+    }
+
+    func testBeginEditIgnoredWhileEditRequestInFlight() async {
+        let conversationID = UUID()
+        let activeMessageID = UUID()
+        let nextMessageID = UUID()
+
+        let store = TestStore(
+            initialState: ChatConversationFeature.State(
+                activeConversationId: conversationID,
+                editSubmissionPhase: .requestInFlight,
+                editingMessage: .init(conversationId: conversationID, messageId: activeMessageID)
+            )
+        ) {
+            ChatConversationFeature()
+        }
+
+        await store.send(
+            ChatConversationFeature.Action.beginEdit(
+                messageId: nextMessageID,
+                draftBackup: "backup",
+                draft: "draft"
+            )
+        )
+        await store.finish()
+        XCTAssertEqual(
+            store.state.editingMessage,
+            ChatConversationFeature.State.EditingMessage(
+                conversationId: conversationID,
+                messageId: activeMessageID
+            )
+        )
+    }
+
+    func testEditValidatedResetsPhaseWhenEditingTargetMissing() async {
+        let store = TestStore(
+            initialState: ChatConversationFeature.State(
+                activeConversationId: nil,
+                editSubmissionPhase: .validating,
+                editingMessage: nil
+            )
+        ) {
+            ChatConversationFeature()
+        }
+
+        await store.send(._editValidated("edited")) {
+            $0.editSubmissionPhase = .idle
+        }
+    }
+
+    func testEditValidatedUsesEditingTargetAfterConversationSwitch() async {
+        let editingConversationID = UUID()
+        let activeConversationID = UUID()
+        let messageID = UUID()
+        let requestID = UUID()
+        let responseID = UUID()
+
+        let provider = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .serverBacked,
+            label: "Server",
+            baseURL: "https://example.com"
+        )
+        let selection = RoleSelectionSnapshot<LLMParams>(
+            instanceId: provider.id,
+            resourceID: "gpt-4",
+            params: nil,
+            updatedAt: Date()
+        )
+        let selectionClient = ChatSelectionClient(
+            llmSelection: { selection },
+            llmProvider: { provider },
+            llmContext: {
+                LlmSelectionContext(selection: selection, provider: provider)
+            }
+        )
+
+        let editRequests = LockIsolated<[ServerBackedMessageEditRequest]>([])
+        let serverFacet = ServerBackedMessageFacetClient(
+            stage: { _ in },
+            submit: { request in
+                ServerBackedMessageSubmitResult(messageIDs: request.items.map(\.id))
+            },
+            edit: { request in
+                editRequests.withValue { $0.append(request) }
+            },
+            resumeResponse: { _ in },
+            cancelActiveInference: { _ in },
+            handleMessageCreated: { _ in },
+            handleMessageUpdated: { _ in },
+            handleConversationCreated: { _ in },
+            handleConversationUpdated: { _ in },
+            handleConversationDeleted: { _ in }
+        )
+
+        let uuidValues = LockIsolated([requestID, responseID])
+        let sessionState = SessionState(
+            capability: .llm,
+            provider: provider,
+            phase: .connected,
+            failure: nil
+        )
+
+        let store = TestStore(
+            initialState: ChatConversationFeature.State(
+                activeConversationId: activeConversationID,
+                sessionState: sessionState,
+                editSubmissionPhase: .validating,
+                editingMessage: .init(
+                    conversationId: editingConversationID,
+                    messageId: messageID
+                )
+            )
+        ) {
+            ChatConversationFeature()
+        } withDependencies: {
+            $0.chatSelection = selectionClient
+            $0.serverBackedMessageFacet = serverFacet
+            $0.localMessageFacet = .testValue
+            $0.chatSettings = .testValue
+            $0.capabilitySessions = .noop
+            $0.promptTemplates = .testValue
+            $0.tokenCounter = .testValue
+            $0.uuid = IdGenerator {
+                uuidValues.withValue { $0.removeFirst() }
+            }
+        }
+
+        await store.send(._editValidated("Edited after switch")) {
+            $0.editSubmissionPhase = .requestInFlight
+        }
+
+        await store.receive(.cancelEdit) {
+            $0.editingMessage = nil
+            $0.editSubmissionPhase = .idle
+            $0.presentedError = nil
+        }
+
+        await store.finish()
+
+        let requests = editRequests.withValue { $0 }
+        XCTAssertEqual(requests.count, 1)
+        XCTAssertEqual(requests.first?.conversationID, editingConversationID)
+        XCTAssertEqual(requests.first?.messageID, messageID)
+        XCTAssertEqual(requests.first?.text, "Edited after switch")
+        XCTAssertEqual(requests.first?.requestID, requestID)
     }
 }
