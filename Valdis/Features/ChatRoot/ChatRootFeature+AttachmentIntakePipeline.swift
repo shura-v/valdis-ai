@@ -9,13 +9,12 @@ extension ChatRootFeature {
         jobId: UUID,
         _ items: [Data],
         source: AttachmentIntakeReport.Source,
-        existingAttachmentIDs: [UUID],
+        draftKey: ChatDraftKey,
         initialSkippedCount: Int = 0
     ) -> Effect<Action> {
         guard items.isEmpty == false else { return .none }
         return .run { [
             date,
-            existingAttachmentIDs,
             initialSkippedCount,
             items,
             jobId,
@@ -23,15 +22,11 @@ extension ChatRootFeature {
             storageClient,
             uuid
         ] send in
-            let initialOrderIndex = await Self.nextDraftAttachmentOrderIndex(
-                for: existingAttachmentIDs,
-                storageClient: storageClient
-            )
             let report = await Self.ingestImageData(
                 items,
                 source: source,
-                initialOrderIndex: initialOrderIndex,
                 jobId: jobId,
+                messageId: Self.messageId(for: draftKey),
                 initialSkippedCount: initialSkippedCount,
                 now: date(),
                 makeID: { uuid.next() },
@@ -44,18 +39,14 @@ extension ChatRootFeature {
     func intakeFileURLEffect(
         jobId: UUID,
         _ urls: [URL],
-        existingAttachmentIDs: [UUID]
+        draftKey: ChatDraftKey
     ) -> Effect<Action> {
         guard urls.isEmpty == false else { return .none }
-        return .run { [date, existingAttachmentIDs, jobId, storageClient, urls, uuid] send in
-            let initialOrderIndex = await Self.nextDraftAttachmentOrderIndex(
-                for: existingAttachmentIDs,
-                storageClient: storageClient
-            )
+        return .run { [date, jobId, storageClient, urls, uuid] send in
             let report = await Self.ingestFileURLs(
                 urls,
-                initialOrderIndex: initialOrderIndex,
                 jobId: jobId,
+                messageId: Self.messageId(for: draftKey),
                 now: date(),
                 makeID: { uuid.next() },
                 storageClient: storageClient
@@ -91,8 +82,8 @@ private extension ChatRootFeature {
     static func ingestImageData(
         _ items: [Data],
         source: AttachmentIntakeReport.Source,
-        initialOrderIndex: Int,
         jobId: UUID,
+        messageId: UUID,
         initialSkippedCount: Int = 0,
         now: Date,
         makeID: () -> UUID,
@@ -107,23 +98,22 @@ private extension ChatRootFeature {
             )
         }
 
-        var added: [DraftAttachmentRef] = []
+        var added: [AttachmentRef] = []
         var skippedCount = initialSkippedCount
 
         for item in items {
-            let orderIndex = initialOrderIndex + added.count
             let id = makeID()
             do {
                 let artifact = try processImageData(
                     item,
                     id: id,
+                    messageId: messageId,
                     createdAt: now,
-                    orderIndex: orderIndex,
                     rootURL: rootURL
                 )
 
                 do {
-                    try await storageClient.draftAttachments.upsert(artifact.snapshot)
+                    try await storageClient.attachments.upsert(artifact.snapshot)
                     added.append(.init(id: artifact.snapshot.id))
                 } catch {
                     try? FileManager.default.removeItem(at: artifact.absoluteURL)
@@ -142,24 +132,10 @@ private extension ChatRootFeature {
         )
     }
 
-    static func nextDraftAttachmentOrderIndex(
-        for attachmentIDs: [UUID],
-        storageClient: StorageClient
-    ) async -> Int {
-        guard attachmentIDs.isEmpty == false else { return 0 }
-        do {
-            let snapshots = try await storageClient.draftAttachments.snapshots(attachmentIDs)
-            let maxOrderIndex = snapshots.map(\.orderIndex).max() ?? -1
-            return maxOrderIndex + 1
-        } catch {
-            return attachmentIDs.count
-        }
-    }
-
     static func ingestFileURLs(
         _ urls: [URL],
-        initialOrderIndex: Int,
         jobId: UUID,
+        messageId: UUID,
         now: Date,
         makeID: () -> UUID,
         storageClient: StorageClient
@@ -179,8 +155,8 @@ private extension ChatRootFeature {
         let result = await ingestImageData(
             items,
             source: .fileImporter,
-            initialOrderIndex: initialOrderIndex,
             jobId: jobId,
+            messageId: messageId,
             now: now,
             makeID: makeID,
             storageClient: storageClient
@@ -195,7 +171,7 @@ private extension ChatRootFeature {
     }
 
     static func ensureAttachmentsRootURL() -> URL? {
-        DraftAttachmentFileCleanup.attachmentsRootURL(createIfMissing: true)
+        AttachmentFileCleanup.attachmentsRootURL(createIfMissing: true)
     }
 
     static func loadScopedData(from url: URL) -> Data? {
@@ -208,18 +184,18 @@ private extension ChatRootFeature {
         return try? Data(contentsOf: url)
     }
 
-    struct ProcessedDraftAttachment {
-        let snapshot: DraftAttachmentSnapshot
+    struct ProcessedAttachment {
+        let snapshot: AttachmentSnapshot
         let absoluteURL: URL
     }
 
     static func processImageData(
         _ data: Data,
         id: UUID,
+        messageId: UUID,
         createdAt: Date,
-        orderIndex: Int,
         rootURL: URL
-    ) throws -> ProcessedDraftAttachment {
+    ) throws -> ProcessedAttachment {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
               let cgImage = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
             throw AttachmentIngestError.decodeFailed
@@ -242,9 +218,10 @@ private extension ChatRootFeature {
         let absoluteURL = rootURL.appendingPathComponent(relativePath, isDirectory: false)
         try encoded.write(to: absoluteURL, options: .atomic)
 
-        let snapshot = DraftAttachmentSnapshot(
+        let snapshot = AttachmentSnapshot(
             id: id,
             kind: .image,
+            owner: .init(messageId: messageId),
             mimeType: mimeType,
             width: cgImage.width,
             height: cgImage.height,
@@ -253,11 +230,10 @@ private extension ChatRootFeature {
             originalRelativePath: relativePath,
             previewRelativePath: "",
             createdAt: createdAt,
-            orderIndex: orderIndex,
             caption: ""
         )
 
-        return ProcessedDraftAttachment(snapshot: snapshot, absoluteURL: absoluteURL)
+        return ProcessedAttachment(snapshot: snapshot, absoluteURL: absoluteURL)
     }
 
     static func encodeImage(_ image: CGImage, as type: UTType, jpegQuality: Double) -> Data? {
@@ -283,6 +259,15 @@ private extension ChatRootFeature {
     static func sha256(_ data: Data) -> String {
         let digest = SHA256.hash(data: data)
         return digest.map { String(format: "%02x", $0) }.joined()
+    }
+
+    static func messageId(for draftKey: ChatDraftKey) -> UUID {
+        switch draftKey {
+        case .existing:
+            return IdGenerator.null
+        case .newConversation:
+            return IdGenerator.null
+        }
     }
 }
 

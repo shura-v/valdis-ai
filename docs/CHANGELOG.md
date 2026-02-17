@@ -1,3 +1,10 @@
+## 2026-02-17 15:57 – Attachment ownership simplification and deletion invariant
+- Replaced `DraftAttachment` naming with `Attachment` across model, storage client, repo, file cleanup, and related file names.
+- Unified persisted ownership around `messageId` (`uuid_null` means draft) and removed separate owner-kind semantics.
+- Removed `Attachment.orderIndex`; order is now owned by `ComposerDraft`/message-level refs instead of attachment rows.
+- Enforced deletion invariant in chat root flows: no automatic attachment deletion on send/session/inference failures; deletion remains on explicit owner/user remove paths.
+- Temporarily disabled message-edit entry in UI until attachment-aware edit flow is defined.
+
 ## 2026-02-17 07:35 – Move attachment intake orchestration to ChatRoot child reducer
 - Added `ChatRootFeature.AttachmentIntakeFeature` as a shared child reducer for attachment picker presentation and intake in-flight lifecycle.
 - Rewired `ChatComposerTCARenderer` to use separate stores: conversation state for draft/edit and root intake state for camera/gallery/file flows.
@@ -36,14 +43,14 @@
 
 ## 2026-02-16 21:42 – Attachment intake phase 2 and review fixes
 - Wired gallery, file importer, and iOS camera results into `ChatConversationFeature` intake actions.
-- Added intake processing that decodes image payloads, writes attachment files to `Application Support/Attachments`, and persists `DraftAttachment` rows while keeping only refs in draft state.
+- Added intake processing that decodes image payloads, writes attachment files to `Application Support/Attachments`, and persists `Attachment` rows while keeping only refs in draft state.
 - Added user-facing images-only validation for file attach and partial-accept handling for mixed/invalid selections.
 - Fixed draft attachment cleanup on remove/clear by deleting persisted rows and corresponding files to avoid orphans.
 - Optimized draft attachment batch repo operations to avoid full-table fetch-and-filter scans.
 - Added/updated chat conversation tests for intake and attachment draft flows, and marked Phase 2 checklist items complete.
 
 ## 2026-02-16 21:27 – Draft attachment persistence phase 1
-- Added persisted `DraftAttachment` model and repository scaffolding, including schema migration to `AppSchemaV3`.
+- Added persisted `Attachment` model and repository scaffolding, including schema migration to `AppSchemaV3`.
 - Extended composer drafts with attachment references and added reducer actions for add/remove/clear draft attachments.
 - Updated edit draft backup/cancel invariants to preserve and restore draft attachments correctly.
 - Added chat conversation edit tests for the new draft attachment contract.

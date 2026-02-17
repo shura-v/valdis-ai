@@ -621,9 +621,9 @@ struct RealValdisApp: App {
     static func resetHistory(context: ModelContext) {
         do {
             for x in try context.fetch(FetchDescriptor<Message>()) { context.delete(x) }
-            let draftAttachments = try context.fetch(FetchDescriptor<DraftAttachment>())
-            DraftAttachmentFileCleanup.removeFiles(for: draftAttachments.map { $0.toSnapshot() })
-            for x in draftAttachments { context.delete(x) }
+            let attachments = try context.fetch(FetchDescriptor<Attachment>())
+            AttachmentFileCleanup.removeFiles(for: attachments.map { $0.toSnapshot() })
+            for x in attachments { context.delete(x) }
             for x in try context.fetch(FetchDescriptor<TempMessage>()) { context.delete(x) }
             for x in try context.fetch(FetchDescriptor<Conversation>()) { context.delete(x) }
             for x in try context.fetch(FetchDescriptor<TempConversation>()) { context.delete(x) }

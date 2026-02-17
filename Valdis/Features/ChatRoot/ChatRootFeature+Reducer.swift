@@ -59,11 +59,6 @@ extension ChatRootFeature {
                 )
 
             case .conversation(.sessionEvent):
-                if case .conversation(.sessionEvent(.error)) = action {
-                    let attachmentIDs = state.draftSession.consumePendingSendCleanup()
-                    guard attachmentIDs.isEmpty == false else { return .none }
-                    return cleanupDraftAttachmentsEffect(ids: attachmentIDs)
-                }
                 return .none
 
             case let .conversation(.setActiveConversation(conversationID)):
@@ -75,7 +70,7 @@ extension ChatRootFeature {
                 if hasConversationChanged, state.conversation.editingMessageId != nil {
                     state.draftSession.shouldRestoreDraftOnCancel = false
                     let cleanupAttachmentIDs = cancelEditAndCollectCleanupAttachmentIDs(state: &state)
-                    editCleanupEffect = cleanupDraftAttachmentsEffect(ids: cleanupAttachmentIDs)
+                    editCleanupEffect = cleanupAttachmentsEffect(ids: cleanupAttachmentIDs)
                 } else {
                     editCleanupEffect = .none
                 }
@@ -129,21 +124,21 @@ extension ChatRootFeature {
                 state.draftSession.updateDraftText(text, for: state.draftSession.activeDraftKey)
                 return .none
 
-            case let .conversation(.addDraftAttachments(attachments)):
-                state.draftSession.addDraftAttachments(attachments, for: state.draftSession.activeDraftKey)
+            case let .conversation(.addAttachments(attachments)):
+                state.draftSession.addAttachments(attachments, for: state.draftSession.activeDraftKey)
                 return .none
 
-            case let .conversation(.removeDraftAttachment(attachmentID)):
-                state.draftSession.removeDraftAttachment(
+            case let .conversation(.removeAttachment(attachmentID)):
+                state.draftSession.removeAttachment(
                     id: attachmentID,
                     for: state.draftSession.activeDraftKey
                 )
-                return cleanupDraftAttachmentsEffect(ids: [attachmentID])
+                return cleanupAttachmentsEffect(ids: [attachmentID])
 
-            case .conversation(.clearDraftAttachments):
+            case .conversation(.clearAttachments):
                 let attachmentIDs = state.draftSession.currentComposerDraft.attachments.map(\.id)
-                state.draftSession.clearDraftAttachments(for: state.draftSession.activeDraftKey)
-                return cleanupDraftAttachmentsEffect(ids: attachmentIDs)
+                state.draftSession.clearAttachments(for: state.draftSession.activeDraftKey)
+                return cleanupAttachmentsEffect(ids: attachmentIDs)
 
             case let .conversation(.beginEdit(_, draftBackup, draft)):
                 state.draftSession.editingDraftBackup = .init(
@@ -164,7 +159,7 @@ extension ChatRootFeature {
                 if cleanupAttachmentIDs.isEmpty {
                     return .none
                 }
-                return cleanupDraftAttachmentsEffect(ids: cleanupAttachmentIDs)
+                return cleanupAttachmentsEffect(ids: cleanupAttachmentIDs)
 
             case .conversation(.submitEdit):
                 state.draftSession.shouldRestoreDraftOnCancel = false
@@ -188,16 +183,14 @@ extension ChatRootFeature {
 
             case .conversation(._sendTextValidationFailed):
                 state.draftSession.shouldClearNewDraftOnAccept = false
-                state.draftSession.pendingSendCleanup = nil
                 return .none
 
             case .conversation(._conversationCreationFailed):
-                let attachmentIDs = state.draftSession.consumePendingSendCleanup()
-                guard attachmentIDs.isEmpty == false else { return .none }
-                return cleanupDraftAttachmentsEffect(ids: attachmentIDs)
+                return .none
 
             case .conversation(._sendTextValidated):
                 let sendRequestId = uuid.next()
+                let attachmentIDs = state.draftSession.currentComposerDraft.attachments.map(\.id)
                 let draftOwner: AttachmentIntakeFeature.JobOwnerRef = .draft(state.draftSession.activeDraftKey)
                 let reboundJobIDs = state.attachmentIntake.runningJobIDs(boundTo: draftOwner)
                 state.draftSession.stagePendingSendCleanupForCurrentDraft(
@@ -207,24 +200,22 @@ extension ChatRootFeature {
                 for jobID in reboundJobIDs {
                     state.attachmentIntake.bindJobOwner(
                         jobID,
-                        owner: .sendWorkItem(sendRequestId),
+                        owner: .sendOwner(sendRequestId),
                         conversationIdAtStart: state.conversation.activeConversationId
                     )
                 }
+                return bindAttachmentsToMessageEffect(ids: attachmentIDs, messageId: IdGenerator.null)
+
+            case let .conversation(._localSubmissionFinished(_, messageIDs)),
+                 let .conversation(._serverSubmissionFinished(_, messageIDs)):
+                let consumeCount = max(1, messageIDs.count)
+                _ = state.draftSession.consumeSendCleanup(count: consumeCount)
                 return .none
 
-            case .conversation(._localSubmissionFinished), .conversation(._serverSubmissionFinished):
-                let attachmentIDs = state.draftSession.consumePendingSendCleanup()
-                guard attachmentIDs.isEmpty == false else { return .none }
-                return cleanupDraftAttachmentsEffect(ids: attachmentIDs)
-
             case .conversation(._localSubmissionFailed):
-                let attachmentIDs = state.draftSession.consumePendingSendCleanup()
-                guard attachmentIDs.isEmpty == false else { return .none }
-                return cleanupDraftAttachmentsEffect(ids: attachmentIDs)
+                return .none
 
             case let .attachmentIntake(.delegate(delegateAction)):
-                let existingAttachmentIDs = state.draftSession.currentComposerDraft.attachments.map(\.id)
                 switch delegateAction {
                 case let .ingestGalleryItems(jobId, items, skippedCount):
                     guard items.isEmpty == false else {
@@ -244,7 +235,7 @@ extension ChatRootFeature {
                         jobId: jobId,
                         items,
                         source: .gallery,
-                        existingAttachmentIDs: existingAttachmentIDs,
+                        draftKey: state.draftSession.activeDraftKey,
                         initialSkippedCount: skippedCount
                     )
                 case let .ingestCameraCapture(jobId, item):
@@ -257,7 +248,7 @@ extension ChatRootFeature {
                         jobId: jobId,
                         [item],
                         source: .camera,
-                        existingAttachmentIDs: existingAttachmentIDs
+                        draftKey: state.draftSession.activeDraftKey
                     )
                 case let .ingestFileURLs(jobId, urls):
                     state.attachmentIntake.bindJobOwner(
@@ -268,31 +259,41 @@ extension ChatRootFeature {
                     return intakeFileURLEffect(
                         jobId: jobId,
                         urls,
-                        existingAttachmentIDs: existingAttachmentIDs
+                        draftKey: state.draftSession.activeDraftKey
                     )
                 }
 
             case let ._attachmentIntakeCompleted(report):
                 let job = state.attachmentIntake.finishJob(report.jobId)
-                var cleanupAttachmentIDs: [UUID] = []
+                var ownerUpdateEffect: Effect<Action> = .none
                 if report.added.isEmpty == false, let job {
                     switch job.owner {
                     case let .draft(draftKey):
-                        state.draftSession.addDraftAttachments(report.added, for: draftKey)
-                    case let .sendWorkItem(sendRequestID):
+                        state.draftSession.addAttachments(report.added, for: draftKey)
+                    case let .sendOwner(sendRequestID):
                         let addedIDs = report.added.map(\.id)
                         let wasAppended = state.draftSession.appendPendingSendCleanupAttachments(
                             sendRequestId: sendRequestID,
                             attachmentIDs: addedIDs
                         )
-                        if wasAppended == false {
-                            cleanupAttachmentIDs.append(contentsOf: addedIDs)
+                        state.draftSession.markSendWorkIntakeJobCompleted(
+                            sendRequestId: sendRequestID,
+                            jobId: report.jobId
+                        )
+                        if wasAppended {
+                            ownerUpdateEffect = bindAttachmentsToMessageEffect(
+                                ids: addedIDs,
+                                messageId: IdGenerator.null
+                            )
                         }
                     case .tempMessage:
-                        cleanupAttachmentIDs.append(contentsOf: report.added.map(\.id))
+                        break
                     }
-                } else if report.added.isEmpty == false {
-                    cleanupAttachmentIDs.append(contentsOf: report.added.map(\.id))
+                } else if let job, case let .sendOwner(sendRequestID) = job.owner {
+                    state.draftSession.markSendWorkIntakeJobCompleted(
+                        sendRequestId: sendRequestID,
+                        jobId: report.jobId
+                    )
                 }
                 if report.skippedCount > 0 {
                     state.conversation.presentedError = attachmentIntakeSkippedMessage(
@@ -302,7 +303,7 @@ extension ChatRootFeature {
                 } else if report.added.isEmpty == false {
                     state.conversation.presentedError = nil
                 }
-                return cleanupDraftAttachmentsEffect(ids: cleanupAttachmentIDs)
+                return ownerUpdateEffect
 
             case .list, .conversation:
                 return .none

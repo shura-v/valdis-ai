@@ -15,6 +15,15 @@ func makeChatRootFeatureTestStore(
         $0.historyPipeline = .unimplemented
         $0.capabilitySessions = .noop
         $0.messages = .testValue
+        $0.storageClient = StorageClient(
+            attachments: StorageAttachmentsClient(
+                snapshot: { _ in nil },
+                snapshots: { _ in [] },
+                upsert: { _ in },
+                delete: { _ in },
+                deleteMany: { _ in }
+            )
+        )
         $0.textToSpeech = .test(
             amplitudeStream: {
                 AsyncStream { continuation in

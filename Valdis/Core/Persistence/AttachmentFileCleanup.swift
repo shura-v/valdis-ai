@@ -1,6 +1,6 @@
 import Foundation
 
-enum DraftAttachmentFileCleanup {
+enum AttachmentFileCleanup {
     private static let rootDirectoryName = "Attachments"
 
     static func attachmentsRootURL(createIfMissing: Bool) -> URL? {
@@ -28,7 +28,7 @@ enum DraftAttachmentFileCleanup {
         }
     }
 
-    static func removeFiles(for snapshots: [DraftAttachmentSnapshot]) {
+    static func removeFiles(for snapshots: [AttachmentSnapshot]) {
         guard snapshots.isEmpty == false else { return }
         guard let rootURL = attachmentsRootURL(createIfMissing: false) else { return }
         for snapshot in snapshots {

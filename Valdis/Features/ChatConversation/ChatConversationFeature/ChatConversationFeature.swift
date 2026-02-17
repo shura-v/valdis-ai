@@ -91,9 +91,9 @@ struct ChatConversationFeature {
         case setActiveConversation(UUID?)
         case sendText(String)
         case updateDraft(String)
-        case addDraftAttachments([DraftAttachmentRef])
-        case removeDraftAttachment(UUID)
-        case clearDraftAttachments
+        case addAttachments([AttachmentRef])
+        case removeAttachment(UUID)
+        case clearAttachments
         case beginEdit(messageId: UUID, draftBackup: String, draft: String)
         case cancelEdit
         case submitEdit(String)

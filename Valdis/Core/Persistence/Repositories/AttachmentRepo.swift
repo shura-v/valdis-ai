@@ -2,18 +2,18 @@ import Foundation
 import SwiftData
 
 @ModelActor
-actor DraftAttachmentRepo {
-    func snapshot(_ id: UUID) async throws -> DraftAttachmentSnapshot? {
-        let fetch = FetchDescriptor<DraftAttachment>(predicate: #Predicate { $0.id == id })
+actor AttachmentRepo {
+    func snapshot(_ id: UUID) async throws -> AttachmentSnapshot? {
+        let fetch = FetchDescriptor<Attachment>(predicate: #Predicate { $0.id == id })
         return try modelContext.fetch(fetch).first?.toSnapshot()
     }
 
-    func snapshots(ids: [UUID]) async throws -> [DraftAttachmentSnapshot] {
+    func snapshots(ids: [UUID]) async throws -> [AttachmentSnapshot] {
         guard ids.isEmpty == false else { return [] }
-        var results: [DraftAttachmentSnapshot] = []
+        var results: [AttachmentSnapshot] = []
         results.reserveCapacity(ids.count)
         for id in ids {
-            let fetch = FetchDescriptor<DraftAttachment>(predicate: #Predicate { $0.id == id })
+            let fetch = FetchDescriptor<Attachment>(predicate: #Predicate { $0.id == id })
             if let record = try modelContext.fetch(fetch).first {
                 results.append(record.toSnapshot())
             }
@@ -21,9 +21,9 @@ actor DraftAttachmentRepo {
         return results
     }
 
-    func upsert(_ value: DraftAttachmentSnapshot) async throws {
+    func upsert(_ value: AttachmentSnapshot) async throws {
         let targetID = value.id
-        let fetch = FetchDescriptor<DraftAttachment>(predicate: #Predicate { $0.id == targetID })
+        let fetch = FetchDescriptor<Attachment>(predicate: #Predicate { $0.id == targetID })
         if let existing = try modelContext.fetch(fetch).first {
             existing.kind = value.kind
             existing.mimeType = value.mimeType
@@ -34,7 +34,6 @@ actor DraftAttachmentRepo {
             existing.originalRelativePath = value.originalRelativePath
             existing.previewRelativePath = value.previewRelativePath
             existing.createdAt = value.createdAt
-            existing.orderIndex = value.orderIndex
             existing.caption = value.caption
         } else {
             modelContext.insert(value.toModel())
@@ -46,7 +45,7 @@ actor DraftAttachmentRepo {
     }
 
     func delete(_ id: UUID) async throws {
-        let fetch = FetchDescriptor<DraftAttachment>(predicate: #Predicate { $0.id == id })
+        let fetch = FetchDescriptor<Attachment>(predicate: #Predicate { $0.id == id })
         guard let record = try modelContext.fetch(fetch).first else { return }
         modelContext.delete(record)
         try modelContext.save()
@@ -54,10 +53,10 @@ actor DraftAttachmentRepo {
 
     func delete(ids: [UUID]) async throws {
         guard ids.isEmpty == false else { return }
-        var records: [DraftAttachment] = []
+        var records: [Attachment] = []
         records.reserveCapacity(ids.count)
         for id in ids {
-            let fetch = FetchDescriptor<DraftAttachment>(predicate: #Predicate { $0.id == id })
+            let fetch = FetchDescriptor<Attachment>(predicate: #Predicate { $0.id == id })
             if let record = try modelContext.fetch(fetch).first {
                 records.append(record)
             }

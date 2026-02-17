@@ -117,6 +117,7 @@ struct ChatConversationView: View {
                     isSpeaking: isSpeaking(message.id),
                     onToggleSpeech: { onSpeechToggle(message) },
                     onEdit: { onEdit(message) },
+                    isEditEnabled: false,
                     isLast: message.id == messages.last?.id
                 )
                 .frame(maxWidth: maxWidth)
