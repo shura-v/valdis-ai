@@ -18,16 +18,16 @@
 
 - `Attachment` — единственная сущность файла. `Asset` не используем.
 - Один `Attachment` принадлежит ровно одному `Message` (`messageId: UUID`).
+- Для draft используем тот же `Attachment`: `messageId == uuid_null` означает draft-state.
 - Переиспользования файлов между сообщениями нет; many-to-many нет.
 - Дедупликации нет (можно рассмотреть отдельно позже).
 
 ### Draft attachments (agreed)
 
-- Для черновиков вводим отдельную persisted сущность `DraftAttachment`.
-- `DraftAttachment` не привязан к `Message`; используется только до отправки.
-- На send выполняем promotion: `DraftAttachment -> Attachment`.
-- После успешного promotion draft-строки удаляем.
-- На cancel/clear draft делаем hard-delete `DraftAttachment` и его файлов.
+- Вложения черновика — это обычные `Attachment` c `messageId == uuid_null`.
+- На send делаем rebind owner: `messageId` меняется с `uuid_null` на `tempMessage/message id`.
+- Promotion между разными таблицами/сущностями не нужен.
+- На cancel/clear draft делаем hard-delete этих `Attachment` и их файлов.
 
 Поля `Attachment`:
 - `id: UUID`
@@ -41,7 +41,6 @@
 - `relativePath: String`
 - `previewRelativePath: String`
 - `createdAt: Date`
-- `orderIndex: Int` (стабильный порядок во view/payload)
 - `caption: String`
 
 ## Normalization contract
@@ -66,6 +65,10 @@
 
 - `Message` остаётся с `soft delete` для sync (`is_deleted`).
 - `Attachment` удаляется `hard delete`.
+- Автоматическое удаление attachments по send/session/inference failure не выполняем.
+- Удаление attachments разрешено только в двух случаях:
+- удалён owner (`draft`/`message`);
+- пользователь явно удалил attachment вручную.
 - При удалении сообщения attachments должны удаляться в том же транзакционном шаге; если шаг прерван, записи/файлы помечаются в очередь cleanup и гарантированно догрызаются фоновой job.
 - Workflow удаления: удалить `Attachment` записи -> удалить файлы на диске.
 - Без silent fallback: ошибки удаления файлов должны явно логироваться/обрабатываться.
@@ -147,13 +150,13 @@
 
 ### Phase 1: Draft attachments persistence and state
 
-- [x] Расширить `ComposerDraft` полем `attachments: [DraftAttachmentRef]` (ссылки на persisted `DraftAttachment`).
-- [x] Ввести persisted `DraftAttachment` (id, kindRaw, mimeType, width, height, byteSize, sha256, originalRelativePath, previewRelativePath, createdAt, orderIndex, caption).
-- [x] Ввести lightweight `DraftAttachmentRef` для feature-state (id + UI status).
-- [x] Добавить reducer actions: `addDraftAttachments`, `removeDraftAttachment`, `clearDraftAttachments`.
+- [x] Расширить `ComposerDraft` полем `attachments: [AttachmentRef]` (ссылки на persisted `Attachment`).
+- [x] Ввести persisted `Attachment` (id, kindRaw, mimeType, width, height, byteSize, sha256, originalRelativePath, previewRelativePath, createdAt, caption).
+- [x] Ввести lightweight `AttachmentRef` для feature-state (id + UI status).
+- [x] Добавить reducer actions: `addAttachments`, `removeAttachment`, `clearAttachments`.
 - [x] Обновить `cancelEdit`/`beginEdit` инварианты для attachments в драфте.
 - [x] Обновить тесты `ChatConversationFeature` на новый draft contract.
-- [x] Зафиксировать storage lifecycle: intake сразу создаёт persisted `DraftAttachment`; UI работает только через ссылки.
+- [x] Зафиксировать storage lifecycle: intake сразу создаёт persisted `Attachment`; UI работает только через ссылки.
 
 ### Phase 2: Intake from pickers/camera/file
 
@@ -162,7 +165,7 @@
 - [x] Прокинуть capture result камеры в reducer.
 - [x] Добавить user-visible ошибку для non-image в `Attach File` (images only).
 - [x] Добавить per-item partial accept (невалидные отбрасываем, валидные принимаем).
-- [x] Сразу после intake выполнять normalizer + запись файлов на диск + создание persisted `DraftAttachment` (не держать сырые картинки в RAM).
+- [x] Сразу после intake выполнять normalizer + запись файлов на диск + создание persisted `Attachment` (не держать сырые картинки в RAM).
 - [x] Привязать intake completion к initiating `draftKey` (без перетекания вложений между чатами при async completion).
 - [x] На send очищать persisted draft attachments (rows + files), а не только refs в draft state.
 - [x] Для gallery all-fail path показывать user-visible ошибку (не молча дропать выбор).
@@ -178,6 +181,7 @@
 - [x] On `.setActiveConversation(...)` we do not restore pre-edit draft automatically.
 - [x] Temporary edit draft/attachment cleanup on conversation switch is handled via explicit cancel/reset flow in root.
 - [x] This is intentional UX: switching conversation means abandoning in-progress edit context.
+- [x] Message edit entry from UI is temporarily disabled until attachment-aware edit flow is defined.
 
 #### Send ownership invariant (approved)
 
@@ -199,13 +203,14 @@
 - [x] Расширить текущий `AttachmentIntakeFeature.State` в root: хранить owner per job (`jobId -> ownerRef`, где ownerRef = `draft` или `sendWorkItem/tempMessage`) и progress/error, вместо неявной привязки к `activeDraftKey`.
 - [x] Хранить owner map per job в root-state отдельно от draft UI state; owner map должен жить дольше очистки draft UI до completion/cleanup соответствующих jobs.
 - [x] Имплементировать ownership в root строго по блоку `Send ownership invariant (approved)` выше (start in draft -> send snapshot/rebind -> completion lands by bound owner).
+- [x] Упростить persisted ownership: `owner` вычисляется от `messageId` (`uuid_null` = draft), без отдельного `ownerKind`.
 - [ ] Ввести root-level FIFO очередь `SendWorkItem` (per-send ownership), вместо single-slot cleanup, в соответствии с `Send ownership invariant (approved)`.
-  - Каждый item хранит связку `sendRequestId + tempMessageId + conversationId + ownedDraftAttachmentIds`.
+  - Каждый item хранит связку `sendRequestId + tempMessageId + conversationId + ownedAttachmentIds`.
   - `sendRequestId` используем как correlation id для provider callbacks и cleanup-маршрутизации.
   - `SendWorkItem` имеет фазу: `collecting -> readyToSubmit -> submitting -> done/failed`.
-  - Источник истины для `readyToSubmit` — завершение rebounded intake jobs, а не `ownedDraftAttachmentIds`.
+  - Источник истины для `readyToSubmit` — завершение rebounded intake jobs, а не `ownedAttachmentIds`.
   - Для барьера `readyToSubmit` завершение job = `success` или `failure/cancel` (в `failure/cancel` job завершён с `0` добавленных attachments).
-  - `ownedDraftAttachmentIds` — производный результат завершённых jobs (не критерий готовности).
+  - `ownedAttachmentIds` — производный результат завершённых jobs (не критерий готовности).
   - Если у item нет rebounded jobs на момент создания (`0`), item сразу `readyToSubmit`.
   - Cleanup/finish/failure коррелируем строго по item id (без глобального `pendingSendCleanup`).
   - Поддержать overlapping sends без конфликтов ownership и без утечек файлов.
@@ -251,7 +256,7 @@
 ### Phase 6: Message submit integration
 
 - [ ] При send сохранять attachments вместе с user message.
-- [ ] Реализовать order contract через `orderIndex`.
+- [ ] Реализовать order contract на уровне owner-структур (`ComposerDraft`/`Message` refs), без `Attachment.orderIndex`.
 - [ ] Интегрировать inference image context policy (unread user tail only).
 - [ ] Для inference не отправлять старые картинки за пределами stop condition (`role != user`).
 - [ ] При обрезке image-context до лимита показывать верхний alert про отправку только последних `10` изображений.

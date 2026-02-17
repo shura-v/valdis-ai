@@ -17,7 +17,7 @@ struct StorageClient: Sendable {
     var conversations: StorageConversationsClient
     var tempHistory: StorageTempHistoryClient
     var lastResource: StorageLastResourceClient
-    var draftAttachments: StorageDraftAttachmentsClient
+    var attachments: StorageAttachmentsClient
 
     init(
         selections: StorageSelectionClient = .unimplemented,
@@ -26,7 +26,7 @@ struct StorageClient: Sendable {
         conversations: StorageConversationsClient = .unimplemented,
         tempHistory: StorageTempHistoryClient = .unimplemented,
         lastResource: StorageLastResourceClient = .unimplemented,
-        draftAttachments: StorageDraftAttachmentsClient = .unimplemented
+        attachments: StorageAttachmentsClient = .unimplemented
     ) {
         self.selections = selections
         self.providerInstances = providerInstances
@@ -34,7 +34,7 @@ struct StorageClient: Sendable {
         self.conversations = conversations
         self.tempHistory = tempHistory
         self.lastResource = lastResource
-        self.draftAttachments = draftAttachments
+        self.attachments = attachments
     }
 }
 
@@ -47,7 +47,7 @@ extension StorageClient {
             conversations: .live(storage: storage),
             tempHistory: .live(storage: storage),
             lastResource: .live(storage: storage),
-            draftAttachments: .live(storage: storage)
+            attachments: .live(storage: storage)
         )
     }
 }
@@ -61,7 +61,7 @@ extension StorageClient {
             conversations: .unimplemented,
             tempHistory: .unimplemented,
             lastResource: .unimplemented,
-            draftAttachments: .unimplemented
+            attachments: .unimplemented
         )
     }
 }

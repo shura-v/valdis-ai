@@ -6,7 +6,7 @@ extension ChatRootFeature {
     struct AttachmentIntakeFeature {
         enum JobOwnerRef: Equatable, Sendable {
             case draft(ChatDraftKey)
-            case sendWorkItem(UUID)
+            case sendOwner(UUID)
             case tempMessage(UUID)
         }
 

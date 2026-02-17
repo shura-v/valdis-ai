@@ -12,7 +12,7 @@ final class ChatRootFeatureDraftSessionTests: XCTestCase {
 
         let store = makeChatRootFeatureTestStore(initialState: ChatRootFeature.State())
 
-        await store.send(.conversation(.addDraftAttachments([.init(id: attachmentA), .init(id: attachmentB)]))) {
+        await store.send(.conversation(.addAttachments([.init(id: attachmentA), .init(id: attachmentB)]))) {
             $0.draftSession.drafts[.newConversation] = .init(
                 text: "",
                 attachments: [.init(id: attachmentA), .init(id: attachmentB)]
@@ -27,7 +27,7 @@ final class ChatRootFeatureDraftSessionTests: XCTestCase {
         }
     }
 
-    func testRemoveAndClearDraftAttachmentsTriggerCleanup() async {
+    func testRemoveAndClearAttachmentsTriggerCleanup() async {
         let attachmentA = UUID()
         let attachmentB = UUID()
         let deletedIDs = LockIsolated<[UUID]>([])
@@ -46,7 +46,7 @@ final class ChatRootFeatureDraftSessionTests: XCTestCase {
             $0.capabilitySessions = .noop
             $0.messages = .testValue
             $0.storageClient = StorageClient(
-                draftAttachments: StorageDraftAttachmentsClient(
+                attachments: StorageAttachmentsClient(
                     snapshot: { _ in nil },
                     snapshots: { _ in [] },
                     upsert: { _ in },
@@ -60,7 +60,7 @@ final class ChatRootFeatureDraftSessionTests: XCTestCase {
         }
         store.exhaustivity = .off
 
-        await store.send(.conversation(.removeDraftAttachment(attachmentA))) {
+        await store.send(.conversation(.removeAttachment(attachmentA))) {
             $0.draftSession.drafts[.newConversation] = .init(
                 text: "",
                 attachments: [.init(id: attachmentB)]
@@ -180,7 +180,6 @@ final class ChatRootFeatureDraftSessionTests: XCTestCase {
             $0.conversation.sendValidationState = .rejected
             $0.conversation.presentedError = "Endpoint is not configured. Add a Base URL and try again."
             $0.draftSession.shouldClearNewDraftOnAccept = false
-            $0.draftSession.pendingSendCleanup = nil
         }
 
         XCTAssertEqual(
@@ -205,14 +204,17 @@ final class ChatRootFeatureDraftSessionTests: XCTestCase {
         )
 
         XCTAssertEqual(
-            draftSession.pendingSendCleanup,
-            .init(
-                sendRequestId: sendRequestID,
-                draftKey: .newConversation,
-                attachmentIDs: [attachmentID],
-                reboundIntakeJobIDs: [],
-                shouldClearNewDraftOnAccept: true
-            )
+            draftSession.sendWorkQueue,
+            [
+                .init(
+                    id: sendRequestID,
+                    draftKey: .newConversation,
+                    attachmentIDs: [attachmentID],
+                    reboundIntakeJobIDs: [],
+                    shouldClearNewDraftOnAccept: true,
+                    phase: .readyToSubmit
+                )
+            ]
         )
         XCTAssertEqual(draftSession.drafts, [:])
         XCTAssertFalse(draftSession.shouldClearNewDraftOnAccept)
@@ -249,7 +251,7 @@ final class ChatRootFeatureDraftSessionTests: XCTestCase {
             $0.messages = .testValue
             $0.textToSpeech = .test()
             $0.storageClient = StorageClient(
-                draftAttachments: StorageDraftAttachmentsClient(
+                attachments: StorageAttachmentsClient(
                     snapshot: { _ in nil },
                     snapshots: { _ in [] },
                     upsert: { _ in },
@@ -279,19 +281,32 @@ final class ChatRootFeatureDraftSessionTests: XCTestCase {
         )
     }
 
-    func testSessionErrorConsumesPendingSendCleanup() async {
-        let attachmentID = UUID()
-        let sendRequestID = UUID()
+    func testSessionErrorDoesNotDropQueuedAttachments() async {
+        let attachmentA = UUID()
+        let attachmentB = UUID()
+        let sendRequestA = UUID()
+        let sendRequestB = UUID()
         let deletedIDs = LockIsolated<[UUID]>([])
 
         var initialState = ChatRootFeature.State()
-        initialState.draftSession.pendingSendCleanup = .init(
-            sendRequestId: sendRequestID,
-            draftKey: .newConversation,
-            attachmentIDs: [attachmentID],
-            reboundIntakeJobIDs: [],
-            shouldClearNewDraftOnAccept: false
-        )
+        initialState.draftSession.sendWorkQueue = [
+            .init(
+                id: sendRequestA,
+                draftKey: .newConversation,
+                attachmentIDs: [attachmentA],
+                reboundIntakeJobIDs: [],
+                shouldClearNewDraftOnAccept: false,
+                phase: .readyToSubmit
+            ),
+            .init(
+                id: sendRequestB,
+                draftKey: .newConversation,
+                attachmentIDs: [attachmentB],
+                reboundIntakeJobIDs: [],
+                shouldClearNewDraftOnAccept: false,
+                phase: .readyToSubmit
+            )
+        ]
 
         let store = TestStore(initialState: initialState) {
             ChatRootFeature()
@@ -303,7 +318,7 @@ final class ChatRootFeatureDraftSessionTests: XCTestCase {
             $0.messages = .testValue
             $0.textToSpeech = .test()
             $0.storageClient = StorageClient(
-                draftAttachments: StorageDraftAttachmentsClient(
+                attachments: StorageAttachmentsClient(
                     snapshot: { _ in nil },
                     snapshots: { _ in [] },
                     upsert: { _ in },
@@ -316,14 +331,72 @@ final class ChatRootFeatureDraftSessionTests: XCTestCase {
         }
         store.exhaustivity = .off
 
-        await store.send(
-            .conversation(.sessionEvent(.error(.init(message: "Stage failed"))))
-        ) {
-            $0.draftSession.pendingSendCleanup = nil
+        await store.send(.conversation(.sessionEvent(.error(.init(message: "Stage failed")))))
+
+        await store.finish()
+        XCTAssertEqual(deletedIDs.withValue { $0 }, [])
+        XCTAssertEqual(store.state.draftSession.sendWorkQueue.count, 2)
+    }
+
+    func testServerSubmissionFinishedConsumesQueueWithoutDeletingAttachments() async {
+        let conversationID = UUID()
+        let sendRequestA = UUID()
+        let sendRequestB = UUID()
+        let attachmentA = UUID()
+        let attachmentB = UUID()
+        let messageA = UUID()
+        let messageB = UUID()
+        let deletedIDs = LockIsolated<[UUID]>([])
+
+        var initialState = ChatRootFeature.State()
+        initialState.draftSession.sendWorkQueue = [
+            .init(
+                id: sendRequestA,
+                draftKey: .newConversation,
+                attachmentIDs: [attachmentA],
+                reboundIntakeJobIDs: [],
+                shouldClearNewDraftOnAccept: false,
+                phase: .readyToSubmit
+            ),
+            .init(
+                id: sendRequestB,
+                draftKey: .newConversation,
+                attachmentIDs: [attachmentB],
+                reboundIntakeJobIDs: [],
+                shouldClearNewDraftOnAccept: false,
+                phase: .readyToSubmit
+            )
+        ]
+
+        let store = TestStore(initialState: initialState) {
+            ChatRootFeature()
+        } withDependencies: {
+            $0.date = DateGenerator { Date(timeIntervalSince1970: 0) }
+            $0.chatSettings = .testValue
+            $0.historyPipeline = .unimplemented
+            $0.capabilitySessions = .noop
+            $0.messages = .testValue
+            $0.textToSpeech = .test()
+            $0.storageClient = StorageClient(
+                attachments: StorageAttachmentsClient(
+                    snapshot: { _ in nil },
+                    snapshots: { _ in [] },
+                    upsert: { _ in },
+                    delete: { _ in },
+                    deleteMany: { ids in
+                        deletedIDs.withValue { $0 = ids }
+                    }
+                )
+            )
+        }
+        store.exhaustivity = .off
+
+        await store.send(.conversation(._serverSubmissionFinished(conversationID, [messageA, messageB]))) {
+            $0.draftSession.sendWorkQueue = []
         }
 
         await store.finish()
-        XCTAssertEqual(deletedIDs.withValue { $0 }, [attachmentID])
+        XCTAssertEqual(deletedIDs.withValue { $0 }, [])
     }
 
     func testIntakeCompletionReboundToSendOwnerAppendsPendingCleanup() async {
@@ -333,15 +406,18 @@ final class ChatRootFeatureDraftSessionTests: XCTestCase {
         let intakeJobID = UUID()
 
         var initialState = ChatRootFeature.State()
-        initialState.draftSession.pendingSendCleanup = .init(
-            sendRequestId: sendRequestID,
-            draftKey: .newConversation,
-            attachmentIDs: [existingAttachmentID],
-            reboundIntakeJobIDs: [intakeJobID],
-            shouldClearNewDraftOnAccept: false
-        )
+        initialState.draftSession.sendWorkQueue = [
+            .init(
+                id: sendRequestID,
+                draftKey: .newConversation,
+                attachmentIDs: [existingAttachmentID],
+                reboundIntakeJobIDs: [intakeJobID],
+                shouldClearNewDraftOnAccept: false,
+                phase: .collecting
+            )
+        ]
         initialState.attachmentIntake.jobs[intakeJobID] = .init(
-            owner: .sendWorkItem(sendRequestID),
+            owner: .sendOwner(sendRequestID),
             conversationIdAtStart: nil,
             phase: .running,
             source: .gallery,
@@ -361,13 +437,16 @@ final class ChatRootFeatureDraftSessionTests: XCTestCase {
             )
         ) {
             $0.attachmentIntake.jobs[intakeJobID] = nil
-            $0.draftSession.pendingSendCleanup = .init(
-                sendRequestId: sendRequestID,
-                draftKey: .newConversation,
-                attachmentIDs: [existingAttachmentID, intakeAttachmentID],
-                reboundIntakeJobIDs: [intakeJobID],
-                shouldClearNewDraftOnAccept: false
-            )
+            $0.draftSession.sendWorkQueue = [
+                .init(
+                    id: sendRequestID,
+                    draftKey: .newConversation,
+                    attachmentIDs: [existingAttachmentID, intakeAttachmentID],
+                    reboundIntakeJobIDs: [],
+                    shouldClearNewDraftOnAccept: false,
+                    phase: .readyToSubmit
+                )
+            ]
             $0.conversation.presentedError = nil
         }
     }

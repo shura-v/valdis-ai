@@ -1,6 +1,6 @@
 import Foundation
 
-struct DraftAttachmentRef: Equatable, Sendable, Identifiable {
+struct AttachmentRef: Equatable, Sendable, Identifiable {
     enum UIStatus: Equatable, Sendable {
         case ready
     }
@@ -16,9 +16,9 @@ struct DraftAttachmentRef: Equatable, Sendable, Identifiable {
 
 struct ComposerDraft: Equatable, Sendable {
     var text: String
-    var attachments: [DraftAttachmentRef]
+    var attachments: [AttachmentRef]
 
-    init(text: String, attachments: [DraftAttachmentRef] = []) {
+    init(text: String, attachments: [AttachmentRef] = []) {
         self.text = text
         self.attachments = attachments
     }
@@ -29,4 +29,15 @@ struct ComposerDraft: Equatable, Sendable {
 enum ChatDraftKey: Hashable, Sendable {
     case existing(UUID)
     case newConversation
+}
+
+extension ChatDraftKey {
+    var conversationID: UUID {
+        switch self {
+        case let .existing(conversationID):
+            return conversationID
+        case .newConversation:
+            return IdGenerator.null
+        }
+    }
 }

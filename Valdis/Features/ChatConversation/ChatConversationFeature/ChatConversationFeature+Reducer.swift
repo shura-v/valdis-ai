@@ -152,9 +152,9 @@ extension ChatConversationFeature {
             return .none
 
         case .updateDraft,
-             .addDraftAttachments,
-             .removeDraftAttachment,
-             .clearDraftAttachments:
+             .addAttachments,
+             .removeAttachment,
+             .clearAttachments:
             return .none
 
         case let .beginEdit(messageId, draftBackup, draft):

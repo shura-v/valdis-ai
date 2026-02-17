@@ -6,12 +6,21 @@ extension ChatRootFeature {
     struct DraftSessionFeature {
         @ObservableState
         struct State: Equatable {
-            struct PendingSendCleanup: Equatable {
-                var sendRequestId: UUID
+            enum SendWorkPhase: Equatable {
+                case collecting
+                case readyToSubmit
+                case submitting
+                case done
+                case failed
+            }
+
+            struct SendWorkItem: Equatable {
+                var id: UUID
                 var draftKey: ChatDraftKey
                 var attachmentIDs: [UUID]
                 var reboundIntakeJobIDs: [UUID]
                 var shouldClearNewDraftOnAccept: Bool
+                var phase: SendWorkPhase
             }
 
             var activeConversationId: UUID?
@@ -19,16 +28,16 @@ extension ChatRootFeature {
             var editingDraftBackup: ComposerDraft = .empty
             var shouldClearNewDraftOnAccept = false
             var shouldRestoreDraftOnCancel = true
-            var pendingSendCleanup: PendingSendCleanup?
+            var sendWorkQueue: [SendWorkItem] = []
         }
 
         @CasePathable
         enum Action: Equatable {
             case setActiveConversation(UUID?)
             case updateDraft(String)
-            case addDraftAttachments([DraftAttachmentRef])
-            case removeDraftAttachment(UUID)
-            case clearDraftAttachments
+            case addAttachments([AttachmentRef])
+            case removeAttachment(UUID)
+            case clearAttachments
             case beginEdit(draftBackup: String, draft: String)
         }
 
@@ -43,16 +52,16 @@ extension ChatRootFeature {
                     state.updateDraftText(text, for: state.activeDraftKey)
                     return .none
 
-                case let .addDraftAttachments(attachments):
-                    state.addDraftAttachments(attachments, for: state.activeDraftKey)
+                case let .addAttachments(attachments):
+                    state.addAttachments(attachments, for: state.activeDraftKey)
                     return .none
 
-                case let .removeDraftAttachment(attachmentId):
-                    state.removeDraftAttachment(id: attachmentId, for: state.activeDraftKey)
+                case let .removeAttachment(attachmentId):
+                    state.removeAttachment(id: attachmentId, for: state.activeDraftKey)
                     return .none
 
-                case .clearDraftAttachments:
-                    state.clearDraftAttachments(for: state.activeDraftKey)
+                case .clearAttachments:
+                    state.clearAttachments(for: state.activeDraftKey)
                     return .none
 
                 case let .beginEdit(draftBackup, draft):
@@ -108,8 +117,8 @@ extension ChatRootFeature.DraftSessionFeature.State {
         drafts[key] = draft
     }
 
-    mutating func addDraftAttachments(
-        _ attachments: [DraftAttachmentRef],
+    mutating func addAttachments(
+        _ attachments: [AttachmentRef],
         for key: ChatDraftKey
     ) {
         guard attachments.isEmpty == false else { return }
@@ -118,7 +127,7 @@ extension ChatRootFeature.DraftSessionFeature.State {
         setComposerDraft(draft, for: key)
     }
 
-    mutating func removeDraftAttachment(
+    mutating func removeAttachment(
         id: UUID,
         for key: ChatDraftKey
     ) {
@@ -127,7 +136,7 @@ extension ChatRootFeature.DraftSessionFeature.State {
         setComposerDraft(draft, for: key)
     }
 
-    mutating func clearDraftAttachments(for key: ChatDraftKey) {
+    mutating func clearAttachments(for key: ChatDraftKey) {
         var draft = drafts[key] ?? .empty
         draft.attachments.removeAll()
         setComposerDraft(draft, for: key)
@@ -142,25 +151,32 @@ extension ChatRootFeature.DraftSessionFeature.State {
         reboundIntakeJobIDs: [UUID]
     ) {
         let draftKey = activeDraftKey
-        let cleanup = PendingSendCleanup(
-            sendRequestId: sendRequestId,
+        let item = SendWorkItem(
+            id: sendRequestId,
             draftKey: draftKey,
             attachmentIDs: currentComposerDraft.attachments.map(\.id),
             reboundIntakeJobIDs: reboundIntakeJobIDs,
-            shouldClearNewDraftOnAccept: shouldClearNewDraftOnAccept
+            shouldClearNewDraftOnAccept: shouldClearNewDraftOnAccept,
+            phase: reboundIntakeJobIDs.isEmpty ? .readyToSubmit : .collecting
         )
-        pendingSendCleanup = cleanup
+        sendWorkQueue.append(item)
         setDraft("", for: draftKey)
-        if cleanup.shouldClearNewDraftOnAccept {
+        if item.shouldClearNewDraftOnAccept {
             clearDraft(for: .newConversation)
         }
         shouldClearNewDraftOnAccept = false
     }
 
-    mutating func consumePendingSendCleanup() -> [UUID] {
-        guard let pendingSendCleanup else { return [] }
-        self.pendingSendCleanup = nil
-        return pendingSendCleanup.attachmentIDs
+    mutating func consumeSendCleanup(count: Int) -> [UUID] {
+        guard count > 0, sendWorkQueue.isEmpty == false else { return [] }
+        let consumeCount = min(count, sendWorkQueue.count)
+        let consumed = sendWorkQueue.prefix(consumeCount)
+        sendWorkQueue.removeFirst(consumeCount)
+        return consumed.flatMap(\.attachmentIDs)
+    }
+
+    mutating func consumeAllSendCleanup() -> [UUID] {
+        consumeSendCleanup(count: sendWorkQueue.count)
     }
 
     mutating func appendPendingSendCleanupAttachments(
@@ -168,11 +184,28 @@ extension ChatRootFeature.DraftSessionFeature.State {
         attachmentIDs: [UUID]
     ) -> Bool {
         guard attachmentIDs.isEmpty == false else { return true }
-        guard var pending = pendingSendCleanup, pending.sendRequestId == sendRequestId else {
+        guard let index = sendWorkQueue.firstIndex(where: { $0.id == sendRequestId }) else {
             return false
         }
-        pending.attachmentIDs.append(contentsOf: attachmentIDs)
-        pendingSendCleanup = pending
+        sendWorkQueue[index].attachmentIDs.append(contentsOf: attachmentIDs)
         return true
+    }
+
+    mutating func markSendWorkIntakeJobCompleted(
+        sendRequestId: UUID,
+        jobId: UUID
+    ) {
+        guard let index = sendWorkQueue.firstIndex(where: { $0.id == sendRequestId }) else {
+            return
+        }
+        guard sendWorkQueue[index].phase == .collecting else { return }
+        sendWorkQueue[index].reboundIntakeJobIDs.removeAll { $0 == jobId }
+        if sendWorkQueue[index].reboundIntakeJobIDs.isEmpty {
+            sendWorkQueue[index].phase = .readyToSubmit
+        }
+    }
+
+    mutating func clearSendWorkQueue() {
+        sendWorkQueue.removeAll()
     }
 }

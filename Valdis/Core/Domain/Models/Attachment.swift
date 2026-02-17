@@ -1,14 +1,29 @@
 import Foundation
 import SwiftData
 
-enum DraftAttachmentKind: String, Codable, CaseIterable, Sendable {
+enum AttachmentKind: String, Codable, CaseIterable, Sendable {
     case image
 }
 
+struct AttachmentOwner: Sendable, Equatable {
+    var messageId: UUID
+
+    static let draft = AttachmentOwner(messageId: IdGenerator.null)
+
+    var isDraft: Bool {
+        messageId == IdGenerator.null
+    }
+
+    static func message(_ id: UUID) -> Self {
+        .init(messageId: id)
+    }
+}
+
 @Model
-final class DraftAttachment {
+final class Attachment {
     var id: UUID = IdGenerator.null
-    var kindRaw: String = DraftAttachmentKind.image.rawValue
+    var kindRaw: String = AttachmentKind.image.rawValue
+    @Attribute(originalName: "ownerId") var messageId: UUID = IdGenerator.null
     var mimeType: String = ""
     var width: Int = 0
     var height: Int = 0
@@ -17,17 +32,22 @@ final class DraftAttachment {
     var originalRelativePath: String = ""
     var previewRelativePath: String = ""
     var createdAt: Date = Date()
-    var orderIndex: Int = 0
     var caption: String = ""
 
-    var kind: DraftAttachmentKind {
-        get { DraftAttachmentKind(rawValue: kindRaw) ?? .image }
+    var kind: AttachmentKind {
+        get { AttachmentKind(rawValue: kindRaw) ?? .image }
         set { kindRaw = newValue.rawValue }
+    }
+
+    var owner: AttachmentOwner {
+        get { AttachmentOwner(messageId: messageId) }
+        set { messageId = newValue.messageId }
     }
 
     init(
         id: UUID = UUID(),
-        kind: DraftAttachmentKind = .image,
+        kind: AttachmentKind = .image,
+        owner: AttachmentOwner = .draft,
         mimeType: String,
         width: Int,
         height: Int,
@@ -36,11 +56,11 @@ final class DraftAttachment {
         originalRelativePath: String,
         previewRelativePath: String = "",
         createdAt: Date,
-        orderIndex: Int,
         caption: String = ""
     ) {
         self.id = id
         self.kindRaw = kind.rawValue
+        self.messageId = owner.messageId
         self.mimeType = mimeType
         self.width = width
         self.height = height
@@ -49,14 +69,14 @@ final class DraftAttachment {
         self.originalRelativePath = originalRelativePath
         self.previewRelativePath = previewRelativePath
         self.createdAt = createdAt
-        self.orderIndex = orderIndex
         self.caption = caption
     }
 }
 
-struct DraftAttachmentSnapshot: Sendable, Identifiable, Equatable {
+struct AttachmentSnapshot: Sendable, Identifiable, Equatable {
     let id: UUID
-    let kind: DraftAttachmentKind
+    let kind: AttachmentKind
+    let owner: AttachmentOwner
     let mimeType: String
     let width: Int
     let height: Int
@@ -65,12 +85,12 @@ struct DraftAttachmentSnapshot: Sendable, Identifiable, Equatable {
     let originalRelativePath: String
     let previewRelativePath: String
     let createdAt: Date
-    let orderIndex: Int
     let caption: String
 
     init(
         id: UUID,
-        kind: DraftAttachmentKind = .image,
+        kind: AttachmentKind = .image,
+        owner: AttachmentOwner = .draft,
         mimeType: String,
         width: Int,
         height: Int,
@@ -79,11 +99,11 @@ struct DraftAttachmentSnapshot: Sendable, Identifiable, Equatable {
         originalRelativePath: String,
         previewRelativePath: String = "",
         createdAt: Date,
-        orderIndex: Int,
         caption: String = ""
     ) {
         self.id = id
         self.kind = kind
+        self.owner = owner
         self.mimeType = mimeType
         self.width = width
         self.height = height
@@ -92,16 +112,16 @@ struct DraftAttachmentSnapshot: Sendable, Identifiable, Equatable {
         self.originalRelativePath = originalRelativePath
         self.previewRelativePath = previewRelativePath
         self.createdAt = createdAt
-        self.orderIndex = orderIndex
         self.caption = caption
     }
 }
 
-extension DraftAttachment {
-    func toSnapshot() -> DraftAttachmentSnapshot {
-        DraftAttachmentSnapshot(
+extension Attachment {
+    func toSnapshot() -> AttachmentSnapshot {
+        AttachmentSnapshot(
             id: id,
             kind: kind,
+            owner: owner,
             mimeType: mimeType,
             width: width,
             height: height,
@@ -110,17 +130,17 @@ extension DraftAttachment {
             originalRelativePath: originalRelativePath,
             previewRelativePath: previewRelativePath,
             createdAt: createdAt,
-            orderIndex: orderIndex,
             caption: caption
         )
     }
 }
 
-extension DraftAttachmentSnapshot {
-    func toModel() -> DraftAttachment {
-        DraftAttachment(
+extension AttachmentSnapshot {
+    func toModel() -> Attachment {
+        Attachment(
             id: id,
             kind: kind,
+            owner: owner,
             mimeType: mimeType,
             width: width,
             height: height,
@@ -129,7 +149,6 @@ extension DraftAttachmentSnapshot {
             originalRelativePath: originalRelativePath,
             previewRelativePath: previewRelativePath,
             createdAt: createdAt,
-            orderIndex: orderIndex,
             caption: caption
         )
     }

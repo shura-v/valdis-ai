@@ -9,13 +9,13 @@ extension ChatRootFeature {
         }
 
         var source: Source
-        var added: [DraftAttachmentRef]
+        var added: [AttachmentRef]
         var skippedCount: Int
         var jobId: UUID
 
         init(
             source: Source,
-            added: [DraftAttachmentRef],
+            added: [AttachmentRef],
             skippedCount: Int,
             jobId: UUID
         ) {
