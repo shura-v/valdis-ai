@@ -1008,4 +1008,56 @@ final class ChatRootFeatureDraftSessionTests: XCTestCase {
                 .sorted { $0.uuidString < $1.uuidString }
         )
     }
+
+    func testAttachmentIntakeCompletionAfterConversationSwitchAppliesToInitiatingDraftKey() async {
+        let conversationA = UUID()
+        let conversationB = UUID()
+        let attachmentA = UUID()
+        let attachmentB = UUID()
+        let intakeAttachmentID = UUID()
+        let jobID = UUID()
+
+        var initialState = ChatRootFeature.State()
+        initialState.conversation.activeConversationId = conversationB
+        initialState.draftSession.activeConversationId = conversationB
+        initialState.draftSession.drafts[.existing(conversationA)] = .init(
+            text: "draft a",
+            attachments: [.init(id: attachmentA)]
+        )
+        initialState.draftSession.drafts[.existing(conversationB)] = .init(
+            text: "draft b",
+            attachments: [.init(id: attachmentB)]
+        )
+        initialState.attachmentIntake.jobs[jobID] = .init(
+            owner: .draft(.existing(conversationA)),
+            conversationIdAtStart: conversationA,
+            phase: .running,
+            source: .gallery,
+            error: ""
+        )
+
+        let store = makeChatRootFeatureTestStore(initialState: initialState)
+
+        await store.send(
+            ._attachmentIntakeCompleted(
+                .init(
+                    source: .gallery,
+                    added: [.init(id: intakeAttachmentID)],
+                    skippedCount: 0,
+                    jobId: jobID
+                )
+            )
+        ) {
+            $0.attachmentIntake.jobs[jobID] = nil
+            $0.draftSession.drafts[.existing(conversationA)] = .init(
+                text: "draft a",
+                attachments: [.init(id: attachmentA), .init(id: intakeAttachmentID)]
+            )
+            $0.draftSession.drafts[.existing(conversationB)] = .init(
+                text: "draft b",
+                attachments: [.init(id: attachmentB)]
+            )
+            $0.conversation.presentedError = nil
+        }
+    }
 }

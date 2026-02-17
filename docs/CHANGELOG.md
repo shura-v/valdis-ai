@@ -1,3 +1,9 @@
+## 2026-02-18 02:08 – Switch-conversation edit/intake lifecycle coverage
+- Added regression coverage for intake completion after conversation switch to ensure results apply to the initiating draft key.
+- Confirmed cross-conversation edit submit/cancel routing invariants with targeted edit and draft-session tests.
+- Marked Phase 5 checklist item complete in `docs/tasks/images.md`:
+  - `Проверить сценарии switch conversation во время edit/intake`
+
 ## 2026-02-18 02:02 – Draft/edit cancel cleanup split
 - Split attachment cleanup semantics for cancel paths in `ChatRootFeature`:
   - new draft cancel deletes all added attachments
