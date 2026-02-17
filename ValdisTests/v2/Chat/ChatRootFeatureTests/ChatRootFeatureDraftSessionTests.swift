@@ -197,14 +197,20 @@ final class ChatRootFeatureDraftSessionTests: XCTestCase {
             attachments: [.init(id: attachmentID)]
         )
         draftSession.shouldClearNewDraftOnAccept = true
+        let sendRequestID = UUID()
 
-        draftSession.stagePendingSendCleanupForCurrentDraft()
+        draftSession.stagePendingSendCleanupForCurrentDraft(
+            sendRequestId: sendRequestID,
+            reboundIntakeJobIDs: []
+        )
 
         XCTAssertEqual(
             draftSession.pendingSendCleanup,
             .init(
+                sendRequestId: sendRequestID,
                 draftKey: .newConversation,
                 attachmentIDs: [attachmentID],
+                reboundIntakeJobIDs: [],
                 shouldClearNewDraftOnAccept: true
             )
         )
@@ -275,12 +281,15 @@ final class ChatRootFeatureDraftSessionTests: XCTestCase {
 
     func testSessionErrorConsumesPendingSendCleanup() async {
         let attachmentID = UUID()
+        let sendRequestID = UUID()
         let deletedIDs = LockIsolated<[UUID]>([])
 
         var initialState = ChatRootFeature.State()
         initialState.draftSession.pendingSendCleanup = .init(
+            sendRequestId: sendRequestID,
             draftKey: .newConversation,
             attachmentIDs: [attachmentID],
+            reboundIntakeJobIDs: [],
             shouldClearNewDraftOnAccept: false
         )
 
@@ -315,5 +324,51 @@ final class ChatRootFeatureDraftSessionTests: XCTestCase {
 
         await store.finish()
         XCTAssertEqual(deletedIDs.withValue { $0 }, [attachmentID])
+    }
+
+    func testIntakeCompletionReboundToSendOwnerAppendsPendingCleanup() async {
+        let existingAttachmentID = UUID()
+        let intakeAttachmentID = UUID()
+        let sendRequestID = UUID()
+        let intakeJobID = UUID()
+
+        var initialState = ChatRootFeature.State()
+        initialState.draftSession.pendingSendCleanup = .init(
+            sendRequestId: sendRequestID,
+            draftKey: .newConversation,
+            attachmentIDs: [existingAttachmentID],
+            reboundIntakeJobIDs: [intakeJobID],
+            shouldClearNewDraftOnAccept: false
+        )
+        initialState.attachmentIntake.jobs[intakeJobID] = .init(
+            owner: .sendWorkItem(sendRequestID),
+            conversationIdAtStart: nil,
+            phase: .running,
+            source: .gallery,
+            error: ""
+        )
+
+        let store = makeChatRootFeatureTestStore(initialState: initialState)
+
+        await store.send(
+            ._attachmentIntakeCompleted(
+                .init(
+                    source: .gallery,
+                    added: [.init(id: intakeAttachmentID)],
+                    skippedCount: 0,
+                    jobId: intakeJobID
+                )
+            )
+        ) {
+            $0.attachmentIntake.jobs[intakeJobID] = nil
+            $0.draftSession.pendingSendCleanup = .init(
+                sendRequestId: sendRequestID,
+                draftKey: .newConversation,
+                attachmentIDs: [existingAttachmentID, intakeAttachmentID],
+                reboundIntakeJobIDs: [intakeJobID],
+                shouldClearNewDraftOnAccept: false
+            )
+            $0.conversation.presentedError = nil
+        }
     }
 }

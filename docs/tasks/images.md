@@ -198,7 +198,7 @@
 
 - [x] Расширить текущий `AttachmentIntakeFeature.State` в root: хранить owner per job (`jobId -> ownerRef`, где ownerRef = `draft` или `sendWorkItem/tempMessage`) и progress/error, вместо неявной привязки к `activeDraftKey`.
 - [x] Хранить owner map per job в root-state отдельно от draft UI state; owner map должен жить дольше очистки draft UI до completion/cleanup соответствующих jobs.
-- [ ] Имплементировать ownership в root строго по блоку `Send ownership invariant (approved)` выше (start in draft -> send snapshot/rebind -> completion lands by bound owner).
+- [x] Имплементировать ownership в root строго по блоку `Send ownership invariant (approved)` выше (start in draft -> send snapshot/rebind -> completion lands by bound owner).
 - [ ] Ввести root-level FIFO очередь `SendWorkItem` (per-send ownership), вместо single-slot cleanup, в соответствии с `Send ownership invariant (approved)`.
   - Каждый item хранит связку `sendRequestId + tempMessageId + conversationId + ownedDraftAttachmentIds`.
   - `sendRequestId` используем как correlation id для provider callbacks и cleanup-маршрутизации.

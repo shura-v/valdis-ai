@@ -7,8 +7,10 @@ extension ChatRootFeature {
         @ObservableState
         struct State: Equatable {
             struct PendingSendCleanup: Equatable {
+                var sendRequestId: UUID
                 var draftKey: ChatDraftKey
                 var attachmentIDs: [UUID]
+                var reboundIntakeJobIDs: [UUID]
                 var shouldClearNewDraftOnAccept: Bool
             }
 
@@ -135,11 +137,16 @@ extension ChatRootFeature.DraftSessionFeature.State {
         drafts.removeValue(forKey: key)
     }
 
-    mutating func stagePendingSendCleanupForCurrentDraft() {
+    mutating func stagePendingSendCleanupForCurrentDraft(
+        sendRequestId: UUID,
+        reboundIntakeJobIDs: [UUID]
+    ) {
         let draftKey = activeDraftKey
         let cleanup = PendingSendCleanup(
+            sendRequestId: sendRequestId,
             draftKey: draftKey,
             attachmentIDs: currentComposerDraft.attachments.map(\.id),
+            reboundIntakeJobIDs: reboundIntakeJobIDs,
             shouldClearNewDraftOnAccept: shouldClearNewDraftOnAccept
         )
         pendingSendCleanup = cleanup
@@ -154,5 +161,18 @@ extension ChatRootFeature.DraftSessionFeature.State {
         guard let pendingSendCleanup else { return [] }
         self.pendingSendCleanup = nil
         return pendingSendCleanup.attachmentIDs
+    }
+
+    mutating func appendPendingSendCleanupAttachments(
+        sendRequestId: UUID,
+        attachmentIDs: [UUID]
+    ) -> Bool {
+        guard attachmentIDs.isEmpty == false else { return true }
+        guard var pending = pendingSendCleanup, pending.sendRequestId == sendRequestId else {
+            return false
+        }
+        pending.attachmentIDs.append(contentsOf: attachmentIDs)
+        pendingSendCleanup = pending
+        return true
     }
 }
