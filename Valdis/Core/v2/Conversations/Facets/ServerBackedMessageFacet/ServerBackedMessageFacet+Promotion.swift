@@ -201,17 +201,6 @@ extension ServerBackedMessageFacet {
                 ]
             )
         }
-        do {
-            try await tempHistory.deleteConversation(event.conversationID)
-        } catch {
-            logger.warning(
-                "Failed to delete temp conversation history",
-                metadata: [
-                    "conversationId": .string(event.conversationID.uuidString),
-                    "error": .string(String(describing: error))
-                ]
-            )
-        }
     }
 
     internal func importConversation(_ dto: ConversationDTO) async {

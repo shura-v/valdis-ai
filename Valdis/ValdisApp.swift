@@ -626,8 +626,10 @@ struct RealValdisApp: App {
             for x in attachments { context.delete(x) }
             for x in try context.fetch(FetchDescriptor<TempMessage>()) { context.delete(x) }
             for x in try context.fetch(FetchDescriptor<Conversation>()) { context.delete(x) }
-            for x in try context.fetch(FetchDescriptor<TempConversation>()) { context.delete(x) }
             for x in try context.fetch(FetchDescriptor<HistoryState>()) { context.delete(x) }
+            // Legacy cleanup guard for pre-backfill V4 stores.
+            // Keep while TempConversation is still present in schema; remove with V5 model drop.
+            for x in try context.fetch(FetchDescriptor<TempConversation>()) { context.delete(x) }
             try context.save()
         } catch {
             assertionFailure("--reset-history failed: \(error)")

@@ -111,8 +111,6 @@ struct ChatConversationView: View {
     var content: some View {
         List {
             ForEach(messages, id: \.id) { message in
-                let isFirst = message.id == messages.first?.id
-
                 ChatMessageRowView(
                     message: message,
                     isSpeaking: isSpeaking(message.id),
@@ -126,9 +124,9 @@ struct ChatConversationView: View {
                 .id(message.id)
                 .rowChrome(scrollbarWidth: latestMetrics.scrollbarWidth)
                 #if os(iOS)
-                    .listRowInsets(.init(top: isFirst ? 16 : 0, leading: 16, bottom: 16, trailing: 8))
+                    .listRowInsets(.init(top: 0, leading: 16, bottom: 16, trailing: 8))
                 #else
-                    .listRowInsets(.init(top: isFirst ? 16 : 2, leading: 0, bottom: 2, trailing: 0))
+                    .listRowInsets(.init(top: 2, leading: 0, bottom: 2, trailing: 0))
                 #endif
             }
 

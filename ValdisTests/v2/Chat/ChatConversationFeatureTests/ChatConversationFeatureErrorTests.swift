@@ -201,16 +201,12 @@ final class ChatConversationFeatureErrorTests: XCTestCase {
         )
 
         let tempHistory = StorageTempHistoryClient(
-            createConversation: { _ in },
             createMessage: { _ in },
-            promoteConversation: { _, _ in },
             promoteMessage: { _, _ in MessagePromotionResult(promotedMessageIDs: [], cursor: MessagePromotionCursor(), didAdvanceCursor: false) },
             hasPendingMessages: { _ in true },
             pendingMessages: { _ in [tempMessage] },
             markMessagesAcknowledged: { _ in },
-            deleteConversation: { _ in },
             deleteMessage: { _ in },
-            conversationSnapshot: { _ in nil }
         )
 
         let storageClient = StorageClient(

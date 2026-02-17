@@ -36,9 +36,7 @@ final class HistorySyncPromotionTests: XCTestCase {
         let pending = LockIsolated([pendingTemp])
 
         let tempHistory = StorageTempHistoryClient(
-            createConversation: { _ in },
             createMessage: { _ in },
-            promoteConversation: { _, _ in },
             promoteMessage: { temp, durable in
                 promoted.withValue { $0.append(durable.id) }
                 pending.withValue { snapshots in
@@ -57,9 +55,7 @@ final class HistorySyncPromotionTests: XCTestCase {
                 }
             },
             markMessagesAcknowledged: { _ in },
-            deleteConversation: { _ in },
             deleteMessage: { _ in },
-            conversationSnapshot: { _ in nil }
         )
 
         var messagesClient = MessagesClient.testValue

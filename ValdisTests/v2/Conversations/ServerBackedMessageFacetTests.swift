@@ -35,9 +35,6 @@ final class ServerBackedMessageFacetTests: XCTestCase {
         XCTAssertNotNil(durable)
         XCTAssertEqual(durable?.state, .idle)
 
-        let tempConversations = try await storage.tempConversations.listOrderedByActivity()
-        XCTAssertFalse(tempConversations.contains { $0.id == conversationID })
-
         let tempMessage = try await fetchTempMessage(id: messageID, storage: storage)
         XCTAssertEqual(tempMessage?.id, messageID)
         XCTAssertEqual(tempMessage?.text, "Hello")
