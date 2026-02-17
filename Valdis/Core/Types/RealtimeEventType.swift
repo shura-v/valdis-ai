@@ -163,17 +163,25 @@ struct ConversationItemsCreateEvent: RealtimeEvent {
     struct Item: Codable, Equatable, Sendable {
         let text: String
         let id: UUID
+        let attachmentIDs: [UUID]
 
-        init(text: String, id: UUID, kind: MessageKind = .chat) {
+        init(
+            text: String,
+            id: UUID,
+            kind: MessageKind = .chat,
+            attachmentIDs: [UUID] = []
+        ) {
             self.text = text
             self.id = id
             self.kind = kind
+            self.attachmentIDs = attachmentIDs
         }
 
         private enum CodingKeys: String, CodingKey {
             case text
             case id
             case kind
+            case attachmentIDs = "attachment_ids"
         }
 
         init(from decoder: Decoder) throws {
@@ -181,6 +189,7 @@ struct ConversationItemsCreateEvent: RealtimeEvent {
             self.text = try container.decode(String.self, forKey: .text)
             self.id = try container.decode(UUID.self, forKey: .id)
             self.kind = try container.decodeIfPresent(MessageKind.self, forKey: .kind) ?? .chat
+            self.attachmentIDs = try container.decodeIfPresent([UUID].self, forKey: .attachmentIDs) ?? []
         }
 
         func encode(to encoder: Encoder) throws {
@@ -188,6 +197,7 @@ struct ConversationItemsCreateEvent: RealtimeEvent {
             try container.encode(text, forKey: .text)
             try container.encode(id, forKey: .id)
             try container.encode(kind, forKey: .kind)
+            try container.encode(attachmentIDs, forKey: .attachmentIDs)
         }
 
         let kind: MessageKind
@@ -718,6 +728,7 @@ struct MessageDTO: Codable, Equatable, Sendable {
         case role
         case kind
         case text
+        case attachment_ids
         case created_at
         case updated_at
     }
@@ -729,6 +740,7 @@ struct MessageDTO: Codable, Equatable, Sendable {
     let role: MessageRole
     let kind: MessageKind
     let text: String
+    let attachment_ids: [UUID]
     let created_at: Date
     let updated_at: Date
 
@@ -740,6 +752,7 @@ struct MessageDTO: Codable, Equatable, Sendable {
         role: MessageRole,
         kind: MessageKind = .chat,
         text: String,
+        attachment_ids: [UUID] = [],
         created_at: Date,
         updated_at: Date
     ) {
@@ -750,6 +763,7 @@ struct MessageDTO: Codable, Equatable, Sendable {
         self.role = role
         self.kind = kind
         self.text = text
+        self.attachment_ids = attachment_ids
         self.created_at = created_at
         self.updated_at = updated_at
     }
@@ -763,6 +777,7 @@ struct MessageDTO: Codable, Equatable, Sendable {
         self.role = try container.decode(MessageRole.self, forKey: .role)
         self.kind = try container.decodeIfPresent(MessageKind.self, forKey: .kind) ?? .chat
         self.text = try container.decode(String.self, forKey: .text)
+        self.attachment_ids = try container.decodeIfPresent([UUID].self, forKey: .attachment_ids) ?? []
         self.created_at = try container.decode(Date.self, forKey: .created_at)
         self.updated_at = try container.decode(Date.self, forKey: .updated_at)
     }
@@ -776,6 +791,7 @@ struct MessageDTO: Codable, Equatable, Sendable {
         try container.encode(role, forKey: .role)
         try container.encode(kind, forKey: .kind)
         try container.encode(text, forKey: .text)
+        try container.encode(attachment_ids, forKey: .attachment_ids)
         try container.encode(created_at, forKey: .created_at)
         try container.encode(updated_at, forKey: .updated_at)
     }
@@ -789,6 +805,7 @@ struct MessageDTO: Codable, Equatable, Sendable {
             role: snapshot.role,
             kind: snapshot.kind,
             text: snapshot.text,
+            attachment_ids: snapshot.attachmentIDs,
             created_at: snapshot.createdAt,
             updated_at: snapshot.updatedAt
         )
@@ -804,7 +821,8 @@ struct MessageDTO: Codable, Equatable, Sendable {
             kind: kind,
             text: text,
             createdAt: created_at,
-            updatedAt: updated_at
+            updatedAt: updated_at,
+            attachmentIDs: attachment_ids
         )
     }
 }

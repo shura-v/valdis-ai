@@ -37,6 +37,8 @@ struct ChatConversationFeature {
         var historyPhase: HistoryPhase
         var sessionState: SessionState?
         var sendValidationState: SendValidationState
+        var pendingSendAttachmentIDs: [UUID]
+        var pendingSendCleanupAttachmentIDs: [UUID]
         var editingMessageId: UUID?
         var conversationState: ConversationState
 
@@ -53,6 +55,8 @@ struct ChatConversationFeature {
             historyPhase: HistoryPhase = .idle,
             sessionState: SessionState? = nil,
             sendValidationState: SendValidationState = .idle,
+            pendingSendAttachmentIDs: [UUID] = [],
+            pendingSendCleanupAttachmentIDs: [UUID] = [],
             editingMessageId: UUID? = nil,
             conversationState: ConversationState = .idle
         ) {
@@ -75,6 +79,8 @@ struct ChatConversationFeature {
             self.historyPhase = historyPhase
             self.sessionState = sessionState
             self.sendValidationState = sendValidationState
+            self.pendingSendAttachmentIDs = pendingSendAttachmentIDs
+            self.pendingSendCleanupAttachmentIDs = pendingSendCleanupAttachmentIDs
             self.editingMessageId = editingMessageId
             self.conversationState = conversationState
         }

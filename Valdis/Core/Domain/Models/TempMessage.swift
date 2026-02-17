@@ -18,6 +18,7 @@ final class TempMessage {
     var createdAt: Date = Date()
     var updatedAt: Date = Date()
     var isAcknowledged: Bool = false
+    var attachmentIDsJSON: Data = Data()
     var metadataJSON: Data = Data()
 
     var role: MessageRole {
@@ -30,6 +31,16 @@ final class TempMessage {
         set { originRaw = newValue.rawValue }
     }
 
+    var attachmentIDs: [UUID] {
+        get {
+            guard attachmentIDsJSON.isEmpty == false else { return [] }
+            return (try? JSONDecoder().decode([UUID].self, from: attachmentIDsJSON)) ?? []
+        }
+        set {
+            attachmentIDsJSON = (try? JSONEncoder().encode(newValue)) ?? Data()
+        }
+    }
+
     init(
         id: UUID = UUID(),
         conversationId: UUID,
@@ -38,7 +49,8 @@ final class TempMessage {
         text: String,
         createdAt: Date,
         updatedAt: Date,
-        isAcknowledged: Bool = false
+        isAcknowledged: Bool = false,
+        attachmentIDs: [UUID] = []
     ) {
         self.id = id
         self.conversationId = conversationId
@@ -48,6 +60,7 @@ final class TempMessage {
         self.createdAt = createdAt
         self.updatedAt = updatedAt
         self.isAcknowledged = isAcknowledged
+        self.attachmentIDs = attachmentIDs
     }
 }
 
@@ -62,7 +75,8 @@ extension TempMessage {
             text: text,
             createdAt: createdAt,
             updatedAt: updatedAt,
-            isAcknowledged: isAcknowledged
+            isAcknowledged: isAcknowledged,
+            attachmentIDs: attachmentIDs
         )
     }
 }
@@ -76,6 +90,7 @@ struct TempMessageSnapshot: Sendable, Identifiable, Equatable {
     let createdAt: Date
     let updatedAt: Date
     let isAcknowledged: Bool
+    let attachmentIDs: [UUID]
 
     init(
         id: UUID,
@@ -85,7 +100,8 @@ struct TempMessageSnapshot: Sendable, Identifiable, Equatable {
         text: String,
         createdAt: Date,
         updatedAt: Date,
-        isAcknowledged: Bool = false
+        isAcknowledged: Bool = false,
+        attachmentIDs: [UUID] = []
     ) {
         self.id = id
         self.conversationId = conversationId
@@ -95,6 +111,7 @@ struct TempMessageSnapshot: Sendable, Identifiable, Equatable {
         self.createdAt = createdAt
         self.updatedAt = updatedAt
         self.isAcknowledged = isAcknowledged
+        self.attachmentIDs = attachmentIDs
     }
 }
 
@@ -110,7 +127,8 @@ extension TempMessageSnapshot {
             text: text,
             createdAt: createdAt,
             updatedAt: updatedAt,
-            isAcknowledged: isAcknowledged
+            isAcknowledged: isAcknowledged,
+            attachmentIDs: attachmentIDs
         )
     }
 
@@ -128,8 +146,8 @@ extension TempMessageSnapshot {
             origin: origin,
             text: text,
             createdAt: createdAt,
-            updatedAt: updatedAt
+            updatedAt: updatedAt,
+            attachmentIDs: attachmentIDs
         )
     }
 }
-

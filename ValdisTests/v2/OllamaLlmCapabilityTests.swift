@@ -395,6 +395,7 @@ final class OllamaLlmCapabilityTests: XCTestCase {
                     return (stream, response)
                 }
             ),
+            conversations: .testValue,
             transportFactory: TransportFactory(http: { _ in StubRestConnection() })
         )
 
@@ -412,6 +413,7 @@ final class OllamaLlmCapabilityTests: XCTestCase {
         )
 
         let factory = LlmCapabilityFactory.live(
+            conversations: .testValue,
             transportFactory: TransportFactory(serverBackedRemote: { _ in StubWebSocketConnection() })
         )
 

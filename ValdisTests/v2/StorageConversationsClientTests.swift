@@ -2,7 +2,7 @@ import XCTest
 @testable import Valdis
 
 final class StorageConversationsClientTests: XCTestCase {
-    func testListOrderedByActivityMergesTempAndDurable() async throws {
+    func testListOrderedByActivityReturnsDurableOnly() async throws {
         let storage = try Storage.makeInMemoryTestStorage()
         let storageClient = StorageClient.live(storage: storage)
 
@@ -29,12 +29,11 @@ final class StorageConversationsClientTests: XCTestCase {
         try await storage.tempConversations.create(temp)
 
         let snapshots = try await storageClient.conversations.listOrderedByActivity()
-        XCTAssertEqual(snapshots.count, 2)
-        XCTAssertEqual(snapshots[0].id, temp.id)
-        XCTAssertEqual(snapshots[1].id, durable.id)
+        XCTAssertEqual(snapshots.count, 1)
+        XCTAssertEqual(snapshots[0].id, durable.id)
     }
 
-    func testListOrderedByActivityDeduplicatesByLastActivityAndIdentifier() async throws {
+    func testListOrderedByActivityIgnoresTempDuplicates() async throws {
         let storage = try Storage.makeInMemoryTestStorage()
         let storageClient = StorageClient.live(storage: storage)
 
@@ -65,7 +64,7 @@ final class StorageConversationsClientTests: XCTestCase {
         XCTAssertEqual(snapshots.first?.title, durable.title)
     }
 
-    func testListOrderedByActivityPrefersNewerSnapshotForDuplicateIdentifiers() async throws {
+    func testListOrderedByActivityPrefersDurableForDuplicateIdentifiers() async throws {
         let storage = try Storage.makeInMemoryTestStorage()
         let storageClient = StorageClient.live(storage: storage)
 
@@ -95,7 +94,7 @@ final class StorageConversationsClientTests: XCTestCase {
 
         let snapshots = try await storageClient.conversations.listOrderedByActivity()
         XCTAssertEqual(snapshots.map(\.id), [identifier])
-        XCTAssertEqual(snapshots.first?.title, temp.title)
-        XCTAssertEqual(snapshots.first?.lastActivityAt, tempLastActivity)
+        XCTAssertEqual(snapshots.first?.title, durable.title)
+        XCTAssertEqual(snapshots.first?.lastActivityAt, durableLastActivity)
     }
 }
