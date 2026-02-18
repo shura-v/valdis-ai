@@ -158,7 +158,7 @@
 
 ### Phase 6 — Processing and preview UX
 
-- [ ] Довести normalizer/encoder pipeline до финального контракта (orientation/sRGB/limits).
+- [x] Довести normalizer/encoder pipeline до финального контракта (orientation/sRGB/limits).
 - [ ] Финализировать thumbnail strip UX (remove/preview/error states).
 - [ ] Проверить runtime memory policy preview (без raw bytes в draft state).
 
