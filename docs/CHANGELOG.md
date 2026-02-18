@@ -1,3 +1,12 @@
+## 2026-02-18 21:01 – Quick Look thumbnails, image subdirectory storage, and multimodal notes
+- Replaced composer strip `AsyncImage` thumbnails with `AttachmentThumbnailView` based on `QuickLookThumbnailing`.
+- Added image-first thumbnail strategy: `ImageIO` downsample is prioritized for `.image`, with Quick Look fallback and a safe placeholder on failure.
+- Moved heavy thumbnail decode off the main actor while keeping UI state updates on the main actor.
+- Updated preview sheet visuals: adaptive light/dark background and neutral gray close/error icon styling.
+- Started storing newly ingested image attachments under `Application Support/Attachments/images` (relative paths now prefixed with `images/`), preparing directory layout for future attachment kinds.
+- Added research note `docs/research/multimodal.md` (Ollama/OpenAI-compatible/Claude multimodal payload mapping overview).
+- Added task breakdown `docs/tasks/images-inference.md` for upcoming image inference and iOS↔macOS sync work.
+
 ## 2026-02-18 18:23 – Intake overflow cleanup and safe preview mapping
 - Fixed intake completion clamp path to clean up overflow attachments that were persisted before draft-level max-count enforcement, preventing orphaned files/rows.
 - Made composer preview item mapping resilient to duplicate attachment IDs by replacing the trapping dictionary initializer with a non-trapping merge strategy.

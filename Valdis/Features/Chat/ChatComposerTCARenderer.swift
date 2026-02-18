@@ -204,7 +204,8 @@ struct ChatComposerTCARenderer: View {
             }
             return ComposerAttachmentPreviewItem(
                 id: id,
-                url: rootURL.appendingPathComponent(attachment.originalRelativePath, isDirectory: false)
+                url: rootURL.appendingPathComponent(attachment.originalRelativePath, isDirectory: false),
+                kind: attachment.kind
             )
         }
     }
