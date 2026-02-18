@@ -1,3 +1,9 @@
+## 2026-02-18 12:54 – Edit attachment payload flow without transient reducer state
+- Removed transient `pendingEditAttachmentIDs` state from `ChatConversationFeature`.
+- Migrated edit submit/validation actions to carry attachment IDs in payloads (`submitEdit(text:attachmentIDs:)` and `_editValidated(text:attachmentIDs:)`).
+- Updated composer edit submit wiring to pass current draft attachment IDs directly.
+- Updated root/edit tests to assert the new payload-driven contract and removed expectations tied to the deleted transient field.
+
 ## 2026-02-18 05:32 – Validation-time draft freeze and edit snapshot key fix
 - Fixed edit submit snapshot sourcing in root reducer to always read the editing conversation draft (`editingMessage.conversationId`) instead of the active draft.
 - Added validation-time draft mutation lock (`sendValidationState == .validating` or `editSubmissionPhase == .validating`) and enforced it in root reducer for text/attachment draft mutations.
