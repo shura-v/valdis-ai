@@ -270,7 +270,8 @@ internal extension ChatComposerView {
     }
 
     var isMainButtonDisabled: Bool {
-        (isEditing && text.isEmpty) || isAudioStarting || isAudioStopping
+        (isEditing && text.isEmpty) || isAudioStarting || isAudioStopping ||
+            (isAttachmentIntakeInFlight && mainButtonMode == .send)
     }
 
     var isMainButtonBusy: Bool {

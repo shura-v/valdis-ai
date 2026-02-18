@@ -1,3 +1,11 @@
+## 2026-02-18 02:26 – Edit attachment persistence and schema consolidation
+- Fixed edit flow to persist attachment IDs end-to-end (UI begin-edit payload, root snapshot, local/server-backed edit requests, realtime update event payload).
+- Added compatibility decoding for `conversation.item.update.request` attachment IDs when older payloads omit the field.
+- Updated local edit persistence to write attachment IDs alongside edited text.
+- Expanded edit-related tests to assert attachment propagation and updated begin-edit action signatures.
+- Removed redundant `AppSchemaV4` and `V3 -> V4` migration stage; schema chain is now `V1 -> V2 -> V3`.
+- Updated legacy reset-history comment to remove outdated `V4` reference.
+
 ## 2026-02-18 02:08 – Switch-conversation edit/intake lifecycle coverage
 - Added regression coverage for intake completion after conversation switch to ensure results apply to the initiating draft key.
 - Confirmed cross-conversation edit submit/cancel routing invariants with targeted edit and draft-session tests.

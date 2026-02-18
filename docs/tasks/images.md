@@ -153,6 +153,8 @@
 - [x] Edit cancel: delete only `(current - initial)`.
 - [x] Finish new/edit: корректный перенос ids + no-return-to-draft.
 - [x] Проверить сценарии switch conversation во время edit/intake.
+- [x] Text submit при `intake in-flight`: блокировать submit (`sendText`/`submitEdit`) до завершения intake; после завершения intake submit доступен без мутации/сброса активного draft state (в зависимости от кейса: new draft или edit draft).
+- [x] STT autosubmit при `intake in-flight`: буферизовать autosubmit, сразу включать `audio.isSuppressed`, отправлять буфер только после завершения intake (исключить второй autosubmit в окне overlap).
 
 ### Phase 6 — Processing and preview UX
 

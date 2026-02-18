@@ -268,7 +268,14 @@ final class ChatRootFeatureDraftSessionTests: XCTestCase {
         let store = makeChatRootFeatureTestStore(initialState: initialState)
 
         await store.send(
-            .conversation(.beginEdit(messageId: messageID, draftBackup: "before", draft: "editing"))
+            .conversation(
+                .beginEdit(
+                    messageId: messageID,
+                    draftBackup: "before",
+                    draft: "editing",
+                    attachmentIDs: []
+                )
+            )
         ) {
             $0.conversation.editingMessage = .init(
                 conversationId: conversationID,
@@ -347,7 +354,14 @@ final class ChatRootFeatureDraftSessionTests: XCTestCase {
         store.exhaustivity = .off
 
         await store.send(
-            .conversation(.beginEdit(messageId: newMessageID, draftBackup: "ignored", draft: "editing new"))
+            .conversation(
+                .beginEdit(
+                    messageId: newMessageID,
+                    draftBackup: "ignored",
+                    draft: "editing new",
+                    attachmentIDs: []
+                )
+            )
         ) {
             $0.conversation.editingMessage = .init(
                 conversationId: conversationID,
@@ -396,7 +410,14 @@ final class ChatRootFeatureDraftSessionTests: XCTestCase {
         let store = makeChatRootFeatureTestStore(initialState: initialState)
 
         await store.send(
-            .conversation(.beginEdit(messageId: messageB, draftBackup: "", draft: "editing b"))
+            .conversation(
+                .beginEdit(
+                    messageId: messageB,
+                    draftBackup: "",
+                    draft: "editing b",
+                    attachmentIDs: []
+                )
+            )
         ) {
             $0.conversation.editingMessage = .init(
                 conversationId: conversationB,
@@ -788,7 +809,14 @@ final class ChatRootFeatureDraftSessionTests: XCTestCase {
         let store = makeChatRootFeatureTestStore(initialState: initialState)
 
         await store.send(
-            .conversation(.beginEdit(messageId: UUID(), draftBackup: "backup", draft: "edit"))
+            .conversation(
+                .beginEdit(
+                    messageId: UUID(),
+                    draftBackup: "backup",
+                    draft: "edit",
+                    attachmentIDs: []
+                )
+            )
         )
 
         XCTAssertEqual(

@@ -5,6 +5,10 @@ import Logging
 @Reducer
 struct ChatRootFeature {
     static let logger = Logger(label: "Chat.RootFeature")
+    struct PendingAudioAutosubmit: Equatable {
+        var text: String
+        var conversationId: UUID?
+    }
 
     @ObservableState
     struct State: Equatable {
@@ -20,6 +24,7 @@ struct ChatRootFeature {
         var speech = ChatSpeechFeature.State()
         var draftSession = DraftSessionFeature.State()
         var attachmentIntake = AttachmentIntakeFeature.State()
+        var pendingAudioAutosubmit: PendingAudioAutosubmit?
         var surface: ChatSurface = .messages
         var isAvatarSurfaceActive = false
         var wasStreaming = false
@@ -33,6 +38,7 @@ struct ChatRootFeature {
             speech: ChatSpeechFeature.State = .init(),
             draftSession: DraftSessionFeature.State = .init(),
             attachmentIntake: AttachmentIntakeFeature.State = .init(),
+            pendingAudioAutosubmit: PendingAudioAutosubmit? = nil,
             surface: ChatSurface = .messages,
             isAvatarSurfaceActive: Bool = false,
             wasStreaming: Bool = false
@@ -46,6 +52,7 @@ struct ChatRootFeature {
             self.speech = speech
             self.draftSession = draftSession
             self.attachmentIntake = attachmentIntake
+            self.pendingAudioAutosubmit = pendingAudioAutosubmit
             self.surface = surface
             self.isAvatarSurfaceActive = isAvatarSurfaceActive
             self.wasStreaming = wasStreaming

@@ -119,6 +119,7 @@ struct ServerBackedMessageEditRequest: Sendable, Equatable {
     var conversationID: UUID
     var messageID: UUID
     var text: String
+    var attachmentIDs: [UUID]
     var requestID: UUID
     var createResponse: ConversationItemsCreateEvent.ResponseEnvelope?
 
@@ -126,12 +127,14 @@ struct ServerBackedMessageEditRequest: Sendable, Equatable {
         conversationID: UUID,
         messageID: UUID,
         text: String,
+        attachmentIDs: [UUID] = [],
         requestID: UUID,
         createResponse: ConversationItemsCreateEvent.ResponseEnvelope?
     ) {
         self.conversationID = conversationID
         self.messageID = messageID
         self.text = text
+        self.attachmentIDs = attachmentIDs
         self.requestID = requestID
         self.createResponse = createResponse
     }

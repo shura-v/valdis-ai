@@ -345,6 +345,7 @@ final class RealtimeRoutes: @unchecked Sendable {
             conversationID: conversationId,
             messageID: messageId,
             text: trimmedText,
+            attachmentIDs: event.attachment_ids,
             requestID: requestId
         )
         do {

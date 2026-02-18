@@ -285,11 +285,60 @@ struct ConversationItemsCreateEvent: RealtimeEvent {
 struct ConversationItemUpdateRequestEvent: RealtimeEvent {
     static let eventType = RealtimeEventType.conversationItemUpdateRequest
 
+    private enum CodingKeys: String, CodingKey {
+        case request_id
+        case conversation_id
+        case message_id
+        case text
+        case attachment_ids
+        case create_response
+    }
+
     let request_id: UUID
     let conversation_id: UUID
     let message_id: UUID
     let text: String
+    let attachment_ids: [UUID]?
     let create_response: ConversationItemsCreateEvent.ResponseEnvelope?
+
+    init(
+        request_id: UUID,
+        conversation_id: UUID,
+        message_id: UUID,
+        text: String,
+        attachment_ids: [UUID]? = nil,
+        create_response: ConversationItemsCreateEvent.ResponseEnvelope?
+    ) {
+        self.request_id = request_id
+        self.conversation_id = conversation_id
+        self.message_id = message_id
+        self.text = text
+        self.attachment_ids = attachment_ids
+        self.create_response = create_response
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.request_id = try container.decode(UUID.self, forKey: .request_id)
+        self.conversation_id = try container.decode(UUID.self, forKey: .conversation_id)
+        self.message_id = try container.decode(UUID.self, forKey: .message_id)
+        self.text = try container.decode(String.self, forKey: .text)
+        self.attachment_ids = try container.decodeIfPresent([UUID].self, forKey: .attachment_ids)
+        self.create_response = try container.decodeIfPresent(
+            ConversationItemsCreateEvent.ResponseEnvelope.self,
+            forKey: .create_response
+        )
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(request_id, forKey: .request_id)
+        try container.encode(conversation_id, forKey: .conversation_id)
+        try container.encode(message_id, forKey: .message_id)
+        try container.encode(text, forKey: .text)
+        try container.encodeIfPresent(attachment_ids, forKey: .attachment_ids)
+        try container.encodeIfPresent(create_response, forKey: .create_response)
+    }
 }
 
 struct ConversationResponseCreateEvent: RealtimeEvent {
