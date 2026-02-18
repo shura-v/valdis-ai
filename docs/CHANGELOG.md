@@ -1,3 +1,9 @@
+## 2026-02-19 01:07 – Images inference transport direction and execution order
+- Updated `docs/tasks/images-inference.md` with an explicit transport invariant: keep realtime events on WebSocket (`/api/v1/realtime`) and move image binary transfer for inference to dedicated Vapor REST routes (`/api/v1/...`).
+- Added incremental execution order: prioritize local image inference scope first, then implement server-backed parity and iOS↔macOS sync.
+- Added a concrete server-backed REST upload draft (`POST /api/v1/attachments/upload`) with multipart fields, idempotency key (`attachment_id`, `sha256`), conflict behavior, and response contract.
+- Documented sync validation/error contract for upload (`size/hash` checks, partial transfer handling, nested `AppError` mapping, lifecycle-only cleanup policy).
+
 ## 2026-02-18 21:01 – Quick Look thumbnails, image subdirectory storage, and multimodal notes
 - Replaced composer strip `AsyncImage` thumbnails with `AttachmentThumbnailView` based on `QuickLookThumbnailing`.
 - Added image-first thumbnail strategy: `ImageIO` downsample is prioritized for `.image`, with Quick Look fallback and a safe placeholder on failure.

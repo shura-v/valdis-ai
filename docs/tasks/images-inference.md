@@ -7,6 +7,12 @@
 - Этот файл фиксирует отдельный план для image inference + server-backed parity + iOS↔macOS file sync.
 - Текущий `docs/tasks/images.md` остаётся источником правды по intake/preview/lifecycle.
 - В этом файле описан и подготовительный UI-шаг (Phase 0), и дальнейший inference/sync контракт.
+- Транспортный инвариант для этой задачи: realtime события остаются в WebSocket (`/api/v1/realtime`), передача image binary для inference идёт через отдельные Vapor REST routes (`/api/v1/...`), без binary payload в WS.
+
+## Execution order (incremental)
+
+- Сначала закрываем local image inference path (Phase 1 + Phase 2) как отдельный минимальный инкремент.
+- После этого подключаем server-backed parity и iOS↔macOS sync (Phase 3 + Phase 4) на REST upload контракте.
 
 ## Phase 0 — Message UI strip (no inference wiring)
 
@@ -35,10 +41,19 @@
 
 ### 3. Server-backed parity
 
-- [ ] Зафиксировать transport-контракт передачи image payload между iOS и Mac.
+- [ ] Зафиксировать transport-контракт: WS остаётся для realtime событий, image payload между iOS и Mac передаётся через REST upload endpoint.
 - [ ] Реализовать ingest image payload на Mac с привязкой к тем же `Attachment` сущностям.
 - [ ] Обеспечить одинаковое построение image context для local и server-backed (единый контракт/ожидания).
 - [ ] Подтвердить parity promotion (`TempMessage -> Message`) без потери `attachmentIds` и image references.
+
+Черновик transport-контракта (server-backed):
+- REST upload endpoint: `POST /api/v1/attachments/upload` (Vapor HTTP route, вне `/api/v1/realtime`).
+- Request: `multipart/form-data` с полями `attachment_id` (UUID), `sha256` (hex), `size` (bytes), `mime`, `file` (binary).
+- Response (`200`): `attachment_id`, `sha256`, `size`, `mime`, `status` (`stored` | `already_present`).
+- Идемпотентность: ключ `(attachment_id, sha256)`. Повтор с тем же ключом возвращает `already_present`, без дублирования записи.
+- Конфликт: если `attachment_id` уже существует с другим `sha256` или `mime`, вернуть controlled error (без автоперезаписи).
+- Realtime submit/inference event в WS передаёт только `attachment_ids` (без binary); Mac перед инференсом резолвит IDs в локальные файлы.
+- Если для `attachment_id` binary не загружен/повреждён, inference завершается controlled `AppError` (без silent fallback).
 
 ### 4. iOS <-> macOS file sync
 
@@ -46,6 +61,13 @@
 - [ ] Реализовать идемпотентную запись на стороне Mac без дублирования артефактов.
 - [ ] Обработать partial/failed transfer с controlled error (без silent skip).
 - [ ] Зафиксировать cleanup policy для недозагруженных файлов только по lifecycle-событиям.
+
+Протокол и ошибки (детализация для реализации):
+- Валидация upload: `size` из metadata должен совпадать с фактическим размером бинаря; `sha256` должен совпадать с вычисленным хэшем.
+- Ошибки upload: `payloadTooLarge`, `invalidMime`, `sizeMismatch`, `hashMismatch`, `partialTransfer`, `attachmentConflict`.
+- Все ошибки маппим в `AppError` nested codes; `details` только для диагностики.
+- Partial transfer: пишем во временный файл, перенос в целевое хранилище только после успешной полной валидации.
+- Cleanup policy: недозагруженные/невалидные временные файлы удаляем только по lifecycle-событиям sync-пайплайна (без фонового silent sweep).
 
 ### 5. Overlap send + intake integration
 
