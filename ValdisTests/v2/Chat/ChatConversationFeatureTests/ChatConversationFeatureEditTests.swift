@@ -89,11 +89,12 @@ final class ChatConversationFeatureEditTests: XCTestCase {
         }
 
         await store.receive(._editValidated("Edited message")) {
+            $0.editingMessage = nil
             $0.editSubmissionPhase = .requestInFlight
             $0.pendingEditAttachmentIDs = []
         }
 
-        await store.receive(.cancelEdit) {
+        await store.receive(._editRequestSucceeded) {
             $0.editingMessage = nil
             $0.editSubmissionPhase = .idle
             $0.presentedError = nil
@@ -204,11 +205,12 @@ final class ChatConversationFeatureEditTests: XCTestCase {
         }
 
         await store.receive(._editValidated("Edited locally")) {
+            $0.editingMessage = nil
             $0.editSubmissionPhase = .requestInFlight
             $0.pendingEditAttachmentIDs = []
         }
 
-        await store.receive(.cancelEdit) {
+        await store.receive(._editRequestSucceeded) {
             $0.editingMessage = nil
             $0.editSubmissionPhase = .idle
             $0.presentedError = nil
@@ -324,6 +326,7 @@ final class ChatConversationFeatureEditTests: XCTestCase {
         }
 
         await store.receive(._editValidated("Edited message")) {
+            $0.editingMessage = nil
             $0.editSubmissionPhase = .requestInFlight
         }
 
@@ -334,8 +337,7 @@ final class ChatConversationFeatureEditTests: XCTestCase {
 
         await store.finish()
 
-        XCTAssertEqual(store.state.editingMessage?.messageId, messageID)
-        XCTAssertEqual(store.state.editingMessage?.conversationId, conversationID)
+        XCTAssertNil(store.state.editingMessage)
     }
 
     func testBeginEditIgnoredWhileEditRequestInFlight() async {
@@ -467,10 +469,11 @@ final class ChatConversationFeatureEditTests: XCTestCase {
         }
 
         await store.send(._editValidated("Edited after switch")) {
+            $0.editingMessage = nil
             $0.editSubmissionPhase = .requestInFlight
         }
 
-        await store.receive(.cancelEdit) {
+        await store.receive(._editRequestSucceeded) {
             $0.editingMessage = nil
             $0.editSubmissionPhase = .idle
             $0.presentedError = nil

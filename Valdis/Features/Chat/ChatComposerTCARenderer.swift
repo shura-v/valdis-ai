@@ -89,6 +89,7 @@ struct ChatComposerTCARenderer: View {
             speechStatus: speechStatusValue,
             isSpeechPaused: isSpeechPausedValue,
             isAttachmentIntakeInFlight: isAttachmentIntakeInFlight,
+            isDraftMutationLocked: isDraftMutationLocked,
             onCameraTap: openCamera,
             onGalleryTap: openGallery,
             onAttachFileTap: openFileImporter
@@ -117,6 +118,7 @@ struct ChatComposerTCARenderer: View {
             allowedContentTypes: [.image],
             allowsMultipleSelection: true
         ) { result in
+            guard isDraftMutationLocked == false else { return }
             guard case let .success(urls) = result else { return }
             let limited = Array(urls.prefix(AttachmentLimits.maxSelectionCount))
             attachmentIntakeStore.send(.ingestFileURLs(limited))
@@ -201,10 +203,12 @@ struct ChatComposerTCARenderer: View {
     }
 
     private func openGallery() {
+        guard isDraftMutationLocked == false else { return }
         attachmentIntakeStore.send(.galleryButtonTapped)
     }
 
     private func openFileImporter() {
+        guard isDraftMutationLocked == false else { return }
         attachmentIntakeStore.send(.attachFileButtonTapped)
     }
 
@@ -228,6 +232,7 @@ struct ChatComposerTCARenderer: View {
                 guard payloads.isEmpty == false || skippedCount > 0 else {
                     return
                 }
+                guard isDraftMutationLocked == false else { return }
                 attachmentIntakeStore.send(
                     .ingestGalleryItems(payloads, skippedCount: skippedCount)
                 )
@@ -237,11 +242,13 @@ struct ChatComposerTCARenderer: View {
 
     #if os(iOS)
         private func openCamera() {
+            guard isDraftMutationLocked == false else { return }
             guard CameraCaptureView.isCameraAvailable else { return }
             attachmentIntakeStore.send(.cameraButtonTapped)
         }
 
         private func handleCameraCapture(_ image: UIImage) {
+            guard isDraftMutationLocked == false else { return }
             guard let data = image.intakeEncodedData else { return }
             attachmentIntakeStore.send(.ingestCameraCapture(data))
         }
@@ -300,6 +307,10 @@ struct ChatComposerTCARenderer: View {
 
     private var isAttachmentIntakeInFlight: Bool {
         attachmentIntakeStore.withState(\.isAttachmentIntakeInFlight)
+    }
+
+    private var isDraftMutationLocked: Bool {
+        conversationStore.withState(\.isDraftMutationLocked)
     }
 
     private var isSpeechPausedState: Bool {

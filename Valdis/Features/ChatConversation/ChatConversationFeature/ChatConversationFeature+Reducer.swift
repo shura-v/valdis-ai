@@ -66,7 +66,6 @@ extension ChatConversationFeature {
             state.activeConversationId = id
             state.sendValidationState = .idle
             state.pendingSendAttachmentIDs = []
-            state.pendingSendCleanupAttachmentIDs = []
             if id == nil || (shouldBootstrap && providerWasNil) {
                 state.hasRequestedPrimarySync = false
             }
@@ -150,7 +149,6 @@ extension ChatConversationFeature {
         case let ._sendTextValidationFailed(message):
             state.sendValidationState = .rejected
             state.pendingSendAttachmentIDs = []
-            state.pendingSendCleanupAttachmentIDs = []
             state.presentedError = message
             return .none
 
@@ -171,6 +169,7 @@ extension ChatConversationFeature {
             return .none
 
         case .cancelEdit:
+            guard state.editSubmissionPhase == .idle else { return .none }
             state.editingMessage = nil
             state.editSubmissionPhase = .idle
             state.pendingEditAttachmentIDs = []
@@ -215,7 +214,6 @@ extension ChatConversationFeature {
             state.sendValidationState = .accepted
             let pendingAttachmentIDs = state.pendingSendAttachmentIDs
             state.pendingSendAttachmentIDs = []
-            state.pendingSendCleanupAttachmentIDs = []
 
             var conversationId = state.activeConversationId
             var createdConversationId: UUID?
@@ -476,6 +474,7 @@ extension ChatConversationFeature {
             let messageId = editingMessage.messageId
             let pendingAttachmentIDs = state.pendingEditAttachmentIDs
             state.pendingEditAttachmentIDs = []
+            state.editingMessage = nil
             state.editSubmissionPhase = .requestInFlight
             let providerSnapshot = state.provider
             let isServerBacked = providerSnapshot?.conversationAuthority.isServerBacked ?? false
@@ -542,8 +541,9 @@ extension ChatConversationFeature {
                         try await serverBackedMessageFacet.edit(request)
                     } catch {
                         await send(._editRequestFailed(String(describing: error)))
+                        return
                     }
-                    await send(.cancelEdit)
+                    await send(._editRequestSucceeded)
                     return
                 }
 
@@ -611,9 +611,17 @@ extension ChatConversationFeature {
                         )
                     )
                     await send(._editRequestFailed(String(describing: error)))
+                    return
                 }
-                await send(.cancelEdit)
+                await send(._editRequestSucceeded)
             }
+
+        case ._editRequestSucceeded:
+            state.editingMessage = nil
+            state.editSubmissionPhase = .idle
+            state.pendingEditAttachmentIDs = []
+            state.presentedError = nil
+            return .none
 
         case let ._editRequestFailed(message):
             state.editSubmissionPhase = .idle
