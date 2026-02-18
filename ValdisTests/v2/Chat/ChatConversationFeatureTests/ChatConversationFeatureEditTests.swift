@@ -11,6 +11,7 @@ final class ChatConversationFeatureEditTests: XCTestCase {
         let messageID = UUID()
         let requestID = UUID()
         let responseID = UUID()
+        let attachmentID = UUID()
 
         let provider = ProviderSnapshot(
             id: UUID(),
@@ -64,6 +65,7 @@ final class ChatConversationFeatureEditTests: XCTestCase {
                 presentedError: "Old error",
                 activeConversationId: conversationID,
                 sessionState: sessionState,
+                pendingEditAttachmentIDs: [attachmentID],
                 editingMessage: .init(conversationId: conversationID, messageId: messageID)
             )
         ) {
@@ -88,6 +90,7 @@ final class ChatConversationFeatureEditTests: XCTestCase {
 
         await store.receive(._editValidated("Edited message")) {
             $0.editSubmissionPhase = .requestInFlight
+            $0.pendingEditAttachmentIDs = []
         }
 
         await store.receive(.cancelEdit) {
@@ -107,6 +110,7 @@ final class ChatConversationFeatureEditTests: XCTestCase {
         XCTAssertEqual(request.conversationID, conversationID)
         XCTAssertEqual(request.messageID, messageID)
         XCTAssertEqual(request.text, "Edited message")
+        XCTAssertEqual(request.attachmentIDs, [attachmentID])
         XCTAssertEqual(request.requestID, requestID)
 
         guard let envelope = request.createResponse else {
@@ -125,6 +129,7 @@ final class ChatConversationFeatureEditTests: XCTestCase {
         let editRequestID = UUID()
         let responseRequestID = UUID()
         let responseID = UUID()
+        let attachmentID = UUID()
 
         let provider = ProviderSnapshot(
             id: UUID(),
@@ -175,6 +180,7 @@ final class ChatConversationFeatureEditTests: XCTestCase {
                 presentedError: "Old error",
                 activeConversationId: conversationID,
                 sessionState: sessionState,
+                pendingEditAttachmentIDs: [attachmentID],
                 editingMessage: .init(conversationId: conversationID, messageId: messageID)
             )
         ) {
@@ -199,6 +205,7 @@ final class ChatConversationFeatureEditTests: XCTestCase {
 
         await store.receive(._editValidated("Edited locally")) {
             $0.editSubmissionPhase = .requestInFlight
+            $0.pendingEditAttachmentIDs = []
         }
 
         await store.receive(.cancelEdit) {
@@ -218,6 +225,7 @@ final class ChatConversationFeatureEditTests: XCTestCase {
         XCTAssertEqual(capturedEdits.first?.conversationID, conversationID)
         XCTAssertEqual(capturedEdits.first?.messageID, messageID)
         XCTAssertEqual(capturedEdits.first?.text, "Edited locally")
+        XCTAssertEqual(capturedEdits.first?.attachmentIDs, [attachmentID])
         XCTAssertEqual(capturedEdits.first?.requestID, editRequestID)
 
         let capturedStarts = startRequests.withValue { $0 }
@@ -349,7 +357,8 @@ final class ChatConversationFeatureEditTests: XCTestCase {
             ChatConversationFeature.Action.beginEdit(
                 messageId: nextMessageID,
                 draftBackup: "backup",
-                draft: "draft"
+                draft: "draft",
+                attachmentIDs: []
             )
         )
         await store.finish()

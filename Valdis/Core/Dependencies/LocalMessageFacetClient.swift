@@ -49,7 +49,22 @@ struct LocalMessageEditRequest: Sendable, Equatable {
     var conversationID: UUID
     var messageID: UUID
     var text: String
+    var attachmentIDs: [UUID]?
     var requestID: UUID?
+
+    init(
+        conversationID: UUID,
+        messageID: UUID,
+        text: String,
+        attachmentIDs: [UUID]? = nil,
+        requestID: UUID? = nil
+    ) {
+        self.conversationID = conversationID
+        self.messageID = messageID
+        self.text = text
+        self.attachmentIDs = attachmentIDs
+        self.requestID = requestID
+    }
 }
 
 enum LocalMessageSource: Equatable, Sendable {

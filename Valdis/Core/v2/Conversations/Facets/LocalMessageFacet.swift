@@ -96,6 +96,7 @@ actor LocalMessageFacet {
         guard let updated = try await messageRepo.updateText(
             request.messageID,
             text: trimmedText,
+            attachmentIDs: request.attachmentIDs,
             updatedAt: now
         ) else {
             throw LocalMessageFacetError.messageNotFound

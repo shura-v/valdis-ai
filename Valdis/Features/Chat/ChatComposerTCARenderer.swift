@@ -164,6 +164,7 @@ struct ChatComposerTCARenderer: View {
     }
 
     private func sendMessage() {
+        guard isAttachmentIntakeInFlight == false else { return }
         let message = draftBinding.wrappedValue
         let isEditing = conversationStore.withState(\.isEditing)
         if isEditing {

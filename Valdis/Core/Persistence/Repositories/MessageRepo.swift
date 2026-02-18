@@ -82,11 +82,15 @@ actor MessageRepo {
     func updateText(
         _ id: UUID,
         text: String,
+        attachmentIDs: [UUID]? = nil,
         updatedAt: Date
     ) async throws -> MessageSnapshot? {
         let fetch = FetchDescriptor<Message>(predicate: #Predicate { $0.id == id })
         guard let existing = try modelContext.fetch(fetch).first else { return nil }
         existing.text = text
+        if let attachmentIDs {
+            existing.attachmentIDs = attachmentIDs
+        }
         existing.updatedAt = updatedAt
         if modelContext.hasChanges {
             try modelContext.save()

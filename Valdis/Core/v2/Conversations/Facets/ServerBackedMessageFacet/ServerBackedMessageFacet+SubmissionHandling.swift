@@ -270,6 +270,7 @@ extension ServerBackedMessageFacet {
                 conversation_id: conversationId,
                 message_id: request.messageID,
                 text: request.text,
+                attachment_ids: request.attachmentIDs,
                 create_response: request.createResponse
             )
             let envelope = try RealtimeEventEnvelope(event)

@@ -127,7 +127,7 @@ extension ChatRootFeature {
                 state.draftSession.clearAttachments(for: state.draftSession.activeDraftKey)
                 return .none
 
-            case let .conversation(.beginEdit(messageId, _, draft)):
+            case let .conversation(.beginEdit(messageId, _, draft, attachmentIDs)):
                 let incomingConversationId = state.conversation.activeConversationId
                 guard incomingConversationId != nil else { return .none }
                 guard state.conversation.editSubmissionPhase == .idle else { return .none }
@@ -167,8 +167,8 @@ extension ChatRootFeature {
                 state.draftSession.setComposerDraft(
                     .init(
                         text: draft,
-                        attachments: [],
-                        initialAttachments: [],
+                        attachments: attachmentIDs.map { .init(id: $0) },
+                        initialAttachments: attachmentIDs,
                         markedDeleted: []
                     ),
                     for: state.draftSession.activeDraftKey
@@ -190,6 +190,8 @@ extension ChatRootFeature {
 
             case .conversation(.submitEdit):
                 state.draftSession.shouldRestoreDraftOnCancel = false
+                state.conversation.pendingEditAttachmentIDs =
+                    state.draftSession.currentComposerDraft.attachments.map(\.id)
                 return .none
 
             case .conversation(._editValidationFailed):
@@ -326,7 +328,25 @@ extension ChatRootFeature {
                 } else if report.added.isEmpty == false {
                     state.conversation.presentedError = nil
                 }
-                return .none
+                guard state.attachmentIntake.isAttachmentIntakeInFlight == false,
+                      let pendingAutosubmit = state.pendingAudioAutosubmit
+                else {
+                    return .none
+                }
+                state.pendingAudioAutosubmit = nil
+                let resumeAudioEffect: Effect<Action> =
+                    state.audio.isSuppressed ? .send(.audio(.resumeForPlayback)) : .none
+                guard pendingAutosubmit.conversationId == state.conversation.activeConversationId else {
+                    return .merge(
+                        resumeAudioEffect,
+                        updateIdleTimer(state: state)
+                    )
+                }
+                return .merge(
+                    .send(.conversation(.sendText(pendingAutosubmit.text))),
+                    resumeAudioEffect,
+                    updateIdleTimer(state: state)
+                )
 
             case .list, .conversation:
                 return .none
@@ -396,6 +416,20 @@ extension ChatRootFeature {
                 return .none
 
             case let .audio(.delegate(.sendMessage(message))):
+                guard state.attachmentIntake.isAttachmentIntakeInFlight == false else {
+                    if state.pendingAudioAutosubmit == nil {
+                        state.pendingAudioAutosubmit = .init(
+                            text: message,
+                            conversationId: state.conversation.activeConversationId
+                        )
+                    }
+                    let pauseEffect: Effect<Action> =
+                        state.audio.isSuppressed ? .none : .send(.audio(.pauseForPlayback))
+                    return .merge(
+                        pauseEffect,
+                        updateIdleTimer(state: state)
+                    )
+                }
                 return .merge(
                     .send(.conversation(.sendText(message))),
                     updateIdleTimer(state: state)

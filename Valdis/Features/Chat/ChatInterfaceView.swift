@@ -72,7 +72,8 @@ struct ChatInterfaceView: View {
                                 .beginEdit(
                                     messageId: message.id,
                                     draftBackup: draftStore.withState(\.currentDraft),
-                                    draft: message.text
+                                    draft: message.text,
+                                    attachmentIDs: message.attachmentIDs
                                 )
                             )
                         },

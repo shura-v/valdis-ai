@@ -50,6 +50,7 @@ struct ChatConversationFeature {
         var sendValidationState: SendValidationState
         var editSubmissionPhase: EditSubmissionPhase
         var pendingSendAttachmentIDs: [UUID]
+        var pendingEditAttachmentIDs: [UUID]
         var pendingSendCleanupAttachmentIDs: [UUID]
         var editingMessage: EditingMessage?
         var conversationState: ConversationState
@@ -69,6 +70,7 @@ struct ChatConversationFeature {
             sendValidationState: SendValidationState = .idle,
             editSubmissionPhase: EditSubmissionPhase = .idle,
             pendingSendAttachmentIDs: [UUID] = [],
+            pendingEditAttachmentIDs: [UUID] = [],
             pendingSendCleanupAttachmentIDs: [UUID] = [],
             editingMessage: EditingMessage? = nil,
             conversationState: ConversationState = .idle
@@ -94,6 +96,7 @@ struct ChatConversationFeature {
             self.sendValidationState = sendValidationState
             self.editSubmissionPhase = editSubmissionPhase
             self.pendingSendAttachmentIDs = pendingSendAttachmentIDs
+            self.pendingEditAttachmentIDs = pendingEditAttachmentIDs
             self.pendingSendCleanupAttachmentIDs = pendingSendCleanupAttachmentIDs
             self.editingMessage = editingMessage
             self.conversationState = conversationState
@@ -114,7 +117,12 @@ struct ChatConversationFeature {
         case addAttachments([AttachmentRef])
         case removeAttachment(UUID)
         case clearAttachments
-        case beginEdit(messageId: UUID, draftBackup: String, draft: String)
+        case beginEdit(
+            messageId: UUID,
+            draftBackup: String,
+            draft: String,
+            attachmentIDs: [UUID]
+        )
         case cancelEdit
         case submitEdit(String)
         case stopActiveInference
