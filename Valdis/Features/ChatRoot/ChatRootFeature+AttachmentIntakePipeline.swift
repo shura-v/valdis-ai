@@ -72,7 +72,10 @@ extension ChatRootFeature {
 
 private extension ChatRootFeature {
     enum AttachmentIngestConstants {
-        static let jpegCompressionQuality = 0.82
+        static let jpegCompressionQuality = 0.8
+        static let maxLongEdgePixels: CGFloat = 2048
+        static let maxMegapixels: CGFloat = 4
+        static let maxAspectRatio: CGFloat = 8
     }
 
     static func ingestImageData(
@@ -188,17 +191,18 @@ private extension ChatRootFeature {
         rootURL: URL
     ) throws -> ProcessedAttachment {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-              let cgImage = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+              let sourceImage = decodeOrientedImage(source) else {
             throw AttachmentIngestError.decodeFailed
         }
 
-        let hasAlpha = cgImage.hasAlphaChannel
+        let normalizedImage = try normalizeImage(sourceImage)
+        let hasAlpha = normalizedImage.hasAlphaChannel
         let outputType: UTType = hasAlpha ? .png : .jpeg
         let fileExtension = hasAlpha ? "png" : "jpg"
-        let mimeType = hasAlpha ? "image/png" : "image/jpeg"
+        let mimeType = outputType.preferredMIMEType ?? (hasAlpha ? "image/png" : "image/jpeg")
 
         guard let encoded = encodeImage(
-            cgImage,
+            normalizedImage,
             as: outputType,
             jpegQuality: AttachmentIngestConstants.jpegCompressionQuality
         ) else {
@@ -213,8 +217,8 @@ private extension ChatRootFeature {
             id: id,
             kind: .image,
             mimeType: mimeType,
-            width: cgImage.width,
-            height: cgImage.height,
+            width: normalizedImage.width,
+            height: normalizedImage.height,
             byteSize: Int64(encoded.count),
             sha256: sha256(encoded),
             originalRelativePath: relativePath,
@@ -250,6 +254,71 @@ private extension ChatRootFeature {
         let digest = SHA256.hash(data: data)
         return digest.map { String(format: "%02x", $0) }.joined()
     }
+
+    static func decodeOrientedImage(_ source: CGImageSource) -> CGImage? {
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true
+        ]
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+    }
+
+    static func normalizeImage(_ image: CGImage) throws -> CGImage {
+        let width = CGFloat(image.width)
+        let height = CGFloat(image.height)
+        guard width > 0, height > 0 else {
+            throw AttachmentIngestError.invalidDimensions
+        }
+
+        let aspectRatio = max(width / height, height / width)
+        guard aspectRatio <= AttachmentIngestConstants.maxAspectRatio else {
+            throw AttachmentIngestError.aspectRatioExceeded
+        }
+
+        let maxDimension = max(width, height)
+        let maxPixels = AttachmentIngestConstants.maxMegapixels * 1_000_000
+        let currentPixels = width * height
+        let longEdgeScale = min(1, AttachmentIngestConstants.maxLongEdgePixels / maxDimension)
+        let megapixelScale = min(1, sqrt(maxPixels / currentPixels))
+        let scale = min(longEdgeScale, megapixelScale)
+
+        let targetWidth = max(1, Int((width * scale).rounded(.toNearestOrAwayFromZero)))
+        let targetHeight = max(1, Int((height * scale).rounded(.toNearestOrAwayFromZero)))
+        guard let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) else {
+            throw AttachmentIngestError.normalizeFailed
+        }
+
+        let bitmapInfo = image.hasAlphaChannel
+            ? CGImageAlphaInfo.premultipliedLast.rawValue
+            : CGImageAlphaInfo.noneSkipLast.rawValue
+        guard let context = CGContext(
+            data: nil,
+            width: targetWidth,
+            height: targetHeight,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: colorSpace,
+            bitmapInfo: bitmapInfo
+        ) else {
+            throw AttachmentIngestError.normalizeFailed
+        }
+
+        context.interpolationQuality = .high
+        context.draw(
+            image,
+            in: CGRect(
+                x: 0,
+                y: 0,
+                width: CGFloat(targetWidth),
+                height: CGFloat(targetHeight)
+            )
+        )
+        guard let output = context.makeImage() else {
+            throw AttachmentIngestError.normalizeFailed
+        }
+        return output
+    }
 }
 
 private extension CGImage {
@@ -267,5 +336,8 @@ private extension CGImage {
 
 private enum AttachmentIngestError: Error {
     case decodeFailed
+    case invalidDimensions
+    case aspectRatioExceeded
+    case normalizeFailed
     case encodeFailed
 }

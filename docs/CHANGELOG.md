@@ -1,3 +1,9 @@
+## 2026-02-18 12:42 – Image intake normalizer contract (phase 6 start)
+- Updated attachment intake image processing to bake orientation, normalize into `sRGB`, and enforce limits (`maxLongEdge = 2048`, `maxMegapixels = 4`, `maxAspectRatio = 8:1`).
+- Kept output codec policy aligned with task contract: PNG for alpha images, JPEG (`quality = 0.8`) for non-alpha.
+- Marked Phase 6 checklist item complete in `docs/tasks/images.md`:
+  - `Довести normalizer/encoder pipeline до финального контракта (orientation/sRGB/limits)`
+
 ## 2026-02-18 05:32 – Validation-time draft freeze and edit snapshot key fix
 - Fixed edit submit snapshot sourcing in root reducer to always read the editing conversation draft (`editingMessage.conversationId`) instead of the active draft.
 - Added validation-time draft mutation lock (`sendValidationState == .validating` or `editSubmissionPhase == .validating`) and enforced it in root reducer for text/attachment draft mutations.
