@@ -148,11 +148,14 @@ extension ChatRootFeature.DraftSessionFeature.State {
     ) {
         guard attachments.isEmpty == false else { return }
         var draft = drafts[key] ?? .empty
-        let addedIDs = Set(attachments.map(\.id))
+        let remainingSlots = max(0, ComposerDraft.maxAttachmentCount - draft.attachments.count)
+        guard remainingSlots > 0 else { return }
+        let accepted = Array(attachments.prefix(remainingSlots))
+        let addedIDs = Set(accepted.map(\.id))
         if addedIDs.isEmpty == false {
             draft.markedDeleted.subtract(addedIDs)
         }
-        draft.attachments.append(contentsOf: attachments)
+        draft.attachments.append(contentsOf: accepted)
         setComposerDraft(draft, for: key)
     }
 

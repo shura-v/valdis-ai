@@ -2,6 +2,17 @@ import ComposableArchitecture
 import Foundation
 
 extension ChatRootFeature {
+    func attachmentAlertEffect(_ error: AppError) -> Effect<Action> {
+        .run { [alertClient] _ in
+            await alertClient.present(
+                AlertDescriptor(
+                    title: error.summary,
+                    message: error.recovery ?? ""
+                )
+            )
+        }
+    }
+
     func cleanupAttachmentsEffect(ids: [UUID]) -> Effect<Action> {
         guard ids.isEmpty == false else { return .none }
         return .run { [ids, storageClient] _ in
@@ -11,6 +22,27 @@ extension ChatRootFeature {
                 // Ignore cleanup failures; orphan sweeper/next cleanup pass can recover.
             }
         }
+    }
+
+    func attachmentLimitAlertEffect() -> Effect<Action> {
+        let error = AppError(code: .attachment(.maxCountExceeded), context: nil, details: nil, underlying: nil)
+        return attachmentAlertEffect(error)
+    }
+
+    func attachmentIntakeAlertEffect(
+        source: AttachmentIntakeReport.Source,
+        hasAdded: Bool
+    ) -> Effect<Action> {
+        let code: AppErrorCode = switch source {
+        case .gallery:
+            .attachment(hasAdded ? .galleryItemsSkipped : .noValidGalleryItems)
+        case .fileImporter:
+            .attachment(hasAdded ? .fileItemsSkipped : .noValidFileItems)
+        case .camera:
+            .attachment(.cameraProcessingFailed)
+        }
+        let error = AppError(code: code, context: nil, details: nil, underlying: nil)
+        return attachmentAlertEffect(error)
     }
 }
 
