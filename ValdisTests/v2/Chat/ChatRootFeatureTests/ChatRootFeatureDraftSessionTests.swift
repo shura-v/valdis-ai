@@ -287,7 +287,7 @@ final class ChatRootFeatureDraftSessionTests: XCTestCase {
         }
         store.exhaustivity = .off
 
-        await store.send(.conversation(._editValidated("edited"))) {
+        await store.send(.conversation(._editValidated(text: "edited", attachmentIDs: [backupAttachmentID]))) {
             $0.draftSession.editingDraftBackup = .empty
             $0.draftSession.drafts[.existing(conversationID)] = .init(
                 text: "backup",
@@ -363,10 +363,9 @@ final class ChatRootFeatureDraftSessionTests: XCTestCase {
         }
         store.exhaustivity = .off
 
-        await store.send(.conversation(._editValidated("edited")))
+        await store.send(.conversation(._editValidated(text: "edited", attachmentIDs: [editAttachmentID])))
         await store.finish()
 
-        XCTAssertEqual(store.state.conversation.pendingEditAttachmentIDs, [editAttachmentID])
         XCTAssertEqual(deletedIDs.withValue { $0 }, [removedFromEditID])
         XCTAssertEqual(
             store.state.draftSession.drafts[.existing(editingConversationID)],
@@ -1192,7 +1191,7 @@ final class ChatRootFeatureDraftSessionTests: XCTestCase {
         }
         store.exhaustivity = .off
 
-        await store.send(.conversation(._editValidated("edited"))) {
+        await store.send(.conversation(._editValidated(text: "edited", attachmentIDs: [sentAttachmentID]))) {
             $0.draftSession.editingDraftBackup = .empty
             $0.draftSession.drafts[.existing(conversationID)] = .init(
                 text: "backup",

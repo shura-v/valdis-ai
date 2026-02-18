@@ -172,7 +172,8 @@ struct ChatComposerTCARenderer: View {
         if isEditing {
             let normalized = message.trimmingCharacters(in: .whitespacesAndNewlines)
             guard normalized.isEmpty == false else { return }
-            conversationStore.send(.submitEdit(message))
+            let attachmentIDs = draftStore.withState(\.currentComposerDraft).attachments.map(\.id)
+            conversationStore.send(.submitEdit(text: message, attachmentIDs: attachmentIDs))
             return
         }
         conversationStore.send(.sendText(message))
