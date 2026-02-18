@@ -1,12 +1,20 @@
 # Images inference
 
-Статус: черновой план (отдельно от intake/preview задачи).
+Статус: активный план (отдельно от intake/preview задачи).
 
 ## Scope and intent
 
 - Этот файл фиксирует отдельный план для image inference + server-backed parity + iOS↔macOS file sync.
 - Текущий `docs/tasks/images.md` остаётся источником правды по intake/preview/lifecycle.
-- В этом файле нет UI-polish задач; только inference/sync контракт и реализация.
+- В этом файле описан и подготовительный UI-шаг (Phase 0), и дальнейший inference/sync контракт.
+
+## Phase 0 — Message UI strip (no inference wiring)
+
+- [x] В `Message` показывать все image attachments после submit (без лимита/агрегации `+X`).
+- [x] Layout: wrap по ширине bubble, без horizontal scroll.
+- [x] Зафиксировать стабильный размер preview, чтобы избежать layout-jump при скролле.
+- [x] Использовать текущий thumbnail pipeline; inference payload не менять.
+- [x] Проверить perf скролла на длинной ленте с большим числом image previews.
 
 ## Phase 7 decomposition
 

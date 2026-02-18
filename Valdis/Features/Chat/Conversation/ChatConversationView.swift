@@ -4,6 +4,7 @@ import SwiftUI
 struct ChatConversationView: View {
     let conversationId: UUID
     let messages: [MessageSnapshot]
+    let messageAttachmentPreviewItemsByMessageID: [UUID: [AttachmentPreviewItem]]
     let bannerMessage: String?
     let errorMessage: String?
     let conversationState: ConversationState
@@ -113,6 +114,7 @@ struct ChatConversationView: View {
             ForEach(messages, id: \.id) { message in
                 ChatMessageRowView(
                     message: message,
+                    attachmentPreviewItems: messageAttachmentPreviewItemsByMessageID[message.id] ?? [],
                     isSpeaking: isSpeaking(message.id),
                     onToggleSpeech: { onSpeechToggle(message) },
                     onEdit: { onEdit(message) },

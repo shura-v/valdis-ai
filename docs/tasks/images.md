@@ -168,9 +168,7 @@
 
 ### Phase 7 — Inference and server-backed parity
 
-- [ ] Полное покрытие image context selection policy (tail-only + limit 10).
-- [ ] Проверить parity local/server-backed для attachment payloads и promotion.
-- [ ] Добавить интеграционные тесты на overlap send + intake.
+- [ ] См. `docs/tasks/images-inference.md` (отдельный план по inference, server-backed parity и sync).
 
 ### Phase 8 — Input extensions
 
