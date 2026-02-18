@@ -1,4 +1,10 @@
+import Foundation
 import SwiftUI
+
+struct ComposerAttachmentPreviewItem: Identifiable, Equatable {
+    let id: UUID
+    let url: URL
+}
 
 struct ChatComposerView: View {
     @Binding var text: String
@@ -19,13 +25,14 @@ struct ChatComposerView: View {
     var onStopAudio: () -> Void
     var speechStatus: ChatSpeechFeature.State.Status
     var isSpeechPaused: Bool
-    var attachmentPreviewURLs: [URL] = []
+    var attachmentPreviewItems: [ComposerAttachmentPreviewItem] = []
     var remainingAttachmentSlots: Int = ComposerDraft.maxAttachmentCount
     var isAttachmentIntakeInFlight: Bool = false
     var isDraftMutationLocked: Bool = false
     var onCameraTap: () -> Void = {}
     var onGalleryTap: () -> Void = {}
     var onAttachFileTap: () -> Void = {}
+    var onRemoveAttachmentTap: (UUID) -> Void = { _ in }
 
     @FocusState private var isFocused: Bool
     private let audioIcon = "waveform"
@@ -70,7 +77,7 @@ struct ChatComposerView: View {
         #endif
 
         return VStack(spacing: spacing) {
-            if attachmentPreviewURLs.isEmpty == false {
+            if attachmentPreviewItems.isEmpty == false {
                 attachmentPreviews
             }
 
@@ -109,23 +116,39 @@ struct ChatComposerView: View {
     private var attachmentPreviews: some View {
         ScrollView(.horizontal, showsIndicators: true) {
             HStack(spacing: 8) {
-                ForEach(attachmentPreviewURLs, id: \.self) { imageURL in
-                    AsyncImage(url: imageURL) { phase in
-                        switch phase {
-                        case .success(let image):
-                            image
-                                .resizable()
-                                .scaledToFill()
-                        default:
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .fill(Color.secondary.opacity(0.14))
+                ForEach(attachmentPreviewItems) { item in
+                    ZStack(alignment: .topTrailing) {
+                        AsyncImage(url: item.url) { phase in
+                            switch phase {
+                            case .success(let image):
+                                image
+                                    .resizable()
+                                    .scaledToFill()
+                            default:
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .fill(Color.secondary.opacity(0.14))
+                            }
                         }
-                    }
-                    .frame(width: 128, height: 128)
-                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .stroke(Color.primary.opacity(0.2), lineWidth: 0.5)
+                        .frame(width: 128, height: 128)
+                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .stroke(Color.primary.opacity(0.2), lineWidth: 0.5)
+                        }
+
+                        Button {
+                            onRemoveAttachmentTap(item.id)
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.system(size: 20, weight: .semibold))
+                                .symbolRenderingMode(.palette)
+                                .foregroundStyle(.white, .black.opacity(0.55))
+                        }
+                        .buttonStyle(.plain)
+                        .padding(2)
+                        .disabled(isDraftMutationLocked)
+                        .accessibilityLabel("Remove attachment")
+                        .help("Remove attachment")
                     }
                 }
             }

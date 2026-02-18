@@ -85,13 +85,14 @@ struct ChatComposerTCARenderer: View {
             onStopAudio: stopAudioRecording,
             speechStatus: speechStatusValue,
             isSpeechPaused: isSpeechPausedValue,
-            attachmentPreviewURLs: composerAttachmentPreviewURLs,
+            attachmentPreviewItems: composerAttachmentPreviewItems,
             remainingAttachmentSlots: remainingAttachmentSlots,
             isAttachmentIntakeInFlight: isAttachmentIntakeInFlight,
             isDraftMutationLocked: isDraftMutationLocked,
             onCameraTap: openCamera,
             onGalleryTap: openGallery,
-            onAttachFileTap: openFileImporter
+            onAttachFileTap: openFileImporter,
+            onRemoveAttachmentTap: removeAttachment
         )
         #if os(iOS)
             .fullScreenCover(isPresented: cameraPickerPresentedBinding) {
@@ -170,14 +171,14 @@ struct ChatComposerTCARenderer: View {
         )
     }
 
-    private var composerAttachmentPreviewURLs: [URL] {
+    private var composerAttachmentPreviewItems: [ComposerAttachmentPreviewItem] {
         let attachmentIDs = draftStore.withState(\.currentComposerDraft).attachments.map(\.id)
         guard attachmentIDs.isEmpty == false,
               let rootURL = AttachmentFileCleanup.attachmentsRootURL(createIfMissing: false)
         else {
             return []
         }
-        return Self.resolvePreviewURLs(
+        return Self.resolvePreviewItems(
             attachmentIDs: attachmentIDs,
             attachments: attachments,
             rootURL: rootURL
@@ -189,11 +190,11 @@ struct ChatComposerTCARenderer: View {
         return max(0, ComposerDraft.maxAttachmentCount - count)
     }
 
-    static func resolvePreviewURLs(
+    static func resolvePreviewItems(
         attachmentIDs: [UUID],
         attachments: [Attachment],
         rootURL: URL
-    ) -> [URL] {
+    ) -> [ComposerAttachmentPreviewItem] {
         let byID = Dictionary(uniqueKeysWithValues: attachments.map { ($0.id, $0) })
         return attachmentIDs.compactMap { id in
             guard let attachment = byID[id],
@@ -201,8 +202,23 @@ struct ChatComposerTCARenderer: View {
             else {
                 return nil
             }
-            return rootURL.appendingPathComponent(attachment.originalRelativePath, isDirectory: false)
+            return ComposerAttachmentPreviewItem(
+                id: id,
+                url: rootURL.appendingPathComponent(attachment.originalRelativePath, isDirectory: false)
+            )
         }
+    }
+
+    static func resolvePreviewURLs(
+        attachmentIDs: [UUID],
+        attachments: [Attachment],
+        rootURL: URL
+    ) -> [URL] {
+        resolvePreviewItems(
+            attachmentIDs: attachmentIDs,
+            attachments: attachments,
+            rootURL: rootURL
+        ).map(\.url)
     }
 
     private func sendMessage() {
@@ -241,6 +257,11 @@ struct ChatComposerTCARenderer: View {
 
     private func stopAudioRecording() {
         onToggleAudio()
+    }
+
+    private func removeAttachment(_ attachmentID: UUID) {
+        guard isDraftMutationLocked == false else { return }
+        conversationStore.send(.removeAttachment(attachmentID))
     }
 
     private func openGallery() {
