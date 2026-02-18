@@ -95,6 +95,71 @@ final class ChatRootFeatureDraftSessionTests: XCTestCase {
         XCTAssertEqual(alerts.first?.message, "Remove one or more attachments to add another.")
     }
 
+    func testAttachmentIntakeClampCleansUpOverflowAttachmentsPersistedDuringIntake() async {
+        let existing = (0..<(ComposerDraft.maxAttachmentCount - 1)).map { _ in UUID() }
+        let acceptedID = UUID()
+        let overflowID = UUID()
+        let intakeJobID = UUID()
+        let deletedIDs = LockIsolated<[UUID]>([])
+
+        var initialState = ChatRootFeature.State()
+        initialState.draftSession.drafts[.newConversation] = .init(
+            text: "",
+            attachments: existing.map { .init(id: $0) }
+        )
+        initialState.attachmentIntake.jobs[intakeJobID] = .init(
+            owner: .draft(.newConversation),
+            conversationIdAtStart: nil,
+            phase: .running,
+            source: .gallery,
+            error: ""
+        )
+
+        let store = TestStore(initialState: initialState) {
+            ChatRootFeature()
+        } withDependencies: {
+            $0.date = DateGenerator { Date(timeIntervalSince1970: 0) }
+            $0.chatSettings = .testValue
+            $0.historyPipeline = .unimplemented
+            $0.capabilitySessions = .noop
+            $0.messages = .testValue
+            $0.storageClient = StorageClient(
+                attachments: StorageAttachmentsClient(
+                    snapshot: { _ in nil },
+                    snapshots: { _ in [] },
+                    upsert: { _ in },
+                    delete: { _ in },
+                    deleteMany: { ids in
+                        deletedIDs.withValue { $0 = ids.sorted { $0.uuidString < $1.uuidString } }
+                    }
+                )
+            )
+            $0.textToSpeech = .test()
+        }
+        store.exhaustivity = .off
+
+        await store.send(
+            ._attachmentIntakeCompleted(
+                .init(
+                    source: .gallery,
+                    added: [.init(id: acceptedID), .init(id: overflowID)],
+                    skippedCount: 0,
+                    jobId: intakeJobID
+                )
+            )
+        ) {
+            $0.attachmentIntake.jobs[intakeJobID] = nil
+            $0.draftSession.drafts[.newConversation] = .init(
+                text: "",
+                attachments: existing.map { .init(id: $0) } + [.init(id: acceptedID)]
+            )
+            $0.conversation.presentedError = nil
+        }
+
+        await store.finish()
+        XCTAssertEqual(deletedIDs.withValue { $0 }, [overflowID])
+    }
+
     func testDraftMutationsAreIgnoredWhileSendValidationInFlight() async {
         let existingAttachmentID = UUID()
         let newAttachmentID = UUID()

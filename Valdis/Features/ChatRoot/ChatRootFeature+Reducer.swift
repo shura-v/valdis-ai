@@ -341,6 +341,7 @@ extension ChatRootFeature {
             case let ._attachmentIntakeCompleted(report):
                 let job = state.attachmentIntake.finishJob(report.jobId)
                 var didClampToAttachmentLimit = false
+                var overflowAttachmentIDs: [UUID] = []
                 if report.added.isEmpty == false, let job {
                     switch job.owner {
                     case let .draft(draftKey):
@@ -349,6 +350,9 @@ extension ChatRootFeature {
                         let afterCount = (state.draftSession.drafts[draftKey] ?? .empty).attachments.count
                         let acceptedCount = max(0, afterCount - beforeCount)
                         didClampToAttachmentLimit = report.added.count > acceptedCount
+                        if didClampToAttachmentLimit {
+                            overflowAttachmentIDs = Array(report.added.dropFirst(acceptedCount).map(\.id))
+                        }
                     case let .sendOwner(sendRequestID):
                         let addedIDs = report.added.map(\.id)
                         let wasAppended = state.draftSession.appendPendingSendCleanupAttachments(
@@ -399,10 +403,11 @@ extension ChatRootFeature {
                         return attachmentLimitAlertEffect()
                     }()
                     : .none
+                let overflowCleanupEffect = cleanupAttachmentsEffect(ids: overflowAttachmentIDs)
                 guard state.attachmentIntake.isAttachmentIntakeInFlight == false,
                       let pendingAutosubmit = state.pendingAudioAutosubmit
                 else {
-                    return .merge(intakeAlertEffect, clampAlertEffect)
+                    return .merge(intakeAlertEffect, clampAlertEffect, overflowCleanupEffect)
                 }
                 state.pendingAudioAutosubmit = nil
                 let resumeAudioEffect: Effect<Action> =
@@ -411,6 +416,7 @@ extension ChatRootFeature {
                     return .merge(
                         intakeAlertEffect,
                         clampAlertEffect,
+                        overflowCleanupEffect,
                         resumeAudioEffect,
                         updateIdleTimer(state: state)
                     )
@@ -418,6 +424,7 @@ extension ChatRootFeature {
                 return .merge(
                     intakeAlertEffect,
                     clampAlertEffect,
+                    overflowCleanupEffect,
                     .send(.conversation(.sendText(pendingAutosubmit.text))),
                     resumeAudioEffect,
                     updateIdleTimer(state: state)
