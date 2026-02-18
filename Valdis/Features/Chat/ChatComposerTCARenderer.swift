@@ -171,7 +171,7 @@ struct ChatComposerTCARenderer: View {
         )
     }
 
-    private var composerAttachmentPreviewItems: [ComposerAttachmentPreviewItem] {
+    private var composerAttachmentPreviewItems: [AttachmentPreviewItem] {
         let attachmentIDs = draftStore.withState(\.currentComposerDraft).attachments.map(\.id)
         guard attachmentIDs.isEmpty == false,
               let rootURL = AttachmentFileCleanup.attachmentsRootURL(createIfMissing: false)
@@ -194,7 +194,7 @@ struct ChatComposerTCARenderer: View {
         attachmentIDs: [UUID],
         attachments: [Attachment],
         rootURL: URL
-    ) -> [ComposerAttachmentPreviewItem] {
+    ) -> [AttachmentPreviewItem] {
         let byID = Dictionary(attachments.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         return attachmentIDs.compactMap { id in
             guard let attachment = byID[id],
@@ -202,7 +202,7 @@ struct ChatComposerTCARenderer: View {
             else {
                 return nil
             }
-            return ComposerAttachmentPreviewItem(
+            return AttachmentPreviewItem(
                 id: id,
                 url: rootURL.appendingPathComponent(attachment.originalRelativePath, isDirectory: false),
                 kind: attachment.kind

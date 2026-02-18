@@ -93,6 +93,7 @@ struct ChatInterfaceView: View {
                     ChatConversationView(
                         conversationId: IdGenerator.null,
                         messages: [],
+                        messageAttachmentPreviewItemsByMessageID: [:],
                         bannerMessage: nil,
                         errorMessage: nil,
                         conversationState: .idle,
