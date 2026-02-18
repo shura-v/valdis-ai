@@ -66,6 +66,35 @@ final class ChatComposerViewTests: XCTestCase {
         XCTAssertEqual(urls.first?.lastPathComponent, "img-0.jpg")
         XCTAssertEqual(urls.last?.lastPathComponent, "img-10.jpg")
     }
+
+    func testPreviewItemResolutionPreservesAttachmentIDsAndOrder() {
+        let ids = (0..<3).map { _ in UUID() }
+        let attachments = ids.enumerated().map { index, id in
+            Attachment(
+                id: id,
+                kind: .image,
+                mimeType: "image/jpeg",
+                width: 100,
+                height: 100,
+                byteSize: 100,
+                sha256: "",
+                originalRelativePath: "img-\(index).jpg",
+                previewRelativePath: "",
+                createdAt: Date()
+            )
+        }
+        let rootURL = URL(fileURLWithPath: "/tmp/attachments")
+
+        let items = ChatComposerTCARenderer.resolvePreviewItems(
+            attachmentIDs: ids,
+            attachments: attachments,
+            rootURL: rootURL
+        )
+
+        XCTAssertEqual(items.map(\.id), ids)
+        XCTAssertEqual(items.first?.url.lastPathComponent, "img-0.jpg")
+        XCTAssertEqual(items.last?.url.lastPathComponent, "img-2.jpg")
+    }
 }
 
 private extension ChatComposerViewTests {

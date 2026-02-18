@@ -1,3 +1,13 @@
+## 2026-02-18 15:18 – Composer strip remove action
+- Added remove action for attachment thumbnails in composer strip (`xmark.circle.fill` in top-right overlay per item).
+- Reworked preview rendering to keep attachment IDs alongside URLs so remove taps map to exact draft attachments.
+- Wired remove taps through `conversation(.removeAttachment(id))`, preserving existing draft `mark deleted` semantics.
+- Added renderer-level regression coverage to verify preview item ID/order mapping.
+- Updated `docs/tasks/images.md` Phase 6 checklist:
+  - marked `thumbnail strip UX: remove action/state` as completed
+  - clarified error UX as alert-level
+  - split/clarified strip UX subtasks (`preview`, `remove`, `tap-to-preview`).
+
 ## 2026-02-18 15:03 – Attachment cap hardening and intake alert centralization
 - Enforced `ComposerDraft.maxAttachmentCount = 10` at business level (draft mutations + intake entry), so draft state cannot exceed the cap.
 - Removed UI-side preview truncation and kept add-actions UX driven by remaining slots (hide add buttons at cap, picker limits based on free slots).
