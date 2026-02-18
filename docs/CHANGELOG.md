@@ -1,3 +1,8 @@
+## 2026-02-18 17:59 – Runtime memory policy preview checklist completion
+- Confirmed preview flow does not keep raw image bytes in draft state.
+- Kept draft/session state lightweight by storing attachment references only; preview assets continue to load from App Support file paths.
+- Marked Phase 6 runtime memory policy preview checkbox as completed in `docs/tasks/images.md`.
+
 ## 2026-02-18 17:56 – Attachment preview polish and macOS window sizing cleanup
 - Added tap-to-preview for composer attachment thumbnails with full-image modal preview.
 - Improved preview UX: larger macOS preview layout, rounded image corners, dedicated close button, and `Open in Preview` action on macOS.
