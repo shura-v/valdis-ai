@@ -51,23 +51,6 @@ extension ChatRootFeature {
         }
     }
 
-    func attachmentIntakeSkippedMessage(
-        source: AttachmentIntakeReport.Source,
-        hasAdded: Bool
-    ) -> String {
-        switch source {
-        case .fileImporter:
-            return hasAdded
-                ? "Some files were skipped. Only image files are supported."
-                : "No valid images were selected. Only image files are supported."
-        case .gallery:
-            return hasAdded
-                ? "Some selected photos were skipped because they could not be processed."
-                : "No valid photos were selected."
-        case .camera:
-            return "Captured photo could not be processed."
-        }
-    }
 }
 
 private extension ChatRootFeature {

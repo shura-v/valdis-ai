@@ -5,10 +5,6 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct ChatComposerTCARenderer: View {
-    private enum AttachmentLimits {
-        static let maxSelectionCount = 10
-    }
-
     let conversationStore: StoreOf<ChatConversationFeature>
     let draftStore: StoreOf<ChatRootFeature.DraftSessionFeature>
     let attachmentIntakeStore: StoreOf<ChatRootFeature.AttachmentIntakeFeature>
@@ -90,6 +86,7 @@ struct ChatComposerTCARenderer: View {
             speechStatus: speechStatusValue,
             isSpeechPaused: isSpeechPausedValue,
             attachmentPreviewURLs: composerAttachmentPreviewURLs,
+            remainingAttachmentSlots: remainingAttachmentSlots,
             isAttachmentIntakeInFlight: isAttachmentIntakeInFlight,
             isDraftMutationLocked: isDraftMutationLocked,
             onCameraTap: openCamera,
@@ -112,7 +109,7 @@ struct ChatComposerTCARenderer: View {
         .photosPicker(
             isPresented: galleryPickerPresentedBinding,
             selection: $selectedPhotoItems,
-            maxSelectionCount: AttachmentLimits.maxSelectionCount,
+            maxSelectionCount: max(1, remainingAttachmentSlots),
             matching: .images
         )
         .fileImporter(
@@ -122,8 +119,14 @@ struct ChatComposerTCARenderer: View {
         ) { result in
             guard isDraftMutationLocked == false else { return }
             guard case let .success(urls) = result else { return }
-            let limited = Array(urls.prefix(AttachmentLimits.maxSelectionCount))
-            attachmentIntakeStore.send(.ingestFileURLs(limited))
+            attachmentIntakeStore.send(
+                .requestIngest(
+                    .init(
+                        payload: .fileURLs(urls),
+                        availableSlots: remainingAttachmentSlots
+                    )
+                )
+            )
         }
         .onChange(of: selectedPhotoItems) { _, items in
             guard items.isEmpty == false else { return }
@@ -174,6 +177,23 @@ struct ChatComposerTCARenderer: View {
         else {
             return []
         }
+        return Self.resolvePreviewURLs(
+            attachmentIDs: attachmentIDs,
+            attachments: attachments,
+            rootURL: rootURL
+        )
+    }
+
+    private var remainingAttachmentSlots: Int {
+        let count = draftStore.withState(\.currentComposerDraft).attachments.count
+        return max(0, ComposerDraft.maxAttachmentCount - count)
+    }
+
+    static func resolvePreviewURLs(
+        attachmentIDs: [UUID],
+        attachments: [Attachment],
+        rootURL: URL
+    ) -> [URL] {
         let byID = Dictionary(uniqueKeysWithValues: attachments.map { ($0.id, $0) })
         return attachmentIDs.compactMap { id in
             guard let attachment = byID[id],
@@ -224,12 +244,12 @@ struct ChatComposerTCARenderer: View {
     }
 
     private func openGallery() {
-        guard isDraftMutationLocked == false else { return }
+        guard isDraftMutationLocked == false, remainingAttachmentSlots > 0 else { return }
         attachmentIntakeStore.send(.galleryButtonTapped)
     }
 
     private func openFileImporter() {
-        guard isDraftMutationLocked == false else { return }
+        guard isDraftMutationLocked == false, remainingAttachmentSlots > 0 else { return }
         attachmentIntakeStore.send(.attachFileButtonTapped)
     }
 
@@ -255,7 +275,12 @@ struct ChatComposerTCARenderer: View {
                 }
                 guard isDraftMutationLocked == false else { return }
                 attachmentIntakeStore.send(
-                    .ingestGalleryItems(payloads, skippedCount: skippedCount)
+                    .requestIngest(
+                        .init(
+                            payload: .gallery(payloads, skippedCount: skippedCount),
+                            availableSlots: remainingAttachmentSlots
+                        )
+                    )
                 )
             }
         }
@@ -263,7 +288,7 @@ struct ChatComposerTCARenderer: View {
 
     #if os(iOS)
         private func openCamera() {
-            guard isDraftMutationLocked == false else { return }
+            guard isDraftMutationLocked == false, remainingAttachmentSlots > 0 else { return }
             guard CameraCaptureView.isCameraAvailable else { return }
             attachmentIntakeStore.send(.cameraButtonTapped)
         }
@@ -271,7 +296,14 @@ struct ChatComposerTCARenderer: View {
         private func handleCameraCapture(_ image: UIImage) {
             guard isDraftMutationLocked == false else { return }
             guard let data = image.intakeEncodedData else { return }
-            attachmentIntakeStore.send(.ingestCameraCapture(data))
+            attachmentIntakeStore.send(
+                .requestIngest(
+                    .init(
+                        payload: .camera(data),
+                        availableSlots: remainingAttachmentSlots
+                    )
+                )
+            )
         }
     #else
         private func openCamera() {}

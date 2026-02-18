@@ -90,6 +90,7 @@ struct ChatRootFeature {
     @Dependency(\.messages) internal var messages
     @Dependency(\.conversations) internal var conversations
     @Dependency(\.storageClient) internal var storageClient
+    @Dependency(\.alertClient) internal var alertClient
     @Dependency(\.date) internal var date
     @Dependency(\.uuid) internal var uuid
     let sttDeafDuringPlaybackEnabled = true

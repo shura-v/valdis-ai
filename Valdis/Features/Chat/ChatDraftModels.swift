@@ -15,6 +15,8 @@ struct AttachmentRef: Equatable, Sendable, Identifiable {
 }
 
 struct ComposerDraft: Equatable, Sendable {
+    static let maxAttachmentCount = 10
+
     var text: String
     var attachments: [AttachmentRef]
     var initialAttachments: [UUID]

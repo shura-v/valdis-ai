@@ -38,19 +38,29 @@ extension ChatRootFeature {
 
         @CasePathable
         enum Action: Equatable {
+            struct IngestRequest: Equatable {
+                enum Payload: Equatable {
+                    case gallery([Data], skippedCount: Int)
+                    case camera(Data)
+                    case fileURLs([URL])
+                }
+
+                var payload: Payload
+                var availableSlots: Int
+            }
+
             case cameraButtonTapped
             case galleryButtonTapped
             case attachFileButtonTapped
             case setCameraPickerPresented(Bool)
             case setGalleryPickerPresented(Bool)
             case setFileImporterPresented(Bool)
-            case ingestGalleryItems([Data], skippedCount: Int)
-            case ingestCameraCapture(Data)
-            case ingestFileURLs([URL])
+            case requestIngest(IngestRequest)
             case delegate(DelegateAction)
         }
 
         enum DelegateAction: Equatable {
+            case limitExceeded
             case ingestGalleryItems(UUID, [Data], skippedCount: Int)
             case ingestCameraCapture(UUID, Data)
             case ingestFileURLs(UUID, [URL])
@@ -109,44 +119,66 @@ extension ChatRootFeature {
                     state.isFileImporterPresented = isPresented
                     return .none
 
-                case let .ingestGalleryItems(items, skippedCount):
+                case let .requestIngest(request):
                     guard state.isAttachmentIntakeInFlight == false else { return .none }
-                    guard items.isEmpty == false else {
-                        return .send(.delegate(.ingestGalleryItems(uuid.next(), items, skippedCount: skippedCount)))
+                    let availableSlots = max(0, request.availableSlots)
+                    switch request.payload {
+                    case let .gallery(items, skippedCount):
+                        let accepted = Array(items.prefix(availableSlots))
+                        let dropped = max(0, items.count - accepted.count)
+                        let limitEffect: Effect<Action> = dropped > 0 ? .send(.delegate(.limitExceeded)) : .none
+                        guard accepted.isEmpty == false else {
+                            let galleryEffect: Effect<Action> = .send(
+                                .delegate(.ingestGalleryItems(uuid.next(), [], skippedCount: skippedCount))
+                            )
+                            return .merge(limitEffect, galleryEffect)
+                        }
+                        let jobId = uuid.next()
+                        state.jobs[jobId] = .init(
+                            owner: .draft(.newConversation),
+                            conversationIdAtStart: nil,
+                            phase: .running,
+                            source: .gallery,
+                            error: ""
+                        )
+                        let ingestEffect: Effect<Action> = .send(
+                            .delegate(.ingestGalleryItems(jobId, accepted, skippedCount: skippedCount))
+                        )
+                        return .merge(limitEffect, ingestEffect)
+
+                    case let .camera(item):
+                        let hasCapacity = availableSlots > 0
+                        guard hasCapacity else {
+                            return .send(.delegate(.limitExceeded))
+                        }
+                        let jobId = uuid.next()
+                        state.jobs[jobId] = .init(
+                            owner: .draft(.newConversation),
+                            conversationIdAtStart: nil,
+                            phase: .running,
+                            source: .camera,
+                            error: ""
+                        )
+                        return .send(.delegate(.ingestCameraCapture(jobId, item)))
+
+                    case let .fileURLs(urls):
+                        let accepted = Array(urls.prefix(availableSlots))
+                        let dropped = max(0, urls.count - accepted.count)
+                        let limitEffect: Effect<Action> = dropped > 0 ? .send(.delegate(.limitExceeded)) : .none
+                        guard accepted.isEmpty == false else {
+                            return limitEffect
+                        }
+                        let jobId = uuid.next()
+                        state.jobs[jobId] = .init(
+                            owner: .draft(.newConversation),
+                            conversationIdAtStart: nil,
+                            phase: .running,
+                            source: .fileImporter,
+                            error: ""
+                        )
+                        let ingestEffect: Effect<Action> = .send(.delegate(.ingestFileURLs(jobId, accepted)))
+                        return .merge(limitEffect, ingestEffect)
                     }
-                    let jobId = uuid.next()
-                    state.jobs[jobId] = .init(
-                        owner: .draft(.newConversation),
-                        conversationIdAtStart: nil,
-                        phase: .running,
-                        source: .gallery,
-                        error: ""
-                    )
-                    return .send(.delegate(.ingestGalleryItems(jobId, items, skippedCount: skippedCount)))
-
-                case let .ingestCameraCapture(item):
-                    guard state.isAttachmentIntakeInFlight == false else { return .none }
-                    let jobId = uuid.next()
-                    state.jobs[jobId] = .init(
-                        owner: .draft(.newConversation),
-                        conversationIdAtStart: nil,
-                        phase: .running,
-                        source: .camera,
-                        error: ""
-                    )
-                    return .send(.delegate(.ingestCameraCapture(jobId, item)))
-
-                case let .ingestFileURLs(urls):
-                    guard state.isAttachmentIntakeInFlight == false else { return .none }
-                    let jobId = uuid.next()
-                    state.jobs[jobId] = .init(
-                        owner: .draft(.newConversation),
-                        conversationIdAtStart: nil,
-                        phase: .running,
-                        source: .fileImporter,
-                        error: ""
-                    )
-                    return .send(.delegate(.ingestFileURLs(jobId, urls)))
 
                 case .delegate:
                     return .none

@@ -1,3 +1,12 @@
+## 2026-02-18 15:03 – Attachment cap hardening and intake alert centralization
+- Enforced `ComposerDraft.maxAttachmentCount = 10` at business level (draft mutations + intake entry), so draft state cannot exceed the cap.
+- Removed UI-side preview truncation and kept add-actions UX driven by remaining slots (hide add buttons at cap, picker limits based on free slots).
+- Unified intake request entry (`requestIngest`) across gallery/camera/file flows and fixed edge cases for empty/overflow file-import batches.
+- Centralized attachment user-facing errors via `AppError` + `AlertClient`:
+  - cap overflow alert
+  - gallery/file/camera intake skip/failure alerts (including “Some selected photos were skipped because they could not be processed.”)
+- Added/updated regression tests for cap clamping, no-truncate preview resolution, and intake-skip alert behavior.
+
 ## 2026-02-18 13:25 – Composer attachment preview strip (phase 6 partial)
 - Added horizontal attachment preview strip in composer (`ScrollView` + `HStack(spacing: 4)`) at the strip UX insertion point.
 - Wired composer preview to draft attachment order via persisted attachment file paths (`originalRelativePath`).

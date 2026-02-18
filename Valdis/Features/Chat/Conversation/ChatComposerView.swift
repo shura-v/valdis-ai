@@ -20,6 +20,7 @@ struct ChatComposerView: View {
     var speechStatus: ChatSpeechFeature.State.Status
     var isSpeechPaused: Bool
     var attachmentPreviewURLs: [URL] = []
+    var remainingAttachmentSlots: Int = ComposerDraft.maxAttachmentCount
     var isAttachmentIntakeInFlight: Bool = false
     var isDraftMutationLocked: Bool = false
     var onCameraTap: () -> Void = {}
@@ -137,11 +138,13 @@ struct ChatComposerView: View {
 
     private var secondaryActions: some View {
         HStack(spacing: 6) {
-            #if os(iOS)
-                cameraButton
-            #endif
-            galleryButton
-            attachFileButton
+            if remainingAttachmentSlots > 0 {
+                #if os(iOS)
+                    cameraButton
+                #endif
+                galleryButton
+                attachFileButton
+            }
         }
     }
 
