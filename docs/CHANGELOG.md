@@ -1,3 +1,11 @@
+## 2026-02-18 17:56 – Attachment preview polish and macOS window sizing cleanup
+- Added tap-to-preview for composer attachment thumbnails with full-image modal preview.
+- Improved preview UX: larger macOS preview layout, rounded image corners, dedicated close button, and `Open in Preview` action on macOS.
+- Fixed iPhone strip interaction by prioritizing remove button hit area over preview tap.
+- Fixed intake decode sizing edge case by setting `kCGImageSourceThumbnailMaxPixelSize = 2048`, preventing tiny embedded thumbnails from being persisted as originals.
+- Refactored macOS app/settings window sizing to explicit `min + ideal` presets (and kept easy screenshot-size toggles in place).
+- Marked Phase 6 `tap-to-preview` task checkbox as completed in `docs/tasks/images.md`.
+
 ## 2026-02-18 15:57 – Immediate attachment cleanup for empty unsent drafts
 - Added immediate cleanup for `markedDeleted` attachments when a non-edit draft becomes empty (no text, no attachments), so files are deleted even if user never sends.
 - Applied behavior both to brand-new conversation drafts and drafts in existing conversations (`new message` flow).
