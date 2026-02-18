@@ -168,6 +168,14 @@ struct ChatComposerView: View {
                 galleryButton
                 attachFileButton
             }
+            if shouldShowAttachmentIntakeProgress {
+                ProgressView()
+                    .progressViewStyle(.circular)
+                    .controlSize(.small)
+                    .frame(width: 16, height: 16)
+                    .accessibilityLabel("Attachment intake in progress")
+                    .help("Attachment intake in progress")
+            }
         }
     }
 
@@ -336,6 +344,10 @@ extension ChatComposerView {
         (isEditing && text.isEmpty) || isAudioStarting || isAudioStopping
             || (isAttachmentIntakeInFlight && mainButtonMode == .send)
             || (isDraftMutationLocked && mainButtonMode == .send)
+    }
+
+    var shouldShowAttachmentIntakeProgress: Bool {
+        isAttachmentIntakeInFlight
     }
 
     var isMainButtonBusy: Bool {

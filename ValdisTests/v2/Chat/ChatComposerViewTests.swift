@@ -38,6 +38,26 @@ final class ChatComposerViewTests: XCTestCase {
         XCTAssertFalse(view.isMainButtonDisabled)
     }
 
+    func testAttachmentIntakeProgressVisibleWhileInFlight() {
+        let view = makeComposer(
+            text: "",
+            isEditing: false,
+            isAttachmentIntakeInFlight: true
+        )
+
+        XCTAssertTrue(view.shouldShowAttachmentIntakeProgress)
+    }
+
+    func testAttachmentIntakeProgressHiddenWhenIdle() {
+        let view = makeComposer(
+            text: "",
+            isEditing: false,
+            isAttachmentIntakeInFlight: false
+        )
+
+        XCTAssertFalse(view.shouldShowAttachmentIntakeProgress)
+    }
+
     func testPreviewURLResolutionDoesNotTruncateAttachmentIDs() {
         let ids = (0..<11).map { _ in UUID() }
         let attachments = ids.enumerated().map { index, id in

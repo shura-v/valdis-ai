@@ -1,3 +1,8 @@
+## 2026-02-18 15:43 – Composer intake progress indicator
+- Added a compact circular progress indicator near attachment action buttons in composer while intake is in-flight.
+- Kept indicator visibility strictly tied to `isAttachmentIntakeInFlight` so users get feedback during ingestion pauses.
+- Added targeted composer view tests for progress visibility in both in-flight and idle states.
+
 ## 2026-02-18 15:18 – Composer strip remove action
 - Added remove action for attachment thumbnails in composer strip (`xmark.circle.fill` in top-right overlay per item).
 - Reworked preview rendering to keep attachment IDs alongside URLs so remove taps map to exact draft attachments.
