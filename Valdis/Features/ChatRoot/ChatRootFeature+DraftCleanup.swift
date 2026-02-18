@@ -47,6 +47,27 @@ extension ChatRootFeature {
 }
 
 extension ChatRootFeature {
+    func consumeMarkedDeletedForUnsavedDraft(state: inout State) -> [UUID] {
+        guard state.conversation.isEditing == false else { return [] }
+        let draftKey = state.draftSession.activeDraftKey
+        let draft = state.draftSession.drafts[draftKey] ?? .empty
+        guard draft.attachments.isEmpty else { return [] }
+        guard draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return [] }
+        guard draft.markedDeleted.isEmpty == false else { return [] }
+
+        let cleanupIDs = Array(draft.markedDeleted)
+        state.draftSession.setComposerDraft(
+            .init(
+                text: draft.text,
+                attachments: draft.attachments,
+                initialAttachments: draft.initialAttachments,
+                markedDeleted: []
+            ),
+            for: draftKey
+        )
+        return cleanupIDs
+    }
+
     private func cleanupIDsForEditCancel(currentDraft: ComposerDraft) -> Set<UUID> {
         let currentAttachmentIDs = Set(currentDraft.attachments.map(\.id))
         let initialAttachmentIDs = Set(currentDraft.initialAttachments)
