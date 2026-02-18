@@ -1,3 +1,10 @@
+## 2026-02-18 18:23 – Intake overflow cleanup and safe preview mapping
+- Fixed intake completion clamp path to clean up overflow attachments that were persisted before draft-level max-count enforcement, preventing orphaned files/rows.
+- Made composer preview item mapping resilient to duplicate attachment IDs by replacing the trapping dictionary initializer with a non-trapping merge strategy.
+- Added regression tests for both paths:
+  - overflow cleanup after intake clamp
+  - duplicate-ID preview mapping safety
+
 ## 2026-02-18 17:59 – Runtime memory policy preview checklist completion
 - Confirmed preview flow does not keep raw image bytes in draft state.
 - Kept draft/session state lightweight by storing attachment references only; preview assets continue to load from App Support file paths.

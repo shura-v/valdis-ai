@@ -115,6 +115,46 @@ final class ChatComposerViewTests: XCTestCase {
         XCTAssertEqual(items.first?.url.lastPathComponent, "img-0.jpg")
         XCTAssertEqual(items.last?.url.lastPathComponent, "img-2.jpg")
     }
+
+    func testPreviewItemResolutionDoesNotTrapOnDuplicateAttachmentRows() {
+        let sharedID = UUID()
+        let attachments = [
+            Attachment(
+                id: sharedID,
+                kind: .image,
+                mimeType: "image/jpeg",
+                width: 100,
+                height: 100,
+                byteSize: 100,
+                sha256: "",
+                originalRelativePath: "img-a.jpg",
+                previewRelativePath: "",
+                createdAt: Date()
+            ),
+            Attachment(
+                id: sharedID,
+                kind: .image,
+                mimeType: "image/jpeg",
+                width: 200,
+                height: 200,
+                byteSize: 200,
+                sha256: "",
+                originalRelativePath: "img-b.jpg",
+                previewRelativePath: "",
+                createdAt: Date()
+            )
+        ]
+        let rootURL = URL(fileURLWithPath: "/tmp/attachments")
+
+        let items = ChatComposerTCARenderer.resolvePreviewItems(
+            attachmentIDs: [sharedID],
+            attachments: attachments,
+            rootURL: rootURL
+        )
+
+        XCTAssertEqual(items.count, 1)
+        XCTAssertEqual(items[0].id, sharedID)
+    }
 }
 
 private extension ChatComposerViewTests {

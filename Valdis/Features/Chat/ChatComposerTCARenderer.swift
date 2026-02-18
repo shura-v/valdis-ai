@@ -195,7 +195,7 @@ struct ChatComposerTCARenderer: View {
         attachments: [Attachment],
         rootURL: URL
     ) -> [ComposerAttachmentPreviewItem] {
-        let byID = Dictionary(uniqueKeysWithValues: attachments.map { ($0.id, $0) })
+        let byID = Dictionary(attachments.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         return attachmentIDs.compactMap { id in
             guard let attachment = byID[id],
                   attachment.originalRelativePath.isEmpty == false
