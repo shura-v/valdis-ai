@@ -138,12 +138,14 @@ extension ChatRootFeature {
                     id: attachmentID,
                     for: state.draftSession.activeDraftKey
                 )
-                return .none
+                let cleanupIDs = consumeMarkedDeletedForUnsavedDraft(state: &state)
+                return cleanupAttachmentsEffect(ids: cleanupIDs)
 
             case .conversation(.clearAttachments):
                 guard state.conversation.isDraftMutationLocked == false else { return .none }
                 state.draftSession.clearAttachments(for: state.draftSession.activeDraftKey)
-                return .none
+                let cleanupIDs = consumeMarkedDeletedForUnsavedDraft(state: &state)
+                return cleanupAttachmentsEffect(ids: cleanupIDs)
 
             case let .conversation(.beginEdit(messageId, _, draft, attachmentIDs)):
                 let incomingConversationId = state.conversation.activeConversationId

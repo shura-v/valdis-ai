@@ -1,3 +1,9 @@
+## 2026-02-18 15:57 – Immediate attachment cleanup for empty unsent drafts
+- Added immediate cleanup for `markedDeleted` attachments when a non-edit draft becomes empty (no text, no attachments), so files are deleted even if user never sends.
+- Applied behavior both to brand-new conversation drafts and drafts in existing conversations (`new message` flow).
+- Kept edit flow unchanged: edit drafts still follow edit lifecycle cleanup semantics.
+- Updated draft-session tests to cover immediate cleanup on remove/clear for empty unsent drafts across both draft keys.
+
 ## 2026-02-18 15:43 – Composer intake progress indicator
 - Added a compact circular progress indicator near attachment action buttons in composer while intake is in-flight.
 - Kept indicator visibility strictly tied to `isAttachmentIntakeInFlight` so users get feedback during ingestion pauses.
