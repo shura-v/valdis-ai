@@ -19,6 +19,7 @@ struct ChatComposerView: View {
     var onStopAudio: () -> Void
     var speechStatus: ChatSpeechFeature.State.Status
     var isSpeechPaused: Bool
+    var attachmentPreviewURLs: [URL] = []
     var isAttachmentIntakeInFlight: Bool = false
     var isDraftMutationLocked: Bool = false
     var onCameraTap: () -> Void = {}
@@ -68,6 +69,10 @@ struct ChatComposerView: View {
         #endif
 
         return VStack(spacing: spacing) {
+            if attachmentPreviewURLs.isEmpty == false {
+                attachmentPreviews
+            }
+
             MultilineTextInput(
                 text: $text,
                 focusBinding: $isFocused,
@@ -79,6 +84,7 @@ struct ChatComposerView: View {
                 guard newValue else { return }
                 isFocused = true
             }
+            .padding(.top, 4)
 
             HStack(alignment: .bottom, spacing: 8) {
                 secondaryActions
@@ -88,10 +94,9 @@ struct ChatComposerView: View {
             .animation(.spring(response: 0.35, dampingFraction: 0.8), value: shouldShowSend)
         }
         #if os(macOS)
-            .padding(.top, 12)
+            .padding(.top, 8)
         #else
             .ignoresSafeArea(edges: .bottom)
-            .padding(.top, 4)
         #endif
         .padding(.horizontal, 10)
         .padding(.bottom, 10)
@@ -99,7 +104,37 @@ struct ChatComposerView: View {
         .appGlassEffect(in: .rect(cornerRadius: 20))
 
     }
-    
+
+    private var attachmentPreviews: some View {
+        ScrollView(.horizontal, showsIndicators: true) {
+            HStack(spacing: 8) {
+                ForEach(attachmentPreviewURLs, id: \.self) { imageURL in
+                    AsyncImage(url: imageURL) { phase in
+                        switch phase {
+                        case .success(let image):
+                            image
+                                .resizable()
+                                .scaledToFill()
+                        default:
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .fill(Color.secondary.opacity(0.14))
+                        }
+                    }
+                    .frame(width: 128, height: 128)
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .stroke(Color.primary.opacity(0.2), lineWidth: 0.5)
+                    }
+                }
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        #if os(iOS)
+            .padding(.top, 8)
+        #endif
+    }
+
     private var secondaryActions: some View {
         HStack(spacing: 6) {
             #if os(iOS)
@@ -109,7 +144,7 @@ struct ChatComposerView: View {
             attachFileButton
         }
     }
-    
+
     private var mainActions: some View {
         Group {
             if isPauseEnabled {
@@ -135,7 +170,7 @@ struct ChatComposerView: View {
 }
 
 /// Secondary action buttons.
-internal extension ChatComposerView {
+extension ChatComposerView {
     var cameraButton: some View {
         Button(action: onCameraTap) {
             Image(systemName: "camera")
@@ -168,7 +203,7 @@ internal extension ChatComposerView {
 }
 
 /// Main action buttons.
-internal extension ChatComposerView {
+extension ChatComposerView {
     enum MainButtonMode: Equatable {
         case audioStart
         case audioStarting
@@ -272,9 +307,9 @@ internal extension ChatComposerView {
     }
 
     var isMainButtonDisabled: Bool {
-        (isEditing && text.isEmpty) || isAudioStarting || isAudioStopping ||
-            (isAttachmentIntakeInFlight && mainButtonMode == .send) ||
-            (isDraftMutationLocked && mainButtonMode == .send)
+        (isEditing && text.isEmpty) || isAudioStarting || isAudioStopping
+            || (isAttachmentIntakeInFlight && mainButtonMode == .send)
+            || (isDraftMutationLocked && mainButtonMode == .send)
     }
 
     var isMainButtonBusy: Bool {

@@ -23,6 +23,7 @@ struct ChatComposerTCARenderer: View {
     let onToggleAudio: () -> Void
 
     @Query private var conversation: [Conversation]
+    @Query private var attachments: [Attachment]
     @State private var speechStatusValue: ChatSpeechFeature.State.Status
     @State private var isSpeechPausedValue: Bool
     @State private var audioIsRecordingValue: Bool
@@ -88,6 +89,7 @@ struct ChatComposerTCARenderer: View {
             onStopAudio: stopAudioRecording,
             speechStatus: speechStatusValue,
             isSpeechPaused: isSpeechPausedValue,
+            attachmentPreviewURLs: composerAttachmentPreviewURLs,
             isAttachmentIntakeInFlight: isAttachmentIntakeInFlight,
             isDraftMutationLocked: isDraftMutationLocked,
             onCameraTap: openCamera,
@@ -163,6 +165,24 @@ struct ChatComposerTCARenderer: View {
                 draftStore.send(.updateDraft($0))
             }
         )
+    }
+
+    private var composerAttachmentPreviewURLs: [URL] {
+        let attachmentIDs = draftStore.withState(\.currentComposerDraft).attachments.map(\.id)
+        guard attachmentIDs.isEmpty == false,
+              let rootURL = AttachmentFileCleanup.attachmentsRootURL(createIfMissing: false)
+        else {
+            return []
+        }
+        let byID = Dictionary(uniqueKeysWithValues: attachments.map { ($0.id, $0) })
+        return attachmentIDs.compactMap { id in
+            guard let attachment = byID[id],
+                  attachment.originalRelativePath.isEmpty == false
+            else {
+                return nil
+            }
+            return rootURL.appendingPathComponent(attachment.originalRelativePath, isDirectory: false)
+        }
     }
 
     private func sendMessage() {

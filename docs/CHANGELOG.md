@@ -1,3 +1,9 @@
+## 2026-02-18 13:25 – Composer attachment preview strip (phase 6 partial)
+- Added horizontal attachment preview strip in composer (`ScrollView` + `HStack(spacing: 4)`) at the strip UX insertion point.
+- Wired composer preview to draft attachment order via persisted attachment file paths (`originalRelativePath`).
+- Kept scope intentionally minimal: preview-only, without remove/error states.
+- Added Phase 6 checklist sub-item in `docs/tasks/images.md` for normalizer intake error handling in UX.
+
 ## 2026-02-18 12:54 – Edit attachment payload flow without transient reducer state
 - Removed transient `pendingEditAttachmentIDs` state from `ChatConversationFeature`.
 - Migrated edit submit/validation actions to carry attachment IDs in payloads (`submitEdit(text:attachmentIDs:)` and `_editValidated(text:attachmentIDs:)`).

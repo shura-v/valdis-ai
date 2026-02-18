@@ -160,6 +160,7 @@
 
 - [x] Довести normalizer/encoder pipeline до финального контракта (orientation/sRGB/limits).
 - [ ] Финализировать thumbnail strip UX (remove/preview/error states).
+- [ ] Обработать ошибки normalizer intake в UX (понятный item-level error без silent skip).
 - [ ] Проверить runtime memory policy preview (без raw bytes в draft state).
 
 ### Phase 7 — Inference and server-backed parity
