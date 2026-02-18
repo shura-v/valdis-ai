@@ -55,6 +55,7 @@ extension ChatRootFeature {
 
 private extension ChatRootFeature {
     enum AttachmentIngestConstants {
+        static let imagesDirectoryName = "images"
         static let jpegCompressionQuality = 0.8
         static let maxLongEdgePixels: CGFloat = 2048
         static let maxMegapixels: CGFloat = 4
@@ -179,6 +180,7 @@ private extension ChatRootFeature {
         }
 
         let normalizedImage = try normalizeImage(sourceImage)
+        let kind: AttachmentKind = .image
         let hasAlpha = normalizedImage.hasAlphaChannel
         let outputType: UTType = hasAlpha ? .png : .jpeg
         let fileExtension = hasAlpha ? "png" : "jpg"
@@ -192,13 +194,23 @@ private extension ChatRootFeature {
             throw AttachmentIngestError.encodeFailed
         }
 
-        let relativePath = "\(id.uuidString.lowercased()).\(fileExtension)"
+        let kindDirectoryName = directoryName(for: kind)
+        let kindDirectoryURL = rootURL.appendingPathComponent(
+            kindDirectoryName,
+            isDirectory: true
+        )
+        try FileManager.default.createDirectory(
+            at: kindDirectoryURL,
+            withIntermediateDirectories: true
+        )
+
+        let relativePath = "\(kindDirectoryName)/\(id.uuidString.lowercased()).\(fileExtension)"
         let absoluteURL = rootURL.appendingPathComponent(relativePath, isDirectory: false)
         try encoded.write(to: absoluteURL, options: .atomic)
 
         let snapshot = AttachmentSnapshot(
             id: id,
-            kind: .image,
+            kind: kind,
             mimeType: mimeType,
             width: normalizedImage.width,
             height: normalizedImage.height,
@@ -211,6 +223,13 @@ private extension ChatRootFeature {
         )
 
         return ProcessedAttachment(snapshot: snapshot, absoluteURL: absoluteURL)
+    }
+
+    static func directoryName(for kind: AttachmentKind) -> String {
+        switch kind {
+        case .image:
+            return AttachmentIngestConstants.imagesDirectoryName
+        }
     }
 
     static func encodeImage(_ image: CGImage, as type: UTType, jpegQuality: Double) -> Data? {

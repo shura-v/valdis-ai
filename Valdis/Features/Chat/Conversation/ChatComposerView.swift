@@ -7,6 +7,7 @@ import SwiftUI
 struct ComposerAttachmentPreviewItem: Identifiable, Equatable {
     let id: UUID
     let url: URL
+    let kind: AttachmentKind
 }
 
 private struct ComposerAttachmentPreviewSheetItem: Identifiable {
@@ -130,17 +131,12 @@ struct ChatComposerView: View {
                         Button {
                             selectedAttachmentPreviewItem = .init(id: item.id, url: item.url)
                         } label: {
-                            AsyncImage(url: item.url) { phase in
-                                switch phase {
-                                case .success(let image):
-                                    image
-                                        .resizable()
-                                        .scaledToFill()
-                                default:
-                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                        .fill(Color.secondary.opacity(0.14))
-                                }
-                            }
+                            AttachmentThumbnailView(
+                                url: item.url,
+                                kind: item.kind,
+                                size: CGSize(width: 128, height: 128),
+                                contentMode: .fill
+                            )
                             .frame(width: 128, height: 128)
                             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                             .overlay {
@@ -227,10 +223,11 @@ struct ChatComposerView: View {
 private struct ComposerAttachmentPreviewSheet: View {
     let url: URL
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         ZStack {
-            Color.black.ignoresSafeArea()
+            backgroundColor.ignoresSafeArea()
             VStack(spacing: 0) {
                 #if os(macOS)
                     HStack {
@@ -239,6 +236,7 @@ private struct ComposerAttachmentPreviewSheet: View {
                         } label: {
                             Image(systemName: "xmark.circle.fill")
                                 .font(.system(size: 18, weight: .semibold))
+                                .foregroundStyle(.gray)
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Close preview")
@@ -263,7 +261,7 @@ private struct ComposerAttachmentPreviewSheet: View {
                             .scaledToFit()
                     case .failure:
                         ContentUnavailableView("Failed to load image", systemImage: "exclamationmark.triangle")
-                            .foregroundStyle(.white)
+                            .foregroundStyle(.gray)
                     default:
                         ProgressView()
                             .progressViewStyle(.circular)
@@ -281,6 +279,10 @@ private struct ComposerAttachmentPreviewSheet: View {
         #if os(macOS)
             .frame(minWidth: 760, idealWidth: 980, minHeight: 560, idealHeight: 720)
         #endif
+    }
+
+    private var backgroundColor: Color {
+        colorScheme == .dark ? .black : Color(white: 0.95)
     }
 
     #if os(macOS)
