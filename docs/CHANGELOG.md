@@ -1,3 +1,9 @@
+## 2026-02-18 12:54 – Edit attachment payload flow without transient reducer state
+- Removed transient `pendingEditAttachmentIDs` state from `ChatConversationFeature`.
+- Migrated edit submit/validation actions to carry attachment IDs in payloads (`submitEdit(text:attachmentIDs:)` and `_editValidated(text:attachmentIDs:)`).
+- Updated composer edit submit wiring to pass current draft attachment IDs directly.
+- Updated root/edit tests to assert the new payload-driven contract and removed expectations tied to the deleted transient field.
+
 ## 2026-02-18 12:42 – Image intake normalizer contract (phase 6 start)
 - Updated attachment intake image processing to bake orientation, normalize into `sRGB`, and enforce limits (`maxLongEdge = 2048`, `maxMegapixels = 4`, `maxAspectRatio = 8:1`).
 - Kept output codec policy aligned with task contract: PNG for alpha images, JPEG (`quality = 0.8`) for non-alpha.

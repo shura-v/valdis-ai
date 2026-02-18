@@ -65,7 +65,6 @@ final class ChatConversationFeatureEditTests: XCTestCase {
                 presentedError: "Old error",
                 activeConversationId: conversationID,
                 sessionState: sessionState,
-                pendingEditAttachmentIDs: [attachmentID],
                 editingMessage: .init(conversationId: conversationID, messageId: messageID)
             )
         ) {
@@ -83,15 +82,14 @@ final class ChatConversationFeatureEditTests: XCTestCase {
             }
         }
 
-        await store.send(.submitEdit("  Edited message  ")) {
+        await store.send(.submitEdit(text: "  Edited message  ", attachmentIDs: [attachmentID])) {
             $0.presentedError = nil
             $0.editSubmissionPhase = .validating
         }
 
-        await store.receive(._editValidated("Edited message")) {
+        await store.receive(._editValidated(text: "Edited message", attachmentIDs: [attachmentID])) {
             $0.editingMessage = nil
             $0.editSubmissionPhase = .requestInFlight
-            $0.pendingEditAttachmentIDs = []
         }
 
         await store.receive(._editRequestSucceeded) {
@@ -181,7 +179,6 @@ final class ChatConversationFeatureEditTests: XCTestCase {
                 presentedError: "Old error",
                 activeConversationId: conversationID,
                 sessionState: sessionState,
-                pendingEditAttachmentIDs: [attachmentID],
                 editingMessage: .init(conversationId: conversationID, messageId: messageID)
             )
         ) {
@@ -199,15 +196,14 @@ final class ChatConversationFeatureEditTests: XCTestCase {
             }
         }
 
-        await store.send(.submitEdit("Edited locally")) {
+        await store.send(.submitEdit(text: "Edited locally", attachmentIDs: [attachmentID])) {
             $0.presentedError = nil
             $0.editSubmissionPhase = .validating
         }
 
-        await store.receive(._editValidated("Edited locally")) {
+        await store.receive(._editValidated(text: "Edited locally", attachmentIDs: [attachmentID])) {
             $0.editingMessage = nil
             $0.editSubmissionPhase = .requestInFlight
-            $0.pendingEditAttachmentIDs = []
         }
 
         await store.receive(._editRequestSucceeded) {
@@ -320,12 +316,12 @@ final class ChatConversationFeatureEditTests: XCTestCase {
             }
         }
 
-        await store.send(.submitEdit("Edited message")) {
+        await store.send(.submitEdit(text: "Edited message", attachmentIDs: [])) {
             $0.presentedError = nil
             $0.editSubmissionPhase = .validating
         }
 
-        await store.receive(._editValidated("Edited message")) {
+        await store.receive(._editValidated(text: "Edited message", attachmentIDs: [])) {
             $0.editingMessage = nil
             $0.editSubmissionPhase = .requestInFlight
         }
@@ -384,7 +380,7 @@ final class ChatConversationFeatureEditTests: XCTestCase {
             ChatConversationFeature()
         }
 
-        await store.send(._editValidated("edited")) {
+        await store.send(._editValidated(text: "edited", attachmentIDs: [])) {
             $0.editSubmissionPhase = .idle
         }
     }
@@ -468,7 +464,7 @@ final class ChatConversationFeatureEditTests: XCTestCase {
             }
         }
 
-        await store.send(._editValidated("Edited after switch")) {
+        await store.send(._editValidated(text: "Edited after switch", attachmentIDs: [])) {
             $0.editingMessage = nil
             $0.editSubmissionPhase = .requestInFlight
         }

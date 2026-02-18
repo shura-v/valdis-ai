@@ -172,11 +172,10 @@ extension ChatConversationFeature {
             guard state.editSubmissionPhase == .idle else { return .none }
             state.editingMessage = nil
             state.editSubmissionPhase = .idle
-            state.pendingEditAttachmentIDs = []
             state.presentedError = nil
             return .none
 
-        case let .submitEdit(text):
+        case let .submitEdit(text, attachmentIDs):
             guard state.isEditing else { return .none }
             guard state.editSubmissionPhase == .idle else { return .none }
             let normalized = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -188,6 +187,7 @@ extension ChatConversationFeature {
             return .run { [
                 chatSelection,
                 normalized,
+                attachmentIDs,
                 promptMode,
                 promptTemplates,
                 tokenCounter
@@ -203,7 +203,7 @@ extension ChatConversationFeature {
                 )
                 switch validation {
                 case .accepted:
-                    await send(._editValidated(normalized))
+                    await send(._editValidated(text: normalized, attachmentIDs: attachmentIDs))
                 case let .rejected(message):
                     await send(._editValidationFailed(message))
                 }
@@ -460,20 +460,16 @@ extension ChatConversationFeature {
 
         case let ._editValidationFailed(message):
             state.editSubmissionPhase = .idle
-            state.pendingEditAttachmentIDs = []
             state.presentedError = message
             return .none
 
-        case let ._editValidated(normalized):
+        case let ._editValidated(normalized, attachmentIDs):
             guard let editingMessage = state.editingMessage else {
                 state.editSubmissionPhase = .idle
-                state.pendingEditAttachmentIDs = []
                 return .none
             }
             let conversationId = editingMessage.conversationId
             let messageId = editingMessage.messageId
-            let pendingAttachmentIDs = state.pendingEditAttachmentIDs
-            state.pendingEditAttachmentIDs = []
             state.editingMessage = nil
             state.editSubmissionPhase = .requestInFlight
             let providerSnapshot = state.provider
@@ -534,7 +530,7 @@ extension ChatConversationFeature {
                             conversationID: conversationId,
                             messageID: messageId,
                             text: normalized,
-                            attachmentIDs: pendingAttachmentIDs,
+                            attachmentIDs: attachmentIDs,
                             requestID: requestId,
                             createResponse: responseEnvelope
                         )
@@ -552,7 +548,7 @@ extension ChatConversationFeature {
                         conversationID: conversationId,
                         messageID: messageId,
                         text: normalized,
-                        attachmentIDs: pendingAttachmentIDs,
+                        attachmentIDs: attachmentIDs,
                         requestID: requestId
                     )
                     try await localMessageFacet.edit(editRequest)
@@ -619,13 +615,11 @@ extension ChatConversationFeature {
         case ._editRequestSucceeded:
             state.editingMessage = nil
             state.editSubmissionPhase = .idle
-            state.pendingEditAttachmentIDs = []
             state.presentedError = nil
             return .none
 
         case let ._editRequestFailed(message):
             state.editSubmissionPhase = .idle
-            state.pendingEditAttachmentIDs = []
             state.presentedError = message
             return .none
 
