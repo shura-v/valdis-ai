@@ -51,7 +51,6 @@ struct ChatConversationFeature {
         var editSubmissionPhase: EditSubmissionPhase
         var pendingSendAttachmentIDs: [UUID]
         var pendingEditAttachmentIDs: [UUID]
-        var pendingSendCleanupAttachmentIDs: [UUID]
         var editingMessage: EditingMessage?
         var conversationState: ConversationState
 
@@ -71,7 +70,6 @@ struct ChatConversationFeature {
             editSubmissionPhase: EditSubmissionPhase = .idle,
             pendingSendAttachmentIDs: [UUID] = [],
             pendingEditAttachmentIDs: [UUID] = [],
-            pendingSendCleanupAttachmentIDs: [UUID] = [],
             editingMessage: EditingMessage? = nil,
             conversationState: ConversationState = .idle
         ) {
@@ -97,7 +95,6 @@ struct ChatConversationFeature {
             self.editSubmissionPhase = editSubmissionPhase
             self.pendingSendAttachmentIDs = pendingSendAttachmentIDs
             self.pendingEditAttachmentIDs = pendingEditAttachmentIDs
-            self.pendingSendCleanupAttachmentIDs = pendingSendCleanupAttachmentIDs
             self.editingMessage = editingMessage
             self.conversationState = conversationState
         }
@@ -148,6 +145,7 @@ struct ChatConversationFeature {
         case _sendTextValidationFailed(String)
         case _editValidated(String)
         case _editValidationFailed(String)
+        case _editRequestSucceeded
         case _editRequestFailed(String)
         case _localSubmissionFailed(UUID)
         case _conversationCreationFailed(UUID, String)

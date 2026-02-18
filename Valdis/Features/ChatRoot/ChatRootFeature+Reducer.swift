@@ -109,14 +109,17 @@ extension ChatRootFeature {
                 return .send(.conversation(.setActiveConversation(nil)))
 
             case let .conversation(.updateDraft(text)):
+                guard state.conversation.isDraftMutationLocked == false else { return .none }
                 state.draftSession.updateDraftText(text, for: state.draftSession.activeDraftKey)
                 return .none
 
             case let .conversation(.addAttachments(attachments)):
+                guard state.conversation.isDraftMutationLocked == false else { return .none }
                 state.draftSession.addAttachments(attachments, for: state.draftSession.activeDraftKey)
                 return .none
 
             case let .conversation(.removeAttachment(attachmentID)):
+                guard state.conversation.isDraftMutationLocked == false else { return .none }
                 state.draftSession.removeAttachment(
                     id: attachmentID,
                     for: state.draftSession.activeDraftKey
@@ -124,6 +127,7 @@ extension ChatRootFeature {
                 return .none
 
             case .conversation(.clearAttachments):
+                guard state.conversation.isDraftMutationLocked == false else { return .none }
                 state.draftSession.clearAttachments(for: state.draftSession.activeDraftKey)
                 return .none
 
@@ -176,6 +180,7 @@ extension ChatRootFeature {
                 return cleanupAttachmentsEffect(ids: cleanupAttachmentIDs)
 
             case .conversation(.cancelEdit):
+                guard state.conversation.editSubmissionPhase == .idle else { return .none }
                 let editDraftKey = state.conversation.editingMessage.map {
                     ChatDraftKey.existing($0.conversationId)
                 }
@@ -189,9 +194,6 @@ extension ChatRootFeature {
                 return cleanupAttachmentsEffect(ids: cleanupAttachmentIDs)
 
             case .conversation(.submitEdit):
-                state.draftSession.shouldRestoreDraftOnCancel = false
-                state.conversation.pendingEditAttachmentIDs =
-                    state.draftSession.currentComposerDraft.attachments.map(\.id)
                 return .none
 
             case .conversation(._editValidationFailed):
@@ -199,7 +201,25 @@ extension ChatRootFeature {
                 return .none
 
             case .conversation(._editValidated):
-                state.draftSession.shouldRestoreDraftOnCancel = false
+                guard let editingMessage = state.conversation.editingMessage else { return .none }
+                let editDraftKey = ChatDraftKey.existing(editingMessage.conversationId)
+                let editSnapshot = state.draftSession.drafts[editDraftKey] ?? .empty
+                state.conversation.pendingEditAttachmentIDs = editSnapshot.attachments.map(\.id)
+                let cleanupAttachmentIDs = Array(editSnapshot.markedDeleted)
+                let draftBackup = state.draftSession.editingDraftBackup
+                state.draftSession.setComposerDraft(draftBackup, for: editDraftKey)
+                state.draftSession.editingDraftBackup = .empty
+                state.draftSession.shouldRestoreDraftOnCancel = true
+                return cleanupAttachmentsEffect(ids: cleanupAttachmentIDs)
+
+            case .conversation(._editRequestSucceeded):
+                state.conversation.editingMessage = nil
+                state.draftSession.shouldRestoreDraftOnCancel = true
+                state.conversation.presentedError = nil
+                return .none
+
+            case .conversation(._editRequestFailed):
+                state.draftSession.shouldRestoreDraftOnCancel = true
                 return .none
 
             case let .conversation(.sendText(text)):
@@ -221,7 +241,6 @@ extension ChatRootFeature {
                 let sendSnapshot = state.draftSession.currentComposerDraft
                 let markedDeletedIDs = Array(sendSnapshot.markedDeleted)
                 let stagedAttachmentIDs = sendSnapshot.attachments.map(\.id)
-                state.conversation.pendingSendCleanupAttachmentIDs = markedDeletedIDs
                 state.conversation.pendingSendAttachmentIDs = stagedAttachmentIDs
                 let sendRequestId = uuid.next()
                 let draftOwner: AttachmentIntakeFeature.JobOwnerRef = .draft(state.draftSession.activeDraftKey)

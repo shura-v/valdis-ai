@@ -1,3 +1,10 @@
+## 2026-02-18 05:32 – Validation-time draft freeze and edit snapshot key fix
+- Fixed edit submit snapshot sourcing in root reducer to always read the editing conversation draft (`editingMessage.conversationId`) instead of the active draft.
+- Added validation-time draft mutation lock (`sendValidationState == .validating` or `editSubmissionPhase == .validating`) and enforced it in root reducer for text/attachment draft mutations.
+- Disabled composer draft-mutating UI actions during validation (text input, attach actions, send buttons), while keeping non-send audio controls unaffected.
+- Guarded async intake completion entry points (gallery/file/camera) against post-validation enqueue races.
+- Added regression tests to assert draft mutation freeze during validation and correct edit snapshot/cleanup behavior after conversation switch.
+
 ## 2026-02-18 02:26 – Edit attachment persistence and schema consolidation
 - Fixed edit flow to persist attachment IDs end-to-end (UI begin-edit payload, root snapshot, local/server-backed edit requests, realtime update event payload).
 - Added compatibility decoding for `conversation.item.update.request` attachment IDs when older payloads omit the field.

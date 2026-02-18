@@ -20,6 +20,7 @@ struct ChatComposerView: View {
     var speechStatus: ChatSpeechFeature.State.Status
     var isSpeechPaused: Bool
     var isAttachmentIntakeInFlight: Bool = false
+    var isDraftMutationLocked: Bool = false
     var onCameraTap: () -> Void = {}
     var onGalleryTap: () -> Void = {}
     var onAttachFileTap: () -> Void = {}
@@ -73,6 +74,7 @@ struct ChatComposerView: View {
                 onSend: sendTapped,
                 onEscape: escapeTapped
             )
+            .disabled(isDraftMutationLocked)
             .onChange(of: isEditing) { _, newValue in
                 guard newValue else { return }
                 isFocused = true
@@ -139,7 +141,7 @@ internal extension ChatComposerView {
             Image(systemName: "camera")
         }
         .buttonStyle(RectangleButtonStyle())
-        .disabled(isAttachmentIntakeInFlight)
+        .disabled(isAttachmentIntakeInFlight || isDraftMutationLocked)
         .accessibilityLabel("Open camera")
         .help("Open camera")
     }
@@ -149,7 +151,7 @@ internal extension ChatComposerView {
             Image(systemName: "photo")
         }
         .buttonStyle(RectangleButtonStyle())
-        .disabled(isAttachmentIntakeInFlight)
+        .disabled(isAttachmentIntakeInFlight || isDraftMutationLocked)
         .accessibilityLabel("Open gallery")
         .help("Open gallery")
     }
@@ -159,7 +161,7 @@ internal extension ChatComposerView {
             Image(systemName: "paperclip")
         }
         .buttonStyle(RectangleButtonStyle())
-        .disabled(isAttachmentIntakeInFlight)
+        .disabled(isAttachmentIntakeInFlight || isDraftMutationLocked)
         .accessibilityLabel("Attach file")
         .help("Attach file")
     }
@@ -271,7 +273,8 @@ internal extension ChatComposerView {
 
     var isMainButtonDisabled: Bool {
         (isEditing && text.isEmpty) || isAudioStarting || isAudioStopping ||
-            (isAttachmentIntakeInFlight && mainButtonMode == .send)
+            (isAttachmentIntakeInFlight && mainButtonMode == .send) ||
+            (isDraftMutationLocked && mainButtonMode == .send)
     }
 
     var isMainButtonBusy: Bool {
@@ -333,6 +336,8 @@ internal extension ChatComposerView {
         )
         .accessibilityLabel("Send message")
         .help("Send message")
+        .disabled(isAttachmentIntakeInFlight || isDraftMutationLocked)
+        .opacity((isAttachmentIntakeInFlight || isDraftMutationLocked) ? 0.3 : 1)
     }
 
     var mainButtonColor: Color? {

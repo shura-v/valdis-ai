@@ -40,4 +40,8 @@ extension ChatConversationFeature.State {
     var isEditing: Bool {
         editingMessageId != nil
     }
+
+    var isDraftMutationLocked: Bool {
+        sendValidationState == .validating || editSubmissionPhase == .validating
+    }
 }
