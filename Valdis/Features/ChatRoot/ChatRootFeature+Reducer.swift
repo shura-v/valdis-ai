@@ -204,7 +204,6 @@ extension ChatRootFeature {
                 guard let editingMessage = state.conversation.editingMessage else { return .none }
                 let editDraftKey = ChatDraftKey.existing(editingMessage.conversationId)
                 let editSnapshot = state.draftSession.drafts[editDraftKey] ?? .empty
-                state.conversation.pendingEditAttachmentIDs = editSnapshot.attachments.map(\.id)
                 let cleanupAttachmentIDs = Array(editSnapshot.markedDeleted)
                 let draftBackup = state.draftSession.editingDraftBackup
                 state.draftSession.setComposerDraft(draftBackup, for: editDraftKey)

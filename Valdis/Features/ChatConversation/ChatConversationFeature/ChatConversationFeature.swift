@@ -50,7 +50,6 @@ struct ChatConversationFeature {
         var sendValidationState: SendValidationState
         var editSubmissionPhase: EditSubmissionPhase
         var pendingSendAttachmentIDs: [UUID]
-        var pendingEditAttachmentIDs: [UUID]
         var editingMessage: EditingMessage?
         var conversationState: ConversationState
 
@@ -69,7 +68,6 @@ struct ChatConversationFeature {
             sendValidationState: SendValidationState = .idle,
             editSubmissionPhase: EditSubmissionPhase = .idle,
             pendingSendAttachmentIDs: [UUID] = [],
-            pendingEditAttachmentIDs: [UUID] = [],
             editingMessage: EditingMessage? = nil,
             conversationState: ConversationState = .idle
         ) {
@@ -94,7 +92,6 @@ struct ChatConversationFeature {
             self.sendValidationState = sendValidationState
             self.editSubmissionPhase = editSubmissionPhase
             self.pendingSendAttachmentIDs = pendingSendAttachmentIDs
-            self.pendingEditAttachmentIDs = pendingEditAttachmentIDs
             self.editingMessage = editingMessage
             self.conversationState = conversationState
         }
@@ -121,7 +118,7 @@ struct ChatConversationFeature {
             attachmentIDs: [UUID]
         )
         case cancelEdit
-        case submitEdit(String)
+        case submitEdit(text: String, attachmentIDs: [UUID])
         case stopActiveInference
         case retryActiveInference
         case requestHistory(shouldFlush: Bool)
@@ -143,7 +140,7 @@ struct ChatConversationFeature {
         case _flushPrepared(UUID, [ConversationItemsCreateEvent.Item])
         case _sendTextValidated(String)
         case _sendTextValidationFailed(String)
-        case _editValidated(String)
+        case _editValidated(text: String, attachmentIDs: [UUID])
         case _editValidationFailed(String)
         case _editRequestSucceeded
         case _editRequestFailed(String)
