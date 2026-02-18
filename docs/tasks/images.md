@@ -161,7 +161,7 @@
 - [x] Довести normalizer/encoder pipeline до финального контракта (orientation/sRGB/limits).
 - [x] Реализовать thumbnail strip UX: preview states.
 - [x] Реализовать thumbnail strip UX: remove action/state.
-- [ ] Реализовать tap-to-preview: по клику на thumbnail открывать full image из `originalRelativePath` нативным способом (iOS/macOS).
+- [x] Реализовать tap-to-preview: по клику на thumbnail открывать full image из `originalRelativePath` нативным способом (iOS/macOS).
 - [x] Реализовать attachment error states через alert-level сообщения.
 - [x] Обработать ошибки normalizer intake в UX через alert-level сообщения (без silent skip).
 - [ ] Проверить runtime memory policy preview (без raw bytes в draft state).
