@@ -375,8 +375,8 @@ extension HistoryClientActor {
             conversationSnapshot = nil
         }
 
-        let durableMessages = try await messages.orderedMessages(conversationID, nil, false)
-        let filteredMessages = durableMessages.filter { message in
+        let durableSnapshots = try await messages.historySnapshots(conversationID)
+        let filteredMessages = durableSnapshots.filter { message in
             let messageCursor = HistorySyncCursor(
                 lastUpdatedAt: message.updatedAt,
                 lastMessageID: message.id

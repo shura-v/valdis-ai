@@ -30,9 +30,9 @@
 
 ### 1. Contract and architecture
 
-- [ ] Зафиксировать в `docs/architecture/history.md` удаление temp-layer и новый resend контракт.
-- [ ] Зафиксировать, как UI получает статус “в процессе/подтверждено” через `HistorySyncState`.
-- [ ] Зафиксировать совместимость с edit/delete сценарием при stale cursor.
+- [x] Зафиксировать в `docs/architecture/history.md` удаление temp-layer и новый resend контракт.
+- [x] Зафиксировать, как UI получает статус “в процессе/подтверждено” через `HistorySyncState`.
+- [x] Зафиксировать совместимость с edit/delete сценарием при stale cursor.
 
 ### 2. Storage and domain cleanup
 
@@ -50,14 +50,14 @@
 
 ### 4. UX status via sync state
 
-- [ ] Добавить/обновить статус отправки в UI через данные `HistorySyncState` (без temp сущностей).
-- [ ] Зафиксировать поведение при reconnect/offline: статус восстанавливается из cursor/state.
+- [x] Добавить/обновить статус отправки в UI через данные `HistorySyncState` (без temp сущностей). (UI now differentiates `Sending…` vs `Syncing…`.)
+- [x] Зафиксировать поведение при reconnect/offline: статус восстанавливается из cursor/state. (Closed by decision: rely on runtime state machine; no extra cursor-derived UI status logic.)
 
 ### 5. Tests and acceptance
 
 - [x] Обновить тесты, где ожидался `TempMessage` lifecycle.
-- [ ] Добавить регрессионный кейс: stale cursor + edit в начале истории + soft-delete хвоста.
-- [ ] Добавить регрессионный кейс: reconnect resend “всё после `lastSync`”.
+- [x] Добавить регрессионный кейс: stale cursor + edit в начале истории + soft-delete хвоста.
+- [x] Добавить регрессионный кейс: reconnect resend “всё после `lastSync`”.
 - [x] Подтвердить, что history sync request/response работает без temp promotion.
 
 ## Acceptance

@@ -1,3 +1,14 @@
+## 2026-02-19 20:02 – TempMessage removal completion: cursor diff, UI status, docs and regressions
+- Completed durable-only history sync contract in code and docs: removed temp replay assumptions from `docs/architecture/history.md` and fixed sync semantics around cursor diff.
+- Updated history outbound diff in `HistoryClientActor+Sync` to use `historySnapshots` so stale-cursor sync now includes soft-delete tombstones (`isDeleted = true`) and edited snapshots after cursor.
+- Added `HistoryClientStateTests` regressions for:
+  - stale cursor + edit at head + soft-delete tail
+  - reconnect resend of everything after `lastSync`.
+- Updated chat status indicator UX to distinguish active send vs sync-only state:
+  - `Sending…` / `Reconnecting…` for submit/await-response
+  - `Syncing…` for history sync without active send.
+- Closed remaining checklist items in `docs/tasks/tempmessage-removal.md` (architecture/docs, UX status decisions, and missing regression cases).
+
 ## 2026-02-19 19:23 – Realtime dedup removal and server-backed submit naming cleanup
 - Removed realtime request dedup logic from `RealtimeRoutes` (for `conversation.response.create`, `conversation.items.create`, and response start from `items.create`) to keep retry/reconnect behavior unblocked and explicit.
 - Changed realtime semantics explicitly: repeated requests with the same `request_id` are now accepted and processed (no server-side dedup/drop behavior).
