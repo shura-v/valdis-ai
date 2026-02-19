@@ -13,7 +13,7 @@ enum TempPromotionError: Error, Equatable {
 }
 
 @Model
-@available(*, deprecated, message: "Legacy migration model. Do not use in runtime code.")
+// Legacy migration model. Do not use in runtime code.
 final class TempConversation {
     var id: UUID = IdGenerator.null
     var title: String? = nil

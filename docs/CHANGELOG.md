@@ -1,3 +1,9 @@
+## 2026-02-19 10:10 – SwiftData V2 recognition fix for staged migration
+- Fixed staged migration startup crash (`NSCocoaErrorDomain 134504`) when opening stores created on `main` by freezing legacy schema models.
+- Updated `AppSchemaV1`/`AppSchemaV2` to use schema-local `Message` and `TempMessage` definitions instead of runtime models that evolved in this branch.
+- Kept current feature changes in `AppSchemaV3` without introducing an extra schema version.
+- Replaced `TempConversation` deprecation attribute with a non-annotated legacy marker comment to avoid schema warnings while preserving intent.
+
 ## 2026-02-19 03:30 – Attachment conversation binding and draft-delete cleanup
 - Added `conversationId` to attachment storage model/snapshots and propagated it through intake persistence.
 - Added attachment reassignment on `activeConversationCreated`: draft/new-conversation attachment records are rebound from `uuid_null` to the created conversation id.
