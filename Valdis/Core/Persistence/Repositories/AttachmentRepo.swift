@@ -25,6 +25,7 @@ actor AttachmentRepo {
         let targetID = value.id
         let fetch = FetchDescriptor<Attachment>(predicate: #Predicate { $0.id == targetID })
         if let existing = try modelContext.fetch(fetch).first {
+            existing.conversationId = value.conversationId
             existing.kind = value.kind
             existing.mimeType = value.mimeType
             existing.width = value.width
@@ -66,5 +67,21 @@ actor AttachmentRepo {
             modelContext.delete(record)
         }
         try modelContext.save()
+    }
+
+    func assignConversation(ids: [UUID], conversationId: UUID) async throws {
+        guard ids.isEmpty == false else { return }
+        var didChange = false
+        for id in ids {
+            let fetch = FetchDescriptor<Attachment>(predicate: #Predicate { $0.id == id })
+            guard let record = try modelContext.fetch(fetch).first else { continue }
+            if record.conversationId != conversationId {
+                record.conversationId = conversationId
+                didChange = true
+            }
+        }
+        if didChange, modelContext.hasChanges {
+            try modelContext.save()
+        }
     }
 }

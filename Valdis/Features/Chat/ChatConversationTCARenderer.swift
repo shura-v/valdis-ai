@@ -108,13 +108,17 @@ struct ChatConversationTCARenderer: View {
             visibleMessages = visibleSnapshots
         }
         let messageAttachmentPreviewItemsByMessageID: [UUID: [AttachmentPreviewItem]] = {
-            let attachmentIDs = visibleMessages.flatMap(\.attachmentIDs)
+            let attachmentIDs = Set(visibleMessages.flatMap(\.attachmentIDs))
             guard attachmentIDs.isEmpty == false,
                   let rootURL = AttachmentFileCleanup.attachmentsRootURL(createIfMissing: false)
             else {
                 return [:]
             }
-            let attachments = Self.fetchAttachments(ids: attachmentIDs, modelContext: modelContext)
+            let attachments = Self.fetchAttachments(
+                conversationId: conversationId,
+                attachmentIDs: attachmentIDs,
+                modelContext: modelContext
+            )
             return Self.resolveMessageAttachmentPreviewItems(
                 messages: visibleMessages,
                 attachments: attachments,
@@ -192,17 +196,18 @@ struct ChatConversationTCARenderer: View {
     }
 
     private static func fetchAttachments(
-        ids: [UUID],
+        conversationId: UUID,
+        attachmentIDs: Set<UUID>,
         modelContext: ModelContext
     ) -> [Attachment] {
-        guard ids.isEmpty == false else { return [] }
-        let idsSet = Set(ids)
+        guard attachmentIDs.isEmpty == false else { return [] }
         let descriptor = FetchDescriptor<Attachment>(
             predicate: #Predicate<Attachment> { attachment in
-                idsSet.contains(attachment.id)
+                attachment.conversationId == conversationId
             }
         )
-        return (try? modelContext.fetch(descriptor)) ?? []
+        let attachments = (try? modelContext.fetch(descriptor)) ?? []
+        return attachments.filter { attachmentIDs.contains($0.id) }
     }
 
     private func isSpeaking(_ messageID: UUID) -> Bool {
