@@ -62,20 +62,6 @@ extension StorageClient {
                 snapshot: { _ in nil },
                 listOrderedByActivity: { [] }
             ),
-            tempHistory: .init(
-                createMessage: { _ async throws in },
-                promoteMessage: { _, _ async throws -> MessagePromotionResult in
-                    MessagePromotionResult(
-                        promotedMessageIDs: [],
-                        cursor: MessagePromotionCursor(),
-                        didAdvanceCursor: false
-                    )
-                },
-                hasPendingMessages: { _ async throws in false },
-                pendingMessages: { _ async throws in [] },
-                markMessagesAcknowledged: { _ async throws in },
-                deleteMessage: { _ async throws in },
-            ),
             lastResource: .init(snapshot: { _ in nil }),
             attachments: .init(
                 snapshot: { _ in nil },
@@ -102,7 +88,6 @@ extension Storage {
             LastInstance.self,
             LastResource.self,
             InstallableResource.self,
-            TempMessage.self,
             HistoryState.self
         ])
         let configuration = ModelConfiguration(isStoredInMemoryOnly: true)

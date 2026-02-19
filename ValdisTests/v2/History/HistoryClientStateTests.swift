@@ -265,7 +265,7 @@ final class HistoryClientStateTests: XCTestCase {
         XCTAssertEqual(status, HistorySyncStatus.success)
     }
 
-    func testSyncDoesNotIncludePendingTempMessages() async throws {
+    func testSyncDoesNotIncludeMessagesAtOrBeforeCursor() async throws {
         let conversationID = UUID()
         let now = Date()
 
@@ -276,15 +276,22 @@ final class HistoryClientStateTests: XCTestCase {
             state: .idle
         )
 
-        let pending = TempMessageSnapshot(
-            id: UUID(),
+        let messageID = UUID()
+        let syncedMessage = MessageSnapshot(
+            id: messageID,
             conversationId: conversationID,
+            seq: 1,
+            isDeleted: false,
             role: .user,
             text: "offline note",
             createdAt: now,
             updatedAt: now
         )
-        try await storage.tempMessages.create(pending)
+        try await storage.messages.upsert(syncedMessage)
+        try await historySyncStateClient.saveCursor(
+            HistorySyncCursor(lastUpdatedAt: now, lastMessageID: messageID),
+            for: conversationID
+        )
 
         let sessionHolder = SessionStateHolder()
         let historySessionHolder = HistorySessionHolder()

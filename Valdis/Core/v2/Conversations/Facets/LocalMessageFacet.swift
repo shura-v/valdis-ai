@@ -389,7 +389,7 @@ private extension LocalMessageFacet {
             let snapshot = MessageSnapshot(
                 id: message.id,
                 conversationId: conversationId,
-                seq: 0,
+                seq: MessageTimelineSequence.user.rawValue,
                 isDeleted: false,
                 role: .user,
                 kind: message.kind,

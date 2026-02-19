@@ -42,7 +42,6 @@ extension HistoryClient {
             historyState: dependencies.historySyncStateClient,
             conversations: dependencies.storageClient.conversations,
             messages: dependencies.messages,
-            tempHistory: dependencies.storageClient.tempHistory,
             sessionPolicy: dependencies.sessionPolicy,
             uuid: dependencies.uuid
         )
@@ -109,7 +108,6 @@ actor HistoryClientActor {
     let historyState: any HistorySyncStateClientType
     let conversations: StorageConversationsClient
     let messages: MessagesClient
-    let tempHistory: StorageTempHistoryClient
     let sessionPolicy: SessionPolicy
     let uuid: IdGenerator
     var inflightSyncTasks: [UUID: Task<HistorySyncResponseEvent, Swift.Error>] = [:]
@@ -129,7 +127,6 @@ actor HistoryClientActor {
         historyState: any HistorySyncStateClientType,
         conversations: StorageConversationsClient,
         messages: MessagesClient,
-        tempHistory: StorageTempHistoryClient,
         sessionPolicy: SessionPolicy,
         uuid: IdGenerator
     ) {
@@ -138,7 +135,6 @@ actor HistoryClientActor {
         self.historyState = historyState
         self.conversations = conversations
         self.messages = messages
-        self.tempHistory = tempHistory
         self.sessionPolicy = sessionPolicy
         self.uuid = uuid
     }

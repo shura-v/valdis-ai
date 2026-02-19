@@ -1,6 +1,7 @@
 import Dependencies
 import Foundation
 import Logging
+import XCTestDynamicOverlay
 
 protocol HistorySyncStateClientType: Sendable {
     func loadCursor(for conversationID: UUID) async -> HistorySyncCursor
@@ -239,31 +240,34 @@ private enum HistorySyncStateClientMetadata {
 
 private struct UnimplementedHistorySyncStateClient: HistorySyncStateClientType {
     func loadCursor(for conversationID: UUID) async -> HistorySyncCursor {
-        preconditionFailure("historySyncStateClient dependency not configured. Missing injection for conversation: \(conversationID)")
+        XCTFail("historySyncStateClient.loadCursor is unimplemented for conversation: \(conversationID)")
+        return HistorySyncCursor()
     }
 
     func saveCursor(_ cursor: HistorySyncCursor, for conversationID: UUID) async throws {
-        preconditionFailure("historySyncStateClient dependency not configured. Missing injection for conversation: \(conversationID)")
+        _ = cursor
+        XCTFail("historySyncStateClient.saveCursor is unimplemented for conversation: \(conversationID)")
     }
 
     func removeCursor(for conversationID: UUID) async throws {
-        preconditionFailure("historySyncStateClient dependency not configured. Missing injection for conversation: \(conversationID)")
+        XCTFail("historySyncStateClient.removeCursor is unimplemented for conversation: \(conversationID)")
     }
 
     func resetState() async throws {
-        preconditionFailure("historySyncStateClient dependency not configured.")
+        XCTFail("historySyncStateClient.resetState is unimplemented")
     }
 
     func hasCompletedInitialSync(for conversationID: UUID) async -> Bool {
-        preconditionFailure("historySyncStateClient dependency not configured. Missing injection for conversation: \(conversationID)")
+        XCTFail("historySyncStateClient.hasCompletedInitialSync is unimplemented for conversation: \(conversationID)")
+        return false
     }
 
     func markInitialSyncCompleted(for conversationID: UUID) async throws {
-        preconditionFailure("historySyncStateClient dependency not configured. Missing injection for conversation: \(conversationID)")
+        XCTFail("historySyncStateClient.markInitialSyncCompleted is unimplemented for conversation: \(conversationID)")
     }
 
     func clearInitialSyncState(for conversationID: UUID) async throws {
-        preconditionFailure("historySyncStateClient dependency not configured. Missing injection for conversation: \(conversationID)")
+        XCTFail("historySyncStateClient.clearInitialSyncState is unimplemented for conversation: \(conversationID)")
     }
 }
 

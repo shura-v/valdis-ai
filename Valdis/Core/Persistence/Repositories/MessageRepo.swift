@@ -64,6 +64,7 @@ actor MessageRepo {
         let fetch = FetchDescriptor<Message>(predicate: #Predicate { $0.id == messageId })
         if let existing = try modelContext.fetch(fetch).first {
             existing.text = value.text
+            existing.seq = value.seq
             existing.role = value.role
             existing.kind = value.kind
             existing.origin = value.origin
@@ -143,41 +144,6 @@ actor MessageRepo {
             throw error
         }
         return updated
-    }
-    
-    func promote(temp: TempMessageSnapshot, durable: MessageSnapshot) async throws {
-        guard temp.id == durable.id else {
-            throw TempPromotionError.identifierMismatch(expected: temp.id, actual: durable.id)
-        }
-        
-        try modelContext.transaction {
-            let durableFetch = FetchDescriptor<Message>(predicate: #Predicate { $0.id == durable.id })
-            if let existing = try modelContext.fetch(durableFetch).first {
-                existing.conversationId = durable.conversationId
-                existing.role = durable.role
-                existing.kind = durable.kind
-                existing.origin = durable.origin
-                existing.text = durable.text
-                existing.attachmentIDs = durable.attachmentIDs
-                existing.isSoftDeleted = durable.isDeleted
-                existing.seq = durable.seq
-                existing.createdAt = durable.createdAt
-                existing.updatedAt = durable.updatedAt
-            } else {
-                let model = durable.toModel()
-                modelContext.insert(model)
-            }
-            
-            let tempId = temp.id
-            let tempFetch = FetchDescriptor<TempMessage>(predicate: #Predicate { $0.id == tempId })
-            if let record = try modelContext.fetch(tempFetch).first {
-                modelContext.delete(record)
-            }
-            
-            if modelContext.hasChanges {
-                try modelContext.save()
-            }
-        }
     }
     
     func orderedMessages(

@@ -1104,7 +1104,7 @@ final class ChatRootFeatureDraftSessionTests: XCTestCase {
         }
         store.exhaustivity = .off
 
-        await store.send(.conversation(._serverSubmissionFinished(conversationID, [messageA, messageB]))) {
+        await store.send(.conversation(._localSubmissionFinished(conversationID, [messageA, messageB]))) {
             $0.draftSession.sendWorkQueue = []
         }
 

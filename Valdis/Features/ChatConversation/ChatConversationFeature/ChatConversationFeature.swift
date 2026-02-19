@@ -42,8 +42,8 @@ struct ChatConversationFeature {
         var isSessionConnected: Bool
         var hasRequestedPrimarySync: Bool
         var isFlushInFlight: Bool
+        var hasPendingHistorySyncRequest: Bool
         var isSending: Bool
-        var pendingSentMessageId: UUID?
         var connectionState: ConnectionState
         var historyPhase: HistoryPhase
         var sessionState: SessionState?
@@ -60,8 +60,8 @@ struct ChatConversationFeature {
             isSessionConnected: Bool = false,
             hasRequestedPrimarySync: Bool = false,
             isFlushInFlight: Bool = false,
+            hasPendingHistorySyncRequest: Bool = false,
             isSending: Bool = false,
-            pendingSentMessageId: UUID? = nil,
             connectionState: ConnectionState? = nil,
             historyPhase: HistoryPhase = .idle,
             sessionState: SessionState? = nil,
@@ -77,8 +77,8 @@ struct ChatConversationFeature {
             self.isSessionConnected = isSessionConnected
             self.hasRequestedPrimarySync = hasRequestedPrimarySync
             self.isFlushInFlight = isFlushInFlight
+            self.hasPendingHistorySyncRequest = hasPendingHistorySyncRequest
             self.isSending = isSending
-            self.pendingSentMessageId = pendingSentMessageId
             if let connectionState {
                 self.connectionState = connectionState
                 if connectionState == .connected {
@@ -122,7 +122,7 @@ struct ChatConversationFeature {
         case stopActiveInference
         case retryActiveInference
         case requestHistory(shouldFlush: Bool)
-        case flushBufferedMessages
+        case requestHistorySync
         case delegate(DelegateAction)
         case sessionEvent(LlmSessionEvent)
         case conversationSnapshotUpdated(ConversationSnapshot)
@@ -134,17 +134,12 @@ struct ChatConversationFeature {
             startup: SessionStartup?
         )
         case _localSubmissionFinished(UUID, [UUID])
-        case _serverSubmissionFinished(UUID, [UUID])
-        case _flushDeferred(UUID)
-        case _flushResolved(UUID)
-        case _flushPrepared(UUID, [ConversationItemsCreateEvent.Item])
         case _sendTextValidated(String)
         case _sendTextValidationFailed(String)
         case _editValidated(text: String, attachmentIDs: [UUID])
         case _editValidationFailed(String)
         case _editRequestSucceeded
         case _editRequestFailed(String)
-        case _localSubmissionFailed(UUID)
         case _conversationCreationFailed(UUID, String)
         case sessionConnectivityChanged(SessionState)
         case setPromptMode(PromptMode)
@@ -169,7 +164,7 @@ struct ChatConversationFeature {
     @Dependency(\.messages) var messages
     @Dependency(\.conversations) var conversations
     @Dependency(\.history) var history
-    @Dependency(\.storageClient) var storageClient
+    @Dependency(\.historySyncStateClient) var historySyncStateClient
     @Dependency(\.promptTemplates) var promptTemplates
     @Dependency(\.tokenCounter) var tokenCounter
     @Dependency(\.appSettings) var appSettings
@@ -177,7 +172,6 @@ struct ChatConversationFeature {
 
     enum CancelID: Hashable {
         case sessionStream
-        case flush(UUID)
         case historySync(UUID)
     }
 
