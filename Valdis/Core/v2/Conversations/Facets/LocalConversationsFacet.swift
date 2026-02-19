@@ -3,7 +3,7 @@ import Logging
 
 actor LocalConversationsFacet: LlmConversationsFacet {
     private let conversations: ConversationsClient
-    private let messages: MessagesClient
+    private let conversationDeletion: ConversationDeletionClient
     private let eventEmitter: any RealtimeEventEmitting
     private let runtimeStore: ConversationRuntimeStore
     private let dateProvider: DateProvider
@@ -11,14 +11,14 @@ actor LocalConversationsFacet: LlmConversationsFacet {
 
     init(
         conversations: ConversationsClient,
-        messages: MessagesClient,
+        conversationDeletion: ConversationDeletionClient = .unimplemented,
         eventEmitter: any RealtimeEventEmitting,
         runtimeStore: ConversationRuntimeStore,
         dateProvider: DateProvider,
         logger: Logger = Logger(label: "Conversations.LocalConversationsFacet")
     ) {
         self.conversations = conversations
-        self.messages = messages
+        self.conversationDeletion = conversationDeletion
         self.eventEmitter = eventEmitter
         self.runtimeStore = runtimeStore
         self.dateProvider = dateProvider
@@ -50,14 +50,13 @@ actor LocalConversationsFacet: LlmConversationsFacet {
             metadata: ["conversationId": .string(id.uuidString)]
         )
         await runtimeStore.clearRuntime(conversationId: id)
-        guard let snapshot = try await conversations.delete(id) else {
+        guard let snapshot = try await conversationDeletion.deleteConversation(id) else {
             logger.warning(
                 "Local conversation delete skipped: not found",
                 metadata: ["conversationId": .string(id.uuidString)]
             )
             throw LocalConversationsFacetError.conversationNotFound
         }
-        try await messages.deleteConversation(snapshot.id)
         await eventEmitter.sendConversationDeleted(conversationId: snapshot.id)
         logger.info(
             "Local conversation delete completed",

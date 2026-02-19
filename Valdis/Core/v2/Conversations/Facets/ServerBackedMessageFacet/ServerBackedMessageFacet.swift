@@ -3,6 +3,7 @@ import Logging
 
 actor ServerBackedMessageFacet {
     internal let conversations: ConversationsClient
+    internal let conversationDeletion: ConversationDeletionClient
     internal let tempHistory: StorageTempHistoryClient
     internal let dateProvider: DateProvider
     internal let eventEmitter: any RealtimeEventEmitting
@@ -21,6 +22,7 @@ actor ServerBackedMessageFacet {
 
     init(
         conversations: ConversationsClient,
+        conversationDeletion: ConversationDeletionClient = .unimplemented,
         tempHistory: StorageTempHistoryClient,
         eventEmitter: any RealtimeEventEmitting,
         dateProvider: DateProvider = .live,
@@ -29,6 +31,7 @@ actor ServerBackedMessageFacet {
         inferenceSessions: InferenceSessionsClient = .noop
     ) {
         self.conversations = conversations
+        self.conversationDeletion = conversationDeletion
         self.tempHistory = tempHistory
         self.eventEmitter = eventEmitter
         self.dateProvider = dateProvider

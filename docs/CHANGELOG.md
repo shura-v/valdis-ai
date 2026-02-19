@@ -1,3 +1,12 @@
+## 2026-02-19 02:55 – Deletion cascade clients and conversation cleanup hardening
+- Added dedicated deletion clients for conversation/message/attachment flows and wired them through app composition.
+- Clarified deletion invariants in code paths:
+  - point message deletion stays soft-delete;
+  - conversation deletion performs durable message cleanup.
+- Moved conversation-level message cleanup to a single transactional path in `MessageRepo` that removes message rows and their owned attachment rows together, then performs file cleanup.
+- Updated local and server-backed conversation facets to use the unified deletion client flow.
+- Added/updated tests around deletion wiring and message soft-delete behavior to keep cascade semantics covered.
+
 ## 2026-02-19 01:07 – Images inference transport direction and execution order
 - Updated `docs/tasks/images-inference.md` with an explicit transport invariant: keep realtime events on WebSocket (`/api/v1/realtime`) and move image binary transfer for inference to dedicated Vapor REST routes (`/api/v1/...`).
 - Added incremental execution order: prioritize local image inference scope first, then implement server-backed parity and iOS↔macOS sync.

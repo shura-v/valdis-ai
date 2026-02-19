@@ -256,13 +256,35 @@ actor MessageRepo {
     }
     
     func deleteConversation(_ id: UUID) async throws {
-        let fetch = FetchDescriptor<Message>(predicate: #Predicate { $0.conversationId == id })
-        let messages = try modelContext.fetch(fetch)
-        guard messages.isEmpty == false else { return }
-        for message in messages {
-            modelContext.delete(message)
+        var attachmentSnapshots: [AttachmentSnapshot] = []
+        try modelContext.transaction {
+            let fetch = FetchDescriptor<Message>(predicate: #Predicate { $0.conversationId == id })
+            let messages = try modelContext.fetch(fetch)
+            guard messages.isEmpty == false else { return }
+
+            for message in messages {
+                if message.attachmentIDs.isEmpty == false {
+                    for attachmentID in message.attachmentIDs {
+                        let attachmentFetch = FetchDescriptor<Attachment>(
+                            predicate: #Predicate { $0.id == attachmentID }
+                        )
+                        if let attachment = try modelContext.fetch(attachmentFetch).first {
+                            attachmentSnapshots.append(attachment.toSnapshot())
+                            modelContext.delete(attachment)
+                        }
+                    }
+                }
+            }
+
+            for message in messages {
+                modelContext.delete(message)
+            }
+            if modelContext.hasChanges {
+                try modelContext.save()
+            }
         }
-        try modelContext.save()
+
+        AttachmentFileCleanup.removeFiles(for: attachmentSnapshots)
     }
     
     func delete(_ id: UUID) async throws {
@@ -270,6 +292,18 @@ actor MessageRepo {
         guard let message = try modelContext.fetch(fetch).first else { return }
         modelContext.delete(message)
         try modelContext.save()
+    }
+
+    func softDelete(_ id: UUID, updatedAt: Date) async throws {
+        let fetch = FetchDescriptor<Message>(predicate: #Predicate { $0.id == id })
+        guard let message = try modelContext.fetch(fetch).first else { return }
+        if message.isSoftDeleted == false {
+            message.isSoftDeleted = true
+        }
+        message.updatedAt = updatedAt
+        if modelContext.hasChanges {
+            try modelContext.save()
+        }
     }
     
     func historySnapshots(conversationId: UUID) async throws -> [MessageSnapshot] {

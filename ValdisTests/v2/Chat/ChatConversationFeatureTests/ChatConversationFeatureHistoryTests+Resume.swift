@@ -60,9 +60,11 @@ extension ChatConversationFeatureHistoryTests {
                     )
                 ]
             },
+            historySnapshots: { _ in [] },
             latestMessages: { _, _ in [] },
             deleteConversation: { _ in },
-            delete: { _ in }
+            delete: { _ in },
+            softDelete: { _, _ in }
         )
 
         let store = TestStore(
@@ -171,9 +173,11 @@ extension ChatConversationFeatureHistoryTests {
                     )
                 ]
             },
+            historySnapshots: { _ in [] },
             latestMessages: { _, _ in [] },
             deleteConversation: { _ in },
-            delete: { _ in }
+            delete: { _ in },
+            softDelete: { _, _ in }
         )
 
         let tempHistory = StorageTempHistoryClient(
@@ -338,9 +342,11 @@ extension ChatConversationFeatureHistoryTests {
             updateText: { _, _, _ in nil },
             markDeletedAfter: { _, _ in [] },
             orderedMessages: { _ , _, _ in [] },
+            historySnapshots: { _ in [] },
             latestMessages: { _, _ in [] },
             deleteConversation: { _ in },
-            delete: { _ in }
+            delete: { _ in },
+            softDelete: { _, _ in }
         )
 
         let submissions = LockIsolated<[ServerBackedMessageSubmitRequest]>([])
@@ -451,9 +457,11 @@ extension ChatConversationFeatureHistoryTests {
                 XCTAssertEqual(id, conversationID)
                 return [initialUser, assistantMessage, userTrailing]
             },
+            historySnapshots: { _ in [] },
             latestMessages: { _, _ in [] },
             deleteConversation: { _ in },
-            delete: { _ in }
+            delete: { _ in },
+            softDelete: { _, _ in }
         )
 
         let conversationsClient = ConversationsClient(
@@ -602,9 +610,11 @@ extension ChatConversationFeatureHistoryTests {
                 XCTAssertEqual(id, conversationID)
                 return [userMessage]
             },
+            historySnapshots: { _ in [] },
             latestMessages: { _, _ in [] },
             deleteConversation: { _ in },
-            delete: { _ in }
+            delete: { _ in },
+            softDelete: { _, _ in }
         )
 
         let llmSelection = RoleSelectionSnapshot<LLMParams>(
@@ -731,9 +741,11 @@ extension ChatConversationFeatureHistoryTests {
                 XCTAssertEqual(id, conversationID)
                 return [userMessage]
             },
+            historySnapshots: { _ in [] },
             latestMessages: { _, _ in [] },
             deleteConversation: { _ in },
-            delete: { _ in }
+            delete: { _ in },
+            softDelete: { _, _ in }
         )
 
         let llmSelection = RoleSelectionSnapshot<LLMParams>(
@@ -837,9 +849,11 @@ extension ChatConversationFeatureHistoryTests {
             updateText: { _, _, _ in nil },
             markDeletedAfter: { _, _ in [] },
             orderedMessages: { _ , _, _ in [userMessage, assistantTrailing] },
+            historySnapshots: { _ in [] },
             latestMessages: { _, _ in [] },
             deleteConversation: { _ in },
-            delete: { _ in }
+            delete: { _ in },
+            softDelete: { _, _ in }
         )
 
         let conversationsClient = ConversationsClient(
@@ -963,9 +977,11 @@ extension ChatConversationFeatureHistoryTests {
             updateText: { _, _, _ in nil },
             markDeletedAfter: { _, _ in [] },
             orderedMessages: { _, _, _ in [pendingUser] },
+            historySnapshots: { _ in [] },
             latestMessages: { _, _ in [] },
             deleteConversation: { _ in },
-            delete: { _ in }
+            delete: { _ in },
+            softDelete: { _, _ in }
         )
 
         let conversationsClient = ConversationsClient(
@@ -1082,9 +1098,11 @@ extension ChatConversationFeatureHistoryTests {
             updateText: { _, _, _ in nil },
             markDeletedAfter: { _, _ in [] },
             orderedMessages: { _, _, _ in [pendingUser] },
+            historySnapshots: { _ in [] },
             latestMessages: { _, _ in [] },
             deleteConversation: { _ in },
-            delete: { _ in }
+            delete: { _ in },
+            softDelete: { _, _ in }
         )
 
         let conversationsClient = ConversationsClient(
