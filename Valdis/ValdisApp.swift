@@ -288,9 +288,20 @@ struct RealValdisApp: App {
 
             let messagesClient = MessagesClient.live(repo: storage.messages)
             let conversationsClient = ConversationsClient.live(storageClient: storageClient)
+            let attachmentDeletionClient = AttachmentDeletionClient.live(
+                storageAttachments: storageClient.attachments
+            )
+            let messageDeletionClient = MessageDeletionClient.live(
+                messages: messagesClient,
+                attachments: attachmentDeletionClient
+            )
+            let conversationDeletionClient = ConversationDeletionClient.live(
+                conversations: conversationsClient,
+                messages: messageDeletionClient
+            )
             let localConversationsFacetActor = LocalConversationsFacet(
                 conversations: conversationsClient,
-                messages: messagesClient,
+                conversationDeletion: conversationDeletionClient,
                 eventEmitter: eventEmitter,
                 runtimeStore: runtimeStore,
                 dateProvider: .live
@@ -328,6 +339,7 @@ struct RealValdisApp: App {
 
             let serverBackedMessageFacetActor = ServerBackedMessageFacet(
                 conversations: conversationsClient,
+                conversationDeletion: conversationDeletionClient,
                 tempHistory: storageClient.tempHistory,
                 eventEmitter: eventEmitter,
                 dateProvider: .live,

@@ -191,7 +191,7 @@ extension ServerBackedMessageFacet {
 
     internal func handleConversationDeleted(_ event: ConversationDeletedEvent) async {
         do {
-            _ = try await conversations.delete(event.conversationID)
+            try await conversationDeletion.applyRemoteDeletion(event.conversationID)
         } catch {
             logger.warning(
                 "Failed to delete durable conversation",

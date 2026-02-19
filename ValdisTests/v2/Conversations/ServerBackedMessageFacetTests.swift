@@ -396,6 +396,64 @@ final class ServerBackedMessageFacetTests: XCTestCase {
         XCTAssertEqual(activity?.lastActivityAt, updatedAt)
     }
 
+    func testHandleConversationDeletedRemovesDurableMessages() async throws {
+        let storage = try Storage.makeInMemoryTestStorage()
+        let storageClient = StorageClient.live(storage: storage)
+        let conversationsClient = ConversationsClient.live(storageClient: storageClient)
+        let messageDeletionClient = MessageDeletionClient.live(
+            messages: MessagesClient.live(repo: storage.messages),
+            attachments: AttachmentDeletionClient.live(storageAttachments: storageClient.attachments)
+        )
+        let conversationDeletionClient = ConversationDeletionClient.live(
+            conversations: conversationsClient,
+            messages: messageDeletionClient
+        )
+        let facet = ServerBackedMessageFacet(
+            conversations: conversationsClient,
+            conversationDeletion: conversationDeletionClient,
+            tempHistory: storageClient.tempHistory,
+            eventEmitter: NoopEventEmitter()
+        )
+
+        let conversationID = UUID()
+        try await storage.conversations.create(
+            id: conversationID,
+            createdAt: Date(),
+            state: .idle
+        )
+
+        let now = Date(timeIntervalSince1970: 1_700_000_500)
+        try await storage.messages.upsert(
+            MessageSnapshot(
+                id: UUID(),
+                conversationId: conversationID,
+                seq: 1,
+                role: .user,
+                text: "Question",
+                createdAt: now,
+                updatedAt: now
+            )
+        )
+        try await storage.messages.upsert(
+            MessageSnapshot(
+                id: UUID(),
+                conversationId: conversationID,
+                seq: 2,
+                role: .assistant,
+                text: "Answer",
+                createdAt: now.addingTimeInterval(1),
+                updatedAt: now.addingTimeInterval(1)
+            )
+        )
+
+        await facet.handleConversationDeleted(ConversationDeletedEvent(conversation_id: conversationID))
+
+        let deletionState = try await storage.conversations.deletionState(for: conversationID)
+        XCTAssertEqual(deletionState, true)
+        let remaining = try await storage.messages.orderedMessages(conversationId: conversationID)
+        XCTAssertTrue(remaining.isEmpty)
+    }
+
     func testLateUserPromotionKeepsAssistantAsLatest() async throws {
         let storage = try Storage.makeInMemoryTestStorage()
         let storageClient = StorageClient.live(storage: storage)

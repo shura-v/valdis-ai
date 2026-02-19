@@ -1031,9 +1031,18 @@ private func makeIntegrationSystem() async throws -> RealtimeInferenceTestSystem
         inferenceSessions: inferenceSessions
     )
     let storageClient = StorageClient.live(storage: storage)
-    let localConversationsFacetActor = LocalConversationsFacet(
-        conversations: ConversationsClient.live(storageClient: storageClient),
+    let conversationsClient = ConversationsClient.live(storageClient: storageClient)
+    let messageDeletionClient = MessageDeletionClient.live(
         messages: MessagesClient.live(repo: storage.messages),
+        attachments: AttachmentDeletionClient.live(storageAttachments: storageClient.attachments)
+    )
+    let conversationDeletionClient = ConversationDeletionClient.live(
+        conversations: conversationsClient,
+        messages: messageDeletionClient
+    )
+    let localConversationsFacetActor = LocalConversationsFacet(
+        conversations: conversationsClient,
+        conversationDeletion: conversationDeletionClient,
         eventEmitter: eventEmitter,
         runtimeStore: runtimeStore,
         dateProvider: .live
