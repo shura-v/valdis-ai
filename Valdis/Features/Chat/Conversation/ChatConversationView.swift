@@ -129,7 +129,14 @@ struct ChatConversationView: View {
                 #if os(iOS)
                     .listRowInsets(.init(top: 0, leading: 16, bottom: 16, trailing: 8))
                 #else
-                    .listRowInsets(.init(top: 2, leading: 0, bottom: 2, trailing: 0))
+                    .listRowInsets(
+                        .init(
+                            top: message.id == messages.first?.id ? legacyMacOSListTopInset + 2 : 2,
+                            leading: 0,
+                            bottom: 2,
+                            trailing: 0
+                        )
+                    )
                 #endif
             }
 
@@ -149,7 +156,14 @@ struct ChatConversationView: View {
             #if os(iOS)
                 .listRowInsets(.init(top: 8, leading: 16, bottom: 0, trailing: 8))
             #else
-                .listRowInsets(.init(top: 0, leading: 0, bottom: 0, trailing: 0))
+                .listRowInsets(
+                    .init(
+                        top: messages.isEmpty ? legacyMacOSListTopInset : 0,
+                        leading: 0,
+                        bottom: 0,
+                        trailing: 0
+                    )
+                )
             #endif
             .id(bottomID)
         }
@@ -211,6 +225,18 @@ struct ChatConversationView: View {
 
     private var isStreaming: Bool {
         isAwaitingResponse || conversationState == .streaming
+    }
+
+    private var legacyMacOSListTopInset: CGFloat {
+        #if os(macOS)
+            if #available(macOS 26, *) {
+                return 0
+            } else {
+                return 12
+            }
+        #else
+            return 0
+        #endif
     }
 
     private func resetScrollMetrics() {

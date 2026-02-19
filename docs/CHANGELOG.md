@@ -1,3 +1,11 @@
+## 2026-02-19 23:28 – Setup footer layout fixes and chat status/list polish
+- Fixed setup form section footers on macOS to keep semantic `footer:` placement while improving text behavior:
+  - added explicit multiline/leading layout constraints to prevent truncation (`...`) and right-shifted appearance in grouped forms;
+  - adjusted server footer content layout to avoid compression-prone text+icon horizontal packing.
+- Kept footer semantics intact after review: no replacement of footers with standalone sections.
+- Added a small visibility debounce for the chat retry placeholder (`Looks like I got interrupted. Retry?`) to avoid idle-state flicker.
+- Added a macOS compatibility top inset for the first chat list row on macOS versions below 26, preserving current behavior on macOS 26+.
+
 ## 2026-02-19 20:02 – TempMessage removal completion: cursor diff, UI status, docs and regressions
 - Completed durable-only history sync contract in code and docs: removed temp replay assumptions from `docs/architecture/history.md` and fixed sync semantics around cursor diff.
 - Updated history outbound diff in `HistoryClientActor+Sync` to use `historySnapshots` so stale-cursor sync now includes soft-delete tombstones (`isDeleted = true`) and edited snapshots after cursor.
