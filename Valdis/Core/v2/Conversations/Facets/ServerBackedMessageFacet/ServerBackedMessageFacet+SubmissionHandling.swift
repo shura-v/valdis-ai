@@ -49,23 +49,24 @@ extension ServerBackedMessageFacet {
             }
         }
 
-        let tempMessage = TempMessageSnapshot(
+        let stagedMessage = MessageSnapshot(
             id: request.messageID,
             conversationId: request.conversationID,
+            seq: MessageTimelineSequence.user.rawValue,
             role: .user,
+            kind: .chat,
             origin: request.origin,
             text: trimmedText,
             createdAt: request.createdAt,
             updatedAt: request.createdAt,
-            isAcknowledged: false,
             attachmentIDs: request.attachmentIDs
         )
 
         do {
-            try await tempHistory.createMessage(tempMessage)
+            try await messages.upsert(stagedMessage)
         } catch {
             logger.warning(
-                "Failed to create temp message",
+                "Failed to stage durable message",
                 metadata: [
                     "conversationId": .string(request.conversationID.uuidString),
                     "messageId": .string(request.messageID.uuidString),

@@ -339,8 +339,8 @@ struct RealValdisApp: App {
 
             let serverBackedMessageFacetActor = ServerBackedMessageFacet(
                 conversations: conversationsClient,
+                messages: messagesClient,
                 conversationDeletion: conversationDeletionClient,
-                tempHistory: storageClient.tempHistory,
                 eventEmitter: eventEmitter,
                 dateProvider: .live,
                 capabilitySessions: capabilitySessionsClient,
@@ -636,12 +636,14 @@ struct RealValdisApp: App {
             let attachments = try context.fetch(FetchDescriptor<Attachment>())
             AttachmentFileCleanup.removeFiles(for: attachments.map { $0.toSnapshot() })
             for x in attachments { context.delete(x) }
-            for x in try context.fetch(FetchDescriptor<TempMessage>()) { context.delete(x) }
             for x in try context.fetch(FetchDescriptor<Conversation>()) { context.delete(x) }
             for x in try context.fetch(FetchDescriptor<HistoryState>()) { context.delete(x) }
             // Legacy cleanup guard for pre-backfill stores.
             // Keep while TempConversation is still present in schema; remove with schema drop.
             for x in try context.fetch(FetchDescriptor<TempConversation>()) { context.delete(x) }
+            // Legacy cleanup guard for pre-backfill stores.
+            // Keep while AppSchemaV3.TempMessage is still present in schema; remove with schema drop.
+            for x in try context.fetch(FetchDescriptor<AppSchemaV3.TempMessage>()) { context.delete(x) }
             try context.save()
         } catch {
             assertionFailure("--reset-history failed: \(error)")
