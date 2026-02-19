@@ -3,6 +3,7 @@ import SwiftUI
 struct ChatConversationStatusIndicator: View {
     let conversationState: ConversationState
     let isAwaitingResponse: Bool
+    let isSessionConnected: Bool
     let canRetry: Bool
     let onRetry: () -> Void
     let errorMessage: String?
@@ -13,7 +14,7 @@ struct ChatConversationStatusIndicator: View {
             case .idle:
                 if isAwaitingResponse {
                     indicatorRow(
-                        text: "Sending…",
+                        text: isSessionConnected ? "Sending…" : "Reconnecting…",
                         color: .secondary,
                         showsSpinner: true
                     )

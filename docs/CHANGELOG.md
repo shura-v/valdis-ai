@@ -1,7 +1,9 @@
 ## 2026-02-19 19:23 – Realtime dedup removal and server-backed submit naming cleanup
 - Removed realtime request dedup logic from `RealtimeRoutes` (for `conversation.response.create`, `conversation.items.create`, and response start from `items.create`) to keep retry/reconnect behavior unblocked and explicit.
+- Changed realtime semantics explicitly: repeated requests with the same `request_id` are now accepted and processed (no server-side dedup/drop behavior).
 - Deleted `RealtimeRequestDedupCache` and adjusted `RealtimeRoutesTests` to assert duplicate requests are processed instead of dropped.
 - Renamed server-backed client submit hook from `submit` to `submitItemsCreate` (`ServerBackedMessageFacetClient`) to reflect payload semantics and reduce confusion with the new history-first response flow.
+- Kept the legacy `items.create + create_response` submit path available in code (`submitItemsCreate`) while the primary chat send flow remains history-sync-first and resumes generation via `conversation.response.create`.
 
 ## 2026-02-19 10:10 – SwiftData V2 recognition fix for staged migration
 - Fixed staged migration startup crash (`NSCocoaErrorDomain 134504`) when opening stores created on `main` by freezing legacy schema models.

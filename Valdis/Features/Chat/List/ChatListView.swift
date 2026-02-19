@@ -240,4 +240,4 @@ private struct ChatListTCARenderer: View {
 }
 
 private let chatListTransportRetryPrompt =
-    "Chat list refresh is blocked after the last attempt. Retry once to continue."
+    "Automatic chat list refresh failed multiple times. Please retry manually."

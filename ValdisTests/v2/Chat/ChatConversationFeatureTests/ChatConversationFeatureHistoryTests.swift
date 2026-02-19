@@ -17,21 +17,17 @@ final class ChatConversationFeatureHistoryTests: XCTestCase {
             ChatConversationFeature()
         } withDependencies: {
             $0.history = .noop
+            $0.historySyncStateClient = HistorySyncStateClientStub()
             $0.chatSettings = .testValue
             $0.chatSelection = .testValue
             $0.localMessageFacet = .testValue
             $0.serverBackedMessageFacet = .testValue
-            $0.storageClient = emptyStorageClient()
         }
 
         await store.send(._historySyncFinished(conversationID, .success)) { state in
             state.presentedError = nil
             state.historyPhase = .idle
-            state.isFlushInFlight = true
-        }
-
-        await store.receive(._flushResolved(conversationID)) { state in
-            state.isFlushInFlight = false
+            state.isSending = false
         }
 
         await store.finish()
@@ -48,11 +44,11 @@ final class ChatConversationFeatureHistoryTests: XCTestCase {
             ChatConversationFeature()
         } withDependencies: {
             $0.history = .noop
+            $0.historySyncStateClient = HistorySyncStateClientStub()
             $0.chatSettings = .testValue
             $0.chatSelection = .testValue
             $0.localMessageFacet = .testValue
             $0.serverBackedMessageFacet = .testValue
-            $0.storageClient = emptyStorageClient()
         }
 
         let error = HistorySyncError(message: "history sync failed")
@@ -85,6 +81,7 @@ final class ChatConversationFeatureHistoryTests: XCTestCase {
             $0.chatSelection = .testValue
             $0.serverBackedMessageFacet = .testValue
             $0.localMessageFacet = .testValue
+            $0.historySyncStateClient = HistorySyncStateClientStub()
             $0.messages = .testValue
             $0.conversations = .testValue
             $0.history = HistoryClient(
@@ -94,7 +91,6 @@ final class ChatConversationFeatureHistoryTests: XCTestCase {
                 },
                 state: { _ in .initial }
             )
-            $0.storageClient = emptyStorageClient()
         }
 
         await store.send(.sessionEvent(.connected)) {
@@ -108,26 +104,33 @@ final class ChatConversationFeatureHistoryTests: XCTestCase {
     }
 }
 
-private func emptyStorageClient() -> StorageClient {
-    StorageClient(
-        selections: .unimplemented,
-        providerInstances: .unimplemented,
-        installables: .unimplemented,
-        conversations: .unimplemented,
-        tempHistory: StorageTempHistoryClient(
-            createMessage: { _ in },
-            promoteMessage: { _, _ in
-                MessagePromotionResult(
-                    promotedMessageIDs: [],
-                    cursor: MessagePromotionCursor(),
-                    didAdvanceCursor: false
-                )
-            },
-            hasPendingMessages: { _ in false },
-            pendingMessages: { _ in [] },
-            markMessagesAcknowledged: { _ in },
-            deleteMessage: { _ in },
-        ),
-        lastResource: .unimplemented
-    )
+private struct HistorySyncStateClientStub: HistorySyncStateClientType {
+    func loadCursor(for conversationID: UUID) async -> HistorySyncCursor {
+        _ = conversationID
+        return HistorySyncCursor()
+    }
+
+    func saveCursor(_ cursor: HistorySyncCursor, for conversationID: UUID) async throws {
+        _ = cursor
+        _ = conversationID
+    }
+
+    func removeCursor(for conversationID: UUID) async throws {
+        _ = conversationID
+    }
+
+    func resetState() async throws {}
+
+    func hasCompletedInitialSync(for conversationID: UUID) async -> Bool {
+        _ = conversationID
+        return false
+    }
+
+    func markInitialSyncCompleted(for conversationID: UUID) async throws {
+        _ = conversationID
+    }
+
+    func clearInitialSyncState(for conversationID: UUID) async throws {
+        _ = conversationID
+    }
 }

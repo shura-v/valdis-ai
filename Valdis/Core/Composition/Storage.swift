@@ -41,8 +41,6 @@ final class Storage: ObservableObject, @unchecked Sendable {
     lazy var conversations = ConversationRepo(modelContainer: modelContainer)
     lazy var messages = MessageRepo(modelContainer: modelContainer)
     lazy var attachments = AttachmentRepo(modelContainer: modelContainer)
-    lazy var messageStore = MessageStore(modelContainer: modelContainer)
-    lazy var tempMessages = TempMessageRepo(modelContainer: modelContainer)
     lazy var historyState = HistoryStateRepo(modelContainer: modelContainer)
 
     // MARK: - Apply & remember (single entry point for UI)
