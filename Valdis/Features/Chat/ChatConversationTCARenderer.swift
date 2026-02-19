@@ -6,6 +6,7 @@ struct ChatConversationTCARenderer: View {
     let conversationId: UUID
     let errorMessage: String?
     let isAwaitingResponse: Bool
+    let isSessionConnected: Bool
     let availableWidth: CGFloat
     let allowRetryAction: Bool
     let onRetry: () -> Void
@@ -22,12 +23,12 @@ struct ChatConversationTCARenderer: View {
     @Environment(\.modelContext) private var modelContext
     @Query private var conversation: [Conversation]
     @Query private var messages: [Message]
-    @Query private var tempMessages: [TempMessage]
 
     init(
         conversationId: UUID,
         errorMessage: String?,
         isAwaitingResponse: Bool,
+        isSessionConnected: Bool,
         availableWidth: CGFloat,
         allowRetryAction: Bool,
         onRetry: @escaping () -> Void,
@@ -42,6 +43,7 @@ struct ChatConversationTCARenderer: View {
         self.conversationId = conversationId
         self.errorMessage = errorMessage
         self.isAwaitingResponse = isAwaitingResponse
+        self.isSessionConnected = isSessionConnected
         self.availableWidth = availableWidth
         self.allowRetryAction = allowRetryAction
         self.onRetry = onRetry
@@ -56,10 +58,6 @@ struct ChatConversationTCARenderer: View {
         _messages = Query(
             filter: #Predicate { $0.conversationId == conversationId },
             sort: chatMessageSortDescriptors
-        )
-        _tempMessages = Query(
-            filter: #Predicate { $0.conversationId == conversationId },
-            sort: chatTempMessageSortDescriptors
         )
     }
 
@@ -82,10 +80,7 @@ struct ChatConversationTCARenderer: View {
                   message.isEmpty == false else { return nil }
             return message
         }()
-        let snapshots = mergeChatMessages(
-            durable: messages,
-            temp: tempMessages
-        )
+        let snapshots = mergeChatMessages(durable: messages)
 
         let visibleSnapshots = snapshots.filter { $0.isDeleted == false && $0.kind == .chat }
         let isEditing = editingMessageId != nil
@@ -143,6 +138,7 @@ struct ChatConversationTCARenderer: View {
             errorMessage: resolvedErrorMessage,
             conversationState: conversationState,
             isAwaitingResponse: isAwaitingResponse,
+            isSessionConnected: isSessionConnected,
             availableWidth: availableWidth,
             canRetry: canRetry,
             onRetry: onRetry,

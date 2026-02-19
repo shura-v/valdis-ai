@@ -6,20 +6,10 @@ import XCTest
 
 @MainActor
 final class HistorySyncPromotionTests: XCTestCase {
-    func testHistorySyncPromotesPendingTemps() async {
+    func testHistorySyncAppliesDurableMessagesAndAdvancesCursor() async {
         let conversationID = UUID()
         let messageID = UUID()
         let timestamp = Date(timeIntervalSince1970: 1_700_000_000)
-
-        let pendingTemp = TempMessageSnapshot(
-            id: messageID,
-            conversationId: conversationID,
-            role: .user,
-            text: "Hello pending",
-            createdAt: timestamp,
-            updatedAt: timestamp,
-            isAcknowledged: false
-        )
 
         let durable = MessageSnapshot(
             id: messageID,
@@ -32,34 +22,12 @@ final class HistorySyncPromotionTests: XCTestCase {
             updatedAt: timestamp
         )
 
-        let promoted = LockIsolated<[UUID]>([])
-        let pending = LockIsolated([pendingTemp])
-
-        let tempHistory = StorageTempHistoryClient(
-            createMessage: { _ in },
-            promoteMessage: { temp, durable in
-                promoted.withValue { $0.append(durable.id) }
-                pending.withValue { snapshots in
-                    snapshots.removeAll { $0.id == temp.id }
-                }
-                return MessagePromotionResult(
-                    promotedMessageIDs: [durable.id],
-                    cursor: MessagePromotionCursor(lastSyncTimestamp: durable.updatedAt, lastMessageID: durable.id),
-                    didAdvanceCursor: true
-                )
-            },
-            hasPendingMessages: { _ in false },
-            pendingMessages: { conversationId in
-                pending.withValue { snapshots in
-                    snapshots.filter { $0.conversationId == conversationId }
-                }
-            },
-            markMessagesAcknowledged: { _ in },
-            deleteMessage: { _ in },
-        )
+        let applied = LockIsolated<[UUID]>([])
 
         var messagesClient = MessagesClient.testValue
-        messagesClient.upsert = { _ in }
+        messagesClient.upsert = { snapshot in
+            applied.withValue { $0.append(snapshot.id) }
+        }
 
         let conversationsClient = StorageConversationsClient(
             importConversation: { _ in },
@@ -85,7 +53,6 @@ final class HistorySyncPromotionTests: XCTestCase {
             historyState: historyState,
             conversations: conversationsClient,
             messages: messagesClient,
-            tempHistory: tempHistory,
             sessionPolicy: SessionPolicy(),
             uuid: IdGenerator {
                 UUID()
@@ -106,8 +73,7 @@ final class HistorySyncPromotionTests: XCTestCase {
             provider: Optional<ProviderSnapshot>.none
         )
 
-        XCTAssertEqual(promoted.value, [messageID])
-        XCTAssertTrue(pending.value.isEmpty)
+        XCTAssertEqual(applied.value, [messageID])
     }
 }
 

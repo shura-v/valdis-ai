@@ -23,6 +23,12 @@ enum MessageRole: String, Codable, CaseIterable, Sendable {
     case assistant
 }
 
+/// Stable tie-breaker when two messages share the same `createdAt`.
+enum MessageTimelineSequence: Int, Codable, CaseIterable, Sendable {
+    case user = 0
+    case assistant = 1
+}
+
 @Model
 final class Message {
     /// Stable app-level ID (distinct from SwiftData's internal ID)public
@@ -31,8 +37,12 @@ final class Message {
     /// Foreign key → Conversation.id
     var conversationId: UUID = IdGenerator.null
 
-    /// Server-assigned role flag (user = 0, assistant = 1) used as a tiebreaker when timestamps match.
+    /// Server-assigned sequence used as a tiebreaker when timestamps match.
     var seq: Int = 0
+    var timelineSequence: MessageTimelineSequence {
+        get { MessageTimelineSequence(rawValue: seq) ?? .user }
+        set { seq = newValue.rawValue }
+    }
 
     /// Soft-deletion flag propagated from sync.
     var isSoftDeleted: Bool = false
@@ -113,6 +123,9 @@ struct MessageSnapshot: Sendable, Identifiable, Equatable, Codable {
     let id: UUID
     let conversationId: UUID
     let seq: Int
+    var timelineSequence: MessageTimelineSequence {
+        MessageTimelineSequence(rawValue: seq) ?? .user
+    }
     let isDeleted: Bool
     let role: MessageRole
     let kind: MessageKind

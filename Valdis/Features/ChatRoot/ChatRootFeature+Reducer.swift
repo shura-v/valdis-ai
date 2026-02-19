@@ -304,13 +304,9 @@ extension ChatRootFeature {
                 }
                 return cleanupAttachmentsEffect(ids: markedDeletedIDs)
 
-            case let .conversation(._localSubmissionFinished(_, messageIDs)),
-                 let .conversation(._serverSubmissionFinished(_, messageIDs)):
+            case let .conversation(._localSubmissionFinished(_, messageIDs)):
                 let consumeCount = max(1, messageIDs.count)
                 _ = state.draftSession.consumeSendCleanup(count: consumeCount)
-                return .none
-
-            case .conversation(._localSubmissionFailed):
                 return .none
 
             case let .attachmentIntake(.delegate(delegateAction)):
@@ -397,8 +393,6 @@ extension ChatRootFeature {
                             jobId: report.jobId
                         )
                         _ = wasAppended
-                    case .tempMessage:
-                        break
                     }
                 } else if let job, case let .sendOwner(sendRequestID) = job.owner {
                     state.draftSession.markSendWorkIntakeJobCompleted(

@@ -15,7 +15,6 @@ struct StorageClient: Sendable {
     var providerInstances: StorageProviderInstancesClient
     var installables: StorageInstallablesClient
     var conversations: StorageConversationsClient
-    var tempHistory: StorageTempHistoryClient
     var lastResource: StorageLastResourceClient
     var attachments: StorageAttachmentsClient
 
@@ -24,7 +23,6 @@ struct StorageClient: Sendable {
         providerInstances: StorageProviderInstancesClient = .unimplemented,
         installables: StorageInstallablesClient = .unimplemented,
         conversations: StorageConversationsClient = .unimplemented,
-        tempHistory: StorageTempHistoryClient = .unimplemented,
         lastResource: StorageLastResourceClient = .unimplemented,
         attachments: StorageAttachmentsClient = .unimplemented
     ) {
@@ -32,7 +30,6 @@ struct StorageClient: Sendable {
         self.providerInstances = providerInstances
         self.installables = installables
         self.conversations = conversations
-        self.tempHistory = tempHistory
         self.lastResource = lastResource
         self.attachments = attachments
     }
@@ -45,7 +42,6 @@ extension StorageClient {
             providerInstances: .live(storage: storage),
             installables: .live(storage: storage),
             conversations: .live(storage: storage),
-            tempHistory: .live(storage: storage),
             lastResource: .live(storage: storage),
             attachments: .live(storage: storage)
         )
@@ -59,7 +55,6 @@ extension StorageClient {
             providerInstances: .unimplemented,
             installables: .unimplemented,
             conversations: .unimplemented,
-            tempHistory: .unimplemented,
             lastResource: .unimplemented,
             attachments: .unimplemented
         )

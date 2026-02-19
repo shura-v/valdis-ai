@@ -9,6 +9,7 @@ struct ChatConversationView: View {
     let errorMessage: String?
     let conversationState: ConversationState
     let isAwaitingResponse: Bool
+    let isSessionConnected: Bool
     let availableWidth: CGFloat
     let canRetry: Bool
     let onRetry: () -> Void
@@ -136,6 +137,7 @@ struct ChatConversationView: View {
                 ChatConversationStatusIndicator(
                     conversationState: conversationState,
                     isAwaitingResponse: isAwaitingResponse,
+                    isSessionConnected: isSessionConnected,
                     canRetry: canRetry,
                     onRetry: onRetry,
                     errorMessage: errorMessage

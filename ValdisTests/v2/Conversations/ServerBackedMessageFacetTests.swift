@@ -1,4 +1,3 @@
-import SwiftData
 import Vapor
 import XCTest
 @testable import Valdis
@@ -10,7 +9,7 @@ final class ServerBackedMessageFacetTests: XCTestCase {
         let conversationsClient = ConversationsClient.live(storageClient: storageClient)
         let facet = ServerBackedMessageFacet(
             conversations: conversationsClient,
-            tempHistory: storageClient.tempHistory,
+            messages: MessagesClient.live(repo: storage.messages),
             eventEmitter: NoopEventEmitter(),
             dateProvider: .init(now: { Date(timeIntervalSince1970: 1_700_000_000) })
         )
@@ -35,10 +34,10 @@ final class ServerBackedMessageFacetTests: XCTestCase {
         XCTAssertNotNil(durable)
         XCTAssertEqual(durable?.state, .idle)
 
-        let tempMessage = try await fetchTempMessage(id: messageID, storage: storage)
-        XCTAssertEqual(tempMessage?.id, messageID)
-        XCTAssertEqual(tempMessage?.text, "Hello")
-        XCTAssertEqual(tempMessage?.isAcknowledged, false)
+        let staged = try await storage.messages.snapshot(messageID)
+        XCTAssertEqual(staged?.id, messageID)
+        XCTAssertEqual(staged?.text, "Hello")
+        XCTAssertEqual(staged?.role, .user)
 
         let dto = ConversationDTO(
             id: conversationID,
@@ -68,7 +67,7 @@ final class ServerBackedMessageFacetTests: XCTestCase {
         let inferenceSessions = inferenceRecorder.makeClient()
         let facet = ServerBackedMessageFacet(
             conversations: conversationsClient,
-            tempHistory: storageClient.tempHistory,
+            messages: MessagesClient.live(repo: storage.messages),
             eventEmitter: NoopEventEmitter(),
             dateProvider: .init(now: { Date(timeIntervalSince1970: 1_700_000_000) }),
             inferenceSessions: inferenceSessions
@@ -123,7 +122,7 @@ final class ServerBackedMessageFacetTests: XCTestCase {
         let inferenceRecorder = InferenceSessionsRecorder(states: [sessionState])
         let facet = ServerBackedMessageFacet(
             conversations: conversationsClient,
-            tempHistory: storageClient.tempHistory,
+            messages: MessagesClient.live(repo: storage.messages),
             eventEmitter: NoopEventEmitter(),
             dateProvider: .init(now: { Date(timeIntervalSince1970: 1_700_000_200) }),
             inferenceSessions: inferenceRecorder.makeClient()
@@ -159,7 +158,7 @@ final class ServerBackedMessageFacetTests: XCTestCase {
         let inferenceRecorder = InferenceSessionsRecorder(states: [sessionState])
         let facet = ServerBackedMessageFacet(
             conversations: conversationsClient,
-            tempHistory: storageClient.tempHistory,
+            messages: MessagesClient.live(repo: storage.messages),
             eventEmitter: NoopEventEmitter(),
             dateProvider: .init(now: { Date(timeIntervalSince1970: 1_700_000_500) }),
             inferenceSessions: inferenceRecorder.makeClient()
@@ -229,7 +228,7 @@ final class ServerBackedMessageFacetTests: XCTestCase {
 
         let facet = ServerBackedMessageFacet(
             conversations: conversationsClient,
-            tempHistory: storageClient.tempHistory,
+            messages: MessagesClient.live(repo: storage.messages),
             eventEmitter: NoopEventEmitter(),
             dateProvider: .init(now: { Date(timeIntervalSince1970: 1_700_001_200) }),
             inferenceSessions: inferenceRecorder.makeClient()
@@ -300,7 +299,7 @@ final class ServerBackedMessageFacetTests: XCTestCase {
         let conversationsClient = ConversationsClient.live(storageClient: storageClient)
         let facet = ServerBackedMessageFacet(
             conversations: conversationsClient,
-            tempHistory: storageClient.tempHistory,
+            messages: MessagesClient.live(repo: storage.messages),
             eventEmitter: NoopEventEmitter(),
             dateProvider: .init(now: { Date(timeIntervalSince1970: 1_700_000_000) })
         )
@@ -329,9 +328,6 @@ final class ServerBackedMessageFacetTests: XCTestCase {
         XCTAssertEqual(durableMessage?.text, "Hi there")
         XCTAssertEqual(durableMessage?.role, .assistant)
 
-        let tempExists = try await fetchTempMessage(id: event.messageID, storage: storage)
-        XCTAssertNil(tempExists)
-
         let activity = try await storage.conversations.snapshot(conversationID)
         XCTAssertEqual(activity?.lastActivityAt, event.updatedAt)
     }
@@ -342,7 +338,7 @@ final class ServerBackedMessageFacetTests: XCTestCase {
         let conversationsClient = ConversationsClient.live(storageClient: storageClient)
         let facet = ServerBackedMessageFacet(
             conversations: conversationsClient,
-            tempHistory: storageClient.tempHistory,
+            messages: MessagesClient.live(repo: storage.messages),
             eventEmitter: NoopEventEmitter(),
             dateProvider: .init(now: { Date(timeIntervalSince1970: 1_700_000_000) })
         )
@@ -410,8 +406,8 @@ final class ServerBackedMessageFacetTests: XCTestCase {
         )
         let facet = ServerBackedMessageFacet(
             conversations: conversationsClient,
+            messages: MessagesClient.live(repo: storage.messages),
             conversationDeletion: conversationDeletionClient,
-            tempHistory: storageClient.tempHistory,
             eventEmitter: NoopEventEmitter()
         )
 
@@ -460,7 +456,7 @@ final class ServerBackedMessageFacetTests: XCTestCase {
         let conversationsClient = ConversationsClient.live(storageClient: storageClient)
         let facet = ServerBackedMessageFacet(
             conversations: conversationsClient,
-            tempHistory: storageClient.tempHistory,
+            messages: MessagesClient.live(repo: storage.messages),
             eventEmitter: NoopEventEmitter(),
             dateProvider: .init(now: { Date(timeIntervalSince1970: 1_700_000_000) })
         )
@@ -545,7 +541,7 @@ final class ServerBackedMessageFacetTests: XCTestCase {
 
         let facet = ServerBackedMessageFacet(
             conversations: conversationsClient,
-            tempHistory: storageClient.tempHistory,
+            messages: MessagesClient.live(repo: storage.messages),
             eventEmitter: eventEmitter,
             dateProvider: .init(now: { Date(timeIntervalSince1970: 1_700_005_000) }),
             inferenceSessions: inferenceSessions
@@ -618,7 +614,7 @@ final class ServerBackedMessageFacetTests: XCTestCase {
 
         let facet = ServerBackedMessageFacet(
             conversations: conversationsClient,
-            tempHistory: storageClient.tempHistory,
+            messages: MessagesClient.live(repo: storage.messages),
             eventEmitter: NoopEventEmitter(),
             dateProvider: .init(now: { Date(timeIntervalSince1970: 1_700_000_300) }),
             inferenceSessions: inferenceSessions
@@ -688,7 +684,7 @@ final class ServerBackedMessageFacetTests: XCTestCase {
 
         let facet = ServerBackedMessageFacet(
             conversations: conversationsClient,
-            tempHistory: storageClient.tempHistory,
+            messages: MessagesClient.live(repo: storage.messages),
             eventEmitter: NoopEventEmitter(),
             inferenceSessions: inferenceSessions
         )
@@ -766,7 +762,7 @@ final class ServerBackedMessageFacetTests: XCTestCase {
 
         let facet = ServerBackedMessageFacet(
             conversations: conversationsClient,
-            tempHistory: storageClient.tempHistory,
+            messages: MessagesClient.live(repo: storage.messages),
             eventEmitter: NoopEventEmitter(),
             inferenceSessions: inferenceSessions
         )
@@ -808,12 +804,6 @@ final class ServerBackedMessageFacetTests: XCTestCase {
         let snapshot = try await storage.conversations.snapshot(conversationID)
         XCTAssertEqual(snapshot?.state, .idle)
     }
-}
-
-private func fetchTempMessage(id: UUID, storage: Valdis.Storage) async throws -> TempMessageSnapshot? {
-    let context = ModelContext(storage.modelContainer)
-    let fetch = FetchDescriptor<TempMessage>(predicate: #Predicate { $0.id == id })
-    return try context.fetch(fetch).first?.toSnapshot()
 }
 
 private func makeServerBackedSnapshot(
