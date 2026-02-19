@@ -37,7 +37,7 @@ final class ChatConversationFeatureEditTests: XCTestCase {
         let editRequests = LockIsolated<[ServerBackedMessageEditRequest]>([])
         let serverFacet = ServerBackedMessageFacetClient(
             stage: { _ in },
-            submit: { request in
+            submitItemsCreate: { request in
                 ServerBackedMessageSubmitResult(messageIDs: request.items.map(\.id))
             },
             edit: { request in
@@ -271,7 +271,7 @@ final class ChatConversationFeatureEditTests: XCTestCase {
 
         let serverFacet = ServerBackedMessageFacetClient(
             stage: { _ in },
-            submit: { request in
+            submitItemsCreate: { request in
                 ServerBackedMessageSubmitResult(messageIDs: request.items.map(\.id))
             },
             edit: { _ in
@@ -416,7 +416,7 @@ final class ChatConversationFeatureEditTests: XCTestCase {
         let editRequests = LockIsolated<[ServerBackedMessageEditRequest]>([])
         let serverFacet = ServerBackedMessageFacetClient(
             stage: { _ in },
-            submit: { request in
+            submitItemsCreate: { request in
                 ServerBackedMessageSubmitResult(messageIDs: request.items.map(\.id))
             },
             edit: { request in

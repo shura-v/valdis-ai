@@ -142,7 +142,7 @@ struct ServerBackedMessageEditRequest: Sendable, Equatable {
 
 struct ServerBackedMessageFacetClient: Sendable {
     var stage: @Sendable (_ request: ServerBackedMessageStageRequest) async throws -> Void
-    var submit: @Sendable (_ request: ServerBackedMessageSubmitRequest) async throws -> ServerBackedMessageSubmitResult
+    var submitItemsCreate: @Sendable (_ request: ServerBackedMessageSubmitRequest) async throws -> ServerBackedMessageSubmitResult
     var edit: @Sendable (_ request: ServerBackedMessageEditRequest) async throws -> Void
     var resumeResponse: @Sendable (_ request: ServerBackedResponseResumeRequest) async throws -> Void
     var cancelActiveInference: @Sendable (_ conversationID: UUID) async -> Void
@@ -158,8 +158,8 @@ extension ServerBackedMessageFacetClient {
         stage: { _ in
             XCTFail("ServerBackedMessageFacetClient.stage is unimplemented")
         },
-        submit: { _ in
-            XCTFail("ServerBackedMessageFacetClient.submit is unimplemented")
+        submitItemsCreate: { _ in
+            XCTFail("ServerBackedMessageFacetClient.submitItemsCreate is unimplemented")
             return ServerBackedMessageSubmitResult(messageIDs: [])
         },
         edit: { _ in
@@ -190,7 +190,7 @@ extension ServerBackedMessageFacetClient {
 
     static let testValue = Self(
         stage: { _ in },
-        submit: { request in
+        submitItemsCreate: { request in
             ServerBackedMessageSubmitResult(messageIDs: request.items.map(\.id))
         },
         edit: { _ in },
@@ -208,7 +208,7 @@ extension ServerBackedMessageFacetClient {
             stage: { request in
                 try await facet.stage(request)
             },
-            submit: { request in
+            submitItemsCreate: { request in
                 try await facet.submit(request)
             },
             edit: { request in

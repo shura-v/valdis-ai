@@ -81,9 +81,9 @@ extension ChatConversationFeatureHistoryTests {
             $0.chatSelection = selectionClient
             $0.chatSettings = .testValue
             $0.capabilitySessions = .noop
+            $0.historySyncStateClient = HistorySyncStateClientStub()
             $0.serverBackedMessageFacet = .testValue
             $0.messages = messagesClient
-            $0.storageClient = emptyStorageClient()
             $0.localMessageFacet = LocalMessageFacetClient(
                 ingest: { _ in },
                 startResponse: { request in
@@ -121,7 +121,6 @@ extension ChatConversationFeatureHistoryTests {
     func testRetryActiveInferenceIgnoresTempHistoryForLocalProvider() async {
         let conversationID = UUID()
         let userMessageID = UUID()
-        let pendingID = UUID()
         let provider = ProviderSnapshot(
             id: UUID(),
             capability: .llm,
@@ -180,42 +179,6 @@ extension ChatConversationFeatureHistoryTests {
             softDelete: { _, _ in }
         )
 
-        let tempHistory = StorageTempHistoryClient(
-            createMessage: { _ in },
-            promoteMessage: { _, _ in
-                MessagePromotionResult(
-                    promotedMessageIDs: [],
-                    cursor: MessagePromotionCursor(),
-                    didAdvanceCursor: false
-                )
-            },
-            hasPendingMessages: { _ in true },
-            pendingMessages: { conversationId in
-                XCTAssertEqual(conversationId, conversationID)
-                return [
-                    TempMessageSnapshot(
-                        id: pendingID,
-                        conversationId: conversationID,
-                        role: .user,
-                        text: "Pending temp",
-                        createdAt: timestamp,
-                        updatedAt: timestamp
-                    )
-                ]
-            },
-            markMessagesAcknowledged: { _ in },
-            deleteMessage: { _ in },
-        )
-
-        let storageClient = StorageClient(
-            selections: .unimplemented,
-            providerInstances: .unimplemented,
-            installables: .unimplemented,
-            conversations: .unimplemented,
-            tempHistory: tempHistory,
-            lastResource: .unimplemented
-        )
-
         let store = TestStore(
             initialState: ChatConversationFeature.State(
 
@@ -227,12 +190,12 @@ extension ChatConversationFeatureHistoryTests {
         ) {
             ChatConversationFeature()
         } withDependencies: {
+            $0.historySyncStateClient = HistorySyncStateClientStub()
             $0.chatSelection = selectionClient
             $0.chatSettings = .testValue
             $0.capabilitySessions = .noop
             $0.serverBackedMessageFacet = .testValue
             $0.messages = messagesClient
-            $0.storageClient = storageClient
             $0.localMessageFacet = LocalMessageFacetClient(
                 ingest: { _ in },
                 startResponse: { request in
@@ -263,7 +226,7 @@ extension ChatConversationFeatureHistoryTests {
         XCTAssertEqual(capturedRequests.first?.model, "llama3")
     }
 
-    func testRetryActiveInferenceFlushesTempHistory() async {
+    func testRetryActiveInferenceRequestsHistorySyncForServerProvider() async {
         let conversationID = UUID()
         let messageID = UUID()
         let provider = ProviderSnapshot(
@@ -285,53 +248,15 @@ extension ChatConversationFeatureHistoryTests {
             llmProvider: { provider },
             llmContext: { LlmSelectionContext(selection: selection, provider: provider) }
         )
-
-        let pendingMessages = LockIsolated(
-            [
-                TempMessageSnapshot(
-                    id: messageID,
-                    conversationId: conversationID,
-                    role: .user,
-                    text: "Hello pending",
-                    createdAt: Date(),
-                    updatedAt: Date()
-                )
-            ]
-        )
-
-        let tempHistory = StorageTempHistoryClient(
-            createMessage: { _ in },
-            promoteMessage: { temp, durable in
-                pendingMessages.withValue { snapshots in
-                    snapshots.removeAll { $0.id == temp.id }
-                }
-                return MessagePromotionResult(
-                    promotedMessageIDs: [durable.id],
-                    cursor: MessagePromotionCursor(lastSyncTimestamp: durable.updatedAt, lastMessageID: durable.id),
-                    didAdvanceCursor: true
-                )
-            },
-            hasPendingMessages: { conversationId in
-                pendingMessages.withValue { snapshots in
-                    snapshots.contains { $0.conversationId == conversationId }
-                }
-            },
-            pendingMessages: { conversationId in
-                pendingMessages.withValue { snapshots in
-                    snapshots.filter { $0.conversationId == conversationId }
-                }
-            },
-            markMessagesAcknowledged: { _ in },
-            deleteMessage: { _ in },
-        )
-
-        let storageClient = StorageClient(
-            selections: .unimplemented,
-            providerInstances: .unimplemented,
-            installables: .unimplemented,
-            conversations: .unimplemented,
-            tempHistory: tempHistory,
-            lastResource: .unimplemented
+        let pendingMessage = MessageSnapshot(
+            id: messageID,
+            conversationId: conversationID,
+            seq: 0,
+            isDeleted: false,
+            role: .user,
+            text: "Hello pending",
+            createdAt: Date(),
+            updatedAt: Date()
         )
 
         let messagesClient = MessagesClient(
@@ -341,7 +266,7 @@ extension ChatConversationFeatureHistoryTests {
             snapshot: { _ in nil },
             updateText: { _, _, _ in nil },
             markDeletedAfter: { _, _ in [] },
-            orderedMessages: { _ , _, _ in [] },
+            orderedMessages: { _, _, _ in [pendingMessage] },
             historySnapshots: { _ in [] },
             latestMessages: { _, _ in [] },
             deleteConversation: { _ in },
@@ -349,60 +274,42 @@ extension ChatConversationFeatureHistoryTests {
             softDelete: { _, _ in }
         )
 
-        let submissions = LockIsolated<[ServerBackedMessageSubmitRequest]>([])
-        var serverFacet = ServerBackedMessageFacetClient.testValue
-        serverFacet.submit = { request in
-            submissions.withValue { $0.append(request) }
-            return ServerBackedMessageSubmitResult(messageIDs: request.items.map(\.id))
-        }
-
         let store = TestStore(
             initialState: ChatConversationFeature.State(
                 activeConversationId: conversationID,
                 isSessionConnected: true,
-                historyPhase: .idle
+                historyPhase: .idle,
+                sessionState: SessionState(
+                    capability: .llm,
+                    provider: provider,
+                    phase: .connected,
+                    failure: nil
+                )
             )
         ) {
             ChatConversationFeature()
         } withDependencies: {
+            $0.history = .noop
+            $0.historySyncStateClient = HistorySyncStateClientStub()
             $0.chatSettings = .testValue
             $0.capabilitySessions = .noop
             $0.chatSelection = selectionClient
             $0.localMessageFacet = .testValue
-            $0.serverBackedMessageFacet = serverFacet
-            $0.storageClient = storageClient
+            $0.serverBackedMessageFacet = .testValue
             $0.messages = messagesClient
         }
 
-        store.exhaustivity = .off
+        await store.send(.retryActiveInference)
 
-        await store.send(.retryActiveInference) {
-            $0.presentedError = nil
+        await store.receive(.requestHistorySync) {
+            $0.historyPhase = .syncing
         }
 
-        await store.receive(.flushBufferedMessages) {
-            $0.isFlushInFlight = true
+        await store.receive(._historySyncFinished(conversationID, .skipped)) {
+            $0.historyPhase = .idle
         }
 
-        await store.receive(
-            ChatConversationFeature.Action._flushPrepared(
-                conversationID,
-                [ConversationItemsCreateEvent.Item(text: "Hello pending", id: messageID)]
-            )
-        )
-
-        await store.receive(
-            ChatConversationFeature.Action._serverSubmissionFinished(
-                conversationID,
-                [messageID]
-            )
-        ) {
-            $0.isFlushInFlight = false
-            $0.presentedError = nil
-        }
-
-        XCTAssertEqual(submissions.value.count, 1)
-        XCTAssertEqual(submissions.value.first?.items.map(\.id), [messageID])
+        await store.finish()
     }
 
     func testHistorySyncStartsResponseWhenLastMessageIsUser() async throws {
@@ -509,7 +416,7 @@ extension ChatConversationFeatureHistoryTests {
 
         let serverFacet = ServerBackedMessageFacetClient(
             stage: { _ in },
-            submit: { request in
+            submitItemsCreate: { request in
                 XCTFail("submit should not be invoked during history resume")
                 return ServerBackedMessageSubmitResult(messageIDs: request.items.map(\.id))
             },
@@ -553,16 +460,17 @@ extension ChatConversationFeatureHistoryTests {
             $0.messages = messagesClient
             $0.conversations = conversationsClient
             $0.history = .noop
-            $0.storageClient = emptyStorageClient()
+            $0.historySyncStateClient = HistorySyncStateClientStub(
+                cursor: HistorySyncCursor(
+                    lastUpdatedAt: userTrailing.updatedAt,
+                    lastMessageID: userTrailing.id
+                )
+            )
         }
 
         await store.send(._historySyncFinished(conversationID, .success)) { state in
             state.historyPhase = .idle
-            state.isFlushInFlight = true
-        }
-
-        await store.receive(._flushResolved(conversationID)) {
-            $0.isFlushInFlight = false
+            state.isSending = false
         }
 
         await fulfillment(of: [resumeExpectation], timeout: 1.0)
@@ -665,7 +573,7 @@ extension ChatConversationFeatureHistoryTests {
 
         let facetClient = ServerBackedMessageFacetClient(
             stage: { _ in },
-            submit: { _ in
+            submitItemsCreate: { _ in
                 throw InferenceSessionsError.sessionUnavailable(.llm)
             },
             edit: { _ in },
@@ -694,17 +602,18 @@ extension ChatConversationFeatureHistoryTests {
             $0.conversations = conversationsClient
             $0.serverBackedMessageFacet = facetClient
             $0.chatSettings = .testValue
-            $0.storageClient = emptyStorageClient()
+            $0.historySyncStateClient = HistorySyncStateClientStub(
+                cursor: HistorySyncCursor(
+                    lastUpdatedAt: userMessage.updatedAt,
+                    lastMessageID: userMessage.id
+                )
+            )
         }
 
         await store.send(._historySyncFinished(conversationID, .success)) { state in
             state.historyPhase = .idle
             state.presentedError = nil
-            state.isFlushInFlight = true
-        }
-
-        await store.receive(._flushResolved(conversationID)) {
-            $0.isFlushInFlight = false
+            state.isSending = false
         }
 
         await store.finish()
@@ -765,7 +674,7 @@ extension ChatConversationFeatureHistoryTests {
 
         let facetClient = ServerBackedMessageFacetClient(
             stage: { _ in },
-            submit: { _ in
+            submitItemsCreate: { _ in
                 throw InferenceSessionsError.sessionNotConnected(.llm)
             },
             edit: { _ in },
@@ -794,16 +703,17 @@ extension ChatConversationFeatureHistoryTests {
             $0.conversations = .testValue
             $0.serverBackedMessageFacet = facetClient
             $0.chatSettings = .testValue
-            $0.storageClient = emptyStorageClient()
+            $0.historySyncStateClient = HistorySyncStateClientStub(
+                cursor: HistorySyncCursor(
+                    lastUpdatedAt: userMessage.updatedAt,
+                    lastMessageID: userMessage.id
+                )
+            )
         }
 
         await store.send(._historySyncFinished(conversationID, .success)) { state in
             state.historyPhase = .idle
-            state.isFlushInFlight = true
-        }
-
-        await store.receive(._flushResolved(conversationID)) {
-            $0.isFlushInFlight = false
+            state.isSending = false
         }
 
         await store.finish()
@@ -900,7 +810,7 @@ extension ChatConversationFeatureHistoryTests {
 
         let serverFacet = ServerBackedMessageFacetClient(
             stage: { _ in },
-            submit: { request in
+            submitItemsCreate: { request in
                 submitExpectation.fulfill()
                 return ServerBackedMessageSubmitResult(messageIDs: request.items.map(\.id))
             },
@@ -931,16 +841,17 @@ extension ChatConversationFeatureHistoryTests {
             $0.messages = messagesClient
             $0.conversations = conversationsClient
             $0.history = .noop
-            $0.storageClient = emptyStorageClient()
+            $0.historySyncStateClient = HistorySyncStateClientStub(
+                cursor: HistorySyncCursor(
+                    lastUpdatedAt: assistantTrailing.updatedAt,
+                    lastMessageID: assistantTrailing.id
+                )
+            )
         }
 
         await store.send(._historySyncFinished(conversationID, .success)) { state in
             state.historyPhase = .idle
-            state.isFlushInFlight = true
-        }
-
-        await store.receive(._flushResolved(conversationID)) {
-            $0.isFlushInFlight = false
+            state.isSending = false
         }
 
         await fulfillment(of: [submitExpectation], timeout: 1.0)
@@ -1028,7 +939,7 @@ extension ChatConversationFeatureHistoryTests {
 
         let serverFacet = ServerBackedMessageFacetClient(
             stage: { _ in },
-            submit: { request in
+            submitItemsCreate: { request in
                 submitExpectation.fulfill()
                 return ServerBackedMessageSubmitResult(messageIDs: request.items.map(\.id))
             },
@@ -1059,16 +970,17 @@ extension ChatConversationFeatureHistoryTests {
             $0.messages = messagesClient
             $0.conversations = conversationsClient
             $0.history = .noop
-            $0.storageClient = emptyStorageClient()
+            $0.historySyncStateClient = HistorySyncStateClientStub(
+                cursor: HistorySyncCursor(
+                    lastUpdatedAt: pendingUser.updatedAt,
+                    lastMessageID: pendingUser.id
+                )
+            )
         }
 
         await store.send(._historySyncFinished(conversationID, .success)) { state in
             state.historyPhase = .idle
-            state.isFlushInFlight = true
-        }
-
-        await store.receive(._flushResolved(conversationID)) {
-            $0.isFlushInFlight = false
+            state.isSending = false
         }
 
         await fulfillment(of: [submitExpectation], timeout: 1.0)
@@ -1157,7 +1069,7 @@ extension ChatConversationFeatureHistoryTests {
 
         let serverFacet = ServerBackedMessageFacetClient(
             stage: { _ in },
-            submit: { request in
+            submitItemsCreate: { request in
                 submitExpectation.fulfill()
                 return ServerBackedMessageSubmitResult(messageIDs: request.items.map(\.id))
             },
@@ -1188,16 +1100,17 @@ extension ChatConversationFeatureHistoryTests {
             $0.messages = messagesClient
             $0.conversations = conversationsClient
             $0.history = .noop
-            $0.storageClient = emptyStorageClient()
+            $0.historySyncStateClient = HistorySyncStateClientStub(
+                cursor: HistorySyncCursor(
+                    lastUpdatedAt: pendingUser.updatedAt,
+                    lastMessageID: pendingUser.id
+                )
+            )
         }
 
         await store.send(._historySyncFinished(conversationID, .success)) { state in
             state.historyPhase = .idle
-            state.isFlushInFlight = true
-        }
-
-        await store.receive(._flushResolved(conversationID)) {
-            $0.isFlushInFlight = false
+            state.isSending = false
         }
 
         await fulfillment(of: [submitExpectation], timeout: 1.0)
@@ -1206,26 +1119,35 @@ extension ChatConversationFeatureHistoryTests {
     }
 }
 
-private func emptyStorageClient() -> StorageClient {
-    StorageClient(
-        selections: .unimplemented,
-        providerInstances: .unimplemented,
-        installables: .unimplemented,
-        conversations: .unimplemented,
-        tempHistory: StorageTempHistoryClient(
-            createMessage: { _ in },
-            promoteMessage: { _, _ in
-                MessagePromotionResult(
-                    promotedMessageIDs: [],
-                    cursor: MessagePromotionCursor(),
-                    didAdvanceCursor: false
-                )
-            },
-            hasPendingMessages: { _ in false },
-            pendingMessages: { _ in [] },
-            markMessagesAcknowledged: { _ in },
-            deleteMessage: { _ in },
-        ),
-        lastResource: .unimplemented
-    )
+private struct HistorySyncStateClientStub: HistorySyncStateClientType {
+    var cursor: HistorySyncCursor = HistorySyncCursor()
+
+    func loadCursor(for conversationID: UUID) async -> HistorySyncCursor {
+        _ = conversationID
+        return cursor
+    }
+
+    func saveCursor(_ cursor: HistorySyncCursor, for conversationID: UUID) async throws {
+        _ = cursor
+        _ = conversationID
+    }
+
+    func removeCursor(for conversationID: UUID) async throws {
+        _ = conversationID
+    }
+
+    func resetState() async throws {}
+
+    func hasCompletedInitialSync(for conversationID: UUID) async -> Bool {
+        _ = conversationID
+        return false
+    }
+
+    func markInitialSyncCompleted(for conversationID: UUID) async throws {
+        _ = conversationID
+    }
+
+    func clearInitialSyncState(for conversationID: UUID) async throws {
+        _ = conversationID
+    }
 }

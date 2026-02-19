@@ -18,8 +18,6 @@ final class RealtimeRoutes: @unchecked Sendable {
     }
     private let logger = Logger(label: "RealtimeRoutes")
     private let serverPasswordRef = RealtimeServerPassword.keychainRef
-    @MainActor private var processedItemRequestIDs: [UUID: Set<UUID>] = [:]
-    @MainActor private var processedResponseRequestIDs: [UUID: Set<UUID>] = [:]
     @MainActor private var pendingItemChunks: [UUID: ConversationItemsChunk] = [:]
     private var registryEventsTask: Task<Void, Never>?
 
@@ -56,18 +54,6 @@ final class RealtimeRoutes: @unchecked Sendable {
             ]
         )
 
-        if processedResponseRequestIDs[conversationId, default: []].contains(event.request_id) {
-            logger.debug(
-                "Ignoring duplicate conversation.response.create",
-                metadata: [
-                    "clientId": .string(clientId.uuidString),
-                    "conversationId": .string(conversationId.uuidString),
-                    "requestId": .string(event.request_id.uuidString)
-                ]
-            )
-            return
-        }
-
         guard let sessionState = await validateActiveLlmState(
             clientId: clientId,
             eventType: .conversationResponseCreate,
@@ -75,13 +61,6 @@ final class RealtimeRoutes: @unchecked Sendable {
             requestId: event.request_id,
             responseId: event.response_id
         ) else { return }
-
-        var responseIds = processedResponseRequestIDs[conversationId, default: []]
-        responseIds.insert(event.request_id)
-        if responseIds.count > 32, let first = responseIds.first {
-            responseIds.remove(first)
-        }
-        processedResponseRequestIDs[conversationId] = responseIds
 
         let promptMode = event.prompt_mode ?? .text
 
@@ -418,21 +397,10 @@ final class RealtimeRoutes: @unchecked Sendable {
             ]
         )
 
-        if processedItemRequestIDs[conversationId, default: []].contains(event.request_id) {
-            logger.debug(
-                "Ignoring duplicate conversation.items.create",
-                metadata: [
-                    "clientId": .string(clientId.uuidString),
-                    "conversationId": .string(conversationId.uuidString),
-                    "requestId": .string(event.request_id.uuidString)
-                ]
-            )
-            return
-        }
-
         guard let resolvedEvent = mergeItemChunks(event, clientId: clientId) else {
             return
         }
+
         guard let sessionState = await capabilitySessions.current(.llm) else {
             await emitSessionError(
                 .notSelected,
@@ -480,15 +448,6 @@ final class RealtimeRoutes: @unchecked Sendable {
             )
             return
         }
-
-        var requestIDs = processedItemRequestIDs[conversationId, default: []]
-        requestIDs.insert(resolvedEvent.request_id)
-        if requestIDs.count > 32 {
-            if let first = requestIDs.first {
-                requestIDs.remove(first)
-            }
-        }
-        processedItemRequestIDs[conversationId] = requestIDs
 
         let request = LocalMessageRequest(
             session: sessionState,
@@ -604,25 +563,6 @@ final class RealtimeRoutes: @unchecked Sendable {
         clientId: UUID
     ) async {
         let conversationId = event.conversation_id
-        if processedResponseRequestIDs[conversationId, default: []].contains(event.request_id) {
-            logger.debug(
-                "Ignoring duplicate conversation.items.create response payload",
-                metadata: [
-                    "clientId": .string(clientId.uuidString),
-                    "conversationId": .string(conversationId.uuidString),
-                    "requestId": .string(event.request_id.uuidString)
-                ]
-            )
-            return
-        }
-
-        var responseIds = processedResponseRequestIDs[conversationId, default: []]
-        responseIds.insert(event.request_id)
-        if responseIds.count > 32, let first = responseIds.first {
-            responseIds.remove(first)
-        }
-        processedResponseRequestIDs[conversationId] = responseIds
-
         let promptMode = envelope.prompt_mode ?? .text
 
         let request = LocalMessageRequest(
@@ -928,9 +868,6 @@ final class RealtimeRoutes: @unchecked Sendable {
                 for subscriber in subscribers {
                     _ = await clientHub.updateSubscription(clientId: subscriber, conversationId: nil)
                 }
-            }
-            await MainActor.run { [weak self] in
-                _ = self?.processedItemRequestIDs.removeValue(forKey: conversationId)
             }
         } catch let error as LocalConversationsFacetError {
             switch error {

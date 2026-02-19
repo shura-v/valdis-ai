@@ -47,7 +47,7 @@ final class RealtimeRoutesTests: XCTestCase {
         XCTAssertEqual(errors.count, 1)
     }
 
-    func testHandleConversationItemsCreateDeduplicatesByRequestId() async throws {
+    func testHandleConversationItemsCreateProcessesDuplicateRequestId() async throws {
         let system = try await makeSystem()
         let clientId = UUID()
         let conversationId = UUID()
@@ -65,7 +65,7 @@ final class RealtimeRoutesTests: XCTestCase {
         await system.routes.handleConversationItemsCreate(event, clientId: clientId)
 
         let recorded = await system.facet.recordedIngestRequests()
-        XCTAssertEqual(recorded.count, 1)
+        XCTAssertEqual(recorded.count, 2)
     }
 
     func testHandleConversationItemsCreateBuffersChunksUntilComplete() async throws {
@@ -343,7 +343,7 @@ final class RealtimeRoutesTests: XCTestCase {
         XCTAssertEqual(errors.count, 1)
     }
 
-    func testHandleConversationResponseCreateDeduplicatesByRequestId() async throws {
+    func testHandleConversationResponseCreateProcessesDuplicateRequestId() async throws {
         let system = try await makeSystem()
         let clientId = UUID()
         let conversationId = UUID()
@@ -363,7 +363,7 @@ final class RealtimeRoutesTests: XCTestCase {
         await system.routes.handleConversationResponseCreate(event, clientId: clientId)
 
         let started = await system.facet.recordedStartRequests()
-        XCTAssertEqual(started.count, 1)
+        XCTAssertEqual(started.count, 2)
     }
 
     func testHandleConversationResponseCreateRecoversAfterProviderReconnect() async throws {
@@ -384,17 +384,24 @@ final class RealtimeRoutesTests: XCTestCase {
 
         await system.routes.handleConversationResponseCreate(event, clientId: clientId)
 
-        var errors = await system.eventEmitter.errors
-        XCTAssertEqual(errors.count, 1)
+        let initialErrors = await system.eventEmitter.errors.count
         var started = await system.facet.recordedStartRequests()
         XCTAssertTrue(started.isEmpty)
 
         await system.selection.setProvider(kind: .ollama)
 
-        await system.routes.handleConversationResponseCreate(event, clientId: clientId)
+        let retriedEvent = ConversationResponseCreateEvent(
+            request_id: UUID(),
+            conversation_id: conversationId,
+            reply_to: event.reply_to,
+            response_id: responseId,
+            model: event.model,
+            params: event.params
+        )
+        await system.routes.handleConversationResponseCreate(retriedEvent, clientId: clientId)
 
-        errors = await system.eventEmitter.errors
-        XCTAssertEqual(errors.count, 1)
+        let errors = await system.eventEmitter.errors
+        XCTAssertEqual(errors.count, initialErrors)
         started = await system.facet.recordedStartRequests()
         XCTAssertEqual(started.count, 1)
         XCTAssertEqual(started.first?.conversationID, conversationId)
