@@ -137,6 +137,7 @@ struct ChatConversationView: View {
                 ChatConversationStatusIndicator(
                     conversationState: conversationState,
                     isAwaitingResponse: isAwaitingResponse,
+                    historyPhase: historyPhase,
                     isSessionConnected: isSessionConnected,
                     canRetry: canRetry,
                     onRetry: onRetry,

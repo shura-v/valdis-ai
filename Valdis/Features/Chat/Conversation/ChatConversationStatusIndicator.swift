@@ -3,6 +3,7 @@ import SwiftUI
 struct ChatConversationStatusIndicator: View {
     let conversationState: ConversationState
     let isAwaitingResponse: Bool
+    let historyPhase: ChatConversationFeature.State.HistoryPhase
     let isSessionConnected: Bool
     let canRetry: Bool
     let onRetry: () -> Void
@@ -15,6 +16,12 @@ struct ChatConversationStatusIndicator: View {
                 if isAwaitingResponse {
                     indicatorRow(
                         text: isSessionConnected ? "Sending…" : "Reconnecting…",
+                        color: .secondary,
+                        showsSpinner: true
+                    )
+                } else if historyPhase == .syncing {
+                    indicatorRow(
+                        text: "Syncing…",
                         color: .secondary,
                         showsSpinner: true
                     )
