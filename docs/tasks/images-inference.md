@@ -25,18 +25,16 @@
 
 ## Phase 7 decomposition
 
-### Agreed incremental contract (direct path vs sync)
+### Agreed incremental contract (sync-first)
 
 - Attachment-first terminology: используем `Attachment`/`attachmentId` во всех слоях; image — это частный `Attachment.kind`.
 - Attachment sync authority: хозяин статуса — клиент. Решение о “успешно синкнуто / не синкнуто” принимается только по факту `ack`.
-- Direct inference path не ждёт полного sync backlog: в payload идут только `attachment_ids`, для которых binary уже доступен на Mac к моменту submit.
-- iOS↔macOS attachment sync остаётся `non-critical path` для текущего assistant response и выполняется в фоне.
-- Очерёдность sync фиксируем как newest-first: синкаем attachments с конца истории conversation к началу.
+- Текущий submit следует текущему runtime-порядку: `response.create` отправляем только после успешного sync аттачей + сообщений.
+- Attachment sync встраивается в этот общий message-driven sync-поток и является обязательной фазой перед message sync в submit path.
+- Очерёдность sync фиксируем как обычный порядок `asc` (стабильный детерминированный порядок).
 - Порядок sync фиксируем как attachments-first: сначала синкаем attachments, и только после этого синкаем сообщения.
-- Edit gate жёсткий на уровне conversation: пока есть хотя бы один `not_synced` attachment в conversation, редактирование любых сообщений этой conversation запрещено.
-- Разблокировка edit происходит только после успешного завершения sync всех attachments conversation (без fallback).
 - Selection policy для inference: user-tail only, stop на первом non-user, max 10 attachments, overflow -> alert + deterministic trim.
-- Owner для порядка attachments: `Message` или `TempMessage`; порядок всегда берётся из `attachmentIDs` owner-сообщения.
+- Owner для порядка attachments: `Message`; порядок всегда берётся из `attachmentIDs` owner-сообщения.
 
 ### Agreed attachment payload resolution contract
 
@@ -55,7 +53,7 @@
 - [x] Зафиксировать источник бинаря для inference (`Attachment` file path / remote reference) без silent fallback.
 - [x] Зафиксировать единый формат image-part в inference payload (local/server-backed).
 - [x] Зафиксировать policy выбора image context: user-tail only, stop на первом non-user, max 10 attachments, overflow -> alert + deterministic trim.
-- [x] Зафиксировать порядок изображений: стабильный и основанный на `attachmentIDs` owner-сообщения (`Message` или `TempMessage`).
+- [x] Зафиксировать порядок изображений: стабильный и основанный на `attachmentIDs` owner-сообщения (`Message`).
 
 ### 2. Local image inference path
 
@@ -70,7 +68,7 @@
 - [x] Зафиксировать transport-контракт: WS остаётся для realtime событий, image payload между iOS и Mac передаётся через REST upload endpoint.
 - [ ] Реализовать ingest image payload на Mac с привязкой к тем же `Attachment` сущностям.
 - [ ] Обеспечить одинаковое построение image context для local и server-backed (единый контракт/ожидания).
-- [x] Подтвердить parity promotion (`TempMessage -> Message`) без потери `attachmentIds` и image references.
+- [x] Подтвердить, что после V3 migration (`tempmessage-removal`) submit/sync поток остаётся durable-only и не теряет `attachmentIds`/image references.
 
 Черновик transport-контракта (server-backed):
 - REST upload endpoint: `POST /api/v1/attachments/upload` (Vapor HTTP route, вне `/api/v1/realtime`).
@@ -98,9 +96,53 @@
 - Partial transfer: пишем во временный файл, перенос в целевое хранилище только после успешной полной записи.
 - Cleanup policy: недозагруженные/невалидные временные файлы удаляем только по lifecycle-событиям sync-пайплайна (без фонового silent sweep).
 
+Queue orchestration contract (per conversation):
+- Sync-очередь выносим в отдельный компонент (например, `AttachmentSyncQueue`) вне capability; capability только прокидывает intents/events.
+- Один активный worker на conversation (`single-writer`), параллельные прогоны запрещены.
+- UI не блокируем: новые user intents во время sync складываются в `pendingIntents`.
+- `new user intent` в этом контракте — только:
+  - новый `submit` (text или audio);
+  - `submit edit`.
+- Intake/picker/preview и прочие UI-события не считаются user intent для restart/retry sync.
+- На старте run фиксируем immutable `activeSnapshot`; дальнейшие intents в него не домешиваются.
+- После завершения активного run делаем compaction следующего snapshot:
+  - dedupe по `attachment_id`;
+  - drop `softDeleted`;
+  - drop `acked`;
+  - затем запускаем следующий run, если список не пуст.
+- Queue blocking rule: `stop-the-line`.
+  - Ошибка одного upload блокирует дальнейшее продвижение очереди текущей conversation.
+  - UI показывает CTA `Sync failed, retry?`.
+  - `Retry` и новый user intent эквивалентны: оба запускают тот же restart blocked очереди.
+  - Restart всегда начинается с failed-head (без skip), затем применяем compaction (`dedupe + drop softDeleted + drop acked`).
+  - failed элементы остаются `not_synced`; retry идёт с тем же `attachment_id` (idempotent overwrite на сервере).
+- Attachments не живут отдельным хвостом: это часть единого message-driven sync-плана.
+  - План формируется от owner-сообщений (`Message`) в порядке `attachmentIDs`.
+  - Очередь работает с attachments как с обязательной фазой этого общего плана, а не как с отдельным ad-hoc процессом.
+
+Sync transaction + inference gate (server-backed):
+- Sync-транзакцию для submit явно стартует клиент.
+- Пока транзакция не завершена на Mac, inference не стартует.
+- После завершения транзакции (`attachments + messages`) Mac запускает стандартный inference flow.
+- Если во время транзакции на Mac добавились новые user-сообщения, это не отменяет submit и не приводит к silent ignore: после `sync complete` выполняем обычный flow на актуальном хвосте user-сообщений и их attachments.
+- В рамках однопользовательского сценария не вводим дополнительные user-identity проверки; важен только порядок событий и завершение транзакции.
+- UX-индикатор: пока на Mac активна server sync-транзакция, в верхнем toolbar слева показываем `circular ProgressView` на основном экране чата (detail/main surface), не в sidebar toolbar.
+
+Lifecycle precedence over sync:
+- `ConversationDeleted` для target conversation имеет высший приоритет:
+  - немедленно отменяем `active` run;
+  - очищаем `pendingIntents`;
+  - полностью выходим из sync-контекста этой conversation (queue drop).
+- `MessageDeleted` во время sync:
+  - связанные attachments помечаем `softDeleted`;
+  - исключаем их из следующего snapshot при compaction.
+- Если `ack` пришёл после того, как attachment/message отмечен soft-deleted:
+  - `ack` считаем технически валидным для завершения transport attempt;
+  - attachment не возвращаем в pending/sync-план для этой conversation.
+
 Permanent invariants (никогда не реализуем):
 - Никогда не добавляем отдельный fail-path orchestration/branching для `partialTransfer` и похожих кейсов.
-- Никогда не добавляем “умные” retry/dedupe/repair очереди поверх текущего порядка sync.
+- Никогда не добавляем дополнительные retry/dedupe/repair механики поверх уже зафиксированного queue/compaction контракта этого документа.
 - Никогда не добавляем серверные бизнес-валидации attachment размеров/форматов (это ответственность клиента).
 - Никогда не добавляем silent fallback/noop при ошибках sync/inference attachment-пайплайна.
 
