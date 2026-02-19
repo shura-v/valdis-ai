@@ -86,12 +86,14 @@ struct ServerSetupView: View {
                 "We recommend Tailscale to access your \(AppEnvironment.shared.appName) server from your iPhone, iPad, or another Mac."
             )
             .foregroundStyle(.secondary)
+            .multilineTextAlignment(.leading)
             .lineLimit(nil)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
 
             Text("Protect it with a zero-config VPN that’s secure, encrypted, and easy to use.")
                 .foregroundStyle(.secondary)
+                .multilineTextAlignment(.leading)
                 .lineLimit(nil)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -101,6 +103,7 @@ struct ServerSetupView: View {
                     "Expose your local \(AppEnvironment.shared.appName) server via HTTPS with Tailscale Serve."
                 )
                 .foregroundStyle(.secondary)
+                .multilineTextAlignment(.leading)
                 .lineLimit(nil)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -117,6 +120,8 @@ struct ServerSetupView: View {
             Link("Tailscale setup guide", destination: AppEnvironment.shared.tailscaleHelpLink)
                 .font(.footnote)
         }
+        .multilineTextAlignment(.leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var footerOther: some View {
@@ -136,10 +141,12 @@ struct ServerSetupView: View {
                 "To access it from your iPhone, iPad, or another Mac, expose this endpoint on your network using any method you prefer."
             )
             .foregroundStyle(.secondary)
+            .multilineTextAlignment(.leading)
             .lineLimit(nil)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var sectionFooterContent: some View {
