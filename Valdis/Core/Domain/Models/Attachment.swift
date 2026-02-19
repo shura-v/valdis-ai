@@ -8,6 +8,7 @@ enum AttachmentKind: String, Codable, CaseIterable, Sendable {
 @Model
 final class Attachment {
     var id: UUID = IdGenerator.null
+    var conversationId: UUID = IdGenerator.null
     var kindRaw: String = AttachmentKind.image.rawValue
     var mimeType: String = ""
     var width: Int = 0
@@ -26,6 +27,7 @@ final class Attachment {
 
     init(
         id: UUID = UUID(),
+        conversationId: UUID = IdGenerator.null,
         kind: AttachmentKind = .image,
         mimeType: String,
         width: Int,
@@ -38,6 +40,7 @@ final class Attachment {
         caption: String = ""
     ) {
         self.id = id
+        self.conversationId = conversationId
         self.kindRaw = kind.rawValue
         self.mimeType = mimeType
         self.width = width
@@ -53,6 +56,7 @@ final class Attachment {
 
 struct AttachmentSnapshot: Sendable, Identifiable, Equatable {
     let id: UUID
+    let conversationId: UUID
     let kind: AttachmentKind
     let mimeType: String
     let width: Int
@@ -66,6 +70,7 @@ struct AttachmentSnapshot: Sendable, Identifiable, Equatable {
 
     init(
         id: UUID,
+        conversationId: UUID = IdGenerator.null,
         kind: AttachmentKind = .image,
         mimeType: String,
         width: Int,
@@ -78,6 +83,7 @@ struct AttachmentSnapshot: Sendable, Identifiable, Equatable {
         caption: String = ""
     ) {
         self.id = id
+        self.conversationId = conversationId
         self.kind = kind
         self.mimeType = mimeType
         self.width = width
@@ -95,6 +101,7 @@ extension Attachment {
     func toSnapshot() -> AttachmentSnapshot {
         AttachmentSnapshot(
             id: id,
+            conversationId: conversationId,
             kind: kind,
             mimeType: mimeType,
             width: width,
@@ -113,6 +120,7 @@ extension AttachmentSnapshot {
     func toModel() -> Attachment {
         Attachment(
             id: id,
+            conversationId: conversationId,
             kind: kind,
             mimeType: mimeType,
             width: width,

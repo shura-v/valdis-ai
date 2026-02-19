@@ -216,6 +216,15 @@ extension ChatRootFeature.DraftSessionFeature.State {
         return consumed.flatMap(\.attachmentIDs)
     }
 
+    mutating func consumeSendCleanup(for draftKey: ChatDraftKey) -> [UUID] {
+        guard sendWorkQueue.isEmpty == false else { return [] }
+        let ids = sendWorkQueue
+            .filter { $0.draftKey == draftKey }
+            .flatMap(\.attachmentIDs)
+        sendWorkQueue.removeAll { $0.draftKey == draftKey }
+        return ids
+    }
+
     mutating func consumeAllSendCleanup() -> [UUID] {
         consumeSendCleanup(count: sendWorkQueue.count)
     }
@@ -248,5 +257,15 @@ extension ChatRootFeature.DraftSessionFeature.State {
 
     mutating func clearSendWorkQueue() {
         sendWorkQueue.removeAll()
+    }
+
+    mutating func rebindDraftKey(from source: ChatDraftKey, to target: ChatDraftKey) {
+        guard source != target else { return }
+        if let draft = drafts.removeValue(forKey: source) {
+            drafts[target] = draft
+        }
+        for index in sendWorkQueue.indices where sendWorkQueue[index].draftKey == source {
+            sendWorkQueue[index].draftKey = target
+        }
     }
 }

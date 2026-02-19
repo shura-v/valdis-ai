@@ -1,3 +1,10 @@
+## 2026-02-19 03:30 – Attachment conversation binding and draft-delete cleanup
+- Added `conversationId` to attachment storage model/snapshots and propagated it through intake persistence.
+- Added attachment reassignment on `activeConversationCreated`: draft/new-conversation attachment records are rebound from `uuid_null` to the created conversation id.
+- Optimized chat attachment preview lookup in `ChatConversationTCARenderer` to load conversation-scoped attachments and resolve per-message previews from that set.
+- Hardened chat-root cleanup on conversation deletion to remove draft/send-work attachment files tied to the deleted conversation.
+- Extended draft-session tests with coverage for conversation-created attachment rebinding and conversation-deleted cleanup behavior.
+
 ## 2026-02-19 02:55 – Deletion cascade clients and conversation cleanup hardening
 - Added dedicated deletion clients for conversation/message/attachment flows and wired them through app composition.
 - Clarified deletion invariants in code paths:
