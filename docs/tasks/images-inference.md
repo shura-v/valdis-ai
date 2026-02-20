@@ -50,12 +50,8 @@
   - `createResponse` использует cache для preflight решения по attachment support.
 - В resolver-пайплайне запрещён implicit cache short-circuit: каждый inference request выполняет явный резолв по переданным `attachmentIds`.
 - Внешний контракт inference payload не содержит binary/base64; binary живёт внутри resolver/capability pipeline на Mac.
-- Unsupported flow (strict-only, без auto-fallback):
-  - capability возвращает typed `AppError` (не result) и не стартует inference;
-  - ошибка содержит machine-readable `details`: `unsupported_attachment_ids`, `unsupported_kinds`, `model_id`, `provider_kind`;
-  - для server-backed path эта же ошибка прокидывается по WS инициатору inference (iPhone);
-  - UI показывает `Cancel/Continue`;
-  - `Continue` запускает новый submit с явно отфильтрованным набором `attachmentIds` (только после явного user confirm).
+- Unsupported flow (strict-only, без auto-fallback) выносится в отдельную фазу `4.5` ниже.
+- До закрытия `Phase 4.5` все attachments в inference трактуем как `supported` (без preflight reject по unsupported kind/model).
 - Для missing attachment по `attachmentId` возвращаем controlled `AppError`; без silent skip.
 
 ### 1. Image inference contract (spec first)
@@ -72,8 +68,7 @@
 - [x] Реализовать сбор image context из message history по policy.
 - [x] Внедрить `AttachmentBinaryResolver` в constructors локальных `LlmCapability`.
 - [x] Внедрить `AttachmentPayloadEncoders` в constructors локальных `LlmCapability` (image encoder как первый энкодер в контейнере).
-- [ ] Добавить/подключить model-support cache в локальных capability (`listModels` update, `createResponse` read).
-- [ ] Реализовать strict unsupported flow: capability throws `AppError` с machine-readable `details` и не стартует inference.
+- [x] Добавить/подключить model-support cache в локальных capability (`listModels` update, `createResponse` read).
 - [x] Реализовать `Attachment -> file URL/bytes` резолв без implicit cache short-circuit.
 - [ ] Реализовать маппинг image-part в provider requests для local inference.
 - [ ] Добавить `AppError`-ошибки для missing/corrupt/unreadable image input.
@@ -84,8 +79,17 @@
 - [x] Зафиксировать transport-контракт: WS остаётся для realtime событий, image payload между iOS и Mac передаётся через REST upload endpoint.
 - [ ] Реализовать ingest image payload на Mac с привязкой к тем же `Attachment` сущностям.
 - [ ] Обеспечить одинаковое построение image context для local и server-backed (единый контракт/ожидания).
-- [ ] Прокинуть strict unsupported `AppError` по WS инициатору inference (iPhone) без потери `details`.
 - [x] Подтвердить, что после V3 migration (`tempmessage-removal`) submit/sync поток остаётся durable-only и не теряет `attachmentIds`/image references.
+
+### 4.5. Unsupported attachments strict flow
+
+- [ ] Реализовать preflight в capability: при unsupported attachment kind/model бросаем typed `AppError` и не стартуем inference.
+- [ ] Зафиксировать machine-readable `details` ошибки: `unsupported_attachment_ids`, `unsupported_kinds`, `model_id`, `provider_kind`.
+- [ ] Для server-backed path прокидывать ту же ошибку по WS инициатору inference (iPhone), без потери `details`.
+- [ ] UI flow для ошибки unsupported:
+  - [ ] `Cancel`: завершить flow без повторного submit.
+  - [ ] `Continue`/`Force ignore unsupported`: явный user confirm и новый submit с отфильтрованными `attachmentIds`.
+  - [ ] Никаких auto-fallback/auto-ignore; только explicit action пользователя.
 
 Черновик transport-контракта (server-backed):
 - REST upload endpoint: `POST /api/v1/attachments/upload` (Vapor HTTP route, вне `/api/v1/realtime`).

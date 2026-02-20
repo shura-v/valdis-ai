@@ -51,6 +51,7 @@ final actor OpenAICompatibleLlmCapability: LlmCapability {
     var conversationSequences: [UUID: Int] = [:]
     var responseTasks: [UUID: Task<LlmResponseResult, Never>] = [:]
     var pendingCancellations: Set<UUID> = []
+    var modelSupportCache: [String: LlmModelSupportSnapshot] = [:]
 
     init(
         snapshot: ProviderSnapshot,
@@ -95,11 +96,19 @@ extension OpenAICompatibleLlmCapability {
     func performCreateResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
         try Task.checkCancellation()
         let promptEnvelope = request.promptEnvelope
+        let supportSnapshot = modelSupportCache[request.modelID] ?? .unknown
+        let imageAttachmentCount = request.history.reduce(0) { partialResult, message in
+            partialResult + message.attachmentIDs.count
+        }
 
         var startMetadata: Logger.Metadata = [
             "model": Logger.MetadataValue.string(request.modelID),
-            "historyCount": Logger.MetadataValue.stringConvertible(request.history.count)
+            "historyCount": Logger.MetadataValue.stringConvertible(request.history.count),
+            "modelSupportImage": Logger.MetadataValue.string(supportSnapshot.image.rawValue)
         ]
+        if imageAttachmentCount > 0 {
+            startMetadata["imageAttachmentCount"] = Logger.MetadataValue.stringConvertible(imageAttachmentCount)
+        }
         if let promptEnvelope {
             startMetadata["systemPromptCount"] = Logger.MetadataValue.stringConvertible(promptEnvelope.systemPrompts.count)
             startMetadata["historyCount"] = Logger.MetadataValue.stringConvertible(promptEnvelope.history.count)

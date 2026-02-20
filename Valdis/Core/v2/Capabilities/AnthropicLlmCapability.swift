@@ -50,6 +50,7 @@ final actor AnthropicLlmCapability: LlmCapability {
     private var conversationSequences: [UUID: Int] = [:]
     private var responseTasks: [UUID: Task<LlmResponseResult, Never>] = [:]
     private var pendingCancellations: Set<UUID> = []
+    private var modelSupportCache: [String: LlmModelSupportSnapshot] = [:]
 
     init(
         snapshot: ProviderSnapshot,
@@ -71,6 +72,24 @@ final actor AnthropicLlmCapability: LlmCapability {
     nonisolated var conversationsFacet: LlmConversationsFacet? { NoopConversationsFacet() }
 
     nonisolated func listModels(_ request: LlmModelListRequest) async throws -> [LlmModel] {
+        try await performListModels(request)
+    }
+
+    nonisolated func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
+        try await performCreateResponse(request)
+    }
+
+    nonisolated func resumeResponse(_ request: LlmResponseResumeRequest) async throws -> LlmResponseResult {
+        throw ProviderError.operationFailed("Response resume not supported for Anthropic")
+    }
+
+    nonisolated func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {
+        await cancel(taskFor: cancellation.responseID)
+    }
+}
+
+private extension AnthropicLlmCapability {
+    func performListModels(_ request: LlmModelListRequest) async throws -> [LlmModel] {
         try Task.checkCancellation()
 
         let logger = logger
@@ -83,6 +102,7 @@ final actor AnthropicLlmCapability: LlmCapability {
 
         do {
             let models = try await fetchModels(basePath: basePath, token: token)
+            modelSupportCache = makeUnknownModelSupportCache(models: models)
             logger.info(
                 "Listing models",
                 metadata: LogMetadataContext(snapshot: snapshot).metadata([
@@ -102,29 +122,22 @@ final actor AnthropicLlmCapability: LlmCapability {
             throw error
         }
     }
-
-    nonisolated func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
-        try await performCreateResponse(request)
-    }
-
-    nonisolated func resumeResponse(_ request: LlmResponseResumeRequest) async throws -> LlmResponseResult {
-        throw ProviderError.operationFailed("Response resume not supported for Anthropic")
-    }
-
-    nonisolated func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {
-        await cancel(taskFor: cancellation.responseID)
-    }
-}
-
-private extension AnthropicLlmCapability {
     func performCreateResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
         try Task.checkCancellation()
         let promptEnvelope = request.promptEnvelope
+        let supportSnapshot = modelSupportCache[request.modelID] ?? .unknown
+        let imageAttachmentCount = request.history.reduce(0) { partialResult, message in
+            partialResult + message.attachmentIDs.count
+        }
 
         var startMetadata: Logger.Metadata = [
             "model": .string(request.modelID),
-            "historyCount": .stringConvertible(request.history.count)
+            "historyCount": .stringConvertible(request.history.count),
+            "modelSupportImage": .string(supportSnapshot.image.rawValue)
         ]
+        if imageAttachmentCount > 0 {
+            startMetadata["imageAttachmentCount"] = .stringConvertible(imageAttachmentCount)
+        }
         if let promptEnvelope {
             startMetadata["systemPromptCount"] = .stringConvertible(promptEnvelope.systemPrompts.count)
             startMetadata["historyCount"] = .stringConvertible(promptEnvelope.history.count)
