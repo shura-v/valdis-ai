@@ -44,6 +44,7 @@ final actor AppleFoundationLlmCapability: StatefulLlmCapability, SummarizingLlmC
     private let runtimeStore: ConversationRuntimeStore
     private let attachmentBinaryResolver: AttachmentBinaryResolver
     private let attachmentPayloadEncoders: AttachmentPayloadEncoders
+    private var modelSupportCache: [String: LlmModelSupportSnapshot] = [:]
 
     init(
         snapshot: ProviderSnapshot,
@@ -83,6 +84,10 @@ final actor AppleFoundationLlmCapability: StatefulLlmCapability, SummarizingLlmC
         }
 
         try validateAvailability()
+        let supportSnapshot = modelSupportCache[request.modelID] ?? .unknown
+        let imageAttachmentCount = request.history.reduce(0) { partialResult, message in
+            partialResult + message.attachmentIDs.count
+        }
 
         guard let envelope = request.promptEnvelope,
               let latestUser = envelope.history.last(where: { $0.role == .user })
@@ -92,6 +97,14 @@ final actor AppleFoundationLlmCapability: StatefulLlmCapability, SummarizingLlmC
 
         let now = dateProvider()
         let context = LogMetadataContext(snapshot: snapshot)
+        logger.debug(
+            "(Inference) (title) model support cache",
+            metadata: context.metadata([
+                "model": .string(request.modelID),
+                "modelSupportImage": .string(supportSnapshot.image.rawValue),
+                "imageAttachmentCount": .stringConvertible(imageAttachmentCount)
+            ])
+        )
 
         guard let transcript = AppleTranscriptUtils().transcript(
             systemPrompts: envelope.systemPrompts,
@@ -429,12 +442,14 @@ extension AppleFoundationLlmCapability {
             if Self.isLanguageValidationEnabled {
                 try await validateLanguageSupport(using: model, context: context)
             }
-            return [
+            let models = [
                 LlmModel(
                     id: ProviderDefaults.LLM.Apple.defaultModelID,
                     displayName: ProviderDefaults.LLM.Apple.defaultModelDisplayName
                 )
             ]
+            modelSupportCache = makeUnknownModelSupportCache(models: models)
+            return models
         case .unavailable(let reason):
             let description = String(describing: reason)
             logger.info(

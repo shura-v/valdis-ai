@@ -23,6 +23,7 @@ extension OpenAICompatibleLlmCapability {
             let models = prioritized.map { id in
                 LlmModel(id: id, displayName: displayNames[id] ?? nil)
             }
+            modelSupportCache = makeUnknownModelSupportCache(models: models)
             logger.debug(
                 "Listing models",
                 metadata: LogMetadataContext(snapshot: snapshot).metadata([
@@ -122,6 +123,7 @@ extension OpenAICompatibleLlmCapability {
             let models = prioritized.map { id in
                 LlmModel(id: id, displayName: displayNames[id] ?? nil)
             }
+            modelSupportCache = makeUnknownModelSupportCache(models: models)
             logger.debug(
                 "Listing models (grok)",
                 metadata: LogMetadataContext(snapshot: snapshot).metadata([
