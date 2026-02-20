@@ -57,7 +57,7 @@
 
 ### 2. Local image inference path
 
-- [ ] Реализовать сбор image context из message history по policy.
+- [x] Реализовать сбор image context из message history по policy.
 - [ ] Реализовать `Attachment -> file URL/bytes` резолв без implicit cache short-circuit.
 - [ ] Реализовать маппинг image-part в provider requests для local inference.
 - [ ] Добавить `AppError`-ошибки для missing/corrupt/unreadable image input.
@@ -83,7 +83,7 @@
 - [x] Зафиксировать протокол (`id/kind + binary`) и требования к ack-driven sync.
 - [x] Зафиксировать retry-модель: если `ack` не получен, клиент отправляет attachment повторно с тем же `attachment_id`.
 - [x] Зафиксировать server write policy: при повторной отправке по тому же `attachment_id` Mac перезаписывает attachment (клиент — источник истины).
-- [ ] Зафиксировать cleanup policy для недозагруженных файлов только по lifecycle-событиям.
+- [x] Зафиксировать cleanup policy для недозагруженных файлов только по lifecycle-событиям.
 
 Протокол и ошибки (детализация для реализации):
 - Валидация upload: бизнес-валидации размеров/формата делает клиент; сервер в sync-path принимает binary под клиентским `attachment_id`.
@@ -95,6 +95,13 @@
 - Все ошибки маппим в `AppError` nested codes; `details` только для диагностики.
 - Partial transfer: пишем во временный файл, перенос в целевое хранилище только после успешной полной записи.
 - Cleanup policy: недозагруженные/невалидные временные файлы удаляем только по lifecycle-событиям sync-пайплайна (без фонового silent sweep).
+  Lifecycle events для cleanup (и только они):
+  - `upload_succeeded(attachment_id)`: удалить временный файл attempt-а после атомарного promote в durable path.
+  - `upload_failed(attachment_id)`: удалить временный файл failed attempt-а; attachment остаётся `not_synced` для retry.
+  - `run_cancelled(conversation_id)`: удалить все временные файлы активного run для этой conversation.
+  - `queue_dropped(conversation_id)` (например, после `ConversationDeleted`): удалить все временные файлы контекста очереди.
+  - `app_start_recovery`: удалить временные файлы незавершённых attempt-ов, оставшиеся после аварийного завершения процесса.
+  - Вне этих событий cleanup не выполняем: нет фонового sweeper, нет cleanup по таймеру, нет cleanup на read-path.
 
 Queue orchestration contract (per conversation):
 - Sync-очередь выносим в отдельный компонент (например, `AttachmentSyncQueue`) вне capability; capability только прокидывает intents/events.

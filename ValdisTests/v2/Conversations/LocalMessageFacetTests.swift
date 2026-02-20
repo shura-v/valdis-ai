@@ -420,6 +420,165 @@ final class LocalMessageFacetTests: XCTestCase {
         XCTAssertEqual(recorded.first?.session, session)
     }
 
+    func testSubmitCollectsImageContextFromTrailingUserTailOnly() async throws {
+        let storage = try Valdis.Storage.makeInMemoryTestStorage()
+        let conversationRepo = storage.conversations
+        let messageRepo = storage.messages
+        let eventEmitter = TestEventEmitter()
+        let runner = InferenceRunnerStub()
+        let runtimeStore = ConversationRuntimeStore()
+        let provider = makeProviderSnapshot()
+        let session = makeSessionState(provider: provider)
+        let facet = LocalMessageFacet(
+            conversationRepo: conversationRepo,
+            messageRepo: messageRepo,
+            inferenceRunner: runner,
+            eventEmitter: eventEmitter,
+            runtimeStore: runtimeStore,
+            dateProvider: DateProvider(now: { localFacetFixedDate.addingTimeInterval(3) }),
+            inferenceSessions: makeInferenceSessionsStub(session: session)
+        )
+
+        let conversationID = UUID()
+        try await conversationRepo.create(id: conversationID, createdAt: localFacetFixedDate, state: .idle)
+
+        let earlyAttachment = UUID()
+        let tailAttachmentA = UUID()
+        let tailAttachmentB = UUID()
+        let submitAttachment = UUID()
+
+        let earlyUser = MessageSnapshot(
+            id: UUID(),
+            conversationId: conversationID,
+            seq: 0,
+            isDeleted: false,
+            role: .user,
+            text: "early-user",
+            createdAt: localFacetFixedDate,
+            updatedAt: localFacetFixedDate,
+            attachmentIDs: [earlyAttachment]
+        )
+        try await messageRepo.upsert(earlyUser)
+
+        let assistant = MessageSnapshot(
+            id: UUID(),
+            conversationId: conversationID,
+            seq: 1,
+            isDeleted: false,
+            role: .assistant,
+            text: "assistant-break",
+            createdAt: localFacetFixedDate.addingTimeInterval(1),
+            updatedAt: localFacetFixedDate.addingTimeInterval(1)
+        )
+        try await messageRepo.upsert(assistant)
+
+        let trailingUser = MessageSnapshot(
+            id: UUID(),
+            conversationId: conversationID,
+            seq: 2,
+            isDeleted: false,
+            role: .user,
+            text: "tail-user",
+            createdAt: localFacetFixedDate.addingTimeInterval(2),
+            updatedAt: localFacetFixedDate.addingTimeInterval(2),
+            attachmentIDs: [tailAttachmentA, tailAttachmentB]
+        )
+        try await messageRepo.upsert(trailingUser)
+
+        let request = LocalMessageRequest(
+            session: session,
+            conversationID: conversationID,
+            items: [.init(text: "submit-user", id: UUID(), attachmentIDs: [submitAttachment])],
+            model: "gemma",
+            params: nil,
+            source: .ui
+        )
+
+        try await facet.submit(request)
+
+        let recorded = await runner.recordedRequests()
+        XCTAssertEqual(recorded.count, 1)
+
+        let attachmentsByText = Dictionary(uniqueKeysWithValues: (recorded.first?.history ?? []).map {
+            ($0.text, $0.attachmentIDs)
+        })
+        XCTAssertEqual(attachmentsByText["early-user"], [])
+        XCTAssertEqual(attachmentsByText["assistant-break"], [])
+        XCTAssertEqual(attachmentsByText["tail-user"], [tailAttachmentA, tailAttachmentB])
+        XCTAssertEqual(attachmentsByText["submit-user"], [submitAttachment])
+    }
+
+    func testSubmitTrimsImageContextToLastTenAttachmentsDeterministically() async throws {
+        let storage = try Valdis.Storage.makeInMemoryTestStorage()
+        let conversationRepo = storage.conversations
+        let messageRepo = storage.messages
+        let eventEmitter = TestEventEmitter()
+        let runner = InferenceRunnerStub()
+        let runtimeStore = ConversationRuntimeStore()
+        let provider = makeProviderSnapshot()
+        let session = makeSessionState(provider: provider)
+        let facet = LocalMessageFacet(
+            conversationRepo: conversationRepo,
+            messageRepo: messageRepo,
+            inferenceRunner: runner,
+            eventEmitter: eventEmitter,
+            runtimeStore: runtimeStore,
+            dateProvider: DateProvider(now: { localFacetFixedDate.addingTimeInterval(3) }),
+            inferenceSessions: makeInferenceSessionsStub(session: session)
+        )
+
+        let conversationID = UUID()
+        try await conversationRepo.create(id: conversationID, createdAt: localFacetFixedDate, state: .idle)
+
+        let ids: [UUID] = (0..<12).map { _ in UUID() }
+        let userOne = MessageSnapshot(
+            id: UUID(),
+            conversationId: conversationID,
+            seq: 0,
+            isDeleted: false,
+            role: .user,
+            text: "u1",
+            createdAt: localFacetFixedDate,
+            updatedAt: localFacetFixedDate,
+            attachmentIDs: Array(ids[0..<6])
+        )
+        try await messageRepo.upsert(userOne)
+
+        let userTwo = MessageSnapshot(
+            id: UUID(),
+            conversationId: conversationID,
+            seq: 1,
+            isDeleted: false,
+            role: .user,
+            text: "u2",
+            createdAt: localFacetFixedDate.addingTimeInterval(1),
+            updatedAt: localFacetFixedDate.addingTimeInterval(1),
+            attachmentIDs: Array(ids[6..<11])
+        )
+        try await messageRepo.upsert(userTwo)
+
+        let request = LocalMessageRequest(
+            session: session,
+            conversationID: conversationID,
+            items: [.init(text: "u3", id: UUID(), attachmentIDs: [ids[11]])],
+            model: "gemma",
+            params: nil,
+            source: .ui
+        )
+
+        try await facet.submit(request)
+
+        let recorded = await runner.recordedRequests()
+        XCTAssertEqual(recorded.count, 1)
+
+        let attachmentsByText = Dictionary(uniqueKeysWithValues: (recorded.first?.history ?? []).map {
+            ($0.text, $0.attachmentIDs)
+        })
+        XCTAssertEqual(attachmentsByText["u1"], Array(ids[2..<6]))
+        XCTAssertEqual(attachmentsByText["u2"], Array(ids[6..<11]))
+        XCTAssertEqual(attachmentsByText["u3"], [ids[11]])
+    }
+
     func testEditStartResponseUsesUnifiedNonDeletedHistory() async throws {
         let storage = try Valdis.Storage.makeInMemoryTestStorage()
         let conversationRepo = storage.conversations
