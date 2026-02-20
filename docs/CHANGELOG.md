@@ -1,3 +1,14 @@
+## 2026-02-20 17:29 – Image context policy wiring for local inference history
+- Implemented image-context extraction in `LocalMessageFacet` from message history by policy:
+  - trailing user-tail only (`stop` at first non-user message when scanning backwards),
+  - deterministic order from owner `Message.attachmentIDs`,
+  - deterministic trim to the last 10 attachments across the selected tail.
+- Applied policy result directly to `InferenceRequest.history` so only selected attachments flow into local inference context.
+- Added `LocalMessageFacetTests` coverage for:
+  - tail-only/stop behavior (older user messages before assistant boundary are excluded),
+  - max-10 deterministic trimming with stable per-message attachment ordering.
+- Marked completed task checkbox in `docs/tasks/images-inference.md` for image context collection from history.
+
 ## 2026-02-19 23:28 – Setup footer layout fixes and chat status/list polish
 - Fixed setup form section footers on macOS to keep semantic `footer:` placement while improving text behavior:
   - added explicit multiline/leading layout constraints to prevent truncation (`...`) and right-shifted appearance in grouped forms;
