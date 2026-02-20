@@ -71,7 +71,7 @@
 
 - [x] Реализовать сбор image context из message history по policy.
 - [x] Внедрить `AttachmentBinaryResolver` в constructors локальных `LlmCapability`.
-- [ ] Внедрить `AttachmentPayloadEncoders` в constructors локальных `LlmCapability` (image encoder как первый энкодер в контейнере).
+- [x] Внедрить `AttachmentPayloadEncoders` в constructors локальных `LlmCapability` (image encoder как первый энкодер в контейнере).
 - [ ] Добавить/подключить model-support cache в локальных capability (`listModels` update, `createResponse` read).
 - [ ] Реализовать strict unsupported flow: capability throws `AppError` с machine-readable `details` и не стартует inference.
 - [x] Реализовать `Attachment -> file URL/bytes` резолв без implicit cache short-circuit.

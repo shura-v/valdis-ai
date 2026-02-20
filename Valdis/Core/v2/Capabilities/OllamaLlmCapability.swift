@@ -119,6 +119,7 @@ final actor OllamaLlmCapability: LlmCapability {
     private let logger = Logger(label: "Capabilities.OllamaLlmCapability")
     private let promptBuilder: OllamaPromptBuilder
     private let attachmentBinaryResolver: AttachmentBinaryResolver
+    private let attachmentPayloadEncoders: AttachmentPayloadEncoders
 
     private var conversationSequences: [UUID: Int] = [:]
     private var responseTasks: [UUID: Task<LlmResponseResult, Never>] = [:]
@@ -131,7 +132,8 @@ final actor OllamaLlmCapability: LlmCapability {
         dateProvider: @escaping @Sendable () -> Date = Date.init,
         uuidProvider: @escaping @Sendable () -> UUID = UUID.init,
         promptBuilder: OllamaPromptBuilder = .init(),
-        attachmentBinaryResolver: AttachmentBinaryResolver = .noop
+        attachmentBinaryResolver: AttachmentBinaryResolver = .noop,
+        attachmentPayloadEncoders: AttachmentPayloadEncoders = .localLlmDefaults
     ) {
         self.snapshot = snapshot
         self.keychain = keychain
@@ -140,6 +142,7 @@ final actor OllamaLlmCapability: LlmCapability {
         self.uuidProvider = uuidProvider
         self.promptBuilder = promptBuilder
         self.attachmentBinaryResolver = attachmentBinaryResolver
+        self.attachmentPayloadEncoders = attachmentPayloadEncoders
     }
 
     nonisolated var modelProvisioning: ModelProvisioning? { nil }

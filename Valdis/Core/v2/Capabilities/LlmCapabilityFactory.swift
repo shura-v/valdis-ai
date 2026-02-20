@@ -22,7 +22,8 @@ extension LlmCapabilityFactory {
         networkClient: OllamaLlmCapability.NetworkClient = .live(),
         dateProvider: @escaping @Sendable () -> Date = Date.init,
         uuidProvider: @escaping @Sendable () -> UUID = UUID.init,
-        attachmentBinaryResolver: AttachmentBinaryResolver = .noop
+        attachmentBinaryResolver: AttachmentBinaryResolver = .noop,
+        attachmentPayloadEncoders: AttachmentPayloadEncoders = .localLlmDefaults
     ) -> Self {
         Self { snapshot in
             guard snapshot.kind == .ollama else {
@@ -40,7 +41,8 @@ extension LlmCapabilityFactory {
                 networkClient: networkClient,
                 dateProvider: dateProvider,
                 uuidProvider: uuidProvider,
-                attachmentBinaryResolver: attachmentBinaryResolver
+                attachmentBinaryResolver: attachmentBinaryResolver,
+                attachmentPayloadEncoders: attachmentPayloadEncoders
             )
             return (capability, nil)
         }
@@ -56,14 +58,16 @@ extension LlmCapabilityFactory {
         uuidProvider: @escaping @Sendable () -> UUID = UUID.init,
         appleLanguageResolver: @escaping @Sendable () async -> String = { "en" },
         runtimeStore: ConversationRuntimeStore = ConversationRuntimeStore(),
-        attachmentBinaryResolver: AttachmentBinaryResolver = .noop
+        attachmentBinaryResolver: AttachmentBinaryResolver = .noop,
+        attachmentPayloadEncoders: AttachmentPayloadEncoders = .localLlmDefaults
     ) -> Self {
         let ollamaHTTPFactory = Self.ollamaHTTP(
             keychain: keychain,
             networkClient: networkClient,
             dateProvider: dateProvider,
             uuidProvider: uuidProvider,
-            attachmentBinaryResolver: attachmentBinaryResolver
+            attachmentBinaryResolver: attachmentBinaryResolver,
+            attachmentPayloadEncoders: attachmentPayloadEncoders
         )
 
         return Self { snapshot in
@@ -78,7 +82,8 @@ extension LlmCapabilityFactory {
                         keychain: keychain,
                         dateProvider: dateProvider,
                         uuidProvider: uuidProvider,
-                        attachmentBinaryResolver: attachmentBinaryResolver
+                        attachmentBinaryResolver: attachmentBinaryResolver,
+                        attachmentPayloadEncoders: attachmentPayloadEncoders
                     )
                     return (capability, nil)
                 case .anthropic:
@@ -87,7 +92,8 @@ extension LlmCapabilityFactory {
                         keychain: keychain,
                         dateProvider: dateProvider,
                         uuidProvider: uuidProvider,
-                        attachmentBinaryResolver: attachmentBinaryResolver
+                        attachmentBinaryResolver: attachmentBinaryResolver,
+                        attachmentPayloadEncoders: attachmentPayloadEncoders
                     )
                     return (capability, nil)
                 default:
@@ -126,7 +132,8 @@ extension LlmCapabilityFactory {
                             dateProvider: dateProvider,
                             uuidProvider: uuidProvider,
                             runtimeStore: runtimeStore,
-                            attachmentBinaryResolver: attachmentBinaryResolver
+                            attachmentBinaryResolver: attachmentBinaryResolver,
+                            attachmentPayloadEncoders: attachmentPayloadEncoders
                         )
                         return (capability, nil)
                     }
