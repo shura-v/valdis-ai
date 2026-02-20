@@ -44,6 +44,7 @@ final actor AnthropicLlmCapability: LlmCapability {
     private let uuidProvider: @Sendable () -> UUID
     private let logger = Logger(label: "Capabilities.AnthropicLlmCapability")
     private let promptBuilder = AnthropicPromptBuilder()
+    private let attachmentBinaryResolver: AttachmentBinaryResolver
 
     private var conversationSequences: [UUID: Int] = [:]
     private var responseTasks: [UUID: Task<LlmResponseResult, Never>] = [:]
@@ -53,12 +54,14 @@ final actor AnthropicLlmCapability: LlmCapability {
         snapshot: ProviderSnapshot,
         keychain: KeychainClient = .live,
         dateProvider: @escaping @Sendable () -> Date = Date.init,
-        uuidProvider: @escaping @Sendable () -> UUID = UUID.init
+        uuidProvider: @escaping @Sendable () -> UUID = UUID.init,
+        attachmentBinaryResolver: AttachmentBinaryResolver = .noop
     ) {
         self.snapshot = snapshot
         self.keychain = keychain
         self.dateProvider = dateProvider
         self.uuidProvider = uuidProvider
+        self.attachmentBinaryResolver = attachmentBinaryResolver
     }
 
     nonisolated var modelProvisioning: ModelProvisioning? { nil }
