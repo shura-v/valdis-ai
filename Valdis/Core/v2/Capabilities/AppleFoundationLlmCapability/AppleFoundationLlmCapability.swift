@@ -42,6 +42,7 @@ final actor AppleFoundationLlmCapability: StatefulLlmCapability, SummarizingLlmC
     private let uuidProvider: @Sendable () -> UUID
     private let logger: Logger
     private let runtimeStore: ConversationRuntimeStore
+    private let attachmentBinaryResolver: AttachmentBinaryResolver
 
     init(
         snapshot: ProviderSnapshot,
@@ -49,7 +50,8 @@ final actor AppleFoundationLlmCapability: StatefulLlmCapability, SummarizingLlmC
         dateProvider: @escaping @Sendable () -> Date = Date.init,
         uuidProvider: @escaping @Sendable () -> UUID = UUID.init,
         logger: Logger = Logger(label: "Capabilities.AppleFoundationLlmCapability"),
-        runtimeStore: ConversationRuntimeStore
+        runtimeStore: ConversationRuntimeStore,
+        attachmentBinaryResolver: AttachmentBinaryResolver = .noop
     ) {
         self.snapshot = snapshot
         self.languageResolver = languageResolver
@@ -57,6 +59,7 @@ final actor AppleFoundationLlmCapability: StatefulLlmCapability, SummarizingLlmC
         self.uuidProvider = uuidProvider
         self.logger = logger
         self.runtimeStore = runtimeStore
+        self.attachmentBinaryResolver = attachmentBinaryResolver
     }
 
     nonisolated var modelProvisioning: ModelProvisioning? { nil }

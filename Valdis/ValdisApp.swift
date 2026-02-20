@@ -155,7 +155,8 @@ struct RealValdisApp: App {
                 conversations: ConversationsClient.live(storageClient: storageClient),
                 transportFactory: transportFactory,
                 appleLanguageResolver: languageResolver,
-                runtimeStore: runtimeStore
+                runtimeStore: runtimeStore,
+                attachmentBinaryResolver: .live(storageAttachments: storageClient.attachments)
             )
             let sttCapabilityFactory = SttCapabilityFactory.live(
                 eventBufferLimit: sessionPolicy.eventBufferLimit,

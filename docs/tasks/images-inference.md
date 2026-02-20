@@ -38,9 +38,17 @@
 
 ### Agreed attachment payload resolution contract
 
-- `LlmCapability` остаётся тонкой: передаёт в resolver только `attachmentIds`.
-- В capability constructor инжектим payload-aware реестр резолверов (по `Attachment.kind`), а не файловую логику.
-- Resolver сам делает lookup `Attachment` по id, читает binary и возвращает provider payload parts в нужном wire-формате.
+- `LlmCapability` остаётся тонкой по I/O: передаёт в resolver только `attachmentIds`.
+- В capability constructor инжектим:
+  - единый `AttachmentBinaryResolver` (только lookup/read bytes),
+  - `AttachmentPayloadEncoders` (контейнер энкодеров для provider-ready payload parts).
+- Resolver сам делает lookup `Attachment` по id, читает file URL/bytes и возвращает бинарные данные + метаданные (`kind`, `mimeType`) без provider-specific маппинга.
+- Provider-specific mapping в wire-format (`base64/data-url/provider image part`, resize/compression policy для запроса) выполняется encoder-слоем, который вызывается capability.
+- Provider/model-specific проверка support (`unsupported kind/model`) выполняется в capability-слое до/во время mapping в provider request.
+- Источник model support: capability хранит `modelSupport` cache в своём actor-state.
+  - cache обновляется в `listModels`;
+  - `createResponse` использует cache для preflight решения по attachment support.
+- В resolver-пайплайне запрещён implicit cache short-circuit: каждый inference request выполняет явный резолв по переданным `attachmentIds`.
 - Внешний контракт inference payload не содержит binary/base64; binary живёт внутри resolver/capability pipeline на Mac.
 - Если `Attachment.kind` не поддержан выбранной capability, auto-fallback запрещён:
   - до старта inference показываем user confirm (`Cancel/Continue`) с перечислением исключаемых attachments;
@@ -54,11 +62,16 @@
 - [x] Зафиксировать единый формат image-part в inference payload (local/server-backed).
 - [x] Зафиксировать policy выбора image context: user-tail only, stop на первом non-user, max 10 attachments, overflow -> alert + deterministic trim.
 - [x] Зафиксировать порядок изображений: стабильный и основанный на `attachmentIDs` owner-сообщения (`Message`).
+- [x] Зафиксировать DI-контракт `AttachmentBinaryResolver + AttachmentPayloadEncoders` для `LlmCapability` constructors.
+- [x] Зафиксировать policy model-support cache в capability (`listModels` -> cache, `createResponse` -> read).
 
 ### 2. Local image inference path
 
 - [x] Реализовать сбор image context из message history по policy.
-- [ ] Реализовать `Attachment -> file URL/bytes` резолв без implicit cache short-circuit.
+- [x] Внедрить `AttachmentBinaryResolver` в constructors локальных `LlmCapability`.
+- [ ] Внедрить `AttachmentPayloadEncoders` в constructors локальных `LlmCapability` (image encoder как первый энкодер в контейнере).
+- [ ] Добавить/подключить model-support cache в локальных capability (`listModels` update, `createResponse` read).
+- [x] Реализовать `Attachment -> file URL/bytes` резолв без implicit cache short-circuit.
 - [ ] Реализовать маппинг image-part в provider requests для local inference.
 - [ ] Добавить `AppError`-ошибки для missing/corrupt/unreadable image input.
 - [ ] Добавить structured logging для image inference path.

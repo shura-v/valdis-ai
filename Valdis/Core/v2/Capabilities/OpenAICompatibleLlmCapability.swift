@@ -45,6 +45,7 @@ final actor OpenAICompatibleLlmCapability: LlmCapability {
     let uuidProvider: @Sendable () -> UUID
     let logger = Logger(label: "Capabilities.OpenAICompatibleLlmCapability")
     let promptBuilder = OpenAIPromptBuilder()
+    let attachmentBinaryResolver: AttachmentBinaryResolver
 
     var conversationSequences: [UUID: Int] = [:]
     var responseTasks: [UUID: Task<LlmResponseResult, Never>] = [:]
@@ -54,12 +55,14 @@ final actor OpenAICompatibleLlmCapability: LlmCapability {
         snapshot: ProviderSnapshot,
         keychain: KeychainClient = .live,
         dateProvider: @escaping @Sendable () -> Date = Date.init,
-        uuidProvider: @escaping @Sendable () -> UUID = UUID.init
+        uuidProvider: @escaping @Sendable () -> UUID = UUID.init,
+        attachmentBinaryResolver: AttachmentBinaryResolver = .noop
     ) {
         self.snapshot = snapshot
         self.keychain = keychain
         self.dateProvider = dateProvider
         self.uuidProvider = uuidProvider
+        self.attachmentBinaryResolver = attachmentBinaryResolver
     }
 
     nonisolated var modelProvisioning: ModelProvisioning? { nil }
