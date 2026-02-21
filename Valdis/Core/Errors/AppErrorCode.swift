@@ -36,6 +36,9 @@ enum AppErrorCode: Equatable, Sendable {
         case fileItemsSkipped
         case noValidFileItems
         case cameraProcessingFailed
+        case missingImageInput
+        case corruptImageInput
+        case unreadableImageInput
     }
 }
 
@@ -89,6 +92,12 @@ extension AppErrorCode {
             return "No valid images were selected. Only image files are supported."
         case .attachment(.cameraProcessingFailed):
             return "Captured photo could not be processed."
+        case .attachment(.missingImageInput):
+            return "Some attached images could not be found."
+        case .attachment(.corruptImageInput):
+            return "Some attached images are corrupted or unsupported."
+        case .attachment(.unreadableImageInput):
+            return "Some attached images could not be read from disk."
         case .unknown:
             return "Something went wrong."
         }
@@ -112,6 +121,12 @@ extension AppErrorCode {
             return "Select image files and try again."
         case .attachment(.cameraProcessingFailed):
             return "Try capturing the photo again."
+        case .attachment(.missingImageInput):
+            return "Reattach the images and try again."
+        case .attachment(.corruptImageInput):
+            return "Use different images and try again."
+        case .attachment(.unreadableImageInput):
+            return "Check file access and try again."
         case .unknown:
             return nil
         }
