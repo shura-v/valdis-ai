@@ -261,10 +261,14 @@ private extension AnthropicLlmCapability {
         try Task.checkCancellation()
 
         let maxTokens = sanitizedMaxTokens(from: request.params)
+        let imageSourcesByAttachmentID = try await anthropicImageSourcesByAttachmentID(
+            for: promptEnvelope.history
+        )
         let parameter = promptBuilder.makeParameter(
             envelope: promptEnvelope,
             model: request.modelID,
-            maxTokens: maxTokens
+            maxTokens: maxTokens,
+            imageSourcesByAttachmentID: imageSourcesByAttachmentID
         )
         guard parameter.messages.isEmpty == false else {
             throw ProviderError.operationFailed("Empty chat payload")
@@ -375,6 +379,74 @@ private extension AnthropicLlmCapability {
         return apiError.displayDescription
     }
 
+    func anthropicImageSourcesByAttachmentID(
+        for historyChunks: [PromptChunk]
+    ) async throws -> [UUID: MessageParameter.Message.Content.ImageSource] {
+        guard attachmentPayloadEncoders.canEncode(.image) else { return [:] }
+        let attachmentIDs = historyImageAttachmentIDs(historyChunks)
+        guard attachmentIDs.isEmpty == false else { return [:] }
+        let resolved = try await attachmentBinaryResolver.resolve(attachmentIDs)
+
+        let encoded = try attachmentPayloadEncoders.encodeImagePayloads(
+            resolved,
+            config: .anthropic
+        )
+
+        var sourcesByAttachmentID: [UUID: MessageParameter.Message.Content.ImageSource] = [:]
+        sourcesByAttachmentID.reserveCapacity(encoded.count)
+
+        for payload in encoded {
+            guard let mediaType = anthropicMediaType(from: payload.mimeType) else {
+                throw ProviderError.operationFailed("Unsupported Anthropic image MIME: \(payload.mimeType)")
+            }
+            sourcesByAttachmentID[payload.id] = (
+                .init(
+                    type: .base64,
+                    mediaType: mediaType,
+                    data: payload.bytes.base64EncodedString()
+                )
+            )
+        }
+
+        return sourcesByAttachmentID
+    }
+
+    func anthropicMediaType(
+        from mimeType: String
+    ) -> MessageParameter.Message.Content.ImageSource.MediaType? {
+        switch mimeType.lowercased() {
+        case "image/jpeg":
+            return .jpeg
+        case "image/png":
+            return .png
+        case "image/gif":
+            return .gif
+        case "image/webp":
+            return .webp
+        default:
+            return nil
+        }
+    }
+
+    func historyImageAttachmentIDs(_ historyChunks: [PromptChunk]) -> [UUID] {
+        var tailUserChunks: [PromptChunk] = []
+        tailUserChunks.reserveCapacity(historyChunks.count)
+        for chunk in historyChunks.reversed() {
+            guard chunk.role == .user else { break }
+            tailUserChunks.append(chunk)
+        }
+
+        var ids: [UUID] = []
+        ids.reserveCapacity(tailUserChunks.count)
+        for chunk in tailUserChunks.reversed() {
+            ids.append(contentsOf: chunk.attachmentIDs)
+        }
+        if ids.count > 10 {
+            return Array(ids.suffix(10))
+        }
+        return ids
+    }
+
     nonisolated func fetchModels(basePath: String, token: String) async throws -> [LlmModel] {
         try Task.checkCancellation()
 
@@ -447,6 +519,7 @@ private struct AnthropicPromptBuilder: LlmPromptBuilder {
     struct Message: @unchecked Sendable {
         var role: MessageParameter.Message.Role
         var content: String
+        var attachmentIDs: [UUID]
     }
 
     func makeMessages(envelope: PromptEnvelope) -> [Message] {
@@ -456,13 +529,37 @@ private struct AnthropicPromptBuilder: LlmPromptBuilder {
     func makeParameter(
         envelope: PromptEnvelope,
         model: String,
-        maxTokens: Int
+        maxTokens: Int,
+        imageSourcesByAttachmentID: [UUID: MessageParameter.Message.Content.ImageSource] = [:]
     ) -> MessageParameter {
         let components = buildComponents(envelope: envelope)
-        let apiMessages = components.messages.map { message in
-            MessageParameter.Message(
-                role: message.role,
-                content: .text(message.content)
+        var apiMessages: [MessageParameter.Message] = []
+        apiMessages.reserveCapacity(components.messages.count)
+        for message in components.messages {
+            if message.role == .user, imageSourcesByAttachmentID.isEmpty == false {
+                var contentObjects: [MessageParameter.Message.Content.ContentObject] = []
+                let trimmed = message.content.trimmingCharacters(in: .whitespacesAndNewlines)
+                if trimmed.isEmpty == false {
+                    contentObjects.append(.text(trimmed))
+                }
+                for attachmentID in message.attachmentIDs {
+                    guard let source = imageSourcesByAttachmentID[attachmentID] else { continue }
+                    contentObjects.append(.image(source))
+                }
+                guard contentObjects.isEmpty == false else { continue }
+                apiMessages.append(
+                    MessageParameter.Message(
+                        role: .user,
+                        content: .list(contentObjects)
+                    )
+                )
+                continue
+            }
+            apiMessages.append(
+                MessageParameter.Message(
+                    role: message.role,
+                    content: .text(message.content)
+                )
             )
         }
 
@@ -483,9 +580,21 @@ private struct AnthropicPromptBuilder: LlmPromptBuilder {
             case .system:
                 systemSegments.append(chunk.content)
             case .user:
-                messages.append(.init(role: .user, content: chunk.content))
+                messages.append(
+                    .init(
+                        role: .user,
+                        content: chunk.content,
+                        attachmentIDs: chunk.attachmentIDs
+                    )
+                )
             case .assistant:
-                messages.append(.init(role: .assistant, content: chunk.content))
+                messages.append(
+                    .init(
+                        role: .assistant,
+                        content: chunk.content,
+                        attachmentIDs: []
+                    )
+                )
             }
         }
 

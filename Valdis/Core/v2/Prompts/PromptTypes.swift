@@ -26,10 +26,12 @@ struct PromptChunk: Codable, Equatable, Sendable {
 
     var role: Role
     var content: String
+    var attachmentIDs: [UUID]
 
-    init(role: Role, content: String) {
+    init(role: Role, content: String, attachmentIDs: [UUID] = []) {
         self.role = role
         self.content = content
+        self.attachmentIDs = attachmentIDs
     }
 }
 

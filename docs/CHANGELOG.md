@@ -1,3 +1,20 @@
+## 2026-02-21 10:50 – Local image payload preprocessing and tail-only multimodal context
+- Implemented image payload preprocessing in `AttachmentPayloadEncoders` for local LLM capabilities:
+  - decode + orientation handling + `sRGB` normalization,
+  - deterministic downscale to max long edge `1280`,
+  - provider-aware encoding policy:
+    - OpenAI-compatible / Anthropic: keep supported source MIME as-is, fallback to `image/jpeg`,
+    - Ollama: always encode as `image/jpeg`.
+- Wired the encoder path into OpenAI-compatible, Anthropic, and Ollama capabilities so provider payloads use preprocessed binaries instead of raw resolver bytes.
+- Fixed attachment-only user-turn payload assembly:
+  - OpenAI-compatible / Anthropic now skip empty text blocks and keep image-only parts valid,
+  - Ollama prompt builder now preserves image-only user messages.
+- Enforced image-context selection in capability helpers as `user-tail only` with stop on first non-user and deterministic cap to last 10 attachment IDs.
+- Added regression/unit coverage for:
+  - image encoder policy (`as-is`, JPEG fallback, always-JPEG, 1280 resize),
+  - image-only user turns in prompt builders,
+  - tail-only + max-10 image attachment selection.
+
 ## 2026-02-20 17:29 – Image context policy wiring for local inference history
 - Implemented image-context extraction in `LocalMessageFacet` from message history by policy:
   - trailing user-tail only (`stop` at first non-user message when scanning backwards),
