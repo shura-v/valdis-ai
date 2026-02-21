@@ -1,28 +1,36 @@
 import Foundation
 
-enum LlmAttachmentSupportState: String, Equatable, Sendable {
+enum LlmModalitySupportState: String, Equatable, Sendable {
     case unknown
     case supported
     case unsupported
 }
 
 struct LlmModelSupportSnapshot: Equatable, Sendable {
-    var image: LlmAttachmentSupportState
+    var text: LlmModalitySupportState
+    var image: LlmModalitySupportState
 
-    init(image: LlmAttachmentSupportState) {
+    init(
+        text: LlmModalitySupportState = .supported,
+        image: LlmModalitySupportState = .unknown
+    ) {
+        self.text = text
         self.image = image
     }
 }
 
 extension LlmModelSupportSnapshot {
-    static let unknown = Self(image: .unknown)
+    static let unknown = Self(text: .supported, image: .unknown)
 }
 
 func makeUnknownModelSupportCache(models: [LlmModel]) -> [String: LlmModelSupportSnapshot] {
     var cache: [String: LlmModelSupportSnapshot] = [:]
     cache.reserveCapacity(models.count)
     for model in models {
-        cache[model.id] = .unknown
+        cache[model.id] = LlmModelSupportSnapshot(
+            text: model.supportedInputs.text,
+            image: model.supportedInputs.image
+        )
     }
     return cache
 }

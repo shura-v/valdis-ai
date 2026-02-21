@@ -445,7 +445,8 @@ extension AppleFoundationLlmCapability {
             let models = [
                 LlmModel(
                     id: ProviderDefaults.LLM.Apple.defaultModelID,
-                    displayName: ProviderDefaults.LLM.Apple.defaultModelDisplayName
+                    displayName: ProviderDefaults.LLM.Apple.defaultModelDisplayName,
+                    supportedInputs: .init(text: .supported, image: .unsupported)
                 )
             ]
             modelSupportCache = makeUnknownModelSupportCache(models: models)

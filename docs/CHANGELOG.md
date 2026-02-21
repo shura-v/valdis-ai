@@ -1,3 +1,12 @@
+## 2026-02-21 19:05 – LLM modality inventory wiring and post-selection refresh
+- Added LLM modality metadata to model inventory (`supportedInputs.text`, `supportedInputs.image`) and threaded it through `LlmModel`, support cache snapshots, and `CapabilityInventoryItem` metadata.
+- Implemented post-selection connected refresh for LLM sessions: when model selection changes within the same provider instance, registry re-runs model inventory handshake without reconnecting the session.
+- Updated OpenAI-compatible model listing policy:
+  - OpenRouter uses factual `architecture.input_modalities` from `/models`,
+  - other OpenAI-compatible providers remain `unknown` for non-guaranteed modalities.
+- Extended Ollama model listing to probe per-model capabilities via `/api/show` and map `vision` to image modality support while preserving text support semantics.
+- Added and updated tests for modality mapping, inventory propagation, and post-selection refresh behavior in `CapabilitySessionRegistryTests`, `OpenAICompatibleLlmCapabilityImageContextTests`, and `OllamaLlmCapabilityTests`.
+
 ## 2026-02-21 11:38 – Structured logging for image inference path
 - Added structured image-pipeline logging in local LLM capabilities (OpenAI-compatible, Anthropic, Ollama) across selection, resolve, encode, and provider-part assembly stages.
 - Added consistent metadata for diagnostics in these stages: history chunk count, selected attachment count, resolved image/total counts, encoded image count, encoded MIME summary, and produced image part count.
