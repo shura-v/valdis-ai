@@ -1,3 +1,9 @@
+## 2026-02-21 19:17 – Image input AppError mapping for local LLM inference
+- Added new attachment AppError codes for image inference input failures: `missingImageInput`, `corruptImageInput`, and `unreadableImageInput` with user-facing summaries/recovery texts.
+- Added `LlmImageInputAppErrorMapper` to map resolver/encoder failures (`AttachmentBinaryResolverError`, `AttachmentPayloadEncodingError`) into typed `AppError` and preserve machine-readable diagnostics in realtime `details`.
+- Wired mapper into local LLM capability stream error payloads (OpenAI-compatible, Anthropic, Ollama) so image-input failures are surfaced with stable `app_error_code` and attachment-level metadata.
+- Added focused tests in `LlmImageInputAppErrorMapperTests` and marked the corresponding checkbox complete in `docs/tasks/images-inference.md`.
+
 ## 2026-02-21 19:05 – LLM modality inventory wiring and post-selection refresh
 - Added LLM modality metadata to model inventory (`supportedInputs.text`, `supportedInputs.image`) and threaded it through `LlmModel`, support cache snapshots, and `CapabilityInventoryItem` metadata.
 - Implemented post-selection connected refresh for LLM sessions: when model selection changes within the same provider instance, registry re-runs model inventory handshake without reconnecting the session.

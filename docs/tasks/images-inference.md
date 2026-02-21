@@ -83,7 +83,7 @@
 - [x] Реализовать provider format policy: as-is для supported MIME (OpenAI-compatible/Anthropic), fallback в JPEG; для Ollama always-JPEG preprocessing.
 - [x] Добавить обновление LLM model modalities без реконнекта: вызывать post-connect refresh на model selection apply и складывать модальности в inventory (LLM-only enum).
 - [x] OpenAI-compatible modalities policy: не хардкодить support; default = `unknown`, provider-specific enrich (первым шагом OpenRouter), остальные openai-compatible остаются `unknown` до отдельного reliable source/probe.
-- [ ] Добавить `AppError`-ошибки для missing/corrupt/unreadable image input.
+- [x] Добавить `AppError`-ошибки для missing/corrupt/unreadable image input.
 - [x] Добавить structured logging для image inference path.
 
 ### 3. Server-backed parity

@@ -484,7 +484,7 @@ private extension OllamaLlmCapability {
             }
 
             let streamErrorPayloadProvider: LlmResponseEventStreamBuilder.ErrorPayloadProvider = { error in
-                RealtimeErrorPayload(message: error.localizedDescription, details: errorDetails)
+                LlmImageInputAppErrorMapper.realtimePayload(for: error, fallbackDetails: errorDetails)
             }
 
             let builder = LlmResponseEventStreamBuilder(
