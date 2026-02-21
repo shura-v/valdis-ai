@@ -390,6 +390,31 @@ extension HistoryClientActor {
         ]
         logger.info("history_sync_outbound_messages", metadata: metadata)
 
+        let candidateAttachmentIDs = candidateAttachmentIDs(from: filteredMessages)
+        let preflightRequestID = UUID()
+
+        let preflightResponse = try await dispatchAttachmentSyncPreflightRequest(
+            request: AttachmentSyncPreflightRequestEvent(
+                request_id: preflightRequestID,
+                conversation_id: conversationID,
+                cursor: cursor,
+                candidate_attachment_ids: candidateAttachmentIDs
+            ),
+            requestID: preflightRequestID,
+            transport: transport,
+            timeout: sessionPolicy.requestTimeout,
+            onDisconnect: onDisconnect
+        )
+        logger.info(
+            "attachment_sync_preflight_completed",
+            metadata: [
+                "conversation_id": .string(conversationID.uuidString.lowercased()),
+                "candidate_attachment_count": .stringConvertible(candidateAttachmentIDs.count),
+                "upload_attachment_count": .stringConvertible(preflightResponse.upload_attachment_ids.count),
+                "download_attachment_count": .stringConvertible(preflightResponse.download_attachment_ids.count)
+            ]
+        )
+
         let requestID = UUID()
 
         let request = HistorySyncRequestEvent(
@@ -478,6 +503,92 @@ extension HistoryClientActor {
             responseTask.cancel()
             throw error
         }
+    }
+
+    private static func dispatchAttachmentSyncPreflightRequest(
+        request: AttachmentSyncPreflightRequestEvent,
+        requestID: UUID,
+        transport: any TransportConnection,
+        timeout: Duration,
+        onDisconnect: @escaping @Sendable () async -> Void
+    ) async throws -> AttachmentSyncPreflightResponseEvent {
+        let envelope = try RealtimeEventEnvelope(request)
+        let command = TransportCommand(id: requestID, payload: .realtime(envelope))
+
+        let responseTask = Task<AttachmentSyncPreflightResponseEvent, Swift.Error> {
+            for await event in transport.events() {
+                switch event {
+                case .message(let inbound):
+                    if inbound.type == .attachmentSyncPreflightResponse,
+                       let response = inbound.decode(AttachmentSyncPreflightResponseEvent.self),
+                       response.request_id == requestID {
+                        return response
+                    }
+                    if inbound.type == .error,
+                       let error = inbound.decode(ErrorEvent.self) {
+                        let matches = error.error.details["request_id"]?
+                            .caseInsensitiveCompare(requestID.uuidString) == .orderedSame
+                        if matches {
+                            throw SyncError.requestFailed(
+                                message: error.error.message,
+                                details: error.error.details
+                            )
+                        }
+                    }
+                case .failure(let failure):
+                    throw SyncError.requestFailed(
+                        message: failure.error.message,
+                        details: failure.error.details
+                    )
+                case .disconnected:
+                    await onDisconnect()
+                    throw SyncError.connectionUnavailable
+                case .connected:
+                    continue
+                }
+            }
+            throw SyncError.connectionUnavailable
+        }
+
+        do {
+            try await transport.send(command)
+        } catch {
+            responseTask.cancel()
+            throw error
+        }
+
+        do {
+            return try await withThrowingTaskGroup(of: AttachmentSyncPreflightResponseEvent.self) { group in
+                group.addTask { try await responseTask.value }
+                group.addTask {
+                    try await Task.sleep(for: timeout)
+                    throw SyncError.connectionUnavailable
+                }
+                defer { group.cancelAll() }
+                guard let result = try await group.next() else {
+                    throw SyncError.connectionUnavailable
+                }
+                return result
+            }
+        } catch {
+            responseTask.cancel()
+            throw error
+        }
+    }
+
+    private static func candidateAttachmentIDs(from messages: [MessageSnapshot]) -> [UUID] {
+        var ordered: [UUID] = []
+        ordered.reserveCapacity(messages.count)
+        var seen: Set<UUID> = []
+
+        for message in messages {
+            for attachmentID in message.attachmentIDs {
+                guard seen.insert(attachmentID).inserted else { continue }
+                ordered.append(attachmentID)
+            }
+        }
+
+        return ordered
     }
 
     func setConversationPhase(_ conversationID: UUID, _ phase: ConversationPipelineState.Phase) async {

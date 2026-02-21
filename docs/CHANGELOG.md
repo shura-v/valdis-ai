@@ -1,3 +1,12 @@
+## 2026-02-22 01:08 – Server-backed attachments preflight over history cursor
+- Added realtime preflight events for attachment sync diff: `attachment.sync.preflight.request` / `attachment.sync.preflight.response`, wired through `RealtimeEventType` and `RealtimeEventCodec`.
+- Implemented server-side preflight handler in `RealtimeRoutes` that computes:
+  - `upload_attachment_ids` as client candidates missing on Mac storage,
+  - `download_attachment_ids` as server-side attachment IDs from message history strictly after the provided `HistorySyncCursor`, missing in client candidates.
+- Updated history sync client flow to dispatch attachment preflight before `history.sync.request`, reusing the same message/history cursor and deriving candidate `attachment_ids` from the same post-cursor message slice.
+- Added websocket structured logging for preflight request/response metadata and added coverage in `HistoryClientStateTests` for cursor-bound preflight dispatch.
+- Marked completed Phase 3 checklist items in `docs/tasks/images-inference.md` for cursor reuse and bidirectional preflight endpoint.
+
 ## 2026-02-21 19:17 – Image input AppError mapping for local LLM inference
 - Added new attachment AppError codes for image inference input failures: `missingImageInput`, `corruptImageInput`, and `unreadableImageInput` with user-facing summaries/recovery texts.
 - Added `LlmImageInputAppErrorMapper` to map resolver/encoder failures (`AttachmentBinaryResolverError`, `AttachmentPayloadEncodingError`) into typed `AppError` and preserve machine-readable diagnostics in realtime `details`.

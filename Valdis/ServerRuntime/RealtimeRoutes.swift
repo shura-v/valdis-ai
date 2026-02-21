@@ -260,6 +260,9 @@ final class RealtimeRoutes: @unchecked Sendable {
         case .historySyncRequest:
             guard let ev = event as? HistorySyncRequestEvent else { return }
             try await handleHistorySyncRequest(ev, ws: ws)
+        case .attachmentSyncPreflightRequest:
+            guard let ev = event as? AttachmentSyncPreflightRequestEvent else { return }
+            try await handleAttachmentSyncPreflightRequest(ev, ws: ws)
         case .conversationSubscribe:
             guard let ev = event as? ConversationSubscribeEvent else { return }
             try await handleConversationSubscribe(ev, clientId: clientId, ws: ws)
@@ -778,6 +781,66 @@ final class RealtimeRoutes: @unchecked Sendable {
         }
     }
 
+    private func handleAttachmentSyncPreflightRequest(
+        _ event: AttachmentSyncPreflightRequestEvent,
+        ws: WebSocket
+    ) async throws {
+        let conversationId = event.conversation_id
+        do {
+            let serverSliceAttachmentIDs = try await serverAttachmentIDsAfterCursor(
+                conversationID: conversationId,
+                cursor: event.cursor
+            )
+            let candidateIDs = deduplicatedAttachmentIDs(event.candidate_attachment_ids)
+            let candidateSet = Set(candidateIDs)
+
+            let existingSnapshots = try await storage.attachments.snapshots(ids: candidateIDs)
+            let existingIDSet = Set(existingSnapshots.map(\.id))
+
+            let uploadIDs = candidateIDs.filter { existingIDSet.contains($0) == false }
+            let downloadIDs = serverSliceAttachmentIDs.filter { candidateSet.contains($0) == false }
+
+            let response = AttachmentSyncPreflightResponseEvent(
+                request_id: event.request_id,
+                conversation_id: conversationId,
+                upload_attachment_ids: uploadIDs,
+                download_attachment_ids: downloadIDs
+            )
+            try await ws.emit(
+                response,
+                logger: logger,
+                metadata: [
+                    "requestId": .string(event.request_id.uuidString),
+                    "conversationId": .string(conversationId.uuidString),
+                    "candidateCount": .stringConvertible(candidateIDs.count),
+                    "uploadCount": .stringConvertible(uploadIDs.count),
+                    "downloadCount": .stringConvertible(downloadIDs.count)
+                ]
+            )
+        } catch {
+            logger.error(
+                "Failed attachment sync preflight",
+                metadata: [
+                    "conversationId": .string(conversationId.uuidString),
+                    "requestId": .string(event.request_id.uuidString),
+                    "error": .string(String(describing: error))
+                ]
+            )
+            await emitError(
+                "Failed to preflight attachments sync",
+                ws: ws,
+                clientId: nil,
+                conversationId: conversationId,
+                details: [
+                    "conversation_id": conversationId.uuidString,
+                    "type": RealtimeEventType.attachmentSyncPreflightRequest.rawValue,
+                    "request_id": event.request_id.uuidString,
+                    "error": String(describing: error)
+                ]
+            )
+        }
+    }
+
     private func handleConversationListRequest(_ event: ConversationListRequestEvent, ws: WebSocket) async throws {
         do {
             let snapshots = try await storage.conversations.listOrderedByActivity()
@@ -977,6 +1040,40 @@ final class RealtimeRoutes: @unchecked Sendable {
             state: .idle
         )
         try await storage.conversations.markActivity(conversationId: conversationId, at: lastActivity)
+    }
+
+    private func serverAttachmentIDsAfterCursor(
+        conversationID: UUID,
+        cursor: HistorySyncCursor
+    ) async throws -> [UUID] {
+        let snapshots = try await storage.messages.historySnapshots(conversationId: conversationID)
+        var ordered: [UUID] = []
+        var seen: Set<UUID> = []
+
+        for snapshot in snapshots {
+            let messageCursor = HistorySyncCursor(
+                lastUpdatedAt: snapshot.updatedAt,
+                lastMessageID: snapshot.id
+            )
+            guard messageCursor.isLexicographicallyAfter(cursor) else { continue }
+            for attachmentID in snapshot.attachmentIDs {
+                guard seen.insert(attachmentID).inserted else { continue }
+                ordered.append(attachmentID)
+            }
+        }
+
+        return ordered
+    }
+
+    private func deduplicatedAttachmentIDs(_ ids: [UUID]) -> [UUID] {
+        var ordered: [UUID] = []
+        ordered.reserveCapacity(ids.count)
+        var seen: Set<UUID> = []
+        for id in ids {
+            guard seen.insert(id).inserted else { continue }
+            ordered.append(id)
+        }
+        return ordered
     }
 
     private func upsertIncomingHistoryMessageIfNewer(_ message: MessageSnapshot) async throws -> Bool {
