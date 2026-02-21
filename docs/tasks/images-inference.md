@@ -82,7 +82,7 @@
 - [x] Реализовать маппинг image-part в provider requests для local inference.
 - [x] Реализовать provider format policy: as-is для supported MIME (OpenAI-compatible/Anthropic), fallback в JPEG; для Ollama always-JPEG preprocessing.
 - [ ] Добавить `AppError`-ошибки для missing/corrupt/unreadable image input.
-- [ ] Добавить structured logging для image inference path.
+- [x] Добавить structured logging для image inference path.
 
 ### 3. Server-backed parity
 

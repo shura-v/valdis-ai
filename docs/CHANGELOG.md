@@ -1,3 +1,9 @@
+## 2026-02-21 11:38 – Structured logging for image inference path
+- Added structured image-pipeline logging in local LLM capabilities (OpenAI-compatible, Anthropic, Ollama) across selection, resolve, encode, and provider-part assembly stages.
+- Added consistent metadata for diagnostics in these stages: history chunk count, selected attachment count, resolved image/total counts, encoded image count, encoded MIME summary, and produced image part count.
+- Added explicit error log on image payload assembly failure before request execution.
+- Marked completed checklist item in `docs/tasks/images-inference.md` for structured logging in image inference path.
+
 ## 2026-02-21 10:50 – Local image payload preprocessing and tail-only multimodal context
 - Implemented image payload preprocessing in `AttachmentPayloadEncoders` for local LLM capabilities:
   - decode + orientation handling + `sRGB` normalization,
