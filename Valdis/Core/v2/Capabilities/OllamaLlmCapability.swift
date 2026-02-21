@@ -67,6 +67,14 @@ final actor OllamaLlmCapability: LlmCapability {
         let models: [Tag]
     }
 
+    private struct ShowRequest: Encodable, Sendable {
+        let model: String
+    }
+
+    private struct ShowResponse: Decodable, Sendable {
+        let capabilities: [String]?
+    }
+
     private struct ChatResponse: Decodable, Sendable {
         struct Message: Decodable, Sendable {
             let content: String
@@ -190,14 +198,19 @@ private extension OllamaLlmCapability {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         let decoded = try decoder.decode(TagsResponse.self, from: data)
-        let models = decoded.models
-            .sorted(by: { $0.name < $1.name })
-            .map { tag in
+        let sortedTags = decoded.models.sorted(by: { $0.name < $1.name })
+        var models: [LlmModel] = []
+        models.reserveCapacity(sortedTags.count)
+        for tag in sortedTags {
+            let support = try await fetchModelSupport(modelID: tag.name)
+            models.append(
                 LlmModel(
                     id: tag.name,
-                    displayName: displayName(for: tag)
+                    displayName: displayName(for: tag),
+                    supportedInputs: .init(text: support.text, image: support.image)
                 )
-            }
+            )
+        }
         modelSupportCache = makeUnknownModelSupportCache(models: models)
         logger.debug(
             "Models received",
@@ -206,6 +219,36 @@ private extension OllamaLlmCapability {
             ])
         )
         return models
+    }
+
+    func fetchModelSupport(modelID: String) async throws -> LlmModelSupportSnapshot {
+        let payload = ShowRequest(model: modelID)
+        let payloadData = try JSONEncoder().encode(payload)
+        guard let request = Self.makeRequest(
+            baseURL: snapshot.baseURL,
+            path: "/api/show",
+            method: "POST",
+            body: payloadData,
+            authKind: snapshot.authKind,
+            credentials: snapshot.authCredentials,
+            keychain: keychain
+        ) else {
+            throw URLError(.badURL)
+        }
+        let (data, response) = try await networkClient.data(request)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            throw URLError(.badServerResponse)
+        }
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        let show = try decoder.decode(ShowResponse.self, from: data)
+        guard let capabilities = show.capabilities else {
+            return .unknown
+        }
+        let normalized = Set(capabilities.map { $0.lowercased() })
+        let text: LlmModalitySupportState = .supported
+        let image: LlmModalitySupportState = normalized.contains("vision") ? .supported : .unsupported
+        return LlmModelSupportSnapshot(text: text, image: image)
     }
 
     private func displayName(for tag: TagsResponse.Tag) -> String? {

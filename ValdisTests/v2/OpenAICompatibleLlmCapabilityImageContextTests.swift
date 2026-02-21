@@ -29,4 +29,73 @@ final class OpenAICompatibleLlmCapabilityImageContextTests: XCTestCase {
         XCTAssertFalse(ids.contains(staleA))
         XCTAssertFalse(ids.contains(staleB))
     }
+
+    func testModelSupportSnapshotMarksVisionModalitiesAsSupported() async {
+        let capability = OpenAICompatibleLlmCapability(
+            snapshot: ProviderSnapshot(
+                id: UUID(),
+                capability: .llm,
+                kind: .openAICompatible,
+                label: "OpenAI-compatible",
+                baseURL: "http://localhost"
+            )
+        )
+        let model = OpenAIModel(
+            id: "openrouter/vision",
+            name: nil,
+            model: nil,
+            architecture: .init(inputModalities: ["text", "image"])
+        )
+
+        let support = await capability.modelSupportSnapshot(for: model)
+
+        XCTAssertEqual(support.text, .supported)
+        XCTAssertEqual(support.image, .supported)
+    }
+
+    func testModelSupportSnapshotMarksTextOnlyAsUnsupported() async {
+        let capability = OpenAICompatibleLlmCapability(
+            snapshot: ProviderSnapshot(
+                id: UUID(),
+                capability: .llm,
+                kind: .openAICompatible,
+                label: "OpenAI-compatible",
+                baseURL: "http://localhost"
+            )
+        )
+        let model = OpenAIModel(
+            id: "openrouter/text",
+            name: nil,
+            model: nil,
+            architecture: .init(inputModalities: ["text"])
+        )
+
+        let support = await capability.modelSupportSnapshot(for: model)
+
+        XCTAssertEqual(support.text, .supported)
+        XCTAssertEqual(support.image, .unsupported)
+    }
+
+    func testModelSupportSnapshotMarksNoTextAsUnsupported() async {
+        let capability = OpenAICompatibleLlmCapability(
+            snapshot: ProviderSnapshot(
+                id: UUID(),
+                capability: .llm,
+                kind: .openAICompatible,
+                label: "OpenAI-compatible",
+                baseURL: "http://localhost"
+            )
+        )
+        let model = OpenAIModel(
+            id: "openrouter/image-only",
+            name: nil,
+            model: nil,
+            architecture: .init(inputModalities: ["image"])
+        )
+
+        let support = await capability.modelSupportSnapshot(for: model)
+
+        XCTAssertEqual(support.text, .unsupported)
+        XCTAssertEqual(support.image, .supported)
+    }
 }

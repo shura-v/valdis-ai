@@ -9,13 +9,36 @@ struct LlmModelListRequest: Equatable, Sendable {
 }
 
 struct LlmModel: Equatable, Sendable {
+    var supportedInputs: LlmModelSupportedInputs
     var id: String
     var displayName: String?
 
-    init(id: String, displayName: String? = nil) {
+    init(
+        id: String,
+        displayName: String? = nil,
+        supportedInputs: LlmModelSupportedInputs = .unknown
+    ) {
         self.id = id
         self.displayName = displayName
+        self.supportedInputs = supportedInputs
     }
+}
+
+struct LlmModelSupportedInputs: Equatable, Sendable {
+    var text: LlmModalitySupportState
+    var image: LlmModalitySupportState
+
+    init(
+        text: LlmModalitySupportState = .supported,
+        image: LlmModalitySupportState = .unknown
+    ) {
+        self.text = text
+        self.image = image
+    }
+}
+
+extension LlmModelSupportedInputs {
+    static let unknown = Self(text: .supported, image: .unknown)
 }
 
 struct LlmInferenceRequest: Equatable, Sendable {
