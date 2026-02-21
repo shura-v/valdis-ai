@@ -89,8 +89,18 @@
 ### 3. Server-backed parity
 
 - [x] Зафиксировать transport-контракт: WS остаётся для realtime событий, image payload между iOS и Mac передаётся через REST upload endpoint.
-- [ ] Реализовать ingest image payload на Mac с привязкой к тем же `Attachment` сущностям.
+- [ ] Переиспользовать существующий message/history sync cursor как единственный источник позиции для attachments sync (без отдельного `attachment_sync_cursor`).
+- [ ] Реализовать двусторонний attachments preflight endpoint: клиент отправляет `conversation_id` и candidate `attachment_ids` из submit snapshot/текущего message-среза; сервер отвечает diff-срезом `upload_attachment_ids` + `download_attachment_ids`.
+- [ ] Реализовать ingest image payload на Mac с привязкой к тем же `Attachment` сущностям: upload по `attachment_id`, durable write/upsert, idempotent overwrite на retry, ack-driven flow.
+- [ ] Реализовать обратный канал `Mac -> iPhone` для attachment payload (download/rehydration по `attachment_id`), чтобы клиент мог восстановить локальный бинарь.
+- [ ] Реализовать orchestration транзакции `iPhone <-> Mac` с жёсткой очередностью:
+  `submit snapshot -> preflight diff -> upload missing -> download missing -> history/messages sync -> response.create`.
+- [ ] Зафиксировать и реализовать gating: любой fail на шагах `preflight/upload/download/history` блокирует `response.create`; без auto-fallback/auto-ignore.
+- [ ] Зафиксировать и реализовать trigger policy:
+  upload `iPhone -> Mac` запускается только из submit/sync-транзакции (не из `conversation.item.added`);
+  `conversation.item.added` используется только для hydration-check (если бинарь уже есть локально -> noop, иначе `Mac -> iPhone` rehydration).
 - [ ] Обеспечить одинаковое построение image context для local и server-backed (единый контракт/ожидания).
+- [ ] Реализовать ingest `AppError` на WS-клиенте из `ErrorEvent` (`message + details`), включая восстановление typed-кода из `app_error_code` и сохранение machine-readable `details`.
 - [x] Подтвердить, что после V3 migration (`tempmessage-removal`) submit/sync поток остаётся durable-only и не теряет `attachmentIds`/image references.
 
 ### 4.5. Unsupported attachments strict flow
