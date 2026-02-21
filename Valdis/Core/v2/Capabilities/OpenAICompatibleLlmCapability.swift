@@ -230,9 +230,26 @@ extension OpenAICompatibleLlmCapability {
         logger: Logger
     ) async throws -> String {
         try Task.checkCancellation()
-        let imageDataURLsByAttachmentID = try await imageDataURLsByAttachmentID(
-            for: promptEnvelope.history
+        let requestContext = LogMetadataContext(
+            snapshot: snapshot,
+            conversationID: request.conversationID,
+            responseID: request.responseID
         )
+        let imageDataURLsByAttachmentID: [UUID: String]
+        do {
+            imageDataURLsByAttachmentID = try await self.imageDataURLsByAttachmentID(
+                for: promptEnvelope.history,
+                requestContext: requestContext
+            )
+        } catch {
+            logger.error(
+                "Image payload assembly failed",
+                metadata: requestContext.metadata([
+                    "error": .string(error.localizedDescription)
+                ])
+            )
+            throw error
+        }
         let messages = promptBuilder.makeMessages(
             envelope: promptEnvelope,
             imageDataURLsByAttachmentID: imageDataURLsByAttachmentID
@@ -309,17 +326,39 @@ extension OpenAICompatibleLlmCapability {
         return answer
     }
 
-    func imageDataURLsByAttachmentID(
-        for historyChunks: [PromptChunk]
+    private func imageDataURLsByAttachmentID(
+        for historyChunks: [PromptChunk],
+        requestContext: LogMetadataContext
     ) async throws -> [UUID: String] {
         guard attachmentPayloadEncoders.canEncode(.image) else { return [:] }
         let attachmentIDs = historyImageAttachmentIDs(historyChunks)
         guard attachmentIDs.isEmpty == false else { return [:] }
+        logger.info(
+            "Image context selected",
+            metadata: requestContext.metadata([
+                "historyChunkCount": .stringConvertible(historyChunks.count),
+                "selectedAttachmentCount": .stringConvertible(attachmentIDs.count)
+            ])
+        )
         let resolved = try await attachmentBinaryResolver.resolve(attachmentIDs)
+        logger.info(
+            "Image binaries resolved",
+            metadata: requestContext.metadata([
+                "resolvedImageCount": .stringConvertible(resolved.filter { $0.kind == .image }.count),
+                "resolvedTotalCount": .stringConvertible(resolved.count)
+            ])
+        )
 
         let encoded = try attachmentPayloadEncoders.encodeImagePayloads(
             resolved,
             config: .openAICompatible
+        )
+        logger.info(
+            "Image binaries encoded",
+            metadata: requestContext.metadata([
+                "encodedImageCount": .stringConvertible(encoded.count),
+                "encodedMimeSummary": .string(encodedMimeSummary(encoded))
+            ])
         )
 
         var urlsByID: [UUID: String] = [:]
@@ -327,7 +366,24 @@ extension OpenAICompatibleLlmCapability {
         for payload in encoded {
             urlsByID[payload.id] = "data:\(payload.mimeType);base64,\(payload.bytes.base64EncodedString())"
         }
+        logger.info(
+            "OpenAI image parts prepared",
+            metadata: requestContext.metadata([
+                "imagePartCount": .stringConvertible(urlsByID.count)
+            ])
+        )
         return urlsByID
+    }
+
+    private func encodedMimeSummary(_ encoded: [EncodedImagePayload]) -> String {
+        var counts: [String: Int] = [:]
+        for payload in encoded {
+            counts[payload.mimeType, default: 0] += 1
+        }
+        return counts
+            .sorted { $0.key < $1.key }
+            .map { "\($0.key)=\($0.value)" }
+            .joined(separator: ",")
     }
 
     func historyImageAttachmentIDs(_ historyChunks: [PromptChunk]) -> [UUID] {

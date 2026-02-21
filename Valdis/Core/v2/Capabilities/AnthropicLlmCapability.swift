@@ -261,9 +261,26 @@ private extension AnthropicLlmCapability {
         try Task.checkCancellation()
 
         let maxTokens = sanitizedMaxTokens(from: request.params)
-        let imageSourcesByAttachmentID = try await anthropicImageSourcesByAttachmentID(
-            for: promptEnvelope.history
+        let requestContext = LogMetadataContext(
+            snapshot: snapshot,
+            conversationID: request.conversationID,
+            responseID: request.responseID
         )
+        let imageSourcesByAttachmentID: [UUID: MessageParameter.Message.Content.ImageSource]
+        do {
+            imageSourcesByAttachmentID = try await anthropicImageSourcesByAttachmentID(
+                for: promptEnvelope.history,
+                requestContext: requestContext
+            )
+        } catch {
+            logger.error(
+                "Image payload assembly failed",
+                metadata: requestContext.metadata([
+                    "error": .string(error.localizedDescription)
+                ])
+            )
+            throw error
+        }
         let parameter = promptBuilder.makeParameter(
             envelope: promptEnvelope,
             model: request.modelID,
@@ -379,17 +396,39 @@ private extension AnthropicLlmCapability {
         return apiError.displayDescription
     }
 
-    func anthropicImageSourcesByAttachmentID(
-        for historyChunks: [PromptChunk]
+    private func anthropicImageSourcesByAttachmentID(
+        for historyChunks: [PromptChunk],
+        requestContext: LogMetadataContext
     ) async throws -> [UUID: MessageParameter.Message.Content.ImageSource] {
         guard attachmentPayloadEncoders.canEncode(.image) else { return [:] }
         let attachmentIDs = historyImageAttachmentIDs(historyChunks)
         guard attachmentIDs.isEmpty == false else { return [:] }
+        logger.info(
+            "Image context selected",
+            metadata: requestContext.metadata([
+                "historyChunkCount": .stringConvertible(historyChunks.count),
+                "selectedAttachmentCount": .stringConvertible(attachmentIDs.count)
+            ])
+        )
         let resolved = try await attachmentBinaryResolver.resolve(attachmentIDs)
+        logger.info(
+            "Image binaries resolved",
+            metadata: requestContext.metadata([
+                "resolvedImageCount": .stringConvertible(resolved.filter { $0.kind == .image }.count),
+                "resolvedTotalCount": .stringConvertible(resolved.count)
+            ])
+        )
 
         let encoded = try attachmentPayloadEncoders.encodeImagePayloads(
             resolved,
             config: .anthropic
+        )
+        logger.info(
+            "Image binaries encoded",
+            metadata: requestContext.metadata([
+                "encodedImageCount": .stringConvertible(encoded.count),
+                "encodedMimeSummary": .string(encodedMimeSummary(encoded))
+            ])
         )
 
         var sourcesByAttachmentID: [UUID: MessageParameter.Message.Content.ImageSource] = [:]
@@ -408,7 +447,25 @@ private extension AnthropicLlmCapability {
             )
         }
 
+        logger.info(
+            "Anthropic image parts prepared",
+            metadata: requestContext.metadata([
+                "imagePartCount": .stringConvertible(sourcesByAttachmentID.count)
+            ])
+        )
+
         return sourcesByAttachmentID
+    }
+
+    private func encodedMimeSummary(_ encoded: [EncodedImagePayload]) -> String {
+        var counts: [String: Int] = [:]
+        for payload in encoded {
+            counts[payload.mimeType, default: 0] += 1
+        }
+        return counts
+            .sorted { $0.key < $1.key }
+            .map { "\($0.key)=\($0.value)" }
+            .joined(separator: ",")
     }
 
     func anthropicMediaType(

@@ -344,7 +344,8 @@ private extension OllamaLlmCapability {
             let responseTextProvider: LlmResponseEventStreamBuilder.ResponseTextProvider = { request, promptEnvelope in
                 do {
                     let imageBase64ByAttachmentID = try await self.imageBase64ByAttachmentID(
-                        for: promptEnvelope.history
+                        for: promptEnvelope.history,
+                        requestContext: requestContext
                     )
                     let messages = promptBuilder.makeMessages(
                         envelope: promptEnvelope,
@@ -491,17 +492,39 @@ private extension OllamaLlmCapability {
         }
     }
 
-    func imageBase64ByAttachmentID(
-        for historyChunks: [PromptChunk]
+    private func imageBase64ByAttachmentID(
+        for historyChunks: [PromptChunk],
+        requestContext: LogMetadataContext
     ) async throws -> [UUID: String] {
         guard attachmentPayloadEncoders.canEncode(.image) else { return [:] }
         let attachmentIDs = historyImageAttachmentIDs(historyChunks)
         guard attachmentIDs.isEmpty == false else { return [:] }
+        logger.info(
+            "Image context selected",
+            metadata: requestContext.metadata([
+                "historyChunkCount": .stringConvertible(historyChunks.count),
+                "selectedAttachmentCount": .stringConvertible(attachmentIDs.count)
+            ])
+        )
         let resolved = try await attachmentBinaryResolver.resolve(attachmentIDs)
+        logger.info(
+            "Image binaries resolved",
+            metadata: requestContext.metadata([
+                "resolvedImageCount": .stringConvertible(resolved.filter { $0.kind == .image }.count),
+                "resolvedTotalCount": .stringConvertible(resolved.count)
+            ])
+        )
 
         let encoded = try attachmentPayloadEncoders.encodeImagePayloads(
             resolved,
             config: .ollama
+        )
+        logger.info(
+            "Image binaries encoded",
+            metadata: requestContext.metadata([
+                "encodedImageCount": .stringConvertible(encoded.count),
+                "encodedMimeSummary": .string(encodedMimeSummary(encoded))
+            ])
         )
 
         var payloadByID: [UUID: String] = [:]
@@ -509,7 +532,24 @@ private extension OllamaLlmCapability {
         for payload in encoded {
             payloadByID[payload.id] = payload.bytes.base64EncodedString()
         }
+        logger.info(
+            "Ollama image parts prepared",
+            metadata: requestContext.metadata([
+                "imagePartCount": .stringConvertible(payloadByID.count)
+            ])
+        )
         return payloadByID
+    }
+
+    private func encodedMimeSummary(_ encoded: [EncodedImagePayload]) -> String {
+        var counts: [String: Int] = [:]
+        for payload in encoded {
+            counts[payload.mimeType, default: 0] += 1
+        }
+        return counts
+            .sorted { $0.key < $1.key }
+            .map { "\($0.key)=\($0.value)" }
+            .joined(separator: ",")
     }
 
     func historyImageAttachmentIDs(_ historyChunks: [PromptChunk]) -> [UUID] {
