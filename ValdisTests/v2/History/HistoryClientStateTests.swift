@@ -371,6 +371,113 @@ final class HistoryClientStateTests: XCTestCase {
         continuation.finish()
     }
 
+    func testSyncDispatchesAttachmentPreflightUsingHistoryCursor() async throws {
+        let conversationID = UUID()
+        let now = Date()
+        let attachmentID = UUID()
+
+        try await storage.conversations.create(
+            id: conversationID,
+            title: nil,
+            createdAt: now,
+            state: .idle
+        )
+
+        try await storage.messages.upsert(
+            MessageSnapshot(
+                id: UUID(),
+                conversationId: conversationID,
+                seq: 1,
+                role: .user,
+                text: "",
+                createdAt: now,
+                updatedAt: now,
+                attachmentIDs: [attachmentID]
+            )
+        )
+
+        let cursor = HistorySyncCursor(
+            lastUpdatedAt: now.addingTimeInterval(-1),
+            lastMessageID: nil
+        )
+        try await historySyncStateClient.saveCursor(cursor, for: conversationID)
+
+        let sessionHolder = SessionStateHolder()
+        let historySessionHolder = HistorySessionHolder()
+        let stream = AsyncStream<SessionState>.makeStream()
+        let continuation = stream.continuation
+
+        let provider = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .serverBacked,
+            label: "History",
+            baseURL: "wss://example.com"
+        )
+
+        let connectedState = SessionState(
+            capability: .llm,
+            provider: provider,
+            phase: .connected,
+            failure: nil
+        )
+
+        await sessionHolder.set(connectedState)
+        continuation.yield(connectedState)
+
+        let transportRecorder = HistoryTransportRecorder()
+        let transport = HistorySyncTransportConnection(recorder: transportRecorder)
+        await historySessionHolder.set(HistorySession(mode: .sharedWithLlm, transport: transport))
+
+        let capabilitySessions = CapabilitySessionsClient(
+            current: { capability in
+                guard capability == .llm else { return nil }
+                return await sessionHolder.get()
+            },
+            observeStream: { capability, _ in
+                guard capability == .llm else {
+                    return AsyncStream { continuation in continuation.finish() }
+                }
+                return stream.stream
+            },
+            observeHistory: { _ in stream.stream },
+            withLlmSession: { _ in },
+            withSttSession: { _ in },
+            withTtsSession: { _ in },
+            withHistorySession: { body in
+                if let session = await historySessionHolder.get() {
+                    await body(session)
+                }
+            },
+            historySessionSnapshot: {
+                await historySessionHolder.get()
+            },
+            updateInventory: { _, _ in },
+            refreshInventory: { _ in },
+            ensurePersistentConnections: { }
+        )
+
+        let historyClient = withDependencies {
+            $0.historySyncStateClient = historySyncStateClient
+            $0.capabilitySessions = capabilitySessions
+            $0.storageClient = .live(storage: storage)
+            $0.messages = .live(repo: storage.messages)
+        } operation: {
+            HistoryClient.live(logger: logger)
+        }
+
+        let status = await historyClient.syncConversation(conversationID)
+        XCTAssertEqual(status, .success)
+
+        let preflightRequests = await transportRecorder.recordedAttachmentPreflightRequests()
+        XCTAssertEqual(preflightRequests.count, 1)
+        XCTAssertEqual(preflightRequests.first?.conversation_id, conversationID)
+        XCTAssertEqual(preflightRequests.first?.cursor, cursor)
+        XCTAssertEqual(preflightRequests.first?.candidate_attachment_ids, [attachmentID])
+
+        continuation.finish()
+    }
+
     func testSyncIncludesEditedHeadAndSoftDeletedTailAfterStaleCursor() async throws {
         let conversationID = UUID()
         let base = Date(timeIntervalSince1970: 1_700_000_000)
@@ -786,10 +893,13 @@ actor HistoryTransportRecorder {
     private var itemEvents: [ConversationItemsCreateEvent] = []
     private var responseEvents: [ConversationResponseCreateEvent] = []
     private var historyRequests: [HistorySyncRequestEvent] = []
+    private var attachmentPreflightRequests: [AttachmentSyncPreflightRequestEvent] = []
 
     func record(_ command: TransportCommand) {
         guard case let .realtime(envelope) = command.payload else { return }
-        if let request = envelope.decode(HistorySyncRequestEvent.self) {
+        if let request = envelope.decode(AttachmentSyncPreflightRequestEvent.self) {
+            attachmentPreflightRequests.append(request)
+        } else if let request = envelope.decode(HistorySyncRequestEvent.self) {
             historyRequests.append(request)
         } else if let items = envelope.decode(ConversationItemsCreateEvent.self) {
             itemEvents.append(items)
@@ -808,6 +918,10 @@ actor HistoryTransportRecorder {
 
     func historySyncRequests() -> [HistorySyncRequestEvent] {
         historyRequests
+    }
+
+    func recordedAttachmentPreflightRequests() -> [AttachmentSyncPreflightRequestEvent] {
+        attachmentPreflightRequests
     }
 }
 
@@ -858,10 +972,26 @@ actor HistorySyncTransportConnection: TransportConnection {
     func send(_ command: TransportCommand) async throws {
         await recorder.record(command)
         guard
-            case let .realtime(envelope) = command.payload,
-            envelope.type == .historySyncRequest,
-            let request = envelope.decode(HistorySyncRequestEvent.self)
+            case let .realtime(envelope) = command.payload
         else {
+            return
+        }
+
+        if envelope.type == .attachmentSyncPreflightRequest,
+           let request = envelope.decode(AttachmentSyncPreflightRequestEvent.self) {
+            let response = AttachmentSyncPreflightResponseEvent(
+                request_id: request.request_id,
+                conversation_id: request.conversation_id,
+                upload_attachment_ids: [],
+                download_attachment_ids: []
+            )
+            let responseEnvelope = try RealtimeEventEnvelope(response)
+            eventContinuation.yield(.message(responseEnvelope))
+            return
+        }
+
+        guard envelope.type == .historySyncRequest,
+              let request = envelope.decode(HistorySyncRequestEvent.self) else {
             return
         }
 

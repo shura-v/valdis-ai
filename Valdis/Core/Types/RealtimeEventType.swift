@@ -12,6 +12,7 @@ enum RealtimeEventType: String, Codable {
     case conversationItemUpdateRequest = "conversation.item.update.request"
     case conversationHistoryRequest = "conversation.history.request"
     case historySyncRequest = "history.sync.request"
+    case attachmentSyncPreflightRequest = "attachment.sync.preflight.request"
     case conversationSubscribe = "conversation.subscribe"
     case conversationListRequest = "conversation.list.request"
     case conversationRenameRequest = "conversation.rename.request"
@@ -32,6 +33,7 @@ enum RealtimeEventType: String, Codable {
     case conversationListResponse = "conversation.list.response"
     case conversationHistoryResponse = "conversation.history.response"
     case historySyncResponse = "history.sync.response"
+    case attachmentSyncPreflightResponse = "attachment.sync.preflight.response"
     case conversationItemAdded = "conversation.item.added"
     case conversationItemIgnored = "conversation.item.ignored"
     case conversationItemUpdated = "conversation.item.updated"
@@ -511,6 +513,27 @@ struct HistorySyncRequestEvent: RealtimeEvent {
     }
 }
 
+struct AttachmentSyncPreflightRequestEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.attachmentSyncPreflightRequest
+
+    let request_id: UUID
+    let conversation_id: UUID
+    let cursor: HistorySyncCursor
+    let candidate_attachment_ids: [UUID]
+
+    init(
+        request_id: UUID,
+        conversation_id: UUID,
+        cursor: HistorySyncCursor,
+        candidate_attachment_ids: [UUID]
+    ) {
+        self.request_id = request_id
+        self.conversation_id = conversation_id
+        self.cursor = cursor
+        self.candidate_attachment_ids = candidate_attachment_ids
+    }
+}
+
 struct ConversationHistoryRequestEvent: RealtimeEvent {
     static let eventType = RealtimeEventType.conversationHistoryRequest
 
@@ -639,6 +662,15 @@ struct HistorySyncResponseEvent: RealtimeEvent {
             try container.encode(has_more, forKey: .has_more)
         }
     }
+}
+
+struct AttachmentSyncPreflightResponseEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.attachmentSyncPreflightResponse
+
+    let request_id: UUID
+    let conversation_id: UUID
+    let upload_attachment_ids: [UUID]
+    let download_attachment_ids: [UUID]
 }
 
 struct ConversationItemAddedEvent: RealtimeEvent {
