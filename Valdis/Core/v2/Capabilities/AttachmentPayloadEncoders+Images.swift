@@ -222,10 +222,7 @@ extension AttachmentPayloadEncoders {
         case "image/gif":
             return .gif
         case "image/webp":
-            if #available(iOS 18, macOS 15, *) {
-                return .webP
-            }
-            return nil
+            return .webP
         default:
             return UTType(mimeType: mimeType)
         }
