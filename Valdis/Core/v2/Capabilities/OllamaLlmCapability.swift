@@ -343,7 +343,13 @@ private extension OllamaLlmCapability {
 
             let responseTextProvider: LlmResponseEventStreamBuilder.ResponseTextProvider = { request, promptEnvelope in
                 do {
-                    let messages = promptBuilder.makeMessages(envelope: promptEnvelope)
+                    let imageBase64ByAttachmentID = try await self.imageBase64ByAttachmentID(
+                        for: promptEnvelope.history
+                    )
+                    let messages = promptBuilder.makeMessages(
+                        envelope: promptEnvelope,
+                        imageBase64ByAttachmentID: imageBase64ByAttachmentID
+                    )
                     guard messages.isEmpty == false else {
                         throw ProviderError.operationFailed("Empty chat payload")
                     }
@@ -483,6 +489,46 @@ private extension OllamaLlmCapability {
             )
             return .failed(payload)
         }
+    }
+
+    func imageBase64ByAttachmentID(
+        for historyChunks: [PromptChunk]
+    ) async throws -> [UUID: String] {
+        guard attachmentPayloadEncoders.canEncode(.image) else { return [:] }
+        let attachmentIDs = historyImageAttachmentIDs(historyChunks)
+        guard attachmentIDs.isEmpty == false else { return [:] }
+        let resolved = try await attachmentBinaryResolver.resolve(attachmentIDs)
+
+        let encoded = try attachmentPayloadEncoders.encodeImagePayloads(
+            resolved,
+            config: .ollama
+        )
+
+        var payloadByID: [UUID: String] = [:]
+        payloadByID.reserveCapacity(encoded.count)
+        for payload in encoded {
+            payloadByID[payload.id] = payload.bytes.base64EncodedString()
+        }
+        return payloadByID
+    }
+
+    func historyImageAttachmentIDs(_ historyChunks: [PromptChunk]) -> [UUID] {
+        var tailUserChunks: [PromptChunk] = []
+        tailUserChunks.reserveCapacity(historyChunks.count)
+        for chunk in historyChunks.reversed() {
+            guard chunk.role == .user else { break }
+            tailUserChunks.append(chunk)
+        }
+
+        var ids: [UUID] = []
+        ids.reserveCapacity(tailUserChunks.count)
+        for chunk in tailUserChunks.reversed() {
+            ids.append(contentsOf: chunk.attachmentIDs)
+        }
+        if ids.count > 10 {
+            return Array(ids.suffix(10))
+        }
+        return ids
     }
 }
 

@@ -44,6 +44,15 @@
   - `AttachmentPayloadEncoders` (контейнер энкодеров для provider-ready payload parts).
 - Resolver сам делает lookup `Attachment` по id, читает file URL/bytes и возвращает бинарные данные + метаданные (`kind`, `mimeType`) без provider-specific маппинга.
 - Provider-specific mapping в wire-format (`base64/data-url/provider image part`, resize/compression policy для запроса) выполняется encoder-слоем, который вызывается capability.
+- Provider format policy для image payload:
+  - OpenAI-compatible / Anthropic: если исходный `mimeType` поддерживается провайдером, отправляем as-is; иначе делаем preprocessing и fallback в `image/jpeg`.
+  - Ollama: всегда делаем preprocessing и отправляем `image/jpeg` (без as-is ветки).
+  - Apple (текущий local path): attachments не отправляем.
+- Preprocessing policy (inference payload only, не storage original):
+  - decode + orientation normalize + `sRGB`;
+  - resize до `1280px` по большей стороне (только downscale, без upscale);
+  - controlled compression quality;
+  - deterministic output MIME (`image/jpeg` в fallback path и всегда для Ollama).
 - Provider/model-specific проверка support (`unsupported kind/model`) выполняется в capability-слое до/во время mapping в provider request.
 - Источник model support: capability хранит `modelSupport` cache в своём actor-state.
   - cache обновляется в `listModels`;
@@ -70,7 +79,8 @@
 - [x] Внедрить `AttachmentPayloadEncoders` в constructors локальных `LlmCapability` (image encoder как первый энкодер в контейнере).
 - [x] Добавить/подключить model-support cache в локальных capability (`listModels` update, `createResponse` read).
 - [x] Реализовать `Attachment -> file URL/bytes` резолв без implicit cache short-circuit.
-- [ ] Реализовать маппинг image-part в provider requests для local inference.
+- [x] Реализовать маппинг image-part в provider requests для local inference.
+- [x] Реализовать provider format policy: as-is для supported MIME (OpenAI-compatible/Anthropic), fallback в JPEG; для Ollama always-JPEG preprocessing.
 - [ ] Добавить `AppError`-ошибки для missing/corrupt/unreadable image input.
 - [ ] Добавить structured logging для image inference path.
 

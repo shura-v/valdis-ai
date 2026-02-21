@@ -24,4 +24,8 @@ extension AttachmentPayloadEncoders {
             AttachmentPayloadEncoderDescriptor(kind: .image)
         ]
     )
+
+    func canEncode(_ kind: AttachmentKind) -> Bool {
+        ordered.contains { $0.kind == kind }
+    }
 }

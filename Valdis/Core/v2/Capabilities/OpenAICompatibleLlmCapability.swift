@@ -230,7 +230,13 @@ extension OpenAICompatibleLlmCapability {
         logger: Logger
     ) async throws -> String {
         try Task.checkCancellation()
-        let messages = promptBuilder.makeMessages(envelope: promptEnvelope)
+        let imageDataURLsByAttachmentID = try await imageDataURLsByAttachmentID(
+            for: promptEnvelope.history
+        )
+        let messages = promptBuilder.makeMessages(
+            envelope: promptEnvelope,
+            imageDataURLsByAttachmentID: imageDataURLsByAttachmentID
+        )
         guard messages.isEmpty == false else {
             throw ProviderError.operationFailed("Empty chat payload")
         }
@@ -301,6 +307,46 @@ extension OpenAICompatibleLlmCapability {
             throw ProviderError.operationFailed("Assistant returned empty content. Try increasing Max Response Tokens in Settings.")
         }
         return answer
+    }
+
+    func imageDataURLsByAttachmentID(
+        for historyChunks: [PromptChunk]
+    ) async throws -> [UUID: String] {
+        guard attachmentPayloadEncoders.canEncode(.image) else { return [:] }
+        let attachmentIDs = historyImageAttachmentIDs(historyChunks)
+        guard attachmentIDs.isEmpty == false else { return [:] }
+        let resolved = try await attachmentBinaryResolver.resolve(attachmentIDs)
+
+        let encoded = try attachmentPayloadEncoders.encodeImagePayloads(
+            resolved,
+            config: .openAICompatible
+        )
+
+        var urlsByID: [UUID: String] = [:]
+        urlsByID.reserveCapacity(encoded.count)
+        for payload in encoded {
+            urlsByID[payload.id] = "data:\(payload.mimeType);base64,\(payload.bytes.base64EncodedString())"
+        }
+        return urlsByID
+    }
+
+    func historyImageAttachmentIDs(_ historyChunks: [PromptChunk]) -> [UUID] {
+        var tailUserChunks: [PromptChunk] = []
+        tailUserChunks.reserveCapacity(historyChunks.count)
+        for chunk in historyChunks.reversed() {
+            guard chunk.role == .user else { break }
+            tailUserChunks.append(chunk)
+        }
+
+        var ids: [UUID] = []
+        ids.reserveCapacity(tailUserChunks.count)
+        for chunk in tailUserChunks.reversed() {
+            ids.append(contentsOf: chunk.attachmentIDs)
+        }
+        if ids.count > 10 {
+            return Array(ids.suffix(10))
+        }
+        return ids
     }
 
     func cancel(taskFor responseID: UUID) async {
@@ -435,6 +481,13 @@ extension Data {
 
 struct OpenAIPromptBuilder: LlmPromptBuilder {
     func makeMessages(envelope: PromptEnvelope) -> [ChatQuery.ChatCompletionMessageParam] {
+        makeMessages(envelope: envelope, imageDataURLsByAttachmentID: [:])
+    }
+
+    func makeMessages(
+        envelope: PromptEnvelope,
+        imageDataURLsByAttachmentID: [UUID: String]
+    ) -> [ChatQuery.ChatCompletionMessageParam] {
         var messages: [ChatQuery.ChatCompletionMessageParam] = []
 
         for system in envelope.systemPrompts {
@@ -458,12 +511,31 @@ struct OpenAIPromptBuilder: LlmPromptBuilder {
                     )
                 )
             case .user:
+                var parts: [ChatQuery.ChatCompletionMessageParam.UserMessageParam.Content.ContentPart] = []
+                let trimmed = chunk.content.trimmingCharacters(in: .whitespacesAndNewlines)
+                if trimmed.isEmpty == false {
+                    parts.append(.text(.init(text: trimmed)))
+                }
+                if imageDataURLsByAttachmentID.isEmpty == false {
+                    for attachmentID in chunk.attachmentIDs {
+                        guard let url = imageDataURLsByAttachmentID[attachmentID] else { continue }
+                        parts.append(
+                            .image(
+                                .init(
+                                    imageUrl: .init(
+                                        url: url,
+                                        detail: nil
+                                    )
+                                )
+                            )
+                        )
+                    }
+                }
+                guard parts.isEmpty == false else { continue }
                 messages.append(
                     .user(
                         .init(
-                            content: .contentParts([
-                                .text(.init(text: chunk.content))
-                            ])
+                            content: .contentParts(parts)
                         )
                     )
                 )

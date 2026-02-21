@@ -26,4 +26,25 @@ final class OllamaPromptBuilderTests: XCTestCase {
         XCTAssertEqual(messages[2].content, "Hello there")
     }
 
+    func testBuildsAttachmentOnlyUserMessageWhenImagesPresent() {
+        let builder = OllamaPromptBuilder(historyLimit: 4)
+        let attachmentID = UUID()
+        let envelope = PromptEnvelope(
+            mode: .text,
+            language: .appPreferred,
+            history: [
+                PromptChunk(role: .user, content: "   ", attachmentIDs: [attachmentID])
+            ]
+        )
+
+        let messages = builder.makeMessages(
+            envelope: envelope,
+            imageBase64ByAttachmentID: [attachmentID: "ZmFrZQ=="]
+        )
+
+        XCTAssertEqual(messages.count, 1)
+        XCTAssertEqual(messages[0].role, .user)
+        XCTAssertEqual(messages[0].content, "")
+        XCTAssertEqual(messages[0].images, ["ZmFrZQ=="])
+    }
 }
