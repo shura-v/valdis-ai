@@ -116,7 +116,7 @@
 Черновик transport-контракта (server-backed):
 - REST upload endpoint: `POST /api/v1/attachments/upload` (Vapor HTTP route, вне `/api/v1/realtime`).
 - Upload mode: только single-item upload (один attachment за запрос), batch upload не используем.
-- Request: `multipart/form-data` с полями `attachment_id` (UUID), `file` (binary).
+- Request: `multipart/form-data` с полями `conversation_id` (UUID), `attachment_id` (UUID), `file` (binary).
 - Response (`200`): `attachment_id`; это единственный `ack` успешной durable записи.
 - Realtime submit/inference event в WS передаёт только `attachment_ids` (без binary); Mac перед вызовом capability резолвит IDs через payload resolver.
 - Техническая проверка на сервере в inference-path: attachment по `attachment_id` должен существовать; иначе controlled `AppError` (без silent fallback).

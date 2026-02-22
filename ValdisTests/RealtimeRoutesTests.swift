@@ -645,10 +645,12 @@ final class RealtimeRoutesIntegrationTests: XCTestCase {
     func testAttachmentUploadIngestOverwritesDurableFileForSameAttachmentID() async throws {
         let system = try await makeIntegrationSystem()
         let attachmentID = UUID()
+        let conversationID = UUID()
         let firstPayload = Data([0x01, 0x02, 0x03, 0x04])
         let secondPayload = Data([0xAA, 0xBB, 0xCC, 0xDD, 0xEE])
 
         let firstAck = try await system.routes.ingestAttachmentUpload(
+            conversationID: conversationID,
             attachmentID: attachmentID,
             bytes: firstPayload,
             providedMimeType: "image/jpeg"
@@ -656,6 +658,7 @@ final class RealtimeRoutesIntegrationTests: XCTestCase {
         XCTAssertEqual(firstAck.attachment_id, attachmentID)
 
         let secondAck = try await system.routes.ingestAttachmentUpload(
+            conversationID: conversationID,
             attachmentID: attachmentID,
             bytes: secondPayload,
             providedMimeType: "image/jpeg"
@@ -681,6 +684,7 @@ final class RealtimeRoutesIntegrationTests: XCTestCase {
     func testAttachmentUploadIngestWithEmptyExistingPathKeepsRootAndStoresFile() async throws {
         let system = try await makeIntegrationSystem()
         let attachmentID = UUID()
+        let conversationID = UUID()
         let payload = Data([0x10, 0x20, 0x30, 0x40])
 
         let placeholder = AttachmentSnapshot(
@@ -700,6 +704,7 @@ final class RealtimeRoutesIntegrationTests: XCTestCase {
         try await system.storage.attachments.upsert(placeholder)
 
         let ack = try await system.routes.ingestAttachmentUpload(
+            conversationID: conversationID,
             attachmentID: attachmentID,
             bytes: payload,
             providedMimeType: "image/jpeg"
@@ -728,9 +733,11 @@ final class RealtimeRoutesIntegrationTests: XCTestCase {
     func testAttachmentDownloadPayloadReturnsStoredBytesAndMimeType() async throws {
         let system = try await makeIntegrationSystem()
         let attachmentID = UUID()
+        let conversationID = UUID()
         let payload = Data([0xAB, 0xCD, 0xEF])
 
         _ = try await system.routes.ingestAttachmentUpload(
+            conversationID: conversationID,
             attachmentID: attachmentID,
             bytes: payload,
             providedMimeType: "image/png"

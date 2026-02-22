@@ -442,7 +442,11 @@ extension HistoryClientActor {
             do {
                 let uploads = try await attachmentBinaryResolver.resolve(preflightResponse.upload_attachment_ids)
                 for attachment in uploads {
-                    let ackID = try await attachmentUploadClient.upload(provider, attachment)
+                    let ackID = try await attachmentUploadClient.upload(
+                        provider,
+                        conversationID,
+                        attachment
+                    )
                     guard ackID == attachment.id else {
                         throw SyncError.unexpectedAcknowledgement
                     }

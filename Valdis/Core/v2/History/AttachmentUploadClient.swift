@@ -9,11 +9,15 @@ enum AttachmentUploadClientError: Error, Equatable, Sendable {
 }
 
 struct AttachmentUploadClient: Sendable {
-    var upload: @Sendable (_ provider: ProviderSnapshot, _ attachment: ResolvedAttachmentBinary) async throws -> UUID
+    var upload: @Sendable (
+        _ provider: ProviderSnapshot,
+        _ conversationID: UUID,
+        _ attachment: ResolvedAttachmentBinary
+    ) async throws -> UUID
 }
 
 extension AttachmentUploadClient {
-    static let noop = Self { _, attachment in
+    static let noop = Self { _, _, attachment in
         attachment.id
     }
 
@@ -21,7 +25,7 @@ extension AttachmentUploadClient {
         keychain: KeychainClient = .live,
         session: URLSession = .shared
     ) -> Self {
-        Self { provider, attachment in
+        Self { provider, conversationID, attachment in
             guard provider.connectionType == .serverBacked else {
                 throw AttachmentUploadClientError.unsupportedProviderKind
             }
@@ -55,7 +59,11 @@ extension AttachmentUploadClient {
 
             let boundary = "Boundary-\(UUID().uuidString)"
             request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
-            request.httpBody = multipartBody(attachment: attachment, boundary: boundary)
+            request.httpBody = multipartBody(
+                conversationID: conversationID,
+                attachment: attachment,
+                boundary: boundary
+            )
 
             let (data, response) = try await session.data(for: request)
             guard let http = response as? HTTPURLResponse else {
@@ -86,6 +94,7 @@ extension AttachmentUploadClient {
 
 private extension AttachmentUploadClient {
     static func multipartBody(
+        conversationID: UUID,
         attachment: ResolvedAttachmentBinary,
         boundary: String
     ) -> Data {
@@ -97,6 +106,10 @@ private extension AttachmentUploadClient {
             : "\(attachment.id.uuidString.lowercased()).\(ext)"
         let boundaryPrefix = "--\(boundary)\r\n"
         var data = Data()
+
+        appendUTF8(boundaryPrefix, to: &data)
+        appendUTF8("Content-Disposition: form-data; name=\"conversation_id\"\r\n\r\n", to: &data)
+        appendUTF8("\(conversationID.uuidString)\r\n", to: &data)
 
         appendUTF8(boundaryPrefix, to: &data)
         appendUTF8("Content-Disposition: form-data; name=\"attachment_id\"\r\n\r\n", to: &data)

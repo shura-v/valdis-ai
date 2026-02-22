@@ -583,9 +583,10 @@ final class HistoryClientStateTests: XCTestCase {
                         )
                     }
                 },
-                attachmentUploadClient: AttachmentUploadClient { provider, attachment in
+                attachmentUploadClient: AttachmentUploadClient { provider, conversationID, attachment in
                     await uploadRecorder.record(
                         providerKind: provider.kind,
+                        conversationID: conversationID,
                         attachmentID: attachment.id
                     )
                     return attachment.id
@@ -606,6 +607,8 @@ final class HistoryClientStateTests: XCTestCase {
 
         let uploadedIDs = await uploadRecorder.uploadedAttachmentIDs()
         XCTAssertEqual(uploadedIDs, [attachmentID])
+        let uploadConversationIDs = await uploadRecorder.uploadConversationIDs()
+        XCTAssertEqual(uploadConversationIDs, [conversationID])
         let downloadedIDs = await downloadRecorder.downloadedAttachmentIDs()
         XCTAssertEqual(downloadedIDs, [serverOnlyAttachmentID])
         let downloadConversationIDs = await downloadRecorder.downloadConversationIDs()
@@ -1169,14 +1172,22 @@ actor HistorySyncTransportConnection: TransportConnection {
 }
 
 private actor UploadedAttachmentRecorder {
-    private var records: [(providerKind: ProviderKind, attachmentID: UUID)] = []
+    private var records: [(providerKind: ProviderKind, conversationID: UUID, attachmentID: UUID)] = []
 
-    func record(providerKind: ProviderKind, attachmentID: UUID) {
-        records.append((providerKind: providerKind, attachmentID: attachmentID))
+    func record(providerKind: ProviderKind, conversationID: UUID, attachmentID: UUID) {
+        records.append((
+            providerKind: providerKind,
+            conversationID: conversationID,
+            attachmentID: attachmentID
+        ))
     }
 
     func uploadedAttachmentIDs() -> [UUID] {
         records.map(\.attachmentID)
+    }
+
+    func uploadConversationIDs() -> [UUID] {
+        records.map(\.conversationID)
     }
 }
 
