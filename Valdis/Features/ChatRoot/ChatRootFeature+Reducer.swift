@@ -115,8 +115,22 @@ extension ChatRootFeature {
 
             case let .conversation(.addAttachments(attachments)):
                 guard state.conversation.isDraftMutationLocked == false else { return .none }
+                let beforeCount = state.draftSession.currentComposerDraft.attachments.count
                 state.draftSession.addAttachments(attachments, for: state.draftSession.activeDraftKey)
-                return .none
+                let afterCount = state.draftSession.currentComposerDraft.attachments.count
+                let acceptedCount = max(0, afterCount - beforeCount)
+                let droppedCount = max(0, attachments.count - acceptedCount)
+                guard droppedCount > 0 else { return .none }
+                Self.logger.warning(
+                    "Attachment limit exceeded; presenting limit alert",
+                    metadata: [
+                        "requestedCount": .stringConvertible(attachments.count),
+                        "acceptedCount": .stringConvertible(acceptedCount),
+                        "droppedCount": .stringConvertible(droppedCount),
+                        "maxCount": .stringConvertible(ComposerDraft.maxAttachmentCount)
+                    ]
+                )
+                return attachmentLimitAlertEffect()
 
             case let .conversation(.removeAttachment(attachmentID)):
                 guard state.conversation.isDraftMutationLocked == false else { return .none }
@@ -124,12 +138,14 @@ extension ChatRootFeature {
                     id: attachmentID,
                     for: state.draftSession.activeDraftKey
                 )
-                return .none
+                let cleanupIDs = consumeMarkedDeletedForUnsavedDraft(state: &state)
+                return cleanupAttachmentsEffect(ids: cleanupIDs)
 
             case .conversation(.clearAttachments):
                 guard state.conversation.isDraftMutationLocked == false else { return .none }
                 state.draftSession.clearAttachments(for: state.draftSession.activeDraftKey)
-                return .none
+                let cleanupIDs = consumeMarkedDeletedForUnsavedDraft(state: &state)
+                return cleanupAttachmentsEffect(ids: cleanupIDs)
 
             case let .conversation(.beginEdit(messageId, _, draft, attachmentIDs)):
                 let incomingConversationId = state.conversation.activeConversationId
@@ -269,14 +285,24 @@ extension ChatRootFeature {
 
             case let .attachmentIntake(.delegate(delegateAction)):
                 switch delegateAction {
+                case .limitExceeded:
+                    Self.logger.warning(
+                        "Attachment limit exceeded before intake start; presenting limit alert",
+                        metadata: ["maxCount": .stringConvertible(ComposerDraft.maxAttachmentCount)]
+                    )
+                    return attachmentLimitAlertEffect()
                 case let .ingestGalleryItems(jobId, items, skippedCount):
                     guard items.isEmpty == false else {
                         guard skippedCount > 0 else { return .none }
-                        state.conversation.presentedError = attachmentIntakeSkippedMessage(
-                            source: .gallery,
-                            hasAdded: false
+                        Self.logger.warning(
+                            "Attachment intake skipped items; presenting intake alert",
+                            metadata: [
+                                "source": .string("\(AttachmentIntakeReport.Source.gallery)"),
+                                "hasAdded": .string("false"),
+                                "skippedCount": .stringConvertible(skippedCount)
+                            ]
                         )
-                        return .none
+                        return attachmentIntakeAlertEffect(source: .gallery, hasAdded: false)
                     }
                     state.attachmentIntake.bindJobOwner(
                         jobId,
@@ -314,10 +340,19 @@ extension ChatRootFeature {
 
             case let ._attachmentIntakeCompleted(report):
                 let job = state.attachmentIntake.finishJob(report.jobId)
+                var didClampToAttachmentLimit = false
+                var overflowAttachmentIDs: [UUID] = []
                 if report.added.isEmpty == false, let job {
                     switch job.owner {
                     case let .draft(draftKey):
+                        let beforeCount = (state.draftSession.drafts[draftKey] ?? .empty).attachments.count
                         state.draftSession.addAttachments(report.added, for: draftKey)
+                        let afterCount = (state.draftSession.drafts[draftKey] ?? .empty).attachments.count
+                        let acceptedCount = max(0, afterCount - beforeCount)
+                        didClampToAttachmentLimit = report.added.count > acceptedCount
+                        if didClampToAttachmentLimit {
+                            overflowAttachmentIDs = Array(report.added.dropFirst(acceptedCount).map(\.id))
+                        }
                     case let .sendOwner(sendRequestID):
                         let addedIDs = report.added.map(\.id)
                         let wasAppended = state.draftSession.appendPendingSendCleanupAttachments(
@@ -338,29 +373,58 @@ extension ChatRootFeature {
                         jobId: report.jobId
                     )
                 }
-                if report.skippedCount > 0 {
-                    state.conversation.presentedError = attachmentIntakeSkippedMessage(
-                        source: report.source,
-                        hasAdded: report.added.isEmpty == false
-                    )
-                } else if report.added.isEmpty == false {
+                let intakeAlertEffect: Effect<Action> = report.skippedCount > 0
+                    ? {
+                        let hasAdded = report.added.isEmpty == false
+                        Self.logger.warning(
+                            "Attachment intake skipped items; presenting intake alert",
+                            metadata: [
+                                "source": .string("\(report.source)"),
+                                "hasAdded": .string(hasAdded ? "true" : "false"),
+                                "skippedCount": .stringConvertible(report.skippedCount)
+                            ]
+                        )
+                        return attachmentIntakeAlertEffect(source: report.source, hasAdded: hasAdded)
+                    }()
+                    : .none
+                if report.added.isEmpty == false && report.skippedCount == 0 {
                     state.conversation.presentedError = nil
                 }
+                let clampAlertEffect: Effect<Action> = didClampToAttachmentLimit
+                    ? {
+                        Self.logger.warning(
+                            "Attachment limit exceeded during intake; presenting limit alert",
+                            metadata: [
+                                "source": .string("\(report.source)"),
+                                "addedCount": .stringConvertible(report.added.count),
+                                "maxCount": .stringConvertible(ComposerDraft.maxAttachmentCount)
+                            ]
+                        )
+                        return attachmentLimitAlertEffect()
+                    }()
+                    : .none
+                let overflowCleanupEffect = cleanupAttachmentsEffect(ids: overflowAttachmentIDs)
                 guard state.attachmentIntake.isAttachmentIntakeInFlight == false,
                       let pendingAutosubmit = state.pendingAudioAutosubmit
                 else {
-                    return .none
+                    return .merge(intakeAlertEffect, clampAlertEffect, overflowCleanupEffect)
                 }
                 state.pendingAudioAutosubmit = nil
                 let resumeAudioEffect: Effect<Action> =
                     state.audio.isSuppressed ? .send(.audio(.resumeForPlayback)) : .none
                 guard pendingAutosubmit.conversationId == state.conversation.activeConversationId else {
                     return .merge(
+                        intakeAlertEffect,
+                        clampAlertEffect,
+                        overflowCleanupEffect,
                         resumeAudioEffect,
                         updateIdleTimer(state: state)
                     )
                 }
                 return .merge(
+                    intakeAlertEffect,
+                    clampAlertEffect,
+                    overflowCleanupEffect,
                     .send(.conversation(.sendText(pendingAutosubmit.text))),
                     resumeAudioEffect,
                     updateIdleTimer(state: state)

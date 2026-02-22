@@ -2,6 +2,17 @@ import ComposableArchitecture
 import Foundation
 
 extension ChatRootFeature {
+    func attachmentAlertEffect(_ error: AppError) -> Effect<Action> {
+        .run { [alertClient] _ in
+            await alertClient.present(
+                AlertDescriptor(
+                    title: error.summary,
+                    message: error.recovery ?? ""
+                )
+            )
+        }
+    }
+
     func cleanupAttachmentsEffect(ids: [UUID]) -> Effect<Action> {
         guard ids.isEmpty == false else { return .none }
         return .run { [ids, storageClient] _ in
@@ -12,9 +23,51 @@ extension ChatRootFeature {
             }
         }
     }
+
+    func attachmentLimitAlertEffect() -> Effect<Action> {
+        let error = AppError(code: .attachment(.maxCountExceeded), context: nil, details: nil, underlying: nil)
+        return attachmentAlertEffect(error)
+    }
+
+    func attachmentIntakeAlertEffect(
+        source: AttachmentIntakeReport.Source,
+        hasAdded: Bool
+    ) -> Effect<Action> {
+        let code: AppErrorCode = switch source {
+        case .gallery:
+            .attachment(hasAdded ? .galleryItemsSkipped : .noValidGalleryItems)
+        case .fileImporter:
+            .attachment(hasAdded ? .fileItemsSkipped : .noValidFileItems)
+        case .camera:
+            .attachment(.cameraProcessingFailed)
+        }
+        let error = AppError(code: code, context: nil, details: nil, underlying: nil)
+        return attachmentAlertEffect(error)
+    }
 }
 
 extension ChatRootFeature {
+    func consumeMarkedDeletedForUnsavedDraft(state: inout State) -> [UUID] {
+        guard state.conversation.isEditing == false else { return [] }
+        let draftKey = state.draftSession.activeDraftKey
+        let draft = state.draftSession.drafts[draftKey] ?? .empty
+        guard draft.attachments.isEmpty else { return [] }
+        guard draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return [] }
+        guard draft.markedDeleted.isEmpty == false else { return [] }
+
+        let cleanupIDs = Array(draft.markedDeleted)
+        state.draftSession.setComposerDraft(
+            .init(
+                text: draft.text,
+                attachments: draft.attachments,
+                initialAttachments: draft.initialAttachments,
+                markedDeleted: []
+            ),
+            for: draftKey
+        )
+        return cleanupIDs
+    }
+
     private func cleanupIDsForEditCancel(currentDraft: ComposerDraft) -> Set<UUID> {
         let currentAttachmentIDs = Set(currentDraft.attachments.map(\.id))
         let initialAttachmentIDs = Set(currentDraft.initialAttachments)

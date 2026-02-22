@@ -5,6 +5,7 @@ enum AppErrorCode: Equatable, Sendable {
     case realtime(Realtime)
     case auth(Auth)
     case provider(Provider)
+    case attachment(Attachment)
     case unknown
 
     enum Network: String, Sendable {
@@ -27,6 +28,15 @@ enum AppErrorCode: Equatable, Sendable {
     enum Provider: String, Sendable {
         case misconfigured
     }
+
+    enum Attachment: String, Sendable {
+        case maxCountExceeded
+        case galleryItemsSkipped
+        case noValidGalleryItems
+        case fileItemsSkipped
+        case noValidFileItems
+        case cameraProcessingFailed
+    }
 }
 
 extension AppErrorCode {
@@ -40,6 +50,8 @@ extension AppErrorCode {
             return "auth.\(code.rawValue)"
         case .provider(let code):
             return "provider.\(code.rawValue)"
+        case .attachment(let code):
+            return "attachment.\(code.rawValue)"
         case .unknown:
             return "unknown"
         }
@@ -65,6 +77,18 @@ extension AppErrorCode {
             return "You're not authorized."
         case .provider(.misconfigured):
             return "Provider configuration is invalid."
+        case .attachment(.maxCountExceeded):
+            return "We currently support only 10 attachments."
+        case .attachment(.galleryItemsSkipped):
+            return "Some selected photos were skipped because they could not be processed."
+        case .attachment(.noValidGalleryItems):
+            return "No valid photos were selected."
+        case .attachment(.fileItemsSkipped):
+            return "Some files were skipped. Only image files are supported."
+        case .attachment(.noValidFileItems):
+            return "No valid images were selected. Only image files are supported."
+        case .attachment(.cameraProcessingFailed):
+            return "Captured photo could not be processed."
         case .unknown:
             return "Something went wrong."
         }
@@ -80,6 +104,14 @@ extension AppErrorCode {
             return "Check your credentials and try again."
         case .provider:
             return "Review your provider settings and try again."
+        case .attachment(.maxCountExceeded):
+            return "Remove one or more attachments to add another."
+        case .attachment(.galleryItemsSkipped), .attachment(.noValidGalleryItems):
+            return "Try selecting different photos and try again."
+        case .attachment(.fileItemsSkipped), .attachment(.noValidFileItems):
+            return "Select image files and try again."
+        case .attachment(.cameraProcessingFailed):
+            return "Try capturing the photo again."
         case .unknown:
             return nil
         }

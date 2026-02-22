@@ -27,6 +27,139 @@ final class ChatRootFeatureDraftSessionTests: XCTestCase {
         }
     }
 
+    func testDraftAttachmentCountIsClampedToTen() async {
+        let existing = (0..<9).map { _ in UUID() }
+        let addedA = UUID()
+        let addedB = UUID()
+
+        var initialState = ChatRootFeature.State()
+        initialState.draftSession.drafts[.newConversation] = .init(
+            text: "",
+            attachments: existing.map { .init(id: $0) }
+        )
+
+        let store = makeChatRootFeatureTestStore(initialState: initialState)
+
+        await store.send(.conversation(.addAttachments([.init(id: addedA), .init(id: addedB)]))) {
+            $0.draftSession.drafts[.newConversation] = .init(
+                text: "",
+                attachments: existing.map { .init(id: $0) } + [.init(id: addedA)]
+            )
+        }
+    }
+
+    func testDraftAttachmentClampShowsAppErrorAlert() async {
+        let existing = (0..<ComposerDraft.maxAttachmentCount).map { _ in UUID() }
+        let overflow = UUID()
+        let presentedAlerts = LockIsolated<[AlertDescriptor]>([])
+
+        var initialState = ChatRootFeature.State()
+        initialState.draftSession.drafts[.newConversation] = .init(
+            text: "",
+            attachments: existing.map { .init(id: $0) }
+        )
+
+        let store = TestStore(initialState: initialState) {
+            ChatRootFeature()
+        } withDependencies: {
+            $0.date = DateGenerator { Date(timeIntervalSince1970: 0) }
+            $0.chatSettings = .testValue
+            $0.historyPipeline = .unimplemented
+            $0.capabilitySessions = .noop
+            $0.messages = .testValue
+            $0.storageClient = StorageClient(
+                attachments: StorageAttachmentsClient(
+                    snapshot: { _ in nil },
+                    snapshots: { _ in [] },
+                    upsert: { _ in },
+                    delete: { _ in },
+                    deleteMany: { _ in }
+                )
+            )
+            $0.alertClient = AlertClient(
+                present: { descriptor in
+                    presentedAlerts.withValue { $0.append(descriptor) }
+                },
+                dismiss: {}
+            )
+            $0.textToSpeech = .test()
+        }
+        store.exhaustivity = .off
+
+        await store.send(.conversation(.addAttachments([.init(id: overflow)])))
+        await store.finish()
+
+        let alerts = presentedAlerts.withValue { $0 }
+        XCTAssertEqual(alerts.count, 1)
+        XCTAssertEqual(alerts.first?.title, "We currently support only 10 attachments.")
+        XCTAssertEqual(alerts.first?.message, "Remove one or more attachments to add another.")
+    }
+
+    func testAttachmentIntakeClampCleansUpOverflowAttachmentsPersistedDuringIntake() async {
+        let existing = (0..<(ComposerDraft.maxAttachmentCount - 1)).map { _ in UUID() }
+        let acceptedID = UUID()
+        let overflowID = UUID()
+        let intakeJobID = UUID()
+        let deletedIDs = LockIsolated<[UUID]>([])
+
+        var initialState = ChatRootFeature.State()
+        initialState.draftSession.drafts[.newConversation] = .init(
+            text: "",
+            attachments: existing.map { .init(id: $0) }
+        )
+        initialState.attachmentIntake.jobs[intakeJobID] = .init(
+            owner: .draft(.newConversation),
+            conversationIdAtStart: nil,
+            phase: .running,
+            source: .gallery,
+            error: ""
+        )
+
+        let store = TestStore(initialState: initialState) {
+            ChatRootFeature()
+        } withDependencies: {
+            $0.date = DateGenerator { Date(timeIntervalSince1970: 0) }
+            $0.chatSettings = .testValue
+            $0.historyPipeline = .unimplemented
+            $0.capabilitySessions = .noop
+            $0.messages = .testValue
+            $0.storageClient = StorageClient(
+                attachments: StorageAttachmentsClient(
+                    snapshot: { _ in nil },
+                    snapshots: { _ in [] },
+                    upsert: { _ in },
+                    delete: { _ in },
+                    deleteMany: { ids in
+                        deletedIDs.withValue { $0 = ids.sorted { $0.uuidString < $1.uuidString } }
+                    }
+                )
+            )
+            $0.textToSpeech = .test()
+        }
+        store.exhaustivity = .off
+
+        await store.send(
+            ._attachmentIntakeCompleted(
+                .init(
+                    source: .gallery,
+                    added: [.init(id: acceptedID), .init(id: overflowID)],
+                    skippedCount: 0,
+                    jobId: intakeJobID
+                )
+            )
+        ) {
+            $0.attachmentIntake.jobs[intakeJobID] = nil
+            $0.draftSession.drafts[.newConversation] = .init(
+                text: "",
+                attachments: existing.map { .init(id: $0) } + [.init(id: acceptedID)]
+            )
+            $0.conversation.presentedError = nil
+        }
+
+        await store.finish()
+        XCTAssertEqual(deletedIDs.withValue { $0 }, [overflowID])
+    }
+
     func testDraftMutationsAreIgnoredWhileSendValidationInFlight() async {
         let existingAttachmentID = UUID()
         let newAttachmentID = UUID()
@@ -143,7 +276,7 @@ final class ChatRootFeatureDraftSessionTests: XCTestCase {
         XCTAssertEqual(store.state.draftSession.sendWorkQueue.count, 1)
     }
 
-    func testRemovingLastAttachmentFromEmptyDraftKeepsMarkedDeletedUntilFinish() async {
+    func testRemovingLastAttachmentFromEmptyDraftCleansUpImmediately() async {
         let attachmentID = UUID()
         let deletedIDs = LockIsolated<[UUID]>([])
 
@@ -177,20 +310,103 @@ final class ChatRootFeatureDraftSessionTests: XCTestCase {
         store.exhaustivity = .off
 
         await store.send(.conversation(.removeAttachment(attachmentID))) {
-            $0.draftSession.drafts[.newConversation] = .init(
-                text: "",
-                attachments: [],
-                markedDeleted: [attachmentID]
-            )
+            $0.draftSession.drafts[.newConversation] = nil
         }
-
-        XCTAssertEqual(deletedIDs.withValue { $0 }, [])
-
-        await store.send(.conversation(._sendTextValidated("")))
 
         await store.finish()
         XCTAssertEqual(deletedIDs.withValue { $0 }, [attachmentID])
-        XCTAssertEqual(store.state.draftSession.drafts[.newConversation], nil)
+        XCTAssertNil(store.state.draftSession.drafts[.newConversation])
+    }
+
+    func testClearingAttachmentsFromEmptyDraftCleansUpImmediately() async {
+        let attachmentA = UUID()
+        let attachmentB = UUID()
+        let deletedIDs = LockIsolated<[UUID]>([])
+
+        var initialState = ChatRootFeature.State()
+        initialState.draftSession.drafts[.newConversation] = .init(
+            text: "",
+            attachments: [.init(id: attachmentA), .init(id: attachmentB)]
+        )
+
+        let store = TestStore(initialState: initialState) {
+            ChatRootFeature()
+        } withDependencies: {
+            $0.date = DateGenerator { Date(timeIntervalSince1970: 0) }
+            $0.chatSettings = .testValue
+            $0.historyPipeline = .unimplemented
+            $0.capabilitySessions = .noop
+            $0.messages = .testValue
+            $0.storageClient = StorageClient(
+                attachments: StorageAttachmentsClient(
+                    snapshot: { _ in nil },
+                    snapshots: { _ in [] },
+                    upsert: { _ in },
+                    delete: { _ in },
+                    deleteMany: { ids in
+                        deletedIDs.withValue { $0 = ids }
+                    }
+                )
+            )
+            $0.textToSpeech = .test()
+        }
+        store.exhaustivity = .off
+
+        await store.send(.conversation(.clearAttachments)) {
+            $0.draftSession.drafts[.newConversation] = nil
+        }
+
+        await store.finish()
+        XCTAssertEqual(
+            Set(deletedIDs.withValue { $0 }),
+            Set([attachmentA, attachmentB])
+        )
+        XCTAssertNil(store.state.draftSession.drafts[.newConversation])
+    }
+
+    func testRemovingLastAttachmentFromExistingConversationDraftCleansUpImmediately() async {
+        let conversationID = UUID()
+        let attachmentID = UUID()
+        let deletedIDs = LockIsolated<[UUID]>([])
+
+        var initialState = ChatRootFeature.State()
+        initialState.conversation.activeConversationId = conversationID
+        initialState.draftSession.activeConversationId = conversationID
+        initialState.draftSession.drafts[.existing(conversationID)] = .init(
+            text: "",
+            attachments: [.init(id: attachmentID)]
+        )
+
+        let store = TestStore(initialState: initialState) {
+            ChatRootFeature()
+        } withDependencies: {
+            $0.date = DateGenerator { Date(timeIntervalSince1970: 0) }
+            $0.chatSettings = .testValue
+            $0.historyPipeline = .unimplemented
+            $0.capabilitySessions = .noop
+            $0.messages = .testValue
+            $0.storageClient = StorageClient(
+                attachments: StorageAttachmentsClient(
+                    snapshot: { _ in nil },
+                    snapshots: { _ in [] },
+                    upsert: { _ in },
+                    delete: { _ in },
+                    deleteMany: { ids in
+                        deletedIDs.withValue { $0 = ids }
+                    }
+                )
+            )
+            $0.textToSpeech = .test()
+        }
+        store.exhaustivity = .off
+
+        await store.send(.conversation(.removeAttachment(attachmentID))) {
+            $0.draftSession.drafts[.existing(conversationID)] = nil
+        }
+
+        await store.finish()
+        XCTAssertEqual(deletedIDs.withValue { $0 }, [attachmentID])
+        XCTAssertNil(store.state.draftSession.drafts[.existing(conversationID)])
     }
 
     func testSendValidatedUsesCurrentDraftAndIgnoresStalePendingSnapshot() async {
@@ -569,9 +785,10 @@ final class ChatRootFeatureDraftSessionTests: XCTestCase {
         }
     }
 
-    func testAttachmentIntakeCompletionUpdatesDraftSessionAndError() async {
+    func testAttachmentIntakeCompletionUpdatesDraftSessionAndShowsAlert() async {
         let attachmentID = UUID()
         let jobID = UUID()
+        let presentedAlerts = LockIsolated<[AlertDescriptor]>([])
         var initialState = ChatRootFeature.State()
         initialState.attachmentIntake.jobs[jobID] = .init(
             owner: .draft(.newConversation),
@@ -580,7 +797,32 @@ final class ChatRootFeatureDraftSessionTests: XCTestCase {
             source: .gallery,
             error: ""
         )
-        let store = makeChatRootFeatureTestStore(initialState: initialState)
+        let store = TestStore(initialState: initialState) {
+            ChatRootFeature()
+        } withDependencies: {
+            $0.date = DateGenerator { Date(timeIntervalSince1970: 0) }
+            $0.chatSettings = .testValue
+            $0.historyPipeline = .unimplemented
+            $0.capabilitySessions = .noop
+            $0.messages = .testValue
+            $0.storageClient = StorageClient(
+                attachments: StorageAttachmentsClient(
+                    snapshot: { _ in nil },
+                    snapshots: { _ in [] },
+                    upsert: { _ in },
+                    delete: { _ in },
+                    deleteMany: { _ in }
+                )
+            )
+            $0.alertClient = AlertClient(
+                present: { descriptor in
+                    presentedAlerts.withValue { $0.append(descriptor) }
+                },
+                dismiss: {}
+            )
+            $0.textToSpeech = .test()
+        }
+        store.exhaustivity = .off
 
         await store.send(
             ._attachmentIntakeCompleted(
@@ -597,8 +839,14 @@ final class ChatRootFeatureDraftSessionTests: XCTestCase {
                 text: "",
                 attachments: [.init(id: attachmentID)]
             )
-            $0.conversation.presentedError = "Some selected photos were skipped because they could not be processed."
         }
+
+        await store.finish()
+
+        let alerts = presentedAlerts.withValue { $0 }
+        XCTAssertEqual(alerts.count, 1)
+        XCTAssertEqual(alerts.first?.title, "Some selected photos were skipped because they could not be processed.")
+        XCTAssertEqual(alerts.first?.message, "Try selecting different photos and try again.")
     }
 
     func testRejectedSendDoesNotClearDraftOrAttachments() async {

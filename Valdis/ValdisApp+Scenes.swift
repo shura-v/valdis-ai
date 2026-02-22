@@ -2,17 +2,35 @@ import SwiftUI
 
 extension RealValdisApp {
     @SceneBuilder @MainActor var body: some Scene {
-        let mainWindowSize: CGSize = .init(width: 748, height: 580)
-        // let mainWindowSize: CGSize = .init(width: 1280, height: 800 - 52) // for screenshots
-        let settingsWindowSize: CGSize = .init(width: 600, height: 580)
-        // let settingsWindowSize: CGSize = .init(width: 1280, height: 800 - 52 - 36) // for screenshots
+        let mainWindowSizing = WindowSizing(
+            min: .init(width: 640, height: 400),
+            ideal: .init(width: 748, height: 580)
+        )
+        let settingsWindowSizing = WindowSizing(
+            min: .init(width: 500, height: 500),
+            ideal: .init(width: 600, height: 680)
+        )
+
+//        let mainWindowSizing = WindowSizing(
+//            min: .init(width: 1280, height: 748),
+//            ideal: .init(width: 1280, height: 748)
+//        )
+//        let settingsWindowSizing = WindowSizing(
+//            min: .init(width: 1280, height: 712),
+//            ideal: .init(width: 1280, height: 712)
+//        )
 
         #if os(macOS)
             Window(appName, id: appIdentifier) {
                 applyAppEnvironment { mainContent }
-                    .frame(minWidth: mainWindowSize.width, minHeight: mainWindowSize.height)
+                    .frame(
+                        minWidth: mainWindowSizing.min.width,
+                        idealWidth: mainWindowSizing.ideal.width,
+                        minHeight: mainWindowSizing.min.height,
+                        idealHeight: mainWindowSizing.ideal.height
+                    )
             }
-            .defaultSize(mainWindowSize)
+            .defaultSize(mainWindowSizing.ideal)
             .windowResizability(.contentMinSize)
             .commands {
                 AboutCommands(appName: appName)
@@ -20,9 +38,14 @@ extension RealValdisApp {
 
             Settings {
                 applyAppEnvironment { settingsContent }
-                    .frame(width: settingsWindowSize.width, height: settingsWindowSize.height)
+                    .frame(
+                        minWidth: settingsWindowSizing.min.width,
+                        idealWidth: settingsWindowSizing.ideal.width,
+                        minHeight: settingsWindowSizing.min.height,
+                        idealHeight: settingsWindowSizing.ideal.height
+                    )
             }
-            .defaultSize(settingsWindowSize)
+            .defaultSize(settingsWindowSizing.ideal)
             .windowResizability(.contentMinSize)
 
             AboutScene(appName: appName, appSettingsStore: appSettingsStore)
@@ -65,4 +88,9 @@ extension RealValdisApp {
             serverSetupStore: serverSetupStore
         )
     }
+}
+
+private struct WindowSizing {
+    let min: CGSize
+    let ideal: CGSize
 }
