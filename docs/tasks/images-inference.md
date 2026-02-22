@@ -92,7 +92,7 @@
 - [x] Переиспользовать существующий message/history sync cursor как единственный источник позиции для attachments sync (без отдельного `attachment_sync_cursor`).
 - [x] Реализовать двусторонний attachments preflight endpoint: клиент отправляет `conversation_id`, текущий history `cursor` и candidate `attachment_ids` из submit snapshot/текущего message-среза; сервер отвечает diff-срезом `upload_attachment_ids` + `download_attachment_ids`.
 - [x] Реализовать ingest image payload на Mac с привязкой к тем же `Attachment` сущностям: upload по `attachment_id`, durable write/upsert, idempotent overwrite на retry, ack-driven flow.
-- [ ] Реализовать обратный канал `Mac -> iPhone` для attachment payload (download/rehydration по `attachment_id`), чтобы клиент мог восстановить локальный бинарь.
+- [x] Реализовать обратный канал `Mac -> iPhone` для attachment payload (download/rehydration по `attachment_id`), чтобы клиент мог восстановить локальный бинарь.
 - [ ] Реализовать orchestration транзакции `iPhone <-> Mac` с жёсткой очередностью:
   `submit snapshot -> preflight diff -> upload missing -> download missing -> history/messages sync -> response.create`.
 - [ ] Зафиксировать и реализовать gating: любой fail на шагах `preflight/upload/download/history` блокирует `response.create`; без auto-fallback/auto-ignore.
@@ -142,57 +142,46 @@
   - `upload_succeeded(attachment_id)`: удалить временный файл attempt-а после атомарного promote в durable path.
   - `upload_failed(attachment_id)`: удалить временный файл failed attempt-а; attachment остаётся `not_synced` для retry.
   - `run_cancelled(conversation_id)`: удалить все временные файлы активного run для этой conversation.
-  - `queue_dropped(conversation_id)` (например, после `ConversationDeleted`): удалить все временные файлы контекста очереди.
+  - `run_dropped(conversation_id)` (например, после `ConversationDeleted`): удалить все временные файлы контекста sync-run.
   - `app_start_recovery`: удалить временные файлы незавершённых attempt-ов, оставшиеся после аварийного завершения процесса.
   - Вне этих событий cleanup не выполняем: нет фонового sweeper, нет cleanup по таймеру, нет cleanup на read-path.
 
-Queue orchestration contract (per conversation):
-- Sync-очередь выносим в отдельный компонент (например, `AttachmentSyncQueue`) вне capability; capability только прокидывает intents/events.
-- Один активный worker на conversation (`single-writer`), параллельные прогоны запрещены.
-- UI не блокируем: новые user intents во время sync складываются в `pendingIntents`.
-- `new user intent` в этом контракте — только:
-  - новый `submit` (text или audio);
-  - `submit edit`.
-- Intake/picker/preview и прочие UI-события не считаются user intent для restart/retry sync.
-- На старте run фиксируем immutable `activeSnapshot`; дальнейшие intents в него не домешиваются.
-- После завершения активного run делаем compaction следующего snapshot:
-  - dedupe по `attachment_id`;
-  - drop `softDeleted`;
-  - drop `acked`;
-  - затем запускаем следующий run, если список не пуст.
-- Queue blocking rule: `stop-the-line`.
-  - Ошибка одного upload блокирует дальнейшее продвижение очереди текущей conversation.
-  - UI показывает CTA `Sync failed, retry?`.
-  - `Retry` и новый user intent эквивалентны: оба запускают тот же restart blocked очереди.
-  - Restart всегда начинается с failed-head (без skip), затем применяем compaction (`dedupe + drop softDeleted + drop acked`).
-  - failed элементы остаются `not_synced`; retry идёт с тем же `attachment_id` (idempotent overwrite на сервере).
-- Attachments не живут отдельным хвостом: это часть единого message-driven sync-плана.
-  - План формируется от owner-сообщений (`Message`) в порядке `attachmentIDs`.
-  - Очередь работает с attachments как с обязательной фазой этого общего плана, а не как с отдельным ad-hoc процессом.
+Simplified sync orchestration contract (per conversation, DB-diff replay):
+- Отдельную sync-очередь не вводим; используем упрощённый orchestration поверх текущего history/message cursor контракта.
+- Один активный sync-run на conversation (`single-writer`), параллельные прогоны запрещены.
+- Каждый run собирает актуальный diff из БД на момент старта (attachments/messages по текущему cursor), без immutable queue snapshot.
+- Если во время run в БД появились новые релевантные записи, выставляем `needsReplay` и после завершения run запускаем следующий прогон.
+- Следующий прогон снова строится из БД (fresh diff), без отдельной compaction/queue-механики.
+- Attachments остаются обязательной фазой общего message-driven sync-плана:
+  - порядок берём из owner `Message.attachmentIDs`;
+  - pipeline: `preflight -> upload/download diff -> history/messages sync`.
+- Blocking rule: `stop-the-line`.
+  - Любая ошибка на шагах `preflight/upload/download/history` останавливает текущий run и блокирует `response.create`.
+  - Возобновление — только явным новым submit/retry (без auto-fallback/auto-ignore).
 
 Sync transaction + inference gate (server-backed):
 - Sync-транзакцию для submit явно стартует клиент.
 - Пока транзакция не завершена на Mac, inference не стартует.
 - После завершения транзакции (`attachments + messages`) Mac запускает стандартный inference flow.
 - Если во время транзакции на Mac добавились новые user-сообщения, это не отменяет submit и не приводит к silent ignore: после `sync complete` выполняем обычный flow на актуальном хвосте user-сообщений и их attachments.
+- Если во время run в БД появились новые локальные записи, после завершения run выполняем replay (новый прогон) и только затем допускаем `response.create`.
 - В рамках однопользовательского сценария не вводим дополнительные user-identity проверки; важен только порядок событий и завершение транзакции.
 - UX-индикатор: пока на Mac активна server sync-транзакция, в верхнем toolbar слева показываем `circular ProgressView` на основном экране чата (detail/main surface), не в sidebar toolbar.
 
 Lifecycle precedence over sync:
 - `ConversationDeleted` для target conversation имеет высший приоритет:
   - немедленно отменяем `active` run;
-  - очищаем `pendingIntents`;
-  - полностью выходим из sync-контекста этой conversation (queue drop).
+  - полностью выходим из sync-контекста этой conversation (run drop).
 - `MessageDeleted` во время sync:
   - связанные attachments помечаем `softDeleted`;
-  - исключаем их из следующего snapshot при compaction.
+  - исключаем их из следующего DB-diff replay snapshot.
 - Если `ack` пришёл после того, как attachment/message отмечен soft-deleted:
   - `ack` считаем технически валидным для завершения transport attempt;
   - attachment не возвращаем в pending/sync-план для этой conversation.
 
 Permanent invariants (никогда не реализуем):
 - Никогда не добавляем отдельный fail-path orchestration/branching для `partialTransfer` и похожих кейсов.
-- Никогда не добавляем дополнительные retry/dedupe/repair механики поверх уже зафиксированного queue/compaction контракта этого документа.
+- Никогда не добавляем дополнительные retry/dedupe/repair механики поверх зафиксированного DB-diff replay контракта этого документа.
 - Никогда не добавляем серверные бизнес-валидации attachment размеров/форматов (это ответственность клиента).
 - Никогда не добавляем silent fallback/noop при ошибках sync/inference attachment-пайплайна.
 

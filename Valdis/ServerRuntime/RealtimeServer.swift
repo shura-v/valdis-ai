@@ -42,6 +42,12 @@ struct RealtimeServer: Sendable {
                 }
                 return try await routes.handleAttachmentUpload(req)
             }
+            group.get(":attachment_id", "download") { req async throws -> Response in
+                guard routes.authorize(request: req) else {
+                    throw Abort(.unauthorized)
+                }
+                return try await routes.handleAttachmentDownload(req)
+            }
         }
 
         app.webSocket("api", "v1", "realtime", maxFrameSize: maxFrameSize) { req, ws in

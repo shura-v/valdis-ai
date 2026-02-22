@@ -334,6 +334,7 @@ extension HistoryClientActor {
         let messages = messages
         let attachmentBinaryResolver = attachmentBinaryResolver
         let attachmentUploadClient = attachmentUploadClient
+        let attachmentDownloadClient = attachmentDownloadClient
         let sessionPolicy = sessionPolicy
         let uuid = uuid
         let logger = logger
@@ -347,6 +348,7 @@ extension HistoryClientActor {
                 messages: messages,
                 attachmentBinaryResolver: attachmentBinaryResolver,
                 attachmentUploadClient: attachmentUploadClient,
+                attachmentDownloadClient: attachmentDownloadClient,
                 sessionPolicy: sessionPolicy,
                 uuid: uuid,
                 logger: logger,
@@ -374,6 +376,7 @@ extension HistoryClientActor {
         messages: MessagesClient,
         attachmentBinaryResolver: AttachmentBinaryResolver,
         attachmentUploadClient: AttachmentUploadClient,
+        attachmentDownloadClient: AttachmentDownloadClient,
         sessionPolicy: SessionPolicy,
         uuid: IdGenerator,
         logger: Logger,
@@ -457,6 +460,45 @@ extension HistoryClientActor {
             } catch {
                 throw SyncError.requestFailed(
                     message: "Failed to upload attachment payload",
+                    details: ["error": String(describing: error)]
+                )
+            }
+        }
+
+        if let provider,
+           preflightResponse.download_attachment_ids.isEmpty == false {
+            logger.info(
+                "attachment_sync_download_started",
+                metadata: [
+                    "conversation_id": .string(conversationID.uuidString.lowercased()),
+                    "download_attachment_count": .stringConvertible(preflightResponse.download_attachment_ids.count)
+                ]
+            )
+
+            do {
+                for attachmentID in preflightResponse.download_attachment_ids {
+                    let ackID = try await attachmentDownloadClient.download(
+                        provider,
+                        conversationID,
+                        attachmentID
+                    )
+                    guard ackID == attachmentID else {
+                        throw SyncError.unexpectedAcknowledgement
+                    }
+                }
+
+                logger.info(
+                    "attachment_sync_download_completed",
+                    metadata: [
+                        "conversation_id": .string(conversationID.uuidString.lowercased()),
+                        "download_attachment_count": .stringConvertible(preflightResponse.download_attachment_ids.count)
+                    ]
+                )
+            } catch let error as SyncError {
+                throw error
+            } catch {
+                throw SyncError.requestFailed(
+                    message: "Failed to download attachment payload",
                     details: ["error": String(describing: error)]
                 )
             }

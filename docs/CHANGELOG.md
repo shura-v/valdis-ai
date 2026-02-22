@@ -1,3 +1,13 @@
+## 2026-02-22 05:12 – Attachment download rehydration for server-backed sync
+- Added server-backed attachment download endpoint on Mac: `GET /api/v1/attachments/:attachment_id/download` with existing realtime auth policy and binary payload response.
+- Added `AttachmentDownloadClient` on iPhone side to fetch missing attachment binaries by `attachment_id`, persist files durably, and upsert `Attachment` snapshots for rehydration.
+- Wired history sync transaction to execute `download_attachment_ids` phase after upload phase and before `history.sync.request`, with strict failure propagation.
+- Fixed conversation binding for downloaded attachments: rehydrated snapshots now persist with current sync `conversationId` (not `uuid_null`).
+- Added/updated tests for download payload route, history download-phase orchestration, and sync parameter propagation.
+- Updated `docs/tasks/images-inference.md`:
+  - marked Mac→iPhone attachment rehydration checkbox as completed;
+  - simplified orchestration spec from explicit queue model to DB-diff replay (`single in-flight run + needsReplay`).
+
 ## 2026-02-22 03:12 – Attachment upload ingest flow for server-backed history sync
 - Added server-backed attachment binary upload path over HTTP (`POST /api/v1/attachments/upload`) with auth reuse, multipart decode, and explicit upload acknowledgement payload by `attachment_id`.
 - Implemented durable image ingest on Mac with upsert to existing `Attachment` entities, idempotent overwrite behavior on retries, and atomic promote of uploaded files into attachments storage.
