@@ -18,6 +18,10 @@ extension ServerBackedMessageFacet {
             ),
             source: "message_created_event"
         )
+        await hydrateAttachmentsIfNeeded(
+            conversationID: event.conversationID,
+            attachmentIDs: event.message.attachment_ids
+        )
     }
 
     internal func handleMessageUpdated(_ event: ConversationItemUpdatedEvent) async {
