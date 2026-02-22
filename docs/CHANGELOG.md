@@ -1,3 +1,7 @@
+## 2026-02-22 14:35 – Single-path image context contract for server-backed inference
+- Clarified Phase 3 contract in `docs/tasks/images-inference.md`: server-backed (`iPhone -> Mac`) inference does not build a separate image-context path.
+- Fixed checklist wording to explicit single-path behavior: realtime `response.create` / `items.create` on Mac always execute via `LocalMessageFacet.startResponse`, so image context is assembled only by the local inference pipeline.
+
 ## 2026-02-22 14:20 – Attachment trigger policy for server-backed message events
 - Enforced trigger policy for attachment sync paths:
   - `iPhone -> Mac` upload remains strictly inside submit/history-sync transaction (`preflight -> upload/download -> history.sync`),
