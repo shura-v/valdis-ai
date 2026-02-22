@@ -1,3 +1,10 @@
+## 2026-02-22 19:18 – Attachment upload conversation binding
+- Extended attachment upload REST contract to include `conversation_id` in multipart payload (`conversation_id`, `attachment_id`, `file`).
+- Wired `HistoryClient` upload path to pass `conversationID` for each uploaded attachment during preflight sync.
+- Updated server ingest path to persist uploaded attachments with explicit `conversationId` from request, so Mac UI resolves previews in active conversation scope.
+- Added strict conflict handling for retry/overwrite across conversations: server rejects upload when existing attachment belongs to another conversation.
+- Updated coverage in `RealtimeRoutesTests` and `HistoryClientStateTests` for the new upload contract and conversation propagation.
+
 ## 2026-02-22 18:19 – WS AppError ingest from ErrorEvent
 - Added stable-code parser `AppErrorCode(stableCode:)` to restore typed `AppErrorCode` from realtime payload metadata.
 - Added `RealtimeErrorPayload.appError` ingest path that reconstructs `AppError` from `app_error_code`/`app_error_context` and preserves full machine-readable `details`.

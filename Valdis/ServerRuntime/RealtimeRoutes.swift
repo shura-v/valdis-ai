@@ -134,6 +134,7 @@ final class RealtimeRoutes: @unchecked Sendable {
     }
 
     struct AttachmentUploadMultipartForm: Content {
+        var conversation_id: UUID
         var attachment_id: UUID
         var file: File
     }
@@ -184,6 +185,7 @@ final class RealtimeRoutes: @unchecked Sendable {
             throw Abort(.badRequest, reason: "Attachment payload is empty.")
         }
         return try await ingestAttachmentUpload(
+            conversationID: payload.conversation_id,
             attachmentID: attachmentID,
             bytes: bytes,
             providedMimeType: payload.file.contentType?.description
@@ -229,11 +231,20 @@ final class RealtimeRoutes: @unchecked Sendable {
     }
 
     func ingestAttachmentUpload(
+        conversationID: UUID,
         attachmentID: UUID,
         bytes: Data,
         providedMimeType: String?
     ) async throws -> AttachmentUploadAckPayload {
         let existing = try await storage.attachments.snapshot(attachmentID)
+        if let existing,
+           existing.conversationId != IdGenerator.null,
+           existing.conversationId != conversationID {
+            throw Abort(
+                .conflict,
+                reason: "Attachment belongs to another conversation."
+            )
+        }
         let rootURL = AttachmentFileCleanup.attachmentsRootURL(createIfMissing: true)
         guard let rootURL else {
             throw Abort(.internalServerError, reason: "Attachments root is unavailable.")
@@ -265,7 +276,7 @@ final class RealtimeRoutes: @unchecked Sendable {
 
         let snapshot = AttachmentSnapshot(
             id: attachmentID,
-            conversationId: existing?.conversationId ?? IdGenerator.null,
+            conversationId: conversationID,
             kind: .image,
             mimeType: normalizedMime,
             width: inferred.width,
