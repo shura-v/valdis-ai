@@ -1,3 +1,7 @@
+## 2026-02-23 00:46 – Images Phase 7 status sync
+- Marked Phase 7 (`Inference and server-backed parity`) as completed in `docs/tasks/images.md`.
+- Updated `docs/tasks/images-inference.md` status to `завершено` to reflect completed checklist.
+
 ## 2026-02-23 00:40 – Split ServerBackedMessageFacet tests by scope
 - Split `ServerBackedMessageFacetTests.swift` into focused files: `+Submission`, `+PromotionAndAttachments`, `+FailuresAndEvents`, and extracted shared fixtures/recorders into `+Support`.
 - Renamed local support helpers with `ServerBackedFacet...` prefix to avoid cross-suite symbol collisions in the test target.

@@ -1,6 +1,6 @@
 # Images inference
 
-Статус: активный план (отдельно от intake/preview задачи).
+Статус: завершено.
 
 ## Scope and intent
 
