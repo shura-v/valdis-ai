@@ -1164,6 +1164,265 @@ final class ChatRootFeatureDraftSessionTests: XCTestCase {
         }
     }
 
+    func testIntakeFailureReboundToSendOwnerKeepsQueuedAttachmentsAndMarksReady() async {
+        let existingAttachmentID = UUID()
+        let sendRequestID = UUID()
+        let intakeJobID = UUID()
+
+        var initialState = ChatRootFeature.State()
+        initialState.conversation.presentedError = "existing error"
+        initialState.draftSession.sendWorkQueue = [
+            .init(
+                id: sendRequestID,
+                draftKey: .newConversation,
+                attachmentIDs: [existingAttachmentID],
+                reboundIntakeJobIDs: [intakeJobID],
+                shouldClearNewDraftOnAccept: false,
+                phase: .collecting
+            )
+        ]
+        initialState.attachmentIntake.jobs[intakeJobID] = .init(
+            owner: .sendOwner(sendRequestID),
+            conversationIdAtStart: nil,
+            phase: .running,
+            source: .gallery,
+            error: ""
+        )
+
+        let store = makeChatRootFeatureTestStore(initialState: initialState)
+
+        await store.send(
+            ._attachmentIntakeCompleted(
+                .init(
+                    source: .gallery,
+                    added: [],
+                    skippedCount: 1,
+                    jobId: intakeJobID
+                )
+            )
+        ) {
+            $0.attachmentIntake.jobs[intakeJobID] = nil
+            $0.draftSession.sendWorkQueue = [
+                .init(
+                    id: sendRequestID,
+                    draftKey: .newConversation,
+                    attachmentIDs: [existingAttachmentID],
+                    reboundIntakeJobIDs: [],
+                    shouldClearNewDraftOnAccept: false,
+                    phase: .readyToSubmit
+                )
+            ]
+            $0.conversation.presentedError = "existing error"
+        }
+    }
+
+    func testMultipleSendWorkItemsProcessReboundJobsWithoutCrossMutation() async {
+        let sendRequestA = UUID()
+        let sendRequestB = UUID()
+        let attachmentA0 = UUID()
+        let attachmentB0 = UUID()
+        let attachmentA1 = UUID()
+        let attachmentA2 = UUID()
+        let intakeA1 = UUID()
+        let intakeA2 = UUID()
+        let intakeB1 = UUID()
+
+        var initialState = ChatRootFeature.State()
+        initialState.draftSession.sendWorkQueue = [
+            .init(
+                id: sendRequestA,
+                draftKey: .newConversation,
+                attachmentIDs: [attachmentA0],
+                reboundIntakeJobIDs: [intakeA1, intakeA2],
+                shouldClearNewDraftOnAccept: false,
+                phase: .collecting
+            ),
+            .init(
+                id: sendRequestB,
+                draftKey: .newConversation,
+                attachmentIDs: [attachmentB0],
+                reboundIntakeJobIDs: [intakeB1],
+                shouldClearNewDraftOnAccept: false,
+                phase: .collecting
+            )
+        ]
+        initialState.attachmentIntake.jobs[intakeA1] = .init(
+            owner: .sendOwner(sendRequestA),
+            conversationIdAtStart: nil,
+            phase: .running,
+            source: .gallery,
+            error: ""
+        )
+        initialState.attachmentIntake.jobs[intakeA2] = .init(
+            owner: .sendOwner(sendRequestA),
+            conversationIdAtStart: nil,
+            phase: .running,
+            source: .gallery,
+            error: ""
+        )
+        initialState.attachmentIntake.jobs[intakeB1] = .init(
+            owner: .sendOwner(sendRequestB),
+            conversationIdAtStart: nil,
+            phase: .running,
+            source: .gallery,
+            error: ""
+        )
+
+        let store = makeChatRootFeatureTestStore(initialState: initialState)
+
+        await store.send(
+            ._attachmentIntakeCompleted(
+                .init(
+                    source: .gallery,
+                    added: [.init(id: attachmentA1)],
+                    skippedCount: 0,
+                    jobId: intakeA1
+                )
+            )
+        ) {
+            $0.attachmentIntake.jobs[intakeA1] = nil
+            $0.draftSession.sendWorkQueue = [
+                .init(
+                    id: sendRequestA,
+                    draftKey: .newConversation,
+                    attachmentIDs: [attachmentA0, attachmentA1],
+                    reboundIntakeJobIDs: [intakeA2],
+                    shouldClearNewDraftOnAccept: false,
+                    phase: .collecting
+                ),
+                .init(
+                    id: sendRequestB,
+                    draftKey: .newConversation,
+                    attachmentIDs: [attachmentB0],
+                    reboundIntakeJobIDs: [intakeB1],
+                    shouldClearNewDraftOnAccept: false,
+                    phase: .collecting
+                )
+            ]
+            $0.conversation.presentedError = nil
+        }
+
+        await store.send(
+            ._attachmentIntakeCompleted(
+                .init(
+                    source: .gallery,
+                    added: [],
+                    skippedCount: 1,
+                    jobId: intakeB1
+                )
+            )
+        ) {
+            $0.attachmentIntake.jobs[intakeB1] = nil
+            $0.draftSession.sendWorkQueue = [
+                .init(
+                    id: sendRequestA,
+                    draftKey: .newConversation,
+                    attachmentIDs: [attachmentA0, attachmentA1],
+                    reboundIntakeJobIDs: [intakeA2],
+                    shouldClearNewDraftOnAccept: false,
+                    phase: .collecting
+                ),
+                .init(
+                    id: sendRequestB,
+                    draftKey: .newConversation,
+                    attachmentIDs: [attachmentB0],
+                    reboundIntakeJobIDs: [],
+                    shouldClearNewDraftOnAccept: false,
+                    phase: .readyToSubmit
+                )
+            ]
+        }
+
+        await store.send(
+            ._attachmentIntakeCompleted(
+                .init(
+                    source: .gallery,
+                    added: [.init(id: attachmentA2)],
+                    skippedCount: 0,
+                    jobId: intakeA2
+                )
+            )
+        ) {
+            $0.attachmentIntake.jobs[intakeA2] = nil
+            $0.draftSession.sendWorkQueue = [
+                .init(
+                    id: sendRequestA,
+                    draftKey: .newConversation,
+                    attachmentIDs: [attachmentA0, attachmentA1, attachmentA2],
+                    reboundIntakeJobIDs: [],
+                    shouldClearNewDraftOnAccept: false,
+                    phase: .readyToSubmit
+                ),
+                .init(
+                    id: sendRequestB,
+                    draftKey: .newConversation,
+                    attachmentIDs: [attachmentB0],
+                    reboundIntakeJobIDs: [],
+                    shouldClearNewDraftOnAccept: false,
+                    phase: .readyToSubmit
+                )
+            ]
+            $0.conversation.presentedError = nil
+        }
+    }
+
+    func testHistorySyncFailureDoesNotConsumeQueuedSendCleanup() async {
+        let conversationID = UUID()
+        let sendRequestID = UUID()
+        let attachmentID = UUID()
+        let deletedIDs = LockIsolated<[UUID]>([])
+
+        var initialState = ChatRootFeature.State()
+        initialState.conversation.activeConversationId = conversationID
+        initialState.draftSession.sendWorkQueue = [
+            .init(
+                id: sendRequestID,
+                draftKey: .existing(conversationID),
+                attachmentIDs: [attachmentID],
+                reboundIntakeJobIDs: [],
+                shouldClearNewDraftOnAccept: false,
+                phase: .readyToSubmit
+            )
+        ]
+
+        let store = TestStore(initialState: initialState) {
+            ChatRootFeature()
+        } withDependencies: {
+            $0.date = DateGenerator { Date(timeIntervalSince1970: 0) }
+            $0.chatSettings = .testValue
+            $0.historyPipeline = .unimplemented
+            $0.capabilitySessions = .noop
+            $0.messages = .testValue
+            $0.textToSpeech = .test()
+            $0.storageClient = StorageClient(
+                attachments: StorageAttachmentsClient(
+                    snapshot: { _ in nil },
+                    snapshots: { _ in [] },
+                    upsert: { _ in },
+                    delete: { _ in },
+                    deleteMany: { ids in
+                        deletedIDs.withValue { $0 = ids }
+                    }
+                )
+            )
+        }
+        store.exhaustivity = .off
+
+        await store.send(
+            .conversation(
+                ._historySyncFinished(
+                    conversationID,
+                    .failed(.init(message: "sync failed"))
+                )
+            )
+        )
+
+        await store.finish()
+        XCTAssertEqual(deletedIDs.withValue { $0 }, [])
+        XCTAssertEqual(store.state.draftSession.sendWorkQueue.count, 1)
+        XCTAssertEqual(store.state.draftSession.sendWorkQueue.first?.attachmentIDs, [attachmentID])
+    }
+
     func testBeginEditDoesNotMutateDraftWhenEditSubmissionInFlight() async {
         let conversationID = UUID()
         let currentAttachmentID = UUID()

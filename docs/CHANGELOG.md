@@ -1,3 +1,14 @@
+## 2026-02-23 00:12 – Remaining images-inference regressions and overlap coverage
+- Added overlap fail-path coverage in `ChatRootFeatureDraftSessionTests`:
+  - `send` during intake with intake failure keeps queued attachments and transitions rebound send work to `readyToSubmit`,
+  - multi-`SendWorkItem` + rebound intake jobs preserve per-item attachment ordering and avoid cross-mutation,
+  - history-sync failure does not consume queued send cleanup or auto-delete queued attachments.
+- Added server response gating regression in `ChatConversationFeatureHistoryTests`: failed `history sync` does not trigger hidden fallback (`submitItemsCreate`/`resumeResponse` stay uncalled).
+- Added `HistoryClientStateTests` fail-path regressions for sync transaction gating:
+  - preflight failure stops flow before `history.sync.request`,
+  - upload failure stops flow before `history.sync.request` (no hidden fallback to inference path).
+- Updated `docs/tasks/images-inference.md` to mark remaining Phase 5/6 checkboxes complete and refresh integration wording to split e2e coverage (transfer sync path + response resume path).
+
 ## 2026-02-22 22:29 – Attachment sync hardening and image payload pass-through
 - Added attachment hydration on `conversation.item.updated` in `ServerBackedMessageFacet`, so updated `attachment_ids` trigger missing-binary rehydration the same way as create events.
 - Hardened server attachment preflight in `RealtimeRoutes`:
