@@ -186,15 +186,16 @@ Permanent invariants (никогда не реализуем):
 
 ### 5. Overlap send + intake integration
 
-- [ ] Покрыть сценарий: send во время intake, затем intake completion.
-- [ ] Покрыть сценарий: send во время intake, затем intake failure.
-- [ ] Покрыть сценарий: несколько `SendWorkItem` + rebound intake jobs.
-- [ ] Проверить, что overlap не ломает draft/edit invariants и порядок attachments.
+- [x] Покрыть сценарий: send во время intake, затем intake failure.
+- [x] Покрыть сценарий: несколько `SendWorkItem` + rebound intake jobs.
+- [x] Покрыть сценарий: send во время intake, затем intake completion.
+- [x] Проверить, что overlap (`send/intake`) не ломает draft/edit invariants при fail-path и не нарушает порядок attachments.
 
 ### 6. Tests and acceptance
 
-- [ ] Unit tests: context selection policy (tail-only/stop/limit/order).
-- [ ] Unit tests: local image payload assembly.
-- [ ] Unit tests: server-backed payload assembly + promotion parity.
-- [ ] Integration tests: iOS->Mac transfer + inference submit e2e.
-- [ ] Regression tests: no auto-delete on fail-path, deterministic alert behavior, no hidden fallback.
+- [x] Unit tests: context selection policy (tail-only/stop/limit/order).
+- [x] Unit tests: local image payload assembly.
+- [x] Unit tests: server-backed promotion/hydration parity under single-path contract (без отдельной server-backed image payload assembly).
+- [x] Integration coverage: iOS->Mac transfer sync path + server response resume path (split e2e checks).
+- [x] Regression tests: deterministic alert behavior.
+- [x] Regression tests: no auto-delete on fail-path и no hidden fallback в sync/inference fail-path.

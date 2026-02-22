@@ -61,6 +61,83 @@ final class ChatConversationFeatureHistoryTests: XCTestCase {
         await store.finish()
     }
 
+    func testHistoryFailureDoesNotTriggerServerResponseFallback() async {
+        let conversationID = UUID()
+        let provider = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .serverBacked,
+            label: "Server",
+            baseURL: "https://example.com"
+        )
+        let sessionState = SessionState(
+            capability: .llm,
+            provider: provider,
+            phase: .connected,
+            failure: nil
+        )
+        let submitExpectation = expectation(description: "submit should not be called")
+        submitExpectation.isInverted = true
+        let resumeExpectation = expectation(description: "resume should not be called")
+        resumeExpectation.isInverted = true
+
+        let selectionClient = ChatSelectionClient(
+            llmSelection: { nil },
+            llmProvider: { provider },
+            llmContext: { LlmSelectionContext(selection: nil, provider: provider) }
+        )
+
+        let serverFacet = ServerBackedMessageFacetClient(
+            stage: { _ in },
+            submitItemsCreate: { request in
+                submitExpectation.fulfill()
+                return ServerBackedMessageSubmitResult(messageIDs: request.items.map(\.id))
+            },
+            edit: { _ in },
+            resumeResponse: { _ in
+                resumeExpectation.fulfill()
+            },
+            cancelActiveInference: { _ in },
+            handleMessageCreated: { _ in },
+            handleMessageUpdated: { _ in },
+            handleConversationCreated: { _ in },
+            handleConversationUpdated: { _ in },
+            handleConversationDeleted: { _ in }
+        )
+
+        let store = TestStore(
+            initialState: ChatConversationFeature.State(
+                activeConversationId: conversationID,
+                isSessionConnected: true,
+                shouldCreateServerResponseAfterHistorySync: true,
+                historyPhase: .syncing,
+                sessionState: sessionState
+            )
+        ) {
+            ChatConversationFeature()
+        } withDependencies: {
+            $0.history = .noop
+            $0.historySyncStateClient = HistorySyncStateClientStub()
+            $0.chatSettings = .testValue
+            $0.chatSelection = selectionClient
+            $0.localMessageFacet = .testValue
+            $0.serverBackedMessageFacet = serverFacet
+            $0.messages = .testValue
+            $0.conversations = .testValue
+        }
+
+        await store.send(._historySyncFinished(conversationID, .failed(.init(message: "history sync failed")))) {
+            $0.isSending = false
+            $0.shouldCreateServerResponseAfterHistorySync = false
+            $0.presentedError = "history sync failed"
+            $0.historyPhase = .failed("history sync failed")
+            $0.isFlushInFlight = false
+        }
+
+        await fulfillment(of: [submitExpectation, resumeExpectation], timeout: 0.2)
+        await store.finish()
+    }
+
     func testSessionConnectedDoesNotTriggerDuplicateHistorySync() async {
         let conversationID = UUID()
         let historySyncCount = LockIsolated(0)
