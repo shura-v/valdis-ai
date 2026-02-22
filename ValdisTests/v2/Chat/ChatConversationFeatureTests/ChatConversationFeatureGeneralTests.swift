@@ -389,9 +389,7 @@ private func makeEmptyStorageClient() -> StorageClient {
         installables: .unimplemented,
         conversations: .unimplemented,
         tempHistory: StorageTempHistoryClient(
-            createConversation: { _ in },
             createMessage: { _ in },
-            promoteConversation: { _, _ in },
             promoteMessage: { _, _ in
                 MessagePromotionResult(
                     promotedMessageIDs: [],
@@ -402,9 +400,7 @@ private func makeEmptyStorageClient() -> StorageClient {
             hasPendingMessages: { _ in false },
             pendingMessages: { _ in [] },
             markMessagesAcknowledged: { _ in },
-            deleteConversation: { _ in },
             deleteMessage: { _ in },
-            conversationSnapshot: { _ in nil }
         ),
         lastResource: .unimplemented
     )

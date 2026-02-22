@@ -79,7 +79,7 @@ final actor ServerBackedLlmCapability: LlmCapability {
     private let uuidProvider: @Sendable () -> UUID
     private let logger: Logger
     private let provisioning: ModelProvisioning?
-    private let conversations: LlmConversationsFacet?
+    private let conversationsFacetRef: LlmConversationsFacet?
 
     private var responseCommands: [UUID: UUID] = [:]
     private var modelContinuations: [UUID: CheckedContinuation<[LlmModel], Error>] = [:]
@@ -91,6 +91,7 @@ final actor ServerBackedLlmCapability: LlmCapability {
     init(
         snapshot: ProviderSnapshot,
         transport: any TransportConnection,
+        conversationsClient: ConversationsClient,
         policy: SessionPolicy = SessionPolicy(),
         dateProvider: @escaping @Sendable () -> Date = Date.init,
         uuidProvider: @escaping @Sendable () -> UUID = UUID.init,
@@ -104,9 +105,11 @@ final actor ServerBackedLlmCapability: LlmCapability {
         self.transport = transport
 
         provisioning = nil
-        conversations = ServerBackedConversationsFacet(
+        conversationsFacetRef = ServerBackedConversationsFacet(
             snapshot: snapshot,
             transport: transport,
+            conversations: conversationsClient,
+            dateProvider: dateProvider,
             uuidProvider: uuidProvider,
             logger: logger
         )
@@ -117,7 +120,7 @@ final actor ServerBackedLlmCapability: LlmCapability {
     }
 
     nonisolated var modelProvisioning: ModelProvisioning? { provisioning }
-    nonisolated var conversationsFacet: LlmConversationsFacet? { conversations }
+    nonisolated var conversationsFacet: LlmConversationsFacet? { conversationsFacetRef }
 
     nonisolated func listModels(_ request: LlmModelListRequest) async throws -> [LlmModel] {
         try await performListModels(request)

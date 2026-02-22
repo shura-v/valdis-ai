@@ -6,6 +6,7 @@ struct ChatMessageRowView: View {
     let isSpeaking: Bool
     let onToggleSpeech: (() -> Void)?
     let onEdit: (() -> Void)?
+    let isEditEnabled: Bool
     let isLast: Bool
 
     private let userMessageMaxHeight: CGFloat = 400
@@ -120,7 +121,7 @@ struct ChatMessageRowView: View {
                                     Label("Copy", systemImage: "doc.on.doc")
                                 }
 
-                                if let onEdit {
+                                if isEditEnabled, let onEdit {
                                     Button {
                                         onEdit()
                                     } label: {
@@ -231,7 +232,7 @@ extension ChatMessageRowView {
 
     @ViewBuilder
     fileprivate var editButton: some View {
-        if let onEdit, message.role == .user {
+        if isEditEnabled, let onEdit, message.role == .user {
             toolbarButton(
                 systemName: "pencil",
                 help: "Edit message",

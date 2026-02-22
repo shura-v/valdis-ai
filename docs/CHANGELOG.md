@@ -1,7 +1,136 @@
+## 2026-02-18 12:54 – Edit attachment payload flow without transient reducer state
+- Removed transient `pendingEditAttachmentIDs` state from `ChatConversationFeature`.
+- Migrated edit submit/validation actions to carry attachment IDs in payloads (`submitEdit(text:attachmentIDs:)` and `_editValidated(text:attachmentIDs:)`).
+- Updated composer edit submit wiring to pass current draft attachment IDs directly.
+- Updated root/edit tests to assert the new payload-driven contract and removed expectations tied to the deleted transient field.
+
+## 2026-02-18 05:32 – Validation-time draft freeze and edit snapshot key fix
+- Fixed edit submit snapshot sourcing in root reducer to always read the editing conversation draft (`editingMessage.conversationId`) instead of the active draft.
+- Added validation-time draft mutation lock (`sendValidationState == .validating` or `editSubmissionPhase == .validating`) and enforced it in root reducer for text/attachment draft mutations.
+- Disabled composer draft-mutating UI actions during validation (text input, attach actions, send buttons), while keeping non-send audio controls unaffected.
+- Guarded async intake completion entry points (gallery/file/camera) against post-validation enqueue races.
+- Added regression tests to assert draft mutation freeze during validation and correct edit snapshot/cleanup behavior after conversation switch.
+
+## 2026-02-18 02:26 – Edit attachment persistence and schema consolidation
+- Fixed edit flow to persist attachment IDs end-to-end (UI begin-edit payload, root snapshot, local/server-backed edit requests, realtime update event payload).
+- Added compatibility decoding for `conversation.item.update.request` attachment IDs when older payloads omit the field.
+- Updated local edit persistence to write attachment IDs alongside edited text.
+- Expanded edit-related tests to assert attachment propagation and updated begin-edit action signatures.
+- Removed redundant `AppSchemaV4` and `V3 -> V4` migration stage; schema chain is now `V1 -> V2 -> V3`.
+- Updated legacy reset-history comment to remove outdated `V4` reference.
+
+## 2026-02-18 02:08 – Switch-conversation edit/intake lifecycle coverage
+- Added regression coverage for intake completion after conversation switch to ensure results apply to the initiating draft key.
+- Confirmed cross-conversation edit submit/cancel routing invariants with targeted edit and draft-session tests.
+- Marked Phase 5 checklist item complete in `docs/tasks/images.md`:
+  - `Проверить сценарии switch conversation во время edit/intake`
+
+## 2026-02-18 02:02 – Draft/edit cancel cleanup split
+- Split attachment cleanup semantics for cancel paths in `ChatRootFeature`:
+  - new draft cancel deletes all added attachments
+  - edit cancel deletes only attachments outside the initial edit baseline
+- Added targeted draft-session tests for both cancel flows, including `markedDeleted` coverage.
+- Marked Phase 5 checklist items complete in `docs/tasks/images.md`:
+  - `New draft cancel: delete all added`
+  - `Edit cancel: delete only (current - initial)`
+
+## 2026-02-18 01:46 – TempConversation runtime removal and migration-only fallback
+- Removed runtime `TempConversation` paths from storage clients/facets/repos; durable `Conversation` is now the only conversation runtime source.
+- Deleted `TempConversationRepo` and removed conversation-level temp-history API surface (`create/promote/delete/snapshot` for temp conversations).
+- Simplified history sync mutations by dropping `promoteConversation` and keeping message-level temp promotion only.
+- Kept `TempConversation` as migration-only model, marked deprecated, and removed `TempConversationSnapshot`.
+- Added custom migration backfill/cleanup (`AppSchemaV2 -> AppSchemaV3`) to merge legacy `TempConversation` rows into durable conversations and delete temp rows.
+- Kept legacy `resetHistory` cleanup for `TempConversation` as a safety guard while the model remains in schema.
+- Updated affected tests and test storage schema to remove runtime dependence on `TempConversation`.
+
+## 2026-02-18 01:08 – Cross-conversation edit lifecycle hardening
+- Replaced edit submit in-flight booleans with `editSubmissionPhase` to keep edit enablement deterministic (`idle`/`validating`/`requestInFlight`).
+- Fixed async edit validation handoff to dispatch by persisted `editingMessage` target, so edit submit is not dropped after conversation switch.
+- Routed root `cancelEdit` cleanup to the original edit conversation draft key instead of `activeDraftKey`, preventing wrong-draft mutation/attachment cleanup.
+- Added pencil indicator wiring for conversations containing the active edit target.
+- Expanded reducer tests for cross-conversation edit submit/cancel races and draft isolation invariants.
+
+## 2026-02-17 15:57 – Attachment ownership simplification and deletion invariant
+- Replaced `DraftAttachment` naming with `Attachment` across model, storage client, repo, file cleanup, and related file names.
+- Unified persisted ownership around `messageId` (`uuid_null` means draft) and removed separate owner-kind semantics.
+- Removed `Attachment.orderIndex`; order is now owned by `ComposerDraft`/message-level refs instead of attachment rows.
+- Enforced deletion invariant in chat root flows: no automatic attachment deletion on send/session/inference failures; deletion remains on explicit owner/user remove paths.
+- Temporarily disabled message-edit entry in UI until attachment-aware edit flow is defined.
+
+## 2026-02-17 07:35 – Move attachment intake orchestration to ChatRoot child reducer
+- Added `ChatRootFeature.AttachmentIntakeFeature` as a shared child reducer for attachment picker presentation and intake in-flight lifecycle.
+- Rewired `ChatComposerTCARenderer` to use separate stores: conversation state for draft/edit and root intake state for camera/gallery/file flows.
+- Kept `ChatConversationFeature` focused on intake processing and draft persistence by removing picker/in-flight UI orchestration state/actions.
+- Updated chat conversation tests accordingly and marked the Phase 2.5 orchestration checkbox in `docs/tasks/images.md`.
+
+## 2026-02-16 22:44 – Prevent overlapping attachment intake
+- Added `isAttachmentIntakeInFlight` to chat conversation state to serialize media intake operations.
+- Blocked gallery/camera/file intake actions while an intake effect is running, preventing duplicate `orderIndex` assignment on overlapping imports.
+- Disabled media action buttons in `ChatComposerView` during intake to keep UI behavior aligned with reducer guards.
+- Added/updated chat conversation attachment tests for in-flight intake transitions and overlap rejection.
+
+## 2026-02-16 22:31 – Conversation switch edit-cancel parity fixes
+- Treated conversation switch as `cancelEdit` semantics so edit draft attachments are now restored/cleaned consistently instead of being dropped on direct state reset.
+- Added shared reducer helper for edit-cancel attachment cleanup to keep `.cancelEdit` and `.setActiveConversation` behavior aligned.
+- Cleared stale intake warnings after a fully successful attachment intake retry.
+- Added regression tests for conversation-switch cleanup and stale error reset after successful intake.
+
+## 2026-02-16 22:15 – Centralized draft attachment file cleanup
+- Added a shared draft-attachment cleanup helper and routed storage deletion through a single `deleteManyWithFiles` path.
+- Fixed edit cancel cleanup to remove attachments added during edit (not only backup refs), preventing orphaned rows/files.
+- Removed premature draft clearing in validated edit flow so attachment cleanup can run on cancel path deterministically.
+- Updated `--reset-history` cleanup to remove draft attachment files from `Application Support/Attachments` alongside SwiftData rows.
+
+## 2026-02-16 22:05 – Edit cleanup and gallery skipped-count fixes
+- Fixed edit completion cleanup: when canceling edit without draft restore, backup draft attachments are now hard-deleted from storage/files to avoid orphans.
+- Fixed gallery ingestion reporting to preserve partial load failures (`skippedCount`) even when some selected photos load successfully.
+- Unified gallery intake path by carrying pre-load skipped count through reducer and intake processing.
+- Added regression tests for no-restore edit cleanup and gallery partial-failure warning behavior.
+
+## 2026-02-16 21:51 – Attachment intake review follow-up
+- Fixed async intake routing to apply completion into the initiating composer draft key instead of the current active draft.
+- Added draft attachment cleanup on send so persisted rows/files are deleted when the draft is cleared.
+- Added explicit gallery all-fail handling to surface a user-facing error when selected items cannot be loaded.
+- Added regression tests for draft-key-bound intake completion and gallery all-fail error reporting.
+
+## 2026-02-16 21:42 – Attachment intake phase 2 and review fixes
+- Wired gallery, file importer, and iOS camera results into `ChatConversationFeature` intake actions.
+- Added intake processing that decodes image payloads, writes attachment files to `Application Support/Attachments`, and persists `Attachment` rows while keeping only refs in draft state.
+- Added user-facing images-only validation for file attach and partial-accept handling for mixed/invalid selections.
+- Fixed draft attachment cleanup on remove/clear by deleting persisted rows and corresponding files to avoid orphans.
+- Optimized draft attachment batch repo operations to avoid full-table fetch-and-filter scans.
+- Added/updated chat conversation tests for intake and attachment draft flows, and marked Phase 2 checklist items complete.
+
+## 2026-02-16 21:27 – Draft attachment persistence phase 1
+- Added persisted `Attachment` model and repository scaffolding, including schema migration to `AppSchemaV3`.
+- Extended composer drafts with attachment references and added reducer actions for add/remove/clear draft attachments.
+- Updated edit draft backup/cancel invariants to preserve and restore draft attachments correctly.
+- Added chat conversation edit tests for the new draft attachment contract.
+- Marked Phase 1 checklist items as completed in `docs/tasks/images.md`.
+
+## 2026-02-16 19:02 – Picker selection limits for image attachments
+- Added gallery pre-selection cap via `PhotosPicker.maxSelectionCount`.
+- Added file picker post-selection cap by trimming selected URLs to the configured attachment limit.
+- Unified both flows under a shared attachment selection limit constant in composer renderer.
+
+## 2026-02-16 18:33 – Composer draft model refactor
+- Replaced string-only draft storage with `ComposerDraft` in `ChatConversationFeature` state while preserving current text behavior.
+- Migrated edit draft backup from `String` to `ComposerDraft` to keep edit/cancel flow consistent with the new draft model.
+- Updated chat conversation edit tests to validate the new draft type contract.
+
 ## 2026-02-16 15:31 – Chat control icon contrast hotfix
 - Fixed icon contrast in light theme for chat control buttons by switching circular button defaults to theme-aware foreground colors.
 - Kept key avatar-surface controls readable by explicitly preserving white icons where needed.
 - Prepared release version bump to `1.2.3`.
+
+## 2026-02-16 15:18 – Composer attachment icon contrast fix
+- Updated `RectangleButtonStyle` icon color to `.primary` so media action icons stay visible in light theme.
+
+## 2026-02-16 14:53 – Images task planning update
+- Expanded `docs/tasks/images.md` from placeholder to an agreed plan with data model invariants for `Attachment`-only storage.
+- Documented normalization and deletion contracts (`Message` soft delete + `Attachment` hard delete with cleanup guarantees).
+- Switched implementation order to UI-first and fixed picker direction to modern APIs (`PhotosPicker` + `fileImporter`) without `PHPickerViewController`/`spatialMedia`.
+- Added planning headers for limits research, server-backed sync, drag-and-drop, and copy/paste sources.
 
 ## 2026-02-16 01:32 – Image support research docs
 - Added `docs/research/images.md` with provider/API image-input support matrix and Valdis integration notes.
@@ -1954,6 +2083,13 @@
 ## 2025-11-07 08:05 – Selection gate multi-window fixes
 - Selection gate now tracks how many windows/scenes are visible so multi-window setups (macOS/iPadOS) keep `SelectionClient` observing even if one scene closes.
 - Bootstrap failures no longer block the UI: we log the error, mark the gate as ready, and let users continue while observation retries in the background.
+
+## 2026-02-17 22:27 – Images: attachment lifecycle and queue alignment
+- Перевели attachment lifecycle на модель без ownership в `Attachment`: owner-контекст теперь задаётся переносом `attachmentIds` между draft/temp/durable сообщениями.
+- Убрали runtime-зависимость от `TempConversation` в server-backed flow и выровняли создание conversation с durable-путём.
+- Зафиксировали правила cleanup: без auto-delete на fail-path, с lifecycle-удалением только по cancel/finish/delete owner.
+- Исправили race в send-пайплайне: staging/cleanup attachment ids теперь берутся из актуального draft в `._sendTextValidated`, а не из раннего snapshot на `sendText`.
+- Добавили/обновили покрытие для ChatRoot draft session и server-backed promotion/queue сценариев.
 
 ## 2025-11-07 07:33 – Stage F cleanup checklist
 - Audited chat, history, keep-alive, realtime, and inference surfaces to ensure they run purely through `CapabilitySessionsClient`/`InferenceSessionsClient`, with no remaining `ProviderDescriptor`/`SelectionContext` adapters in the code paths.

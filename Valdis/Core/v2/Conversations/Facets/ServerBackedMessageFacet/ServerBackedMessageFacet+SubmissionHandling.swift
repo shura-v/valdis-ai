@@ -34,26 +34,6 @@ extension ServerBackedMessageFacet {
                     ]
                 )
             )
-            let tempConversation = TempConversationSnapshot(
-                id: request.conversationID,
-                title: nil,
-                createdAt: request.createdAt,
-                lastActivityAt: request.createdAt,
-                state: .idle
-            )
-
-            do {
-                try await tempHistory.createConversation(tempConversation)
-            } catch {
-                logger.warning(
-                    "Failed to create temp conversation",
-                    metadata: [
-                        "conversationId": .string(request.conversationID.uuidString),
-                        "error": .string(String(describing: error))
-                    ]
-                )
-            }
-
             do {
                 try await conversations.createWithId(
                     request.conversationID,
@@ -62,7 +42,6 @@ extension ServerBackedMessageFacet {
                     .idle
                 )
             } catch {
-                try? await tempHistory.deleteConversation(request.conversationID)
                 throw ServerBackedMessageFacetError.conversationCreationFailed(
                     id: request.conversationID,
                     message: String(describing: error)
@@ -78,7 +57,8 @@ extension ServerBackedMessageFacet {
             text: trimmedText,
             createdAt: request.createdAt,
             updatedAt: request.createdAt,
-            isAcknowledged: false
+            isAcknowledged: false,
+            attachmentIDs: request.attachmentIDs
         )
 
         do {
@@ -290,6 +270,7 @@ extension ServerBackedMessageFacet {
                 conversation_id: conversationId,
                 message_id: request.messageID,
                 text: request.text,
+                attachment_ids: request.attachmentIDs,
                 create_response: request.createResponse
             )
             let envelope = try RealtimeEventEnvelope(event)

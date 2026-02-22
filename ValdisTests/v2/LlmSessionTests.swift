@@ -113,7 +113,6 @@ final class LlmSessionTests: XCTestCase {
         let localConversationsFacet = LocalConversationsFacet(
             conversations: conversationsClient,
             messages: messagesClient,
-            tempHistory: storageClient.tempHistory,
             eventEmitter: NoopEventEmitter(),
             runtimeStore: ConversationRuntimeStore(),
             dateProvider: .live
@@ -143,7 +142,6 @@ final class LlmSessionTests: XCTestCase {
         let localConversationsFacet = LocalConversationsFacet(
             conversations: conversationsClient,
             messages: messagesClient,
-            tempHistory: storageClient.tempHistory,
             eventEmitter: NoopEventEmitter(),
             runtimeStore: ConversationRuntimeStore(),
             dateProvider: .live
@@ -272,8 +270,6 @@ private actor RecordingConversationsFacet: LlmConversationsFacet {
     func deleteConversation(id: UUID) async throws {
         deleted.append(id)
     }
-
-    func recomputeActiveQueues() async {}
 
     func deletedConversationIDs() -> [UUID] {
         deleted

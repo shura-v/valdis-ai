@@ -163,17 +163,25 @@ struct ConversationItemsCreateEvent: RealtimeEvent {
     struct Item: Codable, Equatable, Sendable {
         let text: String
         let id: UUID
+        let attachmentIDs: [UUID]
 
-        init(text: String, id: UUID, kind: MessageKind = .chat) {
+        init(
+            text: String,
+            id: UUID,
+            kind: MessageKind = .chat,
+            attachmentIDs: [UUID] = []
+        ) {
             self.text = text
             self.id = id
             self.kind = kind
+            self.attachmentIDs = attachmentIDs
         }
 
         private enum CodingKeys: String, CodingKey {
             case text
             case id
             case kind
+            case attachmentIDs = "attachment_ids"
         }
 
         init(from decoder: Decoder) throws {
@@ -181,6 +189,7 @@ struct ConversationItemsCreateEvent: RealtimeEvent {
             self.text = try container.decode(String.self, forKey: .text)
             self.id = try container.decode(UUID.self, forKey: .id)
             self.kind = try container.decodeIfPresent(MessageKind.self, forKey: .kind) ?? .chat
+            self.attachmentIDs = try container.decodeIfPresent([UUID].self, forKey: .attachmentIDs) ?? []
         }
 
         func encode(to encoder: Encoder) throws {
@@ -188,6 +197,7 @@ struct ConversationItemsCreateEvent: RealtimeEvent {
             try container.encode(text, forKey: .text)
             try container.encode(id, forKey: .id)
             try container.encode(kind, forKey: .kind)
+            try container.encode(attachmentIDs, forKey: .attachmentIDs)
         }
 
         let kind: MessageKind
@@ -275,11 +285,60 @@ struct ConversationItemsCreateEvent: RealtimeEvent {
 struct ConversationItemUpdateRequestEvent: RealtimeEvent {
     static let eventType = RealtimeEventType.conversationItemUpdateRequest
 
+    private enum CodingKeys: String, CodingKey {
+        case request_id
+        case conversation_id
+        case message_id
+        case text
+        case attachment_ids
+        case create_response
+    }
+
     let request_id: UUID
     let conversation_id: UUID
     let message_id: UUID
     let text: String
+    let attachment_ids: [UUID]?
     let create_response: ConversationItemsCreateEvent.ResponseEnvelope?
+
+    init(
+        request_id: UUID,
+        conversation_id: UUID,
+        message_id: UUID,
+        text: String,
+        attachment_ids: [UUID]? = nil,
+        create_response: ConversationItemsCreateEvent.ResponseEnvelope?
+    ) {
+        self.request_id = request_id
+        self.conversation_id = conversation_id
+        self.message_id = message_id
+        self.text = text
+        self.attachment_ids = attachment_ids
+        self.create_response = create_response
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.request_id = try container.decode(UUID.self, forKey: .request_id)
+        self.conversation_id = try container.decode(UUID.self, forKey: .conversation_id)
+        self.message_id = try container.decode(UUID.self, forKey: .message_id)
+        self.text = try container.decode(String.self, forKey: .text)
+        self.attachment_ids = try container.decodeIfPresent([UUID].self, forKey: .attachment_ids)
+        self.create_response = try container.decodeIfPresent(
+            ConversationItemsCreateEvent.ResponseEnvelope.self,
+            forKey: .create_response
+        )
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(request_id, forKey: .request_id)
+        try container.encode(conversation_id, forKey: .conversation_id)
+        try container.encode(message_id, forKey: .message_id)
+        try container.encode(text, forKey: .text)
+        try container.encodeIfPresent(attachment_ids, forKey: .attachment_ids)
+        try container.encodeIfPresent(create_response, forKey: .create_response)
+    }
 }
 
 struct ConversationResponseCreateEvent: RealtimeEvent {
@@ -718,6 +777,7 @@ struct MessageDTO: Codable, Equatable, Sendable {
         case role
         case kind
         case text
+        case attachment_ids
         case created_at
         case updated_at
     }
@@ -729,6 +789,7 @@ struct MessageDTO: Codable, Equatable, Sendable {
     let role: MessageRole
     let kind: MessageKind
     let text: String
+    let attachment_ids: [UUID]
     let created_at: Date
     let updated_at: Date
 
@@ -740,6 +801,7 @@ struct MessageDTO: Codable, Equatable, Sendable {
         role: MessageRole,
         kind: MessageKind = .chat,
         text: String,
+        attachment_ids: [UUID] = [],
         created_at: Date,
         updated_at: Date
     ) {
@@ -750,6 +812,7 @@ struct MessageDTO: Codable, Equatable, Sendable {
         self.role = role
         self.kind = kind
         self.text = text
+        self.attachment_ids = attachment_ids
         self.created_at = created_at
         self.updated_at = updated_at
     }
@@ -763,6 +826,7 @@ struct MessageDTO: Codable, Equatable, Sendable {
         self.role = try container.decode(MessageRole.self, forKey: .role)
         self.kind = try container.decodeIfPresent(MessageKind.self, forKey: .kind) ?? .chat
         self.text = try container.decode(String.self, forKey: .text)
+        self.attachment_ids = try container.decodeIfPresent([UUID].self, forKey: .attachment_ids) ?? []
         self.created_at = try container.decode(Date.self, forKey: .created_at)
         self.updated_at = try container.decode(Date.self, forKey: .updated_at)
     }
@@ -776,6 +840,7 @@ struct MessageDTO: Codable, Equatable, Sendable {
         try container.encode(role, forKey: .role)
         try container.encode(kind, forKey: .kind)
         try container.encode(text, forKey: .text)
+        try container.encode(attachment_ids, forKey: .attachment_ids)
         try container.encode(created_at, forKey: .created_at)
         try container.encode(updated_at, forKey: .updated_at)
     }
@@ -789,6 +854,7 @@ struct MessageDTO: Codable, Equatable, Sendable {
             role: snapshot.role,
             kind: snapshot.kind,
             text: snapshot.text,
+            attachment_ids: snapshot.attachmentIDs,
             created_at: snapshot.createdAt,
             updated_at: snapshot.updatedAt
         )
@@ -804,7 +870,8 @@ struct MessageDTO: Codable, Equatable, Sendable {
             kind: kind,
             text: text,
             createdAt: created_at,
-            updatedAt: updated_at
+            updatedAt: updated_at,
+            attachmentIDs: attachment_ids
         )
     }
 }
