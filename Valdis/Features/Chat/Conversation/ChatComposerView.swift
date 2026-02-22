@@ -2,6 +2,12 @@ import Foundation
 import SwiftUI
 
 struct ChatComposerView: View {
+    enum AttachmentActionsPolicy: Equatable {
+        case supported
+        case unknown
+        case unsupported
+    }
+
     @Binding var text: String
     @Binding var interaction: ChatSurface
     @Environment(\.colorScheme) private var colorScheme
@@ -24,6 +30,7 @@ struct ChatComposerView: View {
     var remainingAttachmentSlots: Int = ComposerDraft.maxAttachmentCount
     var isAttachmentIntakeInFlight: Bool = false
     var isDraftMutationLocked: Bool = false
+    var attachmentActionsPolicy: AttachmentActionsPolicy = .supported
     var onCameraTap: () -> Void = {}
     var onGalleryTap: () -> Void = {}
     var onAttachFileTap: () -> Void = {}
@@ -123,12 +130,18 @@ struct ChatComposerView: View {
 
     private var secondaryActions: some View {
         HStack(spacing: 6) {
-            if remainingAttachmentSlots > 0 {
+            if shouldShowAttachmentButtons {
                 #if os(iOS)
                     cameraButton
                 #endif
                 galleryButton
                 attachFileButton
+            }
+            if showsAttachmentSupportHelp {
+                HelpButton(accessibilityLabel: "Attachment support help", sheetHeight: 220) {
+                    Text("This model may not support image attachments.")
+                    Text("Check the model details on the provider side before sending images.")
+                }
             }
             if shouldShowAttachmentIntakeProgress {
                 ProgressView()
@@ -310,6 +323,14 @@ extension ChatComposerView {
 
     var shouldShowAttachmentIntakeProgress: Bool {
         isAttachmentIntakeInFlight
+    }
+
+    var shouldShowAttachmentButtons: Bool {
+        remainingAttachmentSlots > 0 && attachmentActionsPolicy != .unsupported
+    }
+
+    var showsAttachmentSupportHelp: Bool {
+        attachmentActionsPolicy == .unknown
     }
 
     var isMainButtonBusy: Bool {

@@ -58,6 +58,71 @@ final class ChatComposerViewTests: XCTestCase {
         XCTAssertFalse(view.shouldShowAttachmentIntakeProgress)
     }
 
+    func testAttachmentButtonsHiddenForUnsupportedPolicy() {
+        let view = makeComposer(
+            text: "",
+            isEditing: false,
+            isAttachmentIntakeInFlight: false,
+            attachmentActionsPolicy: .unsupported
+        )
+
+        XCTAssertFalse(view.shouldShowAttachmentButtons)
+        XCTAssertFalse(view.showsAttachmentSupportHelp)
+    }
+
+    func testAttachmentHelpShownForUnknownPolicy() {
+        let view = makeComposer(
+            text: "",
+            isEditing: false,
+            isAttachmentIntakeInFlight: false,
+            attachmentActionsPolicy: .unknown
+        )
+
+        XCTAssertTrue(view.shouldShowAttachmentButtons)
+        XCTAssertTrue(view.showsAttachmentSupportHelp)
+    }
+
+    func testResolveImageSupportStateUsesSelectedModelMetadata() {
+        let selectedModelID = "model-vision"
+        let inventory: [CapabilityInventoryItem] = [
+            .llmModel(
+                id: selectedModelID,
+                metadata: .init(
+                    supportedInputs: .init(text: .supported, image: .unsupported)
+                )
+            )
+        ]
+
+        let support = ChatComposerTCARenderer.resolveImageSupportState(
+            selectedModelID: selectedModelID,
+            inventory: inventory
+        )
+        XCTAssertEqual(support, .unsupported)
+    }
+
+    func testResolveImageSupportStateFallsBackToUnknownWhenModelMissing() {
+        let support = ChatComposerTCARenderer.resolveImageSupportState(
+            selectedModelID: "missing-model",
+            inventory: []
+        )
+        XCTAssertEqual(support, .unknown)
+    }
+
+    func testResolveImageSupportStateFallsBackToSingleLlmInventoryModel() {
+        let support = ChatComposerTCARenderer.resolveImageSupportState(
+            selectedModelID: nil,
+            inventory: [
+                .llmModel(
+                    id: ProviderDefaults.LLM.Apple.defaultModelID,
+                    metadata: .init(
+                        supportedInputs: .init(text: .supported, image: .unsupported)
+                    )
+                )
+            ]
+        )
+        XCTAssertEqual(support, .unsupported)
+    }
+
     func testPreviewURLResolutionDoesNotTruncateAttachmentIDs() {
         let ids = (0..<11).map { _ in UUID() }
         let attachments = ids.enumerated().map { index, id in
@@ -162,7 +227,8 @@ private extension ChatComposerViewTests {
         text: String,
         isEditing: Bool,
         isAudioRecording: Bool = false,
-        isAttachmentIntakeInFlight: Bool
+        isAttachmentIntakeInFlight: Bool,
+        attachmentActionsPolicy: ChatComposerView.AttachmentActionsPolicy = .supported
     ) -> ChatComposerView {
         ChatComposerView(
             text: .constant(text),
@@ -181,7 +247,8 @@ private extension ChatComposerViewTests {
             onStopAudio: {},
             speechStatus: .idle,
             isSpeechPaused: false,
-            isAttachmentIntakeInFlight: isAttachmentIntakeInFlight
+            isAttachmentIntakeInFlight: isAttachmentIntakeInFlight,
+            attachmentActionsPolicy: attachmentActionsPolicy
         )
     }
 }

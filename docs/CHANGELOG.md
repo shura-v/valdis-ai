@@ -1,3 +1,86 @@
+## 2026-02-22 20:58 – Exclude deleted messages from attachment preflight
+- Fixed client attachment preflight candidate collection to skip deleted messages, preventing unnecessary `upload_attachment_ids` for already-removed binaries.
+- Fixed server attachment preflight diff to skip deleted messages when building `download_attachment_ids`, so sync is not blocked by binaries that are no longer required.
+- Added/updated `HistoryClientStateTests` coverage to assert deleted-message attachments are excluded from preflight candidates.
+
+## 2026-02-22 20:34 – Composer attachment policy reactivity and modality diagnostics
+- Updated chat composer attachment availability policy wiring to react immediately to LLM selection changes while reading support state from session inventory as the single source of truth.
+- Added deterministic inventory fallback for single-model LLM sessions (e.g. Apple Foundation) to avoid stale/ambiguous attachment controls.
+- Removed `CapabilityStoreDependency` usage from `ChatComposerTCARenderer` and switched to `@EnvironmentObject` store access to eliminate repeated `CapabilityStoreDependency is not configured` failures in logs/test contexts.
+- Added structured OpenRouter modality diagnostics in model listing:
+  - per-model `input_modalities` logging,
+  - warning logs for token resolution failures,
+  - warning logs for relaxed metadata fetch/decode failures,
+  - warning logs for missing/empty `input_modalities`.
+- Added/updated coverage in `ChatComposerViewTests` for reactive support resolution and single-model inventory fallback behavior.
+
+## 2026-02-22 19:18 – Attachment upload conversation binding
+- Extended attachment upload REST contract to include `conversation_id` in multipart payload (`conversation_id`, `attachment_id`, `file`).
+- Wired `HistoryClient` upload path to pass `conversationID` for each uploaded attachment during preflight sync.
+- Updated server ingest path to persist uploaded attachments with explicit `conversationId` from request, so Mac UI resolves previews in active conversation scope.
+- Added strict conflict handling for retry/overwrite across conversations: server rejects upload when existing attachment belongs to another conversation.
+- Updated coverage in `RealtimeRoutesTests` and `HistoryClientStateTests` for the new upload contract and conversation propagation.
+
+## 2026-02-22 18:19 – WS AppError ingest from ErrorEvent
+- Added stable-code parser `AppErrorCode(stableCode:)` to restore typed `AppErrorCode` from realtime payload metadata.
+- Added `RealtimeErrorPayload.appError` ingest path that reconstructs `AppError` from `app_error_code`/`app_error_context` and preserves full machine-readable `details`.
+- Wired chat reducer error handling (`.error`, `.responseFailed`) to store typed `presentedAppError` while keeping `presentedError` string in sync for current UI rendering.
+- Added focused tests for WS AppError ingest and chat state propagation (`RealtimeErrorPayloadAppErrorIngestTests`, `ChatConversationFeatureErrorTests`).
+- Marked the corresponding checkbox complete in `docs/tasks/images-inference.md`.
+
+## 2026-02-22 14:35 – Single-path image context contract for server-backed inference
+- Clarified Phase 3 contract in `docs/tasks/images-inference.md`: server-backed (`iPhone -> Mac`) inference does not build a separate image-context path.
+- Fixed checklist wording to explicit single-path behavior: realtime `response.create` / `items.create` on Mac always execute via `LocalMessageFacet.startResponse`, so image context is assembled only by the local inference pipeline.
+
+## 2026-02-22 14:20 – Attachment trigger policy for server-backed message events
+- Enforced trigger policy for attachment sync paths:
+  - `iPhone -> Mac` upload remains strictly inside submit/history-sync transaction (`preflight -> upload/download -> history.sync`),
+  - `conversation.item.added` now runs hydration-check only (no upload side effects).
+- Added attachment hydration flow to `ServerBackedMessageFacet` for `conversation.item.added`:
+  - if local binary exists, no-op;
+  - if binary missing/corrupt/unreadable, perform `Mac -> iPhone` rehydration download by `attachment_id`.
+- Wired hydration dependencies in app composition (`AttachmentBinaryResolver.live`, `AttachmentDownloadClient.live`).
+- Fixed ordering regression risk in promotion path by promoting durable message first and running hydration after promotion.
+- Added focused tests for `conversation.item.added` hydration behavior:
+  - downloads missing attachment binaries,
+  - skips download when local binary already exists.
+- Marked trigger-policy checkbox complete in `docs/tasks/images-inference.md`.
+
+## 2026-02-22 13:00 – Server-backed response.create transaction gating after sync
+- Implemented explicit submit/retry transaction intent in `ChatConversationFeature` for server-backed flow (`requestHistorySyncForResponseCreate`) so `response.create` starts only after successful `history.sync` completion.
+- Added strict reducer gating: `response.create` is launched only when transactional intent is set; plain background/history sync no longer auto-starts inference.
+- Preserved pending response intent across transient reconnect (`disconnected -> connected`) to avoid dropping staged sends before `_historySyncFinished(.success)`.
+- Added and updated `ChatConversationFeature` tests for transactional gating, retry flow action sequencing, and reconnect regression coverage.
+- Updated `docs/tasks/images-inference.md` Phase 3 checkboxes:
+  - orchestration with strict order is completed;
+  - stop-the-line gating (`preflight/upload/download/history` blocks `response.create` on fail) is completed.
+
+## 2026-02-22 05:12 – Attachment download rehydration for server-backed sync
+- Added server-backed attachment download endpoint on Mac: `GET /api/v1/attachments/:attachment_id/download` with existing realtime auth policy and binary payload response.
+- Added `AttachmentDownloadClient` on iPhone side to fetch missing attachment binaries by `attachment_id`, persist files durably, and upsert `Attachment` snapshots for rehydration.
+- Wired history sync transaction to execute `download_attachment_ids` phase after upload phase and before `history.sync.request`, with strict failure propagation.
+- Fixed conversation binding for downloaded attachments: rehydrated snapshots now persist with current sync `conversationId` (not `uuid_null`).
+- Added/updated tests for download payload route, history download-phase orchestration, and sync parameter propagation.
+- Updated `docs/tasks/images-inference.md`:
+  - marked Mac→iPhone attachment rehydration checkbox as completed;
+  - simplified orchestration spec from explicit queue model to DB-diff replay (`single in-flight run + needsReplay`).
+
+## 2026-02-22 03:12 – Attachment upload ingest flow for server-backed history sync
+- Added server-backed attachment binary upload path over HTTP (`POST /api/v1/attachments/upload`) with auth reuse, multipart decode, and explicit upload acknowledgement payload by `attachment_id`.
+- Implemented durable image ingest on Mac with upsert to existing `Attachment` entities, idempotent overwrite behavior on retries, and atomic promote of uploaded files into attachments storage.
+- Wired history sync to execute upload preflight IDs before `history.sync.request`: resolve missing binaries, upload each payload, then continue message sync.
+- Added end-to-end tests for upload-before-history behavior and ingest overwrite semantics, including root-safety regression for empty previous file path.
+- Fixed upload URL construction for standard server-backed endpoints by using an absolute realtime route path (`/api/v1/attachments/upload`).
+
+## 2026-02-22 01:08 – Server-backed attachments preflight over history cursor
+- Added realtime preflight events for attachment sync diff: `attachment.sync.preflight.request` / `attachment.sync.preflight.response`, wired through `RealtimeEventType` and `RealtimeEventCodec`.
+- Implemented server-side preflight handler in `RealtimeRoutes` that computes:
+  - `upload_attachment_ids` as client candidates missing on Mac storage,
+  - `download_attachment_ids` as server-side attachment IDs from message history strictly after the provided `HistorySyncCursor`, missing in client candidates.
+- Updated history sync client flow to dispatch attachment preflight before `history.sync.request`, reusing the same message/history cursor and deriving candidate `attachment_ids` from the same post-cursor message slice.
+- Added websocket structured logging for preflight request/response metadata and added coverage in `HistoryClientStateTests` for cursor-bound preflight dispatch.
+- Marked completed Phase 3 checklist items in `docs/tasks/images-inference.md` for cursor reuse and bidirectional preflight endpoint.
+
 ## 2026-02-21 19:17 – Image input AppError mapping for local LLM inference
 - Added new attachment AppError codes for image inference input failures: `missingImageInput`, `corruptImageInput`, and `unreadableImageInput` with user-facing summaries/recovery texts.
 - Added `LlmImageInputAppErrorMapper` to map resolver/encoder failures (`AttachmentBinaryResolverError`, `AttachmentPayloadEncodingError`) into typed `AppError` and preserve machine-readable diagnostics in realtime `details`.

@@ -1,0 +1,39 @@
+import XCTest
+
+@testable import Valdis
+
+final class RealtimeErrorPayloadAppErrorIngestTests: XCTestCase {
+    func testAppErrorCodeRestoresFromStableCode() {
+        XCTAssertEqual(AppErrorCode(stableCode: "attachment.corruptImageInput"), .attachment(.corruptImageInput))
+        XCTAssertEqual(AppErrorCode(stableCode: "realtime.connectionRefused"), .realtime(.connectionRefused))
+        XCTAssertEqual(AppErrorCode(stableCode: "unknown"), .unknown)
+        XCTAssertNil(AppErrorCode(stableCode: "attachment.not_existing"))
+    }
+
+    func testRealtimeErrorPayloadParsesTypedAppErrorAndPreservesDetails() {
+        let payload = RealtimeErrorPayload(
+            message: "Some attached images are corrupted or unsupported.",
+            details: [
+                "app_error_code": "attachment.corruptImageInput",
+                "app_error_context": "historySync",
+                "attachment_id": "abc"
+            ]
+        )
+
+        let appError = payload.appError
+
+        XCTAssertEqual(appError?.code, .attachment(.corruptImageInput))
+        XCTAssertEqual(appError?.context, .historySync)
+        XCTAssertEqual(appError?.details?.entries["attachment_id"], "abc")
+        XCTAssertEqual(appError?.details?.entries["app_error_code"], "attachment.corruptImageInput")
+    }
+
+    func testRealtimeErrorPayloadWithoutAppErrorCodeDoesNotProduceTypedAppError() {
+        let payload = RealtimeErrorPayload(
+            message: "Failed to decode event",
+            details: ["request_id": UUID().uuidString]
+        )
+
+        XCTAssertNil(payload.appError)
+    }
+}

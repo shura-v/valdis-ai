@@ -175,6 +175,7 @@ extension HistoryClientActor {
             let response = try await withTaskCancellationHandler {
                 try await self.requestSyncResponse(
                     conversationID: conversationID,
+                    provider: provider,
                     cursor: cursor,
                     transport: transport
                 )
@@ -321,6 +322,7 @@ extension HistoryClientActor {
 
     func requestSyncResponse(
         conversationID: UUID,
+        provider: ProviderSnapshot?,
         cursor: HistorySyncCursor,
         transport: any TransportConnection
     ) async throws -> HistorySyncResponseEvent {
@@ -329,16 +331,24 @@ extension HistoryClientActor {
         }
 
         let conversations = conversations
+        let messages = messages
+        let attachmentBinaryResolver = attachmentBinaryResolver
+        let attachmentUploadClient = attachmentUploadClient
+        let attachmentDownloadClient = attachmentDownloadClient
         let sessionPolicy = sessionPolicy
         let uuid = uuid
         let logger = logger
         let task = Task<HistorySyncResponseEvent, Swift.Error> {
             try await HistoryClientActor.executeSync(
                 conversationID: conversationID,
+                provider: provider,
                 cursor: cursor,
                 transport: transport,
                 conversations: conversations,
                 messages: messages,
+                attachmentBinaryResolver: attachmentBinaryResolver,
+                attachmentUploadClient: attachmentUploadClient,
+                attachmentDownloadClient: attachmentDownloadClient,
                 sessionPolicy: sessionPolicy,
                 uuid: uuid,
                 logger: logger,
@@ -359,10 +369,14 @@ extension HistoryClientActor {
 
     static func executeSync(
         conversationID: UUID,
+        provider: ProviderSnapshot?,
         cursor: HistorySyncCursor,
         transport: any TransportConnection,
         conversations: StorageConversationsClient,
         messages: MessagesClient,
+        attachmentBinaryResolver: AttachmentBinaryResolver,
+        attachmentUploadClient: AttachmentUploadClient,
+        attachmentDownloadClient: AttachmentDownloadClient,
         sessionPolicy: SessionPolicy,
         uuid: IdGenerator,
         logger: Logger,
@@ -389,6 +403,110 @@ extension HistoryClientActor {
             "outgoing_message_count": .stringConvertible(filteredMessages.count)
         ]
         logger.info("history_sync_outbound_messages", metadata: metadata)
+
+        let candidateAttachmentIDs = candidateAttachmentIDs(from: filteredMessages)
+        let preflightRequestID = UUID()
+
+        let preflightResponse = try await dispatchAttachmentSyncPreflightRequest(
+            request: AttachmentSyncPreflightRequestEvent(
+                request_id: preflightRequestID,
+                conversation_id: conversationID,
+                cursor: cursor,
+                candidate_attachment_ids: candidateAttachmentIDs
+            ),
+            requestID: preflightRequestID,
+            transport: transport,
+            timeout: sessionPolicy.requestTimeout,
+            onDisconnect: onDisconnect
+        )
+        logger.info(
+            "attachment_sync_preflight_completed",
+            metadata: [
+                "conversation_id": .string(conversationID.uuidString.lowercased()),
+                "candidate_attachment_count": .stringConvertible(candidateAttachmentIDs.count),
+                "upload_attachment_count": .stringConvertible(preflightResponse.upload_attachment_ids.count),
+                "download_attachment_count": .stringConvertible(preflightResponse.download_attachment_ids.count)
+            ]
+        )
+
+        if let provider,
+           preflightResponse.upload_attachment_ids.isEmpty == false {
+            logger.info(
+                "attachment_sync_upload_started",
+                metadata: [
+                    "conversation_id": .string(conversationID.uuidString.lowercased()),
+                    "upload_attachment_count": .stringConvertible(preflightResponse.upload_attachment_ids.count)
+                ]
+            )
+
+            do {
+                let uploads = try await attachmentBinaryResolver.resolve(preflightResponse.upload_attachment_ids)
+                for attachment in uploads {
+                    let ackID = try await attachmentUploadClient.upload(
+                        provider,
+                        conversationID,
+                        attachment
+                    )
+                    guard ackID == attachment.id else {
+                        throw SyncError.unexpectedAcknowledgement
+                    }
+                }
+
+                logger.info(
+                    "attachment_sync_upload_completed",
+                    metadata: [
+                        "conversation_id": .string(conversationID.uuidString.lowercased()),
+                        "upload_attachment_count": .stringConvertible(uploads.count)
+                    ]
+                )
+            } catch let error as SyncError {
+                throw error
+            } catch {
+                throw SyncError.requestFailed(
+                    message: "Failed to upload attachment payload",
+                    details: ["error": String(describing: error)]
+                )
+            }
+        }
+
+        if let provider,
+           preflightResponse.download_attachment_ids.isEmpty == false {
+            logger.info(
+                "attachment_sync_download_started",
+                metadata: [
+                    "conversation_id": .string(conversationID.uuidString.lowercased()),
+                    "download_attachment_count": .stringConvertible(preflightResponse.download_attachment_ids.count)
+                ]
+            )
+
+            do {
+                for attachmentID in preflightResponse.download_attachment_ids {
+                    let ackID = try await attachmentDownloadClient.download(
+                        provider,
+                        conversationID,
+                        attachmentID
+                    )
+                    guard ackID == attachmentID else {
+                        throw SyncError.unexpectedAcknowledgement
+                    }
+                }
+
+                logger.info(
+                    "attachment_sync_download_completed",
+                    metadata: [
+                        "conversation_id": .string(conversationID.uuidString.lowercased()),
+                        "download_attachment_count": .stringConvertible(preflightResponse.download_attachment_ids.count)
+                    ]
+                )
+            } catch let error as SyncError {
+                throw error
+            } catch {
+                throw SyncError.requestFailed(
+                    message: "Failed to download attachment payload",
+                    details: ["error": String(describing: error)]
+                )
+            }
+        }
 
         let requestID = UUID()
 
@@ -478,6 +596,93 @@ extension HistoryClientActor {
             responseTask.cancel()
             throw error
         }
+    }
+
+    private static func dispatchAttachmentSyncPreflightRequest(
+        request: AttachmentSyncPreflightRequestEvent,
+        requestID: UUID,
+        transport: any TransportConnection,
+        timeout: Duration,
+        onDisconnect: @escaping @Sendable () async -> Void
+    ) async throws -> AttachmentSyncPreflightResponseEvent {
+        let envelope = try RealtimeEventEnvelope(request)
+        let command = TransportCommand(id: requestID, payload: .realtime(envelope))
+
+        let responseTask = Task<AttachmentSyncPreflightResponseEvent, Swift.Error> {
+            for await event in transport.events() {
+                switch event {
+                case .message(let inbound):
+                    if inbound.type == .attachmentSyncPreflightResponse,
+                       let response = inbound.decode(AttachmentSyncPreflightResponseEvent.self),
+                       response.request_id == requestID {
+                        return response
+                    }
+                    if inbound.type == .error,
+                       let error = inbound.decode(ErrorEvent.self) {
+                        let matches = error.error.details["request_id"]?
+                            .caseInsensitiveCompare(requestID.uuidString) == .orderedSame
+                        if matches {
+                            throw SyncError.requestFailed(
+                                message: error.error.message,
+                                details: error.error.details
+                            )
+                        }
+                    }
+                case .failure(let failure):
+                    throw SyncError.requestFailed(
+                        message: failure.error.message,
+                        details: failure.error.details
+                    )
+                case .disconnected:
+                    await onDisconnect()
+                    throw SyncError.connectionUnavailable
+                case .connected:
+                    continue
+                }
+            }
+            throw SyncError.connectionUnavailable
+        }
+
+        do {
+            try await transport.send(command)
+        } catch {
+            responseTask.cancel()
+            throw error
+        }
+
+        do {
+            return try await withThrowingTaskGroup(of: AttachmentSyncPreflightResponseEvent.self) { group in
+                group.addTask { try await responseTask.value }
+                group.addTask {
+                    try await Task.sleep(for: timeout)
+                    throw SyncError.connectionUnavailable
+                }
+                defer { group.cancelAll() }
+                guard let result = try await group.next() else {
+                    throw SyncError.connectionUnavailable
+                }
+                return result
+            }
+        } catch {
+            responseTask.cancel()
+            throw error
+        }
+    }
+
+    private static func candidateAttachmentIDs(from messages: [MessageSnapshot]) -> [UUID] {
+        var ordered: [UUID] = []
+        ordered.reserveCapacity(messages.count)
+        var seen: Set<UUID> = []
+
+        for message in messages {
+            guard message.isDeleted == false else { continue }
+            for attachmentID in message.attachmentIDs {
+                guard seen.insert(attachmentID).inserted else { continue }
+                ordered.append(attachmentID)
+            }
+        }
+
+        return ordered
     }
 
     func setConversationPhase(_ conversationID: UUID, _ phase: ConversationPipelineState.Phase) async {
