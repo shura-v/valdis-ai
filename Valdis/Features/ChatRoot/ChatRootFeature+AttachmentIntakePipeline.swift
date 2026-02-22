@@ -9,6 +9,7 @@ extension ChatRootFeature {
         jobId: UUID,
         _ items: [Data],
         source: AttachmentIntakeReport.Source,
+        conversationId: UUID?,
         initialSkippedCount: Int = 0
     ) -> Effect<Action> {
         guard items.isEmpty == false else { return .none }
@@ -25,6 +26,7 @@ extension ChatRootFeature {
                 items,
                 source: source,
                 jobId: jobId,
+                conversationId: conversationId,
                 initialSkippedCount: initialSkippedCount,
                 now: date(),
                 makeID: { uuid.next() },
@@ -36,13 +38,15 @@ extension ChatRootFeature {
 
     func intakeFileURLEffect(
         jobId: UUID,
-        _ urls: [URL]
+        _ urls: [URL],
+        conversationId: UUID?
     ) -> Effect<Action> {
         guard urls.isEmpty == false else { return .none }
         return .run { [date, jobId, storageClient, urls, uuid] send in
             let report = await Self.ingestFileURLs(
                 urls,
                 jobId: jobId,
+                conversationId: conversationId,
                 now: date(),
                 makeID: { uuid.next() },
                 storageClient: storageClient
@@ -55,6 +59,7 @@ extension ChatRootFeature {
 
 private extension ChatRootFeature {
     enum AttachmentIngestConstants {
+        static let imagesDirectoryName = "images"
         static let jpegCompressionQuality = 0.8
         static let maxLongEdgePixels: CGFloat = 2048
         static let maxMegapixels: CGFloat = 4
@@ -65,6 +70,7 @@ private extension ChatRootFeature {
         _ items: [Data],
         source: AttachmentIntakeReport.Source,
         jobId: UUID,
+        conversationId: UUID?,
         initialSkippedCount: Int = 0,
         now: Date,
         makeID: () -> UUID,
@@ -88,6 +94,7 @@ private extension ChatRootFeature {
                 let artifact = try processImageData(
                     item,
                     id: id,
+                    conversationId: conversationId ?? IdGenerator.null,
                     createdAt: now,
                     rootURL: rootURL
                 )
@@ -115,6 +122,7 @@ private extension ChatRootFeature {
     static func ingestFileURLs(
         _ urls: [URL],
         jobId: UUID,
+        conversationId: UUID?,
         now: Date,
         makeID: () -> UUID,
         storageClient: StorageClient
@@ -135,6 +143,7 @@ private extension ChatRootFeature {
             items,
             source: .fileImporter,
             jobId: jobId,
+            conversationId: conversationId,
             now: now,
             makeID: makeID,
             storageClient: storageClient
@@ -170,6 +179,7 @@ private extension ChatRootFeature {
     static func processImageData(
         _ data: Data,
         id: UUID,
+        conversationId: UUID,
         createdAt: Date,
         rootURL: URL
     ) throws -> ProcessedAttachment {
@@ -179,6 +189,7 @@ private extension ChatRootFeature {
         }
 
         let normalizedImage = try normalizeImage(sourceImage)
+        let kind: AttachmentKind = .image
         let hasAlpha = normalizedImage.hasAlphaChannel
         let outputType: UTType = hasAlpha ? .png : .jpeg
         let fileExtension = hasAlpha ? "png" : "jpg"
@@ -192,13 +203,24 @@ private extension ChatRootFeature {
             throw AttachmentIngestError.encodeFailed
         }
 
-        let relativePath = "\(id.uuidString.lowercased()).\(fileExtension)"
+        let kindDirectoryName = directoryName(for: kind)
+        let kindDirectoryURL = rootURL.appendingPathComponent(
+            kindDirectoryName,
+            isDirectory: true
+        )
+        try FileManager.default.createDirectory(
+            at: kindDirectoryURL,
+            withIntermediateDirectories: true
+        )
+
+        let relativePath = "\(kindDirectoryName)/\(id.uuidString.lowercased()).\(fileExtension)"
         let absoluteURL = rootURL.appendingPathComponent(relativePath, isDirectory: false)
         try encoded.write(to: absoluteURL, options: .atomic)
 
         let snapshot = AttachmentSnapshot(
             id: id,
-            kind: .image,
+            conversationId: conversationId,
+            kind: kind,
             mimeType: mimeType,
             width: normalizedImage.width,
             height: normalizedImage.height,
@@ -211,6 +233,13 @@ private extension ChatRootFeature {
         )
 
         return ProcessedAttachment(snapshot: snapshot, absoluteURL: absoluteURL)
+    }
+
+    static func directoryName(for kind: AttachmentKind) -> String {
+        switch kind {
+        case .image:
+            return AttachmentIngestConstants.imagesDirectoryName
+        }
     }
 
     static func encodeImage(_ image: CGImage, as type: UTType, jpegQuality: Double) -> Data? {

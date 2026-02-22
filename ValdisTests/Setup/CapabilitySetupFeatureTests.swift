@@ -355,7 +355,6 @@ private final class StorageDependencySpy: @unchecked Sendable {
             providerInstances: .noop,
             installables: .unimplemented,
             conversations: .unimplemented,
-            tempHistory: .unimplemented,
             lastResource: .init(snapshot: { _ in nil })
         )
     }

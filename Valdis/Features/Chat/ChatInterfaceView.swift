@@ -43,6 +43,7 @@ struct ChatInterfaceView: View {
                     return state.isSending
                 }
                 let historyPhase = conversationStore.withState(\.historyPhase)
+                let isSessionConnected = conversationStore.withState(\.isSessionConnected)
                 let allowRetryAction = conversationStore.withState { state -> Bool in
                     guard state.activeConversationId != nil else { return false }
                     guard state.historyPhase == .idle else { return false }
@@ -59,6 +60,7 @@ struct ChatInterfaceView: View {
                         conversationId: conversationId,
                         errorMessage: errorMessage,
                         isAwaitingResponse: isAwaitingResponse,
+                        isSessionConnected: isSessionConnected,
                         availableWidth: geometry.size.width,
                         allowRetryAction: allowRetryAction,
                         onRetry: { conversationStore.send(.retryActiveInference) },
@@ -93,10 +95,12 @@ struct ChatInterfaceView: View {
                     ChatConversationView(
                         conversationId: IdGenerator.null,
                         messages: [],
+                        messageAttachmentPreviewItemsByMessageID: [:],
                         bannerMessage: nil,
                         errorMessage: nil,
                         conversationState: .idle,
                         isAwaitingResponse: false,
+                        isSessionConnected: false,
                         availableWidth: geometry.size.width,
                         canRetry: false,
                         onRetry: {},

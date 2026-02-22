@@ -122,6 +122,49 @@ final class PromptOrchestratorTests: XCTestCase {
         XCTAssertEqual(envelope.history.count, 1)
         XCTAssertEqual(envelope.history.first?.content, "second")
     }
+
+    func testKeepsAttachmentOnlyUserTurnInHistory() async {
+        let orchestrator = PromptOrchestrator(promptTemplates: .testValue)
+        let config = PromptOrchestratorConfig(
+            maxPromptTokens: 2_048,
+            tokenizer: .init { _ in 1 }
+        )
+        let attachmentID = UUID()
+        let history = [
+            MessageSnapshot(
+                id: UUID(),
+                conversationId: UUID(),
+                seq: 0,
+                role: .assistant,
+                text: "A1",
+                createdAt: Date(),
+                updatedAt: Date()
+            ),
+            MessageSnapshot(
+                id: UUID(),
+                conversationId: UUID(),
+                seq: 1,
+                role: .user,
+                text: "   ",
+                createdAt: Date(),
+                updatedAt: Date(),
+                attachmentIDs: [attachmentID]
+            )
+        ]
+
+        let envelope = await orchestrator.makeEnvelope(
+            mode: .text,
+            language: "en",
+            history: history,
+            params: nil,
+            config: config
+        )
+
+        XCTAssertEqual(envelope.history.count, 2)
+        XCTAssertEqual(envelope.history[1].role, .user)
+        XCTAssertEqual(envelope.history[1].content, "")
+        XCTAssertEqual(envelope.history[1].attachmentIDs, [attachmentID])
+    }
 }
 
 private extension PromptOrchestratorTests {

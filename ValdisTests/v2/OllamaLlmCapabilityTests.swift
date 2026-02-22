@@ -6,6 +6,9 @@ final class OllamaLlmCapabilityTests: XCTestCase {
         let modelsPayload = """
         {"models":[{"name":"mistral"},{"name":"llama"}]}
         """.data(using: .utf8)!
+        let showPayload = """
+        {"capabilities":["completion","vision"]}
+        """.data(using: .utf8)!
 
         let capability = OllamaLlmCapability(
             snapshot: ProviderSnapshot(
@@ -17,14 +20,18 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             ),
             networkClient: .init(
                 data: { request in
-                    XCTAssertEqual(request.url?.path, "/api/tags")
+                    let path = request.url?.path
+                    XCTAssertTrue(path == "/api/tags" || path == "/api/show")
                     let response = HTTPURLResponse(
                         url: request.url!,
                         statusCode: 200,
                         httpVersion: nil,
                         headerFields: nil
                     )!
-                    return (modelsPayload, response)
+                    if path == "/api/tags" {
+                        return (modelsPayload, response)
+                    }
+                    return (showPayload, response)
                 },
                 stream: { _ in
                     XCTFail("Stream should not be requested for listModels")
@@ -44,6 +51,8 @@ final class OllamaLlmCapabilityTests: XCTestCase {
 
         let models = try await capability.listModels(LlmModelListRequest(requestID: UUID()))
         XCTAssertEqual(models.map(\.id), ["llama", "mistral"])
+        XCTAssertEqual(models.first?.supportedInputs.text, .supported)
+        XCTAssertEqual(models.first?.supportedInputs.image, .supported)
     }
 
     func testCreateResponseReturnsCompletedResult() async throws {

@@ -47,7 +47,7 @@ final class RealtimeRoutesTests: XCTestCase {
         XCTAssertEqual(errors.count, 1)
     }
 
-    func testHandleConversationItemsCreateDeduplicatesByRequestId() async throws {
+    func testHandleConversationItemsCreateProcessesDuplicateRequestId() async throws {
         let system = try await makeSystem()
         let clientId = UUID()
         let conversationId = UUID()
@@ -65,7 +65,7 @@ final class RealtimeRoutesTests: XCTestCase {
         await system.routes.handleConversationItemsCreate(event, clientId: clientId)
 
         let recorded = await system.facet.recordedIngestRequests()
-        XCTAssertEqual(recorded.count, 1)
+        XCTAssertEqual(recorded.count, 2)
     }
 
     func testHandleConversationItemsCreateBuffersChunksUntilComplete() async throws {
@@ -343,7 +343,7 @@ final class RealtimeRoutesTests: XCTestCase {
         XCTAssertEqual(errors.count, 1)
     }
 
-    func testHandleConversationResponseCreateDeduplicatesByRequestId() async throws {
+    func testHandleConversationResponseCreateProcessesDuplicateRequestId() async throws {
         let system = try await makeSystem()
         let clientId = UUID()
         let conversationId = UUID()
@@ -363,7 +363,7 @@ final class RealtimeRoutesTests: XCTestCase {
         await system.routes.handleConversationResponseCreate(event, clientId: clientId)
 
         let started = await system.facet.recordedStartRequests()
-        XCTAssertEqual(started.count, 1)
+        XCTAssertEqual(started.count, 2)
     }
 
     func testHandleConversationResponseCreateRecoversAfterProviderReconnect() async throws {
@@ -384,17 +384,24 @@ final class RealtimeRoutesTests: XCTestCase {
 
         await system.routes.handleConversationResponseCreate(event, clientId: clientId)
 
-        var errors = await system.eventEmitter.errors
-        XCTAssertEqual(errors.count, 1)
+        let initialErrors = await system.eventEmitter.errors.count
         var started = await system.facet.recordedStartRequests()
         XCTAssertTrue(started.isEmpty)
 
         await system.selection.setProvider(kind: .ollama)
 
-        await system.routes.handleConversationResponseCreate(event, clientId: clientId)
+        let retriedEvent = ConversationResponseCreateEvent(
+            request_id: UUID(),
+            conversation_id: conversationId,
+            reply_to: event.reply_to,
+            response_id: responseId,
+            model: event.model,
+            params: event.params
+        )
+        await system.routes.handleConversationResponseCreate(retriedEvent, clientId: clientId)
 
-        errors = await system.eventEmitter.errors
-        XCTAssertEqual(errors.count, 1)
+        let errors = await system.eventEmitter.errors
+        XCTAssertEqual(errors.count, initialErrors)
         started = await system.facet.recordedStartRequests()
         XCTAssertEqual(started.count, 1)
         XCTAssertEqual(started.first?.conversationID, conversationId)
@@ -633,6 +640,112 @@ final class RealtimeRoutesIntegrationTests: XCTestCase {
         try await system.waitUntilConnected()
         state = await system.stateRegistry.currentState(for: .llm)
         XCTAssertEqual(state.provider?.baseURL, "https://secondary.example")
+    }
+
+    func testAttachmentUploadIngestOverwritesDurableFileForSameAttachmentID() async throws {
+        let system = try await makeIntegrationSystem()
+        let attachmentID = UUID()
+        let conversationID = UUID()
+        let firstPayload = Data([0x01, 0x02, 0x03, 0x04])
+        let secondPayload = Data([0xAA, 0xBB, 0xCC, 0xDD, 0xEE])
+
+        let firstAck = try await system.routes.ingestAttachmentUpload(
+            conversationID: conversationID,
+            attachmentID: attachmentID,
+            bytes: firstPayload,
+            providedMimeType: "image/jpeg"
+        )
+        XCTAssertEqual(firstAck.attachment_id, attachmentID)
+
+        let secondAck = try await system.routes.ingestAttachmentUpload(
+            conversationID: conversationID,
+            attachmentID: attachmentID,
+            bytes: secondPayload,
+            providedMimeType: "image/jpeg"
+        )
+        XCTAssertEqual(secondAck.attachment_id, attachmentID)
+
+        let snapshot = try await system.storage.attachments.snapshot(attachmentID)
+        XCTAssertNotNil(snapshot)
+        XCTAssertEqual(snapshot?.byteSize, Int64(secondPayload.count))
+
+        guard
+            let rootURL = AttachmentFileCleanup.attachmentsRootURL(createIfMissing: false),
+            let relativePath = snapshot?.originalRelativePath
+        else {
+            XCTFail("Attachment file path unavailable")
+            return
+        }
+        let storedURL = rootURL.appendingPathComponent(relativePath, isDirectory: false)
+        let storedBytes = try Data(contentsOf: storedURL)
+        XCTAssertEqual(storedBytes, secondPayload)
+    }
+
+    func testAttachmentUploadIngestWithEmptyExistingPathKeepsRootAndStoresFile() async throws {
+        let system = try await makeIntegrationSystem()
+        let attachmentID = UUID()
+        let conversationID = UUID()
+        let payload = Data([0x10, 0x20, 0x30, 0x40])
+
+        let placeholder = AttachmentSnapshot(
+            id: attachmentID,
+            conversationId: IdGenerator.null,
+            kind: .image,
+            mimeType: "image/jpeg",
+            width: 0,
+            height: 0,
+            byteSize: 0,
+            sha256: "",
+            originalRelativePath: "",
+            previewRelativePath: "",
+            createdAt: Date(),
+            caption: ""
+        )
+        try await system.storage.attachments.upsert(placeholder)
+
+        let ack = try await system.routes.ingestAttachmentUpload(
+            conversationID: conversationID,
+            attachmentID: attachmentID,
+            bytes: payload,
+            providedMimeType: "image/jpeg"
+        )
+        XCTAssertEqual(ack.attachment_id, attachmentID)
+
+        let snapshot = try await system.storage.attachments.snapshot(attachmentID)
+        XCTAssertNotNil(snapshot)
+        XCTAssertEqual(snapshot?.byteSize, Int64(payload.count))
+        XCTAssertFalse(snapshot?.originalRelativePath.isEmpty ?? true)
+
+        guard
+            let rootURL = AttachmentFileCleanup.attachmentsRootURL(createIfMissing: false),
+            let relativePath = snapshot?.originalRelativePath
+        else {
+            XCTFail("Attachment file path unavailable")
+            return
+        }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: rootURL.path))
+
+        let storedURL = rootURL.appendingPathComponent(relativePath, isDirectory: false)
+        let storedBytes = try Data(contentsOf: storedURL)
+        XCTAssertEqual(storedBytes, payload)
+    }
+
+    func testAttachmentDownloadPayloadReturnsStoredBytesAndMimeType() async throws {
+        let system = try await makeIntegrationSystem()
+        let attachmentID = UUID()
+        let conversationID = UUID()
+        let payload = Data([0xAB, 0xCD, 0xEF])
+
+        _ = try await system.routes.ingestAttachmentUpload(
+            conversationID: conversationID,
+            attachmentID: attachmentID,
+            bytes: payload,
+            providedMimeType: "image/png"
+        )
+
+        let downloaded = try await system.routes.downloadAttachmentPayload(attachmentID: attachmentID)
+        XCTAssertEqual(downloaded.bytes, payload)
+        XCTAssertEqual(downloaded.mimeType, "image/png")
     }
 }
 
@@ -1031,9 +1144,18 @@ private func makeIntegrationSystem() async throws -> RealtimeInferenceTestSystem
         inferenceSessions: inferenceSessions
     )
     let storageClient = StorageClient.live(storage: storage)
-    let localConversationsFacetActor = LocalConversationsFacet(
-        conversations: ConversationsClient.live(storageClient: storageClient),
+    let conversationsClient = ConversationsClient.live(storageClient: storageClient)
+    let messageDeletionClient = MessageDeletionClient.live(
         messages: MessagesClient.live(repo: storage.messages),
+        attachments: AttachmentDeletionClient.live(storageAttachments: storageClient.attachments)
+    )
+    let conversationDeletionClient = ConversationDeletionClient.live(
+        conversations: conversationsClient,
+        messages: messageDeletionClient
+    )
+    let localConversationsFacetActor = LocalConversationsFacet(
+        conversations: conversationsClient,
+        conversationDeletion: conversationDeletionClient,
         eventEmitter: eventEmitter,
         runtimeStore: runtimeStore,
         dateProvider: .live

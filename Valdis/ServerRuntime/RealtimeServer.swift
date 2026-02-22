@@ -20,6 +20,8 @@
 
 import Vapor
 
+extension AttachmentUploadAckPayload: Content {}
+
 struct RealtimeServer: Sendable {
     let app: Application
     let routes: RealtimeRoutes
@@ -33,6 +35,21 @@ struct RealtimeServer: Sendable {
     }
 
     func boot() throws {
+        app.group("api", "v1", "attachments") { group in
+            group.on(.POST, "upload", body: .collect(maxSize: "32mb")) { req async throws -> AttachmentUploadAckPayload in
+                guard routes.authorize(request: req) else {
+                    throw Abort(.unauthorized)
+                }
+                return try await routes.handleAttachmentUpload(req)
+            }
+            group.get(":attachment_id", "download") { req async throws -> Response in
+                guard routes.authorize(request: req) else {
+                    throw Abort(.unauthorized)
+                }
+                return try await routes.handleAttachmentDownload(req)
+            }
+        }
+
         app.webSocket("api", "v1", "realtime", maxFrameSize: maxFrameSize) { req, ws in
             guard routes.authorize(request: req, ws: ws) else { return }
 

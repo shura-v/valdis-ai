@@ -119,7 +119,6 @@ final class LLMSelectionFeatureTests: XCTestCase {
             providerInstances: .unimplemented,
             installables: .unimplemented,
             conversations: .unimplemented,
-            tempHistory: .unimplemented,
             lastResource: .init(snapshot: { _ in nil })
         )
 
@@ -257,7 +256,6 @@ final class LLMSelectionFeatureTests: XCTestCase {
             providerInstances: .unimplemented,
             installables: .unimplemented,
             conversations: .unimplemented,
-            tempHistory: .unimplemented,
             lastResource: .init(snapshot: { _ in nil })
         )
 
@@ -336,7 +334,6 @@ final class LLMSelectionFeatureTests: XCTestCase {
             providerInstances: .unimplemented,
             installables: .unimplemented,
             conversations: .unimplemented,
-            tempHistory: .unimplemented,
             lastResource: .init(snapshot: { _ in nil })
         )
 
@@ -392,7 +389,6 @@ final class LLMSelectionFeatureTests: XCTestCase {
             providerInstances: .unimplemented,
             installables: .unimplemented,
             conversations: .unimplemented,
-            tempHistory: .unimplemented,
             lastResource: .init(snapshot: { _ in nil })
         )
 

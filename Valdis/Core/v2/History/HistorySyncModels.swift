@@ -104,7 +104,6 @@ enum HistorySyncMutation: Equatable, Sendable {
     case upsertMessage(MessageSnapshot)
     case deleteConversation(UUID)
     case deleteMessage(UUID)
-    case promoteMessage(temp: TempMessageSnapshot, durable: MessageSnapshot)
 }
 
 struct HistorySyncError: Equatable, Sendable {
@@ -161,12 +160,6 @@ private struct HistoryHydrationMessageEntry: Comparable {
             createdAt = snapshot.createdAt
             sequence = snapshot.seq
             identifier = snapshot.id
-
-        case let .promoteMessage(_, durable):
-            self.mutation = mutation
-            createdAt = durable.createdAt
-            sequence = durable.seq
-            identifier = durable.id
 
         case let .deleteMessage(identifier):
             self.mutation = mutation

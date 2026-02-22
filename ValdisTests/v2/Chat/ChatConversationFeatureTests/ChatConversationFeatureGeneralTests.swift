@@ -47,6 +47,8 @@ final class ChatConversationFeatureGeneralTests: XCTestCase {
             $0.localMessageFacet = .testValue
             $0.chatSettings = .testValue
             $0.capabilitySessions = .noop
+            $0.history = .noop
+            $0.historySyncStateClient = HistorySyncStateClientStub()
             $0.uuid = IdGenerator {
                 uuidValues.withValue { $0.removeFirst() }
             }
@@ -60,7 +62,14 @@ final class ChatConversationFeatureGeneralTests: XCTestCase {
         await store.receive(._sendTextValidated("Hello")) {
             $0.sendValidationState = .accepted
             $0.isSending = true
-            $0.pendingSentMessageId = messageID
+        }
+
+        await store.receive(.requestHistorySyncForResponseCreate) {
+            $0.shouldCreateServerResponseAfterHistorySync = true
+        }
+
+        await store.receive(.requestHistorySync) {
+            $0.hasPendingHistorySyncRequest = true
         }
 
         let event = ConversationItemAddedEvent(
@@ -74,12 +83,69 @@ final class ChatConversationFeatureGeneralTests: XCTestCase {
             isDeleted: false
         )
 
-        await store.send(.sessionEvent(.conversationItemAdded(event))) {
-            $0.isSending = false
-            $0.pendingSentMessageId = nil
-        }
+        await store.send(.sessionEvent(.conversationItemAdded(event)))
 
         await store.finish()
+    }
+
+    func testConversationItemAddedAdvancesHistoryCursorForUserMessage() async {
+        let conversationID = UUID()
+        let messageID = UUID()
+        let provider = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .serverBacked,
+            label: "Server",
+            baseURL: "https://example.com"
+        )
+        let sessionState = SessionState(
+            capability: .llm,
+            provider: provider,
+            phase: .connected,
+            failure: nil
+        )
+        let selectionClient = ChatSelectionClient(
+            llmSelection: { nil },
+            llmProvider: { provider },
+            llmContext: { LlmSelectionContext(selection: nil, provider: provider) }
+        )
+        let fixedDate = Date(timeIntervalSince1970: 1_700_000_000)
+        let historySync = RecordingHistorySyncStateClient()
+
+        let store = TestStore(
+            initialState: ChatConversationFeature.State(
+                activeConversationId: conversationID,
+                sessionState: sessionState
+            )
+        ) {
+            ChatConversationFeature()
+        } withDependencies: {
+            $0.chatSelection = selectionClient
+            $0.serverBackedMessageFacet = .testValue
+            $0.localMessageFacet = .testValue
+            $0.chatSettings = .testValue
+            $0.capabilitySessions = .noop
+            $0.historySyncStateClient = historySync
+        }
+
+        let event = ConversationItemAddedEvent(
+            conversationID: conversationID,
+            messageID: messageID,
+            seq: 1,
+            role: .user,
+            text: "Hello",
+            createdAt: fixedDate,
+            updatedAt: fixedDate,
+            isDeleted: false
+        )
+
+        await store.send(.sessionEvent(.conversationItemAdded(event)))
+        await store.finish()
+
+        let saved = await historySync.savedCursors()
+        XCTAssertEqual(saved.count, 1)
+        XCTAssertEqual(saved.first?.lastMessageID, messageID)
+        XCTAssertEqual(saved.first?.lastUpdatedAt, fixedDate)
     }
 
     func testIsSendingClearsWhenSwitchingConversations() async {
@@ -111,7 +177,6 @@ final class ChatConversationFeatureGeneralTests: XCTestCase {
 
                 activeConversationId: conversationID,
                 isSending: true,
-                pendingSentMessageId: messageID,
                 connectionState: .connected,
                 sessionState: sessionState
             )
@@ -123,8 +188,8 @@ final class ChatConversationFeatureGeneralTests: XCTestCase {
             $0.localMessageFacet = .testValue
             $0.chatSettings = .testValue
             $0.capabilitySessions = .noop
-            $0.storageClient = makeEmptyStorageClient()
             $0.history = .noop
+            $0.historySyncStateClient = HistorySyncStateClientStub()
             $0.uuid = IdGenerator {
                 uuidValues.withValue { $0.removeFirst() }
             }
@@ -135,7 +200,6 @@ final class ChatConversationFeatureGeneralTests: XCTestCase {
 
         await store.send(.setActiveConversation(nextConversationID)) {
             $0.isSending = false
-            $0.pendingSentMessageId = nil
             $0.activeConversationId = nextConversationID
             $0.connectionState = .connecting
             $0.historyPhase = .syncing
@@ -146,7 +210,7 @@ final class ChatConversationFeatureGeneralTests: XCTestCase {
         }
     }
 
-    func testIsSendingPersistsAcrossConversationCreationUntilAck() async {
+    func testIsSendingClearsAfterConversationCreationSyncCompletion() async {
         let newConversationID = UUID()
         let messageID = UUID()
         let provider = ProviderSnapshot(
@@ -184,8 +248,8 @@ final class ChatConversationFeatureGeneralTests: XCTestCase {
             $0.localMessageFacet = .testValue
             $0.chatSettings = .testValue
             $0.capabilitySessions = .noop
-            $0.storageClient = makeEmptyStorageClient()
             $0.history = .noop
+            $0.historySyncStateClient = HistorySyncStateClientStub()
             $0.uuid = IdGenerator {
                 uuidValues.withValue { $0.removeFirst() }
             }
@@ -199,7 +263,6 @@ final class ChatConversationFeatureGeneralTests: XCTestCase {
             $0.activeConversationId = newConversationID
             $0.connectionState = .connecting
             $0.isSending = true
-            $0.pendingSentMessageId = messageID
             $0.isSessionConnected = false
             $0.hasRequestedPrimarySync = false
             $0.isFlushInFlight = false
@@ -218,7 +281,6 @@ final class ChatConversationFeatureGeneralTests: XCTestCase {
 
         await store.send(.sessionEvent(.conversationItemAdded(event))) {
             $0.isSending = false
-            $0.pendingSentMessageId = nil
             $0.presentedError = nil
         }
     }
@@ -260,7 +322,7 @@ final class ChatConversationFeatureGeneralTests: XCTestCase {
             $0.localMessageFacet = .testValue
             $0.messages = .testValue
             $0.conversations = .testValue
-            $0.storageClient = makeEmptyStorageClient()
+            $0.historySyncStateClient = HistorySyncStateClientStub()
         }
 
         await store.send(.sessionConnectivityChanged(sessionState)) {
@@ -280,11 +342,7 @@ final class ChatConversationFeatureGeneralTests: XCTestCase {
 
         await store.receive(._historySyncFinished(conversationID, .success)) {
             $0.historyPhase = .idle
-            $0.isFlushInFlight = true
-        }
-
-        await store.receive(._flushResolved(conversationID)) {
-            $0.isFlushInFlight = false
+            $0.isSending = false
         }
     }
 
@@ -323,6 +381,7 @@ final class ChatConversationFeatureGeneralTests: XCTestCase {
             $0.localMessageFacet = .testValue
             $0.messages = .testValue
             $0.conversations = .testValue
+            $0.historySyncStateClient = HistorySyncStateClientStub()
         }
 
         await store.send(.sessionConnectivityChanged(sessionState)) {
@@ -382,26 +441,77 @@ final class ChatConversationFeatureGeneralTests: XCTestCase {
     }
 }
 
-private func makeEmptyStorageClient() -> StorageClient {
-    StorageClient(
-        selections: .unimplemented,
-        providerInstances: .unimplemented,
-        installables: .unimplemented,
-        conversations: .unimplemented,
-        tempHistory: StorageTempHistoryClient(
-            createMessage: { _ in },
-            promoteMessage: { _, _ in
-                MessagePromotionResult(
-                    promotedMessageIDs: [],
-                    cursor: MessagePromotionCursor(),
-                    didAdvanceCursor: false
-                )
-            },
-            hasPendingMessages: { _ in false },
-            pendingMessages: { _ in [] },
-            markMessagesAcknowledged: { _ in },
-            deleteMessage: { _ in },
-        ),
-        lastResource: .unimplemented
-    )
+private struct HistorySyncStateClientStub: HistorySyncStateClientType {
+    var cursor: HistorySyncCursor = HistorySyncCursor()
+
+    func loadCursor(for conversationID: UUID) async -> HistorySyncCursor {
+        _ = conversationID
+        return cursor
+    }
+
+    func saveCursor(_ cursor: HistorySyncCursor, for conversationID: UUID) async throws {
+        _ = cursor
+        _ = conversationID
+    }
+
+    func removeCursor(for conversationID: UUID) async throws {
+        _ = conversationID
+    }
+
+    func resetState() async throws {}
+
+    func hasCompletedInitialSync(for conversationID: UUID) async -> Bool {
+        _ = conversationID
+        return false
+    }
+
+    func markInitialSyncCompleted(for conversationID: UUID) async throws {
+        _ = conversationID
+    }
+
+    func clearInitialSyncState(for conversationID: UUID) async throws {
+        _ = conversationID
+    }
+}
+
+private actor RecordingHistorySyncStateClient: HistorySyncStateClientType {
+    private var cursor: HistorySyncCursor = HistorySyncCursor()
+    private var saved: [HistorySyncCursor] = []
+
+    func loadCursor(for conversationID: UUID) async -> HistorySyncCursor {
+        _ = conversationID
+        return cursor
+    }
+
+    func saveCursor(_ cursor: HistorySyncCursor, for conversationID: UUID) async throws {
+        _ = conversationID
+        self.cursor = cursor
+        saved.append(cursor)
+    }
+
+    func removeCursor(for conversationID: UUID) async throws {
+        _ = conversationID
+    }
+
+    func resetState() async throws {
+        cursor = HistorySyncCursor()
+        saved.removeAll()
+    }
+
+    func hasCompletedInitialSync(for conversationID: UUID) async -> Bool {
+        _ = conversationID
+        return false
+    }
+
+    func markInitialSyncCompleted(for conversationID: UUID) async throws {
+        _ = conversationID
+    }
+
+    func clearInitialSyncState(for conversationID: UUID) async throws {
+        _ = conversationID
+    }
+
+    func savedCursors() -> [HistorySyncCursor] {
+        saved
+    }
 }

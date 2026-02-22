@@ -7,7 +7,6 @@ extension ChatRootFeature {
         enum JobOwnerRef: Equatable, Sendable {
             case draft(ChatDraftKey)
             case sendOwner(UUID)
-            case tempMessage(UUID)
         }
 
         struct IntakeJob: Equatable, Sendable {

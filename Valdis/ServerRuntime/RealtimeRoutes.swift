@@ -1,6 +1,9 @@
+import CryptoKit
 import Foundation
-import Vapor
+import ImageIO
 import Logging
+import UniformTypeIdentifiers
+import Vapor
 
 final class RealtimeRoutes: @unchecked Sendable {
     private let storage: Storage
@@ -18,8 +21,6 @@ final class RealtimeRoutes: @unchecked Sendable {
     }
     private let logger = Logger(label: "RealtimeRoutes")
     private let serverPasswordRef = RealtimeServerPassword.keychainRef
-    @MainActor private var processedItemRequestIDs: [UUID: Set<UUID>] = [:]
-    @MainActor private var processedResponseRequestIDs: [UUID: Set<UUID>] = [:]
     @MainActor private var pendingItemChunks: [UUID: ConversationItemsChunk] = [:]
     private var registryEventsTask: Task<Void, Never>?
 
@@ -56,18 +57,6 @@ final class RealtimeRoutes: @unchecked Sendable {
             ]
         )
 
-        if processedResponseRequestIDs[conversationId, default: []].contains(event.request_id) {
-            logger.debug(
-                "Ignoring duplicate conversation.response.create",
-                metadata: [
-                    "clientId": .string(clientId.uuidString),
-                    "conversationId": .string(conversationId.uuidString),
-                    "requestId": .string(event.request_id.uuidString)
-                ]
-            )
-            return
-        }
-
         guard let sessionState = await validateActiveLlmState(
             clientId: clientId,
             eventType: .conversationResponseCreate,
@@ -75,13 +64,6 @@ final class RealtimeRoutes: @unchecked Sendable {
             requestId: event.request_id,
             responseId: event.response_id
         ) else { return }
-
-        var responseIds = processedResponseRequestIDs[conversationId, default: []]
-        responseIds.insert(event.request_id)
-        if responseIds.count > 32, let first = responseIds.first {
-            responseIds.remove(first)
-        }
-        processedResponseRequestIDs[conversationId] = responseIds
 
         let promptMode = event.prompt_mode ?? .text
 
@@ -151,7 +133,18 @@ final class RealtimeRoutes: @unchecked Sendable {
         )
     }
 
-    func authorize(request: Request, ws: WebSocket) -> Bool {
+    struct AttachmentUploadMultipartForm: Content {
+        var conversation_id: UUID
+        var attachment_id: UUID
+        var file: File
+    }
+
+    struct DownloadedAttachmentPayload: Sendable {
+        var bytes: Data
+        var mimeType: String
+    }
+
+    func authorize(request: Request) -> Bool {
         guard
             let stored = currentServerPassword()?.trimmingCharacters(in: .whitespacesAndNewlines),
             stored.isEmpty == false
@@ -160,18 +153,163 @@ final class RealtimeRoutes: @unchecked Sendable {
         }
 
         guard let provided = bearerToken(from: request) else {
-            logger.warning("Rejecting realtime connection: missing password header")
-            _ = ws.close(code: .policyViolation)
+            logger.warning("Rejecting attachments upload: missing password header")
             return false
         }
 
         guard timingSafeEquals(provided, stored) else {
-            logger.warning("Rejecting realtime connection: invalid password")
+            logger.warning("Rejecting attachments upload: invalid password")
+            return false
+        }
+
+        return true
+    }
+
+    func authorize(request: Request, ws: WebSocket) -> Bool {
+        guard authorize(request: request) else {
+            logger.warning("Rejecting realtime connection: unauthorized")
             _ = ws.close(code: .policyViolation)
             return false
         }
 
         return true
+    }
+
+    func handleAttachmentUpload(_ request: Request) async throws -> AttachmentUploadAckPayload {
+        let payload = try request.content.decode(AttachmentUploadMultipartForm.self)
+        let attachmentID = payload.attachment_id
+        guard let bytes = payload.file.data.getData(
+            at: payload.file.data.readerIndex,
+            length: payload.file.data.readableBytes
+        ) else {
+            throw Abort(.badRequest, reason: "Attachment payload is empty.")
+        }
+        return try await ingestAttachmentUpload(
+            conversationID: payload.conversation_id,
+            attachmentID: attachmentID,
+            bytes: bytes,
+            providedMimeType: payload.file.contentType?.description
+        )
+    }
+
+    func handleAttachmentDownload(_ request: Request) async throws -> Response {
+        guard let attachmentID = request.parameters.get("attachment_id", as: UUID.self) else {
+            throw Abort(.badRequest, reason: "Invalid attachment id.")
+        }
+        let payload = try await downloadAttachmentPayload(attachmentID: attachmentID)
+        var headers = HTTPHeaders()
+        headers.replaceOrAdd(name: .contentType, value: payload.mimeType)
+        headers.replaceOrAdd(name: "x-attachment-id", value: attachmentID.uuidString.lowercased())
+        return Response(
+            status: .ok,
+            headers: headers,
+            body: .init(data: payload.bytes)
+        )
+    }
+
+    func downloadAttachmentPayload(attachmentID: UUID) async throws -> DownloadedAttachmentPayload {
+        guard let snapshot = try await storage.attachments.snapshot(attachmentID) else {
+            throw Abort(.notFound, reason: "Attachment is missing.")
+        }
+        let relativePath = snapshot.originalRelativePath
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard relativePath.isEmpty == false else {
+            throw Abort(.notFound, reason: "Attachment file path is missing.")
+        }
+        guard let rootURL = AttachmentFileCleanup.attachmentsRootURL(createIfMissing: false) else {
+            throw Abort(.internalServerError, reason: "Attachments root is unavailable.")
+        }
+
+        let fileURL = rootURL.appendingPathComponent(relativePath, isDirectory: false)
+        guard FileManager.default.fileExists(atPath: fileURL.path) else {
+            throw Abort(.notFound, reason: "Attachment file not found.")
+        }
+
+        let bytes = try Data(contentsOf: fileURL)
+        let mimeType = normalizedMIMEType(preferred: snapshot.mimeType, fallback: nil)
+        return DownloadedAttachmentPayload(bytes: bytes, mimeType: mimeType)
+    }
+
+    func ingestAttachmentUpload(
+        conversationID: UUID,
+        attachmentID: UUID,
+        bytes: Data,
+        providedMimeType: String?
+    ) async throws -> AttachmentUploadAckPayload {
+        let existing = try await storage.attachments.snapshot(attachmentID)
+        if let existing,
+           existing.conversationId != IdGenerator.null,
+           existing.conversationId != conversationID {
+            throw Abort(
+                .conflict,
+                reason: "Attachment belongs to another conversation."
+            )
+        }
+        let rootURL = AttachmentFileCleanup.attachmentsRootURL(createIfMissing: true)
+        guard let rootURL else {
+            throw Abort(.internalServerError, reason: "Attachments root is unavailable.")
+        }
+
+        let inferred = inferImageMetadata(from: bytes)
+        let normalizedMime = normalizedMIMEType(
+            preferred: providedMimeType,
+            fallback: inferred.mimeType
+        )
+        let fileExtension = preferredExtension(
+            mimeType: normalizedMime,
+            fallback: inferred.fileExtension
+        )
+
+        let finalRelativePath = "images/\(attachmentID.uuidString.lowercased()).\(fileExtension)"
+        let tempRelativePath = "tmp/\(attachmentID.uuidString.lowercased())-\(UUID().uuidString.lowercased()).part"
+        let finalURL = rootURL.appendingPathComponent(finalRelativePath, isDirectory: false)
+        let tempURL = rootURL.appendingPathComponent(tempRelativePath, isDirectory: false)
+        try ensureParentDirectory(for: tempURL)
+        try ensureParentDirectory(for: finalURL)
+        try bytes.write(to: tempURL, options: .atomic)
+        do {
+            try promoteUploadedFile(tempURL: tempURL, finalURL: finalURL)
+        } catch {
+            try? FileManager.default.removeItem(at: tempURL)
+            throw error
+        }
+
+        let snapshot = AttachmentSnapshot(
+            id: attachmentID,
+            conversationId: conversationID,
+            kind: .image,
+            mimeType: normalizedMime,
+            width: inferred.width,
+            height: inferred.height,
+            byteSize: Int64(bytes.count),
+            sha256: sha256Hex(bytes),
+            originalRelativePath: finalRelativePath,
+            previewRelativePath: "",
+            createdAt: existing?.createdAt ?? Date(),
+            caption: existing?.caption ?? ""
+        )
+        try await storage.attachments.upsert(snapshot)
+
+        if let existing, existing.originalRelativePath != finalRelativePath {
+            let oldRelativePath = existing.originalRelativePath.trimmingCharacters(in: .whitespacesAndNewlines)
+            if oldRelativePath.isEmpty == false {
+                let oldURL = rootURL.appendingPathComponent(oldRelativePath, isDirectory: false)
+                if oldURL != finalURL {
+                    try? FileManager.default.removeItem(at: oldURL)
+                }
+            }
+        }
+
+        logger.info(
+            "Attachment upload ingested",
+            metadata: [
+                "attachmentId": .string(attachmentID.uuidString),
+                "byteSize": .stringConvertible(bytes.count),
+                "mimeType": .string(normalizedMime)
+            ]
+        )
+
+        return AttachmentUploadAckPayload(attachment_id: attachmentID)
     }
 
     func sendReady(ws: WebSocket, clientId: UUID) async {
@@ -281,6 +419,9 @@ final class RealtimeRoutes: @unchecked Sendable {
         case .historySyncRequest:
             guard let ev = event as? HistorySyncRequestEvent else { return }
             try await handleHistorySyncRequest(ev, ws: ws)
+        case .attachmentSyncPreflightRequest:
+            guard let ev = event as? AttachmentSyncPreflightRequestEvent else { return }
+            try await handleAttachmentSyncPreflightRequest(ev, ws: ws)
         case .conversationSubscribe:
             guard let ev = event as? ConversationSubscribeEvent else { return }
             try await handleConversationSubscribe(ev, clientId: clientId, ws: ws)
@@ -418,21 +559,10 @@ final class RealtimeRoutes: @unchecked Sendable {
             ]
         )
 
-        if processedItemRequestIDs[conversationId, default: []].contains(event.request_id) {
-            logger.debug(
-                "Ignoring duplicate conversation.items.create",
-                metadata: [
-                    "clientId": .string(clientId.uuidString),
-                    "conversationId": .string(conversationId.uuidString),
-                    "requestId": .string(event.request_id.uuidString)
-                ]
-            )
-            return
-        }
-
         guard let resolvedEvent = mergeItemChunks(event, clientId: clientId) else {
             return
         }
+
         guard let sessionState = await capabilitySessions.current(.llm) else {
             await emitSessionError(
                 .notSelected,
@@ -480,15 +610,6 @@ final class RealtimeRoutes: @unchecked Sendable {
             )
             return
         }
-
-        var requestIDs = processedItemRequestIDs[conversationId, default: []]
-        requestIDs.insert(resolvedEvent.request_id)
-        if requestIDs.count > 32 {
-            if let first = requestIDs.first {
-                requestIDs.remove(first)
-            }
-        }
-        processedItemRequestIDs[conversationId] = requestIDs
 
         let request = LocalMessageRequest(
             session: sessionState,
@@ -604,25 +725,6 @@ final class RealtimeRoutes: @unchecked Sendable {
         clientId: UUID
     ) async {
         let conversationId = event.conversation_id
-        if processedResponseRequestIDs[conversationId, default: []].contains(event.request_id) {
-            logger.debug(
-                "Ignoring duplicate conversation.items.create response payload",
-                metadata: [
-                    "clientId": .string(clientId.uuidString),
-                    "conversationId": .string(conversationId.uuidString),
-                    "requestId": .string(event.request_id.uuidString)
-                ]
-            )
-            return
-        }
-
-        var responseIds = processedResponseRequestIDs[conversationId, default: []]
-        responseIds.insert(event.request_id)
-        if responseIds.count > 32, let first = responseIds.first {
-            responseIds.remove(first)
-        }
-        processedResponseRequestIDs[conversationId] = responseIds
-
         let promptMode = envelope.prompt_mode ?? .text
 
         let request = LocalMessageRequest(
@@ -838,6 +940,74 @@ final class RealtimeRoutes: @unchecked Sendable {
         }
     }
 
+    private func handleAttachmentSyncPreflightRequest(
+        _ event: AttachmentSyncPreflightRequestEvent,
+        ws: WebSocket
+    ) async throws {
+        let conversationId = event.conversation_id
+        do {
+            let serverSliceAttachmentIDs = try await serverAttachmentIDsAfterCursor(
+                conversationID: conversationId,
+                cursor: event.cursor
+            )
+            let candidateIDs = deduplicatedAttachmentIDs(event.candidate_attachment_ids)
+            let candidateSet = Set(candidateIDs)
+
+            let existingSnapshots = try await storage.attachments.snapshots(ids: candidateIDs)
+            let attachmentsRootURL = AttachmentFileCleanup.attachmentsRootURL(createIfMissing: false)
+            let existingIDSet = Set(
+                existingSnapshots.compactMap { snapshot in
+                    snapshot.conversationId == conversationId
+                        && attachmentBinaryExists(snapshot: snapshot, rootURL: attachmentsRootURL)
+                        ? snapshot.id
+                        : nil
+                }
+            )
+
+            let uploadIDs = candidateIDs.filter { existingIDSet.contains($0) == false }
+            let downloadIDs = serverSliceAttachmentIDs.filter { candidateSet.contains($0) == false }
+
+            let response = AttachmentSyncPreflightResponseEvent(
+                request_id: event.request_id,
+                conversation_id: conversationId,
+                upload_attachment_ids: uploadIDs,
+                download_attachment_ids: downloadIDs
+            )
+            try await ws.emit(
+                response,
+                logger: logger,
+                metadata: [
+                    "requestId": .string(event.request_id.uuidString),
+                    "conversationId": .string(conversationId.uuidString),
+                    "candidateCount": .stringConvertible(candidateIDs.count),
+                    "uploadCount": .stringConvertible(uploadIDs.count),
+                    "downloadCount": .stringConvertible(downloadIDs.count)
+                ]
+            )
+        } catch {
+            logger.error(
+                "Failed attachment sync preflight",
+                metadata: [
+                    "conversationId": .string(conversationId.uuidString),
+                    "requestId": .string(event.request_id.uuidString),
+                    "error": .string(String(describing: error))
+                ]
+            )
+            await emitError(
+                "Failed to preflight attachments sync",
+                ws: ws,
+                clientId: nil,
+                conversationId: conversationId,
+                details: [
+                    "conversation_id": conversationId.uuidString,
+                    "type": RealtimeEventType.attachmentSyncPreflightRequest.rawValue,
+                    "request_id": event.request_id.uuidString,
+                    "error": String(describing: error)
+                ]
+            )
+        }
+    }
+
     private func handleConversationListRequest(_ event: ConversationListRequestEvent, ws: WebSocket) async throws {
         do {
             let snapshots = try await storage.conversations.listOrderedByActivity()
@@ -928,9 +1098,6 @@ final class RealtimeRoutes: @unchecked Sendable {
                 for subscriber in subscribers {
                     _ = await clientHub.updateSubscription(clientId: subscriber, conversationId: nil)
                 }
-            }
-            await MainActor.run { [weak self] in
-                _ = self?.processedItemRequestIDs.removeValue(forKey: conversationId)
             }
         } catch let error as LocalConversationsFacetError {
             switch error {
@@ -1040,6 +1207,41 @@ final class RealtimeRoutes: @unchecked Sendable {
             state: .idle
         )
         try await storage.conversations.markActivity(conversationId: conversationId, at: lastActivity)
+    }
+
+    private func serverAttachmentIDsAfterCursor(
+        conversationID: UUID,
+        cursor: HistorySyncCursor
+    ) async throws -> [UUID] {
+        let snapshots = try await storage.messages.historySnapshots(conversationId: conversationID)
+        var ordered: [UUID] = []
+        var seen: Set<UUID> = []
+
+        for snapshot in snapshots {
+            let messageCursor = HistorySyncCursor(
+                lastUpdatedAt: snapshot.updatedAt,
+                lastMessageID: snapshot.id
+            )
+            guard messageCursor.isLexicographicallyAfter(cursor) else { continue }
+            guard snapshot.isDeleted == false else { continue }
+            for attachmentID in snapshot.attachmentIDs {
+                guard seen.insert(attachmentID).inserted else { continue }
+                ordered.append(attachmentID)
+            }
+        }
+
+        return ordered
+    }
+
+    private func deduplicatedAttachmentIDs(_ ids: [UUID]) -> [UUID] {
+        var ordered: [UUID] = []
+        ordered.reserveCapacity(ids.count)
+        var seen: Set<UUID> = []
+        for id in ids {
+            guard seen.insert(id).inserted else { continue }
+            ordered.append(id)
+        }
+        return ordered
     }
 
     private func upsertIncomingHistoryMessageIfNewer(_ message: MessageSnapshot) async throws -> Bool {
@@ -1440,6 +1642,13 @@ private enum RealtimeRoutesError: LocalizedError {
 }
 
 private extension RealtimeRoutes {
+    struct InferredImageMetadata: Sendable {
+        var mimeType: String?
+        var fileExtension: String?
+        var width: Int
+        var height: Int
+    }
+
     func currentServerPassword() -> String? {
         try? SecretRepo.shared.get(for: serverPasswordRef)
     }
@@ -1465,5 +1674,97 @@ private extension RealtimeRoutes {
             result |= left[idx] ^ right[idx]
         }
         return result == 0
+    }
+
+    func inferImageMetadata(from bytes: Data) -> InferredImageMetadata {
+        guard let source = CGImageSourceCreateWithData(bytes as CFData, nil) else {
+            return InferredImageMetadata(
+                mimeType: nil,
+                fileExtension: nil,
+                width: 0,
+                height: 0
+            )
+        }
+
+        let utType = CGImageSourceGetType(source).flatMap { UTType($0 as String) }
+        let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        let width = properties?[kCGImagePropertyPixelWidth] as? Int ?? 0
+        let height = properties?[kCGImagePropertyPixelHeight] as? Int ?? 0
+
+        return InferredImageMetadata(
+            mimeType: utType?.preferredMIMEType,
+            fileExtension: utType?.preferredFilenameExtension,
+            width: width,
+            height: height
+        )
+    }
+
+    func normalizedMIMEType(preferred: String?, fallback: String?) -> String {
+        let normalizedPreferred = preferred?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+        if let normalizedPreferred, normalizedPreferred.isEmpty == false {
+            return normalizedPreferred
+        }
+        let normalizedFallback = fallback?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+        if let normalizedFallback, normalizedFallback.isEmpty == false {
+            return normalizedFallback
+        }
+        return "application/octet-stream"
+    }
+
+    func preferredExtension(mimeType: String, fallback: String?) -> String {
+        if let fallback, fallback.isEmpty == false {
+            return fallback
+        }
+        switch mimeType {
+        case "image/jpeg":
+            return "jpg"
+        case "image/png":
+            return "png"
+        case "image/webp":
+            return "webp"
+        case "image/heic":
+            return "heic"
+        default:
+            return "bin"
+        }
+    }
+
+    func attachmentBinaryExists(snapshot: AttachmentSnapshot, rootURL: URL?) -> Bool {
+        guard let rootURL else { return false }
+        let relativePath = snapshot.originalRelativePath
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard relativePath.isEmpty == false else { return false }
+        let fileURL = rootURL.appendingPathComponent(relativePath, isDirectory: false)
+        return FileManager.default.fileExists(atPath: fileURL.path)
+            && FileManager.default.isReadableFile(atPath: fileURL.path)
+    }
+
+    func ensureParentDirectory(for fileURL: URL) throws {
+        let directoryURL = fileURL.deletingLastPathComponent()
+        try FileManager.default.createDirectory(
+            at: directoryURL,
+            withIntermediateDirectories: true
+        )
+    }
+
+    func promoteUploadedFile(tempURL: URL, finalURL: URL) throws {
+        if FileManager.default.fileExists(atPath: finalURL.path) {
+            _ = try FileManager.default.replaceItemAt(
+                finalURL,
+                withItemAt: tempURL,
+                backupItemName: nil,
+                options: [.usingNewMetadataOnly]
+            )
+            return
+        }
+        try FileManager.default.moveItem(at: tempURL, to: finalURL)
+    }
+
+    func sha256Hex(_ bytes: Data) -> String {
+        SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
     }
 }

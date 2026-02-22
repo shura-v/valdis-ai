@@ -1,4 +1,3 @@
-import SwiftData
 import Vapor
 import XCTest
 @testable import Valdis
@@ -10,7 +9,7 @@ final class ServerBackedMessageFacetTests: XCTestCase {
         let conversationsClient = ConversationsClient.live(storageClient: storageClient)
         let facet = ServerBackedMessageFacet(
             conversations: conversationsClient,
-            tempHistory: storageClient.tempHistory,
+            messages: MessagesClient.live(repo: storage.messages),
             eventEmitter: NoopEventEmitter(),
             dateProvider: .init(now: { Date(timeIntervalSince1970: 1_700_000_000) })
         )
@@ -35,10 +34,10 @@ final class ServerBackedMessageFacetTests: XCTestCase {
         XCTAssertNotNil(durable)
         XCTAssertEqual(durable?.state, .idle)
 
-        let tempMessage = try await fetchTempMessage(id: messageID, storage: storage)
-        XCTAssertEqual(tempMessage?.id, messageID)
-        XCTAssertEqual(tempMessage?.text, "Hello")
-        XCTAssertEqual(tempMessage?.isAcknowledged, false)
+        let staged = try await storage.messages.snapshot(messageID)
+        XCTAssertEqual(staged?.id, messageID)
+        XCTAssertEqual(staged?.text, "Hello")
+        XCTAssertEqual(staged?.role, .user)
 
         let dto = ConversationDTO(
             id: conversationID,
@@ -68,7 +67,7 @@ final class ServerBackedMessageFacetTests: XCTestCase {
         let inferenceSessions = inferenceRecorder.makeClient()
         let facet = ServerBackedMessageFacet(
             conversations: conversationsClient,
-            tempHistory: storageClient.tempHistory,
+            messages: MessagesClient.live(repo: storage.messages),
             eventEmitter: NoopEventEmitter(),
             dateProvider: .init(now: { Date(timeIntervalSince1970: 1_700_000_000) }),
             inferenceSessions: inferenceSessions
@@ -123,7 +122,7 @@ final class ServerBackedMessageFacetTests: XCTestCase {
         let inferenceRecorder = InferenceSessionsRecorder(states: [sessionState])
         let facet = ServerBackedMessageFacet(
             conversations: conversationsClient,
-            tempHistory: storageClient.tempHistory,
+            messages: MessagesClient.live(repo: storage.messages),
             eventEmitter: NoopEventEmitter(),
             dateProvider: .init(now: { Date(timeIntervalSince1970: 1_700_000_200) }),
             inferenceSessions: inferenceRecorder.makeClient()
@@ -159,7 +158,7 @@ final class ServerBackedMessageFacetTests: XCTestCase {
         let inferenceRecorder = InferenceSessionsRecorder(states: [sessionState])
         let facet = ServerBackedMessageFacet(
             conversations: conversationsClient,
-            tempHistory: storageClient.tempHistory,
+            messages: MessagesClient.live(repo: storage.messages),
             eventEmitter: NoopEventEmitter(),
             dateProvider: .init(now: { Date(timeIntervalSince1970: 1_700_000_500) }),
             inferenceSessions: inferenceRecorder.makeClient()
@@ -229,7 +228,7 @@ final class ServerBackedMessageFacetTests: XCTestCase {
 
         let facet = ServerBackedMessageFacet(
             conversations: conversationsClient,
-            tempHistory: storageClient.tempHistory,
+            messages: MessagesClient.live(repo: storage.messages),
             eventEmitter: NoopEventEmitter(),
             dateProvider: .init(now: { Date(timeIntervalSince1970: 1_700_001_200) }),
             inferenceSessions: inferenceRecorder.makeClient()
@@ -300,7 +299,7 @@ final class ServerBackedMessageFacetTests: XCTestCase {
         let conversationsClient = ConversationsClient.live(storageClient: storageClient)
         let facet = ServerBackedMessageFacet(
             conversations: conversationsClient,
-            tempHistory: storageClient.tempHistory,
+            messages: MessagesClient.live(repo: storage.messages),
             eventEmitter: NoopEventEmitter(),
             dateProvider: .init(now: { Date(timeIntervalSince1970: 1_700_000_000) })
         )
@@ -329,11 +328,138 @@ final class ServerBackedMessageFacetTests: XCTestCase {
         XCTAssertEqual(durableMessage?.text, "Hi there")
         XCTAssertEqual(durableMessage?.role, .assistant)
 
-        let tempExists = try await fetchTempMessage(id: event.messageID, storage: storage)
-        XCTAssertNil(tempExists)
-
         let activity = try await storage.conversations.snapshot(conversationID)
         XCTAssertEqual(activity?.lastActivityAt, event.updatedAt)
+    }
+
+    func testHandleMessageCreatedDownloadsMissingAttachments() async throws {
+        let storage = try Storage.makeInMemoryTestStorage()
+        let storageClient = StorageClient.live(storage: storage)
+        let conversationsClient = ConversationsClient.live(storageClient: storageClient)
+        let provider = makeServerBackedSnapshot()
+        let sessionState = makeSessionState(provider: provider)
+        let downloadRecorder = AttachmentDownloadRecorder()
+        let missingAttachmentID = UUID()
+        let facet = ServerBackedMessageFacet(
+            conversations: conversationsClient,
+            messages: MessagesClient.live(repo: storage.messages),
+            attachmentBinaryResolver: .init(
+                resolve: { attachmentIDs in
+                    guard attachmentIDs == [missingAttachmentID] else {
+                        XCTFail("Unexpected attachment IDs")
+                        return []
+                    }
+                    throw AttachmentBinaryResolverError.attachmentNotFound(missingAttachmentID)
+                }
+            ),
+            attachmentDownloadClient: downloadRecorder.makeClient(),
+            eventEmitter: NoopEventEmitter(),
+            capabilitySessions: CapabilitySessionsClient(
+                current: { capability in
+                    capability == .llm ? sessionState : nil
+                },
+                observeStream: { _, _ in AsyncStream { $0.finish() } },
+                observeHistory: { _ in AsyncStream { $0.finish() } },
+                withLlmSession: { _ in },
+                withSttSession: { _ in },
+                withTtsSession: { _ in },
+                withHistorySession: { _ in },
+                historySessionSnapshot: { nil },
+                updateInventory: { _, _ in },
+                refreshInventory: { _ in },
+                ensurePersistentConnections: { }
+            )
+        )
+
+        let conversationID = UUID()
+        try await storage.conversations.create(
+            id: conversationID,
+            createdAt: Date(),
+            state: .idle
+        )
+
+        let event = ConversationItemAddedEvent(
+            conversation_id: conversationID,
+            message: MessageDTO(
+                id: UUID(),
+                conversation_id: conversationID,
+                seq: 1,
+                is_deleted: false,
+                role: .assistant,
+                kind: .chat,
+                text: "Image response",
+                attachment_ids: [missingAttachmentID],
+                created_at: Date(timeIntervalSince1970: 1_700_000_210),
+                updated_at: Date(timeIntervalSince1970: 1_700_000_210)
+            )
+        )
+
+        await facet.handleMessageCreated(event)
+
+        let downloads = await downloadRecorder.records()
+        XCTAssertEqual(downloads.count, 1)
+        XCTAssertEqual(downloads.first?.providerID, provider.id)
+        XCTAssertEqual(downloads.first?.conversationID, conversationID)
+        XCTAssertEqual(downloads.first?.attachmentID, missingAttachmentID)
+    }
+
+    func testHandleMessageCreatedSkipsDownloadWhenAttachmentBinaryExists() async throws {
+        let storage = try Storage.makeInMemoryTestStorage()
+        let storageClient = StorageClient.live(storage: storage)
+        let conversationsClient = ConversationsClient.live(storageClient: storageClient)
+        let downloadRecorder = AttachmentDownloadRecorder()
+        let attachmentID = UUID()
+        let facet = ServerBackedMessageFacet(
+            conversations: conversationsClient,
+            messages: MessagesClient.live(repo: storage.messages),
+            attachmentBinaryResolver: .init(
+                resolve: { attachmentIDs in
+                    guard attachmentIDs == [attachmentID] else {
+                        XCTFail("Unexpected attachment IDs")
+                        return []
+                    }
+                    return [
+                        ResolvedAttachmentBinary(
+                            id: attachmentID,
+                            kind: .image,
+                            mimeType: "image/jpeg",
+                            fileURL: URL(fileURLWithPath: "/tmp/\(attachmentID.uuidString).jpg"),
+                            bytes: Data([0x01])
+                        )
+                    ]
+                }
+            ),
+            attachmentDownloadClient: downloadRecorder.makeClient(),
+            eventEmitter: NoopEventEmitter()
+        )
+
+        let conversationID = UUID()
+        try await storage.conversations.create(
+            id: conversationID,
+            createdAt: Date(),
+            state: .idle
+        )
+
+        let event = ConversationItemAddedEvent(
+            conversation_id: conversationID,
+            message: MessageDTO(
+                id: UUID(),
+                conversation_id: conversationID,
+                seq: 1,
+                is_deleted: false,
+                role: .assistant,
+                kind: .chat,
+                text: "Image response",
+                attachment_ids: [attachmentID],
+                created_at: Date(timeIntervalSince1970: 1_700_000_220),
+                updated_at: Date(timeIntervalSince1970: 1_700_000_220)
+            )
+        )
+
+        await facet.handleMessageCreated(event)
+
+        let downloads = await downloadRecorder.records()
+        XCTAssertTrue(downloads.isEmpty)
     }
 
     func testHandleMessageUpdatedPromotesRecords() async throws {
@@ -342,7 +468,7 @@ final class ServerBackedMessageFacetTests: XCTestCase {
         let conversationsClient = ConversationsClient.live(storageClient: storageClient)
         let facet = ServerBackedMessageFacet(
             conversations: conversationsClient,
-            tempHistory: storageClient.tempHistory,
+            messages: MessagesClient.live(repo: storage.messages),
             eventEmitter: NoopEventEmitter(),
             dateProvider: .init(now: { Date(timeIntervalSince1970: 1_700_000_000) })
         )
@@ -396,13 +522,71 @@ final class ServerBackedMessageFacetTests: XCTestCase {
         XCTAssertEqual(activity?.lastActivityAt, updatedAt)
     }
 
+    func testHandleConversationDeletedRemovesDurableMessages() async throws {
+        let storage = try Storage.makeInMemoryTestStorage()
+        let storageClient = StorageClient.live(storage: storage)
+        let conversationsClient = ConversationsClient.live(storageClient: storageClient)
+        let messageDeletionClient = MessageDeletionClient.live(
+            messages: MessagesClient.live(repo: storage.messages),
+            attachments: AttachmentDeletionClient.live(storageAttachments: storageClient.attachments)
+        )
+        let conversationDeletionClient = ConversationDeletionClient.live(
+            conversations: conversationsClient,
+            messages: messageDeletionClient
+        )
+        let facet = ServerBackedMessageFacet(
+            conversations: conversationsClient,
+            messages: MessagesClient.live(repo: storage.messages),
+            conversationDeletion: conversationDeletionClient,
+            eventEmitter: NoopEventEmitter()
+        )
+
+        let conversationID = UUID()
+        try await storage.conversations.create(
+            id: conversationID,
+            createdAt: Date(),
+            state: .idle
+        )
+
+        let now = Date(timeIntervalSince1970: 1_700_000_500)
+        try await storage.messages.upsert(
+            MessageSnapshot(
+                id: UUID(),
+                conversationId: conversationID,
+                seq: 1,
+                role: .user,
+                text: "Question",
+                createdAt: now,
+                updatedAt: now
+            )
+        )
+        try await storage.messages.upsert(
+            MessageSnapshot(
+                id: UUID(),
+                conversationId: conversationID,
+                seq: 2,
+                role: .assistant,
+                text: "Answer",
+                createdAt: now.addingTimeInterval(1),
+                updatedAt: now.addingTimeInterval(1)
+            )
+        )
+
+        await facet.handleConversationDeleted(ConversationDeletedEvent(conversation_id: conversationID))
+
+        let deletionState = try await storage.conversations.deletionState(for: conversationID)
+        XCTAssertEqual(deletionState, true)
+        let remaining = try await storage.messages.orderedMessages(conversationId: conversationID)
+        XCTAssertTrue(remaining.isEmpty)
+    }
+
     func testLateUserPromotionKeepsAssistantAsLatest() async throws {
         let storage = try Storage.makeInMemoryTestStorage()
         let storageClient = StorageClient.live(storage: storage)
         let conversationsClient = ConversationsClient.live(storageClient: storageClient)
         let facet = ServerBackedMessageFacet(
             conversations: conversationsClient,
-            tempHistory: storageClient.tempHistory,
+            messages: MessagesClient.live(repo: storage.messages),
             eventEmitter: NoopEventEmitter(),
             dateProvider: .init(now: { Date(timeIntervalSince1970: 1_700_000_000) })
         )
@@ -487,7 +671,7 @@ final class ServerBackedMessageFacetTests: XCTestCase {
 
         let facet = ServerBackedMessageFacet(
             conversations: conversationsClient,
-            tempHistory: storageClient.tempHistory,
+            messages: MessagesClient.live(repo: storage.messages),
             eventEmitter: eventEmitter,
             dateProvider: .init(now: { Date(timeIntervalSince1970: 1_700_005_000) }),
             inferenceSessions: inferenceSessions
@@ -560,7 +744,7 @@ final class ServerBackedMessageFacetTests: XCTestCase {
 
         let facet = ServerBackedMessageFacet(
             conversations: conversationsClient,
-            tempHistory: storageClient.tempHistory,
+            messages: MessagesClient.live(repo: storage.messages),
             eventEmitter: NoopEventEmitter(),
             dateProvider: .init(now: { Date(timeIntervalSince1970: 1_700_000_300) }),
             inferenceSessions: inferenceSessions
@@ -630,7 +814,7 @@ final class ServerBackedMessageFacetTests: XCTestCase {
 
         let facet = ServerBackedMessageFacet(
             conversations: conversationsClient,
-            tempHistory: storageClient.tempHistory,
+            messages: MessagesClient.live(repo: storage.messages),
             eventEmitter: NoopEventEmitter(),
             inferenceSessions: inferenceSessions
         )
@@ -708,7 +892,7 @@ final class ServerBackedMessageFacetTests: XCTestCase {
 
         let facet = ServerBackedMessageFacet(
             conversations: conversationsClient,
-            tempHistory: storageClient.tempHistory,
+            messages: MessagesClient.live(repo: storage.messages),
             eventEmitter: NoopEventEmitter(),
             inferenceSessions: inferenceSessions
         )
@@ -750,12 +934,6 @@ final class ServerBackedMessageFacetTests: XCTestCase {
         let snapshot = try await storage.conversations.snapshot(conversationID)
         XCTAssertEqual(snapshot?.state, .idle)
     }
-}
-
-private func fetchTempMessage(id: UUID, storage: Valdis.Storage) async throws -> TempMessageSnapshot? {
-    let context = ModelContext(storage.modelContainer)
-    let fetch = FetchDescriptor<TempMessage>(predicate: #Predicate { $0.id == id })
-    return try context.fetch(fetch).first?.toSnapshot()
 }
 
 private func makeServerBackedSnapshot(
@@ -977,5 +1155,37 @@ private actor InferenceSessionsRecorder {
             await Task.yield()
         }
         return recordedResumeCommands
+    }
+}
+
+private actor AttachmentDownloadRecorder {
+    struct Record: Equatable {
+        let providerID: UUID
+        let conversationID: UUID
+        let attachmentID: UUID
+    }
+
+    private var calls: [Record] = []
+
+    nonisolated func makeClient() -> AttachmentDownloadClient {
+        let recorder = self
+        return AttachmentDownloadClient { provider, conversationID, attachmentID in
+            await recorder.append(
+                Record(
+                    providerID: provider.id,
+                    conversationID: conversationID,
+                    attachmentID: attachmentID
+                )
+            )
+            return attachmentID
+        }
+    }
+
+    private func append(_ record: Record) {
+        calls.append(record)
+    }
+
+    func records() -> [Record] {
+        calls
     }
 }

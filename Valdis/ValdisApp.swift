@@ -155,7 +155,9 @@ struct RealValdisApp: App {
                 conversations: ConversationsClient.live(storageClient: storageClient),
                 transportFactory: transportFactory,
                 appleLanguageResolver: languageResolver,
-                runtimeStore: runtimeStore
+                runtimeStore: runtimeStore,
+                attachmentBinaryResolver: .live(storageAttachments: storageClient.attachments),
+                attachmentPayloadEncoders: .localLlmDefaults
             )
             let sttCapabilityFactory = SttCapabilityFactory.live(
                 eventBufferLimit: sessionPolicy.eventBufferLimit,
@@ -288,9 +290,20 @@ struct RealValdisApp: App {
 
             let messagesClient = MessagesClient.live(repo: storage.messages)
             let conversationsClient = ConversationsClient.live(storageClient: storageClient)
+            let attachmentDeletionClient = AttachmentDeletionClient.live(
+                storageAttachments: storageClient.attachments
+            )
+            let messageDeletionClient = MessageDeletionClient.live(
+                messages: messagesClient,
+                attachments: attachmentDeletionClient
+            )
+            let conversationDeletionClient = ConversationDeletionClient.live(
+                conversations: conversationsClient,
+                messages: messageDeletionClient
+            )
             let localConversationsFacetActor = LocalConversationsFacet(
                 conversations: conversationsClient,
-                messages: messagesClient,
+                conversationDeletion: conversationDeletionClient,
                 eventEmitter: eventEmitter,
                 runtimeStore: runtimeStore,
                 dateProvider: .live
@@ -328,7 +341,10 @@ struct RealValdisApp: App {
 
             let serverBackedMessageFacetActor = ServerBackedMessageFacet(
                 conversations: conversationsClient,
-                tempHistory: storageClient.tempHistory,
+                messages: messagesClient,
+                conversationDeletion: conversationDeletionClient,
+                attachmentBinaryResolver: .live(storageAttachments: storageClient.attachments),
+                attachmentDownloadClient: .live(storageAttachments: storageClient.attachments),
                 eventEmitter: eventEmitter,
                 dateProvider: .live,
                 capabilitySessions: capabilitySessionsClient,
@@ -624,12 +640,14 @@ struct RealValdisApp: App {
             let attachments = try context.fetch(FetchDescriptor<Attachment>())
             AttachmentFileCleanup.removeFiles(for: attachments.map { $0.toSnapshot() })
             for x in attachments { context.delete(x) }
-            for x in try context.fetch(FetchDescriptor<TempMessage>()) { context.delete(x) }
             for x in try context.fetch(FetchDescriptor<Conversation>()) { context.delete(x) }
             for x in try context.fetch(FetchDescriptor<HistoryState>()) { context.delete(x) }
             // Legacy cleanup guard for pre-backfill stores.
             // Keep while TempConversation is still present in schema; remove with schema drop.
             for x in try context.fetch(FetchDescriptor<TempConversation>()) { context.delete(x) }
+            // Legacy cleanup guard for pre-backfill stores.
+            // Keep while AppSchemaV3.TempMessage is still present in schema; remove with schema drop.
+            for x in try context.fetch(FetchDescriptor<AppSchemaV3.TempMessage>()) { context.delete(x) }
             try context.save()
         } catch {
             assertionFailure("--reset-history failed: \(error)")

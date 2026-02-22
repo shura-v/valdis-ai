@@ -3,6 +3,7 @@ import SwiftUI
 
 struct ChatMessageRowView: View {
     let message: MessageSnapshot
+    let attachmentPreviewItems: [AttachmentPreviewItem]
     let isSpeaking: Bool
     let onToggleSpeech: (() -> Void)?
     let onEdit: (() -> Void)?
@@ -22,9 +23,9 @@ struct ChatMessageRowView: View {
     var body: some View {
         let isAssistant = message.role == .assistant
         #if os(iOS)
-        let spacing: CGFloat = 12
+            let spacing: CGFloat = 12
         #else
-        let spacing: CGFloat = isAssistant ? 6 : 4
+            let spacing: CGFloat = isAssistant ? 6 : 4
         #endif
         VStack(alignment: isAssistant ? .leading : .trailing, spacing: spacing) {
             messageContent
@@ -87,61 +88,80 @@ struct ChatMessageRowView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
         case .user:
-            let maxWidth = AppStyles.mainContainerMaxWidth * 2 / 3
+            if attachmentPreviewItems.isEmpty == false {
+                HStack(spacing: 0) {
+                    Spacer(minLength: 0)
 
-            HStack {
-                Spacer()
-
-                VStack {
-                    MarkdownText(message.text)
-                        .padding(.vertical, 10)
-                        .padding(.horizontal, 16)
-                        .background(
-                            GeometryReader { proxy in
-                                Color.clear
-                                    .preference(key: UserMessageSizePreferenceKey.self, value: proxy.size)
-                            }
-                        )
-                        .modifier(
-                            UserHeightLimitModifier(isLimited: isUserHeightLimited, maxHeight: userMessageMaxHeight)
-                        )
-                        .onPreferenceChange(UserMessageSizePreferenceKey.self) { size in
-                            guard !hasEvaluatedUserHeight else { return }
-                            guard size.width.isFinite, size.height.isFinite, size.width >= 80 else { return }
-                            hasEvaluatedUserHeight = true
-                            let exceedsLimit = size.height > userMessageMaxHeight
-                            isUserHeightLimited = exceedsLimit
-                            shouldShowUserHeightToggle = exceedsLimit
-                        }
-                        #if os(iOS)
-                            .contextMenu {
-                                Button {
-                                    copyUserMessage()
-                                } label: {
-                                    Label("Copy", systemImage: "doc.on.doc")
-                                }
-
-                                if isEditEnabled, let onEdit {
-                                    Button {
-                                        onEdit()
-                                    } label: {
-                                        Label("Edit", systemImage: "pencil")
-                                    }
-                                }
-                            }
-                        #endif
-
-                    if shouldShowUserHeightToggle {
-                        userHeightToggleButton
-                            .frame(maxWidth: .infinity)
-                    }
+                    AttachmentStripView(
+                        items: attachmentPreviewItems,
+                        layout: .wrapped
+                    )
+                    .frame(alignment: .trailing)
                 }
-                .fixedSize(horizontal: false, vertical: true)
-                .background(Color.accentColor.opacity(colorScheme == .dark ? 0.3 : 0.125))
-                .cornerRadius(16)
-                .frame(maxWidth: maxWidth, alignment: .trailing)
+                .padding(.bottom, message.text.isEmpty == false ? 4 : 0)
+            }
+
+            if message.text.isEmpty == false {
+                HStack(spacing: 0) {
+                    Spacer(minLength: 0)
+
+                    userMessageText
+                }
             }
         }
+    }
+
+    @ViewBuilder
+    private var userMessageText: some View {
+        let maxWidth = AppStyles.mainContainerMaxWidth * 2 / 3
+
+        VStack {
+            MarkdownText(message.text)
+                .padding(.vertical, 10)
+                .padding(.horizontal, 16)
+                .background(
+                    GeometryReader { proxy in
+                        Color.clear
+                            .preference(key: UserMessageSizePreferenceKey.self, value: proxy.size)
+                    }
+                )
+                .modifier(
+                    UserHeightLimitModifier(isLimited: isUserHeightLimited, maxHeight: userMessageMaxHeight)
+                )
+                .onPreferenceChange(UserMessageSizePreferenceKey.self) { size in
+                    guard !hasEvaluatedUserHeight else { return }
+                    guard size.width.isFinite, size.height.isFinite, size.width >= 80 else { return }
+                    hasEvaluatedUserHeight = true
+                    let exceedsLimit = size.height > userMessageMaxHeight
+                    isUserHeightLimited = exceedsLimit
+                    shouldShowUserHeightToggle = exceedsLimit
+                }
+                #if os(iOS)
+                    .contextMenu {
+                        Button {
+                            copyUserMessage()
+                        } label: {
+                            Label("Copy", systemImage: "doc.on.doc")
+                        }
+
+                        if isEditEnabled, let onEdit {
+                            Button {
+                                onEdit()
+                            } label: {
+                                Label("Edit", systemImage: "pencil")
+                            }
+                        }
+                    }
+                #endif
+            if shouldShowUserHeightToggle {
+                userHeightToggleButton
+                    .frame(maxWidth: .infinity)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .background(Color.accentColor.opacity(colorScheme == .dark ? 0.3 : 0.125))
+        .cornerRadius(16)
+        .frame(maxWidth: maxWidth, alignment: .trailing)
     }
 
     // MARK: - User Height Limit Modifier and Toggle Button
@@ -211,7 +231,7 @@ extension ChatMessageRowView {
                 help: isSpeaking ? "Stop playback" : "Play with TTS",
                 action: onToggleSpeech
             )
-            
+
             if isSpeaking {
                 button.tint(.red)
             } else {

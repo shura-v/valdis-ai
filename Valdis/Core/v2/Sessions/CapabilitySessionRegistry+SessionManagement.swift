@@ -27,6 +27,12 @@ extension CapabilitySessionRegistry {
     func applySelectionRecord(_ record: RoleSelectionRecord?, capability: Capability) async throws {
         let previousRecord = selectionRecords[capability] ?? nil
         let previousProvider = selectedProvider(for: capability)
+        let shouldRefreshLlmInventoryPostSelection = shouldRefreshLlmInventoryPostSelectionApply(
+            capability: capability,
+            previousProvider: previousProvider,
+            nextRecord: record,
+            previousRecord: previousRecord
+        )
         let previousLlmEntry: ConnectionEntry<LlmSession>?
         if capability == .llm {
             previousLlmEntry = llmConnection
@@ -61,6 +67,34 @@ extension CapabilitySessionRegistry {
             snapshots: snapshots,
             forceNilOnMissing: false
         )
+
+        if shouldRefreshLlmInventoryPostSelection {
+            await refreshLlmInventoryPostSelectionApply()
+        }
+    }
+
+    private func shouldRefreshLlmInventoryPostSelectionApply(
+        capability: Capability,
+        previousProvider: ProviderSnapshot?,
+        nextRecord: RoleSelectionRecord?,
+        previousRecord: RoleSelectionRecord?
+    ) -> Bool {
+        guard capability == .llm else { return false }
+        guard let previousProvider, previousProvider.id == nextRecord?.instanceId else { return false }
+        return previousRecord?.resourceID != nextRecord?.resourceID
+    }
+
+    private func refreshLlmInventoryPostSelectionApply() async {
+        let state = await sessionStateRegistry.currentState(for: .llm)
+        guard state.phase == .connected else {
+            logger.debug(
+                "llm_post_selection_inventory_refresh_skipped",
+                metadata: ["phase": .string(state.phase.rawValue)]
+            )
+            return
+        }
+        logger.info("llm_post_selection_inventory_refresh")
+        await performConnectedInventoryRefresh(capability: .llm)
     }
 
     func withLlmSession<R>(

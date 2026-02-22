@@ -8,12 +8,8 @@
 import Foundation
 import SwiftData
 
-enum TempPromotionError: Error, Equatable {
-    case identifierMismatch(expected: UUID, actual: UUID)
-}
-
 @Model
-@available(*, deprecated, message: "Legacy migration model. Do not use in runtime code.")
+// Legacy migration model. Do not use in runtime code.
 final class TempConversation {
     var id: UUID = IdGenerator.null
     var title: String? = nil
