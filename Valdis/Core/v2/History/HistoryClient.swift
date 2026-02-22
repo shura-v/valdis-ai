@@ -35,10 +35,15 @@ extension HistoryClient {
     static func live(
         logger: Logger = Logger(label: "HistoryClient"),
         attachmentBinaryResolver: AttachmentBinaryResolver? = nil,
-        attachmentUploadClient: AttachmentUploadClient = .live()
+        attachmentUploadClient: AttachmentUploadClient? = nil,
+        attachmentDownloadClient: AttachmentDownloadClient? = nil
     ) -> Self {
         let dependencies = LiveDependencies()
         let resolvedAttachmentBinaryResolver = attachmentBinaryResolver
+            ?? .live(storageAttachments: dependencies.storageClient.attachments)
+        let resolvedAttachmentUploadClient = attachmentUploadClient
+            ?? .live()
+        let resolvedAttachmentDownloadClient = attachmentDownloadClient
             ?? .live(storageAttachments: dependencies.storageClient.attachments)
         let actor = HistoryClientActor(
             logger: logger,
@@ -47,7 +52,8 @@ extension HistoryClient {
             conversations: dependencies.storageClient.conversations,
             messages: dependencies.messages,
             attachmentBinaryResolver: resolvedAttachmentBinaryResolver,
-            attachmentUploadClient: attachmentUploadClient,
+            attachmentUploadClient: resolvedAttachmentUploadClient,
+            attachmentDownloadClient: resolvedAttachmentDownloadClient,
             sessionPolicy: dependencies.sessionPolicy,
             uuid: dependencies.uuid
         )
@@ -116,6 +122,7 @@ actor HistoryClientActor {
     let messages: MessagesClient
     let attachmentBinaryResolver: AttachmentBinaryResolver
     let attachmentUploadClient: AttachmentUploadClient
+    let attachmentDownloadClient: AttachmentDownloadClient
     let sessionPolicy: SessionPolicy
     let uuid: IdGenerator
     var inflightSyncTasks: [UUID: Task<HistorySyncResponseEvent, Swift.Error>] = [:]
@@ -137,6 +144,7 @@ actor HistoryClientActor {
         messages: MessagesClient,
         attachmentBinaryResolver: AttachmentBinaryResolver,
         attachmentUploadClient: AttachmentUploadClient,
+        attachmentDownloadClient: AttachmentDownloadClient,
         sessionPolicy: SessionPolicy,
         uuid: IdGenerator
     ) {
@@ -147,6 +155,7 @@ actor HistoryClientActor {
         self.messages = messages
         self.attachmentBinaryResolver = attachmentBinaryResolver
         self.attachmentUploadClient = attachmentUploadClient
+        self.attachmentDownloadClient = attachmentDownloadClient
         self.sessionPolicy = sessionPolicy
         self.uuid = uuid
     }

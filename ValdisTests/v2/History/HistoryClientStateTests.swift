@@ -482,6 +482,7 @@ final class HistoryClientStateTests: XCTestCase {
         let conversationID = UUID()
         let messageID = UUID()
         let attachmentID = UUID()
+        let serverOnlyAttachmentID = UUID()
         let now = Date(timeIntervalSince1970: 1_700_000_000)
 
         try await storage.conversations.create(
@@ -528,11 +529,13 @@ final class HistoryClientStateTests: XCTestCase {
         let transportRecorder = HistoryTransportRecorder()
         let transport = HistorySyncTransportConnection(
             recorder: transportRecorder,
-            preflightUploadIDs: [attachmentID]
+            preflightUploadIDs: [attachmentID],
+            preflightDownloadIDs: [serverOnlyAttachmentID]
         )
         await historySessionHolder.set(HistorySession(mode: .sharedWithLlm, transport: transport))
 
         let uploadRecorder = UploadedAttachmentRecorder()
+        let downloadRecorder = DownloadedAttachmentRecorder()
         let capabilitySessions = CapabilitySessionsClient(
             current: { capability in
                 guard capability == .llm else { return nil }
@@ -586,6 +589,14 @@ final class HistoryClientStateTests: XCTestCase {
                         attachmentID: attachment.id
                     )
                     return attachment.id
+                },
+                attachmentDownloadClient: AttachmentDownloadClient { provider, conversationID, attachmentID in
+                    await downloadRecorder.record(
+                        providerKind: provider.kind,
+                        conversationID: conversationID,
+                        attachmentID: attachmentID
+                    )
+                    return attachmentID
                 }
             )
         }
@@ -595,6 +606,10 @@ final class HistoryClientStateTests: XCTestCase {
 
         let uploadedIDs = await uploadRecorder.uploadedAttachmentIDs()
         XCTAssertEqual(uploadedIDs, [attachmentID])
+        let downloadedIDs = await downloadRecorder.downloadedAttachmentIDs()
+        XCTAssertEqual(downloadedIDs, [serverOnlyAttachmentID])
+        let downloadConversationIDs = await downloadRecorder.downloadConversationIDs()
+        XCTAssertEqual(downloadConversationIDs, [conversationID])
 
         let historyRequests = await transportRecorder.historySyncRequests()
         XCTAssertEqual(historyRequests.count, 1)
@@ -1162,6 +1177,26 @@ private actor UploadedAttachmentRecorder {
 
     func uploadedAttachmentIDs() -> [UUID] {
         records.map(\.attachmentID)
+    }
+}
+
+private actor DownloadedAttachmentRecorder {
+    private var records: [(providerKind: ProviderKind, conversationID: UUID, attachmentID: UUID)] = []
+
+    func record(providerKind: ProviderKind, conversationID: UUID, attachmentID: UUID) {
+        records.append((
+            providerKind: providerKind,
+            conversationID: conversationID,
+            attachmentID: attachmentID
+        ))
+    }
+
+    func downloadedAttachmentIDs() -> [UUID] {
+        records.map(\.attachmentID)
+    }
+
+    func downloadConversationIDs() -> [UUID] {
+        records.map(\.conversationID)
     }
 }
 

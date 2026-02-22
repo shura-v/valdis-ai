@@ -724,6 +724,22 @@ final class RealtimeRoutesIntegrationTests: XCTestCase {
         let storedBytes = try Data(contentsOf: storedURL)
         XCTAssertEqual(storedBytes, payload)
     }
+
+    func testAttachmentDownloadPayloadReturnsStoredBytesAndMimeType() async throws {
+        let system = try await makeIntegrationSystem()
+        let attachmentID = UUID()
+        let payload = Data([0xAB, 0xCD, 0xEF])
+
+        _ = try await system.routes.ingestAttachmentUpload(
+            attachmentID: attachmentID,
+            bytes: payload,
+            providedMimeType: "image/png"
+        )
+
+        let downloaded = try await system.routes.downloadAttachmentPayload(attachmentID: attachmentID)
+        XCTAssertEqual(downloaded.bytes, payload)
+        XCTAssertEqual(downloaded.mimeType, "image/png")
+    }
 }
 
 private struct TestSystem {

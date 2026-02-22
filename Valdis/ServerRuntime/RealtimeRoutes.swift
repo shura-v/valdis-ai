@@ -138,6 +138,11 @@ final class RealtimeRoutes: @unchecked Sendable {
         var file: File
     }
 
+    struct DownloadedAttachmentPayload: Sendable {
+        var bytes: Data
+        var mimeType: String
+    }
+
     func authorize(request: Request) -> Bool {
         guard
             let stored = currentServerPassword()?.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -183,6 +188,44 @@ final class RealtimeRoutes: @unchecked Sendable {
             bytes: bytes,
             providedMimeType: payload.file.contentType?.description
         )
+    }
+
+    func handleAttachmentDownload(_ request: Request) async throws -> Response {
+        guard let attachmentID = request.parameters.get("attachment_id", as: UUID.self) else {
+            throw Abort(.badRequest, reason: "Invalid attachment id.")
+        }
+        let payload = try await downloadAttachmentPayload(attachmentID: attachmentID)
+        var headers = HTTPHeaders()
+        headers.replaceOrAdd(name: .contentType, value: payload.mimeType)
+        headers.replaceOrAdd(name: "x-attachment-id", value: attachmentID.uuidString.lowercased())
+        return Response(
+            status: .ok,
+            headers: headers,
+            body: .init(data: payload.bytes)
+        )
+    }
+
+    func downloadAttachmentPayload(attachmentID: UUID) async throws -> DownloadedAttachmentPayload {
+        guard let snapshot = try await storage.attachments.snapshot(attachmentID) else {
+            throw Abort(.notFound, reason: "Attachment is missing.")
+        }
+        let relativePath = snapshot.originalRelativePath
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard relativePath.isEmpty == false else {
+            throw Abort(.notFound, reason: "Attachment file path is missing.")
+        }
+        guard let rootURL = AttachmentFileCleanup.attachmentsRootURL(createIfMissing: false) else {
+            throw Abort(.internalServerError, reason: "Attachments root is unavailable.")
+        }
+
+        let fileURL = rootURL.appendingPathComponent(relativePath, isDirectory: false)
+        guard FileManager.default.fileExists(atPath: fileURL.path) else {
+            throw Abort(.notFound, reason: "Attachment file not found.")
+        }
+
+        let bytes = try Data(contentsOf: fileURL)
+        let mimeType = normalizedMIMEType(preferred: snapshot.mimeType, fallback: nil)
+        return DownloadedAttachmentPayload(bytes: bytes, mimeType: mimeType)
     }
 
     func ingestAttachmentUpload(
