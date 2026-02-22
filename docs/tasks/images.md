@@ -158,9 +158,13 @@
 
 ### Phase 6 — Processing and preview UX
 
-- [ ] Довести normalizer/encoder pipeline до финального контракта (orientation/sRGB/limits).
-- [ ] Финализировать thumbnail strip UX (remove/preview/error states).
-- [ ] Проверить runtime memory policy preview (без raw bytes в draft state).
+- [x] Довести normalizer/encoder pipeline до финального контракта (orientation/sRGB/limits).
+- [x] Реализовать thumbnail strip UX: preview states.
+- [x] Реализовать thumbnail strip UX: remove action/state.
+- [x] Реализовать tap-to-preview: по клику на thumbnail открывать full image из `originalRelativePath` нативным способом (iOS/macOS).
+- [x] Реализовать attachment error states через alert-level сообщения.
+- [x] Обработать ошибки normalizer intake в UX через alert-level сообщения (без silent skip).
+- [x] Проверить runtime memory policy preview (без raw bytes в draft state).
 
 ### Phase 7 — Inference and server-backed parity
 

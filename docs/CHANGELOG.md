@@ -1,8 +1,70 @@
+## 2026-02-18 18:23 – Intake overflow cleanup and safe preview mapping
+- Fixed intake completion clamp path to clean up overflow attachments that were persisted before draft-level max-count enforcement, preventing orphaned files/rows.
+- Made composer preview item mapping resilient to duplicate attachment IDs by replacing the trapping dictionary initializer with a non-trapping merge strategy.
+- Added regression tests for both paths:
+  - overflow cleanup after intake clamp
+  - duplicate-ID preview mapping safety
+
+## 2026-02-18 17:59 – Runtime memory policy preview checklist completion
+- Confirmed preview flow does not keep raw image bytes in draft state.
+- Kept draft/session state lightweight by storing attachment references only; preview assets continue to load from App Support file paths.
+- Marked Phase 6 runtime memory policy preview checkbox as completed in `docs/tasks/images.md`.
+
+## 2026-02-18 17:56 – Attachment preview polish and macOS window sizing cleanup
+- Added tap-to-preview for composer attachment thumbnails with full-image modal preview.
+- Improved preview UX: larger macOS preview layout, rounded image corners, dedicated close button, and `Open in Preview` action on macOS.
+- Fixed iPhone strip interaction by prioritizing remove button hit area over preview tap.
+- Fixed intake decode sizing edge case by setting `kCGImageSourceThumbnailMaxPixelSize = 2048`, preventing tiny embedded thumbnails from being persisted as originals.
+- Refactored macOS app/settings window sizing to explicit `min + ideal` presets (and kept easy screenshot-size toggles in place).
+- Marked Phase 6 `tap-to-preview` task checkbox as completed in `docs/tasks/images.md`.
+
+## 2026-02-18 15:57 – Immediate attachment cleanup for empty unsent drafts
+- Added immediate cleanup for `markedDeleted` attachments when a non-edit draft becomes empty (no text, no attachments), so files are deleted even if user never sends.
+- Applied behavior both to brand-new conversation drafts and drafts in existing conversations (`new message` flow).
+- Kept edit flow unchanged: edit drafts still follow edit lifecycle cleanup semantics.
+- Updated draft-session tests to cover immediate cleanup on remove/clear for empty unsent drafts across both draft keys.
+
+## 2026-02-18 15:43 – Composer intake progress indicator
+- Added a compact circular progress indicator near attachment action buttons in composer while intake is in-flight.
+- Kept indicator visibility strictly tied to `isAttachmentIntakeInFlight` so users get feedback during ingestion pauses.
+- Added targeted composer view tests for progress visibility in both in-flight and idle states.
+
+## 2026-02-18 15:18 – Composer strip remove action
+- Added remove action for attachment thumbnails in composer strip (`xmark.circle.fill` in top-right overlay per item).
+- Reworked preview rendering to keep attachment IDs alongside URLs so remove taps map to exact draft attachments.
+- Wired remove taps through `conversation(.removeAttachment(id))`, preserving existing draft `mark deleted` semantics.
+- Added renderer-level regression coverage to verify preview item ID/order mapping.
+- Updated `docs/tasks/images.md` Phase 6 checklist:
+  - marked `thumbnail strip UX: remove action/state` as completed
+  - clarified error UX as alert-level
+  - split/clarified strip UX subtasks (`preview`, `remove`, `tap-to-preview`).
+
+## 2026-02-18 15:03 – Attachment cap hardening and intake alert centralization
+- Enforced `ComposerDraft.maxAttachmentCount = 10` at business level (draft mutations + intake entry), so draft state cannot exceed the cap.
+- Removed UI-side preview truncation and kept add-actions UX driven by remaining slots (hide add buttons at cap, picker limits based on free slots).
+- Unified intake request entry (`requestIngest`) across gallery/camera/file flows and fixed edge cases for empty/overflow file-import batches.
+- Centralized attachment user-facing errors via `AppError` + `AlertClient`:
+  - cap overflow alert
+  - gallery/file/camera intake skip/failure alerts (including “Some selected photos were skipped because they could not be processed.”)
+- Added/updated regression tests for cap clamping, no-truncate preview resolution, and intake-skip alert behavior.
+
+## 2026-02-18 13:25 – Composer attachment preview strip (phase 6 partial)
+- Added horizontal attachment preview strip in composer (`ScrollView` + `HStack(spacing: 4)`) at the strip UX insertion point.
+- Wired composer preview to draft attachment order via persisted attachment file paths (`originalRelativePath`).
+- Kept scope intentionally minimal: preview-only, without remove/error states.
+- Added Phase 6 checklist sub-item in `docs/tasks/images.md` for normalizer intake error handling in UX.
+
 ## 2026-02-18 12:54 – Edit attachment payload flow without transient reducer state
 - Removed transient `pendingEditAttachmentIDs` state from `ChatConversationFeature`.
 - Migrated edit submit/validation actions to carry attachment IDs in payloads (`submitEdit(text:attachmentIDs:)` and `_editValidated(text:attachmentIDs:)`).
 - Updated composer edit submit wiring to pass current draft attachment IDs directly.
 - Updated root/edit tests to assert the new payload-driven contract and removed expectations tied to the deleted transient field.
+
+## 2026-02-18 12:42 – Image intake normalizer contract (phase 6 start)
+- Updated attachment intake image processing to bake orientation, normalize into `sRGB`, and enforce limits (`maxLongEdge = 2048`, `maxMegapixels = 4`, `maxAspectRatio = 8:1`).
+- Kept output codec policy aligned with task contract: PNG for alpha images, JPEG (`quality = 0.8`) for non-alpha.
+- Marked Phase 6 checklist item complete in `docs/tasks/images.md`:
+  - `Довести normalizer/encoder pipeline до финального контракта (orientation/sRGB/limits)`
 
 ## 2026-02-18 05:32 – Validation-time draft freeze and edit snapshot key fix
 - Fixed edit submit snapshot sourcing in root reducer to always read the editing conversation draft (`editingMessage.conversationId`) instead of the active draft.
