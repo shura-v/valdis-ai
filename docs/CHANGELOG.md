@@ -1,3 +1,8 @@
+## 2026-02-23 00:40 – Split ServerBackedMessageFacet tests by scope
+- Split `ServerBackedMessageFacetTests.swift` into focused files: `+Submission`, `+PromotionAndAttachments`, `+FailuresAndEvents`, and extracted shared fixtures/recorders into `+Support`.
+- Renamed local support helpers with `ServerBackedFacet...` prefix to avoid cross-suite symbol collisions in the test target.
+- Verified with targeted `xcodebuild test -only-testing:ValdisTests/ServerBackedMessageFacetTests` run (all passed).
+
 ## 2026-02-23 00:37 – Split LocalMessageFacet tests by scope
 - Split `LocalMessageFacetTests.swift` into focused files: `+SubmitAndHistory`, `+StartResponse`, `+Cancellation`, and extracted shared fixtures/stubs into `+Support`.
 - Renamed a local helper capability stub to avoid cross-suite symbol collision with `LlmSessionTests`.
