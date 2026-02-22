@@ -53,14 +53,14 @@
   - resize до `1280px` по большей стороне (только downscale, без upscale);
   - controlled compression quality;
   - deterministic output MIME (`image/jpeg` в fallback path и всегда для Ollama).
-- Provider/model-specific проверка support (`unsupported kind/model`) выполняется в capability-слое до/во время mapping в provider request.
+- Provider/model-specific support (`supported/unknown/unsupported`) используется для UI policy доступности attachment actions; capability не делает reject/preflight-блокировку по этому состоянию.
 - Источник model support: capability хранит `modelSupport` cache в своём actor-state.
   - cache обновляется в `listModels`;
   - `createResponse` использует cache для preflight решения по attachment support.
 - В resolver-пайплайне запрещён implicit cache short-circuit: каждый inference request выполняет явный резолв по переданным `attachmentIds`.
 - Внешний контракт inference payload не содержит binary/base64; binary живёт внутри resolver/capability pipeline на Mac.
-- Unsupported flow (strict-only, без auto-fallback) выносится в отдельную фазу `4.5` ниже.
-- До закрытия `Phase 4.5` все attachments в inference трактуем как `supported` (без preflight reject по unsupported kind/model).
+- Unsupported/unknown flow выносится в отдельную фазу `4.5` ниже и решается на уровне UI доступности attachment actions.
+- Capability не делает preflight reject для unsupported/unknown; запрос уходит в провайдер как есть, ошибку провайдера отображаем как `AppError`.
 - Для missing attachment по `attachmentId` возвращаем controlled `AppError`; без silent skip.
 
 ### 1. Image inference contract (spec first)
@@ -103,15 +103,14 @@
 - [x] Реализовать ingest `AppError` на WS-клиенте из `ErrorEvent` (`message + details`), включая восстановление typed-кода из `app_error_code` и сохранение machine-readable `details`.
 - [x] Подтвердить, что после V3 migration (`tempmessage-removal`) submit/sync поток остаётся durable-only и не теряет `attachmentIds`/image references.
 
-### 4.5. Unsupported attachments strict flow
+### 4.5. Attachment actions availability by model support state
 
-- [ ] Реализовать preflight в capability: при unsupported attachment kind/model бросаем typed `AppError` и не стартуем inference.
-- [ ] Зафиксировать machine-readable `details` ошибки: `unsupported_attachment_ids`, `unsupported_kinds`, `model_id`, `provider_kind`.
-- [ ] Для server-backed path прокидывать ту же ошибку по WS инициатору inference (iPhone), без потери `details`.
-- [ ] UI flow для ошибки unsupported:
-  - [ ] `Cancel`: завершить flow без повторного submit.
-  - [ ] `Continue`/`Force ignore unsupported`: явный user confirm и новый submit с отфильтрованными `attachmentIds`.
-  - [ ] Никаких auto-fallback/auto-ignore; только explicit action пользователя.
+- [x] Реализовать UI policy по `LlmModalitySupportState.image`:
+  - [x] `unsupported`: скрыть все 3 кнопки добавления attachments.
+  - [x] `unknown`: кнопки остаются, справа показываем `HelpButton` с текстом, что поддержка attachments не гарантирована и нужно смотреть описание модели у провайдера.
+  - [x] `supported`: поведение без изменений (как сейчас).
+- [x] Для `unknown` зафиксировать copy в `HelpButton` (EN-only) и использовать один источник текста для всех 3 attachment actions.
+- [x] Ошибку unsupported/invalid от провайдера не перехватываем отдельным preflight: отображаем штатно через существующий `AppError` mapping из provider error.
 
 Черновик transport-контракта (server-backed):
 - REST upload endpoint: `POST /api/v1/attachments/upload` (Vapor HTTP route, вне `/api/v1/realtime`).

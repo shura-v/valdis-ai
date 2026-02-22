@@ -1,3 +1,14 @@
+## 2026-02-22 20:34 – Composer attachment policy reactivity and modality diagnostics
+- Updated chat composer attachment availability policy wiring to react immediately to LLM selection changes while reading support state from session inventory as the single source of truth.
+- Added deterministic inventory fallback for single-model LLM sessions (e.g. Apple Foundation) to avoid stale/ambiguous attachment controls.
+- Removed `CapabilityStoreDependency` usage from `ChatComposerTCARenderer` and switched to `@EnvironmentObject` store access to eliminate repeated `CapabilityStoreDependency is not configured` failures in logs/test contexts.
+- Added structured OpenRouter modality diagnostics in model listing:
+  - per-model `input_modalities` logging,
+  - warning logs for token resolution failures,
+  - warning logs for relaxed metadata fetch/decode failures,
+  - warning logs for missing/empty `input_modalities`.
+- Added/updated coverage in `ChatComposerViewTests` for reactive support resolution and single-model inventory fallback behavior.
+
 ## 2026-02-22 19:18 – Attachment upload conversation binding
 - Extended attachment upload REST contract to include `conversation_id` in multipart payload (`conversation_id`, `attachment_id`, `file`).
 - Wired `HistoryClient` upload path to pass `conversationID` for each uploaded attachment during preflight sync.
