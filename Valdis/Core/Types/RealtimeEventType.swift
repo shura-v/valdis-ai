@@ -103,6 +103,21 @@ extension RealtimeErrorPayload {
     var displayMessage: String {
         SessionFailure.makeHeadline(from: message, fallback: "Unexpected error")
     }
+
+    var appError: AppError? {
+        guard let stableCode = details["app_error_code"],
+              let code = AppErrorCode(stableCode: stableCode) else {
+            return nil
+        }
+
+        let context = details["app_error_context"].flatMap(AppErrorContext.init(rawValue:))
+        return AppError(
+            code: code,
+            context: context,
+            details: AppErrorDetails(details),
+            underlying: nil
+        )
+    }
 }
 
 struct ErrorEvent: RealtimeEvent {

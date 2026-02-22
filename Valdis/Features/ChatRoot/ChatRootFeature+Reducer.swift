@@ -261,6 +261,7 @@ extension ChatRootFeature {
                 state.conversation.editingMessage = nil
                 state.draftSession.shouldRestoreDraftOnCancel = true
                 state.conversation.presentedError = nil
+                state.conversation.presentedAppError = nil
                 return .none
 
             case .conversation(._editRequestFailed):
@@ -416,6 +417,7 @@ extension ChatRootFeature {
                     : .none
                 if report.added.isEmpty == false && report.skippedCount == 0 {
                     state.conversation.presentedError = nil
+                    state.conversation.presentedAppError = nil
                 }
                 let clampAlertEffect: Effect<Action> = didClampToAttachmentLimit
                     ? {

@@ -12,6 +12,7 @@ extension ChatConversationFeature {
             state.isSessionConnected = true
             state.connectionState = .connected
             state.presentedError = nil
+            state.presentedAppError = nil
             var effects: [Effect<Action>] = []
             if state.hasRequestedPrimarySync == false {
                 state.hasRequestedPrimarySync = true
@@ -31,6 +32,7 @@ extension ChatConversationFeature {
             state.isSessionConnected = false
             state.hasRequestedPrimarySync = false
             state.presentedError = nil
+            state.presentedAppError = nil
             state.isFlushInFlight = false
             state.connectionState = .connecting
             return .none
@@ -43,6 +45,7 @@ extension ChatConversationFeature {
                 state.hasRequestedPrimarySync = false
                 state.shouldCreateServerResponseAfterHistorySync = false
                 state.presentedError = nil
+                state.presentedAppError = nil
                 state.isFlushInFlight = false
                 state.connectionState = .connecting
                 return .none
@@ -50,7 +53,8 @@ extension ChatConversationFeature {
             state.isSessionConnected = false
             state.hasRequestedPrimarySync = false
             state.shouldCreateServerResponseAfterHistorySync = false
-            state.presentedError = errorMessage(payload)
+            state.presentedAppError = payload.appError
+            state.presentedError = payload.appError?.userFacingMessage ?? errorMessage(payload)
             state.isFlushInFlight = false
             state.connectionState = .failed
             return .none
@@ -58,6 +62,7 @@ extension ChatConversationFeature {
         case let .conversationCreated(event):
             if state.activeConversationId == event.conversationID {
                 state.presentedError = nil
+                state.presentedAppError = nil
                 state.isFlushInFlight = false
             }
             return .run { [serverBackedMessageFacet] _ in
@@ -73,6 +78,7 @@ extension ChatConversationFeature {
             let isActiveConversation = state.activeConversationId == event.conversationID
             if isActiveConversation {
                 state.presentedError = nil
+                state.presentedAppError = nil
                 state.isFlushInFlight = false
             }
             let handleDeletion = Effect<Action>.run { [serverBackedMessageFacet] _ in
@@ -97,6 +103,7 @@ extension ChatConversationFeature {
             )
             if state.activeConversationId == item.conversationID {
                 state.presentedError = nil
+                state.presentedAppError = nil
             }
             let effects: [Effect<Action>] = [
                 .run { [serverBackedMessageFacet] _ in
@@ -171,12 +178,14 @@ extension ChatConversationFeature {
         case let .responseCreated(response):
             if state.activeConversationId == response.conversationID {
                 state.presentedError = nil
+                state.presentedAppError = nil
             }
             return .none
 
         case let .responseCompleted(response):
             if state.activeConversationId == response.conversationID {
                 state.presentedError = nil
+                state.presentedAppError = nil
                 state.isFlushInFlight = false
             }
             var effects: [Effect<Action>] = []
@@ -189,7 +198,8 @@ extension ChatConversationFeature {
 
         case let .responseFailed(response):
             if state.activeConversationId == response.conversationID {
-                state.presentedError = errorMessage(response.error)
+                state.presentedAppError = response.error.appError
+                state.presentedError = response.error.appError?.userFacingMessage ?? errorMessage(response.error)
                 state.isFlushInFlight = false
             }
             var effects: [Effect<Action>] = []
@@ -203,6 +213,7 @@ extension ChatConversationFeature {
         case let .responseCancelled(response):
             if state.activeConversationId == response.conversationID {
                 state.presentedError = nil
+                state.presentedAppError = nil
                 state.isFlushInFlight = false
             }
             var effects: [Effect<Action>] = []
