@@ -1,20 +1,13 @@
 import Foundation
 import SwiftUI
-#if os(macOS)
-    import AppKit
-#endif
-
-struct ComposerAttachmentPreviewItem: Identifiable, Equatable {
-    let id: UUID
-    let url: URL
-}
-
-private struct ComposerAttachmentPreviewSheetItem: Identifiable {
-    let id: UUID
-    let url: URL
-}
 
 struct ChatComposerView: View {
+    enum AttachmentActionsPolicy: Equatable {
+        case supported
+        case unknown
+        case unsupported
+    }
+
     @Binding var text: String
     @Binding var interaction: ChatSurface
     @Environment(\.colorScheme) private var colorScheme
@@ -33,17 +26,17 @@ struct ChatComposerView: View {
     var onStopAudio: () -> Void
     var speechStatus: ChatSpeechFeature.State.Status
     var isSpeechPaused: Bool
-    var attachmentPreviewItems: [ComposerAttachmentPreviewItem] = []
+    var attachmentPreviewItems: [AttachmentPreviewItem] = []
     var remainingAttachmentSlots: Int = ComposerDraft.maxAttachmentCount
     var isAttachmentIntakeInFlight: Bool = false
     var isDraftMutationLocked: Bool = false
+    var attachmentActionsPolicy: AttachmentActionsPolicy = .supported
     var onCameraTap: () -> Void = {}
     var onGalleryTap: () -> Void = {}
     var onAttachFileTap: () -> Void = {}
     var onRemoveAttachmentTap: (UUID) -> Void = { _ in }
 
     @FocusState private var isFocused: Bool
-    @State private var selectedAttachmentPreviewItem: ComposerAttachmentPreviewSheetItem?
     private let audioIcon = "waveform"
     private var audioStartIcon: String {
         if #available(iOS 26, macOS 26, *) {
@@ -123,58 +116,13 @@ struct ChatComposerView: View {
     }
 
     private var attachmentPreviews: some View {
-        ScrollView(.horizontal, showsIndicators: true) {
-            HStack(spacing: 8) {
-                ForEach(attachmentPreviewItems) { item in
-                    ZStack(alignment: .topTrailing) {
-                        Button {
-                            selectedAttachmentPreviewItem = .init(id: item.id, url: item.url)
-                        } label: {
-                            AsyncImage(url: item.url) { phase in
-                                switch phase {
-                                case .success(let image):
-                                    image
-                                        .resizable()
-                                        .scaledToFill()
-                                default:
-                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                        .fill(Color.secondary.opacity(0.14))
-                                }
-                            }
-                            .frame(width: 128, height: 128)
-                            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                            .overlay {
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .stroke(Color.primary.opacity(0.2), lineWidth: 0.5)
-                            }
-                            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Open attachment preview")
-                        .help("Open attachment preview")
-
-                        Button {
-                            onRemoveAttachmentTap(item.id)
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .font(.system(size: 20, weight: .semibold))
-                                .symbolRenderingMode(.palette)
-                                .foregroundStyle(.white, .black.opacity(0.55))
-                                .padding(4)
-                                .contentShape(.rect)
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(isDraftMutationLocked)
-                        .accessibilityLabel("Remove attachment")
-                        .help("Remove attachment")
-                    }
-                }
-            }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .sheet(item: $selectedAttachmentPreviewItem) { item in
-            ComposerAttachmentPreviewSheet(url: item.url)
-        }
+        AttachmentStripView(
+            items: attachmentPreviewItems,
+            layout: .horizontal,
+            allowsRemoval: true,
+            isRemovalEnabled: isDraftMutationLocked == false,
+            onRemove: onRemoveAttachmentTap
+        )
         #if os(iOS)
             .padding(.top, 8)
         #endif
@@ -182,12 +130,18 @@ struct ChatComposerView: View {
 
     private var secondaryActions: some View {
         HStack(spacing: 6) {
-            if remainingAttachmentSlots > 0 {
+            if shouldShowAttachmentButtons {
                 #if os(iOS)
                     cameraButton
                 #endif
                 galleryButton
                 attachFileButton
+            }
+            if showsAttachmentSupportHelp {
+                HelpButton(accessibilityLabel: "Attachment support help", sheetHeight: 220) {
+                    Text("This model may not support image attachments.")
+                    Text("Check the model details on the provider side before sending images.")
+                }
             }
             if shouldShowAttachmentIntakeProgress {
                 ProgressView()
@@ -222,79 +176,6 @@ struct ChatComposerView: View {
     private var shouldShowSend: Bool {
         isAudioRecording && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
     }
-}
-
-private struct ComposerAttachmentPreviewSheet: View {
-    let url: URL
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        ZStack {
-            Color.black.ignoresSafeArea()
-            VStack(spacing: 0) {
-                #if os(macOS)
-                    HStack {
-                        Button {
-                            dismiss()
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .font(.system(size: 18, weight: .semibold))
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Close preview")
-                        .help("Close preview")
-
-                        Spacer()
-
-                        Button("Open in Preview") {
-                            openInPreview()
-                        }
-                        .buttonStyle(.borderedProminent)
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.top, 16)
-                #endif
-
-                AsyncImage(url: url) { phase in
-                    switch phase {
-                    case .success(let image):
-                        image
-                            .resizable()
-                            .scaledToFit()
-                    case .failure:
-                        ContentUnavailableView("Failed to load image", systemImage: "exclamationmark.triangle")
-                            .foregroundStyle(.white)
-                    default:
-                        ProgressView()
-                            .progressViewStyle(.circular)
-                    }
-                }
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .stroke(.white.opacity(0.14), lineWidth: 0.5)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .padding()
-            }
-        }
-        #if os(macOS)
-            .frame(minWidth: 760, idealWidth: 980, minHeight: 560, idealHeight: 720)
-        #endif
-    }
-
-    #if os(macOS)
-        private func openInPreview() {
-            guard let previewAppURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Preview")
-            else {
-                NSWorkspace.shared.open(url)
-                return
-            }
-
-            let configuration = NSWorkspace.OpenConfiguration()
-            NSWorkspace.shared.open([url], withApplicationAt: previewAppURL, configuration: configuration)
-        }
-    #endif
 }
 
 /// Secondary action buttons.
@@ -442,6 +323,14 @@ extension ChatComposerView {
 
     var shouldShowAttachmentIntakeProgress: Bool {
         isAttachmentIntakeInFlight
+    }
+
+    var shouldShowAttachmentButtons: Bool {
+        remainingAttachmentSlots > 0 && attachmentActionsPolicy != .unsupported
+    }
+
+    var showsAttachmentSupportHelp: Bool {
+        attachmentActionsPolicy == .unknown
     }
 
     var isMainButtonBusy: Bool {

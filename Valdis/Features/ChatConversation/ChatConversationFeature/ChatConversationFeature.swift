@@ -37,13 +37,15 @@ struct ChatConversationFeature {
         }
 
         var presentedError: String?
+        var presentedAppError: AppError?
         var activeConversationId: UUID?
         var promptMode: PromptMode
         var isSessionConnected: Bool
         var hasRequestedPrimarySync: Bool
         var isFlushInFlight: Bool
+        var hasPendingHistorySyncRequest: Bool
         var isSending: Bool
-        var pendingSentMessageId: UUID?
+        var shouldCreateServerResponseAfterHistorySync: Bool
         var connectionState: ConnectionState
         var historyPhase: HistoryPhase
         var sessionState: SessionState?
@@ -55,13 +57,15 @@ struct ChatConversationFeature {
 
         init(
             presentedError: String? = nil,
+            presentedAppError: AppError? = nil,
             activeConversationId: UUID? = nil,
             promptMode: PromptMode = .text,
             isSessionConnected: Bool = false,
             hasRequestedPrimarySync: Bool = false,
             isFlushInFlight: Bool = false,
+            hasPendingHistorySyncRequest: Bool = false,
             isSending: Bool = false,
-            pendingSentMessageId: UUID? = nil,
+            shouldCreateServerResponseAfterHistorySync: Bool = false,
             connectionState: ConnectionState? = nil,
             historyPhase: HistoryPhase = .idle,
             sessionState: SessionState? = nil,
@@ -72,13 +76,15 @@ struct ChatConversationFeature {
             conversationState: ConversationState = .idle
         ) {
             self.presentedError = presentedError
+            self.presentedAppError = presentedAppError
             self.activeConversationId = activeConversationId
             self.promptMode = promptMode
             self.isSessionConnected = isSessionConnected
             self.hasRequestedPrimarySync = hasRequestedPrimarySync
             self.isFlushInFlight = isFlushInFlight
+            self.hasPendingHistorySyncRequest = hasPendingHistorySyncRequest
             self.isSending = isSending
-            self.pendingSentMessageId = pendingSentMessageId
+            self.shouldCreateServerResponseAfterHistorySync = shouldCreateServerResponseAfterHistorySync
             if let connectionState {
                 self.connectionState = connectionState
                 if connectionState == .connected {
@@ -122,7 +128,8 @@ struct ChatConversationFeature {
         case stopActiveInference
         case retryActiveInference
         case requestHistory(shouldFlush: Bool)
-        case flushBufferedMessages
+        case requestHistorySync
+        case requestHistorySyncForResponseCreate
         case delegate(DelegateAction)
         case sessionEvent(LlmSessionEvent)
         case conversationSnapshotUpdated(ConversationSnapshot)
@@ -134,17 +141,12 @@ struct ChatConversationFeature {
             startup: SessionStartup?
         )
         case _localSubmissionFinished(UUID, [UUID])
-        case _serverSubmissionFinished(UUID, [UUID])
-        case _flushDeferred(UUID)
-        case _flushResolved(UUID)
-        case _flushPrepared(UUID, [ConversationItemsCreateEvent.Item])
         case _sendTextValidated(String)
         case _sendTextValidationFailed(String)
         case _editValidated(text: String, attachmentIDs: [UUID])
         case _editValidationFailed(String)
         case _editRequestSucceeded
         case _editRequestFailed(String)
-        case _localSubmissionFailed(UUID)
         case _conversationCreationFailed(UUID, String)
         case sessionConnectivityChanged(SessionState)
         case setPromptMode(PromptMode)
@@ -169,7 +171,7 @@ struct ChatConversationFeature {
     @Dependency(\.messages) var messages
     @Dependency(\.conversations) var conversations
     @Dependency(\.history) var history
-    @Dependency(\.storageClient) var storageClient
+    @Dependency(\.historySyncStateClient) var historySyncStateClient
     @Dependency(\.promptTemplates) var promptTemplates
     @Dependency(\.tokenCounter) var tokenCounter
     @Dependency(\.appSettings) var appSettings
@@ -177,7 +179,6 @@ struct ChatConversationFeature {
 
     enum CancelID: Hashable {
         case sessionStream
-        case flush(UUID)
         case historySync(UUID)
     }
 

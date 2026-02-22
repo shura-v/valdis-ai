@@ -6,6 +6,7 @@ struct ChatConversationTCARenderer: View {
     let conversationId: UUID
     let errorMessage: String?
     let isAwaitingResponse: Bool
+    let isSessionConnected: Bool
     let availableWidth: CGFloat
     let allowRetryAction: Bool
     let onRetry: () -> Void
@@ -19,14 +20,15 @@ struct ChatConversationTCARenderer: View {
     let onEdit: (MessageSnapshot) -> Void
     let historyPhase: ChatConversationFeature.State.HistoryPhase
 
+    @Environment(\.modelContext) private var modelContext
     @Query private var conversation: [Conversation]
     @Query private var messages: [Message]
-    @Query private var tempMessages: [TempMessage]
 
     init(
         conversationId: UUID,
         errorMessage: String?,
         isAwaitingResponse: Bool,
+        isSessionConnected: Bool,
         availableWidth: CGFloat,
         allowRetryAction: Bool,
         onRetry: @escaping () -> Void,
@@ -41,6 +43,7 @@ struct ChatConversationTCARenderer: View {
         self.conversationId = conversationId
         self.errorMessage = errorMessage
         self.isAwaitingResponse = isAwaitingResponse
+        self.isSessionConnected = isSessionConnected
         self.availableWidth = availableWidth
         self.allowRetryAction = allowRetryAction
         self.onRetry = onRetry
@@ -55,10 +58,6 @@ struct ChatConversationTCARenderer: View {
         _messages = Query(
             filter: #Predicate { $0.conversationId == conversationId },
             sort: chatMessageSortDescriptors
-        )
-        _tempMessages = Query(
-            filter: #Predicate { $0.conversationId == conversationId },
-            sort: chatTempMessageSortDescriptors
         )
     }
 
@@ -81,10 +80,7 @@ struct ChatConversationTCARenderer: View {
                   message.isEmpty == false else { return nil }
             return message
         }()
-        let snapshots = mergeChatMessages(
-            durable: messages,
-            temp: tempMessages
-        )
+        let snapshots = mergeChatMessages(durable: messages)
 
         let visibleSnapshots = snapshots.filter { $0.isDeleted == false && $0.kind == .chat }
         let isEditing = editingMessageId != nil
@@ -106,6 +102,24 @@ struct ChatConversationTCARenderer: View {
         } else {
             visibleMessages = visibleSnapshots
         }
+        let messageAttachmentPreviewItemsByMessageID: [UUID: [AttachmentPreviewItem]] = {
+            let attachmentIDs = Set(visibleMessages.flatMap(\.attachmentIDs))
+            guard attachmentIDs.isEmpty == false,
+                  let rootURL = AttachmentFileCleanup.attachmentsRootURL(createIfMissing: false)
+            else {
+                return [:]
+            }
+            let attachments = Self.fetchAttachments(
+                conversationId: conversationId,
+                attachmentIDs: attachmentIDs,
+                modelContext: modelContext
+            )
+            return Self.resolveMessageAttachmentPreviewItems(
+                messages: visibleMessages,
+                attachments: attachments,
+                rootURL: rootURL
+            )
+        }()
         let durableIds = Set(messages.map(\.id))
         let speechState = speechStore.withState { ($0.status, $0.errorMessage) }
         let isAssistantSpeaking = speechState.0 == .speaking
@@ -119,10 +133,12 @@ struct ChatConversationTCARenderer: View {
         return ChatConversationView(
             conversationId: conversationId,
             messages: visibleMessages,
+            messageAttachmentPreviewItemsByMessageID: messageAttachmentPreviewItemsByMessageID,
             bannerMessage: bannerMessage,
             errorMessage: resolvedErrorMessage,
             conversationState: conversationState,
             isAwaitingResponse: isAwaitingResponse,
+            isSessionConnected: isSessionConnected,
             availableWidth: availableWidth,
             canRetry: canRetry,
             onRetry: onRetry,
@@ -145,6 +161,49 @@ struct ChatConversationTCARenderer: View {
                 audioStore.send(.dismissError)
             }
         )
+    }
+
+    static func resolveMessageAttachmentPreviewItems(
+        messages: [MessageSnapshot],
+        attachments: [Attachment],
+        rootURL: URL
+    ) -> [UUID: [AttachmentPreviewItem]] {
+        let byID = Dictionary(attachments.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var itemsByMessageID: [UUID: [AttachmentPreviewItem]] = [:]
+        itemsByMessageID.reserveCapacity(messages.count)
+        for message in messages {
+            let items: [AttachmentPreviewItem] = message.attachmentIDs.compactMap { id -> AttachmentPreviewItem? in
+                guard let attachment = byID[id],
+                      attachment.originalRelativePath.isEmpty == false
+                else {
+                    return nil
+                }
+                return AttachmentPreviewItem(
+                    id: id,
+                    url: rootURL.appendingPathComponent(attachment.originalRelativePath, isDirectory: false),
+                    kind: attachment.kind
+                )
+            }
+            if items.isEmpty == false {
+                itemsByMessageID[message.id] = items
+            }
+        }
+        return itemsByMessageID
+    }
+
+    private static func fetchAttachments(
+        conversationId: UUID,
+        attachmentIDs: Set<UUID>,
+        modelContext: ModelContext
+    ) -> [Attachment] {
+        guard attachmentIDs.isEmpty == false else { return [] }
+        let descriptor = FetchDescriptor<Attachment>(
+            predicate: #Predicate<Attachment> { attachment in
+                attachment.conversationId == conversationId
+            }
+        )
+        let attachments = (try? modelContext.fetch(descriptor)) ?? []
+        return attachments.filter { attachmentIDs.contains($0.id) }
     }
 
     private func isSpeaking(_ messageID: UUID) -> Bool {

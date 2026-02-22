@@ -155,114 +155,156 @@ final class ChatConversationFeatureErrorTests: XCTestCase {
         XCTAssertFalse(ingestCalled.value, "Local facet should not be invoked when endpoint is missing")
     }
 
-    func testServerBackedSubmitFailureSurfacesError() async {
-        struct HandshakeError: Error, CustomStringConvertible {
-            var description: String { "Handshake failed" }
-        }
-
+    func testHistorySyncFailureSurfacesError() async {
         let conversationID = UUID()
-        let messageID = UUID()
+        let error = HistorySyncError(message: "history sync failed")
 
-        let provider = ProviderSnapshot(
-            id: UUID(),
-            capability: .llm,
-            kind: .serverBacked,
-            label: "Server",
-            baseURL: "https://example.com"
-        )
-        let error = HandshakeError()
-
-        let serverFacet = ServerBackedMessageFacetClient(
-            stage: { _ in },
-            submit: { _ in throw error },
-            edit: { _ in },
-            resumeResponse: { _ in },
-            cancelActiveInference: { _ in },
-            handleMessageCreated: { _ in },
-            handleMessageUpdated: { _ in },
-            handleConversationCreated: { _ in },
-            handleConversationUpdated: { _ in },
-            handleConversationDeleted: { _ in }
-        )
-
-        let selectionClient = ChatSelectionClient(
-            llmSelection: { nil },
-            llmProvider: { provider },
-            llmContext: { LlmSelectionContext(selection: nil, provider: provider) }
-        )
-
-        let tempMessage = TempMessageSnapshot(
-            id: messageID,
-            conversationId: conversationID,
-            role: .user,
-            text: "Hello",
-            createdAt: Date(),
-            updatedAt: Date()
-        )
-
-        let tempHistory = StorageTempHistoryClient(
-            createMessage: { _ in },
-            promoteMessage: { _, _ in MessagePromotionResult(promotedMessageIDs: [], cursor: MessagePromotionCursor(), didAdvanceCursor: false) },
-            hasPendingMessages: { _ in true },
-            pendingMessages: { _ in [tempMessage] },
-            markMessagesAcknowledged: { _ in },
-            deleteMessage: { _ in },
-        )
-
-        let storageClient = StorageClient(
-            selections: .unimplemented,
-            providerInstances: .unimplemented,
-            installables: .unimplemented,
-            conversations: .unimplemented,
-            tempHistory: tempHistory,
-            lastResource: .unimplemented
-        )
-
-        let initialState = ChatConversationFeature.State(
-
-            activeConversationId: conversationID,
-            isSessionConnected: true,
-            hasRequestedPrimarySync: true,
-            isFlushInFlight: false
-        )
-
-        let store = TestStore(initialState: initialState) {
+        let store = TestStore(
+            initialState: ChatConversationFeature.State(
+                activeConversationId: conversationID,
+                historyPhase: .syncing
+            )
+        ) {
             ChatConversationFeature()
         } withDependencies: {
-            $0.conversations = .testValue
+            $0.chatSelection = .testValue
             $0.chatSettings = .testValue
-            $0.capabilitySessions = .noop
-            $0.chatSelection = selectionClient
-            $0.serverBackedMessageFacet = serverFacet
             $0.localMessageFacet = .testValue
-            $0.storageClient = storageClient
+            $0.serverBackedMessageFacet = .testValue
+            $0.historySyncStateClient = HistorySyncStateClientStub()
         }
 
-        await store.send(.flushBufferedMessages) { state in
-            state.isFlushInFlight = true
-        }
-
-        let rawMessage = String(describing: error)
-        let trimmed = rawMessage.trimmingCharacters(in: .whitespacesAndNewlines)
-        let expectedMessage = trimmed.hasSuffix(".") ? trimmed : trimmed + "."
-
-        await store.receive(
-            ._flushPrepared(
-                conversationID,
-                [ConversationItemsCreateEvent.Item(text: "Hello", id: messageID)]
-            )
-        )
-
-        await store.receive(
-            .sessionEvent(.error(RealtimeErrorPayload(message: rawMessage)))
-        ) { state in
-            state.isSessionConnected = false
-            state.hasRequestedPrimarySync = false
-            state.isFlushInFlight = false
-            state.presentedError = expectedMessage
-            state.connectionState = .failed
+        await store.send(._historySyncFinished(conversationID, .failed(error))) {
+            $0.historyPhase = .failed("history sync failed")
+            $0.presentedError = "history sync failed"
+            $0.isSending = false
+            $0.isFlushInFlight = false
         }
 
         await store.finish()
+    }
+
+    func testSessionErrorParsesTypedAppErrorFromPayload() async {
+        let conversationID = UUID()
+        let payload = RealtimeErrorPayload(
+            message: "Some attached images are corrupted or unsupported.",
+            details: [
+                "app_error_code": "attachment.corruptImageInput",
+                "app_error_context": "historySync",
+                "attachment_id": "abc"
+            ]
+        )
+
+        let store = TestStore(
+            initialState: ChatConversationFeature.State(
+                activeConversationId: conversationID,
+                isSessionConnected: true,
+                connectionState: .connected
+            )
+        ) {
+            ChatConversationFeature()
+        }
+
+        await store.send(ChatConversationFeature.Action.sessionEvent(.error(payload))) {
+            $0.isSessionConnected = false
+            $0.hasRequestedPrimarySync = false
+            $0.shouldCreateServerResponseAfterHistorySync = false
+            $0.presentedError = AppErrorCode.attachment(.corruptImageInput).summary + " " + (AppErrorCode.attachment(.corruptImageInput).recovery ?? "")
+            $0.presentedAppError = AppError(
+                code: .attachment(.corruptImageInput),
+                context: .historySync,
+                details: AppErrorDetails([
+                    "app_error_code": "attachment.corruptImageInput",
+                    "app_error_context": "historySync",
+                    "attachment_id": "abc"
+                ]),
+                underlying: nil
+            )
+            $0.isFlushInFlight = false
+            $0.connectionState = .failed
+        }
+    }
+
+    func testResponseFailedParsesTypedAppErrorFromPayload() async {
+        let conversationID = UUID()
+        let responseID = UUID()
+        let event = ConversationResponseFailedEvent(
+            conversationID: conversationID,
+            responseID: responseID,
+            error: RealtimeErrorPayload(
+                message: "Some attached images could not be found.",
+                details: [
+                    "app_error_code": "attachment.missingImageInput",
+                    "attachment_id": "def"
+                ]
+            ),
+            updatedAt: Date(timeIntervalSince1970: 1_700_000_000)
+        )
+
+        let store = TestStore(
+            initialState: ChatConversationFeature.State(
+                activeConversationId: conversationID,
+                isFlushInFlight: true,
+                historyPhase: .idle
+            )
+        ) {
+            ChatConversationFeature()
+        }
+
+        await store.send(ChatConversationFeature.Action.sessionEvent(.responseFailed(event))) {
+            $0.presentedError = AppErrorCode.attachment(.missingImageInput).summary + " " + (AppErrorCode.attachment(.missingImageInput).recovery ?? "")
+            $0.presentedAppError = AppError(
+                code: .attachment(.missingImageInput),
+                context: nil,
+                details: AppErrorDetails([
+                    "app_error_code": "attachment.missingImageInput",
+                    "attachment_id": "def"
+                ]),
+                underlying: nil
+            )
+            $0.isFlushInFlight = false
+        }
+
+        await store.receive(ChatConversationFeature.Action.requestHistorySync) {
+            $0.historyPhase = .syncing
+        }
+
+        await store.receive(\._historySyncFinished) {
+            $0.historyPhase = .idle
+            $0.isFlushInFlight = false
+            $0.isSending = false
+            $0.shouldCreateServerResponseAfterHistorySync = false
+        }
+    }
+}
+
+private struct HistorySyncStateClientStub: HistorySyncStateClientType {
+    func loadCursor(for conversationID: UUID) async -> HistorySyncCursor {
+        _ = conversationID
+        return HistorySyncCursor()
+    }
+
+    func saveCursor(_ cursor: HistorySyncCursor, for conversationID: UUID) async throws {
+        _ = cursor
+        _ = conversationID
+    }
+
+    func removeCursor(for conversationID: UUID) async throws {
+        _ = conversationID
+    }
+
+    func resetState() async throws {}
+
+    func hasCompletedInitialSync(for conversationID: UUID) async -> Bool {
+        _ = conversationID
+        return false
+    }
+
+    func markInitialSyncCompleted(for conversationID: UUID) async throws {
+        _ = conversationID
+    }
+
+    func clearInitialSyncState(for conversationID: UUID) async throws {
+        _ = conversationID
     }
 }

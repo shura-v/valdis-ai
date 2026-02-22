@@ -18,6 +18,10 @@ extension ServerBackedMessageFacet {
             ),
             source: "message_created_event"
         )
+        await hydrateAttachmentsIfNeeded(
+            conversationID: event.conversationID,
+            attachmentIDs: event.message.attachment_ids
+        )
     }
 
     internal func handleMessageUpdated(_ event: ConversationItemUpdatedEvent) async {
@@ -37,14 +41,21 @@ extension ServerBackedMessageFacet {
             ),
             source: "message_updated_event"
         )
+        await hydrateAttachmentsIfNeeded(
+            conversationID: event.conversation_id,
+            attachmentIDs: message.attachment_ids
+        )
     }
 
     internal func promoteMessage(
         payload: MessagePayload,
         source: String
     ) async {
+        let existingSnapshot = (try? await messages.snapshot(payload.id)) ?? nil
+        let resolvedOrigin = existingSnapshot?.origin ?? .text
+
         logger.info(
-            "Promoting temp message",
+            "Upserting durable message",
             metadata: [
                 "conversationId": .string(payload.conversationId.uuidString),
                 "messageId": .string(payload.id.uuidString),
@@ -55,25 +66,6 @@ extension ServerBackedMessageFacet {
             ]
         )
 
-        var origin: MessageOrigin = .text
-        if payload.role == .user,
-           let pending = try? await tempHistory.pendingMessages(payload.conversationId),
-           let match = pending.first(where: { $0.id == payload.id }) {
-            origin = match.origin
-        }
-
-        let tempMessage = TempMessageSnapshot(
-            id: payload.id,
-            conversationId: payload.conversationId,
-            role: payload.role,
-            origin: origin,
-            text: payload.text,
-            createdAt: payload.createdAt,
-            updatedAt: payload.updatedAt,
-            isAcknowledged: true,
-            attachmentIDs: payload.attachmentIDs
-        )
-
         let durableMessage = MessageSnapshot(
             id: payload.id,
             conversationId: payload.conversationId,
@@ -81,7 +73,7 @@ extension ServerBackedMessageFacet {
             isDeleted: payload.isDeleted,
             role: payload.role,
             kind: payload.kind,
-            origin: origin,
+            origin: resolvedOrigin,
             text: payload.text,
             createdAt: payload.createdAt,
             updatedAt: payload.updatedAt,
@@ -89,32 +81,18 @@ extension ServerBackedMessageFacet {
         )
 
         do {
-            try await tempHistory.createMessage(tempMessage)
-        } catch {
-            logger.debug(
-                "Temp message already exists",
-                metadata: [
-                    "conversationId": .string(payload.conversationId.uuidString),
-                    "messageId": .string(payload.id.uuidString)
-                ]
-            )
-        }
-
-        do {
-            let result = try await tempHistory.promoteMessage(tempMessage, durableMessage)
+            try await messages.upsert(durableMessage)
             logger.info(
-                "Temp message promotion completed",
+                "Durable message upsert completed",
                 metadata: [
                     "conversationId": .string(payload.conversationId.uuidString),
                     "messageId": .string(payload.id.uuidString),
-                    "seq": .stringConvertible(durableMessage.seq),
-                    "cursorTimestamp": .string("\(result.cursor.lastSyncTimestamp.timeIntervalSince1970)"),
-                    "didAdvanceCursor": boolMetadata(result.didAdvanceCursor)
+                    "seq": .stringConvertible(durableMessage.seq)
                 ]
             )
         } catch {
             logger.error(
-                "Failed to promote temp message",
+                "Failed to upsert durable message",
                 metadata: [
                     "conversationId": .string(payload.conversationId.uuidString),
                     "messageId": .string(payload.id.uuidString),
@@ -191,7 +169,7 @@ extension ServerBackedMessageFacet {
 
     internal func handleConversationDeleted(_ event: ConversationDeletedEvent) async {
         do {
-            _ = try await conversations.delete(event.conversationID)
+            try await conversationDeletion.applyRemoteDeletion(event.conversationID)
         } catch {
             logger.warning(
                 "Failed to delete durable conversation",

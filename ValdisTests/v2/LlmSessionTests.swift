@@ -110,9 +110,17 @@ final class LlmSessionTests: XCTestCase {
             ensurePersistentConnections: { }
         )
 
+        let messageDeletionClient = MessageDeletionClient.live(
+            messages: messagesClient,
+            attachments: AttachmentDeletionClient.live(storageAttachments: storageClient.attachments)
+        )
+        let conversationDeletionClient = ConversationDeletionClient.live(
+            conversations: conversationsClient,
+            messages: messageDeletionClient
+        )
         let localConversationsFacet = LocalConversationsFacet(
             conversations: conversationsClient,
-            messages: messagesClient,
+            conversationDeletion: conversationDeletionClient,
             eventEmitter: NoopEventEmitter(),
             runtimeStore: ConversationRuntimeStore(),
             dateProvider: .live
@@ -139,9 +147,17 @@ final class LlmSessionTests: XCTestCase {
         let storageClient = StorageClient.live(storage: storage)
         let conversationsClient = ConversationsClient.live(storageClient: storageClient)
         let messagesClient = MessagesClient.live(repo: storage.messages)
+        let messageDeletionClient = MessageDeletionClient.live(
+            messages: messagesClient,
+            attachments: AttachmentDeletionClient.live(storageAttachments: storageClient.attachments)
+        )
+        let conversationDeletionClient = ConversationDeletionClient.live(
+            conversations: conversationsClient,
+            messages: messageDeletionClient
+        )
         let localConversationsFacet = LocalConversationsFacet(
             conversations: conversationsClient,
-            messages: messagesClient,
+            conversationDeletion: conversationDeletionClient,
             eventEmitter: NoopEventEmitter(),
             runtimeStore: ConversationRuntimeStore(),
             dateProvider: .live

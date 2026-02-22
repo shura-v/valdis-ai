@@ -64,6 +64,7 @@ actor MessageRepo {
         let fetch = FetchDescriptor<Message>(predicate: #Predicate { $0.id == messageId })
         if let existing = try modelContext.fetch(fetch).first {
             existing.text = value.text
+            existing.seq = value.seq
             existing.role = value.role
             existing.kind = value.kind
             existing.origin = value.origin
@@ -145,41 +146,6 @@ actor MessageRepo {
         return updated
     }
     
-    func promote(temp: TempMessageSnapshot, durable: MessageSnapshot) async throws {
-        guard temp.id == durable.id else {
-            throw TempPromotionError.identifierMismatch(expected: temp.id, actual: durable.id)
-        }
-        
-        try modelContext.transaction {
-            let durableFetch = FetchDescriptor<Message>(predicate: #Predicate { $0.id == durable.id })
-            if let existing = try modelContext.fetch(durableFetch).first {
-                existing.conversationId = durable.conversationId
-                existing.role = durable.role
-                existing.kind = durable.kind
-                existing.origin = durable.origin
-                existing.text = durable.text
-                existing.attachmentIDs = durable.attachmentIDs
-                existing.isSoftDeleted = durable.isDeleted
-                existing.seq = durable.seq
-                existing.createdAt = durable.createdAt
-                existing.updatedAt = durable.updatedAt
-            } else {
-                let model = durable.toModel()
-                modelContext.insert(model)
-            }
-            
-            let tempId = temp.id
-            let tempFetch = FetchDescriptor<TempMessage>(predicate: #Predicate { $0.id == tempId })
-            if let record = try modelContext.fetch(tempFetch).first {
-                modelContext.delete(record)
-            }
-            
-            if modelContext.hasChanges {
-                try modelContext.save()
-            }
-        }
-    }
-    
     func orderedMessages(
         conversationId: UUID,
         tailLimit: Int? = nil,
@@ -256,13 +222,35 @@ actor MessageRepo {
     }
     
     func deleteConversation(_ id: UUID) async throws {
-        let fetch = FetchDescriptor<Message>(predicate: #Predicate { $0.conversationId == id })
-        let messages = try modelContext.fetch(fetch)
-        guard messages.isEmpty == false else { return }
-        for message in messages {
-            modelContext.delete(message)
+        var attachmentSnapshots: [AttachmentSnapshot] = []
+        try modelContext.transaction {
+            let fetch = FetchDescriptor<Message>(predicate: #Predicate { $0.conversationId == id })
+            let messages = try modelContext.fetch(fetch)
+            guard messages.isEmpty == false else { return }
+
+            for message in messages {
+                if message.attachmentIDs.isEmpty == false {
+                    for attachmentID in message.attachmentIDs {
+                        let attachmentFetch = FetchDescriptor<Attachment>(
+                            predicate: #Predicate { $0.id == attachmentID }
+                        )
+                        if let attachment = try modelContext.fetch(attachmentFetch).first {
+                            attachmentSnapshots.append(attachment.toSnapshot())
+                            modelContext.delete(attachment)
+                        }
+                    }
+                }
+            }
+
+            for message in messages {
+                modelContext.delete(message)
+            }
+            if modelContext.hasChanges {
+                try modelContext.save()
+            }
         }
-        try modelContext.save()
+
+        AttachmentFileCleanup.removeFiles(for: attachmentSnapshots)
     }
     
     func delete(_ id: UUID) async throws {
@@ -270,6 +258,18 @@ actor MessageRepo {
         guard let message = try modelContext.fetch(fetch).first else { return }
         modelContext.delete(message)
         try modelContext.save()
+    }
+
+    func softDelete(_ id: UUID, updatedAt: Date) async throws {
+        let fetch = FetchDescriptor<Message>(predicate: #Predicate { $0.id == id })
+        guard let message = try modelContext.fetch(fetch).first else { return }
+        if message.isSoftDeleted == false {
+            message.isSoftDeleted = true
+        }
+        message.updatedAt = updatedAt
+        if modelContext.hasChanges {
+            try modelContext.save()
+        }
     }
     
     func historySnapshots(conversationId: UUID) async throws -> [MessageSnapshot] {

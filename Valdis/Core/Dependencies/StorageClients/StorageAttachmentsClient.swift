@@ -7,6 +7,23 @@ struct StorageAttachmentsClient: Sendable {
     var upsert: @Sendable (AttachmentSnapshot) async throws -> Void
     var delete: @Sendable (UUID) async throws -> Void
     var deleteMany: @Sendable ([UUID]) async throws -> Void
+    var assignConversation: @Sendable ([UUID], UUID) async throws -> Void
+
+    init(
+        snapshot: @escaping @Sendable (UUID) async throws -> AttachmentSnapshot?,
+        snapshots: @escaping @Sendable ([UUID]) async throws -> [AttachmentSnapshot],
+        upsert: @escaping @Sendable (AttachmentSnapshot) async throws -> Void,
+        delete: @escaping @Sendable (UUID) async throws -> Void,
+        deleteMany: @escaping @Sendable ([UUID]) async throws -> Void,
+        assignConversation: @escaping @Sendable ([UUID], UUID) async throws -> Void = { _, _ in }
+    ) {
+        self.snapshot = snapshot
+        self.snapshots = snapshots
+        self.upsert = upsert
+        self.delete = delete
+        self.deleteMany = deleteMany
+        self.assignConversation = assignConversation
+    }
 }
 
 extension StorageAttachmentsClient {
@@ -33,6 +50,9 @@ extension StorageAttachmentsClient {
             },
             deleteMany: { ids in
                 try await storage.attachments.delete(ids: ids)
+            },
+            assignConversation: { ids, conversationId in
+                try await storage.attachments.assignConversation(ids: ids, conversationId: conversationId)
             }
         )
     }
@@ -55,6 +75,9 @@ extension StorageAttachmentsClient {
             },
             deleteMany: { _ in
                 XCTFail("StorageAttachmentsClient.deleteMany is unimplemented")
+            },
+            assignConversation: { _, _ in
+                XCTFail("StorageAttachmentsClient.assignConversation is unimplemented")
             }
         )
     }

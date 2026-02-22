@@ -389,7 +389,7 @@ private extension LocalMessageFacet {
             let snapshot = MessageSnapshot(
                 id: message.id,
                 conversationId: conversationId,
-                seq: 0,
+                seq: MessageTimelineSequence.user.rawValue,
                 isDeleted: false,
                 role: .user,
                 kind: message.kind,
@@ -449,6 +449,7 @@ private extension LocalMessageFacet {
         )
 
         do {
+            let historyWithImageContext = historyApplyingImageContextPolicy(history)
             let inferenceRequest = InferenceRequest(
                 session: sessionState,
                 conversationId: conversationId,
@@ -457,7 +458,7 @@ private extension LocalMessageFacet {
                 requestID: enrichedRequest.requestID,
                 responseID: enrichedRequest.responseID,
                 replyToMessageID: enrichedRequest.replyTo ?? enrichedRequest.items.last?.id ?? enrichedRequest.requestID,
-                history: history,
+                history: historyWithImageContext,
                 promptMode: enrichedRequest.promptMode,
                 languageCode: enrichedRequest.languageCode,
                 voiceGenderHint: enrichedRequest.voiceGenderHint
@@ -629,6 +630,42 @@ private extension LocalMessageFacet {
         case userMessage = "user_message"
     }
 
+    private func historyApplyingImageContextPolicy(_ history: [MessageSnapshot]) -> [MessageSnapshot] {
+        var trailingUserMessages: [MessageSnapshot] = []
+        trailingUserMessages.reserveCapacity(history.count)
+
+        for message in history.reversed() {
+            guard message.role == .user else { break }
+            guard message.kind == .chat else { continue }
+            trailingUserMessages.append(message)
+        }
+
+        if trailingUserMessages.isEmpty {
+            return history.map { snapshot in
+                snapshot.withAttachmentIDs([])
+            }
+        }
+
+        var attachmentPairs: [(messageID: UUID, attachmentID: UUID)] = []
+        let orderedMessages = trailingUserMessages.reversed()
+        for message in orderedMessages {
+            for attachmentID in message.attachmentIDs {
+                attachmentPairs.append((messageID: message.id, attachmentID: attachmentID))
+            }
+        }
+
+        let keptPairs = attachmentPairs.suffix(10)
+        var keptByMessageID: [UUID: [UUID]] = [:]
+        keptByMessageID.reserveCapacity(trailingUserMessages.count)
+        for pair in keptPairs {
+            keptByMessageID[pair.messageID, default: []].append(pair.attachmentID)
+        }
+
+        return history.map { snapshot in
+            snapshot.withAttachmentIDs(keptByMessageID[snapshot.id] ?? [])
+        }
+    }
+
     private func resetStreamingStateIfNeeded(conversationId: UUID) async {
         do {
             guard let snapshot = try await conversationRepo.snapshot(conversationId),
@@ -643,6 +680,24 @@ private extension LocalMessageFacet {
                 ]
             )
         }
+    }
+}
+
+private extension MessageSnapshot {
+    func withAttachmentIDs(_ attachmentIDs: [UUID]) -> MessageSnapshot {
+        MessageSnapshot(
+            id: id,
+            conversationId: conversationId,
+            seq: seq,
+            isDeleted: isDeleted,
+            role: role,
+            kind: kind,
+            origin: origin,
+            text: text,
+            createdAt: createdAt,
+            updatedAt: updatedAt,
+            attachmentIDs: attachmentIDs
+        )
     }
 }
 

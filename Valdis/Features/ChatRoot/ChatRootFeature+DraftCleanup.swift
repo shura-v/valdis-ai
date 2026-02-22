@@ -90,6 +90,30 @@ extension ChatRootFeature {
         state.draftSession.editingDraftBackup = .empty
         state.draftSession.shouldRestoreDraftOnCancel = true
         state.conversation.presentedError = nil
+        state.conversation.presentedAppError = nil
+
+        return Array(cleanupIDs)
+    }
+
+    func consumeDraftAttachmentCleanupForDeletedConversation(
+        state: inout State,
+        conversationId: UUID
+    ) -> [UUID] {
+        let draftKey = ChatDraftKey.existing(conversationId)
+        let draft = state.draftSession.drafts[draftKey] ?? .empty
+        var cleanupIDs = Set(draft.attachments.map(\.id))
+        cleanupIDs.formUnion(draft.markedDeleted)
+        cleanupIDs.formUnion(state.draftSession.consumeSendCleanup(for: draftKey))
+        state.draftSession.clearDraft(for: draftKey)
+
+        if let editing = state.conversation.editingMessage,
+           editing.conversationId == conversationId {
+            cleanupIDs.formUnion(state.draftSession.editingDraftBackup.attachments.map(\.id))
+            cleanupIDs.formUnion(state.draftSession.editingDraftBackup.markedDeleted)
+            state.conversation.editingMessage = nil
+            state.draftSession.editingDraftBackup = .empty
+            state.draftSession.shouldRestoreDraftOnCancel = true
+        }
 
         return Array(cleanupIDs)
     }

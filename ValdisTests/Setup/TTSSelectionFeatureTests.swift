@@ -38,7 +38,6 @@ final class TTSSelectionFeatureTests: XCTestCase {
             providerInstances: .unimplemented,
             installables: .unimplemented,
             conversations: .unimplemented,
-            tempHistory: .unimplemented,
             lastResource: .init(snapshot: { _ in nil })
         )
 

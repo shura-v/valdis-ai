@@ -67,6 +67,14 @@ final actor OllamaLlmCapability: LlmCapability {
         let models: [Tag]
     }
 
+    private struct ShowRequest: Encodable, Sendable {
+        let model: String
+    }
+
+    private struct ShowResponse: Decodable, Sendable {
+        let capabilities: [String]?
+    }
+
     private struct ChatResponse: Decodable, Sendable {
         struct Message: Decodable, Sendable {
             let content: String
@@ -118,10 +126,13 @@ final actor OllamaLlmCapability: LlmCapability {
     private let uuidProvider: @Sendable () -> UUID
     private let logger = Logger(label: "Capabilities.OllamaLlmCapability")
     private let promptBuilder: OllamaPromptBuilder
+    private let attachmentBinaryResolver: AttachmentBinaryResolver
+    private let attachmentPayloadEncoders: AttachmentPayloadEncoders
 
     private var conversationSequences: [UUID: Int] = [:]
     private var responseTasks: [UUID: Task<LlmResponseResult, Never>] = [:]
     private var pendingCancellations: Set<UUID> = []
+    private var modelSupportCache: [String: LlmModelSupportSnapshot] = [:]
 
     init(
         snapshot: ProviderSnapshot,
@@ -129,7 +140,9 @@ final actor OllamaLlmCapability: LlmCapability {
         networkClient: NetworkClient = .live(),
         dateProvider: @escaping @Sendable () -> Date = Date.init,
         uuidProvider: @escaping @Sendable () -> UUID = UUID.init,
-        promptBuilder: OllamaPromptBuilder = .init()
+        promptBuilder: OllamaPromptBuilder = .init(),
+        attachmentBinaryResolver: AttachmentBinaryResolver = .noop,
+        attachmentPayloadEncoders: AttachmentPayloadEncoders = .localLlmDefaults
     ) {
         self.snapshot = snapshot
         self.keychain = keychain
@@ -137,6 +150,8 @@ final actor OllamaLlmCapability: LlmCapability {
         self.dateProvider = dateProvider
         self.uuidProvider = uuidProvider
         self.promptBuilder = promptBuilder
+        self.attachmentBinaryResolver = attachmentBinaryResolver
+        self.attachmentPayloadEncoders = attachmentPayloadEncoders
     }
 
     nonisolated var modelProvisioning: ModelProvisioning? { nil }
@@ -183,14 +198,20 @@ private extension OllamaLlmCapability {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         let decoded = try decoder.decode(TagsResponse.self, from: data)
-        let models = decoded.models
-            .sorted(by: { $0.name < $1.name })
-            .map { tag in
+        let sortedTags = decoded.models.sorted(by: { $0.name < $1.name })
+        var models: [LlmModel] = []
+        models.reserveCapacity(sortedTags.count)
+        for tag in sortedTags {
+            let support = try await fetchModelSupport(modelID: tag.name)
+            models.append(
                 LlmModel(
                     id: tag.name,
-                    displayName: displayName(for: tag)
+                    displayName: displayName(for: tag),
+                    supportedInputs: .init(text: support.text, image: support.image)
                 )
-            }
+            )
+        }
+        modelSupportCache = makeUnknownModelSupportCache(models: models)
         logger.debug(
             "Models received",
             metadata: context.metadata([
@@ -198,6 +219,36 @@ private extension OllamaLlmCapability {
             ])
         )
         return models
+    }
+
+    func fetchModelSupport(modelID: String) async throws -> LlmModelSupportSnapshot {
+        let payload = ShowRequest(model: modelID)
+        let payloadData = try JSONEncoder().encode(payload)
+        guard let request = Self.makeRequest(
+            baseURL: snapshot.baseURL,
+            path: "/api/show",
+            method: "POST",
+            body: payloadData,
+            authKind: snapshot.authKind,
+            credentials: snapshot.authCredentials,
+            keychain: keychain
+        ) else {
+            throw URLError(.badURL)
+        }
+        let (data, response) = try await networkClient.data(request)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            throw URLError(.badServerResponse)
+        }
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        let show = try decoder.decode(ShowResponse.self, from: data)
+        guard let capabilities = show.capabilities else {
+            return .unknown
+        }
+        let normalized = Set(capabilities.map { $0.lowercased() })
+        let text: LlmModalitySupportState = .supported
+        let image: LlmModalitySupportState = normalized.contains("vision") ? .supported : .unsupported
+        return LlmModelSupportSnapshot(text: text, image: image)
     }
 
     private func displayName(for tag: TagsResponse.Tag) -> String? {
@@ -278,11 +329,19 @@ private extension OllamaLlmCapability {
         }
 
         let promptEnvelope = request.promptEnvelope
+        let supportSnapshot = modelSupportCache[request.modelID] ?? .unknown
+        let imageAttachmentCount = request.history.reduce(0) { partialResult, message in
+            partialResult + message.attachmentIDs.count
+        }
 
         var startMetadata: Logger.Metadata = [
             "model": MetadataValue.string(request.modelID),
-            "historyCount": MetadataValue.stringConvertible(request.history.count)
+            "historyCount": MetadataValue.stringConvertible(request.history.count),
+            "modelSupportImage": MetadataValue.string(supportSnapshot.image.rawValue)
         ]
+        if imageAttachmentCount > 0 {
+            startMetadata["imageAttachmentCount"] = MetadataValue.stringConvertible(imageAttachmentCount)
+        }
         if let promptEnvelope {
             startMetadata["systemPromptCount"] = MetadataValue.stringConvertible(promptEnvelope.systemPrompts.count)
             startMetadata["historyCount"] = MetadataValue.stringConvertible(promptEnvelope.history.count)
@@ -327,7 +386,14 @@ private extension OllamaLlmCapability {
 
             let responseTextProvider: LlmResponseEventStreamBuilder.ResponseTextProvider = { request, promptEnvelope in
                 do {
-                    let messages = promptBuilder.makeMessages(envelope: promptEnvelope)
+                    let imageBase64ByAttachmentID = try await self.imageBase64ByAttachmentID(
+                        for: promptEnvelope.history,
+                        requestContext: requestContext
+                    )
+                    let messages = promptBuilder.makeMessages(
+                        envelope: promptEnvelope,
+                        imageBase64ByAttachmentID: imageBase64ByAttachmentID
+                    )
                     guard messages.isEmpty == false else {
                         throw ProviderError.operationFailed("Empty chat payload")
                     }
@@ -418,7 +484,7 @@ private extension OllamaLlmCapability {
             }
 
             let streamErrorPayloadProvider: LlmResponseEventStreamBuilder.ErrorPayloadProvider = { error in
-                RealtimeErrorPayload(message: error.localizedDescription, details: errorDetails)
+                LlmImageInputAppErrorMapper.realtimePayload(for: error, fallbackDetails: errorDetails)
             }
 
             let builder = LlmResponseEventStreamBuilder(
@@ -467,6 +533,85 @@ private extension OllamaLlmCapability {
             )
             return .failed(payload)
         }
+    }
+
+    private func imageBase64ByAttachmentID(
+        for historyChunks: [PromptChunk],
+        requestContext: LogMetadataContext
+    ) async throws -> [UUID: String] {
+        guard attachmentPayloadEncoders.canEncode(.image) else { return [:] }
+        let attachmentIDs = historyImageAttachmentIDs(historyChunks)
+        guard attachmentIDs.isEmpty == false else { return [:] }
+        logger.info(
+            "Image context selected",
+            metadata: requestContext.metadata([
+                "historyChunkCount": .stringConvertible(historyChunks.count),
+                "selectedAttachmentCount": .stringConvertible(attachmentIDs.count)
+            ])
+        )
+        let resolved = try await attachmentBinaryResolver.resolve(attachmentIDs)
+        logger.info(
+            "Image binaries resolved",
+            metadata: requestContext.metadata([
+                "resolvedImageCount": .stringConvertible(resolved.filter { $0.kind == .image }.count),
+                "resolvedTotalCount": .stringConvertible(resolved.count)
+            ])
+        )
+
+        let encoded = try attachmentPayloadEncoders.encodeImagePayloads(
+            resolved,
+            config: .ollama
+        )
+        logger.info(
+            "Image binaries encoded",
+            metadata: requestContext.metadata([
+                "encodedImageCount": .stringConvertible(encoded.count),
+                "encodedMimeSummary": .string(encodedMimeSummary(encoded))
+            ])
+        )
+
+        var payloadByID: [UUID: String] = [:]
+        payloadByID.reserveCapacity(encoded.count)
+        for payload in encoded {
+            payloadByID[payload.id] = payload.bytes.base64EncodedString()
+        }
+        logger.info(
+            "Ollama image parts prepared",
+            metadata: requestContext.metadata([
+                "imagePartCount": .stringConvertible(payloadByID.count)
+            ])
+        )
+        return payloadByID
+    }
+
+    private func encodedMimeSummary(_ encoded: [EncodedImagePayload]) -> String {
+        var counts: [String: Int] = [:]
+        for payload in encoded {
+            counts[payload.mimeType, default: 0] += 1
+        }
+        return counts
+            .sorted { $0.key < $1.key }
+            .map { "\($0.key)=\($0.value)" }
+            .joined(separator: ",")
+    }
+
+    func historyImageAttachmentIDs(_ historyChunks: [PromptChunk]) -> [UUID] {
+        var tailUserChunks: [PromptChunk] = []
+        tailUserChunks.reserveCapacity(historyChunks.count)
+        for chunk in historyChunks.reversed() {
+            guard chunk.role == .user else { break }
+            tailUserChunks.append(chunk)
+        }
+
+        var ids: [UUID] = []
+        ids.reserveCapacity(tailUserChunks.count)
+        for chunk in tailUserChunks.reversed() {
+            ids.append(contentsOf: chunk.attachmentIDs)
+        }
+        if ids.count > 10 {
+            return Array(ids.suffix(10))
+        }
+        return ids
     }
 }
 

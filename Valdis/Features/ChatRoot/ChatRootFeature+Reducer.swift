@@ -58,6 +58,13 @@ extension ChatRootFeature {
                     )
                 )
 
+            case let .conversation(.sessionEvent(.conversationDeleted(event))):
+                let cleanupIDs = consumeDraftAttachmentCleanupForDeletedConversation(
+                    state: &state,
+                    conversationId: event.conversationID
+                )
+                return cleanupAttachmentsEffect(ids: cleanupIDs)
+
             case .conversation(.sessionEvent):
                 return .none
 
@@ -96,17 +103,40 @@ extension ChatRootFeature {
                         ]
                     )
                 }
+                let newConversationDraftKey = ChatDraftKey.newConversation
+                let reassignedDraftKey = ChatDraftKey.existing(conversationID)
+                let draftAttachmentIDs = state.draftSession.drafts[newConversationDraftKey]?.attachments.map(\.id) ?? []
+                let queuedAttachmentIDs = state.draftSession.sendWorkQueue
+                    .filter { $0.draftKey == newConversationDraftKey }
+                    .flatMap(\.attachmentIDs)
+                let reassignedAttachmentIDs = Array(Set(draftAttachmentIDs + queuedAttachmentIDs))
+                state.draftSession.rebindDraftKey(from: newConversationDraftKey, to: reassignedDraftKey)
                 state.wasStreaming = false
                 return .merge(
                     .send(.speech(.stop)),
                     .send(.session(.conversationChanged(conversationID))),
                     .send(.draftSession(.setActiveConversation(conversationID))),
-                    observeConversation(conversationID)
+                    observeConversation(conversationID),
+                    .run { [storageClient, reassignedAttachmentIDs] _ in
+                        guard reassignedAttachmentIDs.isEmpty == false else { return }
+                        try await storageClient.attachments.assignConversation(
+                            reassignedAttachmentIDs,
+                            conversationID
+                        )
+                    }
                 )
 
             case let .list(.deleteConfirmed(id)):
-                guard state.conversation.activeConversationId == id else { return .none }
-                return .send(.conversation(.setActiveConversation(nil)))
+                let cleanupIDs = consumeDraftAttachmentCleanupForDeletedConversation(
+                    state: &state,
+                    conversationId: id
+                )
+                let cleanupEffect = cleanupAttachmentsEffect(ids: cleanupIDs)
+                guard state.conversation.activeConversationId == id else { return cleanupEffect }
+                return .merge(
+                    .send(.conversation(.setActiveConversation(nil))),
+                    cleanupEffect
+                )
 
             case let .conversation(.updateDraft(text)):
                 guard state.conversation.isDraftMutationLocked == false else { return .none }
@@ -231,6 +261,7 @@ extension ChatRootFeature {
                 state.conversation.editingMessage = nil
                 state.draftSession.shouldRestoreDraftOnCancel = true
                 state.conversation.presentedError = nil
+                state.conversation.presentedAppError = nil
                 return .none
 
             case .conversation(._editRequestFailed):
@@ -274,13 +305,9 @@ extension ChatRootFeature {
                 }
                 return cleanupAttachmentsEffect(ids: markedDeletedIDs)
 
-            case let .conversation(._localSubmissionFinished(_, messageIDs)),
-                 let .conversation(._serverSubmissionFinished(_, messageIDs)):
+            case let .conversation(._localSubmissionFinished(_, messageIDs)):
                 let consumeCount = max(1, messageIDs.count)
                 _ = state.draftSession.consumeSendCleanup(count: consumeCount)
-                return .none
-
-            case .conversation(._localSubmissionFailed):
                 return .none
 
             case let .attachmentIntake(.delegate(delegateAction)):
@@ -313,6 +340,7 @@ extension ChatRootFeature {
                         jobId: jobId,
                         items,
                         source: .gallery,
+                        conversationId: state.draftSession.activeConversationId,
                         initialSkippedCount: skippedCount
                     )
                 case let .ingestCameraCapture(jobId, item):
@@ -324,7 +352,8 @@ extension ChatRootFeature {
                     return intakeImageDataEffect(
                         jobId: jobId,
                         [item],
-                        source: .camera
+                        source: .camera,
+                        conversationId: state.draftSession.activeConversationId
                     )
                 case let .ingestFileURLs(jobId, urls):
                     state.attachmentIntake.bindJobOwner(
@@ -334,7 +363,8 @@ extension ChatRootFeature {
                     )
                     return intakeFileURLEffect(
                         jobId: jobId,
-                        urls
+                        urls,
+                        conversationId: state.draftSession.activeConversationId
                     )
                 }
 
@@ -364,8 +394,6 @@ extension ChatRootFeature {
                             jobId: report.jobId
                         )
                         _ = wasAppended
-                    case .tempMessage:
-                        break
                     }
                 } else if let job, case let .sendOwner(sendRequestID) = job.owner {
                     state.draftSession.markSendWorkIntakeJobCompleted(
@@ -389,6 +417,7 @@ extension ChatRootFeature {
                     : .none
                 if report.added.isEmpty == false && report.skippedCount == 0 {
                     state.conversation.presentedError = nil
+                    state.conversation.presentedAppError = nil
                 }
                 let clampAlertEffect: Effect<Action> = didClampToAttachmentLimit
                     ? {

@@ -4,10 +4,12 @@ import SwiftUI
 struct ChatConversationView: View {
     let conversationId: UUID
     let messages: [MessageSnapshot]
+    let messageAttachmentPreviewItemsByMessageID: [UUID: [AttachmentPreviewItem]]
     let bannerMessage: String?
     let errorMessage: String?
     let conversationState: ConversationState
     let isAwaitingResponse: Bool
+    let isSessionConnected: Bool
     let availableWidth: CGFloat
     let canRetry: Bool
     let onRetry: () -> Void
@@ -113,6 +115,7 @@ struct ChatConversationView: View {
             ForEach(messages, id: \.id) { message in
                 ChatMessageRowView(
                     message: message,
+                    attachmentPreviewItems: messageAttachmentPreviewItemsByMessageID[message.id] ?? [],
                     isSpeaking: isSpeaking(message.id),
                     onToggleSpeech: { onSpeechToggle(message) },
                     onEdit: { onEdit(message) },
@@ -126,7 +129,14 @@ struct ChatConversationView: View {
                 #if os(iOS)
                     .listRowInsets(.init(top: 0, leading: 16, bottom: 16, trailing: 8))
                 #else
-                    .listRowInsets(.init(top: 2, leading: 0, bottom: 2, trailing: 0))
+                    .listRowInsets(
+                        .init(
+                            top: message.id == messages.first?.id ? legacyMacOSListTopInset + 2 : 2,
+                            leading: 0,
+                            bottom: 2,
+                            trailing: 0
+                        )
+                    )
                 #endif
             }
 
@@ -134,6 +144,8 @@ struct ChatConversationView: View {
                 ChatConversationStatusIndicator(
                     conversationState: conversationState,
                     isAwaitingResponse: isAwaitingResponse,
+                    historyPhase: historyPhase,
+                    isSessionConnected: isSessionConnected,
                     canRetry: canRetry,
                     onRetry: onRetry,
                     errorMessage: errorMessage
@@ -144,7 +156,14 @@ struct ChatConversationView: View {
             #if os(iOS)
                 .listRowInsets(.init(top: 8, leading: 16, bottom: 0, trailing: 8))
             #else
-                .listRowInsets(.init(top: 0, leading: 0, bottom: 0, trailing: 0))
+                .listRowInsets(
+                    .init(
+                        top: messages.isEmpty ? legacyMacOSListTopInset : 0,
+                        leading: 0,
+                        bottom: 0,
+                        trailing: 0
+                    )
+                )
             #endif
             .id(bottomID)
         }
@@ -206,6 +225,18 @@ struct ChatConversationView: View {
 
     private var isStreaming: Bool {
         isAwaitingResponse || conversationState == .streaming
+    }
+
+    private var legacyMacOSListTopInset: CGFloat {
+        #if os(macOS)
+            if #available(macOS 26, *) {
+                return 0
+            } else {
+                return 12
+            }
+        #else
+            return 0
+        #endif
     }
 
     private func resetScrollMetrics() {

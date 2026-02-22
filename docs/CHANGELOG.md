@@ -1,3 +1,207 @@
+## 2026-02-22 22:29 – Attachment sync hardening and image payload pass-through
+- Added attachment hydration on `conversation.item.updated` in `ServerBackedMessageFacet`, so updated `attachment_ids` trigger missing-binary rehydration the same way as create events.
+- Hardened server attachment preflight in `RealtimeRoutes`:
+  - candidate IDs are considered already synced only when the attachment snapshot belongs to the same `conversation_id`,
+  - and when the binary file exists and is readable on disk.
+- Updated image payload encoding (`.preferSourceMimeWithJpegFallback`) to pass through original bytes for supported source MIME types instead of always re-encoding.
+- Extended encoder coverage to assert byte-preserving pass-through for supported MIME inputs.
+- Fixed `HistoryClientStateTests.testSyncUploadsMissingAttachmentsBeforeHistorySyncRequest` setup to publish initial connected session state into the observed stream, preventing an indefinite wait in that test harness.
+
+## 2026-02-22 20:58 – Exclude deleted messages from attachment preflight
+- Fixed client attachment preflight candidate collection to skip deleted messages, preventing unnecessary `upload_attachment_ids` for already-removed binaries.
+- Fixed server attachment preflight diff to skip deleted messages when building `download_attachment_ids`, so sync is not blocked by binaries that are no longer required.
+- Added/updated `HistoryClientStateTests` coverage to assert deleted-message attachments are excluded from preflight candidates.
+
+## 2026-02-22 20:34 – Composer attachment policy reactivity and modality diagnostics
+- Updated chat composer attachment availability policy wiring to react immediately to LLM selection changes while reading support state from session inventory as the single source of truth.
+- Added deterministic inventory fallback for single-model LLM sessions (e.g. Apple Foundation) to avoid stale/ambiguous attachment controls.
+- Removed `CapabilityStoreDependency` usage from `ChatComposerTCARenderer` and switched to `@EnvironmentObject` store access to eliminate repeated `CapabilityStoreDependency is not configured` failures in logs/test contexts.
+- Added structured OpenRouter modality diagnostics in model listing:
+  - per-model `input_modalities` logging,
+  - warning logs for token resolution failures,
+  - warning logs for relaxed metadata fetch/decode failures,
+  - warning logs for missing/empty `input_modalities`.
+- Added/updated coverage in `ChatComposerViewTests` for reactive support resolution and single-model inventory fallback behavior.
+
+## 2026-02-22 19:18 – Attachment upload conversation binding
+- Extended attachment upload REST contract to include `conversation_id` in multipart payload (`conversation_id`, `attachment_id`, `file`).
+- Wired `HistoryClient` upload path to pass `conversationID` for each uploaded attachment during preflight sync.
+- Updated server ingest path to persist uploaded attachments with explicit `conversationId` from request, so Mac UI resolves previews in active conversation scope.
+- Added strict conflict handling for retry/overwrite across conversations: server rejects upload when existing attachment belongs to another conversation.
+- Updated coverage in `RealtimeRoutesTests` and `HistoryClientStateTests` for the new upload contract and conversation propagation.
+
+## 2026-02-22 18:19 – WS AppError ingest from ErrorEvent
+- Added stable-code parser `AppErrorCode(stableCode:)` to restore typed `AppErrorCode` from realtime payload metadata.
+- Added `RealtimeErrorPayload.appError` ingest path that reconstructs `AppError` from `app_error_code`/`app_error_context` and preserves full machine-readable `details`.
+- Wired chat reducer error handling (`.error`, `.responseFailed`) to store typed `presentedAppError` while keeping `presentedError` string in sync for current UI rendering.
+- Added focused tests for WS AppError ingest and chat state propagation (`RealtimeErrorPayloadAppErrorIngestTests`, `ChatConversationFeatureErrorTests`).
+- Marked the corresponding checkbox complete in `docs/tasks/images-inference.md`.
+
+## 2026-02-22 14:35 – Single-path image context contract for server-backed inference
+- Clarified Phase 3 contract in `docs/tasks/images-inference.md`: server-backed (`iPhone -> Mac`) inference does not build a separate image-context path.
+- Fixed checklist wording to explicit single-path behavior: realtime `response.create` / `items.create` on Mac always execute via `LocalMessageFacet.startResponse`, so image context is assembled only by the local inference pipeline.
+
+## 2026-02-22 14:20 – Attachment trigger policy for server-backed message events
+- Enforced trigger policy for attachment sync paths:
+  - `iPhone -> Mac` upload remains strictly inside submit/history-sync transaction (`preflight -> upload/download -> history.sync`),
+  - `conversation.item.added` now runs hydration-check only (no upload side effects).
+- Added attachment hydration flow to `ServerBackedMessageFacet` for `conversation.item.added`:
+  - if local binary exists, no-op;
+  - if binary missing/corrupt/unreadable, perform `Mac -> iPhone` rehydration download by `attachment_id`.
+- Wired hydration dependencies in app composition (`AttachmentBinaryResolver.live`, `AttachmentDownloadClient.live`).
+- Fixed ordering regression risk in promotion path by promoting durable message first and running hydration after promotion.
+- Added focused tests for `conversation.item.added` hydration behavior:
+  - downloads missing attachment binaries,
+  - skips download when local binary already exists.
+- Marked trigger-policy checkbox complete in `docs/tasks/images-inference.md`.
+
+## 2026-02-22 13:00 – Server-backed response.create transaction gating after sync
+- Implemented explicit submit/retry transaction intent in `ChatConversationFeature` for server-backed flow (`requestHistorySyncForResponseCreate`) so `response.create` starts only after successful `history.sync` completion.
+- Added strict reducer gating: `response.create` is launched only when transactional intent is set; plain background/history sync no longer auto-starts inference.
+- Preserved pending response intent across transient reconnect (`disconnected -> connected`) to avoid dropping staged sends before `_historySyncFinished(.success)`.
+- Added and updated `ChatConversationFeature` tests for transactional gating, retry flow action sequencing, and reconnect regression coverage.
+- Updated `docs/tasks/images-inference.md` Phase 3 checkboxes:
+  - orchestration with strict order is completed;
+  - stop-the-line gating (`preflight/upload/download/history` blocks `response.create` on fail) is completed.
+
+## 2026-02-22 05:12 – Attachment download rehydration for server-backed sync
+- Added server-backed attachment download endpoint on Mac: `GET /api/v1/attachments/:attachment_id/download` with existing realtime auth policy and binary payload response.
+- Added `AttachmentDownloadClient` on iPhone side to fetch missing attachment binaries by `attachment_id`, persist files durably, and upsert `Attachment` snapshots for rehydration.
+- Wired history sync transaction to execute `download_attachment_ids` phase after upload phase and before `history.sync.request`, with strict failure propagation.
+- Fixed conversation binding for downloaded attachments: rehydrated snapshots now persist with current sync `conversationId` (not `uuid_null`).
+- Added/updated tests for download payload route, history download-phase orchestration, and sync parameter propagation.
+- Updated `docs/tasks/images-inference.md`:
+  - marked Mac→iPhone attachment rehydration checkbox as completed;
+  - simplified orchestration spec from explicit queue model to DB-diff replay (`single in-flight run + needsReplay`).
+
+## 2026-02-22 03:12 – Attachment upload ingest flow for server-backed history sync
+- Added server-backed attachment binary upload path over HTTP (`POST /api/v1/attachments/upload`) with auth reuse, multipart decode, and explicit upload acknowledgement payload by `attachment_id`.
+- Implemented durable image ingest on Mac with upsert to existing `Attachment` entities, idempotent overwrite behavior on retries, and atomic promote of uploaded files into attachments storage.
+- Wired history sync to execute upload preflight IDs before `history.sync.request`: resolve missing binaries, upload each payload, then continue message sync.
+- Added end-to-end tests for upload-before-history behavior and ingest overwrite semantics, including root-safety regression for empty previous file path.
+- Fixed upload URL construction for standard server-backed endpoints by using an absolute realtime route path (`/api/v1/attachments/upload`).
+
+## 2026-02-22 01:08 – Server-backed attachments preflight over history cursor
+- Added realtime preflight events for attachment sync diff: `attachment.sync.preflight.request` / `attachment.sync.preflight.response`, wired through `RealtimeEventType` and `RealtimeEventCodec`.
+- Implemented server-side preflight handler in `RealtimeRoutes` that computes:
+  - `upload_attachment_ids` as client candidates missing on Mac storage,
+  - `download_attachment_ids` as server-side attachment IDs from message history strictly after the provided `HistorySyncCursor`, missing in client candidates.
+- Updated history sync client flow to dispatch attachment preflight before `history.sync.request`, reusing the same message/history cursor and deriving candidate `attachment_ids` from the same post-cursor message slice.
+- Added websocket structured logging for preflight request/response metadata and added coverage in `HistoryClientStateTests` for cursor-bound preflight dispatch.
+- Marked completed Phase 3 checklist items in `docs/tasks/images-inference.md` for cursor reuse and bidirectional preflight endpoint.
+
+## 2026-02-21 19:17 – Image input AppError mapping for local LLM inference
+- Added new attachment AppError codes for image inference input failures: `missingImageInput`, `corruptImageInput`, and `unreadableImageInput` with user-facing summaries/recovery texts.
+- Added `LlmImageInputAppErrorMapper` to map resolver/encoder failures (`AttachmentBinaryResolverError`, `AttachmentPayloadEncodingError`) into typed `AppError` and preserve machine-readable diagnostics in realtime `details`.
+- Wired mapper into local LLM capability stream error payloads (OpenAI-compatible, Anthropic, Ollama) so image-input failures are surfaced with stable `app_error_code` and attachment-level metadata.
+- Added focused tests in `LlmImageInputAppErrorMapperTests` and marked the corresponding checkbox complete in `docs/tasks/images-inference.md`.
+
+## 2026-02-21 19:05 – LLM modality inventory wiring and post-selection refresh
+- Added LLM modality metadata to model inventory (`supportedInputs.text`, `supportedInputs.image`) and threaded it through `LlmModel`, support cache snapshots, and `CapabilityInventoryItem` metadata.
+- Implemented post-selection connected refresh for LLM sessions: when model selection changes within the same provider instance, registry re-runs model inventory handshake without reconnecting the session.
+- Updated OpenAI-compatible model listing policy:
+  - OpenRouter uses factual `architecture.input_modalities` from `/models`,
+  - other OpenAI-compatible providers remain `unknown` for non-guaranteed modalities.
+- Extended Ollama model listing to probe per-model capabilities via `/api/show` and map `vision` to image modality support while preserving text support semantics.
+- Added and updated tests for modality mapping, inventory propagation, and post-selection refresh behavior in `CapabilitySessionRegistryTests`, `OpenAICompatibleLlmCapabilityImageContextTests`, and `OllamaLlmCapabilityTests`.
+
+## 2026-02-21 11:38 – Structured logging for image inference path
+- Added structured image-pipeline logging in local LLM capabilities (OpenAI-compatible, Anthropic, Ollama) across selection, resolve, encode, and provider-part assembly stages.
+- Added consistent metadata for diagnostics in these stages: history chunk count, selected attachment count, resolved image/total counts, encoded image count, encoded MIME summary, and produced image part count.
+- Added explicit error log on image payload assembly failure before request execution.
+- Marked completed checklist item in `docs/tasks/images-inference.md` for structured logging in image inference path.
+
+## 2026-02-21 10:50 – Local image payload preprocessing and tail-only multimodal context
+- Implemented image payload preprocessing in `AttachmentPayloadEncoders` for local LLM capabilities:
+  - decode + orientation handling + `sRGB` normalization,
+  - deterministic downscale to max long edge `1280`,
+  - provider-aware encoding policy:
+    - OpenAI-compatible / Anthropic: keep supported source MIME as-is, fallback to `image/jpeg`,
+    - Ollama: always encode as `image/jpeg`.
+- Wired the encoder path into OpenAI-compatible, Anthropic, and Ollama capabilities so provider payloads use preprocessed binaries instead of raw resolver bytes.
+- Fixed attachment-only user-turn payload assembly:
+  - OpenAI-compatible / Anthropic now skip empty text blocks and keep image-only parts valid,
+  - Ollama prompt builder now preserves image-only user messages.
+- Enforced image-context selection in capability helpers as `user-tail only` with stop on first non-user and deterministic cap to last 10 attachment IDs.
+- Added regression/unit coverage for:
+  - image encoder policy (`as-is`, JPEG fallback, always-JPEG, 1280 resize),
+  - image-only user turns in prompt builders,
+  - tail-only + max-10 image attachment selection.
+
+## 2026-02-20 17:29 – Image context policy wiring for local inference history
+- Implemented image-context extraction in `LocalMessageFacet` from message history by policy:
+  - trailing user-tail only (`stop` at first non-user message when scanning backwards),
+  - deterministic order from owner `Message.attachmentIDs`,
+  - deterministic trim to the last 10 attachments across the selected tail.
+- Applied policy result directly to `InferenceRequest.history` so only selected attachments flow into local inference context.
+- Added `LocalMessageFacetTests` coverage for:
+  - tail-only/stop behavior (older user messages before assistant boundary are excluded),
+  - max-10 deterministic trimming with stable per-message attachment ordering.
+- Marked completed task checkbox in `docs/tasks/images-inference.md` for image context collection from history.
+
+## 2026-02-19 23:28 – Setup footer layout fixes and chat status/list polish
+- Fixed setup form section footers on macOS to keep semantic `footer:` placement while improving text behavior:
+  - added explicit multiline/leading layout constraints to prevent truncation (`...`) and right-shifted appearance in grouped forms;
+  - adjusted server footer content layout to avoid compression-prone text+icon horizontal packing.
+- Kept footer semantics intact after review: no replacement of footers with standalone sections.
+- Added a small visibility debounce for the chat retry placeholder (`Looks like I got interrupted. Retry?`) to avoid idle-state flicker.
+- Added a macOS compatibility top inset for the first chat list row on macOS versions below 26, preserving current behavior on macOS 26+.
+
+## 2026-02-19 20:02 – TempMessage removal completion: cursor diff, UI status, docs and regressions
+- Completed durable-only history sync contract in code and docs: removed temp replay assumptions from `docs/architecture/history.md` and fixed sync semantics around cursor diff.
+- Updated history outbound diff in `HistoryClientActor+Sync` to use `historySnapshots` so stale-cursor sync now includes soft-delete tombstones (`isDeleted = true`) and edited snapshots after cursor.
+- Added `HistoryClientStateTests` regressions for:
+  - stale cursor + edit at head + soft-delete tail
+  - reconnect resend of everything after `lastSync`.
+- Updated chat status indicator UX to distinguish active send vs sync-only state:
+  - `Sending…` / `Reconnecting…` for submit/await-response
+  - `Syncing…` for history sync without active send.
+- Closed remaining checklist items in `docs/tasks/tempmessage-removal.md` (architecture/docs, UX status decisions, and missing regression cases).
+
+## 2026-02-19 19:23 – Realtime dedup removal and server-backed submit naming cleanup
+- Removed realtime request dedup logic from `RealtimeRoutes` (for `conversation.response.create`, `conversation.items.create`, and response start from `items.create`) to keep retry/reconnect behavior unblocked and explicit.
+- Changed realtime semantics explicitly: repeated requests with the same `request_id` are now accepted and processed (no server-side dedup/drop behavior).
+- Deleted `RealtimeRequestDedupCache` and adjusted `RealtimeRoutesTests` to assert duplicate requests are processed instead of dropped.
+- Renamed server-backed client submit hook from `submit` to `submitItemsCreate` (`ServerBackedMessageFacetClient`) to reflect payload semantics and reduce confusion with the new history-first response flow.
+- Kept the legacy `items.create + create_response` submit path available in code (`submitItemsCreate`) while the primary chat send flow remains history-sync-first and resumes generation via `conversation.response.create`.
+
+## 2026-02-19 10:10 – SwiftData V2 recognition fix for staged migration
+- Fixed staged migration startup crash (`NSCocoaErrorDomain 134504`) when opening stores created on `main` by freezing legacy schema models.
+- Updated `AppSchemaV1`/`AppSchemaV2` to use schema-local `Message` and `TempMessage` definitions instead of runtime models that evolved in this branch.
+- Kept current feature changes in `AppSchemaV3` without introducing an extra schema version.
+- Replaced `TempConversation` deprecation attribute with a non-annotated legacy marker comment to avoid schema warnings while preserving intent.
+
+## 2026-02-19 03:30 – Attachment conversation binding and draft-delete cleanup
+- Added `conversationId` to attachment storage model/snapshots and propagated it through intake persistence.
+- Added attachment reassignment on `activeConversationCreated`: draft/new-conversation attachment records are rebound from `uuid_null` to the created conversation id.
+- Optimized chat attachment preview lookup in `ChatConversationTCARenderer` to load conversation-scoped attachments and resolve per-message previews from that set.
+- Hardened chat-root cleanup on conversation deletion to remove draft/send-work attachment files tied to the deleted conversation.
+- Extended draft-session tests with coverage for conversation-created attachment rebinding and conversation-deleted cleanup behavior.
+
+## 2026-02-19 02:55 – Deletion cascade clients and conversation cleanup hardening
+- Added dedicated deletion clients for conversation/message/attachment flows and wired them through app composition.
+- Clarified deletion invariants in code paths:
+  - point message deletion stays soft-delete;
+  - conversation deletion performs durable message cleanup.
+- Moved conversation-level message cleanup to a single transactional path in `MessageRepo` that removes message rows and their owned attachment rows together, then performs file cleanup.
+- Updated local and server-backed conversation facets to use the unified deletion client flow.
+- Added/updated tests around deletion wiring and message soft-delete behavior to keep cascade semantics covered.
+
+## 2026-02-19 01:07 – Images inference transport direction and execution order
+- Updated `docs/tasks/images-inference.md` with an explicit transport invariant: keep realtime events on WebSocket (`/api/v1/realtime`) and move image binary transfer for inference to dedicated Vapor REST routes (`/api/v1/...`).
+- Added incremental execution order: prioritize local image inference scope first, then implement server-backed parity and iOS↔macOS sync.
+- Added a concrete server-backed REST upload draft (`POST /api/v1/attachments/upload`) with multipart fields, idempotency key (`attachment_id`, `sha256`), conflict behavior, and response contract.
+- Documented sync validation/error contract for upload (`size/hash` checks, partial transfer handling, nested `AppError` mapping, lifecycle-only cleanup policy).
+
+## 2026-02-18 21:01 – Quick Look thumbnails, image subdirectory storage, and multimodal notes
+- Replaced composer strip `AsyncImage` thumbnails with `AttachmentThumbnailView` based on `QuickLookThumbnailing`.
+- Added image-first thumbnail strategy: `ImageIO` downsample is prioritized for `.image`, with Quick Look fallback and a safe placeholder on failure.
+- Moved heavy thumbnail decode off the main actor while keeping UI state updates on the main actor.
+- Updated preview sheet visuals: adaptive light/dark background and neutral gray close/error icon styling.
+- Started storing newly ingested image attachments under `Application Support/Attachments/images` (relative paths now prefixed with `images/`), preparing directory layout for future attachment kinds.
+- Added research note `docs/research/multimodal.md` (Ollama/OpenAI-compatible/Claude multimodal payload mapping overview).
+- Added task breakdown `docs/tasks/images-inference.md` for upcoming image inference and iOS↔macOS sync work.
+
 ## 2026-02-18 18:23 – Intake overflow cleanup and safe preview mapping
 - Fixed intake completion clamp path to clean up overflow attachments that were persisted before draft-level max-count enforcement, preventing orphaned files/rows.
 - Made composer preview item mapping resilient to duplicate attachment IDs by replacing the trapping dictionary initializer with a non-trapping merge strategy.

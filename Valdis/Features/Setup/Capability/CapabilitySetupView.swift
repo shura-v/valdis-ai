@@ -462,13 +462,20 @@ extension CapabilitySetupView {
     fileprivate func resourceFooter(for capability: Capability, providerKind: ProviderKind?) -> some View {
         switch capability {
         case .stt:
-            Text("Some models hallucinate more than others — pick conservatively if accuracy matters.")
+            Text(sttResourceFooterText)
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.leading)
+                .lineLimit(nil)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
         default:
             EmptyView()
         }
+    }
+
+    private var sttResourceFooterText: String {
+        "Some models hallucinate more than others — pick conservatively if accuracy matters."
     }
 
     fileprivate var ollamaFooter: some View {

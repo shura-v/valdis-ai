@@ -12,6 +12,7 @@ extension ChatConversationFeature {
             state.isSessionConnected = true
             state.connectionState = .connected
             state.presentedError = nil
+            state.presentedAppError = nil
             var effects: [Effect<Action>] = []
             if state.hasRequestedPrimarySync == false {
                 state.hasRequestedPrimarySync = true
@@ -23,11 +24,7 @@ extension ChatConversationFeature {
                         state.historyPhase = .syncing
                         effects.append(historySyncEffect(conversationId: conversationId))
                     }
-                } else if state.historyPhase == .idle, state.isLocalProvider == false {
-                    effects.append(flushBufferedIfNeeded(state: &state, conversationId: conversationId))
                 }
-            } else if state.historyPhase == .idle, state.isFlushInFlight == false {
-                effects.append(.send(.flushBufferedMessages))
             }
             return .merge(effects)
 
@@ -35,6 +32,7 @@ extension ChatConversationFeature {
             state.isSessionConnected = false
             state.hasRequestedPrimarySync = false
             state.presentedError = nil
+            state.presentedAppError = nil
             state.isFlushInFlight = false
             state.connectionState = .connecting
             return .none
@@ -45,14 +43,18 @@ extension ChatConversationFeature {
             if normalizedErrorMessage.caseInsensitiveCompare("Session cancelled") == .orderedSame {
                 state.isSessionConnected = false
                 state.hasRequestedPrimarySync = false
+                state.shouldCreateServerResponseAfterHistorySync = false
                 state.presentedError = nil
+                state.presentedAppError = nil
                 state.isFlushInFlight = false
                 state.connectionState = .connecting
                 return .none
             }
             state.isSessionConnected = false
             state.hasRequestedPrimarySync = false
-            state.presentedError = errorMessage(payload)
+            state.shouldCreateServerResponseAfterHistorySync = false
+            state.presentedAppError = payload.appError
+            state.presentedError = payload.appError?.userFacingMessage ?? errorMessage(payload)
             state.isFlushInFlight = false
             state.connectionState = .failed
             return .none
@@ -60,6 +62,7 @@ extension ChatConversationFeature {
         case let .conversationCreated(event):
             if state.activeConversationId == event.conversationID {
                 state.presentedError = nil
+                state.presentedAppError = nil
                 state.isFlushInFlight = false
             }
             return .run { [serverBackedMessageFacet] _ in
@@ -75,6 +78,7 @@ extension ChatConversationFeature {
             let isActiveConversation = state.activeConversationId == event.conversationID
             if isActiveConversation {
                 state.presentedError = nil
+                state.presentedAppError = nil
                 state.isFlushInFlight = false
             }
             let handleDeletion = Effect<Action>.run { [serverBackedMessageFacet] _ in
@@ -99,10 +103,7 @@ extension ChatConversationFeature {
             )
             if state.activeConversationId == item.conversationID {
                 state.presentedError = nil
-                if state.pendingSentMessageId == item.messageID {
-                    state.isSending = false
-                    state.pendingSentMessageId = nil
-                }
+                state.presentedAppError = nil
             }
             let effects: [Effect<Action>] = [
                 .run { [serverBackedMessageFacet] _ in
@@ -123,6 +124,41 @@ extension ChatConversationFeature {
                     )
                 }
             ]
+            let shouldAdvanceCursor = item.role == .user
+            if shouldAdvanceCursor {
+                let conversationID = item.conversationID
+                let candidate = HistorySyncCursor(
+                    lastUpdatedAt: item.updatedAt,
+                    lastMessageID: item.messageID
+                )
+                var ackEffects = effects
+                ackEffects.append(
+                    .run { [historySyncStateClient] _ in
+                        let current = await historySyncStateClient.loadCursor(for: conversationID)
+                        guard candidate.isLexicographicallyAfter(current) else { return }
+                        do {
+                            try await historySyncStateClient.saveCursor(candidate, for: conversationID)
+                            conversationEventLogger.info(
+                                "conversation_item_ack_cursor_advanced",
+                                metadata: [
+                                    "conversationId": .string(conversationID.uuidString.lowercased()),
+                                    "messageId": .string(candidate.lastMessageID?.uuidString.lowercased() ?? "")
+                                ]
+                            )
+                        } catch {
+                            conversationEventLogger.error(
+                                "conversation_item_ack_cursor_advance_failed",
+                                metadata: [
+                                    "conversationId": .string(conversationID.uuidString.lowercased()),
+                                    "messageId": .string(candidate.lastMessageID?.uuidString.lowercased() ?? ""),
+                                    "error": .string(String(describing: error))
+                                ]
+                            )
+                        }
+                    }
+                )
+                return .merge(ackEffects)
+            }
 
             return .merge(effects)
 
@@ -142,45 +178,49 @@ extension ChatConversationFeature {
         case let .responseCreated(response):
             if state.activeConversationId == response.conversationID {
                 state.presentedError = nil
+                state.presentedAppError = nil
             }
             return .none
 
         case let .responseCompleted(response):
             if state.activeConversationId == response.conversationID {
                 state.presentedError = nil
+                state.presentedAppError = nil
                 state.isFlushInFlight = false
             }
             var effects: [Effect<Action>] = []
             if state.activeConversationId == response.conversationID,
                state.historyPhase == .idle,
                state.isFlushInFlight == false {
-                effects.append(.send(.flushBufferedMessages))
+                effects.append(.send(.requestHistorySync))
             }
             return effects.isEmpty ? .none : .merge(effects)
 
         case let .responseFailed(response):
             if state.activeConversationId == response.conversationID {
-                state.presentedError = errorMessage(response.error)
+                state.presentedAppError = response.error.appError
+                state.presentedError = response.error.appError?.userFacingMessage ?? errorMessage(response.error)
                 state.isFlushInFlight = false
             }
             var effects: [Effect<Action>] = []
             if state.activeConversationId == response.conversationID,
                state.historyPhase == .idle,
                state.isFlushInFlight == false {
-                effects.append(.send(.flushBufferedMessages))
+                effects.append(.send(.requestHistorySync))
             }
             return effects.isEmpty ? .none : .merge(effects)
 
         case let .responseCancelled(response):
             if state.activeConversationId == response.conversationID {
                 state.presentedError = nil
+                state.presentedAppError = nil
                 state.isFlushInFlight = false
             }
             var effects: [Effect<Action>] = []
             if state.activeConversationId == response.conversationID,
                state.historyPhase == .idle,
                state.isFlushInFlight == false {
-                effects.append(.send(.flushBufferedMessages))
+                effects.append(.send(.requestHistorySync))
             }
             return effects.isEmpty ? .none : .merge(effects)
 
