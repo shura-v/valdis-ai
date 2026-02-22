@@ -33,15 +33,21 @@ extension HistoryClient {
     )
 
     static func live(
-        logger: Logger = Logger(label: "HistoryClient")
+        logger: Logger = Logger(label: "HistoryClient"),
+        attachmentBinaryResolver: AttachmentBinaryResolver? = nil,
+        attachmentUploadClient: AttachmentUploadClient = .live()
     ) -> Self {
         let dependencies = LiveDependencies()
+        let resolvedAttachmentBinaryResolver = attachmentBinaryResolver
+            ?? .live(storageAttachments: dependencies.storageClient.attachments)
         let actor = HistoryClientActor(
             logger: logger,
             capabilitySessions: dependencies.capabilitySessions,
             historyState: dependencies.historySyncStateClient,
             conversations: dependencies.storageClient.conversations,
             messages: dependencies.messages,
+            attachmentBinaryResolver: resolvedAttachmentBinaryResolver,
+            attachmentUploadClient: attachmentUploadClient,
             sessionPolicy: dependencies.sessionPolicy,
             uuid: dependencies.uuid
         )
@@ -108,6 +114,8 @@ actor HistoryClientActor {
     let historyState: any HistorySyncStateClientType
     let conversations: StorageConversationsClient
     let messages: MessagesClient
+    let attachmentBinaryResolver: AttachmentBinaryResolver
+    let attachmentUploadClient: AttachmentUploadClient
     let sessionPolicy: SessionPolicy
     let uuid: IdGenerator
     var inflightSyncTasks: [UUID: Task<HistorySyncResponseEvent, Swift.Error>] = [:]
@@ -127,6 +135,8 @@ actor HistoryClientActor {
         historyState: any HistorySyncStateClientType,
         conversations: StorageConversationsClient,
         messages: MessagesClient,
+        attachmentBinaryResolver: AttachmentBinaryResolver,
+        attachmentUploadClient: AttachmentUploadClient,
         sessionPolicy: SessionPolicy,
         uuid: IdGenerator
     ) {
@@ -135,6 +145,8 @@ actor HistoryClientActor {
         self.historyState = historyState
         self.conversations = conversations
         self.messages = messages
+        self.attachmentBinaryResolver = attachmentBinaryResolver
+        self.attachmentUploadClient = attachmentUploadClient
         self.sessionPolicy = sessionPolicy
         self.uuid = uuid
     }

@@ -478,6 +478,129 @@ final class HistoryClientStateTests: XCTestCase {
         continuation.finish()
     }
 
+    func testSyncUploadsMissingAttachmentsBeforeHistorySyncRequest() async throws {
+        let conversationID = UUID()
+        let messageID = UUID()
+        let attachmentID = UUID()
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+
+        try await storage.conversations.create(
+            id: conversationID,
+            title: nil,
+            createdAt: now,
+            state: .idle
+        )
+
+        try await storage.messages.upsert(
+            MessageSnapshot(
+                id: messageID,
+                conversationId: conversationID,
+                seq: 1,
+                role: .user,
+                text: "upload",
+                createdAt: now,
+                updatedAt: now,
+                attachmentIDs: [attachmentID]
+            )
+        )
+
+        let sessionHolder = SessionStateHolder()
+        let historySessionHolder = HistorySessionHolder()
+        let stream = AsyncStream<SessionState>.makeStream()
+        let continuation = stream.continuation
+
+        let provider = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .serverBacked,
+            label: "Server",
+            baseURL: "wss://localhost"
+        )
+        await sessionHolder.set(
+            SessionState(
+                capability: .llm,
+                provider: provider,
+                phase: .connected,
+                inventory: []
+            )
+        )
+
+        let transportRecorder = HistoryTransportRecorder()
+        let transport = HistorySyncTransportConnection(
+            recorder: transportRecorder,
+            preflightUploadIDs: [attachmentID]
+        )
+        await historySessionHolder.set(HistorySession(mode: .sharedWithLlm, transport: transport))
+
+        let uploadRecorder = UploadedAttachmentRecorder()
+        let capabilitySessions = CapabilitySessionsClient(
+            current: { capability in
+                guard capability == .llm else { return nil }
+                return await sessionHolder.get()
+            },
+            observeStream: { capability, _ in
+                guard capability == .llm else {
+                    return AsyncStream { continuation in continuation.finish() }
+                }
+                return stream.stream
+            },
+            observeHistory: { _ in stream.stream },
+            withLlmSession: { _ in },
+            withSttSession: { _ in },
+            withTtsSession: { _ in },
+            withHistorySession: { body in
+                if let session = await historySessionHolder.get() {
+                    await body(session)
+                }
+            },
+            historySessionSnapshot: {
+                await historySessionHolder.get()
+            },
+            updateInventory: { _, _ in },
+            refreshInventory: { _ in },
+            ensurePersistentConnections: { }
+        )
+
+        let historyClient = withDependencies {
+            $0.historySyncStateClient = historySyncStateClient
+            $0.capabilitySessions = capabilitySessions
+            $0.storageClient = .live(storage: storage)
+            $0.messages = .live(repo: storage.messages)
+        } operation: {
+            HistoryClient.live(
+                logger: logger,
+                attachmentBinaryResolver: AttachmentBinaryResolver { ids in
+                    ids.map { id in
+                        ResolvedAttachmentBinary(
+                            id: id,
+                            kind: .image,
+                            mimeType: "image/jpeg",
+                            fileURL: URL(fileURLWithPath: "/tmp/\(id.uuidString).jpg"),
+                            bytes: Data([1, 2, 3])
+                        )
+                    }
+                },
+                attachmentUploadClient: AttachmentUploadClient { provider, attachment in
+                    await uploadRecorder.record(
+                        providerKind: provider.kind,
+                        attachmentID: attachment.id
+                    )
+                    return attachment.id
+                }
+            )
+        }
+
+        let status = await historyClient.syncConversation(conversationID)
+        XCTAssertEqual(status, .success)
+
+        let uploadedIDs = await uploadRecorder.uploadedAttachmentIDs()
+        XCTAssertEqual(uploadedIDs, [attachmentID])
+
+        let historyRequests = await transportRecorder.historySyncRequests()
+        XCTAssertEqual(historyRequests.count, 1)
+        continuation.finish()
+    }
+
     func testSyncIncludesEditedHeadAndSoftDeletedTailAfterStaleCursor() async throws {
         let conversationID = UUID()
         let base = Date(timeIntervalSince1970: 1_700_000_000)
@@ -960,10 +1083,19 @@ actor HistorySyncTransportConnection: TransportConnection {
     private let recorder: HistoryTransportRecorder
     private let eventStream: AsyncStream<RealtimeSessionEvent>
     private let eventContinuation: AsyncStream<RealtimeSessionEvent>.Continuation
+    private let preflightUploadIDs: [UUID]
+    private let preflightDownloadIDs: [UUID]
 
-    init(policy: SessionPolicy = SessionPolicy(), recorder: HistoryTransportRecorder) {
+    init(
+        policy: SessionPolicy = SessionPolicy(),
+        recorder: HistoryTransportRecorder,
+        preflightUploadIDs: [UUID] = [],
+        preflightDownloadIDs: [UUID] = []
+    ) {
         self.policy = policy
         self.recorder = recorder
+        self.preflightUploadIDs = preflightUploadIDs
+        self.preflightDownloadIDs = preflightDownloadIDs
         let stream = AsyncStream<RealtimeSessionEvent>.makeStream()
         self.eventStream = stream.stream
         self.eventContinuation = stream.continuation
@@ -982,8 +1114,8 @@ actor HistorySyncTransportConnection: TransportConnection {
             let response = AttachmentSyncPreflightResponseEvent(
                 request_id: request.request_id,
                 conversation_id: request.conversation_id,
-                upload_attachment_ids: [],
-                download_attachment_ids: []
+                upload_attachment_ids: preflightUploadIDs,
+                download_attachment_ids: preflightDownloadIDs
             )
             let responseEnvelope = try RealtimeEventEnvelope(response)
             eventContinuation.yield(.message(responseEnvelope))
@@ -1019,6 +1151,18 @@ actor HistorySyncTransportConnection: TransportConnection {
     nonisolated func cancel(id _: TransportCancellation) {}
 
     nonisolated func shutdown() async {}
+}
+
+private actor UploadedAttachmentRecorder {
+    private var records: [(providerKind: ProviderKind, attachmentID: UUID)] = []
+
+    func record(providerKind: ProviderKind, attachmentID: UUID) {
+        records.append((providerKind: providerKind, attachmentID: attachmentID))
+    }
+
+    func uploadedAttachmentIDs() -> [UUID] {
+        records.map(\.attachmentID)
+    }
 }
 
 private actor HistorySessionHolder {

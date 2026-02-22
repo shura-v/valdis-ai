@@ -1,6 +1,9 @@
+import CryptoKit
 import Foundation
-import Vapor
+import ImageIO
 import Logging
+import UniformTypeIdentifiers
+import Vapor
 
 final class RealtimeRoutes: @unchecked Sendable {
     private let storage: Storage
@@ -130,7 +133,12 @@ final class RealtimeRoutes: @unchecked Sendable {
         )
     }
 
-    func authorize(request: Request, ws: WebSocket) -> Bool {
+    struct AttachmentUploadMultipartForm: Content {
+        var attachment_id: UUID
+        var file: File
+    }
+
+    func authorize(request: Request) -> Bool {
         guard
             let stored = currentServerPassword()?.trimmingCharacters(in: .whitespacesAndNewlines),
             stored.isEmpty == false
@@ -139,18 +147,115 @@ final class RealtimeRoutes: @unchecked Sendable {
         }
 
         guard let provided = bearerToken(from: request) else {
-            logger.warning("Rejecting realtime connection: missing password header")
-            _ = ws.close(code: .policyViolation)
+            logger.warning("Rejecting attachments upload: missing password header")
             return false
         }
 
         guard timingSafeEquals(provided, stored) else {
-            logger.warning("Rejecting realtime connection: invalid password")
+            logger.warning("Rejecting attachments upload: invalid password")
+            return false
+        }
+
+        return true
+    }
+
+    func authorize(request: Request, ws: WebSocket) -> Bool {
+        guard authorize(request: request) else {
+            logger.warning("Rejecting realtime connection: unauthorized")
             _ = ws.close(code: .policyViolation)
             return false
         }
 
         return true
+    }
+
+    func handleAttachmentUpload(_ request: Request) async throws -> AttachmentUploadAckPayload {
+        let payload = try request.content.decode(AttachmentUploadMultipartForm.self)
+        let attachmentID = payload.attachment_id
+        guard let bytes = payload.file.data.getData(
+            at: payload.file.data.readerIndex,
+            length: payload.file.data.readableBytes
+        ) else {
+            throw Abort(.badRequest, reason: "Attachment payload is empty.")
+        }
+        return try await ingestAttachmentUpload(
+            attachmentID: attachmentID,
+            bytes: bytes,
+            providedMimeType: payload.file.contentType?.description
+        )
+    }
+
+    func ingestAttachmentUpload(
+        attachmentID: UUID,
+        bytes: Data,
+        providedMimeType: String?
+    ) async throws -> AttachmentUploadAckPayload {
+        let existing = try await storage.attachments.snapshot(attachmentID)
+        let rootURL = AttachmentFileCleanup.attachmentsRootURL(createIfMissing: true)
+        guard let rootURL else {
+            throw Abort(.internalServerError, reason: "Attachments root is unavailable.")
+        }
+
+        let inferred = inferImageMetadata(from: bytes)
+        let normalizedMime = normalizedMIMEType(
+            preferred: providedMimeType,
+            fallback: inferred.mimeType
+        )
+        let fileExtension = preferredExtension(
+            mimeType: normalizedMime,
+            fallback: inferred.fileExtension
+        )
+
+        let finalRelativePath = "images/\(attachmentID.uuidString.lowercased()).\(fileExtension)"
+        let tempRelativePath = "tmp/\(attachmentID.uuidString.lowercased())-\(UUID().uuidString.lowercased()).part"
+        let finalURL = rootURL.appendingPathComponent(finalRelativePath, isDirectory: false)
+        let tempURL = rootURL.appendingPathComponent(tempRelativePath, isDirectory: false)
+        try ensureParentDirectory(for: tempURL)
+        try ensureParentDirectory(for: finalURL)
+        try bytes.write(to: tempURL, options: .atomic)
+        do {
+            try promoteUploadedFile(tempURL: tempURL, finalURL: finalURL)
+        } catch {
+            try? FileManager.default.removeItem(at: tempURL)
+            throw error
+        }
+
+        let snapshot = AttachmentSnapshot(
+            id: attachmentID,
+            conversationId: existing?.conversationId ?? IdGenerator.null,
+            kind: .image,
+            mimeType: normalizedMime,
+            width: inferred.width,
+            height: inferred.height,
+            byteSize: Int64(bytes.count),
+            sha256: sha256Hex(bytes),
+            originalRelativePath: finalRelativePath,
+            previewRelativePath: "",
+            createdAt: existing?.createdAt ?? Date(),
+            caption: existing?.caption ?? ""
+        )
+        try await storage.attachments.upsert(snapshot)
+
+        if let existing, existing.originalRelativePath != finalRelativePath {
+            let oldRelativePath = existing.originalRelativePath.trimmingCharacters(in: .whitespacesAndNewlines)
+            if oldRelativePath.isEmpty == false {
+                let oldURL = rootURL.appendingPathComponent(oldRelativePath, isDirectory: false)
+                if oldURL != finalURL {
+                    try? FileManager.default.removeItem(at: oldURL)
+                }
+            }
+        }
+
+        logger.info(
+            "Attachment upload ingested",
+            metadata: [
+                "attachmentId": .string(attachmentID.uuidString),
+                "byteSize": .stringConvertible(bytes.count),
+                "mimeType": .string(normalizedMime)
+            ]
+        )
+
+        return AttachmentUploadAckPayload(attachment_id: attachmentID)
     }
 
     func sendReady(ws: WebSocket, clientId: UUID) async {
@@ -1474,6 +1579,13 @@ private enum RealtimeRoutesError: LocalizedError {
 }
 
 private extension RealtimeRoutes {
+    struct InferredImageMetadata: Sendable {
+        var mimeType: String?
+        var fileExtension: String?
+        var width: Int
+        var height: Int
+    }
+
     func currentServerPassword() -> String? {
         try? SecretRepo.shared.get(for: serverPasswordRef)
     }
@@ -1499,5 +1611,87 @@ private extension RealtimeRoutes {
             result |= left[idx] ^ right[idx]
         }
         return result == 0
+    }
+
+    func inferImageMetadata(from bytes: Data) -> InferredImageMetadata {
+        guard let source = CGImageSourceCreateWithData(bytes as CFData, nil) else {
+            return InferredImageMetadata(
+                mimeType: nil,
+                fileExtension: nil,
+                width: 0,
+                height: 0
+            )
+        }
+
+        let utType = CGImageSourceGetType(source).flatMap { UTType($0 as String) }
+        let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        let width = properties?[kCGImagePropertyPixelWidth] as? Int ?? 0
+        let height = properties?[kCGImagePropertyPixelHeight] as? Int ?? 0
+
+        return InferredImageMetadata(
+            mimeType: utType?.preferredMIMEType,
+            fileExtension: utType?.preferredFilenameExtension,
+            width: width,
+            height: height
+        )
+    }
+
+    func normalizedMIMEType(preferred: String?, fallback: String?) -> String {
+        let normalizedPreferred = preferred?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+        if let normalizedPreferred, normalizedPreferred.isEmpty == false {
+            return normalizedPreferred
+        }
+        let normalizedFallback = fallback?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+        if let normalizedFallback, normalizedFallback.isEmpty == false {
+            return normalizedFallback
+        }
+        return "application/octet-stream"
+    }
+
+    func preferredExtension(mimeType: String, fallback: String?) -> String {
+        if let fallback, fallback.isEmpty == false {
+            return fallback
+        }
+        switch mimeType {
+        case "image/jpeg":
+            return "jpg"
+        case "image/png":
+            return "png"
+        case "image/webp":
+            return "webp"
+        case "image/heic":
+            return "heic"
+        default:
+            return "bin"
+        }
+    }
+
+    func ensureParentDirectory(for fileURL: URL) throws {
+        let directoryURL = fileURL.deletingLastPathComponent()
+        try FileManager.default.createDirectory(
+            at: directoryURL,
+            withIntermediateDirectories: true
+        )
+    }
+
+    func promoteUploadedFile(tempURL: URL, finalURL: URL) throws {
+        if FileManager.default.fileExists(atPath: finalURL.path) {
+            _ = try FileManager.default.replaceItemAt(
+                finalURL,
+                withItemAt: tempURL,
+                backupItemName: nil,
+                options: [.usingNewMetadataOnly]
+            )
+            return
+        }
+        try FileManager.default.moveItem(at: tempURL, to: finalURL)
+    }
+
+    func sha256Hex(_ bytes: Data) -> String {
+        SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
     }
 }

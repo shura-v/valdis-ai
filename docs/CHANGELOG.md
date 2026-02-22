@@ -1,3 +1,10 @@
+## 2026-02-22 03:12 – Attachment upload ingest flow for server-backed history sync
+- Added server-backed attachment binary upload path over HTTP (`POST /api/v1/attachments/upload`) with auth reuse, multipart decode, and explicit upload acknowledgement payload by `attachment_id`.
+- Implemented durable image ingest on Mac with upsert to existing `Attachment` entities, idempotent overwrite behavior on retries, and atomic promote of uploaded files into attachments storage.
+- Wired history sync to execute upload preflight IDs before `history.sync.request`: resolve missing binaries, upload each payload, then continue message sync.
+- Added end-to-end tests for upload-before-history behavior and ingest overwrite semantics, including root-safety regression for empty previous file path.
+- Fixed upload URL construction for standard server-backed endpoints by using an absolute realtime route path (`/api/v1/attachments/upload`).
+
 ## 2026-02-22 01:08 – Server-backed attachments preflight over history cursor
 - Added realtime preflight events for attachment sync diff: `attachment.sync.preflight.request` / `attachment.sync.preflight.response`, wired through `RealtimeEventType` and `RealtimeEventCodec`.
 - Implemented server-side preflight handler in `RealtimeRoutes` that computes:
