@@ -1,3 +1,8 @@
+## 2026-02-23 00:17 – Split CapabilitySessionRegistry tests by scope
+- Split `CapabilitySessionRegistryTests.swift` into focused files by behavior area (`Selection`, `LlmLifecycle`, `Transport`, `Audio`, `Reconnect`) while keeping a minimal base test class file.
+- Moved shared helpers/test doubles into `CapabilitySessionRegistryTests+Support.swift` and resolved local test-double naming collisions.
+- Verified the split with `xcodebuild test -only-testing:ValdisTests/CapabilitySessionRegistryTests` (all tests passed).
+
 ## 2026-02-23 00:12 – Remaining images-inference regressions and overlap coverage
 - Added overlap fail-path coverage in `ChatRootFeatureDraftSessionTests`:
   - `send` during intake with intake failure keeps queued attachments and transitions rebound send work to `readyToSubmit`,
