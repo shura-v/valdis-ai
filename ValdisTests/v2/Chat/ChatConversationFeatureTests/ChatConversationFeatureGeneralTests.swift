@@ -64,6 +64,10 @@ final class ChatConversationFeatureGeneralTests: XCTestCase {
             $0.isSending = true
         }
 
+        await store.receive(.requestHistorySyncForResponseCreate) {
+            $0.shouldCreateServerResponseAfterHistorySync = true
+        }
+
         await store.receive(.requestHistorySync) {
             $0.hasPendingHistorySyncRequest = true
         }
