@@ -1,0 +1,219 @@
+import XCTest
+import Vapor
+@testable import Valdis
+
+let localFacetFixedDate = Date(timeIntervalSince1970: 1_700_000_000)
+
+func makeProviderSnapshot(
+    id: UUID = UUID(),
+    kind: ProviderKind = .ollama,
+    baseURL: String = "http://localhost"
+) -> ProviderSnapshot {
+    ProviderSnapshot(
+        id: id,
+        capability: .llm,
+        kind: kind,
+        label: "Test Provider",
+        baseURL: baseURL,
+        authKind: .none,
+        keychainRef: "kc.test",
+        updatedAt: localFacetFixedDate
+    )
+}
+
+func makeSessionState(
+    provider: ProviderSnapshot,
+    phase: SessionPhase = .connected
+) -> SessionState {
+    SessionState(
+        capability: .llm,
+        provider: provider,
+        phase: phase,
+        failure: nil
+    )
+}
+
+func makeInferenceSessionsStub(session: SessionState) -> InferenceSessionsClient {
+    InferenceSessionsClient(
+        current: { capability in
+            capability == .llm ? session : nil
+        },
+        observeStream: { _, _ in AsyncStream { $0.finish() } },
+        withSession: { capability, body in
+            guard capability == .llm else { return }
+            try await body(makeTestLlmSession(for: session), session)
+        },
+        runInference: { command in
+            .cancelled(
+                ConversationResponseCancelledEvent(
+                    conversationID: command.request.conversationID,
+                    responseID: command.request.responseID,
+                    updatedAt: Date()
+                )
+            )
+        },
+        resumeInference: { command in
+            .cancelled(
+                ConversationResponseCancelledEvent(
+                    conversationID: command.request.conversationID,
+                    responseID: command.request.responseID,
+                    updatedAt: Date()
+                )
+            )
+        },
+        cancelInference: { _ in }
+    )
+}
+
+func makeTestLlmSession(for state: SessionState) -> LlmSession {
+    let provider = state.provider ?? makeProviderSnapshot()
+    return LlmSession(
+        snapshot: provider,
+        capability: LocalMessageFacetTestLlmCapability(),
+        policy: SessionPolicy()
+    )
+}
+
+actor ReconnectLeaseSource {
+    private var states: [SessionState]
+    private var failuresRemaining: Int
+
+    init(states: [SessionState], failures: Int) {
+        self.states = states
+        self.failuresRemaining = failures
+    }
+
+    func nextSession() throws -> (LlmSession, SessionState) {
+        if failuresRemaining > 0 {
+            failuresRemaining -= 1
+            throw InferenceSessionsError.sessionUnavailable(.llm)
+        }
+
+        guard states.isEmpty == false else {
+            throw InferenceSessionsError.sessionUnavailable(.llm)
+        }
+
+        let state = states.removeFirst()
+        return (makeTestLlmSession(for: state), state)
+    }
+}
+
+struct LocalMessageFacetTestLlmCapability: LlmCapability {
+    var modelProvisioning: ModelProvisioning? { nil }
+    var conversationsFacet: LlmConversationsFacet? { nil }
+
+    func listModels(_ request: LlmModelListRequest) async throws -> [LlmModel] {
+        _ = request
+        return []
+    }
+
+    func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
+        .cancelled(
+            ConversationResponseCancelledEvent(
+                conversationID: request.conversationID,
+                responseID: request.responseID,
+                updatedAt: Date()
+            )
+        )
+    }
+
+    func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {
+        _ = cancellation
+    }
+}
+
+actor InferenceRunnerStub: InferenceRunning {
+    private(set) var recorded: [InferenceRequest] = []
+
+    func run(_ request: InferenceRequest) async throws {
+        recorded.append(request)
+    }
+
+    func recordedRequests() -> [InferenceRequest] {
+        recorded
+    }
+}
+
+actor HangingInferenceRunner: InferenceRunning {
+    private var recordedRequests: [InferenceRequest] = []
+    private let startedPair = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
+    private var finishContinuation: CheckedContinuation<Void, Never>?
+
+    func run(_ request: InferenceRequest) async throws {
+        recordedRequests.append(request)
+        startedPair.continuation.yield(())
+        await withCheckedContinuation { continuation in
+            finishContinuation = continuation
+        }
+    }
+
+    func waitForRun() async {
+        var iterator = startedPair.stream.makeAsyncIterator()
+        _ = await iterator.next()
+    }
+
+    func finish() async {
+        finishContinuation?.resume()
+        finishContinuation = nil
+    }
+}
+
+
+actor InferenceCancellationRecorder {
+    private var recorded: [InferenceCancellation] = []
+
+    func record(_ cancellation: InferenceCancellation) {
+        recorded.append(cancellation)
+    }
+
+    func values() -> [InferenceCancellation] {
+        recorded
+    }
+}
+
+actor TestEventEmitter: RealtimeEventEmitting {
+    private(set) var createdMessages: [MessageDTO] = []
+    private(set) var stateChanges: [ConversationDTO] = []
+
+    func sendMessageIgnored(id _: UUID) async {}
+
+    func sendMessageCreated(
+        _ dto: MessageDTO,
+        conversationId _: UUID
+    ) async throws {
+        createdMessages.append(dto)
+    }
+
+    func sendMessageUpdated(
+        _ dto: MessageDTO,
+        conversationId _: UUID
+    ) async throws {
+        createdMessages.append(dto)
+    }
+
+    func sendConversationStateChanged(
+        _ dto: ConversationDTO
+    ) async {
+        stateChanges.append(dto)
+    }
+
+    func sendConversationDeleted(conversationId _: UUID) async {}
+
+    func broadcastToAllConnections(
+        _ event: any RealtimeEvent
+    ) async {
+        if let updated = event as? ConversationUpdatedEvent {
+            stateChanges.append(updated.conversation)
+        }
+        if let created = event as? ConversationCreatedEvent, let dto = created.conversation {
+            stateChanges.append(dto)
+        }
+    }
+
+    func sendError(
+        msg _: String,
+        ws _: WebSocket?,
+        conversationId _: UUID?,
+        details _: [String: String]
+    ) async {}
+}
