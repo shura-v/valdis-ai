@@ -1,3 +1,12 @@
+## 2026-02-22 22:29 – Attachment sync hardening and image payload pass-through
+- Added attachment hydration on `conversation.item.updated` in `ServerBackedMessageFacet`, so updated `attachment_ids` trigger missing-binary rehydration the same way as create events.
+- Hardened server attachment preflight in `RealtimeRoutes`:
+  - candidate IDs are considered already synced only when the attachment snapshot belongs to the same `conversation_id`,
+  - and when the binary file exists and is readable on disk.
+- Updated image payload encoding (`.preferSourceMimeWithJpegFallback`) to pass through original bytes for supported source MIME types instead of always re-encoding.
+- Extended encoder coverage to assert byte-preserving pass-through for supported MIME inputs.
+- Fixed `HistoryClientStateTests.testSyncUploadsMissingAttachmentsBeforeHistorySyncRequest` setup to publish initial connected session state into the observed stream, preventing an indefinite wait in that test harness.
+
 ## 2026-02-22 20:58 – Exclude deleted messages from attachment preflight
 - Fixed client attachment preflight candidate collection to skip deleted messages, preventing unnecessary `upload_attachment_ids` for already-removed binaries.
 - Fixed server attachment preflight diff to skip deleted messages when building `download_attachment_ids`, so sync is not blocked by binaries that are no longer required.

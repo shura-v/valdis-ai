@@ -41,6 +41,10 @@ extension ServerBackedMessageFacet {
             ),
             source: "message_updated_event"
         )
+        await hydrateAttachmentsIfNeeded(
+            conversationID: event.conversation_id,
+            attachmentIDs: message.attachment_ids
+        )
     }
 
     internal func promoteMessage(

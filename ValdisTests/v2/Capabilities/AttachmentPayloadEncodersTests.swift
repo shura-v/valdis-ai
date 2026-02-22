@@ -47,6 +47,7 @@ final class AttachmentPayloadEncodersTests: XCTestCase {
 
         XCTAssertEqual(encoded.count, 1)
         XCTAssertEqual(encoded[0].mimeType, "image/png")
+        XCTAssertEqual(encoded[0].bytes, sourceData)
     }
 
     func testFallsBackToJpegForUnsupportedSourceMime() throws {

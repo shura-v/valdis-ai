@@ -80,6 +80,13 @@ extension AttachmentPayloadEncoders {
 
         for binary in binaries where binary.kind == .image {
             let sourceMimeType = canonicalMIMEType(binary.mimeType)
+            if shouldPassThroughSourceBytes(sourceMimeType: sourceMimeType, mode: config.mode) {
+                encoded.append(
+                    EncodedImagePayload(id: binary.id, mimeType: sourceMimeType, bytes: binary.bytes)
+                )
+                continue
+            }
+
             let outputMimeType = preferredOutputMimeType(
                 sourceMimeType: sourceMimeType,
                 mode: config.mode
@@ -131,6 +138,18 @@ extension AttachmentPayloadEncoders {
             return "image/jpeg"
         case let .preferSourceMimeWithJpegFallback(supportedMIMETypes):
             return supportedMIMETypes.contains(sourceMimeType) ? sourceMimeType : "image/jpeg"
+        }
+    }
+
+    private func shouldPassThroughSourceBytes(
+        sourceMimeType: String,
+        mode: ImagePayloadEncodingMode
+    ) -> Bool {
+        switch mode {
+        case .alwaysJpeg:
+            return false
+        case let .preferSourceMimeWithJpegFallback(supportedMIMETypes):
+            return supportedMIMETypes.contains(sourceMimeType)
         }
     }
 
