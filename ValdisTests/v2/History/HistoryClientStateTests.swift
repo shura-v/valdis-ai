@@ -371,10 +371,11 @@ final class HistoryClientStateTests: XCTestCase {
         continuation.finish()
     }
 
-    func testSyncDispatchesAttachmentPreflightUsingHistoryCursor() async throws {
+    func testSyncDispatchesAttachmentPreflightUsingHistoryCursorAndSkipsDeletedMessages() async throws {
         let conversationID = UUID()
         let now = Date()
         let attachmentID = UUID()
+        let deletedAttachmentID = UUID()
 
         try await storage.conversations.create(
             id: conversationID,
@@ -393,6 +394,19 @@ final class HistoryClientStateTests: XCTestCase {
                 createdAt: now,
                 updatedAt: now,
                 attachmentIDs: [attachmentID]
+            )
+        )
+        try await storage.messages.upsert(
+            MessageSnapshot(
+                id: UUID(),
+                conversationId: conversationID,
+                seq: 2,
+                isDeleted: true,
+                role: .user,
+                text: "",
+                createdAt: now,
+                updatedAt: now.addingTimeInterval(1),
+                attachmentIDs: [deletedAttachmentID]
             )
         )
 
@@ -471,9 +485,19 @@ final class HistoryClientStateTests: XCTestCase {
 
         let preflightRequests = await transportRecorder.recordedAttachmentPreflightRequests()
         XCTAssertEqual(preflightRequests.count, 1)
-        XCTAssertEqual(preflightRequests.first?.conversation_id, conversationID)
-        XCTAssertEqual(preflightRequests.first?.cursor, cursor)
-        XCTAssertEqual(preflightRequests.first?.candidate_attachment_ids, [attachmentID])
+        guard let preflightRequest = preflightRequests.first else {
+            XCTFail("Missing preflight request")
+            continuation.finish()
+            return
+        }
+        XCTAssertEqual(preflightRequest.conversation_id, conversationID)
+        XCTAssertEqual(preflightRequest.cursor.lastMessageID, cursor.lastMessageID)
+        XCTAssertEqual(
+            preflightRequest.cursor.lastUpdatedAt.timeIntervalSince1970,
+            cursor.lastUpdatedAt.timeIntervalSince1970,
+            accuracy: 0.001
+        )
+        XCTAssertEqual(preflightRequest.candidate_attachment_ids, [attachmentID])
 
         continuation.finish()
     }
