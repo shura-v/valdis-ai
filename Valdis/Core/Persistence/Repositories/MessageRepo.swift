@@ -67,6 +67,7 @@ actor MessageRepo {
             existing.role = value.role
             existing.kind = value.kind
             existing.origin = value.origin
+            existing.attachmentIDs = value.attachmentIDs
             existing.createdAt = value.createdAt
             existing.updatedAt = value.updatedAt
             existing.conversationId = value.conversationId
@@ -81,11 +82,15 @@ actor MessageRepo {
     func updateText(
         _ id: UUID,
         text: String,
+        attachmentIDs: [UUID]? = nil,
         updatedAt: Date
     ) async throws -> MessageSnapshot? {
         let fetch = FetchDescriptor<Message>(predicate: #Predicate { $0.id == id })
         guard let existing = try modelContext.fetch(fetch).first else { return nil }
         existing.text = text
+        if let attachmentIDs {
+            existing.attachmentIDs = attachmentIDs
+        }
         existing.updatedAt = updatedAt
         if modelContext.hasChanges {
             try modelContext.save()
@@ -153,6 +158,7 @@ actor MessageRepo {
                 existing.kind = durable.kind
                 existing.origin = durable.origin
                 existing.text = durable.text
+                existing.attachmentIDs = durable.attachmentIDs
                 existing.isSoftDeleted = durable.isDeleted
                 existing.seq = durable.seq
                 existing.createdAt = durable.createdAt
@@ -291,9 +297,11 @@ actor MessageRepo {
             isSoftDeleted: dto.is_deleted,
             role: dto.role,
             kind: dto.kind,
+            origin: .text,
             text: dto.text,
             createdAt: dto.created_at,
-            updatedAt: dto.updated_at
+            updatedAt: dto.updated_at,
+            attachmentIDs: dto.attachment_ids
         )
         context.insert(message)
         return message
@@ -318,6 +326,9 @@ actor MessageRepo {
         }
         if message.text != dto.text {
             message.text = dto.text
+        }
+        if message.attachmentIDs != dto.attachment_ids {
+            message.attachmentIDs = dto.attachment_ids
         }
         if message.createdAt != dto.created_at {
             message.createdAt = dto.created_at

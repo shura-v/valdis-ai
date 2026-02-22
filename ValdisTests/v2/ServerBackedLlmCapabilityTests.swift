@@ -9,6 +9,7 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
         let capability = try ServerBackedLlmCapability(
             snapshot: snapshot,
             transport: transport,
+            conversationsClient: .testValue,
             policy: policy,
             dateProvider: { Date(timeIntervalSince1970: 1) },
             uuidProvider: { UUID(uuidString: "00000000-0000-0000-0000-000000000001")! }
@@ -88,6 +89,7 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
         let capability = try ServerBackedLlmCapability(
             snapshot: snapshot,
             transport: transport,
+            conversationsClient: .testValue,
             policy: policy
         )
 
@@ -129,6 +131,7 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
         let capability = try ServerBackedLlmCapability(
             snapshot: snapshot,
             transport: transport,
+            conversationsClient: .testValue,
             policy: policy
         )
 
@@ -168,6 +171,7 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
         let capability = try ServerBackedLlmCapability(
             snapshot: snapshot,
             transport: transport,
+            conversationsClient: .testValue,
             policy: policy
         )
 
@@ -211,6 +215,7 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
         let capability = try ServerBackedLlmCapability(
             snapshot: snapshot,
             transport: transport,
+            conversationsClient: .testValue,
             policy: policy
         )
 
@@ -248,6 +253,7 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
         let capability = try ServerBackedLlmCapability(
             snapshot: snapshot,
             transport: transport,
+            conversationsClient: .testValue,
             policy: policy
         )
 
@@ -279,6 +285,7 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
         let capability = try ServerBackedLlmCapability(
             snapshot: snapshot,
             transport: transport,
+            conversationsClient: .testValue,
             policy: policy
         )
 

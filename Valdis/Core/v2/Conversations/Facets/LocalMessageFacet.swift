@@ -6,6 +6,7 @@ actor LocalMessageFacet {
         var id: UUID
         var text: String
         var kind: MessageKind
+        var attachmentIDs: [UUID]
     }
 
     private let conversationRepo: ConversationRepo
@@ -95,6 +96,7 @@ actor LocalMessageFacet {
         guard let updated = try await messageRepo.updateText(
             request.messageID,
             text: trimmedText,
+            attachmentIDs: request.attachmentIDs,
             updatedAt: now
         ) else {
             throw LocalMessageFacetError.messageNotFound
@@ -344,7 +346,12 @@ private extension LocalMessageFacet {
     private func normalize(items: [ConversationItemsCreateEvent.Item]) -> [NormalizedItem] {
         items.map { payload in
             let trimmed = payload.text.trimmingCharacters(in: .whitespacesAndNewlines)
-            return NormalizedItem(id: payload.id, text: trimmed, kind: payload.kind)
+            return NormalizedItem(
+                id: payload.id,
+                text: trimmed,
+                kind: payload.kind,
+                attachmentIDs: payload.attachmentIDs
+            )
         }
     }
 
@@ -389,7 +396,8 @@ private extension LocalMessageFacet {
                 origin: origin,
                 text: message.text,
                 createdAt: timestamp,
-                updatedAt: timestamp
+                updatedAt: timestamp,
+                attachmentIDs: message.attachmentIDs
             )
             try await messageRepo.upsert(snapshot)
             let storedSnapshot = try await messageRepo.getSnapshot(message.id) ?? snapshot

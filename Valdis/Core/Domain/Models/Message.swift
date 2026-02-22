@@ -61,7 +61,18 @@ final class Message {
 
     /// Message content (streamed into during generation)
     var text: String = ""
+    var attachmentIDsJSON: Data = Data()
     var metadataJSON: Data = Data()
+
+    var attachmentIDs: [UUID] {
+        get {
+            guard attachmentIDsJSON.isEmpty == false else { return [] }
+            return (try? JSONDecoder().decode([UUID].self, from: attachmentIDsJSON)) ?? []
+        }
+        set {
+            attachmentIDsJSON = (try? JSONEncoder().encode(newValue)) ?? Data()
+        }
+    }
 
     /// Creation timestamp (UTC)
     var createdAt: Date = Date()
@@ -79,7 +90,8 @@ final class Message {
         origin: MessageOrigin = .text,
         text: String,
         createdAt: Date,
-        updatedAt: Date
+        updatedAt: Date,
+        attachmentIDs: [UUID] = []
     ) {
         self.id = id
         self.conversationId = conversationId
@@ -89,6 +101,7 @@ final class Message {
         self.kindRaw = kind.rawValue
         self.originRaw = origin.rawValue
         self.text = text
+        self.attachmentIDs = attachmentIDs
         self.createdAt = createdAt
         self.updatedAt = updatedAt
     }
@@ -107,6 +120,7 @@ struct MessageSnapshot: Sendable, Identifiable, Equatable, Codable {
     let text: String
     let createdAt: Date
     let updatedAt: Date
+    let attachmentIDs: [UUID]
 
     init(
         id: UUID,
@@ -118,7 +132,8 @@ struct MessageSnapshot: Sendable, Identifiable, Equatable, Codable {
         origin: MessageOrigin = .text,
         text: String,
         createdAt: Date,
-        updatedAt: Date
+        updatedAt: Date,
+        attachmentIDs: [UUID] = []
     ) {
         self.id = id
         self.conversationId = conversationId
@@ -130,6 +145,7 @@ struct MessageSnapshot: Sendable, Identifiable, Equatable, Codable {
         self.text = text
         self.createdAt = createdAt
         self.updatedAt = updatedAt
+        self.attachmentIDs = attachmentIDs
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -141,6 +157,7 @@ struct MessageSnapshot: Sendable, Identifiable, Equatable, Codable {
         case kind
         case origin
         case text
+        case attachmentIDs
         case createdAt
         case updatedAt
     }
@@ -155,6 +172,7 @@ struct MessageSnapshot: Sendable, Identifiable, Equatable, Codable {
         self.kind = try container.decodeIfPresent(MessageKind.self, forKey: .kind) ?? .chat
         self.origin = try container.decodeIfPresent(MessageOrigin.self, forKey: .origin) ?? .text
         self.text = try container.decode(String.self, forKey: .text)
+        self.attachmentIDs = try container.decodeIfPresent([UUID].self, forKey: .attachmentIDs) ?? []
         self.createdAt = try container.decode(Date.self, forKey: .createdAt)
         self.updatedAt = try container.decode(Date.self, forKey: .updatedAt)
     }
@@ -169,6 +187,7 @@ struct MessageSnapshot: Sendable, Identifiable, Equatable, Codable {
         try container.encode(kind, forKey: .kind)
         try container.encode(origin, forKey: .origin)
         try container.encode(text, forKey: .text)
+        try container.encode(attachmentIDs, forKey: .attachmentIDs)
         try container.encode(createdAt, forKey: .createdAt)
         try container.encode(updatedAt, forKey: .updatedAt)
     }
@@ -186,7 +205,8 @@ extension Message {
             origin: self.origin,
             text: self.text,
             createdAt: self.createdAt,
-            updatedAt: self.updatedAt
+            updatedAt: self.updatedAt,
+            attachmentIDs: self.attachmentIDs
         )
     }
 }
@@ -203,7 +223,8 @@ extension MessageSnapshot {
             origin: origin,
             text: text,
             createdAt: createdAt,
-            updatedAt: updatedAt
+            updatedAt: updatedAt,
+            attachmentIDs: attachmentIDs
         )
     }
 }

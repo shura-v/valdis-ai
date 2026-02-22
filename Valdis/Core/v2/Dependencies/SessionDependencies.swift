@@ -2,7 +2,7 @@ import Dependencies
 import Foundation
 
 private enum LlmCapabilityFactoryKey: DependencyKey {
-    static let liveValue: LlmCapabilityFactory = .live()
+    static let liveValue: LlmCapabilityFactory = .live(conversations: .unimplemented)
     static let testValue: LlmCapabilityFactory = .unsupported
     static let previewValue: LlmCapabilityFactory = .unsupported
 }

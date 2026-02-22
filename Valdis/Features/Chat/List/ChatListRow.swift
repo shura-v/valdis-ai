@@ -8,6 +8,7 @@ import SwiftUI
 
 struct ChatListRow: View {
     let conversation: ConversationSnapshot
+    let isEditingConversation: Bool
     let onRename: () -> Void
     let onDelete: () -> Void
     let onUpdateTitle: () -> Void
@@ -18,6 +19,12 @@ struct ChatListRow: View {
             Text(conversation.listDisplayTitle)
                 .lineLimit(1)
             Spacer()
+            if isEditingConversation {
+                Image(systemName: "pencil")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel("Editing message")
+            }
         }
             #if os(iOS)
             .swipeActions(edge: .trailing, allowsFullSwipe: true) {

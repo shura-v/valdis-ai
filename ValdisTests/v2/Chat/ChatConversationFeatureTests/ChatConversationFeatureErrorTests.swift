@@ -83,7 +83,7 @@ final class ChatConversationFeatureErrorTests: XCTestCase {
 
         let expectedMessage = "Endpoint is not configured. Add a Base URL and try again."
 
-        await store.receive(._sendTextValidated("Hello")) {
+        await store.receive(._sendTextValidationFailed(expectedMessage)) {
             $0.sendValidationState = .rejected
             $0.presentedError = expectedMessage
             $0.isSending = false
@@ -144,7 +144,7 @@ final class ChatConversationFeatureErrorTests: XCTestCase {
 
         let expectedMessage = "Endpoint is not configured. Add a Base URL and try again."
 
-        await store.receive(._sendTextValidated("Hello")) {
+        await store.receive(._sendTextValidationFailed(expectedMessage)) {
             $0.sendValidationState = .rejected
             $0.presentedError = expectedMessage
             $0.isSending = false
@@ -201,16 +201,12 @@ final class ChatConversationFeatureErrorTests: XCTestCase {
         )
 
         let tempHistory = StorageTempHistoryClient(
-            createConversation: { _ in },
             createMessage: { _ in },
-            promoteConversation: { _, _ in },
             promoteMessage: { _, _ in MessagePromotionResult(promotedMessageIDs: [], cursor: MessagePromotionCursor(), didAdvanceCursor: false) },
             hasPendingMessages: { _ in true },
             pendingMessages: { _ in [tempMessage] },
             markMessagesAcknowledged: { _ in },
-            deleteConversation: { _ in },
             deleteMessage: { _ in },
-            conversationSnapshot: { _ in nil }
         )
 
         let storageClient = StorageClient(

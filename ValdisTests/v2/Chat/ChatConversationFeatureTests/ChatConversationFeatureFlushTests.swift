@@ -191,6 +191,7 @@ final class ChatConversationFeatureFlushTests: XCTestCase {
     func testServerFlushUsesSessionStateConnection() async {
         let conversationID = UUID()
         let messageID = UUID()
+        let attachmentID = UUID()
         let provider = ProviderSnapshot(
             id: UUID(),
             capability: .llm,
@@ -212,7 +213,8 @@ final class ChatConversationFeatureFlushTests: XCTestCase {
                     role: .user,
                     text: "Hi",
                     createdAt: Date(),
-                    updatedAt: Date()
+                    updatedAt: Date(),
+                    attachmentIDs: [attachmentID]
                 )
             ]
         )
@@ -270,7 +272,13 @@ final class ChatConversationFeatureFlushTests: XCTestCase {
         await store.receive(
             ChatConversationFeature.Action._flushPrepared(
                 conversationID,
-                [ConversationItemsCreateEvent.Item(text: "Hi", id: messageID)]
+                [
+                    ConversationItemsCreateEvent.Item(
+                        text: "Hi",
+                        id: messageID,
+                        attachmentIDs: [attachmentID]
+                    )
+                ]
             )
         )
 
@@ -286,6 +294,7 @@ final class ChatConversationFeatureFlushTests: XCTestCase {
 
         XCTAssertEqual(submissions.value.count, 1)
         XCTAssertEqual(submissions.value.first?.items.map(\.id), [messageID])
+        XCTAssertEqual(submissions.value.first?.items.first?.attachmentIDs, [attachmentID])
     }
 
     func testFlushResolvesWhenMessagesAlreadyPersisted() async {
@@ -504,9 +513,7 @@ private func makeStorageClient(
     pending: LockIsolated<[TempMessageSnapshot]>
 ) -> StorageClient {
     let tempHistory = StorageTempHistoryClient(
-        createConversation: { _ in },
         createMessage: { _ in },
-        promoteConversation: { _, _ in },
         promoteMessage: { _, _ in
             MessagePromotionResult(
                 promotedMessageIDs: [],
@@ -529,17 +536,11 @@ private func makeStorageClient(
                 snapshots.removeAll { ids.contains($0.id) }
             }
         },
-        deleteConversation: { conversationId in
-            pending.withValue { snapshots in
-                snapshots.removeAll { $0.conversationId == conversationId }
-            }
-        },
         deleteMessage: { messageId in
             pending.withValue { snapshots in
                 snapshots.removeAll { $0.id == messageId }
             }
         },
-        conversationSnapshot: { _ in nil }
     )
 
     return StorageClient(
