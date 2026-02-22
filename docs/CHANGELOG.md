@@ -1,3 +1,9 @@
+## 2026-02-23 00:29 – Split large chat/history test suites by scope
+- Split `ChatRootFeatureDraftSessionTests.swift` into focused files (`+Attachments`, `+EditingFlow`, `+SendQueue`, `+ConversationLifecycle`) and kept a minimal base test class file.
+- Split `HistoryClientStateTests.swift` into focused files (`+State`, `+SyncLifecycle`, `+AttachmentSync`, `+ReconnectAndCancellation`) and moved shared actors/transports into `+Support`.
+- Split `ChatConversationFeatureHistoryTests+Resume.swift` into focused files (`+ResumeRetry`, `+ResumeExecution`, `+ResumeGuards`) and moved its sync-state stub into `+ResumeSupport` with a unique local type name to avoid cross-suite symbol collisions.
+- Verified affected suites with targeted `xcodebuild test -only-testing` runs for `ChatRootFeatureDraftSessionTests`, `HistoryClientStateTests`, and `ChatConversationFeatureHistoryTests` (all passed).
+
 ## 2026-02-23 00:17 – Split CapabilitySessionRegistry tests by scope
 - Split `CapabilitySessionRegistryTests.swift` into focused files by behavior area (`Selection`, `LlmLifecycle`, `Transport`, `Audio`, `Reconnect`) while keeping a minimal base test class file.
 - Moved shared helpers/test doubles into `CapabilitySessionRegistryTests+Support.swift` and resolved local test-double naming collisions.
