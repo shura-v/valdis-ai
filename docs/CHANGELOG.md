@@ -1,3 +1,17 @@
+## 2026-02-22 14:20 – Attachment trigger policy for server-backed message events
+- Enforced trigger policy for attachment sync paths:
+  - `iPhone -> Mac` upload remains strictly inside submit/history-sync transaction (`preflight -> upload/download -> history.sync`),
+  - `conversation.item.added` now runs hydration-check only (no upload side effects).
+- Added attachment hydration flow to `ServerBackedMessageFacet` for `conversation.item.added`:
+  - if local binary exists, no-op;
+  - if binary missing/corrupt/unreadable, perform `Mac -> iPhone` rehydration download by `attachment_id`.
+- Wired hydration dependencies in app composition (`AttachmentBinaryResolver.live`, `AttachmentDownloadClient.live`).
+- Fixed ordering regression risk in promotion path by promoting durable message first and running hydration after promotion.
+- Added focused tests for `conversation.item.added` hydration behavior:
+  - downloads missing attachment binaries,
+  - skips download when local binary already exists.
+- Marked trigger-policy checkbox complete in `docs/tasks/images-inference.md`.
+
 ## 2026-02-22 13:00 – Server-backed response.create transaction gating after sync
 - Implemented explicit submit/retry transaction intent in `ChatConversationFeature` for server-backed flow (`requestHistorySyncForResponseCreate`) so `response.create` starts only after successful `history.sync` completion.
 - Added strict reducer gating: `response.create` is launched only when transactional intent is set; plain background/history sync no longer auto-starts inference.

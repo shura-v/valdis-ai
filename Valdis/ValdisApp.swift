@@ -343,6 +343,8 @@ struct RealValdisApp: App {
                 conversations: conversationsClient,
                 messages: messagesClient,
                 conversationDeletion: conversationDeletionClient,
+                attachmentBinaryResolver: .live(storageAttachments: storageClient.attachments),
+                attachmentDownloadClient: .live(storageAttachments: storageClient.attachments),
                 eventEmitter: eventEmitter,
                 dateProvider: .live,
                 capabilitySessions: capabilitySessionsClient,

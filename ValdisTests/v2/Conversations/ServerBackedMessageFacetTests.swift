@@ -332,6 +332,136 @@ final class ServerBackedMessageFacetTests: XCTestCase {
         XCTAssertEqual(activity?.lastActivityAt, event.updatedAt)
     }
 
+    func testHandleMessageCreatedDownloadsMissingAttachments() async throws {
+        let storage = try Storage.makeInMemoryTestStorage()
+        let storageClient = StorageClient.live(storage: storage)
+        let conversationsClient = ConversationsClient.live(storageClient: storageClient)
+        let provider = makeServerBackedSnapshot()
+        let sessionState = makeSessionState(provider: provider)
+        let downloadRecorder = AttachmentDownloadRecorder()
+        let missingAttachmentID = UUID()
+        let facet = ServerBackedMessageFacet(
+            conversations: conversationsClient,
+            messages: MessagesClient.live(repo: storage.messages),
+            attachmentBinaryResolver: .init(
+                resolve: { attachmentIDs in
+                    guard attachmentIDs == [missingAttachmentID] else {
+                        XCTFail("Unexpected attachment IDs")
+                        return []
+                    }
+                    throw AttachmentBinaryResolverError.attachmentNotFound(missingAttachmentID)
+                }
+            ),
+            attachmentDownloadClient: downloadRecorder.makeClient(),
+            eventEmitter: NoopEventEmitter(),
+            capabilitySessions: CapabilitySessionsClient(
+                current: { capability in
+                    capability == .llm ? sessionState : nil
+                },
+                observeStream: { _, _ in AsyncStream { $0.finish() } },
+                observeHistory: { _ in AsyncStream { $0.finish() } },
+                withLlmSession: { _ in },
+                withSttSession: { _ in },
+                withTtsSession: { _ in },
+                withHistorySession: { _ in },
+                historySessionSnapshot: { nil },
+                updateInventory: { _, _ in },
+                refreshInventory: { _ in },
+                ensurePersistentConnections: { }
+            )
+        )
+
+        let conversationID = UUID()
+        try await storage.conversations.create(
+            id: conversationID,
+            createdAt: Date(),
+            state: .idle
+        )
+
+        let event = ConversationItemAddedEvent(
+            conversation_id: conversationID,
+            message: MessageDTO(
+                id: UUID(),
+                conversation_id: conversationID,
+                seq: 1,
+                is_deleted: false,
+                role: .assistant,
+                kind: .chat,
+                text: "Image response",
+                attachment_ids: [missingAttachmentID],
+                created_at: Date(timeIntervalSince1970: 1_700_000_210),
+                updated_at: Date(timeIntervalSince1970: 1_700_000_210)
+            )
+        )
+
+        await facet.handleMessageCreated(event)
+
+        let downloads = await downloadRecorder.records()
+        XCTAssertEqual(downloads.count, 1)
+        XCTAssertEqual(downloads.first?.providerID, provider.id)
+        XCTAssertEqual(downloads.first?.conversationID, conversationID)
+        XCTAssertEqual(downloads.first?.attachmentID, missingAttachmentID)
+    }
+
+    func testHandleMessageCreatedSkipsDownloadWhenAttachmentBinaryExists() async throws {
+        let storage = try Storage.makeInMemoryTestStorage()
+        let storageClient = StorageClient.live(storage: storage)
+        let conversationsClient = ConversationsClient.live(storageClient: storageClient)
+        let downloadRecorder = AttachmentDownloadRecorder()
+        let attachmentID = UUID()
+        let facet = ServerBackedMessageFacet(
+            conversations: conversationsClient,
+            messages: MessagesClient.live(repo: storage.messages),
+            attachmentBinaryResolver: .init(
+                resolve: { attachmentIDs in
+                    guard attachmentIDs == [attachmentID] else {
+                        XCTFail("Unexpected attachment IDs")
+                        return []
+                    }
+                    return [
+                        ResolvedAttachmentBinary(
+                            id: attachmentID,
+                            kind: .image,
+                            mimeType: "image/jpeg",
+                            fileURL: URL(fileURLWithPath: "/tmp/\(attachmentID.uuidString).jpg"),
+                            bytes: Data([0x01])
+                        )
+                    ]
+                }
+            ),
+            attachmentDownloadClient: downloadRecorder.makeClient(),
+            eventEmitter: NoopEventEmitter()
+        )
+
+        let conversationID = UUID()
+        try await storage.conversations.create(
+            id: conversationID,
+            createdAt: Date(),
+            state: .idle
+        )
+
+        let event = ConversationItemAddedEvent(
+            conversation_id: conversationID,
+            message: MessageDTO(
+                id: UUID(),
+                conversation_id: conversationID,
+                seq: 1,
+                is_deleted: false,
+                role: .assistant,
+                kind: .chat,
+                text: "Image response",
+                attachment_ids: [attachmentID],
+                created_at: Date(timeIntervalSince1970: 1_700_000_220),
+                updated_at: Date(timeIntervalSince1970: 1_700_000_220)
+            )
+        )
+
+        await facet.handleMessageCreated(event)
+
+        let downloads = await downloadRecorder.records()
+        XCTAssertTrue(downloads.isEmpty)
+    }
+
     func testHandleMessageUpdatedPromotesRecords() async throws {
         let storage = try Storage.makeInMemoryTestStorage()
         let storageClient = StorageClient.live(storage: storage)
@@ -1025,5 +1155,37 @@ private actor InferenceSessionsRecorder {
             await Task.yield()
         }
         return recordedResumeCommands
+    }
+}
+
+private actor AttachmentDownloadRecorder {
+    struct Record: Equatable {
+        let providerID: UUID
+        let conversationID: UUID
+        let attachmentID: UUID
+    }
+
+    private var calls: [Record] = []
+
+    nonisolated func makeClient() -> AttachmentDownloadClient {
+        let recorder = self
+        return AttachmentDownloadClient { provider, conversationID, attachmentID in
+            await recorder.append(
+                Record(
+                    providerID: provider.id,
+                    conversationID: conversationID,
+                    attachmentID: attachmentID
+                )
+            )
+            return attachmentID
+        }
+    }
+
+    private func append(_ record: Record) {
+        calls.append(record)
+    }
+
+    func records() -> [Record] {
+        calls
     }
 }

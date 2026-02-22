@@ -96,7 +96,7 @@
 - [x] Реализовать orchestration транзакции `iPhone <-> Mac` с жёсткой очередностью:
   `submit snapshot -> preflight diff -> upload missing -> download missing -> history/messages sync -> response.create`.
 - [x] Зафиксировать и реализовать gating: любой fail на шагах `preflight/upload/download/history` блокирует `response.create`; без auto-fallback/auto-ignore.
-- [ ] Зафиксировать и реализовать trigger policy:
+- [x] Зафиксировать и реализовать trigger policy:
   upload `iPhone -> Mac` запускается только из submit/sync-транзакции (не из `conversation.item.added`);
   `conversation.item.added` используется только для hydration-check (если бинарь уже есть локально -> noop, иначе `Mac -> iPhone` rehydration).
 - [ ] Обеспечить одинаковое построение image context для local и server-backed (единый контракт/ожидания).
