@@ -1,3 +1,10 @@
+## 2026-02-22 18:19 – WS AppError ingest from ErrorEvent
+- Added stable-code parser `AppErrorCode(stableCode:)` to restore typed `AppErrorCode` from realtime payload metadata.
+- Added `RealtimeErrorPayload.appError` ingest path that reconstructs `AppError` from `app_error_code`/`app_error_context` and preserves full machine-readable `details`.
+- Wired chat reducer error handling (`.error`, `.responseFailed`) to store typed `presentedAppError` while keeping `presentedError` string in sync for current UI rendering.
+- Added focused tests for WS AppError ingest and chat state propagation (`RealtimeErrorPayloadAppErrorIngestTests`, `ChatConversationFeatureErrorTests`).
+- Marked the corresponding checkbox complete in `docs/tasks/images-inference.md`.
+
 ## 2026-02-22 14:35 – Single-path image context contract for server-backed inference
 - Clarified Phase 3 contract in `docs/tasks/images-inference.md`: server-backed (`iPhone -> Mac`) inference does not build a separate image-context path.
 - Fixed checklist wording to explicit single-path behavior: realtime `response.create` / `items.create` on Mac always execute via `LocalMessageFacet.startResponse`, so image context is assembled only by the local inference pipeline.

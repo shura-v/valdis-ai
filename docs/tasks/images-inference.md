@@ -100,7 +100,7 @@
   upload `iPhone -> Mac` запускается только из submit/sync-транзакции (не из `conversation.item.added`);
   `conversation.item.added` используется только для hydration-check (если бинарь уже есть локально -> noop, иначе `Mac -> iPhone` rehydration).
 - [x] Зафиксировать single-path контракт для image context: серверный (`iPhone -> Mac`) inference не строит отдельный server-backed image context; `response.create`/`items.create` на Mac всегда идут через `LocalMessageFacet.startResponse`, и image context собирается только локальным inference pipeline.
-- [ ] Реализовать ingest `AppError` на WS-клиенте из `ErrorEvent` (`message + details`), включая восстановление typed-кода из `app_error_code` и сохранение machine-readable `details`.
+- [x] Реализовать ingest `AppError` на WS-клиенте из `ErrorEvent` (`message + details`), включая восстановление typed-кода из `app_error_code` и сохранение machine-readable `details`.
 - [x] Подтвердить, что после V3 migration (`tempmessage-removal`) submit/sync поток остаётся durable-only и не теряет `attachmentIds`/image references.
 
 ### 4.5. Unsupported attachments strict flow

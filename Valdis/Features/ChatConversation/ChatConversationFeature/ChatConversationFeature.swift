@@ -37,6 +37,7 @@ struct ChatConversationFeature {
         }
 
         var presentedError: String?
+        var presentedAppError: AppError?
         var activeConversationId: UUID?
         var promptMode: PromptMode
         var isSessionConnected: Bool
@@ -56,6 +57,7 @@ struct ChatConversationFeature {
 
         init(
             presentedError: String? = nil,
+            presentedAppError: AppError? = nil,
             activeConversationId: UUID? = nil,
             promptMode: PromptMode = .text,
             isSessionConnected: Bool = false,
@@ -74,6 +76,7 @@ struct ChatConversationFeature {
             conversationState: ConversationState = .idle
         ) {
             self.presentedError = presentedError
+            self.presentedAppError = presentedAppError
             self.activeConversationId = activeConversationId
             self.promptMode = promptMode
             self.isSessionConnected = isSessionConnected

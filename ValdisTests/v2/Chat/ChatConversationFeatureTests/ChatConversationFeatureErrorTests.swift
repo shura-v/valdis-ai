@@ -183,6 +183,99 @@ final class ChatConversationFeatureErrorTests: XCTestCase {
 
         await store.finish()
     }
+
+    func testSessionErrorParsesTypedAppErrorFromPayload() async {
+        let conversationID = UUID()
+        let payload = RealtimeErrorPayload(
+            message: "Some attached images are corrupted or unsupported.",
+            details: [
+                "app_error_code": "attachment.corruptImageInput",
+                "app_error_context": "historySync",
+                "attachment_id": "abc"
+            ]
+        )
+
+        let store = TestStore(
+            initialState: ChatConversationFeature.State(
+                activeConversationId: conversationID,
+                isSessionConnected: true,
+                connectionState: .connected
+            )
+        ) {
+            ChatConversationFeature()
+        }
+
+        await store.send(ChatConversationFeature.Action.sessionEvent(.error(payload))) {
+            $0.isSessionConnected = false
+            $0.hasRequestedPrimarySync = false
+            $0.shouldCreateServerResponseAfterHistorySync = false
+            $0.presentedError = AppErrorCode.attachment(.corruptImageInput).summary + " " + (AppErrorCode.attachment(.corruptImageInput).recovery ?? "")
+            $0.presentedAppError = AppError(
+                code: .attachment(.corruptImageInput),
+                context: .historySync,
+                details: AppErrorDetails([
+                    "app_error_code": "attachment.corruptImageInput",
+                    "app_error_context": "historySync",
+                    "attachment_id": "abc"
+                ]),
+                underlying: nil
+            )
+            $0.isFlushInFlight = false
+            $0.connectionState = .failed
+        }
+    }
+
+    func testResponseFailedParsesTypedAppErrorFromPayload() async {
+        let conversationID = UUID()
+        let responseID = UUID()
+        let event = ConversationResponseFailedEvent(
+            conversationID: conversationID,
+            responseID: responseID,
+            error: RealtimeErrorPayload(
+                message: "Some attached images could not be found.",
+                details: [
+                    "app_error_code": "attachment.missingImageInput",
+                    "attachment_id": "def"
+                ]
+            ),
+            updatedAt: Date(timeIntervalSince1970: 1_700_000_000)
+        )
+
+        let store = TestStore(
+            initialState: ChatConversationFeature.State(
+                activeConversationId: conversationID,
+                isFlushInFlight: true,
+                historyPhase: .idle
+            )
+        ) {
+            ChatConversationFeature()
+        }
+
+        await store.send(ChatConversationFeature.Action.sessionEvent(.responseFailed(event))) {
+            $0.presentedError = AppErrorCode.attachment(.missingImageInput).summary + " " + (AppErrorCode.attachment(.missingImageInput).recovery ?? "")
+            $0.presentedAppError = AppError(
+                code: .attachment(.missingImageInput),
+                context: nil,
+                details: AppErrorDetails([
+                    "app_error_code": "attachment.missingImageInput",
+                    "attachment_id": "def"
+                ]),
+                underlying: nil
+            )
+            $0.isFlushInFlight = false
+        }
+
+        await store.receive(ChatConversationFeature.Action.requestHistorySync) {
+            $0.historyPhase = .syncing
+        }
+
+        await store.receive(\._historySyncFinished) {
+            $0.historyPhase = .idle
+            $0.isFlushInFlight = false
+            $0.isSending = false
+            $0.shouldCreateServerResponseAfterHistorySync = false
+        }
+    }
 }
 
 private struct HistorySyncStateClientStub: HistorySyncStateClientType {

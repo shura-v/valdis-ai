@@ -43,6 +43,42 @@ enum AppErrorCode: Equatable, Sendable {
 }
 
 extension AppErrorCode {
+    init?(stableCode: String) {
+        let normalized = stableCode.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard normalized.isEmpty == false else { return nil }
+
+        if normalized == "unknown" {
+            self = .unknown
+            return
+        }
+
+        let parts = normalized.split(separator: ".", maxSplits: 1, omittingEmptySubsequences: false)
+        guard parts.count == 2 else { return nil }
+
+        let namespace = String(parts[0])
+        let rawCode = String(parts[1])
+
+        switch namespace {
+        case "network":
+            guard let code = Network(rawValue: rawCode) else { return nil }
+            self = .network(code)
+        case "realtime":
+            guard let code = Realtime(rawValue: rawCode) else { return nil }
+            self = .realtime(code)
+        case "auth":
+            guard let code = Auth(rawValue: rawCode) else { return nil }
+            self = .auth(code)
+        case "provider":
+            guard let code = Provider(rawValue: rawCode) else { return nil }
+            self = .provider(code)
+        case "attachment":
+            guard let code = Attachment(rawValue: rawCode) else { return nil }
+            self = .attachment(code)
+        default:
+            return nil
+        }
+    }
+
     var stableCode: String {
         switch self {
         case .network(let code):
