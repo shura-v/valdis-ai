@@ -53,6 +53,8 @@ final class HistorySyncPromotionTests: XCTestCase {
             historyState: historyState,
             conversations: conversationsClient,
             messages: messagesClient,
+            attachmentBinaryResolver: .noop,
+            attachmentUploadClient: .noop,
             sessionPolicy: SessionPolicy(),
             uuid: IdGenerator {
                 UUID()

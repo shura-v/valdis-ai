@@ -175,6 +175,7 @@ extension HistoryClientActor {
             let response = try await withTaskCancellationHandler {
                 try await self.requestSyncResponse(
                     conversationID: conversationID,
+                    provider: provider,
                     cursor: cursor,
                     transport: transport
                 )
@@ -321,6 +322,7 @@ extension HistoryClientActor {
 
     func requestSyncResponse(
         conversationID: UUID,
+        provider: ProviderSnapshot?,
         cursor: HistorySyncCursor,
         transport: any TransportConnection
     ) async throws -> HistorySyncResponseEvent {
@@ -329,16 +331,22 @@ extension HistoryClientActor {
         }
 
         let conversations = conversations
+        let messages = messages
+        let attachmentBinaryResolver = attachmentBinaryResolver
+        let attachmentUploadClient = attachmentUploadClient
         let sessionPolicy = sessionPolicy
         let uuid = uuid
         let logger = logger
         let task = Task<HistorySyncResponseEvent, Swift.Error> {
             try await HistoryClientActor.executeSync(
                 conversationID: conversationID,
+                provider: provider,
                 cursor: cursor,
                 transport: transport,
                 conversations: conversations,
                 messages: messages,
+                attachmentBinaryResolver: attachmentBinaryResolver,
+                attachmentUploadClient: attachmentUploadClient,
                 sessionPolicy: sessionPolicy,
                 uuid: uuid,
                 logger: logger,
@@ -359,10 +367,13 @@ extension HistoryClientActor {
 
     static func executeSync(
         conversationID: UUID,
+        provider: ProviderSnapshot?,
         cursor: HistorySyncCursor,
         transport: any TransportConnection,
         conversations: StorageConversationsClient,
         messages: MessagesClient,
+        attachmentBinaryResolver: AttachmentBinaryResolver,
+        attachmentUploadClient: AttachmentUploadClient,
         sessionPolicy: SessionPolicy,
         uuid: IdGenerator,
         logger: Logger,
@@ -414,6 +425,42 @@ extension HistoryClientActor {
                 "download_attachment_count": .stringConvertible(preflightResponse.download_attachment_ids.count)
             ]
         )
+
+        if let provider,
+           preflightResponse.upload_attachment_ids.isEmpty == false {
+            logger.info(
+                "attachment_sync_upload_started",
+                metadata: [
+                    "conversation_id": .string(conversationID.uuidString.lowercased()),
+                    "upload_attachment_count": .stringConvertible(preflightResponse.upload_attachment_ids.count)
+                ]
+            )
+
+            do {
+                let uploads = try await attachmentBinaryResolver.resolve(preflightResponse.upload_attachment_ids)
+                for attachment in uploads {
+                    let ackID = try await attachmentUploadClient.upload(provider, attachment)
+                    guard ackID == attachment.id else {
+                        throw SyncError.unexpectedAcknowledgement
+                    }
+                }
+
+                logger.info(
+                    "attachment_sync_upload_completed",
+                    metadata: [
+                        "conversation_id": .string(conversationID.uuidString.lowercased()),
+                        "upload_attachment_count": .stringConvertible(uploads.count)
+                    ]
+                )
+            } catch let error as SyncError {
+                throw error
+            } catch {
+                throw SyncError.requestFailed(
+                    message: "Failed to upload attachment payload",
+                    details: ["error": String(describing: error)]
+                )
+            }
+        }
 
         let requestID = UUID()
 

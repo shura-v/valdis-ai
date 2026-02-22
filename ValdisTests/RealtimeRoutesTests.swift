@@ -641,6 +641,89 @@ final class RealtimeRoutesIntegrationTests: XCTestCase {
         state = await system.stateRegistry.currentState(for: .llm)
         XCTAssertEqual(state.provider?.baseURL, "https://secondary.example")
     }
+
+    func testAttachmentUploadIngestOverwritesDurableFileForSameAttachmentID() async throws {
+        let system = try await makeIntegrationSystem()
+        let attachmentID = UUID()
+        let firstPayload = Data([0x01, 0x02, 0x03, 0x04])
+        let secondPayload = Data([0xAA, 0xBB, 0xCC, 0xDD, 0xEE])
+
+        let firstAck = try await system.routes.ingestAttachmentUpload(
+            attachmentID: attachmentID,
+            bytes: firstPayload,
+            providedMimeType: "image/jpeg"
+        )
+        XCTAssertEqual(firstAck.attachment_id, attachmentID)
+
+        let secondAck = try await system.routes.ingestAttachmentUpload(
+            attachmentID: attachmentID,
+            bytes: secondPayload,
+            providedMimeType: "image/jpeg"
+        )
+        XCTAssertEqual(secondAck.attachment_id, attachmentID)
+
+        let snapshot = try await system.storage.attachments.snapshot(attachmentID)
+        XCTAssertNotNil(snapshot)
+        XCTAssertEqual(snapshot?.byteSize, Int64(secondPayload.count))
+
+        guard
+            let rootURL = AttachmentFileCleanup.attachmentsRootURL(createIfMissing: false),
+            let relativePath = snapshot?.originalRelativePath
+        else {
+            XCTFail("Attachment file path unavailable")
+            return
+        }
+        let storedURL = rootURL.appendingPathComponent(relativePath, isDirectory: false)
+        let storedBytes = try Data(contentsOf: storedURL)
+        XCTAssertEqual(storedBytes, secondPayload)
+    }
+
+    func testAttachmentUploadIngestWithEmptyExistingPathKeepsRootAndStoresFile() async throws {
+        let system = try await makeIntegrationSystem()
+        let attachmentID = UUID()
+        let payload = Data([0x10, 0x20, 0x30, 0x40])
+
+        let placeholder = AttachmentSnapshot(
+            id: attachmentID,
+            conversationId: IdGenerator.null,
+            kind: .image,
+            mimeType: "image/jpeg",
+            width: 0,
+            height: 0,
+            byteSize: 0,
+            sha256: "",
+            originalRelativePath: "",
+            previewRelativePath: "",
+            createdAt: Date(),
+            caption: ""
+        )
+        try await system.storage.attachments.upsert(placeholder)
+
+        let ack = try await system.routes.ingestAttachmentUpload(
+            attachmentID: attachmentID,
+            bytes: payload,
+            providedMimeType: "image/jpeg"
+        )
+        XCTAssertEqual(ack.attachment_id, attachmentID)
+
+        let snapshot = try await system.storage.attachments.snapshot(attachmentID)
+        XCTAssertNotNil(snapshot)
+        XCTAssertEqual(snapshot?.byteSize, Int64(payload.count))
+        XCTAssertFalse(snapshot?.originalRelativePath.isEmpty ?? true)
+
+        guard
+            let rootURL = AttachmentFileCleanup.attachmentsRootURL(createIfMissing: false),
+            let relativePath = snapshot?.originalRelativePath
+        else {
+            XCTFail("Attachment file path unavailable")
+            return
+        }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: rootURL.path))
+
+        let storedURL = rootURL.appendingPathComponent(relativePath, isDirectory: false)
+        let storedBytes = try Data(contentsOf: storedURL)
+        XCTAssertEqual(storedBytes, payload)
+    }
 }
 
 private struct TestSystem {
