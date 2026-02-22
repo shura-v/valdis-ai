@@ -1,3 +1,8 @@
+## 2026-02-23 00:33 – Split RealtimeRoutes tests by scope
+- Split `RealtimeRoutesTests.swift` into focused files: unit suite in `RealtimeRoutesTests.swift`, integration suite in `RealtimeRoutesIntegrationTests.swift`, and shared harnesses/stubs in `RealtimeRoutesTests+Support.swift`.
+- Renamed a local support emitter type to avoid cross-suite test-target symbol collision after extraction.
+- Verified with targeted `xcodebuild test -only-testing` runs for `RealtimeRoutesTests` and `RealtimeRoutesIntegrationTests` (all passed).
+
 ## 2026-02-23 00:29 – Split large chat/history test suites by scope
 - Split `ChatRootFeatureDraftSessionTests.swift` into focused files (`+Attachments`, `+EditingFlow`, `+SendQueue`, `+ConversationLifecycle`) and kept a minimal base test class file.
 - Split `HistoryClientStateTests.swift` into focused files (`+State`, `+SyncLifecycle`, `+AttachmentSync`, `+ReconnectAndCancellation`) and moved shared actors/transports into `+Support`.
