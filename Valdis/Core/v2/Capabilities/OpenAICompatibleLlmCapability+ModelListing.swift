@@ -13,16 +13,26 @@ extension OpenAICompatibleLlmCapability {
     func performStandardListModels(kind: String) async throws -> [LlmModel] {
         let client = try makeClient()
         let usesRelaxedParsing = Self.parsingOptions(for: kind).contains(.relaxed)
+        let relaxedModels = await relaxedModelMetadata(kind: kind, usesRelaxedParsing: usesRelaxedParsing)
+        let displayNames = displayNamesFromRelaxedModels(relaxedModels)
+        let supportByModel = supportByModelForProvider(kind: kind, relaxedModels: relaxedModels)
 
         do {
             let result = try await client.models()
             let filteredModels = filteredModels(kind: kind, models: result.data)
             let prioritized = prioritizeModels(filteredModels.map(\.id).sorted())
-            let displayNames = await displayNamesForModels(kind: kind, usesRelaxedParsing: usesRelaxedParsing)
 
             let models = prioritized.map { id in
-                LlmModel(id: id, displayName: displayNames[id] ?? nil)
+                LlmModel(
+                    id: id,
+                    displayName: displayNames[id] ?? nil,
+                    supportedInputs: .init(
+                        text: supportByModel[id]?.text ?? .supported,
+                        image: supportByModel[id]?.image ?? .unknown
+                    )
+                )
             }
+            modelSupportCache = makeUnknownModelSupportCache(models: models)
             logger.debug(
                 "Listing models",
                 metadata: LogMetadataContext(snapshot: snapshot).metadata([
@@ -47,27 +57,102 @@ extension OpenAICompatibleLlmCapability {
         return systemOnly.isEmpty ? models : systemOnly
     }
 
-    func displayNamesForModels(kind: String, usesRelaxedParsing: Bool) async -> [String: String?] {
-        guard usesRelaxedParsing else { return [:] }
+    func relaxedModelMetadata(kind: String, usesRelaxedParsing: Bool) async -> [OpenAIModel]? {
+        guard usesRelaxedParsing else { return nil }
         let token: String
         do {
             guard let resolved = try resolvedToken(for: kind), resolved.isEmpty == false else {
-                return [:]
+                logger.warning(
+                    "relaxed model metadata token missing",
+                    metadata: LogMetadataContext(snapshot: snapshot).metadata([
+                        "providerKind": .string(kind)
+                    ])
+                )
+                return nil
             }
             token = resolved
         } catch {
-            return [:]
+            logger.warning(
+                "relaxed model metadata token resolution failed",
+                metadata: LogMetadataContext(snapshot: snapshot).metadata([
+                    "providerKind": .string(kind),
+                    "error": .string(String(describing: error))
+                ])
+            )
+            return nil
         }
+        do {
+            return try await fetchModelsWithNames(token: token, kind: kind)
+        } catch {
+            logger.warning(
+                "relaxed model metadata fetch/parse failed",
+                metadata: LogMetadataContext(snapshot: snapshot).metadata([
+                    "providerKind": .string(kind),
+                    "error": .string(String(describing: error))
+                ])
+            )
+            return nil
+        }
+    }
 
-        guard let fetched = try? await fetchModelsWithNames(token: token, kind: kind) else {
-            return [:]
-        }
+    func displayNamesFromRelaxedModels(_ models: [OpenAIModel]?) -> [String: String?] {
+        guard let models else { return [:] }
         return Dictionary(
-            uniqueKeysWithValues: fetched.compactMap { model -> (String, String?)? in
+            uniqueKeysWithValues: models.compactMap { model -> (String, String?)? in
                 guard let id = model.id ?? model.model else { return nil }
                 return (id, model.name)
             }
         )
+    }
+
+    func supportByModelForProvider(
+        kind: String,
+        relaxedModels: [OpenAIModel]?
+    ) -> [String: LlmModelSupportSnapshot] {
+        guard kind == "openrouter", let relaxedModels else {
+            return [:]
+        }
+        var supportByModel: [String: LlmModelSupportSnapshot] = [:]
+        supportByModel.reserveCapacity(relaxedModels.count)
+        for model in relaxedModels {
+            guard let id = model.id ?? model.model else { continue }
+            let modalities = model.architecture?.inputModalities ?? []
+            logger.debug(
+                "openrouter model input modalities",
+                metadata: LogMetadataContext(snapshot: snapshot).metadata([
+                    "modelId": .string(id),
+                    "inputModalities": .string(modalities.joined(separator: ","))
+                ])
+            )
+            supportByModel[id] = modelSupportSnapshot(for: model)
+        }
+        return supportByModel
+    }
+
+    func modelSupportSnapshot(for model: OpenAIModel) -> LlmModelSupportSnapshot {
+        let modelID = model.id ?? model.model ?? "unknown"
+        guard let modalities = model.architecture?.inputModalities else {
+            logger.warning(
+                "openrouter model has no input_modalities",
+                metadata: LogMetadataContext(snapshot: snapshot).metadata([
+                    "modelId": .string(modelID)
+                ])
+            )
+            return .unknown
+        }
+        let normalized = Set(modalities.map { $0.lowercased() })
+        if normalized.isEmpty {
+            logger.warning(
+                "openrouter model input_modalities empty",
+                metadata: LogMetadataContext(snapshot: snapshot).metadata([
+                    "modelId": .string(modelID)
+                ])
+            )
+        }
+        let text: LlmModalitySupportState = normalized.contains("text") ? .supported : .unsupported
+        let hasImage = normalized.contains("image") || normalized.contains("vision")
+        let image: LlmModalitySupportState = hasImage ? .supported : .unsupported
+        return LlmModelSupportSnapshot(text: text, image: image)
     }
 
     func performGrokListModels(kind: String) async throws -> [LlmModel] {
@@ -122,6 +207,7 @@ extension OpenAICompatibleLlmCapability {
             let models = prioritized.map { id in
                 LlmModel(id: id, displayName: displayNames[id] ?? nil)
             }
+            modelSupportCache = makeUnknownModelSupportCache(models: models)
             logger.debug(
                 "Listing models (grok)",
                 metadata: LogMetadataContext(snapshot: snapshot).metadata([
@@ -174,6 +260,7 @@ extension OpenAICompatibleLlmCapability {
         }
 
         let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
         let decoded = try decoder.decode(OpenAIModelListResponse.self, from: data)
         return decoded.all
     }
@@ -195,9 +282,14 @@ extension OpenAICompatibleLlmCapability {
 
 struct OpenAIModelListResponse: Decodable, Sendable {
     struct Model: Decodable, Sendable {
+        struct Architecture: Decodable, Sendable {
+            let inputModalities: [String]?
+        }
+
         let id: String?
         let name: String?
         let model: String?
+        let architecture: Architecture?
     }
 
     let data: [Model]?

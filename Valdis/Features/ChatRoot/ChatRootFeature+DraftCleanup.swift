@@ -90,6 +90,7 @@ extension ChatRootFeature {
         state.draftSession.editingDraftBackup = .empty
         state.draftSession.shouldRestoreDraftOnCancel = true
         state.conversation.presentedError = nil
+        state.conversation.presentedAppError = nil
 
         return Array(cleanupIDs)
     }

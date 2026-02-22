@@ -57,9 +57,11 @@ extension ChatConversationFeature {
 
             if id == nil {
                 state.isSending = false
+                state.shouldCreateServerResponseAfterHistorySync = false
                 state.hasPendingHistorySyncRequest = false
             } else if let previousConversationId, previousConversationId != id {
                 state.isSending = false
+                state.shouldCreateServerResponseAfterHistorySync = false
                 state.hasPendingHistorySyncRequest = false
             }
 
@@ -71,6 +73,7 @@ extension ChatConversationFeature {
             }
             state.isSessionConnected = false
             state.presentedError = nil
+            state.presentedAppError = nil
             state.isFlushInFlight = false
             state.historyPhase = .idle
             if id == nil {
@@ -109,6 +112,7 @@ extension ChatConversationFeature {
             let normalized = text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard normalized.isEmpty == false else { return .none }
             state.presentedError = nil
+            state.presentedAppError = nil
             state.sendValidationState = .validating
             if let provider = state.provider,
                provider.requiresConnection,
@@ -149,6 +153,7 @@ extension ChatConversationFeature {
             state.sendValidationState = .rejected
             state.pendingSendAttachmentIDs = []
             state.presentedError = message
+            state.presentedAppError = nil
             return .none
 
         case .updateDraft,
@@ -165,6 +170,7 @@ extension ChatConversationFeature {
             guard let conversationId = state.activeConversationId else { return .none }
             state.editingMessage = .init(conversationId: conversationId, messageId: messageId)
             state.presentedError = nil
+            state.presentedAppError = nil
             return .none
 
         case .cancelEdit:
@@ -172,6 +178,7 @@ extension ChatConversationFeature {
             state.editingMessage = nil
             state.editSubmissionPhase = .idle
             state.presentedError = nil
+            state.presentedAppError = nil
             return .none
 
         case let .submitEdit(text, attachmentIDs):
@@ -180,6 +187,7 @@ extension ChatConversationFeature {
             let normalized = text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard normalized.isEmpty == false else { return .none }
             state.presentedError = nil
+            state.presentedAppError = nil
             state.editSubmissionPhase = .validating
             let promptMode = state.promptMode
 
@@ -210,6 +218,7 @@ extension ChatConversationFeature {
 
         case let ._sendTextValidated(normalized):
             state.presentedError = nil
+            state.presentedAppError = nil
             state.sendValidationState = .accepted
             let pendingAttachmentIDs = state.pendingSendAttachmentIDs
             state.pendingSendAttachmentIDs = []
@@ -223,6 +232,7 @@ extension ChatConversationFeature {
                 createdConversationId = newId
                 state.activeConversationId = newId
                 state.presentedError = nil
+                state.presentedAppError = nil
                 state.isSessionConnected = false
                 state.hasRequestedPrimarySync = false
                 state.isFlushInFlight = false
@@ -364,7 +374,7 @@ extension ChatConversationFeature {
                                 extra: ["message_id": .string(messageId.uuidString.lowercased())]
                             )
                         )
-                        await send(.requestHistorySync)
+                        await send(.requestHistorySyncForResponseCreate)
                         return
                     }
 
@@ -445,6 +455,7 @@ extension ChatConversationFeature {
         case let ._editValidationFailed(message):
             state.editSubmissionPhase = .idle
             state.presentedError = message
+            state.presentedAppError = nil
             return .none
 
         case let ._editValidated(normalized, attachmentIDs):
@@ -461,6 +472,7 @@ extension ChatConversationFeature {
             let requestId = uuid.next()
             let promptMode = state.promptMode
             state.presentedError = nil
+            state.presentedAppError = nil
 
             return .run { [
                 serverBackedMessageFacet,
@@ -600,11 +612,13 @@ extension ChatConversationFeature {
             state.editingMessage = nil
             state.editSubmissionPhase = .idle
             state.presentedError = nil
+            state.presentedAppError = nil
             return .none
 
         case let ._editRequestFailed(message):
             state.editSubmissionPhase = .idle
             state.presentedError = message
+            state.presentedAppError = nil
             return .none
 
         case .stopActiveInference:
@@ -624,11 +638,12 @@ extension ChatConversationFeature {
 
             if state.presentedError != nil {
                 state.presentedError = nil
+                state.presentedAppError = nil
             }
             if state.isLocalProvider {
                 return .send(._retryActiveInferenceNoPending)
             }
-            return .send(.requestHistorySync)
+            return .send(.requestHistorySyncForResponseCreate)
 
         case ._retryActiveInferenceNoPending:
             guard let conversationId = state.activeConversationId else { return .none }
@@ -650,6 +665,15 @@ extension ChatConversationFeature {
 
         case .requestHistory(shouldFlush: _):
             return .none
+
+        case .requestHistorySyncForResponseCreate:
+            guard state.activeConversationId != nil else {
+                sendLogger.debug("history_sync_response_create_skipped_no_active_conversation")
+                return .none
+            }
+            state.isSending = true
+            state.shouldCreateServerResponseAfterHistorySync = true
+            return .send(.requestHistorySync)
 
         case .requestHistorySync:
             guard let activeConversationId = state.activeConversationId else {
@@ -704,30 +728,36 @@ extension ChatConversationFeature {
             guard state.activeConversationId == conversationId else { return .none }
             switch status {
             case .success:
-                state.isSending = false
                 if state.hasPendingHistorySyncRequest {
                     state.hasPendingHistorySyncRequest = false
                     state.historyPhase = .syncing
                     return historySyncEffect(conversationId: conversationId)
                 }
+                let shouldCreateResponse = state.shouldCreateServerResponseAfterHistorySync
+                state.isSending = false
+                state.shouldCreateServerResponseAfterHistorySync = false
                 state.historyPhase = .idle
                 state.presentedError = nil
-                let resumeEffect = resumeResponseAfterHistoryIfNeeded(
+                state.presentedAppError = nil
+                guard shouldCreateResponse else { return .none }
+                return resumeResponseAfterHistoryIfNeeded(
                     state: state,
                     conversationId: conversationId,
                     promptMode: state.promptMode
                 )
-                return resumeEffect
 
             case let .failed(error):
                 state.isSending = false
+                state.shouldCreateServerResponseAfterHistorySync = false
                 state.historyPhase = .failed(error.message)
                 state.presentedError = error.message
+                state.presentedAppError = nil
                 state.isFlushInFlight = false
                 return .none
 
             case .skipped:
                 state.isSending = false
+                state.shouldCreateServerResponseAfterHistorySync = false
                 state.historyPhase = .idle
                 state.isFlushInFlight = false
                 guard let provider = state.provider else { return .none }
@@ -767,12 +797,15 @@ extension ChatConversationFeature {
             state.isFlushInFlight = false
             guard state.activeConversationId == conversationId else { return .none }
             state.presentedError = nil
+            state.presentedAppError = nil
             return .none
 
         case let ._conversationCreationFailed(conversationId, message):
             if state.activeConversationId == conversationId {
                 state.isSending = false
+                state.shouldCreateServerResponseAfterHistorySync = false
                 state.presentedError = message
+                state.presentedAppError = nil
                 state.isSessionConnected = false
                 state.hasRequestedPrimarySync = false
                 state.connectionState = .failed

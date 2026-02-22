@@ -271,11 +271,18 @@ extension PromptOrchestrator {
         for snapshot in history {
             guard snapshot.kind == .chat else { continue }
             let trimmed = snapshot.text.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard trimmed.isEmpty == false else { continue }
             switch snapshot.role {
             case .user:
-                chunks.append(PromptChunk(role: .user, content: trimmed))
+                guard trimmed.isEmpty == false || snapshot.attachmentIDs.isEmpty == false else { continue }
+                chunks.append(
+                    PromptChunk(
+                        role: .user,
+                        content: trimmed,
+                        attachmentIDs: snapshot.attachmentIDs
+                    )
+                )
             case .assistant:
+                guard trimmed.isEmpty == false else { continue }
                 chunks.append(PromptChunk(role: .assistant, content: trimmed))
             }
         }

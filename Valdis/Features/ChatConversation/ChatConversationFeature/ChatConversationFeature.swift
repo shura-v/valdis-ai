@@ -37,6 +37,7 @@ struct ChatConversationFeature {
         }
 
         var presentedError: String?
+        var presentedAppError: AppError?
         var activeConversationId: UUID?
         var promptMode: PromptMode
         var isSessionConnected: Bool
@@ -44,6 +45,7 @@ struct ChatConversationFeature {
         var isFlushInFlight: Bool
         var hasPendingHistorySyncRequest: Bool
         var isSending: Bool
+        var shouldCreateServerResponseAfterHistorySync: Bool
         var connectionState: ConnectionState
         var historyPhase: HistoryPhase
         var sessionState: SessionState?
@@ -55,6 +57,7 @@ struct ChatConversationFeature {
 
         init(
             presentedError: String? = nil,
+            presentedAppError: AppError? = nil,
             activeConversationId: UUID? = nil,
             promptMode: PromptMode = .text,
             isSessionConnected: Bool = false,
@@ -62,6 +65,7 @@ struct ChatConversationFeature {
             isFlushInFlight: Bool = false,
             hasPendingHistorySyncRequest: Bool = false,
             isSending: Bool = false,
+            shouldCreateServerResponseAfterHistorySync: Bool = false,
             connectionState: ConnectionState? = nil,
             historyPhase: HistoryPhase = .idle,
             sessionState: SessionState? = nil,
@@ -72,6 +76,7 @@ struct ChatConversationFeature {
             conversationState: ConversationState = .idle
         ) {
             self.presentedError = presentedError
+            self.presentedAppError = presentedAppError
             self.activeConversationId = activeConversationId
             self.promptMode = promptMode
             self.isSessionConnected = isSessionConnected
@@ -79,6 +84,7 @@ struct ChatConversationFeature {
             self.isFlushInFlight = isFlushInFlight
             self.hasPendingHistorySyncRequest = hasPendingHistorySyncRequest
             self.isSending = isSending
+            self.shouldCreateServerResponseAfterHistorySync = shouldCreateServerResponseAfterHistorySync
             if let connectionState {
                 self.connectionState = connectionState
                 if connectionState == .connected {
@@ -123,6 +129,7 @@ struct ChatConversationFeature {
         case retryActiveInference
         case requestHistory(shouldFlush: Bool)
         case requestHistorySync
+        case requestHistorySyncForResponseCreate
         case delegate(DelegateAction)
         case sessionEvent(LlmSessionEvent)
         case conversationSnapshotUpdated(ConversationSnapshot)
