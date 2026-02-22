@@ -65,8 +65,7 @@ extension ChatConversationFeature {
 
             state.activeConversationId = id
             state.sendValidationState = .idle
-            state.editingMessageId = nil
-            state.editingDraftBackup = ""
+            state.pendingSendAttachmentIDs = []
             if id == nil || (shouldBootstrap && providerWasNil) {
                 state.hasRequestedPrimarySync = false
             }
@@ -107,12 +106,20 @@ extension ChatConversationFeature {
             return .merge(effects)
 
         case let .sendText(text):
-            guard state.editingMessageId == nil else { return .none }
+            guard state.isEditing == false else { return .none }
             let normalized = text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard normalized.isEmpty == false else { return .none }
             state.presentedError = nil
             state.sendValidationState = .validating
-            state.shouldClearNewDraftOnAccept = state.activeConversationId == nil
+            if let provider = state.provider,
+               provider.requiresConnection,
+               provider.hasConfiguredEndpoint == false {
+                return .send(
+                    ._sendTextValidationFailed(
+                        "Endpoint is not configured. Add a Base URL and try again."
+                    )
+                )
+            }
             let promptMode = state.promptMode
 
             return .run { [
@@ -141,91 +148,46 @@ extension ChatConversationFeature {
 
         case let ._sendTextValidationFailed(message):
             state.sendValidationState = .rejected
+            state.pendingSendAttachmentIDs = []
             state.presentedError = message
-            state.shouldClearNewDraftOnAccept = false
             return .none
 
-        case let .updateDraft(draft):
-            state.setDraft(draft, for: state.activeDraftKey)
+        case .updateDraft,
+             .addAttachments,
+             .removeAttachment,
+             .clearAttachments:
             return .none
 
-        case .cameraButtonTapped:
-            guard state.isCameraPickerPresented == false,
-                  state.isGalleryPickerPresented == false,
-                  state.isFileImporterPresented == false else { return .none }
-            state.isCameraPickerPresented = true
-            return .none
-
-        case .galleryButtonTapped:
-            guard state.isGalleryPickerPresented == false,
-                  state.isCameraPickerPresented == false,
-                  state.isFileImporterPresented == false else { return .none }
-            state.isGalleryPickerPresented = true
-            return .none
-
-        case .attachFileButtonTapped:
-            guard state.isFileImporterPresented == false,
-                  state.isGalleryPickerPresented == false,
-                  state.isCameraPickerPresented == false else { return .none }
-            state.isFileImporterPresented = true
-            return .none
-
-        case let .setCameraPickerPresented(isPresented):
-            if isPresented {
-                state.isGalleryPickerPresented = false
-                state.isFileImporterPresented = false
-            }
-            state.isCameraPickerPresented = isPresented
-            return .none
-
-        case let .setGalleryPickerPresented(isPresented):
-            if isPresented {
-                state.isCameraPickerPresented = false
-                state.isFileImporterPresented = false
-            }
-            state.isGalleryPickerPresented = isPresented
-            return .none
-
-        case let .setFileImporterPresented(isPresented):
-            if isPresented {
-                state.isCameraPickerPresented = false
-                state.isGalleryPickerPresented = false
-            }
-            state.isFileImporterPresented = isPresented
-            return .none
-
-        case let .beginEdit(messageId, draftBackup, draft):
-            state.editingMessageId = messageId
-            state.editingDraftBackup = draftBackup
-            state.shouldRestoreDraftOnCancel = true
+        case let .beginEdit(messageId, draftBackup, draft, attachmentIDs):
+            _ = draftBackup
+            _ = draft
+            _ = attachmentIDs
+            guard state.editSubmissionPhase == .idle else { return .none }
+            guard let conversationId = state.activeConversationId else { return .none }
+            state.editingMessage = .init(conversationId: conversationId, messageId: messageId)
             state.presentedError = nil
-            state.setDraft(draft, for: state.activeDraftKey)
             return .none
 
         case .cancelEdit:
-            if state.shouldRestoreDraftOnCancel {
-                let draftBackup = state.editingDraftBackup
-                state.setDraft(draftBackup, for: state.activeDraftKey)
-            } else {
-                state.setDraft("", for: state.activeDraftKey)
-            }
-            state.editingMessageId = nil
-            state.editingDraftBackup = ""
-            state.shouldRestoreDraftOnCancel = true
+            guard state.editSubmissionPhase == .idle else { return .none }
+            state.editingMessage = nil
+            state.editSubmissionPhase = .idle
             state.presentedError = nil
             return .none
 
-        case let .submitEdit(text):
-            guard state.editingMessageId != nil else { return .none }
+        case let .submitEdit(text, attachmentIDs):
+            guard state.isEditing else { return .none }
+            guard state.editSubmissionPhase == .idle else { return .none }
             let normalized = text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard normalized.isEmpty == false else { return .none }
             state.presentedError = nil
+            state.editSubmissionPhase = .validating
             let promptMode = state.promptMode
-            state.shouldRestoreDraftOnCancel = false
 
             return .run { [
                 chatSelection,
                 normalized,
+                attachmentIDs,
                 promptMode,
                 promptTemplates,
                 tokenCounter
@@ -241,7 +203,7 @@ extension ChatConversationFeature {
                 )
                 switch validation {
                 case .accepted:
-                    await send(._editValidated(normalized))
+                    await send(._editValidated(text: normalized, attachmentIDs: attachmentIDs))
                 case let .rejected(message):
                     await send(._editValidationFailed(message))
                 }
@@ -249,19 +211,9 @@ extension ChatConversationFeature {
 
         case let ._sendTextValidated(normalized):
             state.presentedError = nil
-
-            if let provider = state.provider,
-               provider.requiresConnection,
-               provider.hasConfiguredEndpoint == false {
-                state.sendValidationState = .rejected
-                state.presentedError = "Endpoint is not configured. Add a Base URL and try again."
-                state.isSending = false
-                state.pendingSentMessageId = nil
-                return .none
-            }
-
             state.sendValidationState = .accepted
-            state.setDraft("", for: state.activeDraftKey)
+            let pendingAttachmentIDs = state.pendingSendAttachmentIDs
+            state.pendingSendAttachmentIDs = []
 
             var conversationId = state.activeConversationId
             var createdConversationId: UUID?
@@ -284,11 +236,6 @@ extension ChatConversationFeature {
             if let createdConversationId {
                 effects.append(.send(.delegate(.activeConversationCreated(createdConversationId))))
             }
-
-            if state.shouldClearNewDraftOnAccept {
-                state.clearDraft(for: .newConversation)
-            }
-            state.shouldClearNewDraftOnAccept = false
 
             let messageId = uuid.next()
             let now = date()
@@ -318,6 +265,7 @@ extension ChatConversationFeature {
                     messageOrigin,
                     resolvedConversationID,
                     messageId,
+                    pendingAttachmentIDs,
                     normalized,
                     shouldFlushImmediately,
                     uuid
@@ -360,7 +308,8 @@ extension ChatConversationFeature {
                             text: normalized,
                             origin: messageOrigin,
                             createdAt: timestamp,
-                            isNewConversation: createdConversationID != nil
+                            isNewConversation: createdConversationID != nil,
+                            attachmentIDs: pendingAttachmentIDs
                         )
 
                         do {
@@ -442,7 +391,8 @@ extension ChatConversationFeature {
                         items: [
                             ConversationItemsCreateEvent.Item(
                                 text: normalized,
-                                id: messageId
+                                id: messageId,
+                                attachmentIDs: pendingAttachmentIDs
                             )
                         ],
                         model: selection?.resourceID,
@@ -509,20 +459,24 @@ extension ChatConversationFeature {
             return .merge(effects)
 
         case let ._editValidationFailed(message):
+            state.editSubmissionPhase = .idle
             state.presentedError = message
-            state.shouldRestoreDraftOnCancel = true
             return .none
 
-        case let ._editValidated(normalized):
-            guard let conversationId = state.activeConversationId else { return .none }
-            guard let messageId = state.editingMessageId else { return .none }
+        case let ._editValidated(normalized, attachmentIDs):
+            guard let editingMessage = state.editingMessage else {
+                state.editSubmissionPhase = .idle
+                return .none
+            }
+            let conversationId = editingMessage.conversationId
+            let messageId = editingMessage.messageId
+            state.editingMessage = nil
+            state.editSubmissionPhase = .requestInFlight
             let providerSnapshot = state.provider
             let isServerBacked = providerSnapshot?.conversationAuthority.isServerBacked ?? false
             let requestId = uuid.next()
             let promptMode = state.promptMode
             state.presentedError = nil
-            state.setDraft("", for: state.activeDraftKey)
-            state.shouldRestoreDraftOnCancel = false
 
             return .run { [
                 serverBackedMessageFacet,
@@ -576,14 +530,16 @@ extension ChatConversationFeature {
                             conversationID: conversationId,
                             messageID: messageId,
                             text: normalized,
+                            attachmentIDs: attachmentIDs,
                             requestID: requestId,
                             createResponse: responseEnvelope
                         )
                         try await serverBackedMessageFacet.edit(request)
                     } catch {
                         await send(._editRequestFailed(String(describing: error)))
+                        return
                     }
-                    await send(.cancelEdit)
+                    await send(._editRequestSucceeded)
                     return
                 }
 
@@ -592,6 +548,7 @@ extension ChatConversationFeature {
                         conversationID: conversationId,
                         messageID: messageId,
                         text: normalized,
+                        attachmentIDs: attachmentIDs,
                         requestID: requestId
                     )
                     try await localMessageFacet.edit(editRequest)
@@ -650,11 +607,19 @@ extension ChatConversationFeature {
                         )
                     )
                     await send(._editRequestFailed(String(describing: error)))
+                    return
                 }
-                await send(.cancelEdit)
+                await send(._editRequestSucceeded)
             }
 
+        case ._editRequestSucceeded:
+            state.editingMessage = nil
+            state.editSubmissionPhase = .idle
+            state.presentedError = nil
+            return .none
+
         case let ._editRequestFailed(message):
+            state.editSubmissionPhase = .idle
             state.presentedError = message
             return .none
 

@@ -1034,7 +1034,6 @@ private func makeIntegrationSystem() async throws -> RealtimeInferenceTestSystem
     let localConversationsFacetActor = LocalConversationsFacet(
         conversations: ConversationsClient.live(storageClient: storageClient),
         messages: MessagesClient.live(repo: storage.messages),
-        tempHistory: storageClient.tempHistory,
         eventEmitter: eventEmitter,
         runtimeStore: runtimeStore,
         dateProvider: .live

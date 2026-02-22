@@ -12,6 +12,7 @@ extension ServerBackedMessageFacet {
                 role: event.role,
                 kind: event.kind,
                 text: event.text,
+                attachmentIDs: event.message.attachment_ids,
                 createdAt: event.createdAt,
                 updatedAt: event.updatedAt
             ),
@@ -30,6 +31,7 @@ extension ServerBackedMessageFacet {
                 role: message.role,
                 kind: message.kind,
                 text: message.text,
+                attachmentIDs: message.attachment_ids,
                 createdAt: message.created_at,
                 updatedAt: message.updated_at
             ),
@@ -68,7 +70,8 @@ extension ServerBackedMessageFacet {
             text: payload.text,
             createdAt: payload.createdAt,
             updatedAt: payload.updatedAt,
-            isAcknowledged: true
+            isAcknowledged: true,
+            attachmentIDs: payload.attachmentIDs
         )
 
         let durableMessage = MessageSnapshot(
@@ -81,7 +84,8 @@ extension ServerBackedMessageFacet {
             origin: origin,
             text: payload.text,
             createdAt: payload.createdAt,
-            updatedAt: payload.updatedAt
+            updatedAt: payload.updatedAt,
+            attachmentIDs: payload.attachmentIDs
         )
 
         do {
@@ -138,20 +142,30 @@ extension ServerBackedMessageFacet {
 
     internal func handleConversationCreated(_ event: ConversationCreatedEvent) async {
         if let dto = event.conversation {
-            let snapshots = snapshots(from: dto)
-            await promoteConversation(temp: snapshots.temp, durable: snapshots.durable)
             await importConversation(dto)
         } else {
             let now = dateProvider.now()
-            let temp = TempConversationSnapshot(
+            let snapshot = ConversationSnapshot(
                 id: event.conversationID,
                 title: nil,
                 createdAt: now,
                 lastActivityAt: now,
-                state: .idle
+                state: .idle,
+                isDeleted: false
             )
-            let durable = temp.toConversationSnapshot(isDeleted: false)
-            await promoteConversation(temp: temp, durable: durable)
+            do {
+                try await conversations.upsert(snapshot.toModel())
+            } catch {
+                logger.error(
+                    "Failed to upsert created conversation",
+                    metadata: [
+                        "conversationId": .string(event.conversationID.uuidString),
+                        "error": .string(String(describing: error))
+                    ]
+                )
+                return
+            }
+            await emitStateChange(snapshot: snapshot, source: "conversation_created_event")
         }
     }
 
@@ -163,25 +177,19 @@ extension ServerBackedMessageFacet {
                 "state": conversationStateMetadata(event.conversation.state)
             ]
         )
-        let snapshots = snapshots(from: event.conversation)
-        await promoteConversation(temp: snapshots.temp, durable: snapshots.durable)
         await importConversation(event.conversation)
-        await emitStateChange(snapshot: snapshots.durable, source: "conversation_updated_event")
+        let snapshot = ConversationSnapshot(
+            id: event.conversation.id,
+            title: event.conversation.title,
+            createdAt: event.conversation.created_at,
+            lastActivityAt: event.conversation.last_activity_at,
+            state: event.conversation.state,
+            isDeleted: event.conversation.is_deleted
+        )
+        await emitStateChange(snapshot: snapshot, source: "conversation_updated_event")
     }
 
     internal func handleConversationDeleted(_ event: ConversationDeletedEvent) async {
-        do {
-            try await tempHistory.deleteConversation(event.conversationID)
-        } catch {
-            logger.warning(
-                "Failed to delete temp conversation",
-                metadata: [
-                    "conversationId": .string(event.conversationID.uuidString),
-                    "error": .string(String(describing: error))
-                ]
-            )
-        }
-
         do {
             _ = try await conversations.delete(event.conversationID)
         } catch {
@@ -189,23 +197,6 @@ extension ServerBackedMessageFacet {
                 "Failed to delete durable conversation",
                 metadata: [
                     "conversationId": .string(event.conversationID.uuidString),
-                    "error": .string(String(describing: error))
-                ]
-            )
-        }
-    }
-
-    internal func promoteConversation(
-        temp: TempConversationSnapshot,
-        durable: ConversationSnapshot
-    ) async {
-        do {
-            try await tempHistory.promoteConversation(temp, durable)
-        } catch {
-            logger.error(
-                "Failed to promote conversation",
-                metadata: [
-                    "conversationId": .string(durable.id.uuidString),
                     "error": .string(String(describing: error))
                 ]
             )

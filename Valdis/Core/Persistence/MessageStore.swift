@@ -190,6 +190,11 @@ private extension MessageStore {
             didChange = true
         }
 
+        if message.attachmentIDs != snapshot.attachmentIDs {
+            message.attachmentIDs = snapshot.attachmentIDs
+            didChange = true
+        }
+
         if message.createdAt != snapshot.createdAt {
             message.createdAt = snapshot.createdAt
             didChange = true

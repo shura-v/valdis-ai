@@ -22,73 +22,6 @@ final class TempStoragePromotionTests: XCTestCase {
         try Storage.makeInMemoryTestStorage()
     }
 
-    func testPromoteConversationPreservesIdentifier() async throws {
-        let storage = try makeStorage()
-        let client = StorageClient.live(storage: storage)
-
-        let conversationId = UUID()
-        let createdAt = Date()
-        let temp = TempConversationSnapshot(
-            id: conversationId,
-            title: "Temp",
-            createdAt: createdAt,
-            lastActivityAt: createdAt,
-            state: .streaming
-        )
-        try await client.tempHistory.createConversation(temp)
-
-        let durable = ConversationSnapshot(
-            id: conversationId,
-            title: "Durable",
-            createdAt: createdAt,
-            lastActivityAt: createdAt,
-            state: .streaming,
-            isDeleted: false
-        )
-
-        try await client.tempHistory.promoteConversation(temp, durable)
-
-        let context = ModelContext(storage.modelContainer)
-        let fetch = FetchDescriptor<Conversation>(predicate: #Predicate { $0.id == conversationId })
-        let durableRecords = try context.fetch(fetch)
-        XCTAssertEqual(durableRecords.count, 1)
-        XCTAssertEqual(durableRecords.first?.id, conversationId)
-
-        let tempFetch = FetchDescriptor<TempConversation>(predicate: #Predicate { $0.id == conversationId })
-        XCTAssertTrue(try context.fetch(tempFetch).isEmpty)
-    }
-
-    func testPromoteConversationIdentifierMismatch() async throws {
-        let storage = try makeStorage()
-        let client = StorageClient.live(storage: storage)
-
-        let temp = TempConversationSnapshot(
-            id: UUID(),
-            title: nil,
-            createdAt: Date(),
-            lastActivityAt: Date(),
-            state: .idle
-        )
-        let durable = ConversationSnapshot(
-            id: UUID(),
-            title: nil,
-            createdAt: Date(),
-            lastActivityAt: Date(),
-            state: .idle,
-            isDeleted: false
-        )
-
-        await XCTAssertThrowsErrorAsync(
-            try await client.tempHistory.promoteConversation(temp, durable)
-        ) { error in
-            guard case let TempPromotionError.identifierMismatch(expected, actual) = error else {
-                return XCTFail("Unexpected error: \(error)")
-            }
-            XCTAssertEqual(expected, temp.id)
-            XCTAssertEqual(actual, durable.id)
-        }
-    }
-
     func testPromoteMessagePreservesIdentifier() async throws {
         let storage = try makeStorage()
         let client = StorageClient.live(storage: storage)
@@ -161,39 +94,6 @@ final class TempStoragePromotionTests: XCTestCase {
             XCTAssertEqual(expected, temp.id)
             XCTAssertEqual(actual, durable.id)
         }
-    }
-
-    func testPromoteConversationDeletesTempAfterDurableWrite() async throws {
-        let storage = try makeStorage()
-        let client = StorageClient.live(storage: storage)
-
-        let conversationId = UUID()
-        let createdAt = Date()
-        let durableSnapshot = ConversationSnapshot(
-            id: conversationId,
-            title: "Durable",
-            createdAt: createdAt,
-            lastActivityAt: createdAt,
-            state: .idle,
-            isDeleted: false
-        )
-
-        try await storage.conversations.upsert(durableSnapshot)
-
-        let tempSnapshot = TempConversationSnapshot(
-            id: conversationId,
-            title: "Temp",
-            createdAt: createdAt,
-            lastActivityAt: createdAt,
-            state: .idle
-        )
-
-        try await client.tempHistory.createConversation(tempSnapshot)
-        try await client.tempHistory.promoteConversation(tempSnapshot, durableSnapshot)
-
-        let context = ModelContext(storage.modelContainer)
-        let tempFetch = FetchDescriptor<TempConversation>(predicate: #Predicate { $0.id == conversationId })
-        XCTAssertTrue(try context.fetch(tempFetch).isEmpty)
     }
 
     func testPromoteMessageDeletesTempAfterDurableWrite() async throws {
