@@ -1,3 +1,8 @@
+## 2026-02-23 00:37 – Split LocalMessageFacet tests by scope
+- Split `LocalMessageFacetTests.swift` into focused files: `+SubmitAndHistory`, `+StartResponse`, `+Cancellation`, and extracted shared fixtures/stubs into `+Support`.
+- Renamed a local helper capability stub to avoid cross-suite symbol collision with `LlmSessionTests`.
+- Verified with targeted `xcodebuild test -only-testing:ValdisTests/LocalMessageFacetTests` run (all passed).
+
 ## 2026-02-23 00:33 – Split RealtimeRoutes tests by scope
 - Split `RealtimeRoutesTests.swift` into focused files: unit suite in `RealtimeRoutesTests.swift`, integration suite in `RealtimeRoutesIntegrationTests.swift`, and shared harnesses/stubs in `RealtimeRoutesTests+Support.swift`.
 - Renamed a local support emitter type to avoid cross-suite test-target symbol collision after extraction.
