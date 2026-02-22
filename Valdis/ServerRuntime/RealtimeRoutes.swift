@@ -954,7 +954,15 @@ final class RealtimeRoutes: @unchecked Sendable {
             let candidateSet = Set(candidateIDs)
 
             let existingSnapshots = try await storage.attachments.snapshots(ids: candidateIDs)
-            let existingIDSet = Set(existingSnapshots.map(\.id))
+            let attachmentsRootURL = AttachmentFileCleanup.attachmentsRootURL(createIfMissing: false)
+            let existingIDSet = Set(
+                existingSnapshots.compactMap { snapshot in
+                    snapshot.conversationId == conversationId
+                        && attachmentBinaryExists(snapshot: snapshot, rootURL: attachmentsRootURL)
+                        ? snapshot.id
+                        : nil
+                }
+            )
 
             let uploadIDs = candidateIDs.filter { existingIDSet.contains($0) == false }
             let downloadIDs = serverSliceAttachmentIDs.filter { candidateSet.contains($0) == false }
@@ -1723,6 +1731,16 @@ private extension RealtimeRoutes {
         default:
             return "bin"
         }
+    }
+
+    func attachmentBinaryExists(snapshot: AttachmentSnapshot, rootURL: URL?) -> Bool {
+        guard let rootURL else { return false }
+        let relativePath = snapshot.originalRelativePath
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard relativePath.isEmpty == false else { return false }
+        let fileURL = rootURL.appendingPathComponent(relativePath, isDirectory: false)
+        return FileManager.default.fileExists(atPath: fileURL.path)
+            && FileManager.default.isReadableFile(atPath: fileURL.path)
     }
 
     func ensureParentDirectory(for fileURL: URL) throws {

@@ -541,14 +541,14 @@ final class HistoryClientStateTests: XCTestCase {
             label: "Server",
             baseURL: "wss://localhost"
         )
-        await sessionHolder.set(
-            SessionState(
-                capability: .llm,
-                provider: provider,
-                phase: .connected,
-                inventory: []
-            )
+        let connectedState = SessionState(
+            capability: .llm,
+            provider: provider,
+            phase: .connected,
+            inventory: []
         )
+        await sessionHolder.set(connectedState)
+        continuation.yield(connectedState)
 
         let transportRecorder = HistoryTransportRecorder()
         let transport = HistorySyncTransportConnection(
