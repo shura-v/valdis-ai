@@ -1,3 +1,40 @@
+## 2026-02-23 00:40 – Split ServerBackedMessageFacet tests by scope
+- Split `ServerBackedMessageFacetTests.swift` into focused files: `+Submission`, `+PromotionAndAttachments`, `+FailuresAndEvents`, and extracted shared fixtures/recorders into `+Support`.
+- Renamed local support helpers with `ServerBackedFacet...` prefix to avoid cross-suite symbol collisions in the test target.
+- Verified with targeted `xcodebuild test -only-testing:ValdisTests/ServerBackedMessageFacetTests` run (all passed).
+
+## 2026-02-23 00:37 – Split LocalMessageFacet tests by scope
+- Split `LocalMessageFacetTests.swift` into focused files: `+SubmitAndHistory`, `+StartResponse`, `+Cancellation`, and extracted shared fixtures/stubs into `+Support`.
+- Renamed a local helper capability stub to avoid cross-suite symbol collision with `LlmSessionTests`.
+- Verified with targeted `xcodebuild test -only-testing:ValdisTests/LocalMessageFacetTests` run (all passed).
+
+## 2026-02-23 00:33 – Split RealtimeRoutes tests by scope
+- Split `RealtimeRoutesTests.swift` into focused files: unit suite in `RealtimeRoutesTests.swift`, integration suite in `RealtimeRoutesIntegrationTests.swift`, and shared harnesses/stubs in `RealtimeRoutesTests+Support.swift`.
+- Renamed a local support emitter type to avoid cross-suite test-target symbol collision after extraction.
+- Verified with targeted `xcodebuild test -only-testing` runs for `RealtimeRoutesTests` and `RealtimeRoutesIntegrationTests` (all passed).
+
+## 2026-02-23 00:29 – Split large chat/history test suites by scope
+- Split `ChatRootFeatureDraftSessionTests.swift` into focused files (`+Attachments`, `+EditingFlow`, `+SendQueue`, `+ConversationLifecycle`) and kept a minimal base test class file.
+- Split `HistoryClientStateTests.swift` into focused files (`+State`, `+SyncLifecycle`, `+AttachmentSync`, `+ReconnectAndCancellation`) and moved shared actors/transports into `+Support`.
+- Split `ChatConversationFeatureHistoryTests+Resume.swift` into focused files (`+ResumeRetry`, `+ResumeExecution`, `+ResumeGuards`) and moved its sync-state stub into `+ResumeSupport` with a unique local type name to avoid cross-suite symbol collisions.
+- Verified affected suites with targeted `xcodebuild test -only-testing` runs for `ChatRootFeatureDraftSessionTests`, `HistoryClientStateTests`, and `ChatConversationFeatureHistoryTests` (all passed).
+
+## 2026-02-23 00:17 – Split CapabilitySessionRegistry tests by scope
+- Split `CapabilitySessionRegistryTests.swift` into focused files by behavior area (`Selection`, `LlmLifecycle`, `Transport`, `Audio`, `Reconnect`) while keeping a minimal base test class file.
+- Moved shared helpers/test doubles into `CapabilitySessionRegistryTests+Support.swift` and resolved local test-double naming collisions.
+- Verified the split with `xcodebuild test -only-testing:ValdisTests/CapabilitySessionRegistryTests` (all tests passed).
+
+## 2026-02-23 00:12 – Remaining images-inference regressions and overlap coverage
+- Added overlap fail-path coverage in `ChatRootFeatureDraftSessionTests`:
+  - `send` during intake with intake failure keeps queued attachments and transitions rebound send work to `readyToSubmit`,
+  - multi-`SendWorkItem` + rebound intake jobs preserve per-item attachment ordering and avoid cross-mutation,
+  - history-sync failure does not consume queued send cleanup or auto-delete queued attachments.
+- Added server response gating regression in `ChatConversationFeatureHistoryTests`: failed `history sync` does not trigger hidden fallback (`submitItemsCreate`/`resumeResponse` stay uncalled).
+- Added `HistoryClientStateTests` fail-path regressions for sync transaction gating:
+  - preflight failure stops flow before `history.sync.request`,
+  - upload failure stops flow before `history.sync.request` (no hidden fallback to inference path).
+- Updated `docs/tasks/images-inference.md` to mark remaining Phase 5/6 checkboxes complete and refresh integration wording to split e2e coverage (transfer sync path + response resume path).
+
 ## 2026-02-22 22:29 – Attachment sync hardening and image payload pass-through
 - Added attachment hydration on `conversation.item.updated` in `ServerBackedMessageFacet`, so updated `attachment_ids` trigger missing-binary rehydration the same way as create events.
 - Hardened server attachment preflight in `RealtimeRoutes`:
