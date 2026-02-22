@@ -57,9 +57,11 @@ extension ChatConversationFeature {
 
             if id == nil {
                 state.isSending = false
+                state.shouldCreateServerResponseAfterHistorySync = false
                 state.hasPendingHistorySyncRequest = false
             } else if let previousConversationId, previousConversationId != id {
                 state.isSending = false
+                state.shouldCreateServerResponseAfterHistorySync = false
                 state.hasPendingHistorySyncRequest = false
             }
 
@@ -364,7 +366,7 @@ extension ChatConversationFeature {
                                 extra: ["message_id": .string(messageId.uuidString.lowercased())]
                             )
                         )
-                        await send(.requestHistorySync)
+                        await send(.requestHistorySyncForResponseCreate)
                         return
                     }
 
@@ -628,7 +630,7 @@ extension ChatConversationFeature {
             if state.isLocalProvider {
                 return .send(._retryActiveInferenceNoPending)
             }
-            return .send(.requestHistorySync)
+            return .send(.requestHistorySyncForResponseCreate)
 
         case ._retryActiveInferenceNoPending:
             guard let conversationId = state.activeConversationId else { return .none }
@@ -650,6 +652,15 @@ extension ChatConversationFeature {
 
         case .requestHistory(shouldFlush: _):
             return .none
+
+        case .requestHistorySyncForResponseCreate:
+            guard state.activeConversationId != nil else {
+                sendLogger.debug("history_sync_response_create_skipped_no_active_conversation")
+                return .none
+            }
+            state.isSending = true
+            state.shouldCreateServerResponseAfterHistorySync = true
+            return .send(.requestHistorySync)
 
         case .requestHistorySync:
             guard let activeConversationId = state.activeConversationId else {
@@ -704,23 +715,26 @@ extension ChatConversationFeature {
             guard state.activeConversationId == conversationId else { return .none }
             switch status {
             case .success:
-                state.isSending = false
                 if state.hasPendingHistorySyncRequest {
                     state.hasPendingHistorySyncRequest = false
                     state.historyPhase = .syncing
                     return historySyncEffect(conversationId: conversationId)
                 }
+                let shouldCreateResponse = state.shouldCreateServerResponseAfterHistorySync
+                state.isSending = false
+                state.shouldCreateServerResponseAfterHistorySync = false
                 state.historyPhase = .idle
                 state.presentedError = nil
-                let resumeEffect = resumeResponseAfterHistoryIfNeeded(
+                guard shouldCreateResponse else { return .none }
+                return resumeResponseAfterHistoryIfNeeded(
                     state: state,
                     conversationId: conversationId,
                     promptMode: state.promptMode
                 )
-                return resumeEffect
 
             case let .failed(error):
                 state.isSending = false
+                state.shouldCreateServerResponseAfterHistorySync = false
                 state.historyPhase = .failed(error.message)
                 state.presentedError = error.message
                 state.isFlushInFlight = false
@@ -728,6 +742,7 @@ extension ChatConversationFeature {
 
             case .skipped:
                 state.isSending = false
+                state.shouldCreateServerResponseAfterHistorySync = false
                 state.historyPhase = .idle
                 state.isFlushInFlight = false
                 guard let provider = state.provider else { return .none }
@@ -772,6 +787,7 @@ extension ChatConversationFeature {
         case let ._conversationCreationFailed(conversationId, message):
             if state.activeConversationId == conversationId {
                 state.isSending = false
+                state.shouldCreateServerResponseAfterHistorySync = false
                 state.presentedError = message
                 state.isSessionConnected = false
                 state.hasRequestedPrimarySync = false

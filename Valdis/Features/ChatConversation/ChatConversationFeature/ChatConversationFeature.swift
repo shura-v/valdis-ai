@@ -44,6 +44,7 @@ struct ChatConversationFeature {
         var isFlushInFlight: Bool
         var hasPendingHistorySyncRequest: Bool
         var isSending: Bool
+        var shouldCreateServerResponseAfterHistorySync: Bool
         var connectionState: ConnectionState
         var historyPhase: HistoryPhase
         var sessionState: SessionState?
@@ -62,6 +63,7 @@ struct ChatConversationFeature {
             isFlushInFlight: Bool = false,
             hasPendingHistorySyncRequest: Bool = false,
             isSending: Bool = false,
+            shouldCreateServerResponseAfterHistorySync: Bool = false,
             connectionState: ConnectionState? = nil,
             historyPhase: HistoryPhase = .idle,
             sessionState: SessionState? = nil,
@@ -79,6 +81,7 @@ struct ChatConversationFeature {
             self.isFlushInFlight = isFlushInFlight
             self.hasPendingHistorySyncRequest = hasPendingHistorySyncRequest
             self.isSending = isSending
+            self.shouldCreateServerResponseAfterHistorySync = shouldCreateServerResponseAfterHistorySync
             if let connectionState {
                 self.connectionState = connectionState
                 if connectionState == .connected {
@@ -123,6 +126,7 @@ struct ChatConversationFeature {
         case retryActiveInference
         case requestHistory(shouldFlush: Bool)
         case requestHistorySync
+        case requestHistorySyncForResponseCreate
         case delegate(DelegateAction)
         case sessionEvent(LlmSessionEvent)
         case conversationSnapshotUpdated(ConversationSnapshot)

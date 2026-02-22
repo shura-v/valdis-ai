@@ -41,6 +41,7 @@ extension ChatConversationFeature {
             if normalizedErrorMessage.caseInsensitiveCompare("Session cancelled") == .orderedSame {
                 state.isSessionConnected = false
                 state.hasRequestedPrimarySync = false
+                state.shouldCreateServerResponseAfterHistorySync = false
                 state.presentedError = nil
                 state.isFlushInFlight = false
                 state.connectionState = .connecting
@@ -48,6 +49,7 @@ extension ChatConversationFeature {
             }
             state.isSessionConnected = false
             state.hasRequestedPrimarySync = false
+            state.shouldCreateServerResponseAfterHistorySync = false
             state.presentedError = errorMessage(payload)
             state.isFlushInFlight = false
             state.connectionState = .failed

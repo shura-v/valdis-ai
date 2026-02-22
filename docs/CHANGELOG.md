@@ -1,3 +1,12 @@
+## 2026-02-22 13:00 – Server-backed response.create transaction gating after sync
+- Implemented explicit submit/retry transaction intent in `ChatConversationFeature` for server-backed flow (`requestHistorySyncForResponseCreate`) so `response.create` starts only after successful `history.sync` completion.
+- Added strict reducer gating: `response.create` is launched only when transactional intent is set; plain background/history sync no longer auto-starts inference.
+- Preserved pending response intent across transient reconnect (`disconnected -> connected`) to avoid dropping staged sends before `_historySyncFinished(.success)`.
+- Added and updated `ChatConversationFeature` tests for transactional gating, retry flow action sequencing, and reconnect regression coverage.
+- Updated `docs/tasks/images-inference.md` Phase 3 checkboxes:
+  - orchestration with strict order is completed;
+  - stop-the-line gating (`preflight/upload/download/history` blocks `response.create` on fail) is completed.
+
 ## 2026-02-22 05:12 – Attachment download rehydration for server-backed sync
 - Added server-backed attachment download endpoint on Mac: `GET /api/v1/attachments/:attachment_id/download` with existing realtime auth policy and binary payload response.
 - Added `AttachmentDownloadClient` on iPhone side to fetch missing attachment binaries by `attachment_id`, persist files durably, and upsert `Attachment` snapshots for rehydration.
