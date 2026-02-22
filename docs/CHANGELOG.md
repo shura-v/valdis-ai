@@ -1,3 +1,8 @@
+## 2026-02-22 20:58 – Exclude deleted messages from attachment preflight
+- Fixed client attachment preflight candidate collection to skip deleted messages, preventing unnecessary `upload_attachment_ids` for already-removed binaries.
+- Fixed server attachment preflight diff to skip deleted messages when building `download_attachment_ids`, so sync is not blocked by binaries that are no longer required.
+- Added/updated `HistoryClientStateTests` coverage to assert deleted-message attachments are excluded from preflight candidates.
+
 ## 2026-02-22 20:34 – Composer attachment policy reactivity and modality diagnostics
 - Updated chat composer attachment availability policy wiring to react immediately to LLM selection changes while reading support state from session inventory as the single source of truth.
 - Added deterministic inventory fallback for single-model LLM sessions (e.g. Apple Foundation) to avoid stale/ambiguous attachment controls.

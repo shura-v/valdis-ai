@@ -1215,6 +1215,7 @@ final class RealtimeRoutes: @unchecked Sendable {
                 lastMessageID: snapshot.id
             )
             guard messageCursor.isLexicographicallyAfter(cursor) else { continue }
+            guard snapshot.isDeleted == false else { continue }
             for attachmentID in snapshot.attachmentIDs {
                 guard seen.insert(attachmentID).inserted else { continue }
                 ordered.append(attachmentID)

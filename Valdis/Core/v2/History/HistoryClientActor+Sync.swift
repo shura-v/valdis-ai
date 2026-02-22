@@ -675,6 +675,7 @@ extension HistoryClientActor {
         var seen: Set<UUID> = []
 
         for message in messages {
+            guard message.isDeleted == false else { continue }
             for attachmentID in message.attachmentIDs {
                 guard seen.insert(attachmentID).inserted else { continue }
                 ordered.append(attachmentID)
