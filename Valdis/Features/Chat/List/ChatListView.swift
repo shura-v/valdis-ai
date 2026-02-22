@@ -34,19 +34,11 @@ private struct ChatListTCARenderer: View {
         SortDescriptor(\Conversation.createdAt, order: .reverse)
     ]
 
-    private static let tempSortDescriptors: [SortDescriptor<TempConversation>] = [
-        SortDescriptor(\TempConversation.lastActivityAt, order: .reverse),
-        SortDescriptor(\TempConversation.createdAt, order: .reverse),
-        SortDescriptor(\TempConversation.id, order: .forward)
-    ]
-
     private static let predicate = #Predicate<Conversation> { !$0.isSoftDeleted }
     @Query(
         filter: ChatListTCARenderer.predicate,
         sort: ChatListTCARenderer.sortDescriptors
     ) private var conversations: [Conversation]
-    @Query(sort: ChatListTCARenderer.tempSortDescriptors)
-    private var tempConversations: [TempConversation]
     @State private var renamingConversation: ConversationPresentation?
     @State private var deletingConversation: ConversationPresentation?
     @State private var selection: UUID?
@@ -54,6 +46,7 @@ private struct ChatListTCARenderer: View {
     @State private var isTransportBlocked = false
     @State private var listStatus: ChatListFeature.State.Status = .idle
     @State private var isManualTransportRetryInFlight = false
+    @State private var editingConversationId: UUID?
 
     var body: some View {
         let listStore = store.scope(state: \.list, action: \.list)
@@ -143,6 +136,7 @@ private struct ChatListTCARenderer: View {
             ForEach(conversations, id: \.id) { conversation in
                 ChatListRow(
                     conversation: conversation,
+                    isEditingConversation: editingConversationId == conversation.id,
                     onRename: {
                         renamingConversation = ConversationPresentation(
                             id: conversation.id,
@@ -194,6 +188,11 @@ private struct ChatListTCARenderer: View {
             }
         }
         .onReceive(
+            conversationStore.publisher
+                .map(\.editingConversationId)
+                .removeDuplicates()
+        ) { editingConversationId = $0 }
+        .onReceive(
             listStore.publisher
                 .map(\.regeneratingTitleIds)
                 .removeDuplicates()
@@ -216,10 +215,7 @@ private struct ChatListTCARenderer: View {
     }
 
     private var mergedSnapshots: [ConversationSnapshot] {
-        StorageConversationsClient.mergeConversations(
-            durable: conversations.map { $0.toSnapshot() },
-            temps: tempConversations.map { $0.toSnapshot() }
-        )
+        conversations.map { $0.toSnapshot() }
     }
 
     private func emptyState(

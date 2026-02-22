@@ -15,6 +15,7 @@ struct ChatConversationTCARenderer: View {
     let audioStore: StoreOf<ChatAudioFeature>
     let surface: ChatSurface
     let editingMessageId: UUID?
+    let isEditEnabled: Bool
     let onEdit: (MessageSnapshot) -> Void
     let historyPhase: ChatConversationFeature.State.HistoryPhase
 
@@ -33,6 +34,7 @@ struct ChatConversationTCARenderer: View {
         audioStore: StoreOf<ChatAudioFeature>,
         surface: ChatSurface,
         editingMessageId: UUID?,
+        isEditEnabled: Bool,
         onEdit: @escaping (MessageSnapshot) -> Void,
         historyPhase: ChatConversationFeature.State.HistoryPhase
     ) {
@@ -46,6 +48,7 @@ struct ChatConversationTCARenderer: View {
         self.audioStore = audioStore
         self.surface = surface
         self.editingMessageId = editingMessageId
+        self.isEditEnabled = isEditEnabled
         self.onEdit = onEdit
         self.historyPhase = historyPhase
         _conversation = Query(filter: #Predicate { $0.id == conversationId && $0.isSoftDeleted == false })
@@ -126,6 +129,7 @@ struct ChatConversationTCARenderer: View {
             isSpeaking: isSpeaking(_:),
             onSpeechToggle: toggleSpeech(_:),
             editingMessageId: editingMessageId,
+            isEditEnabled: isEditEnabled,
             onEdit: { message in
                 guard durableIds.contains(message.id) else { return }
                 onEdit(message)

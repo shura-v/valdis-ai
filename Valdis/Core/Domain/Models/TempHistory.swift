@@ -13,6 +13,7 @@ enum TempPromotionError: Error, Equatable {
 }
 
 @Model
+@available(*, deprecated, message: "Legacy migration model. Do not use in runtime code.")
 final class TempConversation {
     var id: UUID = IdGenerator.null
     var title: String? = nil
@@ -64,64 +65,5 @@ final class TempConversation {
         self.createdAt = createdAt
         self.lastActivityAt = lastActivityAt
         self.state = state
-    }
-}
-
-extension TempConversation {
-    func toSnapshot() -> TempConversationSnapshot {
-        TempConversationSnapshot(
-            id: id,
-            title: title,
-            createdAt: createdAt,
-            lastActivityAt: lastActivityAt,
-            state: state
-        )
-    }
-}
-
-
-struct TempConversationSnapshot: Sendable, Identifiable, Equatable {
-    let id: UUID
-    let title: String?
-    let createdAt: Date
-    let lastActivityAt: Date
-    let state: ConversationState
-
-    init(
-        id: UUID,
-        title: String?,
-        createdAt: Date,
-        lastActivityAt: Date,
-        state: ConversationState
-    ) {
-        self.id = id
-        self.title = title
-        self.createdAt = createdAt
-        self.lastActivityAt = lastActivityAt
-        self.state = state
-    }
-}
-
-
-extension TempConversationSnapshot {
-    func toModel() -> TempConversation {
-        TempConversation(
-            id: id,
-            title: title,
-            createdAt: createdAt,
-            lastActivityAt: lastActivityAt,
-            state: state
-        )
-    }
-
-    func toConversationSnapshot(isDeleted: Bool = false) -> ConversationSnapshot {
-        ConversationSnapshot(
-            id: id,
-            title: title,
-            createdAt: createdAt,
-            lastActivityAt: lastActivityAt,
-            state: state,
-            isDeleted: isDeleted
-        )
     }
 }

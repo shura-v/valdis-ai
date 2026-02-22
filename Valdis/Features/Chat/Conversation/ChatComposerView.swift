@@ -19,6 +19,11 @@ struct ChatComposerView: View {
     var onStopAudio: () -> Void
     var speechStatus: ChatSpeechFeature.State.Status
     var isSpeechPaused: Bool
+    var isAttachmentIntakeInFlight: Bool = false
+    var isDraftMutationLocked: Bool = false
+    var onCameraTap: () -> Void = {}
+    var onGalleryTap: () -> Void = {}
+    var onAttachFileTap: () -> Void = {}
 
     @FocusState private var isFocused: Bool
     private let audioIcon = "waveform"
@@ -69,27 +74,16 @@ struct ChatComposerView: View {
                 onSend: sendTapped,
                 onEscape: escapeTapped
             )
+            .disabled(isDraftMutationLocked)
             .onChange(of: isEditing) { _, newValue in
                 guard newValue else { return }
                 isFocused = true
             }
 
             HStack(alignment: .bottom, spacing: 8) {
+                secondaryActions
                 Spacer(minLength: 0)
-                if isPauseEnabled {
-                    pauseResumeButton
-                }
-                if isStopInferenceEnabled {
-                    stopButton
-                }
-                if isEditing {
-                    cancelButton
-                }
-                mainButton
-                if shouldShowSend {
-                    sendButton
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                }
+                mainActions
             }
             .animation(.spring(response: 0.35, dampingFraction: 0.8), value: shouldShowSend)
         }
@@ -105,8 +99,77 @@ struct ChatComposerView: View {
         .appGlassEffect(in: .rect(cornerRadius: 20))
 
     }
+    
+    private var secondaryActions: some View {
+        HStack(spacing: 6) {
+            #if os(iOS)
+                cameraButton
+            #endif
+            galleryButton
+            attachFileButton
+        }
+    }
+    
+    private var mainActions: some View {
+        Group {
+            if isPauseEnabled {
+                pauseResumeButton
+            }
+            if isStopInferenceEnabled {
+                stopButton
+            }
+            if isEditing {
+                cancelButton
+            }
+            mainButton
+            if shouldShowSend {
+                sendButton
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+    }
 
-    private enum MainButtonMode: Equatable {
+    private var shouldShowSend: Bool {
+        isAudioRecording && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+    }
+}
+
+/// Secondary action buttons.
+internal extension ChatComposerView {
+    var cameraButton: some View {
+        Button(action: onCameraTap) {
+            Image(systemName: "camera")
+        }
+        .buttonStyle(RectangleButtonStyle())
+        .disabled(isAttachmentIntakeInFlight || isDraftMutationLocked)
+        .accessibilityLabel("Open camera")
+        .help("Open camera")
+    }
+
+    var galleryButton: some View {
+        Button(action: onGalleryTap) {
+            Image(systemName: "photo")
+        }
+        .buttonStyle(RectangleButtonStyle())
+        .disabled(isAttachmentIntakeInFlight || isDraftMutationLocked)
+        .accessibilityLabel("Open gallery")
+        .help("Open gallery")
+    }
+
+    var attachFileButton: some View {
+        Button(action: onAttachFileTap) {
+            Image(systemName: "paperclip")
+        }
+        .buttonStyle(RectangleButtonStyle())
+        .disabled(isAttachmentIntakeInFlight || isDraftMutationLocked)
+        .accessibilityLabel("Attach file")
+        .help("Attach file")
+    }
+}
+
+/// Main action buttons.
+internal extension ChatComposerView {
+    enum MainButtonMode: Equatable {
         case audioStart
         case audioStarting
         case audioStop
@@ -114,7 +177,7 @@ struct ChatComposerView: View {
         case send
     }
 
-    private var mainButtonMode: MainButtonMode {
+    var mainButtonMode: MainButtonMode {
         if isAudioStopping {
             return .audioStopping
         }
@@ -133,7 +196,7 @@ struct ChatComposerView: View {
         return .audioStart
     }
 
-    private var mainButtonIcon: String {
+    var mainButtonIcon: String {
         switch mainButtonMode {
         case .audioStart:
             return audioIcon
@@ -148,7 +211,7 @@ struct ChatComposerView: View {
         }
     }
 
-    private var mainButtonTransition: AnyTransition {
+    var mainButtonTransition: AnyTransition {
         switch mainButtonMode {
         case .audioStart:
             return .move(edge: .top).combined(with: .opacity)
@@ -163,7 +226,7 @@ struct ChatComposerView: View {
         }
     }
 
-    private var mainButtonAccessibility: String {
+    var mainButtonAccessibility: String {
         switch mainButtonMode {
         case .audioStart:
             return "Start audio input"
@@ -178,7 +241,7 @@ struct ChatComposerView: View {
         }
     }
 
-    private var mainButtonHelp: String {
+    var mainButtonHelp: String {
         switch mainButtonMode {
         case .audioStart:
             return "Start audio input"
@@ -193,7 +256,7 @@ struct ChatComposerView: View {
         }
     }
 
-    private func mainButtonAction() {
+    func mainButtonAction() {
         switch mainButtonMode {
         case .audioStart:
             onStartAudio()
@@ -208,21 +271,17 @@ struct ChatComposerView: View {
         }
     }
 
-    private var isMainButtonDisabled: Bool {
-        (isEditing && text.isEmpty) || isAudioStarting || isAudioStopping
+    var isMainButtonDisabled: Bool {
+        (isEditing && text.isEmpty) || isAudioStarting || isAudioStopping ||
+            (isAttachmentIntakeInFlight && mainButtonMode == .send) ||
+            (isDraftMutationLocked && mainButtonMode == .send)
     }
 
-    private var isMainButtonBusy: Bool {
+    var isMainButtonBusy: Bool {
         isAudioStarting || isAudioStopping
     }
 
-    private var shouldShowSend: Bool {
-        isAudioRecording && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
-    }
-}
-
-extension ChatComposerView {
-    fileprivate var stopButton: some View {
+    var stopButton: some View {
         Button(action: onStopInference) {
             Image(systemName: "stop.fill")
         }
@@ -236,7 +295,7 @@ extension ChatComposerView {
         .help("Stop response or playback")
     }
 
-    fileprivate var cancelButton: some View {
+    var cancelButton: some View {
         Button(action: onCancel) {
             Image(systemName: "xmark")
         }
@@ -250,7 +309,7 @@ extension ChatComposerView {
         .help("Cancel edit")
     }
 
-    fileprivate var pauseResumeButton: some View {
+    var pauseResumeButton: some View {
         Button(action: onToggleMute) {
             Image(systemName: isSpeechPaused ? "play.fill" : "pause.fill")
         }
@@ -264,7 +323,7 @@ extension ChatComposerView {
         .help(isSpeechPaused ? "Resume playback" : "Pause playback")
     }
 
-    fileprivate var sendButton: some View {
+    var sendButton: some View {
         Button(action: sendTapped) {
             Image(systemName: "arrow.up")
         }
@@ -277,9 +336,11 @@ extension ChatComposerView {
         )
         .accessibilityLabel("Send message")
         .help("Send message")
+        .disabled(isAttachmentIntakeInFlight || isDraftMutationLocked)
+        .opacity((isAttachmentIntakeInFlight || isDraftMutationLocked) ? 0.3 : 1)
     }
 
-    fileprivate var mainButtonColor: Color? {
+    var mainButtonColor: Color? {
         switch mainButtonMode {
         case .audioStop:
             return isPauseEnabled ? .orange : .red
@@ -291,7 +352,7 @@ extension ChatComposerView {
     }
 
     @ViewBuilder
-    private var mainButton: some View {
+    var mainButton: some View {
         Button(action: mainButtonAction) {
             ZStack {
                 Image(systemName: mainButtonIcon)

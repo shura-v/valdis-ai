@@ -28,6 +28,8 @@ struct ChatInterfaceView: View {
 
     private var messagesSurfaceView: some View {
         let conversationStore = store.scope(state: \.conversation, action: \.conversation)
+        let draftStore = store.scope(state: \.draftSession, action: \.draftSession)
+        let attachmentIntakeStore = store.scope(state: \.attachmentIntake, action: \.attachmentIntake)
         let activeConversationId = conversationStore.withState(\.activeConversationId)
         /// TTS playback state/actions.
         let speechStore = store.scope(state: \.speech, action: \.speech)
@@ -48,6 +50,9 @@ struct ChatInterfaceView: View {
                     return state.provider != nil
                 }
                 let editingMessageId = conversationStore.withState(\.editingMessageId)
+                let isEditEnabled = conversationStore.withState { state in
+                    state.editSubmissionPhase == .idle
+                }
                 let speechStore = store.scope(state: \.speech, action: \.speech)
                 GeometryReader { geometry in
                     ChatConversationTCARenderer(
@@ -61,13 +66,14 @@ struct ChatInterfaceView: View {
                         audioStore: audioStore,
                         surface: surface,
                         editingMessageId: editingMessageId,
+                        isEditEnabled: isEditEnabled,
                         onEdit: { message in
-                            guard editingMessageId == nil else { return }
                             conversationStore.send(
                                 .beginEdit(
                                     messageId: message.id,
-                                    draftBackup: conversationStore.withState(\.currentDraft),
-                                    draft: message.text
+                                    draftBackup: draftStore.withState(\.currentDraft),
+                                    draft: message.text,
+                                    attachmentIDs: message.attachmentIDs
                                 )
                             )
                         },
@@ -97,6 +103,7 @@ struct ChatInterfaceView: View {
                         isSpeaking: { _ in false },
                         onSpeechToggle: { _ in },
                         editingMessageId: nil,
+                        isEditEnabled: false,
                         onEdit: { _ in },
                         historyPhase: .idle,
                         audioErrorMessage: audioError ?? speechError,
@@ -115,7 +122,9 @@ struct ChatInterfaceView: View {
         .frame(maxHeight: .infinity)
         .safeAreaInset(edge: .bottom) {
             ChatComposerTCARenderer(
-                store: conversationStore,
+                conversationStore: conversationStore,
+                draftStore: draftStore,
+                attachmentIntakeStore: attachmentIntakeStore,
                 interaction: $surface,
                 audioStore: audioStore,
                 speechStore: speechStore,

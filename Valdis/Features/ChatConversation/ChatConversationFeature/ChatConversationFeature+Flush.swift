@@ -252,7 +252,13 @@ extension ChatConversationFeature {
         ] send in
             do {
                 let pending = try await storageClient.tempHistory.pendingMessages(conversationId)
-                let items = pending.map { ConversationItemsCreateEvent.Item(text: $0.text, id: $0.id) }
+                let items = pending.map {
+                    ConversationItemsCreateEvent.Item(
+                        text: $0.text,
+                        id: $0.id,
+                        attachmentIDs: $0.attachmentIDs
+                    )
+                }
                 if items.isEmpty {
                     sendLogger.debug(
                         "flush_resolved_no_pending",

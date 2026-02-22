@@ -25,43 +25,23 @@ extension ChatConversationFeature.State {
 }
 
 extension ChatConversationFeature.State {
-    var isEditing: Bool {
-        editingMessageId != nil
+    var editingConversationId: UUID? {
+        editingMessage?.conversationId
+    }
+
+    var editingMessageId: UUID? {
+        guard let editingMessage else { return nil }
+        guard editingMessage.conversationId == activeConversationId else { return nil }
+        return editingMessage.messageId
     }
 }
 
 extension ChatConversationFeature.State {
-    var activeDraftKey: ChatConversationFeature.DraftKey {
-        if let conversationId = activeConversationId {
-            return .existing(conversationId)
-        }
-        return .newConversation
+    var isEditing: Bool {
+        editingMessageId != nil
     }
 
-    var currentDraft: String {
-        drafts[activeDraftKey] ?? ""
-    }
-
-    func draft(for conversationId: UUID?) -> String {
-        let key: ChatConversationFeature.DraftKey = {
-            if let conversationId {
-                return .existing(conversationId)
-            }
-            return .newConversation
-        }()
-        return drafts[key] ?? ""
-    }
-
-    mutating func setDraft(_ draft: String, for key: ChatConversationFeature.DraftKey) {
-        let trimmed = draft
-        if trimmed.isEmpty {
-            drafts.removeValue(forKey: key)
-            return
-        }
-        drafts[key] = trimmed
-    }
-
-    mutating func clearDraft(for key: ChatConversationFeature.DraftKey) {
-        drafts.removeValue(forKey: key)
+    var isDraftMutationLocked: Bool {
+        sendValidationState == .validating || editSubmissionPhase == .validating
     }
 }

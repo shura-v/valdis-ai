@@ -53,74 +53,12 @@ extension StorageConversationsClient {
             deletionState: { id in try await storage.conversations.deletionState(for: id) },
             snapshot: { id in try await storage.conversations.snapshot(id) },
             listOrderedByActivity: {
-                let durable = try await storage.conversations.listOrderedByActivity()
-                let temps = try await storage.tempConversations.listOrderedByActivity()
-                return Self.mergeConversations(durable: durable, temps: temps)
+                try await storage.conversations.listOrderedByActivity()
             },
             observe: { id, replayCurrent in
                 await storage.conversations.observe(id: id, replayCurrent: replayCurrent)
             }
         )
-    }
-
-    static func mergeConversations(
-        durable: [ConversationSnapshot],
-        temps: [TempConversationSnapshot]
-    ) -> [ConversationSnapshot] {
-        var merged: [UUID: ConversationSnapshot] = [:]
-        merged.reserveCapacity(durable.count + temps.count)
-
-        func merge(_ snapshot: ConversationSnapshot) {
-            guard let existing = merged[snapshot.id] else {
-                merged[snapshot.id] = snapshot
-                return
-            }
-
-            if snapshot.lastActivityAt > existing.lastActivityAt {
-                merged[snapshot.id] = snapshot
-                return
-            }
-
-            if snapshot.lastActivityAt < existing.lastActivityAt {
-                return
-            }
-
-            if snapshot.createdAt > existing.createdAt {
-                merged[snapshot.id] = snapshot
-                return
-            }
-
-            if snapshot.createdAt < existing.createdAt {
-                return
-            }
-
-            if existing.isDeleted, snapshot.isDeleted == false {
-                merged[snapshot.id] = snapshot
-            }
-        }
-
-        for snapshot in durable {
-            merge(snapshot)
-        }
-
-        for temp in temps {
-            merge(temp.toConversationSnapshot())
-        }
-
-        var combined = Array(merged.values)
-        combined.sort { lhs, rhs in
-            if lhs.lastActivityAt != rhs.lastActivityAt {
-                return lhs.lastActivityAt > rhs.lastActivityAt
-            }
-
-            if lhs.createdAt != rhs.createdAt {
-                return lhs.createdAt > rhs.createdAt
-            }
-
-            return lhs.id.uuidString.lowercased() < rhs.id.uuidString.lowercased()
-        }
-
-        return combined
     }
 }
 

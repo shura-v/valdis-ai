@@ -5,6 +5,11 @@ import Foundation
 struct ChatConversationFeature {
     @ObservableState
     struct State: Equatable {
+        struct EditingMessage: Equatable, Sendable {
+            var conversationId: UUID
+            var messageId: UUID
+        }
+
         enum ConnectionState: Equatable {
             case idle
             case connecting
@@ -25,6 +30,12 @@ struct ChatConversationFeature {
             case rejected
         }
 
+        enum EditSubmissionPhase: Equatable {
+            case idle
+            case validating
+            case requestInFlight
+        }
+
         var presentedError: String?
         var activeConversationId: UUID?
         var promptMode: PromptMode
@@ -37,12 +48,10 @@ struct ChatConversationFeature {
         var historyPhase: HistoryPhase
         var sessionState: SessionState?
         var sendValidationState: SendValidationState
-        var editingMessageId: UUID?
-        var editingDraftBackup: String
+        var editSubmissionPhase: EditSubmissionPhase
+        var pendingSendAttachmentIDs: [UUID]
+        var editingMessage: EditingMessage?
         var conversationState: ConversationState
-        var drafts: [DraftKey: String]
-        var shouldClearNewDraftOnAccept: Bool
-        var shouldRestoreDraftOnCancel: Bool
 
         init(
             presentedError: String? = nil,
@@ -57,12 +66,10 @@ struct ChatConversationFeature {
             historyPhase: HistoryPhase = .idle,
             sessionState: SessionState? = nil,
             sendValidationState: SendValidationState = .idle,
-            editingMessageId: UUID? = nil,
-            editingDraftBackup: String = "",
-            conversationState: ConversationState = .idle,
-            drafts: [DraftKey: String] = [:],
-            shouldClearNewDraftOnAccept: Bool = false,
-            shouldRestoreDraftOnCancel: Bool = true
+            editSubmissionPhase: EditSubmissionPhase = .idle,
+            pendingSendAttachmentIDs: [UUID] = [],
+            editingMessage: EditingMessage? = nil,
+            conversationState: ConversationState = .idle
         ) {
             self.presentedError = presentedError
             self.activeConversationId = activeConversationId
@@ -83,12 +90,10 @@ struct ChatConversationFeature {
             self.historyPhase = historyPhase
             self.sessionState = sessionState
             self.sendValidationState = sendValidationState
-            self.editingMessageId = editingMessageId
-            self.editingDraftBackup = editingDraftBackup
+            self.editSubmissionPhase = editSubmissionPhase
+            self.pendingSendAttachmentIDs = pendingSendAttachmentIDs
+            self.editingMessage = editingMessage
             self.conversationState = conversationState
-            self.drafts = drafts
-            self.shouldClearNewDraftOnAccept = shouldClearNewDraftOnAccept
-            self.shouldRestoreDraftOnCancel = shouldRestoreDraftOnCancel
         }
     }
 
@@ -103,9 +108,17 @@ struct ChatConversationFeature {
         case setActiveConversation(UUID?)
         case sendText(String)
         case updateDraft(String)
-        case beginEdit(messageId: UUID, draftBackup: String, draft: String)
+        case addAttachments([AttachmentRef])
+        case removeAttachment(UUID)
+        case clearAttachments
+        case beginEdit(
+            messageId: UUID,
+            draftBackup: String,
+            draft: String,
+            attachmentIDs: [UUID]
+        )
         case cancelEdit
-        case submitEdit(String)
+        case submitEdit(text: String, attachmentIDs: [UUID])
         case stopActiveInference
         case retryActiveInference
         case requestHistory(shouldFlush: Bool)
@@ -127,8 +140,9 @@ struct ChatConversationFeature {
         case _flushPrepared(UUID, [ConversationItemsCreateEvent.Item])
         case _sendTextValidated(String)
         case _sendTextValidationFailed(String)
-        case _editValidated(String)
+        case _editValidated(text: String, attachmentIDs: [UUID])
         case _editValidationFailed(String)
+        case _editRequestSucceeded
         case _editRequestFailed(String)
         case _localSubmissionFailed(UUID)
         case _conversationCreationFailed(UUID, String)
@@ -143,11 +157,6 @@ struct ChatConversationFeature {
 
         var queueOperations: [ConversationOp]
         var recovery: Recovery?
-    }
-
-    enum DraftKey: Hashable, Sendable {
-        case existing(UUID)
-        case newConversation
     }
 
     @Dependency(\.chatSettings) var chatSettings

@@ -43,25 +43,4 @@ actor ServerBackedMessageFacet {
     deinit {
         sessionObservationTask?.cancel()
     }
-
-    internal func snapshots(from dto: ConversationDTO) -> (temp: TempConversationSnapshot, durable: ConversationSnapshot) {
-        let durable = ConversationSnapshot(
-            id: dto.id,
-            title: dto.title,
-            createdAt: dto.created_at,
-            lastActivityAt: dto.last_activity_at,
-            state: dto.state,
-            isDeleted: dto.is_deleted
-        )
-
-        let temp = TempConversationSnapshot(
-            id: durable.id,
-            title: durable.title,
-            createdAt: durable.createdAt,
-            lastActivityAt: durable.lastActivityAt,
-            state: durable.state
-        )
-
-        return (temp, durable)
-    }
 }

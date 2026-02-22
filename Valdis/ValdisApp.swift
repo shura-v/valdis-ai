@@ -76,7 +76,7 @@ struct RealValdisApp: App {
         }
 
         do {
-            let schema = Schema(versionedSchema: AppSchemaV2.self)
+            let schema = Schema(versionedSchema: AppSchemaV3.self)
             let container = try ModelContainer(
                 for: schema,
                 migrationPlan: AppMigrationPlan.self
@@ -152,6 +152,7 @@ struct RealValdisApp: App {
             let runtimeStore = ConversationRuntimeStore()
 
             let llmCapabilityFactory = LlmCapabilityFactory.live(
+                conversations: ConversationsClient.live(storageClient: storageClient),
                 transportFactory: transportFactory,
                 appleLanguageResolver: languageResolver,
                 runtimeStore: runtimeStore
@@ -290,7 +291,6 @@ struct RealValdisApp: App {
             let localConversationsFacetActor = LocalConversationsFacet(
                 conversations: conversationsClient,
                 messages: messagesClient,
-                tempHistory: storageClient.tempHistory,
                 eventEmitter: eventEmitter,
                 runtimeStore: runtimeStore,
                 dateProvider: .live
@@ -621,10 +621,15 @@ struct RealValdisApp: App {
     static func resetHistory(context: ModelContext) {
         do {
             for x in try context.fetch(FetchDescriptor<Message>()) { context.delete(x) }
+            let attachments = try context.fetch(FetchDescriptor<Attachment>())
+            AttachmentFileCleanup.removeFiles(for: attachments.map { $0.toSnapshot() })
+            for x in attachments { context.delete(x) }
             for x in try context.fetch(FetchDescriptor<TempMessage>()) { context.delete(x) }
             for x in try context.fetch(FetchDescriptor<Conversation>()) { context.delete(x) }
-            for x in try context.fetch(FetchDescriptor<TempConversation>()) { context.delete(x) }
             for x in try context.fetch(FetchDescriptor<HistoryState>()) { context.delete(x) }
+            // Legacy cleanup guard for pre-backfill stores.
+            // Keep while TempConversation is still present in schema; remove with schema drop.
+            for x in try context.fetch(FetchDescriptor<TempConversation>()) { context.delete(x) }
             try context.save()
         } catch {
             assertionFailure("--reset-history failed: \(error)")

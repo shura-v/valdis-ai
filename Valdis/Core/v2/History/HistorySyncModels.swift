@@ -104,7 +104,6 @@ enum HistorySyncMutation: Equatable, Sendable {
     case upsertMessage(MessageSnapshot)
     case deleteConversation(UUID)
     case deleteMessage(UUID)
-    case promoteConversation(temp: TempConversationSnapshot, durable: ConversationSnapshot)
     case promoteMessage(temp: TempMessageSnapshot, durable: MessageSnapshot)
 }
 
@@ -129,11 +128,6 @@ private struct HistoryHydrationConversationEntry: Comparable {
             self.mutation = mutation
             updatedAt = snapshot.lastActivityAt
             identifier = snapshot.id
-
-        case let .promoteConversation(_, durable):
-            self.mutation = mutation
-            updatedAt = durable.lastActivityAt
-            identifier = durable.id
 
         case let .deleteConversation(identifier):
             self.mutation = mutation

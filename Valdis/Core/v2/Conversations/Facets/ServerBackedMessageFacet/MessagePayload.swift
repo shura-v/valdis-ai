@@ -8,6 +8,7 @@ internal struct MessagePayload {
     internal var role: MessageRole
     internal var kind: MessageKind
     internal var text: String
+    internal var attachmentIDs: [UUID]
     internal var createdAt: Date
     internal var updatedAt: Date
 }

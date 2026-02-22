@@ -63,9 +63,7 @@ extension StorageClient {
                 listOrderedByActivity: { [] }
             ),
             tempHistory: .init(
-                createConversation: { _ async throws in },
                 createMessage: { _ async throws in },
-                promoteConversation: { _, _ async throws in },
                 promoteMessage: { _, _ async throws -> MessagePromotionResult in
                     MessagePromotionResult(
                         promotedMessageIDs: [],
@@ -76,11 +74,16 @@ extension StorageClient {
                 hasPendingMessages: { _ async throws in false },
                 pendingMessages: { _ async throws in [] },
                 markMessagesAcknowledged: { _ async throws in },
-                deleteConversation: { _ async throws in },
                 deleteMessage: { _ async throws in },
-                conversationSnapshot: { _ async throws in nil }
             ),
-            lastResource: .init(snapshot: { _ in nil })
+            lastResource: .init(snapshot: { _ in nil }),
+            attachments: .init(
+                snapshot: { _ in nil },
+                snapshots: { _ in [] },
+                upsert: { _ in },
+                delete: { _ in },
+                deleteMany: { _ in }
+            )
         )
     }
 }
@@ -93,12 +96,12 @@ extension Storage {
         let schema: Schema = Schema([
             Conversation.self,
             Message.self,
+            Attachment.self,
             ProviderInstance.self,
             RoleSelection.self,
             LastInstance.self,
             LastResource.self,
             InstallableResource.self,
-            TempConversation.self,
             TempMessage.self,
             HistoryState.self
         ])
