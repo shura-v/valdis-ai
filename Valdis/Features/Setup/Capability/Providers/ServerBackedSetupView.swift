@@ -74,19 +74,26 @@ struct ServerBackedSetupView: View {
         } header: {
             Text("Configuration")
         } footer: {
-            VStack(alignment: .leading, spacing: 6) {
-                #if os(iOS)
-                    Text("Need help connecting to your Mac using Tailscale? See the Tailscale setup guide.")
-                        .foregroundStyle(.secondary)
-                #else
-                    Text("Need help connecting to another Mac using Tailscale? See the Tailscale setup guide.")
-                        .foregroundStyle(.secondary)
-                #endif
-
-                Link("Tailscale setup guide", destination: AppEnvironment.shared.tailscaleHelpLink)
-                    .font(.footnote)
-            }
+            tailscaleHelpContent
         }
+    }
+
+    private var tailscaleHelpContent: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            #if os(iOS)
+                Text("Need help connecting to your Mac using Tailscale? See the Tailscale setup guide.")
+                    .foregroundStyle(.secondary)
+            #else
+                Text("Need help connecting to another Mac using Tailscale? See the Tailscale setup guide.")
+                    .foregroundStyle(.secondary)
+            #endif
+
+            Link("Tailscale setup guide", destination: AppEnvironment.shared.tailscaleHelpLink)
+                .font(.footnote)
+        }
+        .lineLimit(nil)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var portField: some View {

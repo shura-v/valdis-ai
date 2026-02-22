@@ -36,10 +36,49 @@ enum AppErrorCode: Equatable, Sendable {
         case fileItemsSkipped
         case noValidFileItems
         case cameraProcessingFailed
+        case missingImageInput
+        case corruptImageInput
+        case unreadableImageInput
     }
 }
 
 extension AppErrorCode {
+    init?(stableCode: String) {
+        let normalized = stableCode.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard normalized.isEmpty == false else { return nil }
+
+        if normalized == "unknown" {
+            self = .unknown
+            return
+        }
+
+        let parts = normalized.split(separator: ".", maxSplits: 1, omittingEmptySubsequences: false)
+        guard parts.count == 2 else { return nil }
+
+        let namespace = String(parts[0])
+        let rawCode = String(parts[1])
+
+        switch namespace {
+        case "network":
+            guard let code = Network(rawValue: rawCode) else { return nil }
+            self = .network(code)
+        case "realtime":
+            guard let code = Realtime(rawValue: rawCode) else { return nil }
+            self = .realtime(code)
+        case "auth":
+            guard let code = Auth(rawValue: rawCode) else { return nil }
+            self = .auth(code)
+        case "provider":
+            guard let code = Provider(rawValue: rawCode) else { return nil }
+            self = .provider(code)
+        case "attachment":
+            guard let code = Attachment(rawValue: rawCode) else { return nil }
+            self = .attachment(code)
+        default:
+            return nil
+        }
+    }
+
     var stableCode: String {
         switch self {
         case .network(let code):
@@ -89,6 +128,12 @@ extension AppErrorCode {
             return "No valid images were selected. Only image files are supported."
         case .attachment(.cameraProcessingFailed):
             return "Captured photo could not be processed."
+        case .attachment(.missingImageInput):
+            return "Some attached images could not be found."
+        case .attachment(.corruptImageInput):
+            return "Some attached images are corrupted or unsupported."
+        case .attachment(.unreadableImageInput):
+            return "Some attached images could not be read from disk."
         case .unknown:
             return "Something went wrong."
         }
@@ -112,6 +157,12 @@ extension AppErrorCode {
             return "Select image files and try again."
         case .attachment(.cameraProcessingFailed):
             return "Try capturing the photo again."
+        case .attachment(.missingImageInput):
+            return "Reattach the images and try again."
+        case .attachment(.corruptImageInput):
+            return "Use different images and try again."
+        case .attachment(.unreadableImageInput):
+            return "Check file access and try again."
         case .unknown:
             return nil
         }

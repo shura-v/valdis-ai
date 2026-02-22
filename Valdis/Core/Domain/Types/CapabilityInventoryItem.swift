@@ -9,7 +9,7 @@ import Foundation
 
 struct CapabilityInventoryItem: Equatable, Sendable, Identifiable {
     enum Payload: Equatable, Sendable {
-        case llmModel
+        case llmModel(LLMModelMetadata)
         case ttsVoice(TTSVoice)
         case sttModel(STTModelMetadata)
     }
@@ -33,12 +33,16 @@ struct CapabilityInventoryItem: Equatable, Sendable, Identifiable {
 }
 
 extension CapabilityInventoryItem {
-    static func llmModel(id: String, displayName: String? = nil) -> CapabilityInventoryItem {
+    static func llmModel(
+        id: String,
+        displayName: String? = nil,
+        metadata: LLMModelMetadata = .unknown
+    ) -> CapabilityInventoryItem {
         CapabilityInventoryItem(
             capability: .llm,
             id: id,
             displayName: displayName,
-            payload: .llmModel
+            payload: .llmModel(metadata)
         )
     }
 
@@ -65,6 +69,11 @@ extension CapabilityInventoryItem {
         return voice
     }
 
+    var llmModelMetadata: LLMModelMetadata? {
+        guard case let .llmModel(metadata) = payload else { return nil }
+        return metadata
+    }
+
     var sttModelMetadata: STTModelMetadata? {
         guard case let .sttModel(metadata) = payload else { return nil }
         return metadata
@@ -82,4 +91,16 @@ extension CapabilityInventoryItem {
 
 struct STTModelMetadata: Equatable, Sendable {
     var isDefault: Bool
+}
+
+struct LLMModelMetadata: Equatable, Sendable {
+    var supportedInputs: LlmModelSupportedInputs
+
+    init(supportedInputs: LlmModelSupportedInputs = .unknown) {
+        self.supportedInputs = supportedInputs
+    }
+}
+
+extension LLMModelMetadata {
+    static let unknown = Self(supportedInputs: .unknown)
 }

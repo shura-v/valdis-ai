@@ -154,7 +154,8 @@ extension CapabilitySessionRegistry {
                     displayName: model.displayName ?? displayNameForLlmModel(
                         model.id,
                         provider: snapshot
-                    )
+                    ),
+                    metadata: .init(supportedInputs: model.supportedInputs)
                 )
             }
             await sessionStateRegistry.updateState(for: .llm) { state in

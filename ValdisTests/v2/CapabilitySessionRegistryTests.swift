@@ -489,6 +489,63 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         XCTAssertTrue(didRefresh, "Expected refreshInventory to re-run LLM handshake when connected")
     }
 
+    func testModelSelectionChangeRefreshesLlmInventoryWithoutReconnect() async throws {
+        let capability = CountingLlmCapability()
+        let recorder = InvocationRecorder<ProviderSnapshot>()
+        let sessionRegistry = CapabilitySessionStateRegistry()
+        let providerStore = ProviderSnapshotStore()
+        let registry = CapabilitySessionRegistry(
+            sessionRegistry: sessionRegistry,
+            llmFactory: LlmCapabilityFactory { snapshot in
+                await recorder.record(snapshot)
+                return (capability, nil)
+            },
+            sttFactory: .unsupported,
+            ttsFactory: .unsupported,
+            policy: SessionPolicy(),
+            providerInstances: .test(store: providerStore),
+            storageSelections: .noop,
+        )
+
+        let snapshot = makeSnapshot(
+            capability: .llm,
+            kind: .ollama,
+            baseURL: "http://ollama.local"
+        )
+        await providerStore.upsert(snapshot)
+
+        let initialRecord = RoleSelectionRecord(
+            capability: .llm,
+            instanceId: snapshot.id,
+            resourceID: "model-a",
+            paramsJSON: Data(),
+            updatedAt: .now
+        )
+        try await registry.applySelectionRecord(initialRecord, capability: .llm)
+        let connected = await awaitState(sessionRegistry, capability: .llm) { state in
+            state.phase == .connected
+        }
+        XCTAssertTrue(connected)
+        await assertRecorderCount(recorder, equals: 1)
+
+        let initialListModelsCount = await capability.count()
+
+        let updatedRecord = RoleSelectionRecord(
+            capability: .llm,
+            instanceId: snapshot.id,
+            resourceID: "model-b",
+            paramsJSON: Data(),
+            updatedAt: .now
+        )
+        try await registry.applySelectionRecord(updatedRecord, capability: .llm)
+
+        let refreshed = await waitUntil(timeout: 1) {
+            await capability.count() >= initialListModelsCount + 1
+        }
+        XCTAssertTrue(refreshed, "Expected model selection apply to trigger connected LLM inventory refresh")
+        await assertRecorderCount(recorder, equals: 1)
+    }
+
     func testRefreshInventoryWhileFailedForcesReconnect() async throws {
         let recorder = InvocationRecorder<ProviderSnapshot>()
         let sessionRegistry = CapabilitySessionStateRegistry()
@@ -896,7 +953,10 @@ final class CapabilitySessionRegistryTests: XCTestCase {
     }
 
     func testLlmHandshakePopulatesInventory() async throws {
-        let models = ["llama3", "phi3"]
+        let models = [
+            LlmModel(id: "llama3", supportedInputs: .init(text: .supported, image: .supported)),
+            LlmModel(id: "phi3", supportedInputs: .init(text: .supported, image: .unknown))
+        ]
         let capability = InventoryReportingLlmCapability(models: models)
         let sessionRegistry = CapabilitySessionStateRegistry()
         let providerStore = ProviderSnapshotStore()
@@ -918,7 +978,16 @@ final class CapabilitySessionRegistryTests: XCTestCase {
 
         try await applySelection(snapshot, capability: .llm, registry: registry, store: providerStore)
 
-        let expectedInventory = models.map { CapabilityInventoryItem.llmModel(id: $0) }
+        let expectedInventory = [
+            CapabilityInventoryItem.llmModel(
+                id: "llama3",
+                metadata: .init(supportedInputs: .init(text: .supported, image: .supported))
+            ),
+            CapabilityInventoryItem.llmModel(
+                id: "phi3",
+                metadata: .init(supportedInputs: .init(text: .supported, image: .unknown))
+            )
+        ]
         let populated = await awaitState(sessionRegistry, capability: .llm) { state in
             state.phase == .connected && state.inventory == expectedInventory
         }
@@ -1790,15 +1859,15 @@ private final class InventoryReportingLlmCapability: LlmCapability, @unchecked S
     var modelProvisioning: ModelProvisioning? { nil }
     var conversationsFacet: LlmConversationsFacet? { nil }
 
-    private let models: [String]
+    private let models: [LlmModel]
 
-    init(models: [String]) {
+    init(models: [LlmModel]) {
         self.models = models
     }
 
     func listModels(_ request: LlmModelListRequest) async throws -> [LlmModel] {
         _ = request
-        return models.map { LlmModel(id: $0) }
+        return models
     }
 
     func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {

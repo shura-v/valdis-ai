@@ -5,6 +5,8 @@ actor ServerBackedMessageFacet {
     internal let conversations: ConversationsClient
     internal let messages: MessagesClient
     internal let conversationDeletion: ConversationDeletionClient
+    internal let attachmentBinaryResolver: AttachmentBinaryResolver
+    internal let attachmentDownloadClient: AttachmentDownloadClient
     internal let dateProvider: DateProvider
     internal let eventEmitter: any RealtimeEventEmitting
     internal let logger: Logger
@@ -24,6 +26,8 @@ actor ServerBackedMessageFacet {
         conversations: ConversationsClient,
         messages: MessagesClient = .unimplemented,
         conversationDeletion: ConversationDeletionClient = .unimplemented,
+        attachmentBinaryResolver: AttachmentBinaryResolver = .noop,
+        attachmentDownloadClient: AttachmentDownloadClient = .noop,
         eventEmitter: any RealtimeEventEmitting,
         dateProvider: DateProvider = .live,
         logger: Logger = Logger(label: "Conversations.ServerBackedMessageFacet"),
@@ -33,6 +37,8 @@ actor ServerBackedMessageFacet {
         self.conversations = conversations
         self.messages = messages
         self.conversationDeletion = conversationDeletion
+        self.attachmentBinaryResolver = attachmentBinaryResolver
+        self.attachmentDownloadClient = attachmentDownloadClient
         self.eventEmitter = eventEmitter
         self.dateProvider = dateProvider
         self.logger = logger

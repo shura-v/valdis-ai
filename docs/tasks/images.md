@@ -23,14 +23,11 @@
 - `initialAttachments: [UUID]`
 - `markedDeleted: Set<UUID>`
 
-- `TempMessage` хранит:
-- `attachmentIds: [UUID]`
-
 - `Message` хранит:
 - `attachmentIds: [UUID]`
 
 Переход owner-контекста выполняется только переносом id:
-- `Draft -> TempMessage -> Message`
+- `Draft -> Message`
 
 ## Lifecycle invariants
 
@@ -56,13 +53,10 @@
 
 2. `finish` draft/edit:
 - применить `markedDeleted` для текущей draft-сессии
-- не удалять attachments, которые уходят в `TempMessage`/`Message`
+- не удалять attachments, которые уходят в `Message`
 
-3. удаление owner-сущности (`TempMessage`/`Message`):
+3. удаление owner-сущности (`Message`):
 - удалить её attachments
-
-4. `TempMessage -> Message`:
-- переносим id, файлы не удаляем
 
 Запрещено:
 - автоудаление attachments при fail-path отправки/сессии
@@ -143,7 +137,6 @@
 ### Phase 4 — Send queue and flush semantics
 
 - [x] Queue работает как `SendWorkItem`-based flow (вместо single-slot cleanup).
-- [x] `TempMessage -> Message` переносит ids без удаления файлов.
 - [x] Fail-path не удаляет attachments автоматически.
 
 ### Phase 5 — Draft/edit lifecycle hardening
@@ -176,10 +169,6 @@
 - [ ] Drag & Drop (macOS, при возможности iPad).
 - [ ] Единый ingestion pipeline для picker/paste/dnd.
 
-### Phase 8.5 — Failure policy
-
-- [ ] Формально зафиксировать и покрыть policy отказов очереди (`stop-the-line` vs `skip/retry`) в UX/редьюсере.
-
 ### Phase 9 — Final hardening
 
 - [ ] Полный `make test`.
@@ -189,7 +178,7 @@
 ## Acceptance criteria
 
 - В `Attachment` нет ownership-полей.
-- Единственный механизм смены owner-контекста: перенос `attachmentIds` между Draft/TempMessage/Message.
+- Единственный механизм смены owner-контекста: перенос `attachmentIds` между Draft/Message.
 - Нет auto-cleanup на fail-path.
 - Удаление файлов происходит только по lifecycle-событиям из этого документа.
 - Этот файл (`docs/tasks/images.md`) — единственный task-source по images.
