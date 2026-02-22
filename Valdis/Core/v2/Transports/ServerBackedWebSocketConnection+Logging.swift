@@ -81,6 +81,13 @@ internal extension ServerBackedWebSocketConnection {
                 metadata["requestId"] = .string(payload.request_id)
             }
 
+        case .attachmentSyncPreflightRequest:
+            if let payload = envelope.decode(AttachmentSyncPreflightRequestEvent.self) {
+                metadata["conversationId"] = .string(payload.conversation_id.uuidString)
+                metadata["requestId"] = .string(payload.request_id.uuidString)
+                metadata["candidateAttachmentCount"] = .stringConvertible(payload.candidate_attachment_ids.count)
+            }
+
         default:
             break
         }
@@ -161,6 +168,17 @@ internal extension ServerBackedWebSocketConnection {
                     "requestId": .string(payload.request_id.uuidString),
                     "conversationId": .string(payload.conversation_id.uuidString),
                     "messageCount": .string(String(payload.messages.count))
+                ]
+            }
+
+        case .attachmentSyncPreflightResponse:
+            if let payload = envelope.decode(AttachmentSyncPreflightResponseEvent.self) {
+                return [
+                    "eventKind": .string("attachment.sync.preflight.response"),
+                    "requestId": .string(payload.request_id.uuidString),
+                    "conversationId": .string(payload.conversation_id.uuidString),
+                    "uploadCount": .stringConvertible(payload.upload_attachment_ids.count),
+                    "downloadCount": .stringConvertible(payload.download_attachment_ids.count)
                 ]
             }
 

@@ -62,13 +62,37 @@ extension OpenAICompatibleLlmCapability {
         let token: String
         do {
             guard let resolved = try resolvedToken(for: kind), resolved.isEmpty == false else {
+                logger.warning(
+                    "relaxed model metadata token missing",
+                    metadata: LogMetadataContext(snapshot: snapshot).metadata([
+                        "providerKind": .string(kind)
+                    ])
+                )
                 return nil
             }
             token = resolved
         } catch {
+            logger.warning(
+                "relaxed model metadata token resolution failed",
+                metadata: LogMetadataContext(snapshot: snapshot).metadata([
+                    "providerKind": .string(kind),
+                    "error": .string(String(describing: error))
+                ])
+            )
             return nil
         }
-        return try? await fetchModelsWithNames(token: token, kind: kind)
+        do {
+            return try await fetchModelsWithNames(token: token, kind: kind)
+        } catch {
+            logger.warning(
+                "relaxed model metadata fetch/parse failed",
+                metadata: LogMetadataContext(snapshot: snapshot).metadata([
+                    "providerKind": .string(kind),
+                    "error": .string(String(describing: error))
+                ])
+            )
+            return nil
+        }
     }
 
     func displayNamesFromRelaxedModels(_ models: [OpenAIModel]?) -> [String: String?] {
@@ -92,16 +116,39 @@ extension OpenAICompatibleLlmCapability {
         supportByModel.reserveCapacity(relaxedModels.count)
         for model in relaxedModels {
             guard let id = model.id ?? model.model else { continue }
+            let modalities = model.architecture?.inputModalities ?? []
+            logger.debug(
+                "openrouter model input modalities",
+                metadata: LogMetadataContext(snapshot: snapshot).metadata([
+                    "modelId": .string(id),
+                    "inputModalities": .string(modalities.joined(separator: ","))
+                ])
+            )
             supportByModel[id] = modelSupportSnapshot(for: model)
         }
         return supportByModel
     }
 
     func modelSupportSnapshot(for model: OpenAIModel) -> LlmModelSupportSnapshot {
+        let modelID = model.id ?? model.model ?? "unknown"
         guard let modalities = model.architecture?.inputModalities else {
+            logger.warning(
+                "openrouter model has no input_modalities",
+                metadata: LogMetadataContext(snapshot: snapshot).metadata([
+                    "modelId": .string(modelID)
+                ])
+            )
             return .unknown
         }
         let normalized = Set(modalities.map { $0.lowercased() })
+        if normalized.isEmpty {
+            logger.warning(
+                "openrouter model input_modalities empty",
+                metadata: LogMetadataContext(snapshot: snapshot).metadata([
+                    "modelId": .string(modelID)
+                ])
+            )
+        }
         let text: LlmModalitySupportState = normalized.contains("text") ? .supported : .unsupported
         let hasImage = normalized.contains("image") || normalized.contains("vision")
         let image: LlmModalitySupportState = hasImage ? .supported : .unsupported

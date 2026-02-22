@@ -53,14 +53,14 @@
   - resize до `1280px` по большей стороне (только downscale, без upscale);
   - controlled compression quality;
   - deterministic output MIME (`image/jpeg` в fallback path и всегда для Ollama).
-- Provider/model-specific проверка support (`unsupported kind/model`) выполняется в capability-слое до/во время mapping в provider request.
+- Provider/model-specific support (`supported/unknown/unsupported`) используется для UI policy доступности attachment actions; capability не делает reject/preflight-блокировку по этому состоянию.
 - Источник model support: capability хранит `modelSupport` cache в своём actor-state.
   - cache обновляется в `listModels`;
   - `createResponse` использует cache для preflight решения по attachment support.
 - В resolver-пайплайне запрещён implicit cache short-circuit: каждый inference request выполняет явный резолв по переданным `attachmentIds`.
 - Внешний контракт inference payload не содержит binary/base64; binary живёт внутри resolver/capability pipeline на Mac.
-- Unsupported flow (strict-only, без auto-fallback) выносится в отдельную фазу `4.5` ниже.
-- До закрытия `Phase 4.5` все attachments в inference трактуем как `supported` (без preflight reject по unsupported kind/model).
+- Unsupported/unknown flow выносится в отдельную фазу `4.5` ниже и решается на уровне UI доступности attachment actions.
+- Capability не делает preflight reject для unsupported/unknown; запрос уходит в провайдер как есть, ошибку провайдера отображаем как `AppError`.
 - Для missing attachment по `attachmentId` возвращаем controlled `AppError`; без silent skip.
 
 ### 1. Image inference contract (spec first)
@@ -89,24 +89,33 @@
 ### 3. Server-backed parity
 
 - [x] Зафиксировать transport-контракт: WS остаётся для realtime событий, image payload между iOS и Mac передаётся через REST upload endpoint.
-- [ ] Реализовать ingest image payload на Mac с привязкой к тем же `Attachment` сущностям.
-- [ ] Обеспечить одинаковое построение image context для local и server-backed (единый контракт/ожидания).
+- [x] Переиспользовать существующий message/history sync cursor как единственный источник позиции для attachments sync (без отдельного `attachment_sync_cursor`).
+- [x] Реализовать двусторонний attachments preflight endpoint: клиент отправляет `conversation_id`, текущий history `cursor` и candidate `attachment_ids` из submit snapshot/текущего message-среза; сервер отвечает diff-срезом `upload_attachment_ids` + `download_attachment_ids`.
+- [x] Реализовать ingest image payload на Mac с привязкой к тем же `Attachment` сущностям: upload по `attachment_id`, durable write/upsert, idempotent overwrite на retry, ack-driven flow.
+- [x] Реализовать обратный канал `Mac -> iPhone` для attachment payload (download/rehydration по `attachment_id`), чтобы клиент мог восстановить локальный бинарь.
+- [x] Реализовать orchestration транзакции `iPhone <-> Mac` с жёсткой очередностью:
+  `submit snapshot -> preflight diff -> upload missing -> download missing -> history/messages sync -> response.create`.
+- [x] Зафиксировать и реализовать gating: любой fail на шагах `preflight/upload/download/history` блокирует `response.create`; без auto-fallback/auto-ignore.
+- [x] Зафиксировать и реализовать trigger policy:
+  upload `iPhone -> Mac` запускается только из submit/sync-транзакции (не из `conversation.item.added`);
+  `conversation.item.added` используется только для hydration-check (если бинарь уже есть локально -> noop, иначе `Mac -> iPhone` rehydration).
+- [x] Зафиксировать single-path контракт для image context: серверный (`iPhone -> Mac`) inference не строит отдельный server-backed image context; `response.create`/`items.create` на Mac всегда идут через `LocalMessageFacet.startResponse`, и image context собирается только локальным inference pipeline.
+- [x] Реализовать ingest `AppError` на WS-клиенте из `ErrorEvent` (`message + details`), включая восстановление typed-кода из `app_error_code` и сохранение machine-readable `details`.
 - [x] Подтвердить, что после V3 migration (`tempmessage-removal`) submit/sync поток остаётся durable-only и не теряет `attachmentIds`/image references.
 
-### 4.5. Unsupported attachments strict flow
+### 4.5. Attachment actions availability by model support state
 
-- [ ] Реализовать preflight в capability: при unsupported attachment kind/model бросаем typed `AppError` и не стартуем inference.
-- [ ] Зафиксировать machine-readable `details` ошибки: `unsupported_attachment_ids`, `unsupported_kinds`, `model_id`, `provider_kind`.
-- [ ] Для server-backed path прокидывать ту же ошибку по WS инициатору inference (iPhone), без потери `details`.
-- [ ] UI flow для ошибки unsupported:
-  - [ ] `Cancel`: завершить flow без повторного submit.
-  - [ ] `Continue`/`Force ignore unsupported`: явный user confirm и новый submit с отфильтрованными `attachmentIds`.
-  - [ ] Никаких auto-fallback/auto-ignore; только explicit action пользователя.
+- [x] Реализовать UI policy по `LlmModalitySupportState.image`:
+  - [x] `unsupported`: скрыть все 3 кнопки добавления attachments.
+  - [x] `unknown`: кнопки остаются, справа показываем `HelpButton` с текстом, что поддержка attachments не гарантирована и нужно смотреть описание модели у провайдера.
+  - [x] `supported`: поведение без изменений (как сейчас).
+- [x] Для `unknown` зафиксировать copy в `HelpButton` (EN-only) и использовать один источник текста для всех 3 attachment actions.
+- [x] Ошибку unsupported/invalid от провайдера не перехватываем отдельным preflight: отображаем штатно через существующий `AppError` mapping из provider error.
 
 Черновик transport-контракта (server-backed):
 - REST upload endpoint: `POST /api/v1/attachments/upload` (Vapor HTTP route, вне `/api/v1/realtime`).
 - Upload mode: только single-item upload (один attachment за запрос), batch upload не используем.
-- Request: `multipart/form-data` с полями `attachment_id` (UUID), `file` (binary).
+- Request: `multipart/form-data` с полями `conversation_id` (UUID), `attachment_id` (UUID), `file` (binary).
 - Response (`200`): `attachment_id`; это единственный `ack` успешной durable записи.
 - Realtime submit/inference event в WS передаёт только `attachment_ids` (без binary); Mac перед вызовом capability резолвит IDs через payload resolver.
 - Техническая проверка на сервере в inference-path: attachment по `attachment_id` должен существовать; иначе controlled `AppError` (без silent fallback).
@@ -132,57 +141,46 @@
   - `upload_succeeded(attachment_id)`: удалить временный файл attempt-а после атомарного promote в durable path.
   - `upload_failed(attachment_id)`: удалить временный файл failed attempt-а; attachment остаётся `not_synced` для retry.
   - `run_cancelled(conversation_id)`: удалить все временные файлы активного run для этой conversation.
-  - `queue_dropped(conversation_id)` (например, после `ConversationDeleted`): удалить все временные файлы контекста очереди.
+  - `run_dropped(conversation_id)` (например, после `ConversationDeleted`): удалить все временные файлы контекста sync-run.
   - `app_start_recovery`: удалить временные файлы незавершённых attempt-ов, оставшиеся после аварийного завершения процесса.
   - Вне этих событий cleanup не выполняем: нет фонового sweeper, нет cleanup по таймеру, нет cleanup на read-path.
 
-Queue orchestration contract (per conversation):
-- Sync-очередь выносим в отдельный компонент (например, `AttachmentSyncQueue`) вне capability; capability только прокидывает intents/events.
-- Один активный worker на conversation (`single-writer`), параллельные прогоны запрещены.
-- UI не блокируем: новые user intents во время sync складываются в `pendingIntents`.
-- `new user intent` в этом контракте — только:
-  - новый `submit` (text или audio);
-  - `submit edit`.
-- Intake/picker/preview и прочие UI-события не считаются user intent для restart/retry sync.
-- На старте run фиксируем immutable `activeSnapshot`; дальнейшие intents в него не домешиваются.
-- После завершения активного run делаем compaction следующего snapshot:
-  - dedupe по `attachment_id`;
-  - drop `softDeleted`;
-  - drop `acked`;
-  - затем запускаем следующий run, если список не пуст.
-- Queue blocking rule: `stop-the-line`.
-  - Ошибка одного upload блокирует дальнейшее продвижение очереди текущей conversation.
-  - UI показывает CTA `Sync failed, retry?`.
-  - `Retry` и новый user intent эквивалентны: оба запускают тот же restart blocked очереди.
-  - Restart всегда начинается с failed-head (без skip), затем применяем compaction (`dedupe + drop softDeleted + drop acked`).
-  - failed элементы остаются `not_synced`; retry идёт с тем же `attachment_id` (idempotent overwrite на сервере).
-- Attachments не живут отдельным хвостом: это часть единого message-driven sync-плана.
-  - План формируется от owner-сообщений (`Message`) в порядке `attachmentIDs`.
-  - Очередь работает с attachments как с обязательной фазой этого общего плана, а не как с отдельным ad-hoc процессом.
+Simplified sync orchestration contract (per conversation, DB-diff replay):
+- Отдельную sync-очередь не вводим; используем упрощённый orchestration поверх текущего history/message cursor контракта.
+- Один активный sync-run на conversation (`single-writer`), параллельные прогоны запрещены.
+- Каждый run собирает актуальный diff из БД на момент старта (attachments/messages по текущему cursor), без immutable queue snapshot.
+- Если во время run в БД появились новые релевантные записи, выставляем `needsReplay` и после завершения run запускаем следующий прогон.
+- Следующий прогон снова строится из БД (fresh diff), без отдельной compaction/queue-механики.
+- Attachments остаются обязательной фазой общего message-driven sync-плана:
+  - порядок берём из owner `Message.attachmentIDs`;
+  - pipeline: `preflight -> upload/download diff -> history/messages sync`.
+- Blocking rule: `stop-the-line`.
+  - Любая ошибка на шагах `preflight/upload/download/history` останавливает текущий run и блокирует `response.create`.
+  - Возобновление — только явным новым submit/retry (без auto-fallback/auto-ignore).
 
 Sync transaction + inference gate (server-backed):
 - Sync-транзакцию для submit явно стартует клиент.
 - Пока транзакция не завершена на Mac, inference не стартует.
 - После завершения транзакции (`attachments + messages`) Mac запускает стандартный inference flow.
 - Если во время транзакции на Mac добавились новые user-сообщения, это не отменяет submit и не приводит к silent ignore: после `sync complete` выполняем обычный flow на актуальном хвосте user-сообщений и их attachments.
+- Если во время run в БД появились новые локальные записи, после завершения run выполняем replay (новый прогон) и только затем допускаем `response.create`.
 - В рамках однопользовательского сценария не вводим дополнительные user-identity проверки; важен только порядок событий и завершение транзакции.
 - UX-индикатор: пока на Mac активна server sync-транзакция, в верхнем toolbar слева показываем `circular ProgressView` на основном экране чата (detail/main surface), не в sidebar toolbar.
 
 Lifecycle precedence over sync:
 - `ConversationDeleted` для target conversation имеет высший приоритет:
   - немедленно отменяем `active` run;
-  - очищаем `pendingIntents`;
-  - полностью выходим из sync-контекста этой conversation (queue drop).
+  - полностью выходим из sync-контекста этой conversation (run drop).
 - `MessageDeleted` во время sync:
   - связанные attachments помечаем `softDeleted`;
-  - исключаем их из следующего snapshot при compaction.
+  - исключаем их из следующего DB-diff replay snapshot.
 - Если `ack` пришёл после того, как attachment/message отмечен soft-deleted:
   - `ack` считаем технически валидным для завершения transport attempt;
   - attachment не возвращаем в pending/sync-план для этой conversation.
 
 Permanent invariants (никогда не реализуем):
 - Никогда не добавляем отдельный fail-path orchestration/branching для `partialTransfer` и похожих кейсов.
-- Никогда не добавляем дополнительные retry/dedupe/repair механики поверх уже зафиксированного queue/compaction контракта этого документа.
+- Никогда не добавляем дополнительные retry/dedupe/repair механики поверх зафиксированного DB-diff replay контракта этого документа.
 - Никогда не добавляем серверные бизнес-валидации attachment размеров/форматов (это ответственность клиента).
 - Никогда не добавляем silent fallback/noop при ошибках sync/inference attachment-пайплайна.
 

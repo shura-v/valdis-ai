@@ -17,6 +17,7 @@ struct ChatComposerTCARenderer: View {
     let onStopInference: () -> Void
     let onToggleMute: () -> Void
     let onToggleAudio: () -> Void
+    @EnvironmentObject private var capabilityStore: StoreOf<CapabilityStore>
 
     @Query private var conversation: [Conversation]
     @Query private var attachments: [Attachment]
@@ -26,6 +27,7 @@ struct ChatComposerTCARenderer: View {
     @State private var audioIsStartingValue: Bool
     @State private var audioIsStoppingValue: Bool
     @State private var selectedPhotoItems: [PhotosPickerItem]
+    @State private var selectedLlmModelID: String?
 
     init(
         conversationStore: StoreOf<ChatConversationFeature>,
@@ -55,6 +57,7 @@ struct ChatComposerTCARenderer: View {
         self._audioIsStartingValue = State(initialValue: audioStore.withState(\.isStarting))
         self._audioIsStoppingValue = State(initialValue: audioStore.withState(\.isStopping))
         self._selectedPhotoItems = State(initialValue: [])
+        self._selectedLlmModelID = State(initialValue: nil)
 
         if let conversationId {
             _conversation = Query(
@@ -89,6 +92,7 @@ struct ChatComposerTCARenderer: View {
             remainingAttachmentSlots: remainingAttachmentSlots,
             isAttachmentIntakeInFlight: isAttachmentIntakeInFlight,
             isDraftMutationLocked: isDraftMutationLocked,
+            attachmentActionsPolicy: attachmentActionsPolicy,
             onCameraTap: openCamera,
             onGalleryTap: openGallery,
             onAttachFileTap: openFileImporter,
@@ -133,6 +137,12 @@ struct ChatComposerTCARenderer: View {
             guard items.isEmpty == false else { return }
             loadSelectedPhotoItems(items)
         }
+        .onAppear {
+            let entry = capabilityStore.withState { state in
+                state.entry(for: .llm)
+            }
+            selectedLlmModelID = entry.selection?.resourceID
+        }
         .onReceive(speechStore.publisher.status.removeDuplicates()) { status in
             withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
                 speechStatusValue = status
@@ -157,6 +167,13 @@ struct ChatComposerTCARenderer: View {
             withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
                 audioIsStoppingValue = isStopping
             }
+        }
+        .onReceive(
+            capabilityStore.publisher
+                .map { $0.entry(for: .llm) }
+                .removeDuplicates()
+        ) { entry in
+            selectedLlmModelID = entry.selection?.resourceID
         }
     }
 
@@ -266,11 +283,13 @@ struct ChatComposerTCARenderer: View {
     }
 
     private func openGallery() {
+        guard attachmentActionsPolicy != .unsupported else { return }
         guard isDraftMutationLocked == false, remainingAttachmentSlots > 0 else { return }
         attachmentIntakeStore.send(.galleryButtonTapped)
     }
 
     private func openFileImporter() {
+        guard attachmentActionsPolicy != .unsupported else { return }
         guard isDraftMutationLocked == false, remainingAttachmentSlots > 0 else { return }
         attachmentIntakeStore.send(.attachFileButtonTapped)
     }
@@ -310,6 +329,7 @@ struct ChatComposerTCARenderer: View {
 
     #if os(iOS)
         private func openCamera() {
+            guard attachmentActionsPolicy != .unsupported else { return }
             guard isDraftMutationLocked == false, remainingAttachmentSlots > 0 else { return }
             guard CameraCaptureView.isCameraAvailable else { return }
             attachmentIntakeStore.send(.cameraButtonTapped)
@@ -390,6 +410,46 @@ struct ChatComposerTCARenderer: View {
 
     private var isSpeechPausedState: Bool {
         isSpeechPausedValue
+    }
+
+    @MainActor
+    private var attachmentActionsPolicy: ChatComposerView.AttachmentActionsPolicy {
+        switch selectedModelImageSupportState {
+        case .supported:
+            return .supported
+        case .unknown:
+            return .unknown
+        case .unsupported:
+            return .unsupported
+        }
+    }
+
+    @MainActor
+    private var selectedModelImageSupportState: LlmModalitySupportState {
+        let inventory = conversationStore.withState { state in
+            state.sessionState?.inventory ?? []
+        }
+        return Self.resolveImageSupportState(
+            selectedModelID: selectedLlmModelID,
+            inventory: inventory
+        )
+    }
+
+    static func resolveImageSupportState(
+        selectedModelID: String?,
+        inventory: [CapabilityInventoryItem]
+    ) -> LlmModalitySupportState {
+        if let selectedModelID,
+           selectedModelID.isEmpty == false,
+           let model = inventory.first(where: { $0.capability == .llm && $0.id == selectedModelID }) {
+            return model.llmModelMetadata?.supportedInputs.image ?? .unknown
+        }
+
+        let llmModels = inventory.filter { $0.capability == .llm }
+        if llmModels.count == 1 {
+            return llmModels[0].llmModelMetadata?.supportedInputs.image ?? .unknown
+        }
+        return .unknown
     }
 }
 
