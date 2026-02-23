@@ -5,7 +5,7 @@ import XCTest
 
 @MainActor
 final class ChatRootFeatureAttachmentIntakeTests: XCTestCase {
-    func testPasteRequestCreatesPasteJobAndDispatchesDelegate() async {
+    func testBinaryDataRequestCreatesJobAndDispatchesDelegate() async {
         let jobID = UUID(uuidString: "00000000-0000-0000-0000-000000000101")!
         let store = TestStore(initialState: ChatRootFeature.AttachmentIntakeFeature.State()) {
             ChatRootFeature.AttachmentIntakeFeature()
@@ -19,7 +19,7 @@ final class ChatRootFeatureAttachmentIntakeTests: XCTestCase {
         await store.send(
             .requestIngest(
                 .init(
-                    payload: .paste([first, second], skippedCount: 1),
+                    payload: .binaryData([first, second], skippedCount: 1),
                     availableSlots: 2
                 )
             )
@@ -28,15 +28,14 @@ final class ChatRootFeatureAttachmentIntakeTests: XCTestCase {
                 owner: .draft(.newConversation),
                 conversationIdAtStart: nil,
                 phase: .running,
-                source: .paste,
                 error: ""
             )
         }
 
-        await store.receive(.delegate(.ingestPastedItems(jobID, [first, second], skippedCount: 1)))
+        await store.receive(.delegate(.ingestItems(jobID, [first, second], skippedCount: 1)))
     }
 
-    func testPasteRequestAtCapacityEmitsLimitWithoutCreatingJob() async {
+    func testBinaryDataRequestAtCapacityEmitsLimitWithoutCreatingJob() async {
         let callbackID = UUID(uuidString: "00000000-0000-0000-0000-000000000202")!
         let store = TestStore(initialState: ChatRootFeature.AttachmentIntakeFeature.State()) {
             ChatRootFeature.AttachmentIntakeFeature()
@@ -47,14 +46,14 @@ final class ChatRootFeatureAttachmentIntakeTests: XCTestCase {
         await store.send(
             .requestIngest(
                 .init(
-                    payload: .paste([Data([0xAA])], skippedCount: 0),
+                    payload: .binaryData([Data([0xAA])], skippedCount: 0),
                     availableSlots: 0
                 )
             )
         )
 
         await store.receive(.delegate(.limitExceeded))
-        await store.receive(.delegate(.ingestPastedItems(callbackID, [], skippedCount: 0)))
+        await store.receive(.delegate(.ingestItems(callbackID, [], skippedCount: 0)))
         XCTAssertTrue(store.state.jobs.isEmpty)
     }
 }

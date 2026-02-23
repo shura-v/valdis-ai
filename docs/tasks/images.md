@@ -166,8 +166,9 @@
 ### Phase 8 — Input extensions
 
 - [x] Copy/Paste image/file.
-- [ ] Drag & Drop (macOS, при возможности iPad).
-- [ ] Единый ingestion pipeline для picker/paste/dnd.
+- [x] Drag & Drop (macOS, при возможности iPad).
+- [x] Единый ingestion pipeline для picker/paste/dnd.
+- [x] Если модель явно не поддерживает аттачи, при `Drag & Drop` / `Copy/Paste` показывать поясняющий alert.
 
 ### Phase 9 — Final hardening
 

@@ -19,7 +19,6 @@ extension ChatRootFeature {
             var owner: JobOwnerRef
             var conversationIdAtStart: UUID?
             var phase: Phase
-            var source: AttachmentIntakeReport.Source
             var error: String
         }
 
@@ -39,10 +38,8 @@ extension ChatRootFeature {
         enum Action: Equatable {
             struct IngestRequest: Equatable {
                 enum Payload: Equatable {
-                    case gallery([Data], skippedCount: Int)
-                    case camera(Data)
+                    case binaryData([Data], skippedCount: Int)
                     case fileURLs([URL])
-                    case paste([Data], skippedCount: Int)
                 }
 
                 var payload: Payload
@@ -56,15 +53,14 @@ extension ChatRootFeature {
             case setGalleryPickerPresented(Bool)
             case setFileImporterPresented(Bool)
             case requestIngest(IngestRequest)
+            case inputUnsupportedByModel
             case delegate(DelegateAction)
         }
 
         enum DelegateAction: Equatable {
             case limitExceeded
-            case ingestGalleryItems(UUID, [Data], skippedCount: Int)
-            case ingestCameraCapture(UUID, Data)
+            case ingestItems(UUID, [Data], skippedCount: Int)
             case ingestFileURLs(UUID, [URL])
-            case ingestPastedItems(UUID, [Data], skippedCount: Int)
         }
 
         @Dependency(\.uuid) var uuid
@@ -74,29 +70,32 @@ extension ChatRootFeature {
                 switch action {
                 case .cameraButtonTapped:
                     guard state.isCameraPickerPresented == false,
-                          state.isGalleryPickerPresented == false,
-                          state.isFileImporterPresented == false,
-                          state.isAttachmentIntakeInFlight == false else { return .none }
+                        state.isGalleryPickerPresented == false,
+                        state.isFileImporterPresented == false,
+                        state.isAttachmentIntakeInFlight == false
+                    else { return .none }
                     state.isCameraPickerPresented = true
                     return .none
 
                 case .galleryButtonTapped:
                     guard state.isGalleryPickerPresented == false,
-                          state.isCameraPickerPresented == false,
-                          state.isFileImporterPresented == false,
-                          state.isAttachmentIntakeInFlight == false else { return .none }
+                        state.isCameraPickerPresented == false,
+                        state.isFileImporterPresented == false,
+                        state.isAttachmentIntakeInFlight == false
+                    else { return .none }
                     state.isGalleryPickerPresented = true
                     return .none
 
                 case .attachFileButtonTapped:
                     guard state.isFileImporterPresented == false,
-                          state.isGalleryPickerPresented == false,
-                          state.isCameraPickerPresented == false,
-                          state.isAttachmentIntakeInFlight == false else { return .none }
+                        state.isGalleryPickerPresented == false,
+                        state.isCameraPickerPresented == false,
+                        state.isAttachmentIntakeInFlight == false
+                    else { return .none }
                     state.isFileImporterPresented = true
                     return .none
 
-                case let .setCameraPickerPresented(isPresented):
+                case .setCameraPickerPresented(let isPresented):
                     if isPresented {
                         state.isGalleryPickerPresented = false
                         state.isFileImporterPresented = false
@@ -104,7 +103,7 @@ extension ChatRootFeature {
                     state.isCameraPickerPresented = isPresented
                     return .none
 
-                case let .setGalleryPickerPresented(isPresented):
+                case .setGalleryPickerPresented(let isPresented):
                     if isPresented {
                         state.isCameraPickerPresented = false
                         state.isFileImporterPresented = false
@@ -112,7 +111,7 @@ extension ChatRootFeature {
                     state.isGalleryPickerPresented = isPresented
                     return .none
 
-                case let .setFileImporterPresented(isPresented):
+                case .setFileImporterPresented(let isPresented):
                     if isPresented {
                         state.isCameraPickerPresented = false
                         state.isGalleryPickerPresented = false
@@ -120,49 +119,33 @@ extension ChatRootFeature {
                     state.isFileImporterPresented = isPresented
                     return .none
 
-                case let .requestIngest(request):
+                case .requestIngest(let request):
                     guard state.isAttachmentIntakeInFlight == false else { return .none }
                     let availableSlots = max(0, request.availableSlots)
                     switch request.payload {
-                    case let .gallery(items, skippedCount):
+                    case .binaryData(let items, let skippedCount):
                         let accepted = Array(items.prefix(availableSlots))
                         let dropped = max(0, items.count - accepted.count)
                         let limitEffect: Effect<Action> = dropped > 0 ? .send(.delegate(.limitExceeded)) : .none
                         guard accepted.isEmpty == false else {
-                            let galleryEffect: Effect<Action> = .send(
-                                .delegate(.ingestGalleryItems(uuid.next(), [], skippedCount: skippedCount))
+                            let itemsEffect: Effect<Action> = .send(
+                                .delegate(.ingestItems(uuid.next(), [], skippedCount: skippedCount))
                             )
-                            return .merge(limitEffect, galleryEffect)
+                            return .merge(limitEffect, itemsEffect)
                         }
                         let jobId = uuid.next()
                         state.jobs[jobId] = .init(
                             owner: .draft(.newConversation),
                             conversationIdAtStart: nil,
                             phase: .running,
-                            source: .gallery,
                             error: ""
                         )
                         let ingestEffect: Effect<Action> = .send(
-                            .delegate(.ingestGalleryItems(jobId, accepted, skippedCount: skippedCount))
+                            .delegate(.ingestItems(jobId, accepted, skippedCount: skippedCount))
                         )
                         return .merge(limitEffect, ingestEffect)
 
-                    case let .camera(item):
-                        let hasCapacity = availableSlots > 0
-                        guard hasCapacity else {
-                            return .send(.delegate(.limitExceeded))
-                        }
-                        let jobId = uuid.next()
-                        state.jobs[jobId] = .init(
-                            owner: .draft(.newConversation),
-                            conversationIdAtStart: nil,
-                            phase: .running,
-                            source: .camera,
-                            error: ""
-                        )
-                        return .send(.delegate(.ingestCameraCapture(jobId, item)))
-
-                    case let .fileURLs(urls):
+                    case .fileURLs(let urls):
                         let accepted = Array(urls.prefix(availableSlots))
                         let dropped = max(0, urls.count - accepted.count)
                         let limitEffect: Effect<Action> = dropped > 0 ? .send(.delegate(.limitExceeded)) : .none
@@ -174,35 +157,14 @@ extension ChatRootFeature {
                             owner: .draft(.newConversation),
                             conversationIdAtStart: nil,
                             phase: .running,
-                            source: .fileImporter,
                             error: ""
                         )
                         let ingestEffect: Effect<Action> = .send(.delegate(.ingestFileURLs(jobId, accepted)))
                         return .merge(limitEffect, ingestEffect)
-
-                    case let .paste(items, skippedCount):
-                        let accepted = Array(items.prefix(availableSlots))
-                        let dropped = max(0, items.count - accepted.count)
-                        let limitEffect: Effect<Action> = dropped > 0 ? .send(.delegate(.limitExceeded)) : .none
-                        guard accepted.isEmpty == false else {
-                            let pasteEffect: Effect<Action> = .send(
-                                .delegate(.ingestPastedItems(uuid.next(), [], skippedCount: skippedCount))
-                            )
-                            return .merge(limitEffect, pasteEffect)
-                        }
-                        let jobId = uuid.next()
-                        state.jobs[jobId] = .init(
-                            owner: .draft(.newConversation),
-                            conversationIdAtStart: nil,
-                            phase: .running,
-                            source: .paste,
-                            error: ""
-                        )
-                        let ingestEffect: Effect<Action> = .send(
-                            .delegate(.ingestPastedItems(jobId, accepted, skippedCount: skippedCount))
-                        )
-                        return .merge(limitEffect, ingestEffect)
                     }
+
+                case .inputUnsupportedByModel:
+                    return .none
 
                 case .delegate:
                     return .none

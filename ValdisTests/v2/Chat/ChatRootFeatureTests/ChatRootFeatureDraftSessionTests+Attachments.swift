@@ -111,7 +111,6 @@ extension ChatRootFeatureDraftSessionTests {
             owner: .draft(.newConversation),
             conversationIdAtStart: nil,
             phase: .running,
-            source: .gallery,
             error: ""
         )
 
@@ -141,7 +140,6 @@ extension ChatRootFeatureDraftSessionTests {
         await store.send(
             ._attachmentIntakeCompleted(
                 .init(
-                    source: .gallery,
                     added: [.init(id: acceptedID), .init(id: overflowID)],
                     skippedCount: 0,
                     jobId: intakeJobID

@@ -290,7 +290,6 @@ extension ChatRootFeatureDraftSessionTests {
             owner: .sendOwner(sendRequestID),
             conversationIdAtStart: nil,
             phase: .running,
-            source: .gallery,
             error: ""
         )
 
@@ -299,7 +298,6 @@ extension ChatRootFeatureDraftSessionTests {
         await store.send(
             ._attachmentIntakeCompleted(
                 .init(
-                    source: .gallery,
                     added: [.init(id: intakeAttachmentID)],
                     skippedCount: 0,
                     jobId: intakeJobID
@@ -342,7 +340,6 @@ extension ChatRootFeatureDraftSessionTests {
             owner: .sendOwner(sendRequestID),
             conversationIdAtStart: nil,
             phase: .running,
-            source: .gallery,
             error: ""
         )
 
@@ -351,7 +348,6 @@ extension ChatRootFeatureDraftSessionTests {
         await store.send(
             ._attachmentIntakeCompleted(
                 .init(
-                    source: .gallery,
                     added: [],
                     skippedCount: 1,
                     jobId: intakeJobID
@@ -407,21 +403,18 @@ extension ChatRootFeatureDraftSessionTests {
             owner: .sendOwner(sendRequestA),
             conversationIdAtStart: nil,
             phase: .running,
-            source: .gallery,
             error: ""
         )
         initialState.attachmentIntake.jobs[intakeA2] = .init(
             owner: .sendOwner(sendRequestA),
             conversationIdAtStart: nil,
             phase: .running,
-            source: .gallery,
             error: ""
         )
         initialState.attachmentIntake.jobs[intakeB1] = .init(
             owner: .sendOwner(sendRequestB),
             conversationIdAtStart: nil,
             phase: .running,
-            source: .gallery,
             error: ""
         )
 
@@ -430,7 +423,6 @@ extension ChatRootFeatureDraftSessionTests {
         await store.send(
             ._attachmentIntakeCompleted(
                 .init(
-                    source: .gallery,
                     added: [.init(id: attachmentA1)],
                     skippedCount: 0,
                     jobId: intakeA1
@@ -462,7 +454,6 @@ extension ChatRootFeatureDraftSessionTests {
         await store.send(
             ._attachmentIntakeCompleted(
                 .init(
-                    source: .gallery,
                     added: [],
                     skippedCount: 1,
                     jobId: intakeB1
@@ -493,7 +484,6 @@ extension ChatRootFeatureDraftSessionTests {
         await store.send(
             ._attachmentIntakeCompleted(
                 .init(
-                    source: .gallery,
                     added: [.init(id: attachmentA2)],
                     skippedCount: 0,
                     jobId: intakeA2

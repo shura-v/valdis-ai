@@ -99,7 +99,8 @@ struct ChatComposerTCARenderer: View {
             onGalleryTap: openGallery,
             onAttachFileTap: openFileImporter,
             onRemoveAttachmentTap: removeAttachment,
-            onPasteAttachments: handlePasteProviders
+            onPasteAttachments: handlePasteProviders,
+            onDropAttachments: handleDropProviders
         )
         #if os(iOS)
             .fullScreenCover(isPresented: cameraPickerPresentedBinding) {
@@ -321,7 +322,7 @@ struct ChatComposerTCARenderer: View {
                 attachmentIntakeStore.send(
                     .requestIngest(
                         .init(
-                            payload: .gallery(payloads, skippedCount: skippedCount),
+                            payload: .binaryData(payloads, skippedCount: skippedCount),
                             availableSlots: remainingAttachmentSlots
                         )
                     )
@@ -331,12 +332,32 @@ struct ChatComposerTCARenderer: View {
     }
 
     private func handlePasteProviders(_ providers: [NSItemProvider]) {
-        guard attachmentActionsPolicy != .unsupported else { return }
-        guard isDraftMutationLocked == false else { return }
-        guard providers.isEmpty == false else { return }
+        _ = handleAttachmentProviders(
+            providers,
+            trigger: "Paste command received"
+        )
+    }
+
+    private func handleDropProviders(_ providers: [NSItemProvider]) -> Bool {
+        handleAttachmentProviders(
+            providers,
+            trigger: "Drop command received"
+        )
+    }
+
+    private func handleAttachmentProviders(
+        _ providers: [NSItemProvider],
+        trigger: String
+    ) -> Bool {
+        guard providers.isEmpty == false else { return false }
+        guard isDraftMutationLocked == false else { return false }
+        guard attachmentActionsPolicy != .unsupported else {
+            attachmentIntakeStore.send(.inputUnsupportedByModel)
+            return false
+        }
 
         Self.logger.info(
-            "Paste command received",
+            "\(trigger)",
             metadata: [
                 "providerCount": .stringConvertible(providers.count),
                 "providers": .string(
@@ -364,7 +385,7 @@ struct ChatComposerTCARenderer: View {
                 if let data, data.isEmpty == false {
                     payloads.append(data)
                     Self.logger.info(
-                        "Paste provider produced payload",
+                        "Attachment provider produced payload",
                         metadata: [
                             "providerIndex": .stringConvertible(index),
                             "byteCount": .stringConvertible(data.count)
@@ -373,8 +394,10 @@ struct ChatComposerTCARenderer: View {
                 } else {
                     skippedCount += 1
                     Self.logger.warning(
-                        "Paste provider skipped",
-                        metadata: ["providerIndex": .stringConvertible(index)]
+                        "Attachment provider skipped",
+                        metadata: [
+                            "providerIndex": .stringConvertible(index)
+                        ]
                     )
                 }
                 group.leave()
@@ -383,7 +406,7 @@ struct ChatComposerTCARenderer: View {
 
         group.notify(queue: .main) {
             Self.logger.info(
-                "Paste aggregation completed",
+                "Attachment provider aggregation completed",
                 metadata: [
                     "payloadCount": .stringConvertible(payloads.count),
                     "skippedCount": .stringConvertible(skippedCount),
@@ -395,12 +418,13 @@ struct ChatComposerTCARenderer: View {
             attachmentIntakeStore.send(
                 .requestIngest(
                     .init(
-                        payload: .paste(payloads, skippedCount: skippedCount),
+                        payload: .binaryData(payloads, skippedCount: skippedCount),
                         availableSlots: remainingAttachmentSlots
                     )
                 )
             )
         }
+        return true
     }
 
     private func loadPastedItemData(
@@ -579,7 +603,7 @@ struct ChatComposerTCARenderer: View {
             attachmentIntakeStore.send(
                 .requestIngest(
                     .init(
-                        payload: .camera(data),
+                        payload: .binaryData([data], skippedCount: 0),
                         availableSlots: remainingAttachmentSlots
                     )
                 )
