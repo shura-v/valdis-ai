@@ -5,8 +5,55 @@ import SwiftData
 import SwiftUI
 import UniformTypeIdentifiers
 
+private let chatComposerLogger = Logger(label: "Chat.ComposerTCARenderer")
+
 struct ChatComposerTCARenderer: View {
-    private static let logger = Logger(label: "Chat.ComposerTCARenderer")
+    private final class AttachmentProviderAccumulator: @unchecked Sendable {
+        private let lock = NSLock()
+        private var payloads: [Data]
+        private var skippedCount: Int
+
+        init(capacity: Int) {
+            self.payloads = []
+            self.payloads.reserveCapacity(capacity)
+            self.skippedCount = 0
+        }
+
+        func record(_ data: Data?) {
+            lock.lock()
+            defer { lock.unlock() }
+            if let data, data.isEmpty == false {
+                payloads.append(data)
+            } else {
+                skippedCount += 1
+            }
+        }
+
+        func snapshot() -> (payloads: [Data], skippedCount: Int) {
+            lock.lock()
+            defer { lock.unlock() }
+            return (payloads, skippedCount)
+        }
+    }
+    private final class ItemProviderBox: @unchecked Sendable {
+        let provider: NSItemProvider
+
+        init(_ provider: NSItemProvider) {
+            self.provider = provider
+        }
+    }
+    private final class DataCompletionBox: @unchecked Sendable {
+        private let completion: (Data?) -> Void
+
+        init(_ completion: @escaping (Data?) -> Void) {
+            self.completion = completion
+        }
+
+        func call(_ data: Data?) {
+            completion(data)
+        }
+    }
+
     let conversationStore: StoreOf<ChatConversationFeature>
     let draftStore: StoreOf<ChatRootFeature.DraftSessionFeature>
     let attachmentIntakeStore: StoreOf<ChatRootFeature.AttachmentIntakeFeature>
@@ -356,7 +403,7 @@ struct ChatComposerTCARenderer: View {
             return false
         }
 
-        Self.logger.info(
+        chatComposerLogger.info(
             "\(trigger)",
             metadata: [
                 "providerCount": .stringConvertible(providers.count),
@@ -372,19 +419,14 @@ struct ChatComposerTCARenderer: View {
         )
 
         let group = DispatchGroup()
-        let lock = NSLock()
-        var payloads: [Data] = []
-        payloads.reserveCapacity(providers.count)
-        var skippedCount = 0
+        let accumulator = AttachmentProviderAccumulator(capacity: providers.count)
 
         for (index, provider) in providers.enumerated() {
             group.enter()
             loadPastedItemData(from: provider) { data in
-                lock.lock()
-                defer { lock.unlock() }
+                accumulator.record(data)
                 if let data, data.isEmpty == false {
-                    payloads.append(data)
-                    Self.logger.info(
+                    chatComposerLogger.info(
                         "Attachment provider produced payload",
                         metadata: [
                             "providerIndex": .stringConvertible(index),
@@ -392,8 +434,7 @@ struct ChatComposerTCARenderer: View {
                         ]
                     )
                 } else {
-                    skippedCount += 1
-                    Self.logger.warning(
+                    chatComposerLogger.warning(
                         "Attachment provider skipped",
                         metadata: [
                             "providerIndex": .stringConvertible(index)
@@ -405,20 +446,24 @@ struct ChatComposerTCARenderer: View {
         }
 
         group.notify(queue: .main) {
-            Self.logger.info(
+            let snapshot = accumulator.snapshot()
+            chatComposerLogger.info(
                 "Attachment provider aggregation completed",
                 metadata: [
-                    "payloadCount": .stringConvertible(payloads.count),
-                    "skippedCount": .stringConvertible(skippedCount),
+                    "payloadCount": .stringConvertible(snapshot.payloads.count),
+                    "skippedCount": .stringConvertible(snapshot.skippedCount),
                     "remainingSlots": .stringConvertible(remainingAttachmentSlots)
                 ]
             )
-            guard payloads.isEmpty == false || skippedCount > 0 else { return }
+            guard snapshot.payloads.isEmpty == false || snapshot.skippedCount > 0 else { return }
             guard isDraftMutationLocked == false else { return }
             attachmentIntakeStore.send(
                 .requestIngest(
                     .init(
-                        payload: .binaryData(payloads, skippedCount: skippedCount),
+                        payload: .binaryData(
+                            snapshot.payloads,
+                            skippedCount: snapshot.skippedCount
+                        ),
                         availableSlots: remainingAttachmentSlots
                     )
                 )
@@ -429,73 +474,77 @@ struct ChatComposerTCARenderer: View {
 
     private func loadPastedItemData(
         from provider: NSItemProvider,
-        completion: @escaping @Sendable (Data?) -> Void
+        completion: @escaping (Data?) -> Void
     ) {
-        let supportsFileURL = provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier)
-        let supportsImage = pastedImageTypeIdentifiers.contains {
-            provider.hasItemConformingToTypeIdentifier($0)
+        let providerBox = ItemProviderBox(provider)
+        let completionBox = DataCompletionBox(completion)
+        let supportsFileURL = providerBox.provider.hasItemConformingToTypeIdentifier(
+            UTType.fileURL.identifier
+        )
+        let supportsImage = Self.pastedImageTypeIdentifiers.contains {
+            providerBox.provider.hasItemConformingToTypeIdentifier($0)
         }
-        Self.logger.info(
+        chatComposerLogger.info(
             "Evaluating pasted provider",
             metadata: [
                 "supportsFileURL": .string(supportsFileURL ? "true" : "false"),
                 "supportsImage": .string(supportsImage ? "true" : "false"),
-                "registeredTypes": .string(provider.registeredTypeIdentifiers.joined(separator: "|"))
+                "registeredTypes": .string(providerBox.provider.registeredTypeIdentifiers.joined(separator: "|"))
             ]
         )
 
         if supportsFileURL {
-            loadPastedFileURLData(from: provider) { data in
+            Self.loadPastedFileURLData(from: providerBox) { data in
                 if let data, data.isEmpty == false {
-                    completion(data)
+                    completionBox.call(data)
                 } else if supportsImage {
-                    loadPastedImageData(from: provider, completion: completion)
+                    Self.loadPastedImageData(from: providerBox, completionBox: completionBox)
                 } else {
-                    completion(nil)
+                    completionBox.call(nil)
                 }
             }
             return
         }
 
         if supportsImage {
-            loadPastedImageData(from: provider, completion: completion)
+            Self.loadPastedImageData(from: providerBox, completionBox: completionBox)
             return
         }
 
-        completion(nil)
+        completionBox.call(nil)
     }
 
-    private func loadPastedImageData(
-        from provider: NSItemProvider,
-        completion: @escaping @Sendable (Data?) -> Void
+    private nonisolated static func loadPastedImageData(
+        from provider: ItemProviderBox,
+        completionBox: DataCompletionBox
     ) {
         let candidates = preferredImageTypeIdentifiers(for: provider)
         guard candidates.isEmpty == false else {
-            completion(nil)
+            completionBox.call(nil)
             return
         }
 
-        loadPastedImageData(from: provider, candidates: candidates[...], completion: completion)
+        loadPastedImageData(from: provider, candidates: candidates[...], completionBox: completionBox)
     }
 
-    private func loadPastedImageData(
-        from provider: NSItemProvider,
+    private nonisolated static func loadPastedImageData(
+        from provider: ItemProviderBox,
         candidates: ArraySlice<String>,
-        completion: @escaping @Sendable (Data?) -> Void
+        completionBox: DataCompletionBox
     ) {
         guard let currentType = candidates.first else {
-            completion(nil)
+            completionBox.call(nil)
             return
         }
 
-        provider.loadDataRepresentation(forTypeIdentifier: currentType) { data, error in
+        provider.provider.loadDataRepresentation(forTypeIdentifier: currentType) { data, error in
             if let data, data.isEmpty == false {
-                completion(data)
+                completionBox.call(data)
                 return
             }
 
             if let error {
-                Self.logger.warning(
+                chatComposerLogger.warning(
                     "Failed to load pasted image data",
                     metadata: [
                         "typeIdentifier": .string(currentType),
@@ -507,21 +556,21 @@ struct ChatComposerTCARenderer: View {
             loadPastedImageData(
                 from: provider,
                 candidates: candidates.dropFirst(),
-                completion: completion
+                completionBox: completionBox
             )
         }
     }
 
-    private func preferredImageTypeIdentifiers(for provider: NSItemProvider) -> [String] {
+    private nonisolated static func preferredImageTypeIdentifiers(for provider: ItemProviderBox) -> [String] {
         var ordered: [String] = []
         ordered.reserveCapacity(pastedImageTypeIdentifiers.count)
 
-        for identifier in provider.registeredTypeIdentifiers where pastedImageTypeIdentifiers.contains(identifier) {
+        for identifier in provider.provider.registeredTypeIdentifiers where pastedImageTypeIdentifiers.contains(identifier) {
             ordered.append(identifier)
         }
 
         for identifier in pastedImageTypeIdentifiers {
-            guard provider.hasItemConformingToTypeIdentifier(identifier) else { continue }
+            guard provider.provider.hasItemConformingToTypeIdentifier(identifier) else { continue }
             guard ordered.contains(identifier) == false else { continue }
             ordered.append(identifier)
         }
@@ -529,13 +578,14 @@ struct ChatComposerTCARenderer: View {
         return ordered
     }
 
-    private func loadPastedFileURLData(
-        from provider: NSItemProvider,
-        completion: @escaping @Sendable (Data?) -> Void
+    private nonisolated static func loadPastedFileURLData(
+        from provider: ItemProviderBox,
+        completion: @escaping (Data?) -> Void
     ) {
-        provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, error in
+        let completionBox = DataCompletionBox(completion)
+        provider.provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, error in
             if let error {
-                Self.logger.warning(
+                chatComposerLogger.warning(
                     "Failed to load pasted file URL",
                     metadata: ["error": .string(error.localizedDescription)]
                 )
@@ -555,19 +605,19 @@ struct ChatComposerTCARenderer: View {
             }
 
             guard let url = resolvedURL else {
-                Self.logger.warning("Pasted file URL could not be resolved")
-                completion(nil)
+                chatComposerLogger.warning("Pasted file URL could not be resolved")
+                completionBox.call(nil)
                 return
             }
-            Self.logger.info(
+            chatComposerLogger.info(
                 "Resolved pasted file URL",
                 metadata: ["path": .string(url.path)]
             )
-            completion(loadScopedData(from: url))
+            completionBox.call(loadScopedData(from: url))
         }
     }
 
-    private func loadScopedData(from url: URL) -> Data? {
+    private nonisolated static func loadScopedData(from url: URL) -> Data? {
         let hasAccess = url.startAccessingSecurityScopedResource()
         defer {
             if hasAccess {
@@ -577,7 +627,7 @@ struct ChatComposerTCARenderer: View {
         return try? Data(contentsOf: url)
     }
 
-    private var pastedImageTypeIdentifiers: [String] {
+    private nonisolated static var pastedImageTypeIdentifiers: [String] {
         [
             UTType.png.identifier,
             UTType.tiff.identifier,
