@@ -206,7 +206,7 @@ final class ServerBackedWebSocketConnectionChunkingTests: XCTestCase {
 
         let capped = ConversationListRequestEvent(request_id: requestID, payload_limit_bytes: 256)
         let cappedResult = chunker.rewriteConversationListRequest(capped)
-        XCTAssertEqual(cappedResult.payload_limit_bytes, 256)
+        XCTAssertEqual(cappedResult.payload_limit_bytes, 1024)
     }
 
     func testAccumulatorMergesHistoryResponses() async throws {

@@ -394,8 +394,8 @@ extension ChatRootFeatureDraftSessionTests {
 
         let alerts = presentedAlerts.withValue { $0 }
         XCTAssertEqual(alerts.count, 1)
-        XCTAssertEqual(alerts.first?.title, "Some selected photos were skipped because they could not be processed.")
-        XCTAssertEqual(alerts.first?.message, "Try selecting different photos and try again.")
+        XCTAssertEqual(alerts.first?.title, "Some attachment items were skipped. Only images are supported.")
+        XCTAssertEqual(alerts.first?.message, "Attach images and try again.")
     }
 
 

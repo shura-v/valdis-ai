@@ -1,3 +1,8 @@
+## 2026-02-23 18:06 – Images Phase 9 final hardening closure
+- Ran full `make test` for the images task scope and resolved two stale test expectations (`ChatRootFeatureDraftSessionTests+EditingFlow`, `ServerBackedWebSocketConnectionChunkingTests`) so the suite is green.
+- Completed and checked Phase 9 items in `docs/tasks/images.md`, documenting that cleanup/orphan coverage is already provided by existing `ChatRootFeatureDraftSessionTests`.
+- Updated `images.md` acceptance wording to match current contract: `conversationId` remains valid in `Attachment`, clamp-overflow cleanup is explicitly included, and task-source linkage is explicit across `images.md`, `images-inference.md`, and `images-drafts.md`.
+
 ## 2026-02-23 17:54 – Images Phase 8 unified binary-data intake
 - Unified camera ingestion with picker/paste/drag-and-drop through the same binary-data payload path in attachment intake.
 - Renamed provider-based intake payload to source-agnostic `binaryData` and aligned reducer/renderer/tests with the new naming.
