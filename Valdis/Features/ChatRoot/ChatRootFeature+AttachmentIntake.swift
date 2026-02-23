@@ -42,6 +42,7 @@ extension ChatRootFeature {
                     case gallery([Data], skippedCount: Int)
                     case camera(Data)
                     case fileURLs([URL])
+                    case paste([Data], skippedCount: Int)
                 }
 
                 var payload: Payload
@@ -63,6 +64,7 @@ extension ChatRootFeature {
             case ingestGalleryItems(UUID, [Data], skippedCount: Int)
             case ingestCameraCapture(UUID, Data)
             case ingestFileURLs(UUID, [URL])
+            case ingestPastedItems(UUID, [Data], skippedCount: Int)
         }
 
         @Dependency(\.uuid) var uuid
@@ -176,6 +178,29 @@ extension ChatRootFeature {
                             error: ""
                         )
                         let ingestEffect: Effect<Action> = .send(.delegate(.ingestFileURLs(jobId, accepted)))
+                        return .merge(limitEffect, ingestEffect)
+
+                    case let .paste(items, skippedCount):
+                        let accepted = Array(items.prefix(availableSlots))
+                        let dropped = max(0, items.count - accepted.count)
+                        let limitEffect: Effect<Action> = dropped > 0 ? .send(.delegate(.limitExceeded)) : .none
+                        guard accepted.isEmpty == false else {
+                            let pasteEffect: Effect<Action> = .send(
+                                .delegate(.ingestPastedItems(uuid.next(), [], skippedCount: skippedCount))
+                            )
+                            return .merge(limitEffect, pasteEffect)
+                        }
+                        let jobId = uuid.next()
+                        state.jobs[jobId] = .init(
+                            owner: .draft(.newConversation),
+                            conversationIdAtStart: nil,
+                            phase: .running,
+                            source: .paste,
+                            error: ""
+                        )
+                        let ingestEffect: Effect<Action> = .send(
+                            .delegate(.ingestPastedItems(jobId, accepted, skippedCount: skippedCount))
+                        )
                         return .merge(limitEffect, ingestEffect)
                     }
 

@@ -1,3 +1,22 @@
+## 2026-02-23 17:05 – Loop-back runtime-id task decomposition
+- Added a new task document `docs/tasks/loopback-runtime-id.md` to migrate loop-back protection from setup-time heuristics to websocket runtime-id handshake validation.
+- Captured phased checklist for runtime id contract, server-side reject behavior with `AppError`, client wiring, legacy guard removal, and test coverage.
+
+## 2026-02-23 16:58 – iOS composer paste bridge and focus sync fixes
+- Added a dedicated iOS composer `UITextView` bridge to support image/file paste intake via the shared attachment pipeline.
+- Fixed iOS composer focus synchronization for send-driven dismiss and representable reuse:
+  - explicit responder dismissal on send,
+  - reliable `true -> false` first-responder transition handling,
+  - coordinator parent refresh in `updateUIView` to prevent stale binding writes after view reuse.
+- Updated About distribution detection on macOS to use `StoreKit.AppTransaction` (no receipt API), while preserving direct-download behavior by falling back to `direct` when verification is unavailable.
+- Aligned `AGENTS.md` platform baseline sections to `macOS 15+ / iOS 18+`.
+
+## 2026-02-23 16:06 – Composer paste flow and fixed payload limits
+- Implemented macOS composer paste intake for images/files through the shared attachment pipeline, including focus/submit/reset/autogrow parity fixes in the text editor bridge.
+- Fixed paste ingestion regressions: concrete pasted image types are now handled, non-image file URLs are filtered early, and intake short-circuits when attachment capacity is exhausted.
+- Removed user-configurable realtime payload limit from server-backed setup/domain wiring and UI, switching to app-level limits from `AppEnvironment`.
+- Set network payload limits to `16 MB` for client WS/REST and `20 MB` for local Vapor server endpoints; composer text limit is now `64_000` characters.
+
 ## 2026-02-23 11:11 – Toolbar spinner for sync and reconnect
 - Added a left navigation toolbar spinner on chat main/detail surface that now covers both server sync in-flight state and reconnect state.
 - Removed reconnect spinner rendering from `HealthCheckButton`; health-check button now always keeps the stethoscope icon.

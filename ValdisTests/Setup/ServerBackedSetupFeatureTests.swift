@@ -11,7 +11,6 @@ final class ServerBackedSetupFeatureTests: XCTestCase {
             instanceId: instanceId,
             baseURL: baseURL,
             isPersisted: true,
-            payloadLimitBytes: ProviderDefaults.LLM.ServerBacked.maxPayloadSizeBytes,
             keychainRef: "",
             hasStoredSecret: false,
             authKind: .none
@@ -28,8 +27,6 @@ final class ServerBackedSetupFeatureTests: XCTestCase {
             state.instanceId = instanceId
             state.host = "localhost:8080"
             state.port = "8080"
-            state.payloadLimit = ServerBackedSetupFeature.maxPayloadLimitKiB
-            state.payloadLimitSlider = ServerBackedSetupFeature.maxPayloadLimitKiB
         }
 
         await store.finish()
@@ -42,7 +39,6 @@ final class ServerBackedSetupFeatureTests: XCTestCase {
             instanceId: instanceId,
             baseURL: baseURL,
             isPersisted: true,
-            payloadLimitBytes: ProviderDefaults.LLM.ServerBacked.maxPayloadSizeBytes,
             keychainRef: "",
             hasStoredSecret: false,
             authKind: .none
@@ -59,8 +55,6 @@ final class ServerBackedSetupFeatureTests: XCTestCase {
             state.instanceId = instanceId
             state.host = "localhost:8080"
             state.port = "8080"
-            state.payloadLimit = ServerBackedSetupFeature.maxPayloadLimitKiB
-            state.payloadLimitSlider = ServerBackedSetupFeature.maxPayloadLimitKiB
         }
 
         await store.finish()
@@ -73,7 +67,6 @@ final class ServerBackedSetupFeatureTests: XCTestCase {
             instanceId: instanceId,
             baseURL: baseURL,
             isPersisted: true,
-            payloadLimitBytes: ProviderDefaults.LLM.ServerBacked.maxPayloadSizeBytes,
             keychainRef: "",
             hasStoredSecret: false,
             authKind: .none
@@ -90,8 +83,6 @@ final class ServerBackedSetupFeatureTests: XCTestCase {
             state.instanceId = instanceId
             state.host = "localhost:8080"
             state.port = "8080"
-            state.payloadLimit = ServerBackedSetupFeature.maxPayloadLimitKiB
-            state.payloadLimitSlider = ServerBackedSetupFeature.maxPayloadLimitKiB
         }
 
         await store.finish()

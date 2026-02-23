@@ -214,13 +214,9 @@ extension ProviderSnapshot {
         return endpoint.appendingRealtimePath("api/v1/realtime")
     }
 
-    var realtimePayloadLimitBytes: Int {
-        params.realtimePayloadLimitBytes
-    }
 }
 
 struct ProviderInstanceParams: Codable, Equatable, Sendable {
-    var realtimePayloadLimitBytes: Int = 0
     /// Marker for OpenAI-compatible providers (e.g., "openai", "openrouter", "deepseek").
     var openAICompatibleKind: String?
 

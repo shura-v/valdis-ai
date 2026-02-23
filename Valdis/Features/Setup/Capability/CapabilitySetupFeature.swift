@@ -320,7 +320,6 @@ extension CapabilitySetupFeature {
                         instanceId: provider.id,
                         baseURL: provider.baseURL,
                         isPersisted: provider.baseURL.nonEmpty != nil,
-                        payloadLimitBytes: provider.params.realtimePayloadLimitBytes,
                         keychainRef: provider.keychainRef,
                         hasStoredSecret: hasSecret,
                         authKind: provider.authKind

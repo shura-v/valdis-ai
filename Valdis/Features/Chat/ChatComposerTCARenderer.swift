@@ -1,10 +1,12 @@
 import ComposableArchitecture
+import Logging
 import PhotosUI
 import SwiftData
 import SwiftUI
 import UniformTypeIdentifiers
 
 struct ChatComposerTCARenderer: View {
+    private static let logger = Logger(label: "Chat.ComposerTCARenderer")
     let conversationStore: StoreOf<ChatConversationFeature>
     let draftStore: StoreOf<ChatRootFeature.DraftSessionFeature>
     let attachmentIntakeStore: StoreOf<ChatRootFeature.AttachmentIntakeFeature>
@@ -96,7 +98,8 @@ struct ChatComposerTCARenderer: View {
             onCameraTap: openCamera,
             onGalleryTap: openGallery,
             onAttachFileTap: openFileImporter,
-            onRemoveAttachmentTap: removeAttachment
+            onRemoveAttachmentTap: removeAttachment,
+            onPasteAttachments: handlePasteProviders
         )
         #if os(iOS)
             .fullScreenCover(isPresented: cameraPickerPresentedBinding) {
@@ -325,6 +328,241 @@ struct ChatComposerTCARenderer: View {
                 )
             }
         }
+    }
+
+    private func handlePasteProviders(_ providers: [NSItemProvider]) {
+        guard attachmentActionsPolicy != .unsupported else { return }
+        guard isDraftMutationLocked == false else { return }
+        guard providers.isEmpty == false else { return }
+
+        Self.logger.info(
+            "Paste command received",
+            metadata: [
+                "providerCount": .stringConvertible(providers.count),
+                "providers": .string(
+                    providers.enumerated()
+                        .map { index, provider in
+                            let ids = provider.registeredTypeIdentifiers.joined(separator: "|")
+                            return "#\(index):\(ids)"
+                        }
+                        .joined(separator: ", ")
+                )
+            ]
+        )
+
+        let group = DispatchGroup()
+        let lock = NSLock()
+        var payloads: [Data] = []
+        payloads.reserveCapacity(providers.count)
+        var skippedCount = 0
+
+        for (index, provider) in providers.enumerated() {
+            group.enter()
+            loadPastedItemData(from: provider) { data in
+                lock.lock()
+                defer { lock.unlock() }
+                if let data, data.isEmpty == false {
+                    payloads.append(data)
+                    Self.logger.info(
+                        "Paste provider produced payload",
+                        metadata: [
+                            "providerIndex": .stringConvertible(index),
+                            "byteCount": .stringConvertible(data.count)
+                        ]
+                    )
+                } else {
+                    skippedCount += 1
+                    Self.logger.warning(
+                        "Paste provider skipped",
+                        metadata: ["providerIndex": .stringConvertible(index)]
+                    )
+                }
+                group.leave()
+            }
+        }
+
+        group.notify(queue: .main) {
+            Self.logger.info(
+                "Paste aggregation completed",
+                metadata: [
+                    "payloadCount": .stringConvertible(payloads.count),
+                    "skippedCount": .stringConvertible(skippedCount),
+                    "remainingSlots": .stringConvertible(remainingAttachmentSlots)
+                ]
+            )
+            guard payloads.isEmpty == false || skippedCount > 0 else { return }
+            guard isDraftMutationLocked == false else { return }
+            attachmentIntakeStore.send(
+                .requestIngest(
+                    .init(
+                        payload: .paste(payloads, skippedCount: skippedCount),
+                        availableSlots: remainingAttachmentSlots
+                    )
+                )
+            )
+        }
+    }
+
+    private func loadPastedItemData(
+        from provider: NSItemProvider,
+        completion: @escaping @Sendable (Data?) -> Void
+    ) {
+        let supportsFileURL = provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier)
+        let supportsImage = pastedImageTypeIdentifiers.contains {
+            provider.hasItemConformingToTypeIdentifier($0)
+        }
+        Self.logger.info(
+            "Evaluating pasted provider",
+            metadata: [
+                "supportsFileURL": .string(supportsFileURL ? "true" : "false"),
+                "supportsImage": .string(supportsImage ? "true" : "false"),
+                "registeredTypes": .string(provider.registeredTypeIdentifiers.joined(separator: "|"))
+            ]
+        )
+
+        if supportsFileURL {
+            loadPastedFileURLData(from: provider) { data in
+                if let data, data.isEmpty == false {
+                    completion(data)
+                } else if supportsImage {
+                    loadPastedImageData(from: provider, completion: completion)
+                } else {
+                    completion(nil)
+                }
+            }
+            return
+        }
+
+        if supportsImage {
+            loadPastedImageData(from: provider, completion: completion)
+            return
+        }
+
+        completion(nil)
+    }
+
+    private func loadPastedImageData(
+        from provider: NSItemProvider,
+        completion: @escaping @Sendable (Data?) -> Void
+    ) {
+        let candidates = preferredImageTypeIdentifiers(for: provider)
+        guard candidates.isEmpty == false else {
+            completion(nil)
+            return
+        }
+
+        loadPastedImageData(from: provider, candidates: candidates[...], completion: completion)
+    }
+
+    private func loadPastedImageData(
+        from provider: NSItemProvider,
+        candidates: ArraySlice<String>,
+        completion: @escaping @Sendable (Data?) -> Void
+    ) {
+        guard let currentType = candidates.first else {
+            completion(nil)
+            return
+        }
+
+        provider.loadDataRepresentation(forTypeIdentifier: currentType) { data, error in
+            if let data, data.isEmpty == false {
+                completion(data)
+                return
+            }
+
+            if let error {
+                Self.logger.warning(
+                    "Failed to load pasted image data",
+                    metadata: [
+                        "typeIdentifier": .string(currentType),
+                        "error": .string(error.localizedDescription)
+                    ]
+                )
+            }
+
+            loadPastedImageData(
+                from: provider,
+                candidates: candidates.dropFirst(),
+                completion: completion
+            )
+        }
+    }
+
+    private func preferredImageTypeIdentifiers(for provider: NSItemProvider) -> [String] {
+        var ordered: [String] = []
+        ordered.reserveCapacity(pastedImageTypeIdentifiers.count)
+
+        for identifier in provider.registeredTypeIdentifiers where pastedImageTypeIdentifiers.contains(identifier) {
+            ordered.append(identifier)
+        }
+
+        for identifier in pastedImageTypeIdentifiers {
+            guard provider.hasItemConformingToTypeIdentifier(identifier) else { continue }
+            guard ordered.contains(identifier) == false else { continue }
+            ordered.append(identifier)
+        }
+
+        return ordered
+    }
+
+    private func loadPastedFileURLData(
+        from provider: NSItemProvider,
+        completion: @escaping @Sendable (Data?) -> Void
+    ) {
+        provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, error in
+            if let error {
+                Self.logger.warning(
+                    "Failed to load pasted file URL",
+                    metadata: ["error": .string(error.localizedDescription)]
+                )
+            }
+            let resolvedURL: URL?
+            switch item {
+            case let url as URL:
+                resolvedURL = url
+            case let nsURL as NSURL:
+                resolvedURL = nsURL as URL
+            case let data as Data:
+                resolvedURL = URL(dataRepresentation: data, relativeTo: nil)
+            case let string as String:
+                resolvedURL = URL(string: string)
+            default:
+                resolvedURL = nil
+            }
+
+            guard let url = resolvedURL else {
+                Self.logger.warning("Pasted file URL could not be resolved")
+                completion(nil)
+                return
+            }
+            Self.logger.info(
+                "Resolved pasted file URL",
+                metadata: ["path": .string(url.path)]
+            )
+            completion(loadScopedData(from: url))
+        }
+    }
+
+    private func loadScopedData(from url: URL) -> Data? {
+        let hasAccess = url.startAccessingSecurityScopedResource()
+        defer {
+            if hasAccess {
+                url.stopAccessingSecurityScopedResource()
+            }
+        }
+        return try? Data(contentsOf: url)
+    }
+
+    private var pastedImageTypeIdentifiers: [String] {
+        [
+            UTType.png.identifier,
+            UTType.tiff.identifier,
+            UTType.jpeg.identifier,
+            UTType.heic.identifier,
+            UTType.gif.identifier,
+            UTType.webP.identifier,
+            UTType.image.identifier
+        ]
     }
 
     #if os(iOS)
