@@ -39,18 +39,8 @@ extension ChatRootFeature {
         return attachmentAlertEffect(error)
     }
 
-    func attachmentIntakeAlertEffect(
-        source: AttachmentIntakeReport.Source,
-        hasAdded: Bool
-    ) -> Effect<Action> {
-        let code: AppErrorCode = switch source {
-        case .gallery:
-            .attachment(hasAdded ? .galleryItemsSkipped : .noValidGalleryItems)
-        case .fileImporter, .paste, .dragAndDrop:
-            .attachment(hasAdded ? .fileItemsSkipped : .noValidFileItems)
-        case .camera:
-            .attachment(.cameraProcessingFailed)
-        }
+    func attachmentIntakeAlertEffect(hasAdded: Bool) -> Effect<Action> {
+        let code: AppErrorCode = .attachment(hasAdded ? .fileItemsSkipped : .noValidFileItems)
         let error = AppError(code: code, context: nil, details: nil, underlying: nil)
         return attachmentAlertEffect(error)
     }

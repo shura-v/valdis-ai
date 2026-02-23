@@ -124,9 +124,9 @@ extension AppErrorCode {
         case .attachment(.noValidGalleryItems):
             return "No valid photos were selected."
         case .attachment(.fileItemsSkipped):
-            return "Some files were skipped. Only image files are supported."
+            return "Some attachment items were skipped. Only images are supported."
         case .attachment(.noValidFileItems):
-            return "No valid images were selected. Only image files are supported."
+            return "No valid image attachments were found."
         case .attachment(.modelDoesNotSupportAttachments):
             return "This model does not support image attachments."
         case .attachment(.cameraProcessingFailed):
@@ -157,7 +157,7 @@ extension AppErrorCode {
         case .attachment(.galleryItemsSkipped), .attachment(.noValidGalleryItems):
             return "Try selecting different photos and try again."
         case .attachment(.fileItemsSkipped), .attachment(.noValidFileItems):
-            return "Select image files and try again."
+            return "Attach images and try again."
         case .attachment(.modelDoesNotSupportAttachments):
             return "Choose a model with image input support and try again."
         case .attachment(.cameraProcessingFailed):

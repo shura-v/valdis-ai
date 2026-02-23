@@ -1,3 +1,8 @@
+## 2026-02-23 17:54 – Images Phase 8 unified binary-data intake
+- Unified camera ingestion with picker/paste/drag-and-drop through the same binary-data payload path in attachment intake.
+- Renamed provider-based intake payload to source-agnostic `binaryData` and aligned reducer/renderer/tests with the new naming.
+- Kept unsupported-model intake alerts for `Copy/Paste` and `Drag & Drop`, with Phase 8 checklist fully completed in `docs/tasks/images.md`.
+
 ## 2026-02-23 17:30 – Images Phase 8 drag-and-drop and unsupported-model alert
 - Added composer drag-and-drop attachment intake (macOS and iPad via SwiftUI drop handling) and routed dropped providers through the existing attachment intake flow.
 - Unified provider-based intake handling for paste/drop in `ChatComposerTCARenderer`, preserving limits, skipped-item reporting, and existing draft mutation guards.
