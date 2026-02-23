@@ -8,7 +8,6 @@ extension ChatRootFeature {
     func intakeImageDataEffect(
         jobId: UUID,
         _ items: [Data],
-        source: AttachmentIntakeReport.Source,
         conversationId: UUID?,
         initialSkippedCount: Int = 0
     ) -> Effect<Action> {
@@ -18,13 +17,11 @@ extension ChatRootFeature {
             initialSkippedCount,
             items,
             jobId,
-            source,
             storageClient,
             uuid
         ] send in
             let report = await Self.ingestImageData(
                 items,
-                source: source,
                 jobId: jobId,
                 conversationId: conversationId,
                 initialSkippedCount: initialSkippedCount,
@@ -68,7 +65,6 @@ private extension ChatRootFeature {
 
     static func ingestImageData(
         _ items: [Data],
-        source: AttachmentIntakeReport.Source,
         jobId: UUID,
         conversationId: UUID?,
         initialSkippedCount: Int = 0,
@@ -78,7 +74,6 @@ private extension ChatRootFeature {
     ) async -> AttachmentIntakeReport {
         guard let rootURL = ensureAttachmentsRootURL() else {
             return AttachmentIntakeReport(
-                source: source,
                 added: [],
                 skippedCount: items.count + initialSkippedCount,
                 jobId: jobId
@@ -112,7 +107,6 @@ private extension ChatRootFeature {
         }
 
         return AttachmentIntakeReport(
-            source: source,
             added: added,
             skippedCount: skippedCount,
             jobId: jobId
@@ -141,7 +135,6 @@ private extension ChatRootFeature {
 
         let result = await ingestImageData(
             items,
-            source: .fileImporter,
             jobId: jobId,
             conversationId: conversationId,
             now: now,
@@ -150,7 +143,6 @@ private extension ChatRootFeature {
         )
 
         return AttachmentIntakeReport(
-            source: result.source,
             added: result.added,
             skippedCount: result.skippedCount + skippedCount,
             jobId: result.jobId

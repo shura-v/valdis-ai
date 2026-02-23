@@ -318,18 +318,17 @@ extension ChatRootFeature {
                         metadata: ["maxCount": .stringConvertible(ComposerDraft.maxAttachmentCount)]
                     )
                     return attachmentLimitAlertEffect()
-                case let .ingestGalleryItems(jobId, items, skippedCount):
+                case let .ingestItems(jobId, items, skippedCount):
                     guard items.isEmpty == false else {
                         guard skippedCount > 0 else { return .none }
                         Self.logger.warning(
                             "Attachment intake skipped items; presenting intake alert",
                             metadata: [
-                                "source": .string("\(AttachmentIntakeReport.Source.gallery)"),
                                 "hasAdded": .string("false"),
                                 "skippedCount": .stringConvertible(skippedCount)
                             ]
                         )
-                        return attachmentIntakeAlertEffect(source: .gallery, hasAdded: false)
+                        return attachmentIntakeAlertEffect(hasAdded: false)
                     }
                     state.attachmentIntake.bindJobOwner(
                         jobId,
@@ -339,21 +338,8 @@ extension ChatRootFeature {
                     return intakeImageDataEffect(
                         jobId: jobId,
                         items,
-                        source: .gallery,
                         conversationId: state.draftSession.activeConversationId,
                         initialSkippedCount: skippedCount
-                    )
-                case let .ingestCameraCapture(jobId, item):
-                    state.attachmentIntake.bindJobOwner(
-                        jobId,
-                        owner: .draft(state.draftSession.activeDraftKey),
-                        conversationIdAtStart: state.conversation.activeConversationId
-                    )
-                    return intakeImageDataEffect(
-                        jobId: jobId,
-                        [item],
-                        source: .camera,
-                        conversationId: state.draftSession.activeConversationId
                     )
                 case let .ingestFileURLs(jobId, urls):
                     state.attachmentIntake.bindJobOwner(
@@ -365,56 +351,6 @@ extension ChatRootFeature {
                         jobId: jobId,
                         urls,
                         conversationId: state.draftSession.activeConversationId
-                    )
-                case let .ingestPastedItems(jobId, items, skippedCount):
-                    guard items.isEmpty == false else {
-                        guard skippedCount > 0 else { return .none }
-                        Self.logger.warning(
-                            "Attachment intake skipped items; presenting intake alert",
-                            metadata: [
-                                "source": .string("\(AttachmentIntakeReport.Source.paste)"),
-                                "hasAdded": .string("false"),
-                                "skippedCount": .stringConvertible(skippedCount)
-                            ]
-                        )
-                        return attachmentIntakeAlertEffect(source: .paste, hasAdded: false)
-                    }
-                    state.attachmentIntake.bindJobOwner(
-                        jobId,
-                        owner: .draft(state.draftSession.activeDraftKey),
-                        conversationIdAtStart: state.conversation.activeConversationId
-                    )
-                    return intakeImageDataEffect(
-                        jobId: jobId,
-                        items,
-                        source: .paste,
-                        conversationId: state.draftSession.activeConversationId,
-                        initialSkippedCount: skippedCount
-                    )
-                case let .ingestDroppedItems(jobId, items, skippedCount):
-                    guard items.isEmpty == false else {
-                        guard skippedCount > 0 else { return .none }
-                        Self.logger.warning(
-                            "Attachment intake skipped items; presenting intake alert",
-                            metadata: [
-                                "source": .string("\(AttachmentIntakeReport.Source.dragAndDrop)"),
-                                "hasAdded": .string("false"),
-                                "skippedCount": .stringConvertible(skippedCount)
-                            ]
-                        )
-                        return attachmentIntakeAlertEffect(source: .dragAndDrop, hasAdded: false)
-                    }
-                    state.attachmentIntake.bindJobOwner(
-                        jobId,
-                        owner: .draft(state.draftSession.activeDraftKey),
-                        conversationIdAtStart: state.conversation.activeConversationId
-                    )
-                    return intakeImageDataEffect(
-                        jobId: jobId,
-                        items,
-                        source: .dragAndDrop,
-                        conversationId: state.draftSession.activeConversationId,
-                        initialSkippedCount: skippedCount
                     )
                 }
 
@@ -460,12 +396,11 @@ extension ChatRootFeature {
                         Self.logger.warning(
                             "Attachment intake skipped items; presenting intake alert",
                             metadata: [
-                                "source": .string("\(report.source)"),
                                 "hasAdded": .string(hasAdded ? "true" : "false"),
                                 "skippedCount": .stringConvertible(report.skippedCount)
                             ]
                         )
-                        return attachmentIntakeAlertEffect(source: report.source, hasAdded: hasAdded)
+                        return attachmentIntakeAlertEffect(hasAdded: hasAdded)
                     }()
                     : .none
                 if report.added.isEmpty == false && report.skippedCount == 0 {
@@ -477,7 +412,6 @@ extension ChatRootFeature {
                         Self.logger.warning(
                             "Attachment limit exceeded during intake; presenting limit alert",
                             metadata: [
-                                "source": .string("\(report.source)"),
                                 "addedCount": .stringConvertible(report.added.count),
                                 "maxCount": .stringConvertible(ComposerDraft.maxAttachmentCount)
                             ]

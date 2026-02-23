@@ -345,7 +345,6 @@ extension ChatRootFeatureDraftSessionTests {
             owner: .draft(.newConversation),
             conversationIdAtStart: nil,
             phase: .running,
-            source: .gallery,
             error: ""
         )
         let store = TestStore(initialState: initialState) {
@@ -378,7 +377,6 @@ extension ChatRootFeatureDraftSessionTests {
         await store.send(
             ._attachmentIntakeCompleted(
                 .init(
-                    source: .gallery,
                     added: [.init(id: attachmentID)],
                     skippedCount: 1,
                     jobId: jobID
@@ -719,7 +717,6 @@ extension ChatRootFeatureDraftSessionTests {
             owner: .draft(.existing(conversationA)),
             conversationIdAtStart: conversationA,
             phase: .running,
-            source: .gallery,
             error: ""
         )
 
@@ -728,7 +725,6 @@ extension ChatRootFeatureDraftSessionTests {
         await store.send(
             ._attachmentIntakeCompleted(
                 .init(
-                    source: .gallery,
                     added: [.init(id: intakeAttachmentID)],
                     skippedCount: 0,
                     jobId: jobID
