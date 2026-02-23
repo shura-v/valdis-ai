@@ -165,7 +165,7 @@
 
 ### Phase 8 — Input extensions
 
-- [ ] Copy/Paste image/file.
+- [x] Copy/Paste image/file.
 - [ ] Drag & Drop (macOS, при возможности iPad).
 - [ ] Единый ingestion pipeline для picker/paste/dnd.
 

@@ -22,9 +22,6 @@ struct ServerBackedSetupFeature {
     // Used only to prefill the port field on initial setup; empty port means "use scheme default" (e.g., 443).
     // Users can always restore this default via the UI if they want a non-standard port.
     static let defaultPort = ProviderDefaults.LLM.ServerBacked.defaultPort
-    static let maxPayloadLimitBytes = ProviderDefaults.LLM.ServerBacked.maxPayloadSizeBytes
-    static let minPayloadLimitKiB = ProviderDefaults.LLM.ServerBacked.minPayloadSizeBytes / 1024
-    static let maxPayloadLimitKiB = ProviderDefaults.LLM.ServerBacked.maxPayloadSizeBytes / 1024
 
     private enum CancelID: Hashable {
         case probe
@@ -35,8 +32,6 @@ struct ServerBackedSetupFeature {
         var instanceId: UUID?
         var host: String = ""
         var port: String = String(ServerBackedSetupFeature.defaultPort)
-        var payloadLimit: Int = ServerBackedSetupFeature.maxPayloadLimitKiB
-        var payloadLimitSlider: Int = ServerBackedSetupFeature.maxPayloadLimitKiB
         var password: String = ""
         var keychainRef: String = ""
         var hasStoredSecret: Bool = false
@@ -113,26 +108,9 @@ struct ServerBackedSetupFeature {
         private mutating func applyEmptyDefaults() {
             host = ""
             port = String(ServerBackedSetupFeature.defaultPort)
-            payloadLimit = ServerBackedSetupFeature.maxPayloadLimitKiB
-            payloadLimitSlider = payloadLimit
             password = ""
             keychainRef = ""
             hasStoredSecret = false
-        }
-
-        mutating func hydratePayloadLimit(bytes: Int) {
-            let limitKiB: Int
-            if bytes <= 0 {
-                limitKiB = ServerBackedSetupFeature.maxPayloadLimitKiB
-            } else {
-                let valueKiB = bytes / 1024
-                limitKiB = min(
-                    ServerBackedSetupFeature.maxPayloadLimitKiB,
-                    max(ServerBackedSetupFeature.minPayloadLimitKiB, valueKiB)
-                )
-            }
-            payloadLimit = limitKiB
-            payloadLimitSlider = limitKiB
         }
     }
 
@@ -143,9 +121,6 @@ struct ServerBackedSetupFeature {
         case setHost(String)
         case setPort(String)
         case setPortToDefault
-        case setPayloadLimitSlider(Int)
-        case commitPayloadLimitSlider
-        case setPayloadLimitToDefault
         case setPassword(String)
         case generatePassword
         case submit
@@ -156,7 +131,6 @@ struct ServerBackedSetupFeature {
         var instanceId: UUID?
         var baseURL: String
         var isPersisted: Bool
-        var payloadLimitBytes: Int
         var keychainRef: String
         var hasStoredSecret: Bool
         var authKind: AuthKind
@@ -172,7 +146,6 @@ struct ServerBackedSetupFeature {
         switch action {
         case .reset:
             state = State()
-            state.hydratePayloadLimit(bytes: Self.maxPayloadLimitBytes)
             return .merge(
                 .cancel(id: CancelID.probe)
             )
@@ -181,7 +154,6 @@ struct ServerBackedSetupFeature {
             state = State()
             state.instanceId = payload.instanceId
             state.hydrate(baseURL: payload.baseURL)
-            state.hydratePayloadLimit(bytes: payload.payloadLimitBytes)
             state.keychainRef = payload.keychainRef
             state.hasStoredSecret = payload.hasStoredSecret && payload.authKind == .bearer
             if payload.hasStoredSecret {
@@ -258,27 +230,6 @@ struct ServerBackedSetupFeature {
             }
             return .cancel(id: CancelID.probe)
 
-        case .setPayloadLimitSlider(let value):
-            let clamped = min(max(value, Self.minPayloadLimitKiB), Self.maxPayloadLimitKiB)
-            if state.payloadLimitSlider != clamped {
-                state.payloadLimitSlider = clamped
-            }
-            return .none
-
-        case .commitPayloadLimitSlider:
-            if state.payloadLimit != state.payloadLimitSlider {
-                state.payloadLimit = state.payloadLimitSlider
-            }
-            return .none
-
-        case .setPayloadLimitToDefault:
-            let defaultValue = ServerBackedSetupFeature.maxPayloadLimitKiB
-            if state.payloadLimit != defaultValue {
-                state.payloadLimit = defaultValue
-                state.payloadLimitSlider = defaultValue
-            }
-            return .none
-
         case .setPassword(let rawValue):
             let trimmed = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
             if state.password != trimmed {
@@ -327,7 +278,6 @@ struct ServerBackedSetupFeature {
             }
 
             let configurationBaseURL = endpoint.baseURL.absoluteString
-            let payloadLimitBytes = state.payloadLimit * 1024
             let keychainRef = state.keychainRef
             let hasStoredSecret = state.hasStoredSecret
             let secretArgument: String? = {
@@ -344,7 +294,6 @@ struct ServerBackedSetupFeature {
                 instanceId,
                 configurationBaseURL,
                 storageClient,
-                payloadLimitBytes,
                 secretArgument,
                 keychainRef,
                 secretsClient,
@@ -366,7 +315,6 @@ struct ServerBackedSetupFeature {
                         authKind = nil
                     }
 
-                    let params = ProviderInstanceParams(realtimePayloadLimitBytes: payloadLimitBytes)
                     _ = await storageClient.providerInstances.edit(
                         StorageProviderInstanceEdit(
                             id: instanceId,
@@ -374,7 +322,7 @@ struct ServerBackedSetupFeature {
                             authKind: authKind,
                             secret: secretArgument,
                             secretSynchronizable: nil,
-                            params: params
+                            params: .default
                         )
                     )
 

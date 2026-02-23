@@ -36,7 +36,7 @@ extension ChatRootFeature {
         let code: AppErrorCode = switch source {
         case .gallery:
             .attachment(hasAdded ? .galleryItemsSkipped : .noValidGalleryItems)
-        case .fileImporter:
+        case .fileImporter, .paste:
             .attachment(hasAdded ? .fileItemsSkipped : .noValidFileItems)
         case .camera:
             .attachment(.cameraProcessingFailed)

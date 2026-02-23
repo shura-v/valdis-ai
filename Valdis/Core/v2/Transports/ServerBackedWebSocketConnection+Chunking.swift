@@ -150,15 +150,11 @@ struct ServerBackedRealtimeChunker {
     }
 
     private func normalizedLimit(existing: Int) -> Int {
-        switch (providerLimit > 0, existing > 0) {
-        case (true, true):
-            return min(providerLimit, existing)
-        case (true, false):
+        switch providerLimit > 0 {
+        case true:
             return providerLimit
-        case (false, true):
+        case false:
             return existing
-        case (false, false):
-            return 0
         }
     }
 }
