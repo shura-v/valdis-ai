@@ -43,7 +43,9 @@ actor ServerBackedWebSocketConnection: WebSocketConnection {
         let provisioningPair = AsyncStream.makeStream(of: ProvisionEvent.self, bufferingPolicy: .unbounded)
         provisioningStream = provisioningPair.stream
         provisioningContinuation = provisioningPair.continuation
-        chunker = ServerBackedRealtimeChunker(providerLimit: snapshot.realtimePayloadLimitBytes)
+        chunker = ServerBackedRealtimeChunker(
+            providerLimit: AppEnvironment.shared.clientNetworkPayloadLimitBytes
+        )
 
         // Validate snapshot upfront so initialiser can throw early.
         _ = try Self.makeRealtimeRequest(
@@ -263,16 +265,16 @@ private extension ServerBackedWebSocketConnection {
             timeout: policy.requestTimeout
         )
 
-        // URLSessionWebSocketTask uses the default max message size (~1 MiB).
-        // Align maximumMessageSize with the server-side limit if/when we customize the session.
         let task = urlSession.webSocketTask(with: request)
+        task.maximumMessageSize = AppEnvironment.shared.clientNetworkPayloadLimitBytes
         self.task = task
         task.resume()
         logger.info(
             "WebSocket connection opened",
             metadata: [
                 "baseURL": .string(snapshot.baseURL),
-                "taskState": .string(Self.taskStateDescription(task.state))
+                "taskState": .string(Self.taskStateDescription(task.state)),
+                "maximumMessageSize": .stringConvertible(task.maximumMessageSize)
             ]
         )
     }

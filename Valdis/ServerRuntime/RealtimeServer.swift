@@ -26,7 +26,7 @@ struct RealtimeServer: Sendable {
     let app: Application
     let routes: RealtimeRoutes
     private let maxFrameSize: WebSocketMaxFrameSize = .init(
-        integerLiteral: ProviderDefaults.LLM.ServerBacked.websocketMaxFrameSizeBytes
+        integerLiteral: AppEnvironment.shared.serverNetworkPayloadLimitBytes
     )
 
     init(app: Application, routes: RealtimeRoutes) {
@@ -36,7 +36,13 @@ struct RealtimeServer: Sendable {
 
     func boot() throws {
         app.group("api", "v1", "attachments") { group in
-            group.on(.POST, "upload", body: .collect(maxSize: "32mb")) { req async throws -> AttachmentUploadAckPayload in
+            group.on(
+                .POST,
+                "upload",
+                body: .collect(
+                    maxSize: .init(integerLiteral: AppEnvironment.shared.serverNetworkPayloadLimitBytes)
+                )
+            ) { req async throws -> AttachmentUploadAckPayload in
                 guard routes.authorize(request: req) else {
                     throw Abort(.unauthorized)
                 }

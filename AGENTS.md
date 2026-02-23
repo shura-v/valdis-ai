@@ -133,7 +133,7 @@ final class SessionOrchestrator {
 ---
 
 ## Role: Platform & Deprecations
-- Ship only against **macOS 26 / iOS 26** or newer (Foundation Models requirement).  
+- Ship only against **macOS 15 / iOS 18** or newer.  
 - Do not introduce APIs deprecated before those targets.
 
 ---

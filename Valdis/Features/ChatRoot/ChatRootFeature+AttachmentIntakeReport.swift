@@ -6,6 +6,7 @@ extension ChatRootFeature {
             case gallery
             case camera
             case fileImporter
+            case paste
         }
 
         var source: Source
