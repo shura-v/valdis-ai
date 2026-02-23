@@ -44,8 +44,8 @@
 ### Phase 3 — Persistence + UI wiring for assistant attachments
 
 - [x] Исправить сохранение ассистентского сообщения в `InferenceRunner`: не терять `attachmentIDs` при `messageRepo.upsert`.
-- [ ] Обновить `ChatMessageRowView`: показывать `AttachmentStripView` и для `assistant` сообщений (левое выравнивание, текущие размеры/preview pipeline).
-- [ ] Убедиться, что `ChatConversationTCARenderer` корректно резолвит previews для assistant message attachments без отдельной ветки.
+- [x] Обновить `ChatMessageRowView`: показывать `AttachmentStripView` и для `assistant` сообщений (левое выравнивание, текущие размеры/preview pipeline).
+- [x] Убедиться, что `ChatConversationTCARenderer` корректно резолвит previews для assistant message attachments без отдельной ветки.
 
 ### Phase 4 — Tests
 

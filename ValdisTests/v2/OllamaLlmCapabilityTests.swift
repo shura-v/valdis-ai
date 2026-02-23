@@ -170,6 +170,94 @@ final class OllamaLlmCapabilityTests: XCTestCase {
         XCTAssertEqual(completion.responseID, responseID)
     }
 
+    func testCreateResponseFailsForEmptyAssistantContentWithoutImages() async throws {
+        let snapshot = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .ollama,
+            label: "Test Ollama",
+            baseURL: "http://localhost"
+        )
+        let responsePayload = """
+        {"message":{"content":""},"eval_count":1000}
+        """.data(using: .utf8)!
+        let conversationID = UUID()
+        let messageID = UUID()
+
+        let envelope = PromptEnvelope(
+            mode: .text,
+            language: .appPreferred,
+            systemPrompts: [
+                PromptChunk(role: .system, content: "GLOBAL_PROMPT")
+            ],
+            history: [
+                PromptChunk(role: .user, content: "Hi")
+            ],
+            numKeepTokens: 128
+        )
+        let capability = OllamaLlmCapability(
+            snapshot: snapshot,
+            networkClient: .init(
+                data: { request in
+                    XCTAssertEqual(request.url?.path, "/api/chat")
+                    let response = HTTPURLResponse(
+                        url: request.url!,
+                        statusCode: 200,
+                        httpVersion: nil,
+                        headerFields: nil
+                    )!
+                    return (responsePayload, response)
+                },
+                stream: { _ in
+                    XCTFail("Stream should not be requested for chat completions")
+                    let response = HTTPURLResponse(
+                        url: URL(string: "http://localhost")!,
+                        statusCode: 500,
+                        httpVersion: nil,
+                        headerFields: nil
+                    )!
+                    let stream = AsyncThrowingStream<Data, Error> { continuation in
+                        continuation.finish()
+                    }
+                    return (stream, response)
+                }
+            )
+        )
+
+        let request = LlmInferenceRequest(
+            conversationID: conversationID,
+            responseID: UUID(),
+            requestID: UUID(),
+            replyToMessageID: messageID,
+            items: [ConversationItemsCreateEvent.Item(text: "Hi", id: messageID)],
+            modelID: "llama",
+            history: [
+                MessageSnapshot(
+                    id: messageID,
+                    conversationId: conversationID,
+                    seq: 0,
+                    isDeleted: false,
+                    role: .user,
+                    text: "Hi",
+                    createdAt: Date(),
+                    updatedAt: Date()
+                )
+            ],
+            promptEnvelope: envelope
+        )
+
+        let result = try await capability.createResponse(request)
+        guard case let .failed(payload) = result else {
+            XCTFail("Expected failed result, got \(result)")
+            return
+        }
+
+        XCTAssertTrue(
+            payload.error.message.contains("Assistant returned empty content"),
+            "Unexpected error message: \(payload.error.message)"
+        )
+    }
+
     func testCreateResponsePersistsOutputImagesAndPropagatesAttachmentIDs() async throws {
         let snapshot = ProviderSnapshot(
             id: UUID(),

@@ -1,3 +1,8 @@
+## 2026-02-24 00:03 – Ollama empty-content guard and assistant attachment UI completion
+- Added Ollama `createResponse` empty-content guard aligned with other providers: responses with no text and no output images now fail explicitly instead of producing blank assistant messages.
+- Completed assistant attachment UI rendering: `ChatMessageRowView` now shows `AttachmentStripView` for assistant messages with left alignment, and added regression coverage for preview-item resolution on assistant messages.
+- Updated chat status indicator spacing in `ChatConversationStatusIndicator` (`.padding(.top, 8)`) and marked Phase 3 checklist items as completed in `docs/tasks/images-output-ollama.md`.
+
 ## 2026-02-23 23:24 – Ollama output images persistence and assistant attachment propagation
 - Added Ollama `/api/chat` output image support end-to-end: decode `message.images`, persist binaries via attachment storage, and emit assistant events with `attachment_ids`.
 - Updated assistant message persistence path so `attachment_ids` are stored in `MessageSnapshot` and propagated to realtime DTO payloads.

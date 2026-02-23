@@ -464,6 +464,12 @@ private extension OllamaLlmCapability {
                         idProvider: uuidProvider,
                         storageAttachments: storageAttachments
                     )
+                    let content = decoded.message.content.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard content.isEmpty == false || outputAttachmentIDs.isEmpty == false else {
+                        throw ProviderError.operationFailed(
+                            "Assistant returned empty content. Try increasing Max Response Tokens in Settings."
+                        )
+                    }
                     let tokenCount = decoded.evalCount ?? 0
                     logger.info(
                         "Completion finished",
@@ -473,7 +479,7 @@ private extension OllamaLlmCapability {
                         ])
                     )
                     return LlmResponseEventStreamBuilder.ResponsePayload(
-                        text: decoded.message.content,
+                        text: content,
                         attachmentIDs: outputAttachmentIDs
                     )
                 } catch {
@@ -665,6 +671,17 @@ extension OllamaLlmCapability: SummarizingLlmCapability {
                 ? bodyText!
                 : "HTTP \(http.statusCode)"
             throw ProviderError.operationFailed(message)
+        }
+
+        if logger.logLevel <= .debug {
+            let summary = LogRedactor.summarize(
+                data,
+                includePreview: LogRedactor.unsafeLogsEnabled
+            )
+            logger.debug(
+                "Ollama response payload",
+                metadata: requestContext.metadata(summary.metadata)
+            )
         }
 
         let decoded = try JSONDecoder().decode(OllamaChatResponse.self, from: data)
