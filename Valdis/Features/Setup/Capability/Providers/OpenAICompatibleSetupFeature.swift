@@ -2,7 +2,6 @@
 //  OpenAICompatibleSetupFeature.swift
 //  Valdis
 //
-//  Created by OpenAI Assistant on 2025-11-22.
 //
 
 import ComposableArchitecture

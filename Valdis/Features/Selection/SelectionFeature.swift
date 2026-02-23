@@ -2,7 +2,6 @@
 //  SelectionFeature.swift
 //  Valdis
 //
-//  Created by OpenAI Assistant on 2025-12-03.
 //
 
 import ComposableArchitecture

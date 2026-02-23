@@ -2,7 +2,6 @@
 //  AnthropicSetupView.swift
 //  Valdis
 //
-//  Created by OpenAI Assistant on 2026-01-07.
 //
 
 import ComposableArchitecture

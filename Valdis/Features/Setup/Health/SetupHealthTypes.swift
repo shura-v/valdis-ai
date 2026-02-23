@@ -2,7 +2,6 @@
 //  SetupHealth.swift
 //  Valdis
 //
-//  Created by OpenAI's ChatGPT on 2025-09-24.
 //
 
 import Foundation

@@ -70,23 +70,13 @@ struct CompactSidebarToggleButton: View {
 
 struct HealthCheckButton: View {
     let action: () -> Void
-    var showsReconnectBadge: Bool = false
 
     var body: some View {
         Button(action: action) {
-            if showsReconnectBadge {
-                ProgressView()
-                    .progressViewStyle(.circular)
-                    #if os(macOS)
-                        .controlSize(.small)
-                    #endif
-                    .accessibilityHidden(false)
-            } else {
-                Label {
-                    Text("Health check")
-                } icon: {
-                    Image(systemName: "stethoscope")
-                }
+            Label {
+                Text("Health check")
+            } icon: {
+                Image(systemName: "stethoscope")
             }
         }
         .accessibilityLabel("Run health check")
