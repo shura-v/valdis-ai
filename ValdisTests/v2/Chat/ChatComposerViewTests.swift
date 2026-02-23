@@ -220,6 +220,73 @@ final class ChatComposerViewTests: XCTestCase {
         XCTAssertEqual(items.count, 1)
         XCTAssertEqual(items[0].id, sharedID)
     }
+
+    func testResolveMessageAttachmentPreviewItemsIncludesAssistantMessages() {
+        let assistantAttachmentID = UUID()
+        let userAttachmentID = UUID()
+        let conversationID = UUID()
+        let messages: [MessageSnapshot] = [
+            MessageSnapshot(
+                id: UUID(),
+                conversationId: conversationID,
+                seq: 0,
+                isDeleted: false,
+                role: .assistant,
+                text: "Generated image",
+                createdAt: Date(),
+                updatedAt: Date(),
+                attachmentIDs: [assistantAttachmentID]
+            ),
+            MessageSnapshot(
+                id: UUID(),
+                conversationId: conversationID,
+                seq: 1,
+                isDeleted: false,
+                role: .user,
+                text: "Input image",
+                createdAt: Date(),
+                updatedAt: Date(),
+                attachmentIDs: [userAttachmentID]
+            )
+        ]
+        let attachments: [Attachment] = [
+            Attachment(
+                id: assistantAttachmentID,
+                conversationId: conversationID,
+                kind: .image,
+                mimeType: "image/jpeg",
+                width: 100,
+                height: 100,
+                byteSize: 100,
+                sha256: "",
+                originalRelativePath: "assistant.jpg",
+                previewRelativePath: "",
+                createdAt: Date()
+            ),
+            Attachment(
+                id: userAttachmentID,
+                conversationId: conversationID,
+                kind: .image,
+                mimeType: "image/jpeg",
+                width: 100,
+                height: 100,
+                byteSize: 100,
+                sha256: "",
+                originalRelativePath: "user.jpg",
+                previewRelativePath: "",
+                createdAt: Date()
+            )
+        ]
+
+        let itemsByMessageID = ChatConversationTCARenderer.resolveMessageAttachmentPreviewItems(
+            messages: messages,
+            attachments: attachments,
+            rootURL: URL(fileURLWithPath: "/tmp/attachments")
+        )
+
+        XCTAssertEqual(itemsByMessageID[messages[0].id]?.map(\.id), [assistantAttachmentID])
+        XCTAssertEqual(itemsByMessageID[messages[1].id]?.map(\.id), [userAttachmentID])
+    }
 }
 
 private extension ChatComposerViewTests {

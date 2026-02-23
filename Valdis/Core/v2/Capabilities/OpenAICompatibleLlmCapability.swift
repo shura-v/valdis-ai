@@ -154,12 +154,13 @@ extension OpenAICompatibleLlmCapability {
             }
 
             let responseTextProvider: LlmResponseEventStreamBuilder.ResponseTextProvider = { request, promptEnvelope in
-                try await self.makeCompletionText(
+                let text = try await self.makeCompletionText(
                     request: request,
                     promptEnvelope: promptEnvelope,
                     promptBuilder: promptBuilder,
                     logger: logger
                 )
+                return LlmResponseEventStreamBuilder.ResponsePayload(text: text)
             }
 
             let streamErrorPayloadProvider: LlmResponseEventStreamBuilder.ErrorPayloadProvider = { error in

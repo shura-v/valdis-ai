@@ -52,6 +52,7 @@ struct ChatConversationStatusIndicator: View {
                     showsSpinner: false,
                     retryAction: canRetry ? onRetry : nil
                 )
+                .padding(.top, 8)
             }
         }
         .onAppear {
