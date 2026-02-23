@@ -2,7 +2,6 @@
 //  LLMSelectionFeature.swift
 //  Valdis
 //
-//  Created by OpenAI on 2025-09-15.
 //
 
 import ComposableArchitecture

@@ -2,7 +2,6 @@
 //  CapabilityInventoryItem.swift
 //  Valdis
 //
-//  Created by OpenAI on 2025-11-10.
 //
 
 import Foundation
