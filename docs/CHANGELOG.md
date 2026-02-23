@@ -1,3 +1,7 @@
+## 2026-02-23 17:05 – Loop-back runtime-id task decomposition
+- Added a new task document `docs/tasks/loopback-runtime-id.md` to migrate loop-back protection from setup-time heuristics to websocket runtime-id handshake validation.
+- Captured phased checklist for runtime id contract, server-side reject behavior with `AppError`, client wiring, legacy guard removal, and test coverage.
+
 ## 2026-02-23 16:58 – iOS composer paste bridge and focus sync fixes
 - Added a dedicated iOS composer `UITextView` bridge to support image/file paste intake via the shared attachment pipeline.
 - Fixed iOS composer focus synchronization for send-driven dismiss and representable reuse:

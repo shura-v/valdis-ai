@@ -23,14 +23,13 @@ struct MultilineTextInput: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
 
-            baseEditor(textBinding: $text, clampLength: true, focusBinding: focusBinding)
+            baseEditor(textBinding: $text, focusBinding: focusBinding)
         }
     }
 
     @ViewBuilder
     private func baseEditor(
         textBinding: Binding<String>,
-        clampLength: Bool,
         focusBinding: FocusState<Bool>.Binding?
     ) -> some View {
         #if os(macOS)
@@ -40,7 +39,7 @@ struct MultilineTextInput: View {
                 minHeight: 36,
                 maxHeight: maxEditorHeight,
                 focusBinding: focusBinding,
-                onSend: trySend,
+                onSend: onSend,
                 onEscape: onEscape,
                 onPasteAttachments: onPasteAttachments
             )
@@ -57,39 +56,17 @@ struct MultilineTextInput: View {
             .frame(height: min(max(editorHeight, 36), maxEditorHeight))
         #endif
 
-        if clampLength {
-            #if os(macOS)
-                editor
-                    .onChange(of: textBinding.wrappedValue) { _, newValue in
-                        let clamped = clampToEditorLimit(newValue)
-                        if clamped != newValue {
-                            textBinding.wrappedValue = clamped
-                        }
-                    }
-            #else
-                editor
-                    .onChange(of: textBinding.wrappedValue) { _, newValue in
-                        let clamped = clampToEditorLimit(newValue)
-                        if clamped != newValue {
-                            textBinding.wrappedValue = clamped
-                        }
-                    }
-            #endif
-        } else {
-            #if os(macOS)
-                editor
-            #else
-                editor
-            #endif
-        }
+        editor
+            .onChange(of: textBinding.wrappedValue) { _, newValue in
+                let clamped = clampToEditorLimit(newValue)
+                if clamped != newValue {
+                    textBinding.wrappedValue = clamped
+                }
+            }
     }
 
     private func clampToEditorLimit(_ value: String) -> String {
         guard value.count > maxEditorLengthCharacters else { return value }
         return String(value.prefix(maxEditorLengthCharacters))
-    }
-
-    private func trySend() {
-        onSend()
     }
 }
