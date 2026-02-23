@@ -327,7 +327,8 @@ extension InferenceRunner {
             kind: message.kind,
             text: message.text,
             createdAt: message.createdAt,
-            updatedAt: message.updatedAt
+            updatedAt: message.updatedAt,
+            attachmentIDs: message.message.attachment_ids
         )
 
         do {

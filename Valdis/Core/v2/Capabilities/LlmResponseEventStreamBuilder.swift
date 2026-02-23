@@ -1,10 +1,20 @@
 import Foundation
 
 struct LlmResponseEventStreamBuilder: Sendable {
+    struct ResponsePayload: Sendable {
+        let text: String
+        let attachmentIDs: [UUID]
+
+        init(text: String, attachmentIDs: [UUID] = []) {
+            self.text = text
+            self.attachmentIDs = attachmentIDs
+        }
+    }
+
     typealias ResponseTextProvider = @Sendable (
         _ request: LlmInferenceRequest,
         _ promptEnvelope: PromptEnvelope
-    ) async throws -> String
+    ) async throws -> ResponsePayload
     typealias ErrorPayloadProvider = @Sendable (_ error: Error) -> RealtimeErrorPayload
 
     private let dateProvider: @Sendable () -> Date
@@ -34,7 +44,7 @@ struct LlmResponseEventStreamBuilder: Sendable {
         AsyncStream { continuation in
             let task = Task<Void, Never> { () async -> Void in
                 do {
-                    let text = try await responseTextProvider(request, promptEnvelope)
+                    let payload = try await responseTextProvider(request, promptEnvelope)
                     let now = dateProvider()
                     let messageID = uuidProvider()
                     let seq = await nextSequence(request.conversationID)
@@ -43,7 +53,8 @@ struct LlmResponseEventStreamBuilder: Sendable {
                         messageID: messageID,
                         seq: seq,
                         role: .assistant,
-                        text: text,
+                        text: payload.text,
+                        attachmentIDs: payload.attachmentIDs,
                         createdAt: now,
                         updatedAt: now,
                         isDeleted: false
