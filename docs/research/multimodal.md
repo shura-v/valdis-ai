@@ -189,3 +189,27 @@
   - Ollama: `images` в `/api/chat`.
   - OpenAI-compatible: `content[]` с `image_url`.
   - Claude: `content[]` с `image` block.
+
+---
+
+## Update: 23 февраля 2026 — image output в текущих chat/messages ручках
+
+Скоуп этого апдейта:
+- Только **текущие** ручки чата/сообщений.
+- Без новых/отдельных image endpoints (`/images/generations` и аналоги).
+
+Статусы:
+- `Гарантировано` — ручка явно документирует image output type/поле в ответе.
+- `Возможно` — ручка совместимая/проксирующая, но image output зависит от backend/model и не гарантируется контрактом самой ручки.
+- `Нет` — в контракте текущей ручки image output type не заявлен.
+
+| Провайдер | Текущая ручка | Статус image output | Что реально возвращает по контракту |
+|---|---|---|---|
+| Ollama | `POST /api/chat` | **Гарантировано** | `message.content` (text), `message.images` (array), `thinking`, `tool_calls` |
+| OpenAI-compatible (OpenAI/OpenRouter/DeepSeek/Grok через `/v1/chat/completions`) | `POST /v1/chat/completions` | **Нет** | `choices[].message` с текстом/tool-calls (модель chat/completions не описывает image output type) |
+| LM Studio (OpenAI-compatible) | `POST /v1/chat/completions` | **Возможно** | OpenAI-like `choices[].message`; сама ручка не обещает image output type, но backend может вернуть дополнительные поля |
+| Anthropic | `POST /v1/messages` | **Нет** | `content[]` с text/tool/thinking блоками; image как стандартный assistant output block не заявлен |
+
+Примечания по OpenAI-compatible внутри этого файла:
+- Для `openai/openrouter/deepseek/grok` в рамках текущей ручки `chat/completions` считаем статус `Нет`.
+- Если у конкретного провайдера есть отдельная image-ручка, это вне данного скоупа.
