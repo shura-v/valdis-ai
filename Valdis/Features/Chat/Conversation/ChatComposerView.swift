@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import UniformTypeIdentifiers
 #if os(iOS)
 import UIKit
 #endif
@@ -39,6 +40,7 @@ struct ChatComposerView: View {
     var onAttachFileTap: () -> Void = {}
     var onRemoveAttachmentTap: (UUID) -> Void = { _ in }
     var onPasteAttachments: ([NSItemProvider]) -> Void = { _ in }
+    var onDropAttachments: ([NSItemProvider]) -> Bool = { _ in false }
 
     @FocusState private var isFocused: Bool
     private let audioIcon = "waveform"
@@ -120,6 +122,9 @@ struct ChatComposerView: View {
         #endif
         .frame(maxWidth: AppStyles.mainContainerMaxWidth)
         .appGlassEffect(in: .rect(cornerRadius: 20))
+        .onDrop(of: Self.supportedDropTypeIdentifiers, isTargeted: nil) { providers in
+            onDropAttachments(providers)
+        }
     }
 
     private var attachmentPreviews: some View {
@@ -183,6 +188,10 @@ struct ChatComposerView: View {
 
     private var shouldShowSend: Bool {
         isAudioRecording && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+    }
+
+    private static var supportedDropTypeIdentifiers: [String] {
+        [UTType.image.identifier, UTType.fileURL.identifier]
     }
 }
 
