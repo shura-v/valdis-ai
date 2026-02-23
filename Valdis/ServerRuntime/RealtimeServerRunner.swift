@@ -2,7 +2,6 @@
 //  RealtimeServerRunner.swift
 //  Valdis
 //
-//  Created by OpenAI on 2025-10-27.
 //
 
 import ComposableArchitecture

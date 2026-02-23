@@ -1,6 +1,6 @@
 # Images inference
 
-Статус: активный план (отдельно от intake/preview задачи).
+Статус: завершено.
 
 ## Scope and intent
 
@@ -166,6 +166,7 @@ Sync transaction + inference gate (server-backed):
 - Если во время run в БД появились новые локальные записи, после завершения run выполняем replay (новый прогон) и только затем допускаем `response.create`.
 - В рамках однопользовательского сценария не вводим дополнительные user-identity проверки; важен только порядок событий и завершение транзакции.
 - UX-индикатор: пока на Mac активна server sync-транзакция, в верхнем toolbar слева показываем `circular ProgressView` на основном экране чата (detail/main surface), не в sidebar toolbar.
+- [x] Добавить отдельный toolbar sync-индикатор (`circular ProgressView`) на main/detail chat surface (левый toolbar), не в sidebar.
 
 Lifecycle precedence over sync:
 - `ConversationDeleted` для target conversation имеет высший приоритет:

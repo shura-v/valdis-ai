@@ -2,7 +2,6 @@
 //  ServerBackedSetupView.swift
 //  Valdis
 //
-//  Created by OpenAI Assistant on 2025.
 //
 
 import ComposableArchitecture

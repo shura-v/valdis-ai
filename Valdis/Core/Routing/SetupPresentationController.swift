@@ -2,7 +2,6 @@
 //  SetupPresentationController.swift
 //  Valdis
 //
-//  Created by OpenAI Assistant on 2025-10-??.
 //
 
 import SwiftUI

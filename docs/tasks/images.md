@@ -161,7 +161,7 @@
 
 ### Phase 7 — Inference and server-backed parity
 
-- [ ] См. `docs/tasks/images-inference.md` (отдельный план по inference, server-backed parity и sync).
+- [x] См. `docs/tasks/images-inference.md` (отдельный план по inference, server-backed parity и sync).
 
 ### Phase 8 — Input extensions
 

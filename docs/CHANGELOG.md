@@ -1,3 +1,12 @@
+## 2026-02-23 11:11 – Toolbar spinner for sync and reconnect
+- Added a left navigation toolbar spinner on chat main/detail surface that now covers both server sync in-flight state and reconnect state.
+- Removed reconnect spinner rendering from `HealthCheckButton`; health-check button now always keeps the stethoscope icon.
+- Added and checked a dedicated UX checkbox for the toolbar sync indicator in `docs/tasks/images-inference.md`.
+
+## 2026-02-23 00:46 – Images Phase 7 status sync
+- Marked Phase 7 (`Inference and server-backed parity`) as completed in `docs/tasks/images.md`.
+- Updated `docs/tasks/images-inference.md` status to `завершено` to reflect completed checklist.
+
 ## 2026-02-23 00:40 – Split ServerBackedMessageFacet tests by scope
 - Split `ServerBackedMessageFacetTests.swift` into focused files: `+Submission`, `+PromotionAndAttachments`, `+FailuresAndEvents`, and extracted shared fixtures/recorders into `+Support`.
 - Renamed local support helpers with `ServerBackedFacet...` prefix to avoid cross-suite symbol collisions in the test target.

@@ -2,7 +2,6 @@
 //  OutputTokensControl.swift
 //  Valdis
 //
-//  Created by OpenAI Assistant on 2026-01-08.
 //
 
 import SwiftUI
