@@ -1,3 +1,9 @@
+## 2026-02-23 16:06 – Composer paste flow and fixed payload limits
+- Implemented macOS composer paste intake for images/files through the shared attachment pipeline, including focus/submit/reset/autogrow parity fixes in the text editor bridge.
+- Fixed paste ingestion regressions: concrete pasted image types are now handled, non-image file URLs are filtered early, and intake short-circuits when attachment capacity is exhausted.
+- Removed user-configurable realtime payload limit from server-backed setup/domain wiring and UI, switching to app-level limits from `AppEnvironment`.
+- Set network payload limits to `16 MB` for client WS/REST and `20 MB` for local Vapor server endpoints; composer text limit is now `64_000` characters.
+
 ## 2026-02-23 11:11 – Toolbar spinner for sync and reconnect
 - Added a left navigation toolbar spinner on chat main/detail surface that now covers both server sync in-flight state and reconnect state.
 - Removed reconnect spinner rendering from `HealthCheckButton`; health-check button now always keeps the stethoscope icon.

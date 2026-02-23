@@ -366,6 +366,31 @@ extension ChatRootFeature {
                         urls,
                         conversationId: state.draftSession.activeConversationId
                     )
+                case let .ingestPastedItems(jobId, items, skippedCount):
+                    guard items.isEmpty == false else {
+                        guard skippedCount > 0 else { return .none }
+                        Self.logger.warning(
+                            "Attachment intake skipped items; presenting intake alert",
+                            metadata: [
+                                "source": .string("\(AttachmentIntakeReport.Source.paste)"),
+                                "hasAdded": .string("false"),
+                                "skippedCount": .stringConvertible(skippedCount)
+                            ]
+                        )
+                        return attachmentIntakeAlertEffect(source: .paste, hasAdded: false)
+                    }
+                    state.attachmentIntake.bindJobOwner(
+                        jobId,
+                        owner: .draft(state.draftSession.activeDraftKey),
+                        conversationIdAtStart: state.conversation.activeConversationId
+                    )
+                    return intakeImageDataEffect(
+                        jobId: jobId,
+                        items,
+                        source: .paste,
+                        conversationId: state.draftSession.activeConversationId,
+                        initialSkippedCount: skippedCount
+                    )
                 }
 
             case let ._attachmentIntakeCompleted(report):

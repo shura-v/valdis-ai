@@ -74,10 +74,10 @@ enum ProviderDefaults {
         enum ServerBacked {
             /// Общий дефолтный порт для локального или удалённого Realtime-сервера.
             static let defaultPort: Int = 11_303
-            static let maxPayloadSizeBytes: Int = 900 * 1024
+            static let maxPayloadSizeBytes: Int = AppEnvironment.shared.clientNetworkPayloadLimitBytes
             static let minPayloadSizeBytes: Int = 100 * 1024
             /// WebSocket frame ceiling used by the Vapor server.
-            static let websocketMaxFrameSizeBytes: Int = 950 * 1024
+            static let websocketMaxFrameSizeBytes: Int = AppEnvironment.shared.serverNetworkPayloadLimitBytes
         }
 
         /// Conservative prompt token cap to use across providers (driven by Apple limits).

@@ -35,6 +35,7 @@ struct ChatComposerView: View {
     var onGalleryTap: () -> Void = {}
     var onAttachFileTap: () -> Void = {}
     var onRemoveAttachmentTap: (UUID) -> Void = { _ in }
+    var onPasteAttachments: ([NSItemProvider]) -> Void = { _ in }
 
     @FocusState private var isFocused: Bool
     private let audioIcon = "waveform"
@@ -72,29 +73,29 @@ struct ChatComposerView: View {
     }
 
     private var content: some View {
-        #if os(macOS)
-            let spacing: CGFloat = 4
-        #else
-            let spacing: CGFloat = 0
-        #endif
+        return VStack(spacing: 8) {
+            VStack(spacing: 12) {
+                if attachmentPreviewItems.isEmpty == false {
+                    attachmentPreviews
+                        .padding(.top, 2)
+                }
 
-        return VStack(spacing: spacing) {
-            if attachmentPreviewItems.isEmpty == false {
-                attachmentPreviews
+                MultilineTextInput(
+                    text: $text,
+                    focusBinding: $isFocused,
+                    onSend: sendTapped,
+                    onEscape: escapeTapped,
+                    onPasteAttachments: onPasteAttachments
+                )
+                .disabled(isDraftMutationLocked)
+                .onChange(of: isEditing) { _, newValue in
+                    guard newValue else { return }
+                    isFocused = true
+                }
             }
-
-            MultilineTextInput(
-                text: $text,
-                focusBinding: $isFocused,
-                onSend: sendTapped,
-                onEscape: escapeTapped
-            )
-            .disabled(isDraftMutationLocked)
-            .onChange(of: isEditing) { _, newValue in
-                guard newValue else { return }
-                isFocused = true
-            }
-            .padding(.top, 4)
+            .padding(.leading, 16)
+            .padding(.trailing, 12)
+            .padding(.top, 14)
 
             HStack(alignment: .bottom, spacing: 8) {
                 secondaryActions
@@ -102,17 +103,14 @@ struct ChatComposerView: View {
                 mainActions
             }
             .animation(.spring(response: 0.35, dampingFraction: 0.8), value: shouldShowSend)
+            .padding(.horizontal, 12)
+            .padding(.bottom, 12)
         }
-        #if os(macOS)
-            .padding(.top, 8)
-        #else
+        #if os(iOS)
             .ignoresSafeArea(edges: .bottom)
         #endif
-        .padding(.horizontal, 10)
-        .padding(.bottom, 10)
         .frame(maxWidth: AppStyles.mainContainerMaxWidth)
         .appGlassEffect(in: .rect(cornerRadius: 20))
-
     }
 
     private var attachmentPreviews: some View {
@@ -129,7 +127,7 @@ struct ChatComposerView: View {
     }
 
     private var secondaryActions: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 4) {
             if shouldShowAttachmentButtons {
                 #if os(iOS)
                     cameraButton
@@ -142,6 +140,7 @@ struct ChatComposerView: View {
                     Text("This model may not support image attachments.")
                     Text("Check the model details on the provider side before sending images.")
                 }
+                .padding(.leading, 6)
             }
             if shouldShowAttachmentIntakeProgress {
                 ProgressView()

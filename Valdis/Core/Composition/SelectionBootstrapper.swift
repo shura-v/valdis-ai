@@ -57,10 +57,7 @@ actor SelectionBootstrapper {
                 _ = await storage.providerInstances.create(
                     capability: .llm,
                     providerKind: .serverBacked,
-                    baseURL: "",
-                    params: ProviderInstanceParams(
-                        realtimePayloadLimitBytes: ProviderDefaults.LLM.ServerBacked.maxPayloadSizeBytes
-                    )
+                    baseURL: ""
                 )
             case .openAICompatible:
                 // handled below per-kind seeds
