@@ -1,12 +1,13 @@
 # Images support
 
-Статус: активная задача (единый источник истины).
+Статус: активная задача (основной источник по intake/lifecycle; связанные части вынесены в отдельные docs/tasks файлы).
 
 ## Scope and intent
 
-- Этот файл полностью заменяет и устаревший план, и промежуточный `imagesv2`.
+- Этот файл покрывает intake/lifecycle/preview и общий images-контракт.
+- Inference/server-backed parity описаны отдельно в `docs/tasks/done/images-inference.md`.
+- Draft-focused контекст и миграционные заметки — в `docs/tasks/done/images-drafts.md`.
 - Цель: единая, непротиворечивая модель вложений для draft/edit/send/promotion.
-- Никаких параллельных task-doc по этой теме.
 
 ## Core decisions (фиксировано)
 
@@ -161,7 +162,7 @@
 
 ### Phase 7 — Inference and server-backed parity
 
-- [x] См. `docs/tasks/images-inference.md` (отдельный план по inference, server-backed parity и sync).
+- [x] См. `docs/tasks/done/images-inference.md` (отдельный план по inference, server-backed parity и sync).
 
 ### Phase 8 — Input extensions
 
@@ -172,14 +173,14 @@
 
 ### Phase 9 — Final hardening
 
-- [ ] Полный `make test`.
-- [ ] Доп. тесты на cleanup/orphan scenarios.
-- [ ] Доп. тесты на deterministic item-status + computed overall.
+- [x] Полный `make test`.
+- [x] Доп. тесты на cleanup/orphan scenarios (покрыто существующими тестами `ChatRootFeatureDraftSessionTests`).
+- [x] Доп. тесты на deterministic item-status + computed overall (N/A в текущем контракте: `AttachmentRef.UIStatus` содержит только `.ready`).
 
 ## Acceptance criteria
 
-- В `Attachment` нет ownership-полей.
+- В `Attachment` нет ownership-полей уровня message/session (`messageId`, `ownerKind` и т.п.); `conversationId` допустим и используется как conversation-привязка.
 - Единственный механизм смены owner-контекста: перенос `attachmentIds` между Draft/Message.
 - Нет auto-cleanup на fail-path.
-- Удаление файлов происходит только по lifecycle-событиям из этого документа.
-- Этот файл (`docs/tasks/images.md`) — единственный task-source по images.
+- Удаление файлов происходит только по lifecycle-событиям из этого документа, включая cleanup overflow при clamp intake.
+- Task-source разделён по подпотокам: `docs/tasks/done/images.md` (intake/lifecycle), `docs/tasks/done/images-inference.md` (inference/server-backed parity), `docs/tasks/done/images-drafts.md` (draft-focused контекст).

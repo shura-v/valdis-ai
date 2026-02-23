@@ -5,7 +5,7 @@
 ## Scope and intent
 
 - Этот файл фиксирует отдельный план для image inference + server-backed parity + iOS↔macOS file sync.
-- Текущий `docs/tasks/images.md` остаётся источником правды по intake/preview/lifecycle.
+- Текущий `docs/tasks/done/images.md` остаётся источником правды по intake/preview/lifecycle.
 - В этом файле описан и подготовительный UI-шаг (Phase 0), и дальнейший inference/sync контракт.
 - Транспортный инвариант для этой задачи: realtime события остаются в WebSocket (`/api/v1/realtime`), передача image binary для inference идёт через отдельные Vapor REST routes (`/api/v1/...`), без binary payload в WS.
 
