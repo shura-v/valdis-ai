@@ -1,3 +1,6 @@
+## 2026-02-23 18:07 – Archive completed task docs
+- Moved completed task documents into `docs/tasks/done`: `images.md`, `images-drafts.md`, `images-inference.md`, `tempmessage-removal.md`, `wire-audio-suppression.md`.
+
 ## 2026-02-23 18:06 – Images Phase 9 final hardening closure
 - Ran full `make test` for the images task scope and resolved two stale test expectations (`ChatRootFeatureDraftSessionTests+EditingFlow`, `ServerBackedWebSocketConnectionChunkingTests`) so the suite is green.
 - Completed and checked Phase 9 items in `docs/tasks/images.md`, documenting that cleanup/orphan coverage is already provided by existing `ChatRootFeatureDraftSessionTests`.
