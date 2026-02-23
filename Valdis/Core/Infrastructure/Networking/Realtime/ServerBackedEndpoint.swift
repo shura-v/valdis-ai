@@ -2,7 +2,6 @@
 //  ServerBackedEndpoint.swift
 //  Valdis
 //
-//  Created by OpenAI Assistant on 2025-10-19.
 //
 
 import Foundation

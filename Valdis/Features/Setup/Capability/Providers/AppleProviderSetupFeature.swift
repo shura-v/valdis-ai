@@ -2,7 +2,6 @@
 //  AppleProviderSetupFeature.swift
 //  Valdis
 //
-//  Created by OpenAI Assistant on 2025-10-30.
 //
 
 import ComposableArchitecture

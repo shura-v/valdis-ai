@@ -154,6 +154,19 @@ struct MainView: View {
 
     private var toolbar: some ToolbarContent {
         Group {
+            ToolbarItem(placement: .navigation) {
+                if shouldShowNavigationSpinner {
+                    ProgressView()
+                        .progressViewStyle(.circular)
+                        #if os(macOS)
+                            .controlSize(.small)
+                            .padding(.horizontal, 12)
+                        #endif
+                        .accessibilityLabel("Sync or reconnect in progress")
+                        .help("Sync or reconnect in progress")
+                }
+            }
+
             #if os(iOS)
                 ToolbarItemGroup(placement: .navigationBarLeading) {
                     if horizontalSizeClass == .compact {
@@ -171,8 +184,7 @@ struct MainView: View {
             ToolbarItemGroup(placement: .automatic) {
                 ChatSurfaceToggleButton(surface: chatSurfaceBinding)
                 HealthCheckButton(
-                    action: { store.send(.setHealthCheckPresented(true)) },
-                    showsReconnectBadge: shouldShowHealthSpinner
+                    action: { store.send(.setHealthCheckPresented(true)) }
                 )
                 #if os(macOS)
                     SettingsLink {
@@ -218,6 +230,17 @@ struct MainView: View {
 
     private var shouldShowHealthSpinner: Bool {
         llmSessionState?.phase != .connected
+    }
+
+    private var shouldShowServerSyncIndicator: Bool {
+        chatRootStore.withState { state in
+            guard state.conversation.historyPhase == .syncing else { return false }
+            return state.conversation.provider?.conversationAuthority.isServerBacked == true
+        }
+    }
+
+    private var shouldShowNavigationSpinner: Bool {
+        shouldShowServerSyncIndicator || shouldShowHealthSpinner
     }
 
     private var hasSetupIssues: Bool {
