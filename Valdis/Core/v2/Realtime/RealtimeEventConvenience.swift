@@ -43,6 +43,7 @@ extension ConversationItemAddedEvent {
         role: MessageRole,
         kind: MessageKind = .chat,
         text: String,
+        attachmentIDs: [UUID] = [],
         createdAt: Date,
         updatedAt: Date,
         isDeleted: Bool = false
@@ -57,6 +58,7 @@ extension ConversationItemAddedEvent {
                 role: role,
                 kind: kind,
                 text: text,
+                attachment_ids: attachmentIDs,
                 created_at: ISO8601DateNormalizer.normalized(createdAt),
                 updated_at: ISO8601DateNormalizer.normalized(updatedAt)
             )
