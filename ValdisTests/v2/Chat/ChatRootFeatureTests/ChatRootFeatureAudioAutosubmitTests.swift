@@ -12,7 +12,6 @@ final class ChatRootFeatureAudioAutosubmitTests: XCTestCase {
             owner: .draft(.newConversation),
             conversationIdAtStart: nil,
             phase: .running,
-            source: .gallery,
             error: ""
         )
 
@@ -45,7 +44,6 @@ final class ChatRootFeatureAudioAutosubmitTests: XCTestCase {
             owner: .draft(.newConversation),
             conversationIdAtStart: nil,
             phase: .running,
-            source: .gallery,
             error: ""
         )
 
@@ -55,7 +53,6 @@ final class ChatRootFeatureAudioAutosubmitTests: XCTestCase {
         await store.send(
             ._attachmentIntakeCompleted(
                 .init(
-                    source: .gallery,
                     added: [],
                     skippedCount: 0,
                     jobId: jobID
@@ -85,7 +82,6 @@ final class ChatRootFeatureAudioAutosubmitTests: XCTestCase {
             owner: .draft(.newConversation),
             conversationIdAtStart: nil,
             phase: .running,
-            source: .gallery,
             error: ""
         )
 
@@ -95,7 +91,6 @@ final class ChatRootFeatureAudioAutosubmitTests: XCTestCase {
         await store.send(
             ._attachmentIntakeCompleted(
                 .init(
-                    source: .gallery,
                     added: [],
                     skippedCount: 0,
                     jobId: jobID
@@ -117,7 +112,6 @@ final class ChatRootFeatureAudioAutosubmitTests: XCTestCase {
             owner: .draft(.newConversation),
             conversationIdAtStart: nil,
             phase: .running,
-            source: .gallery,
             error: ""
         )
         let store = makeChatRootFeatureTestStore(initialState: initialState)
