@@ -84,9 +84,20 @@ struct ChatMessageRowView: View {
     private var messageContent: some View {
         switch message.role {
         case .assistant:
-            MarkdownText(message.text)
+            if attachmentPreviewItems.isEmpty == false {
+                AttachmentStripView(
+                    items: attachmentPreviewItems,
+                    layout: .wrapped
+                )
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .fixedSize(horizontal: false, vertical: true)
+                .padding(.bottom, message.text.isEmpty == false ? 4 : 0)
+            }
+
+            if message.text.isEmpty == false {
+                MarkdownText(message.text)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         case .user:
             if attachmentPreviewItems.isEmpty == false {
                 HStack(spacing: 0) {
