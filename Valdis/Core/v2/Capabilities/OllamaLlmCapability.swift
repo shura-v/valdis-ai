@@ -75,20 +75,6 @@ final actor OllamaLlmCapability: LlmCapability {
         let capabilities: [String]?
     }
 
-    private struct ChatResponse: Decodable, Sendable {
-        struct Message: Decodable, Sendable {
-            let content: String
-        }
-
-        let message: Message
-        let evalCount: Int?
-
-        private enum CodingKeys: String, CodingKey {
-            case message
-            case evalCount = "eval_count"
-        }
-    }
-
     private struct ChatOptions: Encodable, Sendable {
         let num_keep: Int?
         let num_predict: Int?
@@ -126,6 +112,7 @@ final actor OllamaLlmCapability: LlmCapability {
     private let uuidProvider: @Sendable () -> UUID
     private let logger = Logger(label: "Capabilities.OllamaLlmCapability")
     private let promptBuilder: OllamaPromptBuilder
+    private let storageAttachments: StorageAttachmentsClient
     private let attachmentBinaryResolver: AttachmentBinaryResolver
     private let attachmentPayloadEncoders: AttachmentPayloadEncoders
 
@@ -141,6 +128,7 @@ final actor OllamaLlmCapability: LlmCapability {
         dateProvider: @escaping @Sendable () -> Date = Date.init,
         uuidProvider: @escaping @Sendable () -> UUID = UUID.init,
         promptBuilder: OllamaPromptBuilder = .init(),
+        storageAttachments: StorageAttachmentsClient = .unimplemented,
         attachmentBinaryResolver: AttachmentBinaryResolver = .noop,
         attachmentPayloadEncoders: AttachmentPayloadEncoders = .localLlmDefaults
     ) {
@@ -150,6 +138,7 @@ final actor OllamaLlmCapability: LlmCapability {
         self.dateProvider = dateProvider
         self.uuidProvider = uuidProvider
         self.promptBuilder = promptBuilder
+        self.storageAttachments = storageAttachments
         self.attachmentBinaryResolver = attachmentBinaryResolver
         self.attachmentPayloadEncoders = attachmentPayloadEncoders
     }
@@ -361,6 +350,7 @@ private extension OllamaLlmCapability {
         let dateProvider = dateProvider
         let uuidProvider = uuidProvider
         let logger = logger
+        let storageAttachments = storageAttachments
         let nextSequence: @Sendable (UUID) async -> Int = { [self] conversationID in
             await self.nextSequence(for: conversationID)
         }
@@ -466,15 +456,26 @@ private extension OllamaLlmCapability {
 
                     try Task.checkCancellation()
 
-                    let decoded = try JSONDecoder().decode(ChatResponse.self, from: data)
+                    let decoded = try JSONDecoder().decode(OllamaChatResponse.self, from: data)
+                    let outputAttachmentIDs = try await Self.persistOutputImages(
+                        decoded.message.images,
+                        conversationID: request.conversationID,
+                        createdAt: dateProvider(),
+                        idProvider: uuidProvider,
+                        storageAttachments: storageAttachments
+                    )
                     let tokenCount = decoded.evalCount ?? 0
                     logger.info(
                         "Completion finished",
                         metadata: requestContext.metadata([
-                            "tokenCount": MetadataValue.stringConvertible(tokenCount)
+                            "tokenCount": MetadataValue.stringConvertible(tokenCount),
+                            "outputImageCount": MetadataValue.stringConvertible(outputAttachmentIDs.count)
                         ])
                     )
-                    return decoded.message.content
+                    return LlmResponseEventStreamBuilder.ResponsePayload(
+                        text: decoded.message.content,
+                        attachmentIDs: outputAttachmentIDs
+                    )
                 } catch {
                     if error is CancellationError {
                         throw error
@@ -666,7 +667,7 @@ extension OllamaLlmCapability: SummarizingLlmCapability {
             throw ProviderError.operationFailed(message)
         }
 
-        let decoded = try JSONDecoder().decode(ChatResponse.self, from: data)
+        let decoded = try JSONDecoder().decode(OllamaChatResponse.self, from: data)
         let content = decoded.message.content.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines)
         guard content.isEmpty == false else {
             throw ProviderError.operationFailed("Ollama summary returned empty content")

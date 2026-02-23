@@ -20,6 +20,7 @@ extension LlmCapabilityFactory {
     static func ollamaHTTP(
         keychain: KeychainClient = .live,
         networkClient: OllamaLlmCapability.NetworkClient = .live(),
+        storageAttachments: StorageAttachmentsClient = .unimplemented,
         dateProvider: @escaping @Sendable () -> Date = Date.init,
         uuidProvider: @escaping @Sendable () -> UUID = UUID.init,
         attachmentBinaryResolver: AttachmentBinaryResolver = .noop,
@@ -41,6 +42,7 @@ extension LlmCapabilityFactory {
                 networkClient: networkClient,
                 dateProvider: dateProvider,
                 uuidProvider: uuidProvider,
+                storageAttachments: storageAttachments,
                 attachmentBinaryResolver: attachmentBinaryResolver,
                 attachmentPayloadEncoders: attachmentPayloadEncoders
             )
@@ -51,6 +53,7 @@ extension LlmCapabilityFactory {
     static func live(
         keychain: KeychainClient = .live,
         networkClient: OllamaLlmCapability.NetworkClient = .live(),
+        storageAttachments: StorageAttachmentsClient = .unimplemented,
         conversations: ConversationsClient,
         transportFactory: TransportFactory = TransportFactory(),
         policy: SessionPolicy = SessionPolicy(),
@@ -64,6 +67,7 @@ extension LlmCapabilityFactory {
         let ollamaHTTPFactory = Self.ollamaHTTP(
             keychain: keychain,
             networkClient: networkClient,
+            storageAttachments: storageAttachments,
             dateProvider: dateProvider,
             uuidProvider: uuidProvider,
             attachmentBinaryResolver: attachmentBinaryResolver,

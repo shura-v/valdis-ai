@@ -152,6 +152,7 @@ struct RealValdisApp: App {
             let runtimeStore = ConversationRuntimeStore()
 
             let llmCapabilityFactory = LlmCapabilityFactory.live(
+                storageAttachments: storageClient.attachments,
                 conversations: ConversationsClient.live(storageClient: storageClient),
                 transportFactory: transportFactory,
                 appleLanguageResolver: languageResolver,
