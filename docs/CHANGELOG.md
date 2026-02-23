@@ -1,3 +1,7 @@
+## 2026-02-23 18:26 – About direct-download detection without StoreKit sign-in
+- Removed StoreKit `AppTransaction.shared` usage from macOS About distribution detection to prevent Apple Account sign-in prompts when opening About in direct-download builds.
+- Switched About distribution classification to local receipt-file presence check (`sandboxReceipt` / existing receipt / no receipt) with no StoreKit network/account interaction.
+
 ## 2026-02-23 18:07 – Archive completed task docs
 - Moved completed task documents into `docs/tasks/done`: `images.md`, `images-drafts.md`, `images-inference.md`, `tempmessage-removal.md`, `wire-audio-suppression.md`.
 
