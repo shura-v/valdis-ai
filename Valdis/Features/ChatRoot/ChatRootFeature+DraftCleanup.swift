@@ -29,6 +29,16 @@ extension ChatRootFeature {
         return attachmentAlertEffect(error)
     }
 
+    func attachmentUnsupportedByModelAlertEffect() -> Effect<Action> {
+        let error = AppError(
+            code: .attachment(.modelDoesNotSupportAttachments),
+            context: nil,
+            details: nil,
+            underlying: nil
+        )
+        return attachmentAlertEffect(error)
+    }
+
     func attachmentIntakeAlertEffect(
         source: AttachmentIntakeReport.Source,
         hasAdded: Bool
@@ -36,7 +46,7 @@ extension ChatRootFeature {
         let code: AppErrorCode = switch source {
         case .gallery:
             .attachment(hasAdded ? .galleryItemsSkipped : .noValidGalleryItems)
-        case .fileImporter, .paste:
+        case .fileImporter, .paste, .dragAndDrop:
             .attachment(hasAdded ? .fileItemsSkipped : .noValidFileItems)
         case .camera:
             .attachment(.cameraProcessingFailed)

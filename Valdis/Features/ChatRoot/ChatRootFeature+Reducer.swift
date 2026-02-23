@@ -391,7 +391,35 @@ extension ChatRootFeature {
                         conversationId: state.draftSession.activeConversationId,
                         initialSkippedCount: skippedCount
                     )
+                case let .ingestDroppedItems(jobId, items, skippedCount):
+                    guard items.isEmpty == false else {
+                        guard skippedCount > 0 else { return .none }
+                        Self.logger.warning(
+                            "Attachment intake skipped items; presenting intake alert",
+                            metadata: [
+                                "source": .string("\(AttachmentIntakeReport.Source.dragAndDrop)"),
+                                "hasAdded": .string("false"),
+                                "skippedCount": .stringConvertible(skippedCount)
+                            ]
+                        )
+                        return attachmentIntakeAlertEffect(source: .dragAndDrop, hasAdded: false)
+                    }
+                    state.attachmentIntake.bindJobOwner(
+                        jobId,
+                        owner: .draft(state.draftSession.activeDraftKey),
+                        conversationIdAtStart: state.conversation.activeConversationId
+                    )
+                    return intakeImageDataEffect(
+                        jobId: jobId,
+                        items,
+                        source: .dragAndDrop,
+                        conversationId: state.draftSession.activeConversationId,
+                        initialSkippedCount: skippedCount
+                    )
                 }
+
+            case .attachmentIntake(.inputUnsupportedByModel):
+                return attachmentUnsupportedByModelAlertEffect()
 
             case let ._attachmentIntakeCompleted(report):
                 let job = state.attachmentIntake.finishJob(report.jobId)

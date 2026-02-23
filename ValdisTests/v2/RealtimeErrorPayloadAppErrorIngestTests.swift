@@ -5,6 +5,10 @@ import XCTest
 final class RealtimeErrorPayloadAppErrorIngestTests: XCTestCase {
     func testAppErrorCodeRestoresFromStableCode() {
         XCTAssertEqual(AppErrorCode(stableCode: "attachment.corruptImageInput"), .attachment(.corruptImageInput))
+        XCTAssertEqual(
+            AppErrorCode(stableCode: "attachment.modelDoesNotSupportAttachments"),
+            .attachment(.modelDoesNotSupportAttachments)
+        )
         XCTAssertEqual(AppErrorCode(stableCode: "realtime.connectionRefused"), .realtime(.connectionRefused))
         XCTAssertEqual(AppErrorCode(stableCode: "unknown"), .unknown)
         XCTAssertNil(AppErrorCode(stableCode: "attachment.not_existing"))

@@ -1,3 +1,9 @@
+## 2026-02-23 17:30 – Images Phase 8 drag-and-drop and unsupported-model alert
+- Added composer drag-and-drop attachment intake (macOS and iPad via SwiftUI drop handling) and routed dropped providers through the existing attachment intake flow.
+- Unified provider-based intake handling for paste/drop in `ChatComposerTCARenderer`, preserving limits, skipped-item reporting, and existing draft mutation guards.
+- Added a dedicated `AppErrorCode` for models that do not support image attachments and now show an explicit alert when users try `Copy/Paste` or drag-and-drop in that state.
+- Extended attachment intake reducers/reports/tests with `dragAndDrop` source and delegate paths, and updated `docs/tasks/images.md` Phase 8 checkboxes.
+
 ## 2026-02-23 17:05 – Loop-back runtime-id task decomposition
 - Added a new task document `docs/tasks/loopback-runtime-id.md` to migrate loop-back protection from setup-time heuristics to websocket runtime-id handshake validation.
 - Captured phased checklist for runtime id contract, server-side reject behavior with `AppError`, client wiring, legacy guard removal, and test coverage.

@@ -43,6 +43,7 @@ extension ChatRootFeature {
                     case camera(Data)
                     case fileURLs([URL])
                     case paste([Data], skippedCount: Int)
+                    case dragAndDrop([Data], skippedCount: Int)
                 }
 
                 var payload: Payload
@@ -56,6 +57,7 @@ extension ChatRootFeature {
             case setGalleryPickerPresented(Bool)
             case setFileImporterPresented(Bool)
             case requestIngest(IngestRequest)
+            case inputUnsupportedByModel
             case delegate(DelegateAction)
         }
 
@@ -65,6 +67,7 @@ extension ChatRootFeature {
             case ingestCameraCapture(UUID, Data)
             case ingestFileURLs(UUID, [URL])
             case ingestPastedItems(UUID, [Data], skippedCount: Int)
+            case ingestDroppedItems(UUID, [Data], skippedCount: Int)
         }
 
         @Dependency(\.uuid) var uuid
@@ -202,7 +205,33 @@ extension ChatRootFeature {
                             .delegate(.ingestPastedItems(jobId, accepted, skippedCount: skippedCount))
                         )
                         return .merge(limitEffect, ingestEffect)
+
+                    case let .dragAndDrop(items, skippedCount):
+                        let accepted = Array(items.prefix(availableSlots))
+                        let dropped = max(0, items.count - accepted.count)
+                        let limitEffect: Effect<Action> = dropped > 0 ? .send(.delegate(.limitExceeded)) : .none
+                        guard accepted.isEmpty == false else {
+                            let dropEffect: Effect<Action> = .send(
+                                .delegate(.ingestDroppedItems(uuid.next(), [], skippedCount: skippedCount))
+                            )
+                            return .merge(limitEffect, dropEffect)
+                        }
+                        let jobId = uuid.next()
+                        state.jobs[jobId] = .init(
+                            owner: .draft(.newConversation),
+                            conversationIdAtStart: nil,
+                            phase: .running,
+                            source: .dragAndDrop,
+                            error: ""
+                        )
+                        let ingestEffect: Effect<Action> = .send(
+                            .delegate(.ingestDroppedItems(jobId, accepted, skippedCount: skippedCount))
+                        )
+                        return .merge(limitEffect, ingestEffect)
                     }
+
+                case .inputUnsupportedByModel:
+                    return .none
 
                 case .delegate:
                     return .none
