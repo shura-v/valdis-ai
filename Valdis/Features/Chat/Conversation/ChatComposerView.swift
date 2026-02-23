@@ -1,5 +1,8 @@
 import Foundation
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
 struct ChatComposerView: View {
     enum AttachmentActionsPolicy: Equatable {
@@ -56,6 +59,12 @@ struct ChatComposerView: View {
     private func sendTapped() {
         #if os(iOS)
             isFocused = false
+            UIApplication.shared.sendAction(
+                #selector(UIResponder.resignFirstResponder),
+                to: nil,
+                from: nil,
+                for: nil
+            )
         #endif
         onSend()
     }

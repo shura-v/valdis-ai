@@ -1,3 +1,12 @@
+## 2026-02-23 16:58 – iOS composer paste bridge and focus sync fixes
+- Added a dedicated iOS composer `UITextView` bridge to support image/file paste intake via the shared attachment pipeline.
+- Fixed iOS composer focus synchronization for send-driven dismiss and representable reuse:
+  - explicit responder dismissal on send,
+  - reliable `true -> false` first-responder transition handling,
+  - coordinator parent refresh in `updateUIView` to prevent stale binding writes after view reuse.
+- Updated About distribution detection on macOS to use `StoreKit.AppTransaction` (no receipt API), while preserving direct-download behavior by falling back to `direct` when verification is unavailable.
+- Aligned `AGENTS.md` platform baseline sections to `macOS 15+ / iOS 18+`.
+
 ## 2026-02-23 16:06 – Composer paste flow and fixed payload limits
 - Implemented macOS composer paste intake for images/files through the shared attachment pipeline, including focus/submit/reset/autogrow parity fixes in the text editor bridge.
 - Fixed paste ingestion regressions: concrete pasted image types are now handled, non-image file URLs are filtered early, and intake short-circuits when attachment capacity is exhausted.
