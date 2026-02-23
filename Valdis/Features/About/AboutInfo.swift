@@ -5,6 +5,7 @@
 //  Created by super on 17.01.2026.
 //
 import Foundation
+import StoreKit
 import SwiftUI
 
 
@@ -125,16 +126,28 @@ private enum AppDistribution {
     #if os(macOS)
         @MainActor
         private static func resolveMacDistribution() async -> AppDistribution {
-            guard let receiptURL = Bundle.main.appStoreReceiptURL else {
+            do {
+                let verification = try await AppTransaction.shared
+                let transaction: AppTransaction
+                switch verification {
+                case .verified(let value):
+                    transaction = value
+                case .unverified:
+                    return .direct
+                }
+                switch transaction.environment {
+                case .sandbox:
+                    return .sandbox
+                case .production:
+                    return .macAppStore
+                case .xcode:
+                    return .development
+                default:
+                    return .direct
+                }
+            } catch {
                 return .direct
             }
-            if !FileManager.default.fileExists(atPath: receiptURL.path) {
-                return .direct
-            }
-            if receiptURL.lastPathComponent == "sandboxReceipt" {
-                return .sandbox
-            }
-            return .macAppStore
         }
     #endif
 }

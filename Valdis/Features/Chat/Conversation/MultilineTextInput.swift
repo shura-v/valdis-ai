@@ -46,12 +46,15 @@ struct MultilineTextInput: View {
             )
             .frame(height: min(max(editorHeight, 36), maxEditorHeight))
         #else
-            let editor = TextEditor(text: textBinding)
-                .font(.system(size: AppFonts.conversation))
-                .lineSpacing(4)
-                .scrollContentBackground(.hidden)
-                .frame(minHeight: 36, maxHeight: maxEditorHeight)
-                .onSubmit { trySend() }
+            let editor = IOSComposerTextView(
+                text: textBinding,
+                contentHeight: $editorHeight,
+                minHeight: 36,
+                maxHeight: maxEditorHeight,
+                focusBinding: focusBinding,
+                onPasteAttachments: onPasteAttachments
+            )
+            .frame(height: min(max(editorHeight, 36), maxEditorHeight))
         #endif
 
         if clampLength {
@@ -64,34 +67,19 @@ struct MultilineTextInput: View {
                         }
                     }
             #else
-                if let focusBinding {
-                    editor
-                        .focused(focusBinding)
-                        .onChange(of: textBinding.wrappedValue) { _, newValue in
-                            let clamped = clampToEditorLimit(newValue)
-                            if clamped != newValue {
-                                textBinding.wrappedValue = clamped
-                            }
+                editor
+                    .onChange(of: textBinding.wrappedValue) { _, newValue in
+                        let clamped = clampToEditorLimit(newValue)
+                        if clamped != newValue {
+                            textBinding.wrappedValue = clamped
                         }
-                } else {
-                    editor
-                        .onChange(of: textBinding.wrappedValue) { _, newValue in
-                            let clamped = clampToEditorLimit(newValue)
-                            if clamped != newValue {
-                                textBinding.wrappedValue = clamped
-                            }
-                        }
-                }
+                    }
             #endif
         } else {
             #if os(macOS)
                 editor
             #else
-                if let focusBinding {
-                    editor.focused(focusBinding)
-                } else {
-                    editor
-                }
+                editor
             #endif
         }
     }
