@@ -13,6 +13,60 @@ extension OpenAICompatibleLlmCapability {
             return []
         }
     }
+
+    func supportByModelForProvider(
+        kind: String,
+        relaxedModels: [OpenAIModel]?
+    ) -> [String: LlmModelSupportSnapshot] {
+        guard kind == "openrouter", let relaxedModels else {
+            return [:]
+        }
+        var supportByModel: [String: LlmModelSupportSnapshot] = [:]
+        supportByModel.reserveCapacity(relaxedModels.count)
+        for model in relaxedModels {
+            guard let id = model.id ?? model.model else { continue }
+            let modalities = model.architecture?.inputModalities ?? []
+            logger.debug(
+                "openrouter model input modalities",
+                metadata: LogMetadataContext(snapshot: snapshot).metadata([
+                    "modelId": .string(id),
+                    "inputModalities": .string(modalities.joined(separator: ","))
+                ])
+            )
+            supportByModel[id] = openRouterModelSupportSnapshot(for: model)
+        }
+        return supportByModel
+    }
+
+    func openRouterModelSupportSnapshot(for model: OpenAIModel) -> LlmModelSupportSnapshot {
+        let modelID = model.id ?? model.model ?? "unknown"
+        guard let modalities = model.architecture?.inputModalities else {
+            logger.warning(
+                "openrouter model has no input_modalities",
+                metadata: LogMetadataContext(snapshot: snapshot).metadata([
+                    "modelId": .string(modelID)
+                ])
+            )
+            return .unknown
+        }
+        let normalized = Set(modalities.map { $0.lowercased() })
+        if normalized.isEmpty {
+            logger.warning(
+                "openrouter model input_modalities empty",
+                metadata: LogMetadataContext(snapshot: snapshot).metadata([
+                    "modelId": .string(modelID)
+                ])
+            )
+        }
+        let text: LlmModalitySupportState = normalized.contains("text") ? .supported : .unsupported
+        let hasImage = normalized.contains("image") || normalized.contains("vision")
+        let image: LlmModalitySupportState = hasImage ? .supported : .unsupported
+        return LlmModelSupportSnapshot(text: text, image: image, tools: .unknown)
+    }
+
+    func modelSupportSnapshot(for model: OpenAIModel) -> LlmModelSupportSnapshot {
+        openRouterModelSupportSnapshot(for: model)
+    }
 }
 
 struct OpenAICompatibleOpenRouterMiddleware: OpenAIMiddleware {
@@ -169,53 +223,6 @@ struct OpenAICompatibleOpenRouterMiddleware: OpenAIMiddleware {
         }
 
         return metadata
-    }
-
-    private func headerValue(_ name: String, in response: HTTPURLResponse) -> String? {
-        for (key, value) in response.allHeaderFields {
-            guard
-                let keyString = key as? String,
-                keyString.caseInsensitiveCompare(name) == .orderedSame
-            else { continue }
-            if let string = value as? String { return string }
-            return "\(value)"
-        }
-        return nil
-    }
-}
-
-struct OpenAICompatibleLMStudioMiddleware: OpenAIMiddleware {
-    let logger: Logger
-
-    func intercept(response: URLResponse?, request: URLRequest, data: Data?) -> (response: URLResponse?, data: Data?) {
-        guard
-            let data,
-            let url = request.url,
-            url.path.hasSuffix("/chat/completions")
-        else { return (response, data) }
-
-        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            return (response, data)
-        }
-
-        guard json["created"] == nil else {
-            return (response, data)
-        }
-
-        var metadata: Logger.Metadata = [
-            "provider": .string("LMStudio"),
-            "endpoint": .string(url.path),
-            "rawBody": .string(data.safeString)
-        ]
-        if let http = response as? HTTPURLResponse {
-            metadata["status"] = .stringConvertible(http.statusCode)
-            if let contentType = headerValue("Content-Type", in: http) {
-                metadata["contentType"] = .string(LogRedactor.truncate(contentType, maxLength: 200))
-            }
-        }
-
-        logger.error("openai_compatible_lmstudio_response_missing_created", metadata: metadata)
-        return (response, data)
     }
 
     private func headerValue(_ name: String, in response: HTTPURLResponse) -> String? {
