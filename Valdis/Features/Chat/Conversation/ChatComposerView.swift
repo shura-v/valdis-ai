@@ -1,8 +1,9 @@
 import Foundation
 import SwiftUI
 import UniformTypeIdentifiers
+
 #if os(iOS)
-import UIKit
+    import UIKit
 #endif
 
 struct ChatComposerView: View {
@@ -80,7 +81,11 @@ struct ChatComposerView: View {
     var body: some View {
         content
             .padding(.horizontal, 8)
-            .padding(.bottom, 8)
+            #if os(macOS)
+                .padding(.bottom, 8)
+            #else
+                .ignoresSafeArea(edges: .bottom)
+            #endif
     }
 
     private var content: some View {
@@ -117,9 +122,6 @@ struct ChatComposerView: View {
             .padding(.horizontal, 12)
             .padding(.bottom, 12)
         }
-        #if os(iOS)
-            .ignoresSafeArea(edges: .bottom)
-        #endif
         .frame(maxWidth: AppStyles.mainContainerMaxWidth)
         .appGlassEffect(in: .rect(cornerRadius: 20))
         .onDrop(of: Self.supportedDropTypeIdentifiers, isTargeted: nil) { providers in
