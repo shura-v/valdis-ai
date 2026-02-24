@@ -80,8 +80,15 @@ struct OpenAICompatibleSetupFeature {
             state = State()
             state.instanceId = payload.instanceId
             state.providerKind = payload.providerKind
-            state.openAICompatibleKind = payload.openAICompatibleKind.nonEmpty ?? "openai"
-            state.baseURL = payload.baseURL.nonEmpty ?? state.configBaseURL
+            let kind = payload.openAICompatibleKind.nonEmpty ?? "openai"
+            state.openAICompatibleKind = kind
+            if kind == "lmstudio" {
+                state.baseURL = Self.normalizeLMStudioBaseURL(
+                    payload.baseURL.nonEmpty ?? state.configBaseURL
+                )
+            } else {
+                state.baseURL = payload.baseURL.nonEmpty ?? state.configBaseURL
+            }
             state.keychainRef = payload.keychainRef
             state.hasStoredSecret = payload.hasStoredSecret
             state.maxPromptTokens = Self.sanitizeMaxPromptTokens(payload.maxPromptTokens)
@@ -120,7 +127,7 @@ struct OpenAICompatibleSetupFeature {
             }
             let normalizedBaseURL: String
             if kind == "lmstudio" {
-                normalizedBaseURL = state.baseURL.normalizedURL(defaultScheme: "http")
+                normalizedBaseURL = Self.normalizeLMStudioBaseURL(state.baseURL)
             } else {
                 normalizedBaseURL = state.configBaseURL.normalizedURL(defaultScheme: "https")
             }
@@ -314,5 +321,31 @@ struct OpenAICompatibleSetupFeature {
         let clamped = max(minTokens, min(value, maxTokens))
         let remainder = clamped % step
         return clamped - remainder
+    }
+
+    private static func normalizeLMStudioBaseURL(_ raw: String) -> String {
+        let fallback = ProviderDefaults.LLM.OpenAICompatible.lmStudioBaseURL
+            .normalizedURL(defaultScheme: "http")
+        let normalized = (raw.nonEmpty ?? fallback)
+            .normalizedURL(defaultScheme: "http")
+        guard
+            var components = URLComponents(string: normalized),
+            components.host?.isEmpty == false
+        else {
+            return fallback
+        }
+        components.query = nil
+        components.fragment = nil
+        var path = components.percentEncodedPath
+        while path.hasSuffix("/") && path.isEmpty == false {
+            path.removeLast()
+        }
+        if path.hasSuffix("/v1") {
+            path.removeLast(3)
+            components.percentEncodedPath = path
+        } else {
+            components.percentEncodedPath = path
+        }
+        return components.string ?? fallback
     }
 }

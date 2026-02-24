@@ -1,3 +1,10 @@
+## 2026-02-24 22:18 – LM Studio listing/setup hardening and provider-specific split
+- Switched LM Studio model inventory to native `/api/v1/models`, filtered to `type == "llm"`, and mapped `capabilities` to image/tools support.
+- Added robust LM Studio decoding for mixed payload shapes (including string `architecture`) plus targeted debug logging for raw models response and decode failures.
+- Introduced LM Studio-specific URL normalization flow: shared base strips only trailing `/v1` (including `/v1/`), then derives OpenAI-compatible (`.../v1`) and native listing (`.../api/v1/models`) endpoints.
+- Restored bearer authorization for LM Studio model-list requests when configured, fixing secured-instance inventory regressions.
+- Split provider-specific capability code into dedicated extensions (`+LMStudio`, `+OpenRouter`) and moved LM Studio setup tests into a dedicated test extension file.
+
 ## 2026-02-24 19:34 – Server-backed loopback endpoints use ws by default
 - Updated server-backed endpoint normalization to persist `ws://` for `localhost` and `127.0.0.1`, while keeping `wss://` as default for non-loopback hosts.
 - Added focused tests for scheme selection to cover localhost, loopback IPv4, and remote host inputs.
