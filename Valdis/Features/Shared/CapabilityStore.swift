@@ -184,7 +184,20 @@ private extension CapabilityStore {
             for await snapshots in stream {
                 guard Task.isCancelled == false else { break }
                 let sorted = snapshots.sorted {
-                    $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending
+                    if capability == .llm {
+                        if $0.kind == .serverBacked, $1.kind != .serverBacked {
+                            return true
+                        }
+                        if $0.kind != .serverBacked, $1.kind == .serverBacked {
+                            return false
+                        }
+                    }
+
+                    let nameOrder = $0.displayName.localizedCaseInsensitiveCompare($1.displayName)
+                    if nameOrder != .orderedSame {
+                        return nameOrder == .orderedAscending
+                    }
+                    return $0.id.uuidString < $1.id.uuidString
                 }
                 await send(._providersChanged(capability, sorted))
             }

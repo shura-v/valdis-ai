@@ -4,8 +4,14 @@ import OpenAI
 
 extension OpenAICompatibleLlmCapability {
     func middlewares(for kind: String) -> [OpenAIMiddleware] {
-        guard kind == "openrouter" else { return [] }
-        return [OpenAICompatibleOpenRouterMiddleware(logger: logger)]
+        switch kind {
+        case "openrouter":
+            return [OpenAICompatibleOpenRouterMiddleware(logger: logger)]
+        case "lmstudio":
+            return [OpenAICompatibleLMStudioMiddleware(logger: logger)]
+        default:
+            return []
+        }
     }
 }
 
@@ -163,6 +169,53 @@ struct OpenAICompatibleOpenRouterMiddleware: OpenAIMiddleware {
         }
 
         return metadata
+    }
+
+    private func headerValue(_ name: String, in response: HTTPURLResponse) -> String? {
+        for (key, value) in response.allHeaderFields {
+            guard
+                let keyString = key as? String,
+                keyString.caseInsensitiveCompare(name) == .orderedSame
+            else { continue }
+            if let string = value as? String { return string }
+            return "\(value)"
+        }
+        return nil
+    }
+}
+
+struct OpenAICompatibleLMStudioMiddleware: OpenAIMiddleware {
+    let logger: Logger
+
+    func intercept(response: URLResponse?, request: URLRequest, data: Data?) -> (response: URLResponse?, data: Data?) {
+        guard
+            let data,
+            let url = request.url,
+            url.path.hasSuffix("/chat/completions")
+        else { return (response, data) }
+
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return (response, data)
+        }
+
+        guard json["created"] == nil else {
+            return (response, data)
+        }
+
+        var metadata: Logger.Metadata = [
+            "provider": .string("LMStudio"),
+            "endpoint": .string(url.path),
+            "rawBody": .string(data.safeString)
+        ]
+        if let http = response as? HTTPURLResponse {
+            metadata["status"] = .stringConvertible(http.statusCode)
+            if let contentType = headerValue("Content-Type", in: http) {
+                metadata["contentType"] = .string(LogRedactor.truncate(contentType, maxLength: 200))
+            }
+        }
+
+        logger.error("openai_compatible_lmstudio_response_missing_created", metadata: metadata)
+        return (response, data)
     }
 
     private func headerValue(_ name: String, in response: HTTPURLResponse) -> String? {
