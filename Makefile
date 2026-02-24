@@ -143,6 +143,10 @@ release:
 	$(MAKE) notarize-dmg-macos
 	$(MAKE) verify-signature
 
+retry:
+	$(MAKE) notarize-dmg-macos
+	$(MAKE) verify-signature
+
 .PHONY: link-skills
 link-skills:
 	@test -d "$(SKILLS_SOURCE_DIR)" || { echo "Skills source directory not found: $(SKILLS_SOURCE_DIR)"; exit 1; }
