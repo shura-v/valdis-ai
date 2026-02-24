@@ -181,7 +181,12 @@ protocol StatefulLlmCapability: LlmCapability {
         history: [PromptChunk]
     ) async throws
     /// Send a single user turn to the active stateful session.
-    func sendTurn(conversationID: UUID, responseID: UUID, userText: String) async throws -> LlmResponseResult
+    func sendTurn(
+        conversationID: UUID,
+        responseID: UUID,
+        userText: String,
+        params: LLMParams?
+    ) async throws -> LlmResponseResult
     /// Returns current instructions and transcript history for a stateful session.
     func statefulContext(conversationID: UUID, dropLastUser: Bool) async throws -> StatefulTranscriptContext
 }

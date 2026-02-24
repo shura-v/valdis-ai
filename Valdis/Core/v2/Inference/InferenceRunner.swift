@@ -499,6 +499,7 @@ extension InferenceRunner {
 
     func loggerMetadata(for params: LLMParams) -> Logger.Metadata {
         var metadata: Logger.Metadata = [:]
+        metadata["temperature"] = .stringConvertible(params.sanitizedTemperature())
         if let promptTokens = params.maxPromptTokens {
             metadata["maxPromptTokens"] = .stringConvertible(promptTokens)
         }

@@ -1,5 +1,6 @@
 ### v1.3.0
 
+- Added `temperature` setting for LLM.
 - Image attachments in chat: add images from the device camera (iPhone or iPad), Photos, or files — plus paste and drag and drop. Preview attachments inline, remove them before sending, and edit your own messages later to add or remove image attachments.
 - Vision support: image input works with vision models from Ollama and LM Studio, and with supported multimodal models from OpenAI, OpenRouter, and Anthropic.
 - UX polish: smoother composer and setup flow, plus general chat UI refinements.
