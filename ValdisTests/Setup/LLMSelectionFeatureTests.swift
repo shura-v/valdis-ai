@@ -407,6 +407,90 @@ final class LLMSelectionFeatureTests: XCTestCase {
         XCTAssertFalse(write.clearParams)
     }
 
+    func testTemperatureSliderPersistsParams() async throws {
+        let instanceId = UUID()
+        let provider = ProviderSnapshot(
+            id: instanceId,
+            capability: .llm,
+            kind: .serverBacked,
+            label: "Remote",
+            baseURL: "ws://example.com",
+            authKind: .none
+        )
+        let selectionRecorder = SelectionWriteRecorder()
+
+        let store = TestStore(
+            initialState: LLMSelectionFeature.State(
+                instanceId: instanceId,
+                provider: provider,
+                selectedModel: "llama",
+                isSelectionValid: true,
+                lastPersistedModel: "llama"
+            )
+        ) {
+            LLMSelectionFeature()
+        }
+        store.exhaustivity = .off
+
+        store.dependencies.storageClient = StorageClient(
+            selections: StorageSelectionClient(
+                apply: { write in
+                    await selectionRecorder.record(write)
+                },
+                snapshot: { _ in nil },
+                observe: { _, _ in AsyncStream { $0.finish() } }
+            ),
+            providerInstances: .unimplemented,
+            installables: .unimplemented,
+            conversations: .unimplemented,
+            lastResource: .init(snapshot: { _ in nil })
+        )
+
+        let expectedTemperature = 0.8
+        await store.send(.updateTemperature(expectedTemperature)) { state in
+            state.params.temperature = expectedTemperature
+        }
+
+        await store.send(.commitTemperature)
+        await store.finish()
+
+        let writes = await selectionRecorder.snapshot()
+        XCTAssertEqual(writes.count, 1)
+        let write = try XCTUnwrap(writes.first)
+        XCTAssertEqual(
+            write.params,
+            .llm(LLMParams(temperature: expectedTemperature))
+        )
+        XCTAssertFalse(write.clearParams)
+    }
+
+    func testServerBackedShowsPromptControls() {
+        var state = LLMSelectionFeature.State()
+        state.provider = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .serverBacked,
+            label: "Remote",
+            baseURL: "ws://example.com",
+            authKind: .none
+        )
+
+        XCTAssertTrue(state.showsPromptControls)
+    }
+
+    func testAppleHidesPromptControls() {
+        var state = LLMSelectionFeature.State()
+        state.provider = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .apple,
+            label: "Apple",
+            baseURL: ""
+        )
+
+        XCTAssertFalse(state.showsPromptControls)
+    }
+
     func testCapabilityEntryAndSessionUpdates() async {
         let instanceId = UUID()
         let provider = ProviderSnapshot(

@@ -1,3 +1,9 @@
+## 2026-02-25 02:28 – LLM temperature parameter in setup and inference
+- Added `temperature` to `LLMParams` with default `0.7` and clamp/sanitization support.
+- Added a dedicated setup control for `temperature` and surfaced it in provider settings (above prompt controls).
+- Wired `temperature` through inference requests, including server-backed and Apple Foundation stateful/title/summary generation paths.
+- Added/updated focused tests for setup state wiring and stateful overflow test doubles.
+
 ## 2026-02-24 22:18 – LM Studio listing/setup hardening and provider-specific split
 - Switched LM Studio model inventory to native `/api/v1/models`, filtered to `type == "llm"`, and mapped `capabilities` to image/tools support.
 - Added robust LM Studio decoding for mixed payload shapes (including string `architecture`) plus targeted debug logging for raw models response and decode failures.

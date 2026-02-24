@@ -262,6 +262,7 @@ private extension AnthropicLlmCapability {
         try Task.checkCancellation()
 
         let maxTokens = sanitizedMaxTokens(from: request.params)
+        let temperature = sanitizedTemperature(from: request.params)
         let requestContext = LogMetadataContext(
             snapshot: snapshot,
             conversationID: request.conversationID,
@@ -286,6 +287,7 @@ private extension AnthropicLlmCapability {
             envelope: promptEnvelope,
             model: request.modelID,
             maxTokens: maxTokens,
+            temperature: temperature,
             imageSourcesByAttachmentID: imageSourcesByAttachmentID
         )
         guard parameter.messages.isEmpty == false else {
@@ -376,6 +378,10 @@ private extension AnthropicLlmCapability {
             maxCap: ProviderDefaults.LLM.Anthropic.maxOutputTokens
         )
         return max(1, tokens)
+    }
+
+    func sanitizedTemperature(from params: LLMParams?) -> Double {
+        return (params ?? LLMParams()).sanitizedTemperature()
     }
 
     func describeAnthropicError(_ error: Error) -> String {
@@ -588,6 +594,7 @@ private struct AnthropicPromptBuilder: LlmPromptBuilder {
         envelope: PromptEnvelope,
         model: String,
         maxTokens: Int,
+        temperature: Double,
         imageSourcesByAttachmentID: [UUID: MessageParameter.Message.Content.ImageSource] = [:]
     ) -> MessageParameter {
         let components = buildComponents(envelope: envelope)
@@ -625,7 +632,8 @@ private struct AnthropicPromptBuilder: LlmPromptBuilder {
             model: .other(model),
             messages: apiMessages,
             maxTokens: maxTokens,
-            system: components.system
+            system: components.system,
+            temperature: temperature
         )
     }
 

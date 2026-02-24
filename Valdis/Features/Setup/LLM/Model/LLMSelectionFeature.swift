@@ -12,6 +12,10 @@ import Logging
 struct LLMSelectionFeature {
     @ObservableState
     struct State: Equatable {
+        static let minTemperature = LLMParams.minTemperature
+        static let maxTemperature = LLMParams.maxTemperature
+        static let defaultTemperature = LLMParams.defaultTemperature
+        static let temperatureStep = LLMParams.temperatureStep
         static let minPromptTokens = 4_000
         static let maxPromptTokens = 260_000
         static let promptTokensStep = 500
@@ -35,7 +39,15 @@ struct LLMSelectionFeature {
 
         var showsPromptControls: Bool {
             guard let kind = provider?.kind else { return false }
-            return kind == .ollama || kind == .openAICompatible || kind == .anthropic
+            return kind == .ollama || kind == .openAICompatible || kind == .anthropic || kind == .serverBacked
+        }
+
+        var temperatureSliderValue: Double {
+            LLMSelectionFeature.sanitizeTemperature(params.temperature ?? Self.defaultTemperature)
+        }
+
+        var isTemperatureSliderEnabled: Bool {
+            instanceId != nil && !isLoading
         }
 
         var promptTokensSliderValue: Int {
@@ -99,12 +111,20 @@ struct LLMSelectionFeature {
         return clamped - remainder
     }
 
+    private static func sanitizeTemperature(_ value: Double) -> Double {
+        let clamped = max(State.minTemperature, min(value, State.maxTemperature))
+        let scaled = (clamped * 10).rounded()
+        return scaled / 10
+    }
+
     enum Action: Equatable {
         case task
         case sessionStateUpdated(SessionState)
         case capabilityEntryUpdated(CapabilityStore.State.Entry)
         case refreshModels(forceRefresh: Bool)
         case selectModel(String?)
+        case updateTemperature(Double)
+        case commitTemperature
         case updateMaxPromptTokens(Int)
         case commitMaxPromptTokens
         case updateMaxOutputTokens(Int)
@@ -221,6 +241,9 @@ struct LLMSelectionFeature {
             default:
                 break
             }
+            state.params.temperature = Self.sanitizeTemperature(
+                state.params.temperature ?? State.defaultTemperature
+            )
             state.params.maxOutputTokens = Self.sanitizeMaxOutputTokens(
                 state.params.maxOutputTokens ?? State.defaultOutputTokens,
                 maxCap: Self.outputTokensCap(for: state.provider?.kind)
@@ -311,6 +334,30 @@ struct LLMSelectionFeature {
             if state.params.maxPromptTokens == nil {
                 state.params.maxPromptTokens = State.minPromptTokens
             }
+            return runPersistParams(
+                instanceId: instanceId,
+                providerKind: provider.kind,
+                params: state.params
+            )
+
+        case let .updateTemperature(rawValue):
+            let sanitized = Self.sanitizeTemperature(rawValue)
+            if state.params.temperature == sanitized {
+                return .none
+            }
+            state.params.temperature = sanitized
+            return .none
+
+        case .commitTemperature:
+            guard
+                let instanceId = state.instanceId,
+                let provider = state.provider
+            else {
+                return .none
+            }
+            state.params.temperature = Self.sanitizeTemperature(
+                state.params.temperature ?? State.defaultTemperature
+            )
             return runPersistParams(
                 instanceId: instanceId,
                 providerKind: provider.kind,

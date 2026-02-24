@@ -5,12 +5,14 @@ extension OpenAICompatibleLlmCapability {
         kind: String,
         request: LlmInferenceRequest,
         messages: [ChatQuery.ChatCompletionMessageParam],
-        maxOutputTokens: Int
+        maxOutputTokens: Int,
+        temperature: Double
     ) -> ChatQuery {
         var query = ChatQuery(
             messages: messages,
             model: request.modelID,
-            maxCompletionTokens: maxOutputTokens
+            maxCompletionTokens: maxOutputTokens,
+            temperature: temperature
         )
         if kind != "openai" {
             query.maxTokens = maxOutputTokens
