@@ -106,12 +106,18 @@ actor LlmSession {
     func sendStatefulTurn(
         conversationID: UUID,
         responseID: UUID,
-        userText: String
+        userText: String,
+        params: LLMParams?
     ) async throws -> LlmResponseResult {
         guard let stateful = capability as? any StatefulLlmCapability else {
             throw ProviderError.operationFailed("Capability is not stateful")
         }
-        return try await stateful.sendTurn(conversationID: conversationID, responseID: responseID, userText: userText)
+        return try await stateful.sendTurn(
+            conversationID: conversationID,
+            responseID: responseID,
+            userText: userText,
+            params: params
+        )
     }
 
     func statefulContext(

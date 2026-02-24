@@ -129,7 +129,7 @@ final actor AppleFoundationLlmCapability: StatefulLlmCapability, SummarizingLlmC
             )
             let responseStream = session.streamResponse(
                 to: latestUser.content,
-                options: GenerationOptions()
+                options: generationOptions(from: request.params)
             )
             var latestContent = ""
             for try await snapshot in responseStream {
@@ -248,7 +248,12 @@ final actor AppleFoundationLlmCapability: StatefulLlmCapability, SummarizingLlmC
         return extracted
     }
 
-    func sendTurn(conversationID: UUID, responseID: UUID, userText: String) async throws -> LlmResponseResult {
+    func sendTurn(
+        conversationID: UUID,
+        responseID: UUID,
+        userText: String,
+        params: LLMParams? = nil
+    ) async throws -> LlmResponseResult {
         try validateAvailability()
         let now = dateProvider()
 
@@ -287,7 +292,7 @@ final actor AppleFoundationLlmCapability: StatefulLlmCapability, SummarizingLlmC
             )
             let responseStream = session.streamResponse(
                 to: promptText,
-                options: GenerationOptions()
+                options: generationOptions(from: params)
             )
             var latestContent = ""
             for try await snapshot in responseStream {
@@ -394,7 +399,7 @@ final actor AppleFoundationLlmCapability: StatefulLlmCapability, SummarizingLlmC
             )
             let responseStream = session.streamResponse(
                 to: prompt.content,
-                options: GenerationOptions()
+                options: generationOptions(from: request.params)
             )
             var latestContent = ""
             for try await snapshot in responseStream {
@@ -530,6 +535,12 @@ extension AppleFoundationLlmCapability {
         resolved.maxPromptTokens = ProviderDefaults.LLM.Apple.maxPromptTokens
         resolved.maxOutputTokens = ProviderDefaults.LLM.Apple.maxOutputTokens
         return resolved
+    }
+
+    nonisolated func generationOptions(from params: LLMParams?) -> GenerationOptions {
+        var options = GenerationOptions()
+        options.temperature = (params ?? LLMParams()).sanitizedTemperature()
+        return options
     }
 }
 
