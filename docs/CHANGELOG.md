@@ -1,3 +1,10 @@
+## 2026-02-24 12:06 – LM Studio URL normalization and setup ordering fixes
+- Updated LM Studio default base URL to `http://localhost:1234` and moved `/v1` handling into runtime URL normalization.
+- Normalized LM Studio endpoint resolution to add `/v1` only when path is empty, while preserving non-empty custom paths (including `/v1/...`) to avoid proxy/custom-route regressions.
+- Added temporary LM Studio raw response logging middleware for `/chat/completions` decode-failure diagnostics and kept OpenRouter middleware behavior unchanged.
+- Prioritized server-backed LLM provider ordering in setup lists so `Another Mac` appears first, while preserving alphabetical order for remaining providers.
+- Added/updated focused tests for LM Studio base URL normalization and provider ordering behavior.
+
 ## 2026-02-24 00:03 – Ollama empty-content guard and assistant attachment UI completion
 - Added Ollama `createResponse` empty-content guard aligned with other providers: responses with no text and no output images now fail explicitly instead of producing blank assistant messages.
 - Completed assistant attachment UI rendering: `ChatMessageRowView` now shows `AttachmentStripView` for assistant messages with left alignment, and added regression coverage for preview-item resolution on assistant messages.

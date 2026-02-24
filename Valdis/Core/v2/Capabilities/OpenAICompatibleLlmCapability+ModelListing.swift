@@ -228,8 +228,7 @@ extension OpenAICompatibleLlmCapability {
     }
 
     func modelsURL(kind: String) throws -> URL {
-        let base = snapshot.baseURL.nonEmpty
-            ?? ProviderDefaults.LLM.OpenAICompatible.baseURL(for: kind.nonEmpty ?? "openai")
+        let base = effectiveBaseURL(for: kind)
         var trimmed = base.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.hasSuffix("/") {
             trimmed.removeLast()

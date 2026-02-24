@@ -98,4 +98,55 @@ final class OpenAICompatibleLlmCapabilityImageContextTests: XCTestCase {
         XCTAssertEqual(support.text, .unsupported)
         XCTAssertEqual(support.image, .supported)
     }
+
+    func testEffectiveBaseURLAppendsV1ForLMStudio() async {
+        let capability = OpenAICompatibleLlmCapability(
+            snapshot: ProviderSnapshot(
+                id: UUID(),
+                capability: .llm,
+                kind: .openAICompatible,
+                label: "LM Studio",
+                baseURL: "http://localhost:1234",
+                params: .init(openAICompatibleKind: "lmstudio")
+            )
+        )
+
+        let baseURL = await capability.effectiveBaseURL(for: "lmstudio")
+
+        XCTAssertEqual(baseURL, "http://localhost:1234/v1")
+    }
+
+    func testEffectiveBaseURLPreservesV1PrefixedPathForLMStudio() async {
+        let capability = OpenAICompatibleLlmCapability(
+            snapshot: ProviderSnapshot(
+                id: UUID(),
+                capability: .llm,
+                kind: .openAICompatible,
+                label: "LM Studio",
+                baseURL: "http://localhost:1234/v1/custom",
+                params: .init(openAICompatibleKind: "lmstudio")
+            )
+        )
+
+        let baseURL = await capability.effectiveBaseURL(for: "lmstudio")
+
+        XCTAssertEqual(baseURL, "http://localhost:1234/v1/custom")
+    }
+
+    func testEffectiveBaseURLPreservesNonV1CustomPathForLMStudio() async {
+        let capability = OpenAICompatibleLlmCapability(
+            snapshot: ProviderSnapshot(
+                id: UUID(),
+                capability: .llm,
+                kind: .openAICompatible,
+                label: "LM Studio",
+                baseURL: "http://localhost:1234/custom",
+                params: .init(openAICompatibleKind: "lmstudio")
+            )
+        )
+
+        let baseURL = await capability.effectiveBaseURL(for: "lmstudio")
+
+        XCTAssertEqual(baseURL, "http://localhost:1234/custom")
+    }
 }

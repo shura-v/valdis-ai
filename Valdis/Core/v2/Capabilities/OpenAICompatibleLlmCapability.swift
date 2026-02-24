@@ -422,18 +422,36 @@ extension OpenAICompatibleLlmCapability {
 }
 
 extension OpenAICompatibleLlmCapability {
-    func makeClient() throws -> OpenAI {
-        guard let components = URLComponents(string: snapshot.baseURL), let host = components.host else {
-            throw URLError(.badURL)
+    func effectiveBaseURL(for kind: String) -> String {
+        let resolved = snapshot.baseURL.nonEmpty
+            ?? ProviderDefaults.LLM.OpenAICompatible.baseURL(for: kind.nonEmpty ?? "openai")
+        guard kind.lowercased() == "lmstudio" else { return resolved }
+
+        let trimmed = resolved.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard var components = URLComponents(string: trimmed) else { return trimmed }
+        let path = components.percentEncodedPath
+
+        if path.isEmpty || path == "/" {
+            components.percentEncodedPath = "/v1"
+            return components.string ?? "\(trimmed)/v1"
         }
-        let scheme = components.scheme ?? "https"
-        let port = components.port ?? (scheme == "http" ? 80 : 443)
+
+        return trimmed
+    }
+
+    func makeClient() throws -> OpenAI {
         guard let kindRaw = snapshot.params.openAICompatibleKind?.lowercased(),
               kindRaw.isEmpty == false else {
             throw ProviderError.operationFailed("Missing OpenAI-compatible provider kind")
         }
+        let baseURL = effectiveBaseURL(for: kindRaw)
+        guard let components = URLComponents(string: baseURL), let host = components.host else {
+            throw URLError(.badURL)
+        }
+        let scheme = components.scheme ?? "https"
+        let port = components.port ?? (scheme == "http" ? 80 : 443)
         let token = try resolvedToken(for: kindRaw)
-        let basePath = URLComponents(string: snapshot.baseURL)?.path.nonEmpty ?? "/"
+        let basePath = URLComponents(string: baseURL)?.path.nonEmpty ?? "/"
 
         var headers: [String: String] = [:]
         headers["HTTP-Referer"] = AppEnvironment.shared.siteURL.absoluteString
