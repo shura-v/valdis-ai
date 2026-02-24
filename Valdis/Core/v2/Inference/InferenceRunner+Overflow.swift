@@ -243,7 +243,8 @@ extension InferenceRunner {
             return try await session.sendStatefulTurn(
                 conversationID: request.conversationId,
                 responseID: responseId,
-                userText: latestUser.content
+                userText: latestUser.content,
+                params: request.params
             )
         }
     }

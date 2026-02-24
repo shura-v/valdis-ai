@@ -262,11 +262,13 @@ extension OpenAICompatibleLlmCapability {
         let kind = snapshot.params.openAICompatibleKind?.lowercased() ?? ""
         let client = try makeClient()
         let maxOutputTokens = maxOutputTokens(from: request.params)
+        let temperature = temperature(from: request.params)
         let query = makeChatQuery(
             kind: kind,
             request: request,
             messages: messages,
-            maxOutputTokens: maxOutputTokens
+            maxOutputTokens: maxOutputTokens,
+            temperature: temperature
         )
 
         let result: ChatResult
@@ -488,6 +490,10 @@ extension OpenAICompatibleLlmCapability {
         return (params ?? LLMParams()).sanitizedMaxOutputTokens(
             maxCap: ProviderDefaults.LLM.OpenAICompatible.maxOutputTokens
         )
+    }
+
+    nonisolated func temperature(from params: LLMParams?) -> Double {
+        return (params ?? LLMParams()).sanitizedTemperature()
     }
 
     nonisolated static func parsingOptions(for kind: String) -> ParsingOptions {

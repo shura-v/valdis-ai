@@ -7,15 +7,18 @@
 import Foundation
 
 struct LLMParams: Codable, Equatable, Sendable {
+    var temperature: Double?
     var maxPromptTokens: Int?
     var maxOutputTokens: Int?
     var userCustomPrompt: String?
 
     init(
+        temperature: Double? = LLMParams.defaultTemperature,
         maxPromptTokens: Int? = nil,
         maxOutputTokens: Int? = LLMParams.defaultMaxOutputTokens,
         userCustomPrompt: String? = nil
     ) {
+        self.temperature = temperature
         self.maxPromptTokens = maxPromptTokens
         self.maxOutputTokens = maxOutputTokens
         self.userCustomPrompt = userCustomPrompt
@@ -23,6 +26,10 @@ struct LLMParams: Codable, Equatable, Sendable {
 }
 
 extension LLMParams {
+    static let minTemperature = 0.0
+    static let maxTemperature = 1.0
+    static let defaultTemperature = 0.7
+    static let temperatureStep = 0.1
     static let minMaxOutputTokens = 500
     static let defaultMaxOutputTokens = 1_000
     static let outputTokensStep = 250
@@ -39,5 +46,12 @@ extension LLMParams {
         let clamped = max(Self.minMaxOutputTokens, min(raw, maxCap))
         let remainder = clamped % Self.outputTokensStep
         return clamped - remainder
+    }
+
+    func sanitizedTemperature() -> Double {
+        let raw = temperature ?? Self.defaultTemperature
+        let clamped = max(Self.minTemperature, min(raw, Self.maxTemperature))
+        let scaled = (clamped * 10).rounded()
+        return scaled / 10
     }
 }

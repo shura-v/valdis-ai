@@ -78,10 +78,12 @@ final actor OllamaLlmCapability: LlmCapability {
     private struct ChatOptions: Encodable, Sendable {
         let num_keep: Int?
         let num_predict: Int?
+        let temperature: Double?
 
         private enum CodingKeys: String, CodingKey {
             case num_keep = "num_keep"
             case num_predict = "num_predict"
+            case temperature = "temperature"
         }
     }
 
@@ -389,9 +391,11 @@ private extension OllamaLlmCapability {
                     }
 
                     let maxOutputTokens = self.maxOutputTokens(from: request.params)
+                    let temperature = self.temperature(from: request.params)
                     let chatOptions = Self.makeChatOptions(
                         numKeepTokens: promptEnvelope.numKeepTokens,
-                        maxOutputTokens: maxOutputTokens
+                        maxOutputTokens: maxOutputTokens,
+                        temperature: temperature
                     )
                     let chatPayload = ChatRequest(
                         model: request.modelID,
@@ -635,9 +639,11 @@ extension OllamaLlmCapability: SummarizingLlmCapability {
 
         let messages = promptBuilder.makeMessages(envelope: promptEnvelope)
         let maxOutputTokens = maxOutputTokens(from: request.params)
+        let temperature = temperature(from: request.params)
         let chatOptions = Self.makeChatOptions(
             numKeepTokens: promptEnvelope.numKeepTokens,
-            maxOutputTokens: maxOutputTokens
+            maxOutputTokens: maxOutputTokens,
+            temperature: temperature
         )
         let chatPayload = ChatRequest(
             model: request.modelID,
@@ -729,16 +735,22 @@ private extension OllamaLlmCapability {
         )
     }
 
+    nonisolated func temperature(from params: LLMParams?) -> Double {
+        return (params ?? LLMParams()).sanitizedTemperature()
+    }
+
     private static func makeChatOptions(
         numKeepTokens: Int?,
-        maxOutputTokens: Int?
+        maxOutputTokens: Int?,
+        temperature: Double?
     ) -> ChatOptions? {
-        if numKeepTokens == nil, maxOutputTokens == nil {
+        if numKeepTokens == nil, maxOutputTokens == nil, temperature == nil {
             return nil
         }
         return ChatOptions(
             num_keep: numKeepTokens,
-            num_predict: maxOutputTokens
+            num_predict: maxOutputTokens,
+            temperature: temperature
         )
     }
 }

@@ -120,7 +120,8 @@ extension InferenceRunner {
             return try await session.sendStatefulTurn(
                 conversationID: request.conversationId,
                 responseID: responseId,
-                userText: statefulPrompt.userText
+                userText: statefulPrompt.userText,
+                params: request.params
             )
         }
     }

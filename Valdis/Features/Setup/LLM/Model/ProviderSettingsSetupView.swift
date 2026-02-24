@@ -59,6 +59,7 @@ struct ProviderSettingsSetupView: View {
         } else {
             Group {
                 modelPicker
+                temperatureControl
                 if store.showsPromptControls {
                     promptTokensControl
                     outputTokensControl
@@ -192,6 +193,24 @@ struct ProviderSettingsSetupView: View {
             onEditingChanged: { isEditing in
                 if !isEditing {
                     store.send(.commitMaxPromptTokens)
+                }
+            }
+        )
+    }
+
+    private var temperatureControl: some View {
+        TemperatureControl(
+            value: Binding(
+                get: { store.temperatureSliderValue },
+                set: { store.send(.updateTemperature($0)) }
+            ),
+            min: LLMSelectionFeature.State.minTemperature,
+            max: LLMSelectionFeature.State.maxTemperature,
+            step: LLMSelectionFeature.State.temperatureStep,
+            isEnabled: store.isTemperatureSliderEnabled,
+            onEditingChanged: { isEditing in
+                if !isEditing {
+                    store.send(.commitTemperature)
                 }
             }
         )

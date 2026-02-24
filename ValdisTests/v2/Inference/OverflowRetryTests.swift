@@ -610,9 +610,11 @@ private final class FakeOverflowCapability: StatefulLlmCapability, SummarizingLl
     func sendTurn(
         conversationID: UUID,
         responseID: UUID,
-        userText: String
+        userText: String,
+        params: LLMParams?
     ) async throws -> LlmResponseResult {
         _ = userText
+        _ = params
         let message = ConversationItemAddedEvent(
             conversation_id: conversationID,
             message: MessageDTO(
