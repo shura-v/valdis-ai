@@ -4,6 +4,21 @@ import XCTest
 
 @MainActor
 final class ServerBackedSetupFeatureTests: XCTestCase {
+    func testEndpointUsesWsForLocalhost() {
+        let endpoint = ServerBackedEndpoint(hostInput: "localhost", port: 11_303)
+        XCTAssertEqual(endpoint?.baseURL.absoluteString, "ws://localhost:11303")
+    }
+
+    func testEndpointUsesWsForLoopbackIPv4() {
+        let endpoint = ServerBackedEndpoint(hostInput: "127.0.0.1", port: 11_303)
+        XCTAssertEqual(endpoint?.baseURL.absoluteString, "ws://127.0.0.1:11303")
+    }
+
+    func testEndpointUsesWssForNonLocalHost() {
+        let endpoint = ServerBackedEndpoint(hostInput: "example.com", port: 11_303)
+        XCTAssertEqual(endpoint?.baseURL.absoluteString, "wss://example.com:11303")
+    }
+
     func testSessionObservationMarksSuccess() async {
         let instanceId = UUID()
         let baseURL = "http://localhost:8080"

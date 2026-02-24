@@ -1,3 +1,7 @@
+## 2026-02-24 19:34 – Server-backed loopback endpoints use ws by default
+- Updated server-backed endpoint normalization to persist `ws://` for `localhost` and `127.0.0.1`, while keeping `wss://` as default for non-loopback hosts.
+- Added focused tests for scheme selection to cover localhost, loopback IPv4, and remote host inputs.
+
 ## 2026-02-24 12:06 – LM Studio URL normalization and setup ordering fixes
 - Updated LM Studio default base URL to `http://localhost:1234` and moved `/v1` handling into runtime URL normalization.
 - Normalized LM Studio endpoint resolution to add `/v1` only when path is empty, while preserving non-empty custom paths (including `/v1/...`) to avoid proxy/custom-route regressions.

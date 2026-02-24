@@ -19,7 +19,7 @@ private enum ServerBackedSetupError: LocalizedError, Sendable {
 
 @Reducer
 struct ServerBackedSetupFeature {
-    // Used only to prefill the port field on initial setup; empty port means "use scheme default" (e.g., 443).
+    // Used only to prefill the port field on initial setup; empty port means "use scheme default" (443 for wss, 80 for ws).
     // Users can always restore this default via the UI if they want a non-standard port.
     static let defaultPort = ProviderDefaults.LLM.ServerBacked.defaultPort
 
