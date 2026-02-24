@@ -1,3 +1,9 @@
+### v1.3.0
+
+- Image attachments in chat: you can add and send images from camera (iPhone), Photos, and file attachments, plus paste and drag-and-drop, preview them, and remove before sending.
+- Where it works: image attachments are supported with Ollama vision models and with supported multimodal models from OpenAI, OpenRouter, Anthropic, and LM Studio.
+- UX polish: smoother composer/setup behavior and general chat UI refinements.
+
 ### v1.2.3 (2026-02-16)
 
 - Fixed chat action button icon visibility in light mode for better readability.
