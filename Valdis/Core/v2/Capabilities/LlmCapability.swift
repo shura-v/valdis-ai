@@ -27,18 +27,21 @@ struct LlmModel: Equatable, Sendable {
 struct LlmModelSupportedInputs: Equatable, Sendable {
     var text: LlmModalitySupportState
     var image: LlmModalitySupportState
+    var tools: LlmModalitySupportState
 
     init(
         text: LlmModalitySupportState = .supported,
-        image: LlmModalitySupportState = .unknown
+        image: LlmModalitySupportState = .unknown,
+        tools: LlmModalitySupportState = .unknown
     ) {
         self.text = text
         self.image = image
+        self.tools = tools
     }
 }
 
 extension LlmModelSupportedInputs {
-    static let unknown = Self(text: .supported, image: .unknown)
+    static let unknown = Self(text: .supported, image: .unknown, tools: .unknown)
 }
 
 struct LlmInferenceRequest: Equatable, Sendable {

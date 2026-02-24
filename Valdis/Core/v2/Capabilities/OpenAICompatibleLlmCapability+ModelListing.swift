@@ -4,6 +4,9 @@ import OpenAI
 
 extension OpenAICompatibleLlmCapability {
     func listModels(for kind: String) async throws -> [LlmModel] {
+        if kind == "lmstudio" {
+            return try await performLMStudioListModels()
+        }
         if kind == "grok" {
             return try await performGrokListModels(kind: kind)
         }
@@ -28,7 +31,8 @@ extension OpenAICompatibleLlmCapability {
                     displayName: displayNames[id] ?? nil,
                     supportedInputs: .init(
                         text: supportByModel[id]?.text ?? .supported,
-                        image: supportByModel[id]?.image ?? .unknown
+                        image: supportByModel[id]?.image ?? .unknown,
+                        tools: supportByModel[id]?.tools ?? .unknown
                     )
                 )
             }
@@ -99,60 +103,10 @@ extension OpenAICompatibleLlmCapability {
         guard let models else { return [:] }
         return Dictionary(
             uniqueKeysWithValues: models.compactMap { model -> (String, String?)? in
-                guard let id = model.id ?? model.model else { return nil }
-                return (id, model.name)
+                guard let id = model.id ?? model.model ?? model.key else { return nil }
+                return (id, model.displayName ?? model.name)
             }
         )
-    }
-
-    func supportByModelForProvider(
-        kind: String,
-        relaxedModels: [OpenAIModel]?
-    ) -> [String: LlmModelSupportSnapshot] {
-        guard kind == "openrouter", let relaxedModels else {
-            return [:]
-        }
-        var supportByModel: [String: LlmModelSupportSnapshot] = [:]
-        supportByModel.reserveCapacity(relaxedModels.count)
-        for model in relaxedModels {
-            guard let id = model.id ?? model.model else { continue }
-            let modalities = model.architecture?.inputModalities ?? []
-            logger.debug(
-                "openrouter model input modalities",
-                metadata: LogMetadataContext(snapshot: snapshot).metadata([
-                    "modelId": .string(id),
-                    "inputModalities": .string(modalities.joined(separator: ","))
-                ])
-            )
-            supportByModel[id] = modelSupportSnapshot(for: model)
-        }
-        return supportByModel
-    }
-
-    func modelSupportSnapshot(for model: OpenAIModel) -> LlmModelSupportSnapshot {
-        let modelID = model.id ?? model.model ?? "unknown"
-        guard let modalities = model.architecture?.inputModalities else {
-            logger.warning(
-                "openrouter model has no input_modalities",
-                metadata: LogMetadataContext(snapshot: snapshot).metadata([
-                    "modelId": .string(modelID)
-                ])
-            )
-            return .unknown
-        }
-        let normalized = Set(modalities.map { $0.lowercased() })
-        if normalized.isEmpty {
-            logger.warning(
-                "openrouter model input_modalities empty",
-                metadata: LogMetadataContext(snapshot: snapshot).metadata([
-                    "modelId": .string(modelID)
-                ])
-            )
-        }
-        let text: LlmModalitySupportState = normalized.contains("text") ? .supported : .unsupported
-        let hasImage = normalized.contains("image") || normalized.contains("vision")
-        let image: LlmModalitySupportState = hasImage ? .supported : .unsupported
-        return LlmModelSupportSnapshot(text: text, image: image)
     }
 
     func performGrokListModels(kind: String) async throws -> [LlmModel] {
@@ -228,6 +182,10 @@ extension OpenAICompatibleLlmCapability {
     }
 
     func modelsURL(kind: String) throws -> URL {
+        if kind == "lmstudio" {
+            return try lmStudioModelsURL()
+        }
+
         let base = effectiveBaseURL(for: kind)
         var trimmed = base.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.hasSuffix("/") {
@@ -283,12 +241,80 @@ struct OpenAIModelListResponse: Decodable, Sendable {
     struct Model: Decodable, Sendable {
         struct Architecture: Decodable, Sendable {
             let inputModalities: [String]?
+
+            private enum CodingKeys: String, CodingKey {
+                case inputModalities
+            }
+
+            init(inputModalities: [String]? = nil) {
+                self.inputModalities = inputModalities
+            }
+
+            init(from decoder: Decoder) throws {
+                if let container = try? decoder.container(keyedBy: CodingKeys.self) {
+                    inputModalities = try container.decodeIfPresent([String].self, forKey: .inputModalities)
+                    return
+                }
+                if (try? decoder.singleValueContainer().decode(String.self)) != nil {
+                    inputModalities = nil
+                    return
+                }
+                inputModalities = nil
+            }
+        }
+
+        struct Capabilities: Decodable, Sendable {
+            let vision: Bool
+            let trainedForToolUse: Bool
+
+            private enum CodingKeys: String, CodingKey {
+                case vision
+                case trainedForToolUse
+            }
+
+            init(
+                vision: Bool = false,
+                trainedForToolUse: Bool = false
+            ) {
+                self.vision = vision
+                self.trainedForToolUse = trainedForToolUse
+            }
+
+            init(from decoder: Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                vision = try container.decodeIfPresent(Bool.self, forKey: .vision) ?? false
+                trainedForToolUse = try container.decodeIfPresent(Bool.self, forKey: .trainedForToolUse) ?? false
+            }
         }
 
         let id: String?
         let name: String?
         let model: String?
+        let type: String?
+        let key: String?
+        let displayName: String?
         let architecture: Architecture?
+        let capabilities: Capabilities?
+
+        init(
+            id: String? = nil,
+            name: String? = nil,
+            model: String? = nil,
+            type: String? = nil,
+            key: String? = nil,
+            displayName: String? = nil,
+            architecture: Architecture? = nil,
+            capabilities: Capabilities? = nil
+        ) {
+            self.id = id
+            self.name = name
+            self.model = model
+            self.type = type
+            self.key = key
+            self.displayName = displayName
+            self.architecture = architecture
+            self.capabilities = capabilities
+        }
     }
 
     let data: [Model]?
