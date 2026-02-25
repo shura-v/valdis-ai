@@ -586,14 +586,25 @@ struct OpenAIPromptBuilder: LlmPromptBuilder {
                     )
                 )
             case .user:
-                var parts: [ChatQuery.ChatCompletionMessageParam.UserMessageParam.Content.ContentPart] = []
                 let trimmed = chunk.content.trimmingCharacters(in: .whitespacesAndNewlines)
-                if trimmed.isEmpty == false {
-                    parts.append(.text(.init(text: trimmed)))
+                let imageParts = chunk.attachmentIDs.compactMap { attachmentID in
+                    imageDataURLsByAttachmentID[attachmentID]
                 }
-                if imageDataURLsByAttachmentID.isEmpty == false {
-                    for attachmentID in chunk.attachmentIDs {
-                        guard let url = imageDataURLsByAttachmentID[attachmentID] else { continue }
+                if imageParts.isEmpty {
+                    guard trimmed.isEmpty == false else { continue }
+                    messages.append(
+                        .user(
+                            .init(
+                                content: .string(trimmed)
+                            )
+                        )
+                    )
+                } else {
+                    var parts: [ChatQuery.ChatCompletionMessageParam.UserMessageParam.Content.ContentPart] = []
+                    if trimmed.isEmpty == false {
+                        parts.append(.text(.init(text: trimmed)))
+                    }
+                    for url in imageParts {
                         parts.append(
                             .image(
                                 .init(
@@ -605,15 +616,15 @@ struct OpenAIPromptBuilder: LlmPromptBuilder {
                             )
                         )
                     }
-                }
-                guard parts.isEmpty == false else { continue }
-                messages.append(
-                    .user(
-                        .init(
-                            content: .contentParts(parts)
+                    guard parts.isEmpty == false else { continue }
+                    messages.append(
+                        .user(
+                            .init(
+                                content: .contentParts(parts)
+                            )
                         )
                     )
-                )
+                }
             case .assistant:
                 messages.append(
                     .assistant(

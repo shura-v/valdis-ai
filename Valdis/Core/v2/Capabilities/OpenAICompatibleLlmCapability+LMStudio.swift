@@ -58,14 +58,7 @@ extension OpenAICompatibleLlmCapability {
     }
 
     func modelSupportSnapshotForLMStudio(model: OpenAIModel) -> LlmModelSupportSnapshot {
-        let modelID = model.id ?? model.model ?? model.key ?? "unknown"
         guard let capabilities = model.capabilities else {
-            logger.warning(
-                "lmstudio model has no capabilities",
-                metadata: LogMetadataContext(snapshot: snapshot).metadata([
-                    "modelId": .string(modelID)
-                ])
-            )
             return .unknown
         }
 
@@ -82,39 +75,13 @@ extension OpenAICompatibleLlmCapability {
             throw ProviderError.operationFailed("Invalid response")
         }
         guard (200..<300).contains(http.statusCode) else {
-            logger.error(
-                "lmstudio_models_http_error",
-                metadata: LogMetadataContext(snapshot: snapshot).metadata([
-                    "status": .stringConvertible(http.statusCode),
-                    "body": .string(data.safeString)
-                ])
-            )
             throw ProviderError.operationFailed(httpErrorMessage(statusCode: http.statusCode, data: data))
         }
-        logger.debug(
-            "lmstudio_models_response",
-            metadata: LogMetadataContext(snapshot: snapshot).metadata([
-                "status": .stringConvertible(http.statusCode),
-                "body": .string(data.safeString)
-            ])
-        )
 
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         let decoded: OpenAIModelListResponse
-        do {
-            decoded = try decoder.decode(OpenAIModelListResponse.self, from: data)
-        } catch {
-            logger.debug(
-                "lmstudio_models_decode_failed",
-                metadata: LogMetadataContext(snapshot: snapshot).metadata([
-                    "status": .stringConvertible(http.statusCode),
-                    "error": .string(String(describing: error)),
-                    "body": .string(data.safeString)
-                ])
-            )
-            throw error
-        }
+        decoded = try decoder.decode(OpenAIModelListResponse.self, from: data)
         let llmEntries = decoded.all.filter { $0.type?.lowercased() == "llm" }
         let ids = llmEntries.compactMap { $0.id ?? $0.model ?? $0.key }
         guard ids.isEmpty == false else {
@@ -171,28 +138,100 @@ struct OpenAICompatibleLMStudioMiddleware: OpenAIMiddleware {
             url.path.hasSuffix("/chat/completions")
         else { return (response, data) }
 
-        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            return (response, data)
-        }
+        do {
+            guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                return (response, data)
+            }
+            guard json["created"] == nil else {
+                return (response, data)
+            }
 
-        guard json["created"] == nil else {
-            return (response, data)
+            let errorMessage = lmStudioErrorMessage(from: json)
+            guard let errorMessage else {
+                logger.error(
+                    "openai_compatible_lmstudio_response_missing_created",
+                    metadata: responseMetadata(url: url, response: response, data: data)
+                )
+                return (response, data)
+            }
+            let patched = try makeErrorChatResult(original: json, message: errorMessage)
+            logger.error(
+                "openai_compatible_lmstudio_response_error",
+                metadata: responseMetadata(
+                    url: url,
+                    response: response,
+                    data: patched,
+                    extra: ["errorMessage": .string(errorMessage)]
+                )
+            )
+            return (response, patched)
+        } catch {
+            logger.error(
+                "openai_compatible_lmstudio_response_patch_failed",
+                metadata: responseMetadata(
+                    url: request.url ?? URL(fileURLWithPath: "/"),
+                    response: response,
+                    data: data,
+                    extra: ["error": .string(String(describing: error))]
+                )
+            )
         }
+        return (response, data)
+    }
 
+    private func lmStudioErrorMessage(from payload: [String: Any]) -> String? {
+        if let message = (payload["error"] as? String)?.nonEmpty {
+            return message
+        }
+        if
+            let error = payload["error"] as? [String: Any],
+            let message = (error["message"] as? String)?.nonEmpty
+        {
+            return message
+        }
+        return nil
+    }
+
+    private func makeErrorChatResult(original: [String: Any], message: String) throws -> Data {
+        var envelope: [String: Any] = [:]
+        envelope["id"] = original["id"] ?? UUID().uuidString
+        envelope["object"] = original["object"] ?? "chat.completion"
+        envelope["created"] = original["created"] ?? Int(Date().timeIntervalSince1970)
+        envelope["model"] = original["model"] ?? ""
+
+        let choice: [String: Any] = [
+            "index": 0,
+            "message": [
+                "role": "assistant",
+                "content": "Error: \(message)"
+            ],
+            "finish_reason": "error"
+        ]
+        envelope["choices"] = [choice]
+        envelope["usage"] = original["usage"] ?? NSNull()
+
+        return try JSONSerialization.data(withJSONObject: envelope)
+    }
+
+    private func responseMetadata(
+        url: URL,
+        response: URLResponse?,
+        data _: Data?,
+        extra: Logger.Metadata = [:]
+    ) -> Logger.Metadata {
         var metadata: Logger.Metadata = [
             "provider": .string("LMStudio"),
-            "endpoint": .string(url.path),
-            "rawBody": .string(data.safeString)
+            "endpoint": .string(url.path)
         ]
+        metadata.merge(extra) { _, new in new }
+
         if let http = response as? HTTPURLResponse {
             metadata["status"] = .stringConvertible(http.statusCode)
             if let contentType = headerValue("Content-Type", in: http) {
                 metadata["contentType"] = .string(LogRedactor.truncate(contentType, maxLength: 200))
             }
         }
-
-        logger.error("openai_compatible_lmstudio_response_missing_created", metadata: metadata)
-        return (response, data)
+        return metadata
     }
 
     private func headerValue(_ name: String, in response: HTTPURLResponse) -> String? {
