@@ -2,6 +2,9 @@ Valdis is an AI companion that keeps one conversation going across your Mac and 
 Valdis is built natively for macOS and iOS — no Electron, no fake web UI.
 
 At home, chat in text or voice — with your Mac doing the heavy lifting (local Ollama by default, with LM Studio as a local-first alternative).
+
+You can also send images in chat — pick from Photos, the camera, files, or paste/drag-and-drop. Valdis passes images to supported multimodal models so you can ask about what you see.
+
 When you step outside, switch to Walk & Talk for hands-free voice.
 On a plane or without internet, use Apple’s on-device model (Foundation Models) on supported Apple Intelligence devices.
 Back online, switch back to your Mac — or to a cloud provider you choose — and keep going without resetting.
@@ -25,12 +28,13 @@ MAC-POWERED INFERENCE
 
 Run bigger models on your Mac and talk to them from your iPhone:
 - macOS runs local Ollama by default (LM Studio is also supported!)
+- Vision models are supported (so you can send images) when the selected provider/model supports it
 - Your iPhone can use your Mac for inference while you’re out
 
 CLOUD (BRING YOUR OWN KEY)
 
 Use cloud providers with your own API key when you want to.
-Supports OpenAI, xAI (Grok), OpenRouter, DeepSeek, and Anthropic (Claude).
+Supports OpenAI, xAI (Grok), OpenRouter, DeepSeek, and Anthropic (Claude) — including multimodal models that can take images. 
 
 REAL-TIME iPHONE ↔ MAC SYNC
 

@@ -1,14 +1,14 @@
 Valdis is a fully native Swift app for macOS and iOS, built from scratch specifically for Apple’s native stack (Swift/SwiftUI + RealityKit + Vapor). It is NOT a WebView wrapper and NOT a repackaged template.
 
-Valdis is a local-first AI chat + voice companion that keeps one conversation across Mac and iPhone: your Mac can host inference (local Ollama/LM Studio) and sync to iPhone via a built-in local WebSocket server (LAN/VPN/Tailscale), with an optional on-device mode via Apple Foundation Models for offline replies on supported devices.
+Valdis is a local-first AI chat + voice companion that keeps one conversation across Mac and iPhone/iPad: your Mac can host inference (local Ollama/LM Studio) and sync to iPhone/iPad via a built-in local Vapor server (REST + WebSocket) over LAN/VPN/Tailscale, with an optional on-device mode via Apple Foundation Models for offline replies on supported devices.
 
 Native implementation (key points)
 - UI: 100% SwiftUI (no HTML/JS UI, no WKWebView shell).
 - Chat rendering: MarkdownUI (native), not a web renderer.
 - Avatar: RealityKit 3D scene + animations.
 - Voice: on-device speech-to-text via WhisperKit (audio processed locally).
-- macOS local backend: Swift + Vapor (local HTTP/WebSocket server).
-- Networking: native Apple APIs + OpenAI-compatible HTTP for selected providers (e.g. local Ollama / LM Studio).
+- macOS local backend: Swift + Vapor (local REST + WebSocket server for iPhone/iPad connectivity, inference requests, and real-time sync).
+- Networking: native Apple APIs + OpenAI-compatible HTTP for selected providers (e.g. local Ollama / LM Studio). Cross-device connectivity uses Vapor (REST + WebSocket).
 
 Quick verification (single device)
 1) Enable Apple Intelligence (Settings) on a supported device.
@@ -22,7 +22,8 @@ How to verify this is native (reviewer checklist)
 - Local backend is in-process on macOS (Swift + Vapor). Network access is user-initiated by provider choice.
 
 Cross-device (optional)
-- iOS can use “Your Mac” provider (Mac-hosted backend) for continuity.
+- iPhone/iPad can use the “Your Mac” provider (Mac-hosted backend) for continuity.
+- The Mac app starts a local Vapor server (REST + WebSocket); iPhone/iPad connect to it over LAN/VPN/Tailscale.
 - Setup guide: https://valdis.app/tailscale
 
 Privacy
