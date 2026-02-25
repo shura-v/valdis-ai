@@ -24,6 +24,7 @@ struct AttachmentThumbnailView: View {
         case .success(let cgImage):
             Image(decorative: cgImage, scale: displayScale)
                 .resizable()
+                .interpolation(.high)
                 .aspectRatio(contentMode: contentMode)
                 .clipped()
         case .failure:
@@ -47,7 +48,9 @@ struct AttachmentThumbnailView: View {
         await MainActor.run {
             phase = .loading
         }
-        let maxPixelSize = max(size.width, size.height) * displayScale
+        // For `.fill`, request a larger thumbnail to avoid visible softening after crop.
+        let fillOversampleMultiplier: CGFloat = contentMode == .fill ? 2 : 1
+        let maxPixelSize = max(size.width, size.height) * displayScale * fillOversampleMultiplier
 
         let primaryDownsampled: CGImage? = if kind == .image {
             await Task(priority: .userInitiated) {
