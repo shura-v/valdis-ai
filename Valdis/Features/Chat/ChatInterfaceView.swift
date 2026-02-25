@@ -137,7 +137,9 @@ struct ChatInterfaceView: View {
                 onToggleMute: { store.send(.togglePauseTapped) },
                 onToggleAudio: { store.send(.micToggleTapped) }
             )
-            .ignoresSafeArea(edges: .bottom)
+            #if os(iOS)
+                .ignoresSafeArea(edges: .bottom)
+            #endif
             .fixedSize(horizontal: false, vertical: true)
         }
     }

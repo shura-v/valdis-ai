@@ -93,7 +93,7 @@ struct ChatComposerView: View {
             VStack(spacing: 12) {
                 if attachmentPreviewItems.isEmpty == false {
                     attachmentPreviews
-                        .padding(.top, 2)
+                        .padding(.horizontal, 8)
                 }
 
                 MultilineTextInput(
@@ -108,10 +108,11 @@ struct ChatComposerView: View {
                     guard newValue else { return }
                     isFocused = true
                 }
+                .padding(.leading, 16)
+                .padding(.trailing, 12)
+                .padding(.top, attachmentPreviewItems.isEmpty ? 6 : 0)
             }
-            .padding(.leading, 16)
-            .padding(.trailing, 12)
-            .padding(.top, 14)
+            .padding(.top, 8)
 
             HStack(alignment: .bottom, spacing: 8) {
                 secondaryActions
@@ -137,9 +138,6 @@ struct ChatComposerView: View {
             isRemovalEnabled: isDraftMutationLocked == false,
             onRemove: onRemoveAttachmentTap
         )
-        #if os(iOS)
-            .padding(.top, 8)
-        #endif
     }
 
     private var secondaryActions: some View {

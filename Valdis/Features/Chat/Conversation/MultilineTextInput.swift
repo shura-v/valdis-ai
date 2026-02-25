@@ -9,22 +9,21 @@ struct MultilineTextInput: View {
     var onSend: () -> Void
     var onEscape: () -> Bool
     var onPasteAttachments: ([NSItemProvider]) -> Void = { _ in }
-    private let maxEditorHeight: CGFloat = 200
+    private let maxEditorHeight: CGFloat = 200 - 72
     private let maxEditorLengthCharacters: Int = AppEnvironment.shared.composerMaxCharacters
 
     var body: some View {
-        ZStack(alignment: .topLeading) {
-            if text.isEmpty {
-                Text(placeholderText)
-                    .font(.system(size: AppFonts.conversation))
-                    .lineSpacing(4)
-                    .foregroundStyle(.secondary)
-                    .allowsHitTesting(false)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+        baseEditor(textBinding: $text, focusBinding: focusBinding)
+            .overlay(alignment: .topLeading) {
+                if text.isEmpty {
+                    Text(placeholderText)
+                        .font(.system(size: AppFonts.conversation))
+                        .lineSpacing(4)
+                        .foregroundStyle(.secondary)
+                        .allowsHitTesting(false)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
-
-            baseEditor(textBinding: $text, focusBinding: focusBinding)
-        }
     }
 
     @ViewBuilder
