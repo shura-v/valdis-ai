@@ -1,3 +1,9 @@
+## 2026-02-25 05:13 – LM Studio chat error handling and user-content shape
+- For OpenAI-compatible chat requests, text-only `user` messages now encode as string content; multipart `contentParts` is used only when image parts are present.
+- LM Studio middleware now converts `{"error": ...}` chat payloads into a normalized chat error result, so user-facing flow surfaces provider error text instead of `Decoding chat response failed`.
+- Removed temporary full raw-response logging and kept concise response metadata logging for LM Studio chat failures.
+- Removed LM Studio model-list fetch/decode logging to keep provider inventory flow silent outside explicit failures.
+
 ## 2026-02-25 02:28 – LLM temperature parameter in setup and inference
 - Added `temperature` to `LLMParams` with default `0.7` and clamp/sanitization support.
 - Added a dedicated setup control for `temperature` and surfaced it in provider settings (above prompt controls).
