@@ -143,7 +143,7 @@ release:
 	$(MAKE) notarize-dmg-macos
 	$(MAKE) verify-signature
 
-retry:
+retry-notarize-verify:
 	$(MAKE) notarize-dmg-macos
 	$(MAKE) verify-signature
 

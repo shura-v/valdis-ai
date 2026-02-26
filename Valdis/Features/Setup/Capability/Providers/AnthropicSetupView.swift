@@ -19,8 +19,41 @@ struct AnthropicSetupView: View {
 
     var body: some View {
         VStack(spacing: 16) {
+            baseURLField
             apiKeyField
             actionRow
+        }
+    }
+
+    @ViewBuilder
+    private var baseURLField: some View {
+        HStack {
+            TextField(
+                "Anthropic base URL",
+                text: Binding(
+                    get: { store.baseURL },
+                    set: { store.send(.setBaseURL($0)) }
+                )
+            )
+            .submitLabel(.go)
+            #if !os(macOS)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled(true)
+                .keyboardType(.URL)
+                .textContentType(.URL)
+            #endif
+            .onSubmit { store.send(.submit) }
+
+            #if os(macOS)
+                if store.baseURL != store.defaultBaseURL {
+                    Button("Set default") {
+                        store.send(.useDefaultURL)
+                    }
+                    .font(.caption)
+                    .controlSize(.small)
+                    .foregroundStyle(.secondary)
+                }
+            #endif
         }
     }
 

@@ -16,14 +16,18 @@ struct AnthropicSetupFeature {
 
     @ObservableState
     struct State: Equatable {
+        static let defaultBaseURL = ProviderDefaults.LLM.Anthropic.baseURL
+
         var instanceId: UUID?
         var providerKind: ProviderKind?
-        var baseURL: String = ProviderDefaults.LLM.Anthropic.baseURL
+        var baseURL: String = Self.defaultBaseURL
         var keychainRef: String = ""
         var bearer: String = ""
         var hasStoredSecret: Bool = false
         var isSubmitting: Bool = false
         var maxPromptTokens: Int = ProviderDefaults.LLM.Anthropic.maxPromptTokens
+
+        var defaultBaseURL: String { Self.defaultBaseURL }
 
         var canSubmit: Bool {
             guard instanceId != nil, providerKind != nil else { return false }
@@ -38,6 +42,8 @@ struct AnthropicSetupFeature {
     enum Action: Equatable {
         case reset
         case loadInitial(InitialPayload)
+        case setBaseURL(String)
+        case useDefaultURL
         case setBearer(String)
         case updateMaxPromptTokens(Int)
         case submit
@@ -73,11 +79,23 @@ struct AnthropicSetupFeature {
             state = State()
             state.instanceId = payload.instanceId
             state.providerKind = payload.providerKind
-            state.baseURL = payload.baseURL.nonEmpty ?? State().baseURL
+            state.baseURL = payload.baseURL.nonEmpty ?? State.defaultBaseURL
             state.keychainRef = payload.keychainRef
             state.hasStoredSecret = payload.hasStoredSecret
             state.maxPromptTokens = Self.sanitizeMaxPromptTokens(payload.maxPromptTokens)
             return .cancel(id: CancelID.configure)
+
+        case let .setBaseURL(raw):
+            if state.baseURL != raw {
+                state.baseURL = raw
+            }
+            return .none
+
+        case .useDefaultURL:
+            if state.baseURL != State.defaultBaseURL {
+                state.baseURL = State.defaultBaseURL
+            }
+            return .none
 
         case let .setBearer(raw):
             let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
