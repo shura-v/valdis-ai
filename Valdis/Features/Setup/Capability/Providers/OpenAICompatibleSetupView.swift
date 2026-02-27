@@ -48,6 +48,7 @@ struct OpenAICompatibleSetupView: View {
     private var apiKeyField: some View {
         SecureField(apiFieldTitle, text: bearerBinding)
             .privacySensitive()
+            .lineLimit(1)
             #if !os(macOS)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled(true)
