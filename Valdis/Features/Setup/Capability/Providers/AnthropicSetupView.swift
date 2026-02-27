@@ -60,6 +60,7 @@ struct AnthropicSetupView: View {
     private var apiKeyField: some View {
         SecureField("API key", text: bearerBinding)
             .privacySensitive()
+            .lineLimit(1)
             #if !os(macOS)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled(true)
