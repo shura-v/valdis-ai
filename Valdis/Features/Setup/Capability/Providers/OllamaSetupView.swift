@@ -61,6 +61,7 @@ struct OllamaSetupView: View {
     private var bearerField: some View {
         SecureField("Bearer (optional)", text: bearerBinding)
             .privacySensitive()
+            .lineLimit(1)
             #if !os(macOS)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled(true)
