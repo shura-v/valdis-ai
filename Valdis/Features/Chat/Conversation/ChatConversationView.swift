@@ -209,7 +209,7 @@ struct ChatConversationView: View {
 
     private var bottomID: String {
         let lastMessageId = messages.last?.id.uuidString ?? ""
-        return "\(lastMessageId)-\(conversationState)"
+        return "\(lastMessageId)-\(conversationState)-\(historyPhase)"
     }
 
     private var maxWidth: CGFloat {
