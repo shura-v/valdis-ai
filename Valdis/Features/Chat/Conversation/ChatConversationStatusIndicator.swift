@@ -11,6 +11,13 @@ struct ChatConversationStatusIndicator: View {
     @State private var isRetryVisible = false
     @State private var retryVisibilityTask: Task<Void, Never>?
 
+    var isEmpty: Bool {
+        conversationState == .idle
+            && !isAwaitingResponse
+            && historyPhase != .syncing
+            && (errorMessage?.isEmpty == true || errorMessage == nil)
+    }
+
     var body: some View {
         Group {
             switch conversationState {
@@ -52,7 +59,6 @@ struct ChatConversationStatusIndicator: View {
                     showsSpinner: false,
                     retryAction: canRetry ? onRetry : nil
                 )
-                .padding(.top, 8)
             }
         }
         .onAppear {
@@ -74,34 +80,33 @@ struct ChatConversationStatusIndicator: View {
         showsSpinner: Bool,
         retryAction: (() -> Void)? = nil
     ) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 8) {
-                if showsSpinner {
-                    ProgressView()
-                        .progressViewStyle(.circular)
-                        .controlSize(.small)
-                }
+        HStack(spacing: 8) {
+            if showsSpinner {
+                ProgressView()
+                    .progressViewStyle(.circular)
+                    .controlSize(.small)
+            }
 
-                Text(text)
-                    .font(.system(size: 15))
-                    .foregroundStyle(color)
-                    .textSelection(.enabled)
+            Text(text)
+                .font(.system(size: 15))
+                .foregroundStyle(color)
+                .textSelection(.enabled)
 
-                if let retryAction {
-                    Button(action: retryAction) {
-                        Image(systemName: "arrow.clockwise.circle.fill")
-                            .resizable()
-                            .frame(width: 20, height: 20)
-                            .foregroundStyle(color)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Retry inference")
+            if let retryAction {
+                Button(action: retryAction) {
+                    Image(systemName: "arrow.clockwise.circle.fill")
+                        .resizable()
+                        .frame(width: 20, height: 20)
+                        .foregroundStyle(color)
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Retry inference")
             }
 
             Spacer()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.top, isEmpty ? 0 : 4)
     }
 
     private func retryButton() -> some View {
