@@ -33,51 +33,6 @@ struct ServerBackedMessageStageRequest: Sendable, Equatable {
     }
 }
 
-struct ServerBackedMessageSubmitRequest: Sendable, Equatable {
-    var provider: ProviderSnapshot
-    var conversationID: UUID
-    var requestID: UUID
-    var responseID: UUID
-    var items: [ConversationItemsCreateEvent.Item]
-    var model: String?
-    var params: LLMParams?
-    var promptMode: PromptMode
-    var languageCode: String?
-    var voiceGenderHint: TTSVoiceGender?
-
-    init(
-        provider: ProviderSnapshot,
-        conversationID: UUID,
-        requestID: UUID,
-        responseID: UUID,
-        items: [ConversationItemsCreateEvent.Item],
-        model: String?,
-        params: LLMParams?,
-        promptMode: PromptMode = .text,
-        languageCode: String? = nil,
-        voiceGenderHint: TTSVoiceGender? = nil
-    ) {
-        self.provider = provider
-        self.conversationID = conversationID
-        self.requestID = requestID
-        self.responseID = responseID
-        self.items = items
-        self.model = model
-        self.params = params
-        self.promptMode = promptMode
-        self.languageCode = languageCode
-        self.voiceGenderHint = voiceGenderHint
-    }
-}
-
-struct ServerBackedMessageSubmitResult: Sendable, Equatable {
-    var messageIDs: [UUID]
-
-    init(messageIDs: [UUID]) {
-        self.messageIDs = messageIDs
-    }
-}
-
 struct ServerBackedResponseResumeRequest: Sendable, Equatable {
     var provider: ProviderSnapshot
     var conversationID: UUID
@@ -142,7 +97,6 @@ struct ServerBackedMessageEditRequest: Sendable, Equatable {
 
 struct ServerBackedMessageFacetClient: Sendable {
     var stage: @Sendable (_ request: ServerBackedMessageStageRequest) async throws -> Void
-    var submitItemsCreate: @Sendable (_ request: ServerBackedMessageSubmitRequest) async throws -> ServerBackedMessageSubmitResult
     var edit: @Sendable (_ request: ServerBackedMessageEditRequest) async throws -> Void
     var resumeResponse: @Sendable (_ request: ServerBackedResponseResumeRequest) async throws -> Void
     var cancelActiveInference: @Sendable (_ conversationID: UUID) async -> Void
@@ -157,10 +111,6 @@ extension ServerBackedMessageFacetClient {
     static let unimplemented = Self(
         stage: { _ in
             XCTFail("ServerBackedMessageFacetClient.stage is unimplemented")
-        },
-        submitItemsCreate: { _ in
-            XCTFail("ServerBackedMessageFacetClient.submitItemsCreate is unimplemented")
-            return ServerBackedMessageSubmitResult(messageIDs: [])
         },
         edit: { _ in
             XCTFail("ServerBackedMessageFacetClient.edit is unimplemented")
@@ -190,9 +140,6 @@ extension ServerBackedMessageFacetClient {
 
     static let testValue = Self(
         stage: { _ in },
-        submitItemsCreate: { request in
-            ServerBackedMessageSubmitResult(messageIDs: request.items.map(\.id))
-        },
         edit: { _ in },
         resumeResponse: { _ in },
         cancelActiveInference: { _ in },
@@ -207,9 +154,6 @@ extension ServerBackedMessageFacetClient {
         Self(
             stage: { request in
                 try await facet.stage(request)
-            },
-            submitItemsCreate: { request in
-                try await facet.submit(request)
             },
             edit: { request in
                 try await facet.edit(request)

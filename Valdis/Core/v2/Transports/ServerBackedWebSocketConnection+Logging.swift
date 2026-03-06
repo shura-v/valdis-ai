@@ -33,13 +33,6 @@ internal extension ServerBackedWebSocketConnection {
         ]
 
         switch envelope.type {
-        case .conversationItemsCreate:
-            if let payload = envelope.decode(ConversationItemsCreateEvent.self) {
-                metadata["conversationId"] = .string(payload.conversation_id.uuidString)
-                metadata["itemsCount"] = .string(String(payload.items.count))
-                metadata["requestId"] = .string(payload.request_id.uuidString)
-            }
-
         case .conversationItemUpdateRequest:
             if let payload = envelope.decode(ConversationItemUpdateRequestEvent.self) {
                 metadata["conversationId"] = .string(payload.conversation_id.uuidString)

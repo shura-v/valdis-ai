@@ -208,9 +208,6 @@ private extension ChatConversationFeatureHistoryTests {
 
         let serverFacet = ServerBackedMessageFacetClient(
             stage: { _ in },
-            submitItemsCreate: { request in
-                ServerBackedMessageSubmitResult(messageIDs: request.items.map(\.id))
-            },
             edit: { _ in },
             resumeResponse: { request in
                 await resumeRecorder.record(request)

@@ -16,12 +16,6 @@ extension ServerBackedWebSocketConnection {
             let updated = chunker.rewriteConversationListRequest(request)
             return ([try RealtimeEventEnvelope(updated)], nil)
 
-        case .conversationItemsCreate:
-            guard let request = envelope.decode(ConversationItemsCreateEvent.self) else { return ([envelope], nil) }
-            let chunks = try chunker.chunkMessageCreate(request)
-            let envelopes = try chunks.map(RealtimeEventEnvelope.init)
-            return (envelopes, nil)
-
         default:
             return ([envelope], nil)
         }
@@ -143,12 +137,6 @@ struct ServerBackedRealtimeChunker {
         )
     }
 
-    internal func chunkMessageCreate(_ event: ConversationItemsCreateEvent) throws -> [ConversationItemsCreateEvent] {
-        let payloadLimit = normalizedLimit(existing: 0)
-        let chunker = ConversationItemsCreateChunker(payloadLimit: payloadLimit)
-        return try chunker.chunk(event)
-    }
-
     private func normalizedLimit(existing: Int) -> Int {
         switch providerLimit > 0 {
         case true:
@@ -156,123 +144,6 @@ struct ServerBackedRealtimeChunker {
         case false:
             return existing
         }
-    }
-}
-
-struct ConversationItemsCreateChunker {
-    var payloadLimit: Int
-
-    enum Error: Swift.Error, Equatable {
-        case itemExceedsLimit(itemID: UUID, payloadBytes: Int, limit: Int)
-        case payloadExceedsLimit(payloadBytes: Int, limit: Int)
-    }
-
-    func chunk(_ event: ConversationItemsCreateEvent) throws -> [ConversationItemsCreateEvent] {
-        guard payloadLimit > 0 else { return [event] }
-
-        let initialSize = try payloadSize(
-            requestID: event.request_id,
-            conversationID: event.conversation_id,
-            items: event.items,
-            createResponse: event.create_response,
-            hasMore: false
-        )
-
-        guard initialSize > payloadLimit else { return [event] }
-
-        if event.items.isEmpty {
-            throw Error.payloadExceedsLimit(payloadBytes: initialSize, limit: payloadLimit)
-        }
-
-        var startIndex = event.items.startIndex
-        var chunkItems: [[ConversationItemsCreateEvent.Item]] = []
-
-        repeat {
-            let result = try nextChunk(event: event, startIndex: startIndex)
-            guard result.consumed > 0 else { break }
-            startIndex += result.consumed
-            chunkItems.append(result.chunk)
-        } while startIndex < event.items.count
-
-        guard chunkItems.isEmpty == false else {
-            throw Error.payloadExceedsLimit(payloadBytes: initialSize, limit: payloadLimit)
-        }
-
-        return chunkItems.enumerated().map { index, items in
-            let hasMore = index < (chunkItems.count - 1)
-            return ConversationItemsCreateEvent(
-                request_id: event.request_id,
-                conversation_id: event.conversation_id,
-                items: items,
-                create_response: hasMore ? nil : event.create_response,
-                has_more: hasMore
-            )
-        }
-    }
-
-    private func nextChunk(
-        event: ConversationItemsCreateEvent,
-        startIndex: Int
-    ) throws -> (chunk: [ConversationItemsCreateEvent.Item], consumed: Int) {
-        guard startIndex < event.items.count else { return ([], 0) }
-
-        var chunk: [ConversationItemsCreateEvent.Item] = []
-        var consumed = 0
-        var index = startIndex
-
-        while index < event.items.count {
-            let candidate = event.items[index]
-            let proposed = chunk + [candidate]
-            let hasMoreAfterCandidate = (index + 1) < event.items.count
-            let payloadBytes = try payloadSize(
-                requestID: event.request_id,
-                conversationID: event.conversation_id,
-                items: proposed,
-                createResponse: hasMoreAfterCandidate ? nil : event.create_response,
-                hasMore: hasMoreAfterCandidate
-            )
-
-            if payloadBytes > payloadLimit {
-                if chunk.isEmpty {
-                    throw Error.itemExceedsLimit(
-                        itemID: candidate.id,
-                        payloadBytes: payloadBytes,
-                        limit: payloadLimit
-                    )
-                }
-                break
-            }
-
-            chunk = proposed
-            consumed += 1
-            index += 1
-        }
-
-        return (chunk, consumed)
-    }
-
-    private func payloadSize(
-        requestID: UUID,
-        conversationID: UUID,
-        items: [ConversationItemsCreateEvent.Item],
-        createResponse: ConversationItemsCreateEvent.ResponseEnvelope?,
-        hasMore: Bool
-    ) throws -> Int {
-        let event = ConversationItemsCreateEvent(
-            request_id: requestID,
-            conversation_id: conversationID,
-            items: items,
-            create_response: createResponse,
-            has_more: hasMore
-        )
-        let envelope = try RealtimeEventEnvelope(event)
-        let payloadObject = try JSONSerialization.jsonObject(with: envelope.payload)
-        let object: [String: Any] = [
-            "type": envelope.type.rawValue,
-            "payload": payloadObject
-        ]
-        let data = try JSONSerialization.data(withJSONObject: object)
-        return data.count
     }
 }
 

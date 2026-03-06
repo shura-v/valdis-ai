@@ -4,212 +4,22 @@ import Vapor
 
 @MainActor
 final class RealtimeRoutesTests: XCTestCase {
-    func testHandleConversationItemsCreateDelegatesToLocalFacetIngest() async throws {
+    func testDeprecatedConversationItemsCreateEmitsUpdateError() async throws {
         let system = try await makeSystem()
         let clientId = UUID()
         let conversationId = UUID()
-        let messageId = UUID()
-
-        let event = ConversationItemsCreateEvent(
-            request_id: messageId,
-            conversation_id: conversationId,
-            items: [.init(text: "Hello", id: messageId)]
+        await system.routes.emitDeprecatedEventError(
+            eventType: .conversationItemsCreate,
+            clientId: clientId,
+            conversationId: conversationId
         )
-
-        await system.selection.setProvider(kind: .ollama)
-        await system.routes.handleConversationItemsCreate(event, clientId: clientId)
-
-        let recorded = await system.facet.recordedIngestRequests()
-        XCTAssertEqual(recorded.count, 1)
-        XCTAssertEqual(recorded.first?.conversationID, conversationId)
-        XCTAssertEqual(recorded.first?.items.first?.id, messageId)
-        XCTAssertEqual(recorded.first?.source, .realtime)
-    }
-
-    func testHandleConversationItemsCreateEmitsErrorOnFacetFailure() async throws {
-        let system = try await makeSystem()
-        let clientId = UUID()
-        let conversationId = UUID()
-        let requestId = UUID()
-        let messageId = UUID()
-        let event = ConversationItemsCreateEvent(
-            request_id: requestId,
-            conversation_id: conversationId,
-            items: [.init(text: "Hello", id: messageId)]
-        )
-
-        await system.selection.setProvider(kind: .ollama)
-        await system.facet.setError(LocalMessageFacetError.serverBackedProvider(kind: .ollama))
-
-        await system.routes.handleConversationItemsCreate(event, clientId: clientId)
 
         let errors = await system.eventEmitter.errors
         XCTAssertEqual(errors.count, 1)
-    }
-
-    func testHandleConversationItemsCreateProcessesDuplicateRequestId() async throws {
-        let system = try await makeSystem()
-        let clientId = UUID()
-        let conversationId = UUID()
-        let messageId = UUID()
-        let requestId = UUID()
-
-        let event = ConversationItemsCreateEvent(
-            request_id: requestId,
-            conversation_id: conversationId,
-            items: [.init(text: "Hello", id: messageId)]
+        XCTAssertEqual(
+            errors.first,
+            "This event is no longer supported by the server. Update \(AppEnvironment.shared.appName) on current device."
         )
-
-        await system.selection.setProvider(kind: .ollama)
-        await system.routes.handleConversationItemsCreate(event, clientId: clientId)
-        await system.routes.handleConversationItemsCreate(event, clientId: clientId)
-
-        let recorded = await system.facet.recordedIngestRequests()
-        XCTAssertEqual(recorded.count, 2)
-    }
-
-    func testHandleConversationItemsCreateBuffersChunksUntilComplete() async throws {
-        let system = try await makeSystem()
-        let clientId = UUID()
-        let conversationId = UUID()
-        let requestId = UUID()
-        let responseId = UUID()
-
-        let firstItem = ConversationItemsCreateEvent.Item(text: "Hello part one", id: UUID())
-        let secondItem = ConversationItemsCreateEvent.Item(text: "Hello part two", id: UUID())
-
-        await system.selection.setProvider(kind: .ollama)
-
-        let firstChunk = ConversationItemsCreateEvent(
-            request_id: requestId,
-            conversation_id: conversationId,
-            items: [firstItem],
-            create_response: nil,
-            has_more: true
-        )
-
-        await system.routes.handleConversationItemsCreate(firstChunk, clientId: clientId)
-        let ingestedAfterFirst = await system.facet.recordedIngestRequests()
-        XCTAssertTrue(ingestedAfterFirst.isEmpty)
-
-        let responseEnvelope = ConversationItemsCreateEvent.ResponseEnvelope(
-            response_id: responseId,
-            reply_to: secondItem.id,
-            model: "llama",
-            params: nil
-        )
-
-        let finalChunk = ConversationItemsCreateEvent(
-            request_id: requestId,
-            conversation_id: conversationId,
-            items: [secondItem],
-            create_response: responseEnvelope,
-            has_more: false
-        )
-
-        await system.routes.handleConversationItemsCreate(finalChunk, clientId: clientId)
-
-        let ingested = await system.facet.recordedIngestRequests()
-        XCTAssertEqual(ingested.count, 1)
-        XCTAssertEqual(ingested.first?.items.map(\.id), [firstItem.id, secondItem.id])
-
-        let started = await system.facet.recordedStartRequests()
-        XCTAssertEqual(started.count, 1)
-        XCTAssertEqual(started.first?.responseID, responseId)
-        XCTAssertEqual(started.first?.requestID, requestId)
-    }
-
-    func testHandleConversationItemsCreateStartsResponseWhenEnvelopeProvided() async throws {
-        let system = try await makeSystem()
-        let clientId = UUID()
-        let conversationId = UUID()
-        let messageId = UUID()
-        let requestId = UUID()
-        let responseId = UUID()
-
-        let envelope = ConversationItemsCreateEvent.ResponseEnvelope(
-            response_id: responseId,
-            reply_to: messageId,
-            model: "llama",
-            params: nil
-        )
-        let event = ConversationItemsCreateEvent(
-            request_id: requestId,
-            conversation_id: conversationId,
-            items: [.init(text: "Hello", id: messageId)],
-            create_response: envelope
-        )
-
-        await system.selection.setProvider(kind: .ollama)
-        await system.routes.handleConversationItemsCreate(event, clientId: clientId)
-
-        let started = await system.facet.recordedStartRequests()
-        XCTAssertEqual(started.count, 1)
-        XCTAssertEqual(started.first?.responseID, responseId)
-        XCTAssertEqual(started.first?.replyTo, messageId)
-        XCTAssertEqual(started.first?.requestID, requestId)
-        XCTAssertEqual(started.first?.model, envelope.model)
-    }
-
-    func testHandleConversationItemsCreateHonorsPromptModeInEnvelope() async throws {
-        let system = try await makeSystem()
-        let clientId = UUID()
-        let conversationId = UUID()
-        let messageId = UUID()
-        let requestId = UUID()
-        let responseId = UUID()
-
-        let envelope = ConversationItemsCreateEvent.ResponseEnvelope(
-            response_id: responseId,
-            reply_to: messageId,
-            model: "llama",
-            params: nil,
-            prompt_mode: .voice
-        )
-        let event = ConversationItemsCreateEvent(
-            request_id: requestId,
-            conversation_id: conversationId,
-            items: [.init(text: "Hello", id: messageId)],
-            create_response: envelope
-        )
-
-        await system.selection.setProvider(kind: .ollama)
-        await system.routes.handleConversationItemsCreate(event, clientId: clientId)
-
-        let started = await system.facet.recordedStartRequests()
-        XCTAssertEqual(started.count, 1)
-        XCTAssertEqual(started.first?.promptMode, .voice)
-    }
-
-    func testHandleConversationItemsCreatePassesVoiceGenderHintFromEnvelope() async throws {
-        let system = try await makeSystem()
-        let clientId = UUID()
-        let conversationId = UUID()
-        let messageId = UUID()
-        let requestId = UUID()
-        let responseId = UUID()
-
-        let envelope = ConversationItemsCreateEvent.ResponseEnvelope(
-            response_id: responseId,
-            reply_to: messageId,
-            model: "llama",
-            params: nil,
-            prompt_mode: .voice,
-            voice_gender_hint: .female
-        )
-        let event = ConversationItemsCreateEvent(
-            request_id: requestId,
-            conversation_id: conversationId,
-            items: [.init(text: "Hello", id: messageId)],
-            create_response: envelope
-        )
-
-        await system.selection.setProvider(kind: .ollama)
-        await system.routes.handleConversationItemsCreate(event, clientId: clientId)
-
-        let started = await system.facet.recordedStartRequests()
-        XCTAssertEqual(started.count, 1)
-        XCTAssertEqual(started.first?.voiceGenderHint, .female)
     }
 
     func testHandleConversationResponseCreateDelegatesToLocalFacetStart() async throws {
@@ -447,29 +257,6 @@ final class RealtimeRoutesTests: XCTestCase {
         XCTAssertEqual(lifecycleEvents.last?.provider_id, provider.id)
     }
 
-    func testHandleConversationItemsCreateAttachesSessionState() async throws {
-        let system = try await makeSystem()
-        let clientId = UUID()
-        let conversationId = UUID()
-        let messageId = UUID()
-        let requestId = UUID()
-
-        await system.selection.setProvider(kind: .ollama)
-        let provider = system.selection.currentProvider()
-
-        let event = ConversationItemsCreateEvent(
-            request_id: requestId,
-            conversation_id: conversationId,
-            items: [.init(text: "Hello", id: messageId)]
-        )
-
-        await system.routes.handleConversationItemsCreate(event, clientId: clientId)
-
-        let ingested = await system.facet.recordedIngestRequests()
-        XCTAssertEqual(ingested.count, 1)
-        XCTAssertEqual(ingested.first?.session?.provider?.id, provider?.id)
-    }
-
     func testRoutesUseLatestProviderAfterSelectionChange() async throws {
         let system = try await makeSystem()
         let clientId = UUID()
@@ -519,26 +306,6 @@ final class RealtimeRoutesTests: XCTestCase {
         XCTAssertEqual(started.count, 2)
         XCTAssertEqual(started.last?.session?.provider?.id, secondProviderID)
         XCTAssertEqual(started.last?.session?.provider?.baseURL, "http://localhost:11435")
-    }
-
-    func testHandleConversationItemsCreateEmitsErrorWhenSessionUnavailable() async throws {
-        let system = try await makeSystem()
-        let clientId = UUID()
-        let conversationId = UUID()
-        let messageId = UUID()
-
-        let event = ConversationItemsCreateEvent(
-            request_id: UUID(),
-            conversation_id: conversationId,
-            items: [.init(text: "Hello", id: messageId)]
-        )
-
-        await system.routes.handleConversationItemsCreate(event, clientId: clientId)
-
-        let ingested = await system.facet.recordedIngestRequests()
-        XCTAssertEqual(ingested.count, 0)
-        let errors = await system.eventEmitter.errors
-        XCTAssertEqual(errors.count, 1)
     }
 
 }

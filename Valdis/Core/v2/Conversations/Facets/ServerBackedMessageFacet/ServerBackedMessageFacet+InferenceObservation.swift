@@ -9,33 +9,38 @@ extension ServerBackedMessageFacet {
 
     internal func observeInferenceResult(
         task: Task<LlmResponseResult, Error>,
-        request: ServerBackedMessageSubmitRequest
+        conversationId: UUID,
+        responseId: UUID
     ) {
-        observersByResponse[request.responseID]?.cancel()
+        observersByResponse[responseId]?.cancel()
         let observer = Task<Void, Never> { [weak self] in
             guard let self else { return }
             do {
                 let result = try await task.value
-                await self.handleInferenceResult(result, request: request)
+                await self.handleInferenceResult(
+                    result,
+                    conversationId: conversationId,
+                    responseId: responseId
+                )
             } catch is CancellationError {
-                await self.handleSubmissionCancellation(conversationId: request.conversationID)
+                await self.handleSubmissionCancellation(conversationId: conversationId)
                 await self.clearActiveInference(
-                    conversationId: request.conversationID,
-                    responseId: request.responseID
+                    conversationId: conversationId,
+                    responseId: responseId
                 )
             } catch {
                 await self.handleSubmissionFailure(
-                    conversationId: request.conversationID,
+                    conversationId: conversationId,
                     error: error
                 )
                 await self.clearActiveInference(
-                    conversationId: request.conversationID,
-                    responseId: request.responseID
+                    conversationId: conversationId,
+                    responseId: responseId
                 )
             }
-            await self.removeObserver(responseID: request.responseID)
+            await self.removeObserver(responseID: responseId)
         }
-        observersByResponse[request.responseID] = observer
+        observersByResponse[responseId] = observer
     }
 
     internal func removeObserver(responseID: UUID) {
@@ -44,18 +49,19 @@ extension ServerBackedMessageFacet {
 
     internal func handleInferenceResult(
         _ result: LlmResponseResult,
-        request: ServerBackedMessageSubmitRequest
+        conversationId: UUID,
+        responseId: UUID
     ) async {
         switch result {
         case let .completed(message, completion):
-            guard completion.conversationID == request.conversationID else { return }
+            guard completion.conversationID == conversationId else { return }
             logger.info(
                 "Server inference result received",
                 metadata: conversationMetadata(
                     completion.conversationID,
                     extra: [
                         "messageId": uuidMetadata(message.messageID),
-                        "responseId": uuidMetadata(request.responseID)
+                        "responseId": uuidMetadata(responseId)
                     ]
                 )
             )
@@ -80,7 +86,7 @@ extension ServerBackedMessageFacet {
             )
             clearActiveInference(
                 conversationId: completion.conversationID,
-                responseId: request.responseID
+                responseId: responseId
             )
 
         case let .failed(payload):
@@ -89,7 +95,7 @@ extension ServerBackedMessageFacet {
                 metadata: conversationMetadata(
                     payload.conversationID,
                     extra: [
-                        "responseId": uuidMetadata(request.responseID),
+                        "responseId": uuidMetadata(responseId),
                         "error": .string(payload.error.message)
                     ]
                 )
@@ -100,24 +106,24 @@ extension ServerBackedMessageFacet {
             )
             clearActiveInference(
                 conversationId: payload.conversationID,
-                responseId: request.responseID
+                responseId: responseId
             )
 
         case let .cancelled(payload):
-            guard payload.conversationID == request.conversationID else { return }
+            guard payload.conversationID == conversationId else { return }
             logger.info(
                 "Inference cancelled",
                 metadata: conversationMetadata(
                     payload.conversationID,
                     extra: [
-                        "responseId": uuidMetadata(request.responseID)
+                        "responseId": uuidMetadata(responseId)
                     ]
                 )
             )
             await handleSubmissionCancellation(conversationId: payload.conversationID)
             clearActiveInference(
                 conversationId: payload.conversationID,
-                responseId: request.responseID
+                responseId: responseId
             )
         }
     }

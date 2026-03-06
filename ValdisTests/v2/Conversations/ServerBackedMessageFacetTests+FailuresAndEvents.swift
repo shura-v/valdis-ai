@@ -34,12 +34,22 @@ extension ServerBackedMessageFacetTests {
                     )
                 )
             },
-            resumeInference: { _ in
-                .cancelled(
-                    ConversationResponseCancelledEvent(
-                        conversationID: UUID(),
-                        responseID: UUID(),
-                        updatedAt: Date()
+            resumeInference: { command in
+                let now = Date(timeIntervalSince1970: 1_700_005_000)
+                return .completed(
+                    message: ConversationItemAddedEvent(
+                        conversationID: command.request.conversationID,
+                        messageID: UUID(),
+                        seq: 1,
+                        role: .assistant,
+                        text: "Server response",
+                        createdAt: now,
+                        updatedAt: now
+                    ),
+                    completion: ConversationResponseCompletedEvent(
+                        conversationID: command.request.conversationID,
+                        responseID: command.request.responseID,
+                        updatedAt: now
                     )
                 )
             },
@@ -55,30 +65,17 @@ extension ServerBackedMessageFacetTests {
         )
 
         let conversationID = UUID()
-        let messageID = UUID()
-        let createdAt = Date(timeIntervalSince1970: 1_700_005_000)
-
-        try await facet.stage(
-            ServerBackedMessageStageRequest(
-                provider: provider,
-                conversationID: conversationID,
-                messageID: messageID,
-                text: "Hello",
-                createdAt: createdAt,
-                isNewConversation: true
-            )
-        )
-
         let responseID = UUID()
-        _ = try await facet.submit(
-            ServerBackedMessageSubmitRequest(
+
+        try await facet.resumeResponse(
+            ServerBackedResponseResumeRequest(
                 provider: provider,
                 conversationID: conversationID,
-                requestID: messageID,
+                requestID: UUID(),
                 responseID: responseID,
-                items: [.init(text: "Hello", id: messageID)],
                 model: "gpt",
-                params: nil
+                params: nil,
+                replyTo: nil
             )
         )
 
@@ -107,15 +104,7 @@ extension ServerBackedMessageFacetTests {
             observeStream: { _, _ in AsyncStream { $0.finish() } },
             withSession: { _, _ in },
             runInference: { _ in throw CancellationError() },
-            resumeInference: { _ in
-                .cancelled(
-                    ConversationResponseCancelledEvent(
-                        conversationID: UUID(),
-                        responseID: UUID(),
-                        updatedAt: Date()
-                    )
-                )
-            },
+            resumeInference: { _ in throw CancellationError() },
             cancelInference: { _ in }
         )
 
@@ -128,29 +117,26 @@ extension ServerBackedMessageFacetTests {
         )
 
         let conversationID = UUID()
-        let messageID = UUID()
-        let createdAt = Date(timeIntervalSince1970: 1_700_000_300)
-
         try await facet.stage(
             ServerBackedMessageStageRequest(
                 provider: provider,
                 conversationID: conversationID,
-                messageID: messageID,
+                messageID: UUID(),
                 text: "Hello",
-                createdAt: createdAt,
+                createdAt: Date(timeIntervalSince1970: 1_700_000_300),
                 isNewConversation: true
             )
         )
 
-        _ = try await facet.submit(
-            ServerBackedMessageSubmitRequest(
+        try await facet.resumeResponse(
+            ServerBackedResponseResumeRequest(
                 provider: provider,
                 conversationID: conversationID,
                 requestID: UUID(),
                 responseID: UUID(),
-                items: [.init(text: "Hello", id: messageID)],
                 model: "gpt",
-                params: nil
+                params: nil,
+                replyTo: nil
             )
         )
         try await Task.sleep(nanoseconds: 20_000_000)
@@ -159,7 +145,7 @@ extension ServerBackedMessageFacetTests {
         XCTAssertEqual(snapshot?.state, .idle)
     }
 
-    func testSubmitSessionUnavailableLeavesConversationStateUntouched() async throws {
+    func testResumeSessionUnavailableLeavesConversationStateUntouched() async throws {
         let storage = try Storage.makeInMemoryTestStorage()
         let storageClient = StorageClient.live(storage: storage)
         let conversationsClient = ConversationsClient.live(storageClient: storageClient)
@@ -197,30 +183,27 @@ extension ServerBackedMessageFacetTests {
         )
 
         let conversationID = UUID()
-        let messageID = UUID()
-        let createdAt = Date(timeIntervalSince1970: 1_700_001_000)
-
         try await facet.stage(
             ServerBackedMessageStageRequest(
                 provider: provider,
                 conversationID: conversationID,
-                messageID: messageID,
+                messageID: UUID(),
                 text: "Hello",
-                createdAt: createdAt,
+                createdAt: Date(timeIntervalSince1970: 1_700_001_000),
                 isNewConversation: true
             )
         )
 
         do {
-            _ = try await facet.submit(
-                ServerBackedMessageSubmitRequest(
+            try await facet.resumeResponse(
+                ServerBackedResponseResumeRequest(
                     provider: provider,
                     conversationID: conversationID,
                     requestID: UUID(),
                     responseID: UUID(),
-                    items: [.init(text: "Hello", id: messageID)],
                     model: "gpt",
-                    params: nil
+                    params: nil,
+                    replyTo: nil
                 )
             )
             XCTFail("Expected session unavailable error")
@@ -234,7 +217,7 @@ extension ServerBackedMessageFacetTests {
         XCTAssertEqual(snapshot?.state, .idle)
     }
 
-    func testSubmitSessionNotConnectedLeavesConversationStateUntouched() async throws {
+    func testResumeSessionNotConnectedLeavesConversationStateUntouched() async throws {
         let storage = try Storage.makeInMemoryTestStorage()
         let storageClient = StorageClient.live(storage: storage)
         let conversationsClient = ConversationsClient.live(storageClient: storageClient)
@@ -275,30 +258,27 @@ extension ServerBackedMessageFacetTests {
         )
 
         let conversationID = UUID()
-        let messageID = UUID()
-        let createdAt = Date(timeIntervalSince1970: 1_700_001_500)
-
         try await facet.stage(
             ServerBackedMessageStageRequest(
                 provider: provider,
                 conversationID: conversationID,
-                messageID: messageID,
+                messageID: UUID(),
                 text: "Hello",
-                createdAt: createdAt,
+                createdAt: Date(timeIntervalSince1970: 1_700_001_500),
                 isNewConversation: true
             )
         )
 
         do {
-            _ = try await facet.submit(
-                ServerBackedMessageSubmitRequest(
+            try await facet.resumeResponse(
+                ServerBackedResponseResumeRequest(
                     provider: provider,
                     conversationID: conversationID,
                     requestID: UUID(),
                     responseID: UUID(),
-                    items: [.init(text: "Hello", id: messageID)],
                     model: "gpt",
-                    params: nil
+                    params: nil,
+                    replyTo: nil
                 )
             )
             XCTFail("Expected session not connected error")
