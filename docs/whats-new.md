@@ -1,6 +1,6 @@
 ### v1.4.0 (2026-03-07)
 
-- Added `Use Mac inference settings` for remote chats (enabled by default).
+- Added `Use server inference settings` for remote chats (enabled by default).
 - You can now choose whether responses in remote chats use model/LLM settings from the server (macOS) or from the client app.
 - Improved reliability of resume flow and model-selection validation when using client-owned settings.
 - Fixed iOS composer layout.
