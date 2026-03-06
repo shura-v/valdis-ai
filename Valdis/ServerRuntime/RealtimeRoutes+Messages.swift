@@ -448,7 +448,7 @@ extension RealtimeRoutes {
               selection.instanceId == provider.id,
               let resolvedModel = selection.resourceID.nonEmpty
         else {
-            throw ProviderError.operationFailed("Mac inference settings are unavailable")
+            throw ProviderError.operationFailed("Server inference settings are unavailable")
         }
 
         return (resolvedModel, LLMParams.from(data: selection.paramsJSON))
