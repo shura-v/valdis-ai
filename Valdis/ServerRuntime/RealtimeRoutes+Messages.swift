@@ -25,13 +25,41 @@ extension RealtimeRoutes {
         ) else { return }
 
         let promptMode = event.prompt_mode ?? .text
+        let resolvedSelection: (model: String, params: LLMParams?)
+        do {
+            resolvedSelection = try await resolveRealtimeLlmSelection(
+                model: event.model,
+                params: event.params,
+                sessionState: sessionState
+            )
+        } catch {
+            logger.error(
+                "Failed to resolve LLM selection for conversation.response.create",
+                metadata: [
+                    "conversationId": .string(conversationId.uuidString),
+                    "responseId": .string(event.response_id.uuidString),
+                    "error": .string(String(describing: error))
+                ]
+            )
+            await emitError(
+                error.localizedDescription,
+                ws: nil,
+                clientId: clientId,
+                conversationId: conversationId,
+                details: [
+                    "conversation_id": conversationId.uuidString,
+                    "type": RealtimeEventType.conversationResponseCreate.rawValue
+                ]
+            )
+            return
+        }
 
         let request = LocalMessageRequest(
             session: sessionState,
             conversationID: conversationId,
             items: [],
-            model: event.model,
-            params: event.params,
+            model: resolvedSelection.model,
+            params: resolvedSelection.params,
             source: .realtime,
             replyTo: event.reply_to,
             requestID: event.request_id,
@@ -335,13 +363,41 @@ extension RealtimeRoutes {
     ) async {
         let conversationId = event.conversation_id
         let promptMode = envelope.prompt_mode ?? .text
+        let resolvedSelection: (model: String, params: LLMParams?)
+        do {
+            resolvedSelection = try await resolveRealtimeLlmSelection(
+                model: envelope.model,
+                params: envelope.params,
+                sessionState: sessionState
+            )
+        } catch {
+            logger.error(
+                "Failed to resolve LLM selection for conversation.items.create",
+                metadata: [
+                    "conversationId": .string(conversationId.uuidString),
+                    "responseId": .string(envelope.response_id.uuidString),
+                    "error": .string(String(describing: error))
+                ]
+            )
+            await emitError(
+                error.localizedDescription,
+                ws: nil,
+                clientId: clientId,
+                conversationId: conversationId,
+                details: [
+                    "conversation_id": conversationId.uuidString,
+                    "type": RealtimeEventType.conversationItemsCreate.rawValue
+                ]
+            )
+            return
+        }
 
         let request = LocalMessageRequest(
             session: sessionState,
             conversationID: conversationId,
             items: [],
-            model: envelope.model,
-            params: envelope.params,
+            model: resolvedSelection.model,
+            params: resolvedSelection.params,
             source: .realtime,
             replyTo: envelope.reply_to,
             requestID: event.request_id,
@@ -373,6 +429,29 @@ extension RealtimeRoutes {
                 ]
             )
         }
+    }
+
+    internal func resolveRealtimeLlmSelection(
+        model: String?,
+        params: LLMParams?,
+        sessionState: SessionState
+    ) async throws -> (model: String, params: LLMParams?) {
+        if let model = model?.nonEmpty {
+            return (model, params)
+        }
+
+        guard let provider = sessionState.provider else {
+            throw ProviderError.operationFailed("Missing host LLM provider")
+        }
+
+        guard let selection = await capabilitySessionRegistry.currentSelection(.llm),
+              selection.instanceId == provider.id,
+              let resolvedModel = selection.resourceID.nonEmpty
+        else {
+            throw ProviderError.operationFailed("Mac inference settings are unavailable")
+        }
+
+        return (resolvedModel, LLMParams.from(data: selection.paramsJSON))
     }
 }
 

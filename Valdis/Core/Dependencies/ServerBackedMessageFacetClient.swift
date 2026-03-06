@@ -39,7 +39,7 @@ struct ServerBackedMessageSubmitRequest: Sendable, Equatable {
     var requestID: UUID
     var responseID: UUID
     var items: [ConversationItemsCreateEvent.Item]
-    var model: String
+    var model: String?
     var params: LLMParams?
     var promptMode: PromptMode
     var languageCode: String?
@@ -51,7 +51,7 @@ struct ServerBackedMessageSubmitRequest: Sendable, Equatable {
         requestID: UUID,
         responseID: UUID,
         items: [ConversationItemsCreateEvent.Item],
-        model: String,
+        model: String?,
         params: LLMParams?,
         promptMode: PromptMode = .text,
         languageCode: String? = nil,
@@ -83,7 +83,7 @@ struct ServerBackedResponseResumeRequest: Sendable, Equatable {
     var conversationID: UUID
     var requestID: UUID
     var responseID: UUID
-    var model: String
+    var model: String?
     var params: LLMParams?
     var replyTo: UUID?
     var promptMode: PromptMode
@@ -95,7 +95,7 @@ struct ServerBackedResponseResumeRequest: Sendable, Equatable {
         conversationID: UUID,
         requestID: UUID,
         responseID: UUID,
-        model: String,
+        model: String?,
         params: LLMParams?,
         replyTo: UUID?,
         promptMode: PromptMode = .text,

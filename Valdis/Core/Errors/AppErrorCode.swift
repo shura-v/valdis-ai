@@ -147,7 +147,7 @@ extension AppErrorCode {
         case .network:
             return "Check your connection and try again."
         case .realtime:
-            return "Make sure your Mac is online and Valdis is running, then retry."
+            return "Make sure your Mac is online, Valdis is running, and your server password matches, then retry."
         case .auth:
             return "Check your credentials and try again."
         case .provider:

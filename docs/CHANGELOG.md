@@ -1,3 +1,10 @@
+## 2026-03-06 03:15 – Server-backed inference settings ownership toggle
+- Added `Use Mac inference settings` in iPhone app settings for connected `server-backed` provider sessions (default `on`), with UI ownership behavior that hides/shows model and params controls.
+- Wired server-backed request policy to omit client model/`LLMParams` overrides when the toggle is `on`, and keep existing client override behavior when it is `off`.
+- Extended realtime/server-backed payload compatibility by making model override optional and resolving host model/params on Mac runtime when model is not provided.
+- Added explicit no-fallback guard in server-backed resume flow: when Mac settings toggle is `off` and client model selection is missing, resume fails with user-facing `Missing model selection` instead of silently using host settings.
+- Updated realtime connection recovery copy to mention server password verification.
+
 ## 2026-02-25 05:13 – LM Studio chat error handling and user-content shape
 - For OpenAI-compatible chat requests, text-only `user` messages now encode as string content; multipart `contentParts` is used only when image parts are present.
 - LM Studio middleware now converts `{"error": ...}` chat payloads into a normalized chat error result, so user-facing flow surfaces provider error text instead of `Decoding chat response failed`.
