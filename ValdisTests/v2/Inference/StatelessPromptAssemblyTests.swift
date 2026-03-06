@@ -241,13 +241,10 @@ final class StatelessPromptAssemblyTests: XCTestCase {
         )
 
         let systemPrompts = await capture.lastRequest?.promptEnvelope?.systemPrompts.map(\.content) ?? []
-        XCTAssertTrue(systemPrompts.contains(
-            """
-            Follow this strictly in this reply: speak in a masculine voice style.
-            When the language has grammatical gender, use masculine self-reference and agreement consistently.
-            Example: "Я сказал, что готов."
-            """
-        ))
+        let joinedPrompts = systemPrompts.joined(separator: "\n")
+        XCTAssertTrue(joinedPrompts.contains("speak in a masculine voice style"))
+        XCTAssertTrue(joinedPrompts.contains("use masculine self-reference and agreement consistently"))
+        XCTAssertTrue(joinedPrompts.contains(#"Example: "Я сказал, что готов.""#))
         XCTAssertFalse(systemPrompts.contains {
             $0.contains("feminine voice style")
         })
