@@ -49,7 +49,7 @@ struct ConversationItemsCreateEvent: RealtimeEvent {
     struct ResponseEnvelope: Codable, Equatable, Sendable {
         let response_id: UUID
         let reply_to: UUID?
-        let model: String
+        let model: String?
         let params: LLMParams?
         let prompt_mode: PromptMode?
         let language_code: String?
@@ -58,7 +58,7 @@ struct ConversationItemsCreateEvent: RealtimeEvent {
         init(
             response_id: UUID,
             reply_to: UUID?,
-            model: String,
+            model: String?,
             params: LLMParams?,
             prompt_mode: PromptMode? = nil,
             language_code: String? = nil,
@@ -191,7 +191,7 @@ struct ConversationResponseCreateEvent: RealtimeEvent {
     let conversation_id: UUID
     let reply_to: UUID?
     let response_id: UUID
-    let model: String
+    let model: String?
     let params: LLMParams?
     let prompt_mode: PromptMode?
     let language_code: String?
@@ -202,7 +202,7 @@ struct ConversationResponseCreateEvent: RealtimeEvent {
         conversation_id: UUID,
         reply_to: UUID?,
         response_id: UUID,
-        model: String,
+        model: String?,
         params: LLMParams?,
         prompt_mode: PromptMode? = nil,
         language_code: String? = nil,
@@ -382,4 +382,3 @@ struct ConversationHistoryRequestEvent: RealtimeEvent {
     let conversation_id: UUID
     let since_seq: Int?
 }
-

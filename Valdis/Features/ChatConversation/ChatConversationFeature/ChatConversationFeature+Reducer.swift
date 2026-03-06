@@ -505,8 +505,15 @@ extension ChatConversationFeature {
                             await send(._editRequestFailed("Provider changed"))
                             return
                         }
-                        guard let model = selectionContext.selection?.resourceID,
-                              model.isEmpty == false else {
+                        let useMacInferenceSettings = await MainActor.run {
+                            usesMacInferenceSettingsForServerBacked()
+                        }
+                        let overrides = serverBackedInferenceOverrides(
+                            selection: selectionContext.selection,
+                            useMacInferenceSettings: useMacInferenceSettings
+                        )
+                        if useMacInferenceSettings == false,
+                           overrides.model == nil {
                             await send(._editRequestFailed("Missing model selection"))
                             return
                         }
@@ -516,8 +523,8 @@ extension ChatConversationFeature {
                         let responseEnvelope = ConversationItemsCreateEvent.ResponseEnvelope(
                             response_id: uuid.next(),
                             reply_to: messageId,
-                            model: model,
-                            params: selectionContext.selection?.params,
+                            model: overrides.model,
+                            params: overrides.params,
                             prompt_mode: promptMode,
                             language_code: languageCode,
                             voice_gender_hint: voiceGenderHint

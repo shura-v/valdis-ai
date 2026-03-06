@@ -12,6 +12,7 @@ struct AppSettingsFeature {
         var isAvatarSurfaceActive: Bool
         var isDebugLoggingEnabled: Bool
         var isDebugLoggingEffective: Bool
+        var useMacInferenceSettingsForServerBacked: Bool
         var realtimeLocalServerPort: Int
         var activeConversationId: UUID?
         var languageCode: String
@@ -23,6 +24,7 @@ struct AppSettingsFeature {
             isAvatarSurfaceActive: Bool = false,
             isDebugLoggingEnabled: Bool = false,
             isDebugLoggingEffective: Bool = false,
+            useMacInferenceSettingsForServerBacked: Bool = true,
             realtimeLocalServerPort: Int = ProviderDefaults.LLM.ServerBacked.defaultPort,
             activeConversationId: UUID? = nil,
             languageCode: String = AppSettingsFeature.defaultLanguageCode()
@@ -33,6 +35,7 @@ struct AppSettingsFeature {
             self.isAvatarSurfaceActive = isAvatarSurfaceActive
             self.isDebugLoggingEnabled = isDebugLoggingEnabled
             self.isDebugLoggingEffective = isDebugLoggingEffective
+            self.useMacInferenceSettingsForServerBacked = useMacInferenceSettingsForServerBacked
             self.realtimeLocalServerPort = realtimeLocalServerPort
             self.activeConversationId = activeConversationId
             self.languageCode = languageCode
@@ -46,6 +49,10 @@ struct AppSettingsFeature {
                 isAvatarSurfaceActive: defaults.get(Bool.self, forKey: .isAvatarSurfaceActive) ?? false,
                 isDebugLoggingEnabled: defaults.get(Bool.self, forKey: .isDebugLoggingEnabled) ?? false,
                 isDebugLoggingEffective: defaults.get(Bool.self, forKey: .isDebugLoggingEnabled) ?? false,
+                useMacInferenceSettingsForServerBacked: defaults.get(
+                    Bool.self,
+                    forKey: .useMacInferenceSettingsForServerBacked
+                ) ?? true,
                 realtimeLocalServerPort: defaults.get(Int.self, forKey: .realtimeLocalServerPort)
                     ?? ProviderDefaults.LLM.ServerBacked.defaultPort,
                 activeConversationId: defaults.get(UUID.self, forKey: .activeConversationId),
@@ -63,6 +70,7 @@ struct AppSettingsFeature {
         case setLocalRealtimeServerEnabled(Bool)
         case setAvatarActive(Bool)
         case setDebugLoggingEnabled(Bool)
+        case setUseMacInferenceSettingsForServerBacked(Bool)
         case setRealtimeLocalServerPort(Int)
         case setActiveConversationId(UUID?)
         case setLanguageCode(String)
@@ -71,6 +79,7 @@ struct AppSettingsFeature {
         case defaultsLocalRealtimeServerEnabledChanged(Bool?)
         case defaultsChatAvatarEnabledChanged(Bool?)
         case defaultsDebugLoggingEnabledChanged(Bool?)
+        case defaultsUseMacInferenceSettingsForServerBackedChanged(Bool?)
         case defaultsRealtimeLocalServerPortChanged(Int?)
         case defaultsActiveConversationChanged(UUID?)
         case defaultsLanguageChanged(String?)
@@ -103,6 +112,8 @@ struct AppSettingsFeature {
                                 .getBool(.isAvatarSurfaceActive) ?? false,
                             isDebugLoggingEnabled: defaults.getBool(.isDebugLoggingEnabled) ?? false,
                             isDebugLoggingEffective: defaults.getBool(.isDebugLoggingEnabled) ?? false,
+                            useMacInferenceSettingsForServerBacked: defaults
+                                .getBool(.useMacInferenceSettingsForServerBacked) ?? true,
                             realtimeLocalServerPort: defaults
                                 .getInt(.realtimeLocalServerPort)
                                 ?? ProviderDefaults.LLM.ServerBacked.defaultPort,
@@ -151,6 +162,13 @@ struct AppSettingsFeature {
                 state.isDebugLoggingEnabled = value
                 return .run { [defaults] _ in
                     defaults.setBool(value, .isDebugLoggingEnabled)
+                }
+
+            case let .setUseMacInferenceSettingsForServerBacked(value):
+                guard state.useMacInferenceSettingsForServerBacked != value else { return .none }
+                state.useMacInferenceSettingsForServerBacked = value
+                return .run { [defaults] _ in
+                    defaults.setBool(value, .useMacInferenceSettingsForServerBacked)
                 }
 
             case let .setRealtimeLocalServerPort(port):
@@ -209,6 +227,13 @@ struct AppSettingsFeature {
                 }
                 return .none
 
+            case let .defaultsUseMacInferenceSettingsForServerBackedChanged(value):
+                let resolved = value ?? true
+                if state.useMacInferenceSettingsForServerBacked != resolved {
+                    state.useMacInferenceSettingsForServerBacked = resolved
+                }
+                return .none
+
             case let .defaultsRealtimeLocalServerPortChanged(value):
                 let resolved = value ?? ProviderDefaults.LLM.ServerBacked.defaultPort
                 if state.realtimeLocalServerPort != resolved {
@@ -240,6 +265,7 @@ extension AppSettingsFeature {
         defaults.remove(.isLocalRealtimeServerEnabled)
         defaults.remove(.isAvatarSurfaceActive)
         defaults.remove(.isDebugLoggingEnabled)
+        defaults.remove(.useMacInferenceSettingsForServerBacked)
         defaults.remove(.realtimeLocalServerPort)
         defaults.remove(.activeConversationId)
         defaults.remove(.languageCode)
@@ -292,6 +318,11 @@ private extension AppSettingsFeature {
             .run { [defaults] send in
                 for await value in defaults.observeBool(.isDebugLoggingEnabled) {
                     await send(.defaultsDebugLoggingEnabledChanged(value))
+                }
+            },
+            .run { [defaults] send in
+                for await value in defaults.observeBool(.useMacInferenceSettingsForServerBacked) {
+                    await send(.defaultsUseMacInferenceSettingsForServerBackedChanged(value))
                 }
             },
             .run { [defaults] send in
