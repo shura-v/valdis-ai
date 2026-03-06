@@ -159,6 +159,22 @@ extension ChatConversationFeature {
                 }
 
                 let selection = selectionContext.selection
+                let useMacInferenceSettings = await MainActor.run {
+                    usesMacInferenceSettingsForServerBacked()
+                }
+                let overrides = serverBackedInferenceOverrides(
+                    selection: selection,
+                    useMacInferenceSettings: useMacInferenceSettings
+                )
+                if useMacInferenceSettings == false, overrides.model == nil {
+                    resumeLogger.error(
+                        "history_resume_missing_model_selection",
+                        metadata: ["conversation_id": .string(conversationId.uuidString.lowercased())]
+                    )
+                    let payload = RealtimeErrorPayload(message: "Missing model selection")
+                    await send(.sessionEvent(.error(payload)))
+                    return
+                }
                 let voiceGenderHint = await resolveVoiceGenderHint(
                     capabilityStore: capabilityStore,
                     capabilitySessions: capabilitySessions
@@ -174,8 +190,8 @@ extension ChatConversationFeature {
                     conversationID: conversationId,
                     requestID: requestID,
                     responseID: responseID,
-                    model: selection?.resourceID ?? "",
-                    params: selection?.params,
+                    model: overrides.model,
+                    params: overrides.params,
                     replyTo: nil,
                     promptMode: promptMode,
                     languageCode: languageCode,

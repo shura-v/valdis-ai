@@ -38,9 +38,22 @@
 		BFE39EC12F1CF9090004F6A8 /* AGENTS.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = AGENTS.md; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		BFDC5D432F1CCA2B0016DCBE /* Exceptions for "Valdis" folder in "Valdis" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = BF2078EB2E2BC46200801105 /* Valdis */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
+
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		BF2078EE2E2BC46200801105 /* Valdis */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				BFDC5D432F1CCA2B0016DCBE /* Exceptions for "Valdis" folder in "Valdis" target */,
+			);
 			path = Valdis;
 			sourceTree = "<group>";
 		};

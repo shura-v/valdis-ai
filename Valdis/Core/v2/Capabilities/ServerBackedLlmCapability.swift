@@ -375,7 +375,7 @@ private extension ServerBackedLlmCapability {
         let responseEnvelope = ConversationItemsCreateEvent.ResponseEnvelope(
             response_id: request.responseID,
             reply_to: request.replyToMessageID,
-            model: request.modelID,
+            model: request.modelID.nonEmpty,
             params: request.params,
             prompt_mode: request.promptMode,
             language_code: request.languageCode,
@@ -405,7 +405,7 @@ private extension ServerBackedLlmCapability {
             conversation_id: request.conversationID,
             reply_to: request.replyToMessageID,
             response_id: request.responseID,
-            model: request.modelID,
+            model: request.modelID.nonEmpty,
             params: request.params,
             prompt_mode: request.promptMode,
             language_code: request.languageCode,

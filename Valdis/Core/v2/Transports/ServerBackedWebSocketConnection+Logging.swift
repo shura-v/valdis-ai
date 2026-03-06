@@ -57,7 +57,7 @@ internal extension ServerBackedWebSocketConnection {
                 if let replyTo = payload.reply_to {
                     metadata["replyTo"] = .string(replyTo.uuidString)
                 }
-                metadata["model"] = .string(payload.model)
+                metadata["model"] = .string(payload.model ?? "nil")
                 metadata["requestId"] = .string(payload.request_id.uuidString)
             }
 
