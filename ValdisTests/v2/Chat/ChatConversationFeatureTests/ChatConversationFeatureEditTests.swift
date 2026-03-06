@@ -77,6 +77,13 @@ final class ChatConversationFeatureEditTests: XCTestCase {
             $0.capabilitySessions = .noop
             $0.promptTemplates = .testValue
             $0.tokenCounter = .testValue
+            $0.appSettings = AppSettingsDependency.live(
+                store: Store(
+                    initialState: AppSettingsFeature.State(useMacInferenceSettingsForServerBacked: false)
+                ) {
+                    AppSettingsFeature()
+                }
+            )
             $0.uuid = IdGenerator {
                 uuidValues.withValue { $0.removeFirst() }
             }

@@ -1,3 +1,9 @@
+## 2026-03-06 03:36 – Server-backed settings task closure and test hardening
+- Added focused tests for server-backed inference ownership paths (history resume/edit), explicitly setting `useMacInferenceSettingsForServerBacked` where client-owned overrides are expected.
+- Added `AppSettingsFeature` default-state coverage for `Use Mac inference settings = on`.
+- Hardened stateless prompt assembly test for unknown voice hint by asserting key instruction fragments instead of brittle full-block matching.
+- Archived completed task doc to `docs/tasks/done/server-backed-settings.md` and documented accepted deferred UI-policy test debt (manual QA confirmed).
+
 ## 2026-03-06 03:15 – Server-backed inference settings ownership toggle
 - Added `Use Mac inference settings` in iPhone app settings for connected `server-backed` provider sessions (default `on`), with UI ownership behavior that hides/shows model and params controls.
 - Wired server-backed request policy to omit client model/`LLMParams` overrides when the toggle is `on`, and keep existing client override behavior when it is `off`.

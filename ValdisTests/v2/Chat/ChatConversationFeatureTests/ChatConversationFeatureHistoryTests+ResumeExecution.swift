@@ -160,6 +160,13 @@ extension ChatConversationFeatureHistoryTests {
                     lastMessageID: userTrailing.id
                 )
             )
+            $0.appSettings = AppSettingsDependency.live(
+                store: Store(
+                    initialState: AppSettingsFeature.State(useMacInferenceSettingsForServerBacked: false)
+                ) {
+                    AppSettingsFeature()
+                }
+            )
         }
 
         await store.send(._historySyncFinished(conversationID, .success)) { state in

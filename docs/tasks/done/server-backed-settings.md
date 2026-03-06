@@ -66,10 +66,12 @@
 - [ ] Unit: toggle hidden for non-server-backed providers.
 - [ ] Unit: toggle hidden when server-backed session disconnected.
 - [ ] Unit/UI: toggle visible when provider is server-backed and connection active.
-- [ ] Unit: toggle default is `on`.
-- [ ] Integration: when toggle is `on`, server-backed request omits `LLMParams`.
-- [ ] Integration: when toggle is `off`, server-backed request keeps current override behavior.
+- [x] Unit: toggle default is `on`.
+- [x] Integration: when toggle is `on`, server-backed request omits `LLMParams`.
+- [x] Integration: when toggle is `off`, server-backed request keeps current override behavior.
 - [ ] Regression: model selection controls hide/show together with params controls according to ownership policy.
+
+Примечание: по решению владельца задачи оставшиеся UI-policy тесты сознательно отложены; поведение подтверждено manual QA.
 
 ## Invariants
 
