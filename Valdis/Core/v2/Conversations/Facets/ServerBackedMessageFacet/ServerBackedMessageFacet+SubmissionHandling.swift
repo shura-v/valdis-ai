@@ -138,117 +138,6 @@ extension ServerBackedMessageFacet {
         await sendBlindCancel(conversationId: conversationId)
     }
 
-    internal func submit(_ request: ServerBackedMessageSubmitRequest) async throws -> ServerBackedMessageSubmitResult {
-        guard request.items.isEmpty == false else {
-            return ServerBackedMessageSubmitResult(messageIDs: [])
-        }
-
-        logger.info(
-            "Submit request started",
-            metadata: conversationMetadata(
-                request.conversationID,
-                extra: [
-                    "providerId": uuidMetadata(request.provider.id),
-                    "requestId": uuidMetadata(request.requestID),
-                    "responseId": uuidMetadata(request.responseID),
-                    "itemCount": .string("\(request.items.count)")
-                ]
-            )
-        )
-
-        let sessionState: SessionState
-        do {
-            sessionState = try await resolveSessionState(
-                for: request.provider,
-                conversationId: request.conversationID
-            )
-        } catch {
-            await handleSessionResolutionError(
-                conversationId: request.conversationID,
-                error: error
-            )
-            throw error
-        }
-
-        let replyTarget = request.items.last?.id ?? request.requestID
-        let inferenceRequest = LlmInferenceRequest(
-            conversationID: request.conversationID,
-            responseID: request.responseID,
-            requestID: request.requestID,
-            replyToMessageID: replyTarget,
-            items: request.items,
-            modelID: request.model ?? "",
-            params: request.params,
-            promptMode: request.promptMode,
-            languageCode: request.languageCode,
-            voiceGenderHint: request.voiceGenderHint
-        )
-
-        let inferenceTask: Task<LlmResponseResult, Error>
-        logger.info(
-            "Dispatching submit request to inference session",
-            metadata: conversationMetadata(
-                request.conversationID,
-                extra: [
-                    "requestId": uuidMetadata(request.requestID),
-                    "responseId": uuidMetadata(request.responseID)
-                ]
-            )
-        )
-        inferenceTask = Task<LlmResponseResult, Error> { [inferenceSessions] in
-            let command = InferenceCommand(
-                sessionState: sessionState,
-                request: inferenceRequest
-            )
-            return try await inferenceSessions.runInference(command)
-        }
-        trackActiveInference(
-            conversationId: request.conversationID,
-            responseId: request.responseID,
-            sessionState: sessionState
-        )
-        logger.info(
-            "Submit request enqueued",
-            metadata: conversationMetadata(
-                request.conversationID,
-                extra: [
-                    "requestId": uuidMetadata(request.requestID),
-                    "responseId": uuidMetadata(request.responseID)
-                ]
-            )
-        )
-
-        logger.info(
-            "Awaiting conversation.updated for streaming state",
-            metadata: conversationMetadata(
-                request.conversationID,
-                extra: [
-                    "requestId": uuidMetadata(request.requestID),
-                    "responseId": uuidMetadata(request.responseID)
-                ]
-            )
-        )
-
-        observeInferenceResult(
-            task: inferenceTask,
-            request: request
-        )
-        logger.info(
-            "Inference observation started",
-            metadata: conversationMetadata(
-                request.conversationID,
-                extra: [
-                    "responseId": uuidMetadata(request.responseID),
-                    "requestId": uuidMetadata(request.requestID)
-                ]
-            )
-        )
-
-        return ServerBackedMessageSubmitResult(
-            messageIDs: request.items.map(\.id)
-        )
-    }
-
     internal func edit(_ request: ServerBackedMessageEditRequest) async throws {
         let conversationId = request.conversationID
         logger.info(
@@ -334,19 +223,11 @@ extension ServerBackedMessageFacet {
             sessionState: sessionState
         )
 
-        let trackingRequest = ServerBackedMessageSubmitRequest(
-            provider: request.provider,
-            conversationID: request.conversationID,
-            requestID: request.requestID,
-            responseID: request.responseID,
-            items: [],
-            model: request.model,
-            params: request.params,
-            promptMode: request.promptMode,
-            languageCode: request.languageCode,
-            voiceGenderHint: request.voiceGenderHint
+        observeInferenceResult(
+            task: inferenceTask,
+            conversationId: request.conversationID,
+            responseId: request.responseID
         )
-        observeInferenceResult(task: inferenceTask, request: trackingRequest)
     }
 
     internal func trackActiveInference(

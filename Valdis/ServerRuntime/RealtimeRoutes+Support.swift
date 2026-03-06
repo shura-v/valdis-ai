@@ -2,6 +2,24 @@ import Foundation
 import Vapor
 
 extension RealtimeRoutes {
+    internal func emitDeprecatedEventError(
+        eventType: RealtimeEventType,
+        clientId: UUID,
+        conversationId: UUID?
+    ) async {
+        let appName = AppEnvironment.shared.appName
+        await emitError(
+            "This event is no longer supported by the server. Update \(appName) on current device.",
+            ws: nil,
+            clientId: clientId,
+            conversationId: conversationId,
+            details: [
+                "type": eventType.rawValue,
+                "error_kind": "deprecated_event"
+            ]
+        )
+    }
+
     func currentServerPassword() -> String? {
         try? SecretRepo.shared.get(for: serverPasswordRef)
     }

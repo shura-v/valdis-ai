@@ -91,15 +91,8 @@ extension ChatConversationFeatureHistoryTests {
             }
         )
 
-        let submitExpectation = expectation(description: "submit should not be called")
-        submitExpectation.isInverted = true
-
         let serverFacet = ServerBackedMessageFacetClient(
             stage: { _ in },
-            submitItemsCreate: { request in
-                submitExpectation.fulfill()
-                return ServerBackedMessageSubmitResult(messageIDs: request.items.map(\.id))
-            },
             edit: { _ in },
             resumeResponse: { _ in },
             cancelActiveInference: { _ in },
@@ -139,8 +132,6 @@ extension ChatConversationFeatureHistoryTests {
             state.historyPhase = .idle
             state.isSending = false
         }
-
-        await fulfillment(of: [submitExpectation], timeout: 1.0)
 
         await store.finish()
     }
@@ -220,15 +211,8 @@ extension ChatConversationFeatureHistoryTests {
             }
         )
 
-        let submitExpectation = expectation(description: "submit should not be called when disconnected")
-        submitExpectation.isInverted = true
-
         let serverFacet = ServerBackedMessageFacetClient(
             stage: { _ in },
-            submitItemsCreate: { request in
-                submitExpectation.fulfill()
-                return ServerBackedMessageSubmitResult(messageIDs: request.items.map(\.id))
-            },
             edit: { _ in },
             resumeResponse: { _ in },
             cancelActiveInference: { _ in },
@@ -268,8 +252,6 @@ extension ChatConversationFeatureHistoryTests {
             state.historyPhase = .idle
             state.isSending = false
         }
-
-        await fulfillment(of: [submitExpectation], timeout: 1.0)
 
         await store.finish()
     }
@@ -350,15 +332,8 @@ extension ChatConversationFeatureHistoryTests {
             }
         )
 
-        let submitExpectation = expectation(description: "submit should not be called for provider mismatch")
-        submitExpectation.isInverted = true
-
         let serverFacet = ServerBackedMessageFacetClient(
             stage: { _ in },
-            submitItemsCreate: { request in
-                submitExpectation.fulfill()
-                return ServerBackedMessageSubmitResult(messageIDs: request.items.map(\.id))
-            },
             edit: { _ in },
             resumeResponse: { _ in },
             cancelActiveInference: { _ in },
@@ -398,8 +373,6 @@ extension ChatConversationFeatureHistoryTests {
             state.historyPhase = .idle
             state.isSending = false
         }
-
-        await fulfillment(of: [submitExpectation], timeout: 1.0)
 
         await store.finish()
     }

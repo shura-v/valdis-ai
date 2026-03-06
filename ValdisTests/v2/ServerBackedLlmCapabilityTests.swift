@@ -23,7 +23,6 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
             responseID: responseID,
             requestID: responseID,
             replyToMessageID: messageID,
-            items: [ConversationItemsCreateEvent.Item(text: "Hello", id: messageID)],
             modelID: "gpt-test"
         )
 
@@ -67,19 +66,17 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
         let commands = await transport.recordedCommands()
         XCTAssertEqual(commands.count, 1)
 
-        guard case let .realtime(itemsEnvelope) = commands[0].payload else {
+        guard case let .realtime(responseEnvelope) = commands[0].payload else {
             XCTFail("Expected realtime payload")
             return
         }
-        XCTAssertEqual(itemsEnvelope.type, .conversationItemsCreate)
-        let itemsPayload = try XCTUnwrap(itemsEnvelope.decode(ConversationItemsCreateEvent.self))
-        XCTAssertEqual(itemsPayload.conversation_id, request.conversationID)
-        XCTAssertEqual(itemsPayload.items, request.items)
-        XCTAssertEqual(itemsPayload.request_id, request.requestID)
-        let responseEnvelope = try XCTUnwrap(itemsPayload.create_response)
-        XCTAssertEqual(responseEnvelope.reply_to, request.replyToMessageID)
-        XCTAssertEqual(responseEnvelope.response_id, request.responseID)
-        XCTAssertEqual(responseEnvelope.model, request.modelID)
+        XCTAssertEqual(responseEnvelope.type, .conversationResponseCreate)
+        let payload = try XCTUnwrap(responseEnvelope.decode(ConversationResponseCreateEvent.self))
+        XCTAssertEqual(payload.conversation_id, request.conversationID)
+        XCTAssertEqual(payload.request_id, request.requestID)
+        XCTAssertEqual(payload.reply_to, request.replyToMessageID)
+        XCTAssertEqual(payload.response_id, request.responseID)
+        XCTAssertEqual(payload.model, request.modelID)
     }
 
     func testCreateResponseReturnsFailedResult() async throws {
@@ -98,7 +95,6 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
             responseID: UUID(),
             requestID: UUID(),
             replyToMessageID: UUID(),
-            items: [ConversationItemsCreateEvent.Item(text: "Hello", id: UUID())],
             modelID: "gpt-test"
         )
 
@@ -140,7 +136,6 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
             responseID: UUID(),
             requestID: UUID(),
             replyToMessageID: UUID(),
-            items: [ConversationItemsCreateEvent.Item(text: "Hello", id: UUID())],
             modelID: "gpt-test"
         )
 
@@ -180,7 +175,6 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
             responseID: UUID(),
             requestID: UUID(),
             replyToMessageID: UUID(),
-            items: [ConversationItemsCreateEvent.Item(text: "Hello", id: UUID())],
             modelID: "gpt-test"
         )
 

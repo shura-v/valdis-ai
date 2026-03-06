@@ -37,9 +37,6 @@ final class ChatConversationFeatureEditTests: XCTestCase {
         let editRequests = LockIsolated<[ServerBackedMessageEditRequest]>([])
         let serverFacet = ServerBackedMessageFacetClient(
             stage: { _ in },
-            submitItemsCreate: { request in
-                ServerBackedMessageSubmitResult(messageIDs: request.items.map(\.id))
-            },
             edit: { request in
                 editRequests.withValue { $0.append(request) }
             },
@@ -278,9 +275,6 @@ final class ChatConversationFeatureEditTests: XCTestCase {
 
         let serverFacet = ServerBackedMessageFacetClient(
             stage: { _ in },
-            submitItemsCreate: { request in
-                ServerBackedMessageSubmitResult(messageIDs: request.items.map(\.id))
-            },
             edit: { _ in
                 XCTFail("Edit should not be invoked when provider changes")
             },
@@ -423,9 +417,6 @@ final class ChatConversationFeatureEditTests: XCTestCase {
         let editRequests = LockIsolated<[ServerBackedMessageEditRequest]>([])
         let serverFacet = ServerBackedMessageFacetClient(
             stage: { _ in },
-            submitItemsCreate: { request in
-                ServerBackedMessageSubmitResult(messageIDs: request.items.map(\.id))
-            },
             edit: { request in
                 editRequests.withValue { $0.append(request) }
             },
