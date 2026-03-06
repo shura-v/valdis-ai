@@ -22,9 +22,13 @@ struct IOSComposerTextView: UIViewRepresentable {
         textView.font = .systemFont(ofSize: AppFonts.conversation)
         textView.textContainerInset = .zero
         textView.textContainer.lineFragmentPadding = 0
+        textView.textContainer.widthTracksTextView = true
+        textView.textContainer.lineBreakMode = .byWordWrapping
         textView.isScrollEnabled = false
         textView.showsVerticalScrollIndicator = true
         textView.keyboardDismissMode = .interactive
+        textView.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        textView.setContentHuggingPriority(.defaultLow, for: .horizontal)
         textView.text = text
         textView.minHeight = minHeight
         textView.maxHeight = maxHeight
