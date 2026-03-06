@@ -84,7 +84,7 @@ struct ProviderSettingsSetupView: View {
     }
 
     private var serverBackedOwnershipToggle: some View {
-        Toggle("Use Mac inference settings", isOn: usesMacInferenceSettingsBinding)
+        Toggle("Use server inference settings", isOn: usesMacInferenceSettingsBinding)
             .toggleStyle(.switch)
     }
 
