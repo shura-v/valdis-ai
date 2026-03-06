@@ -16,6 +16,7 @@ private struct SessionTaskKey: Equatable {
 
 struct ProviderSettingsSetupView: View {
     private var store: StoreOf<LLMSelectionFeature>
+    @EnvironmentObject private var appSettingsStore: StoreOf<AppSettingsFeature>
     @EnvironmentObject private var capabilityStore: StoreOf<CapabilityStore>
     @EnvironmentObject private var sessionStateStore: StoreOf<SessionStateFeature>
 
@@ -48,6 +49,20 @@ struct ProviderSettingsSetupView: View {
 
     @ViewBuilder
     private var content: some View {
+        if shouldShowServerBackedOwnershipToggle {
+            Group {
+                serverBackedOwnershipToggle
+                if usesMacInferenceSettingsForServerBacked == false {
+                    settingsContent
+                }
+            }
+        } else {
+            settingsContent
+        }
+    }
+
+    @ViewBuilder
+    private var settingsContent: some View {
         if let errorMessage = store.errorMessage {
             errorState(message: errorMessage)
         } else if store.models.isEmpty {
@@ -66,6 +81,11 @@ struct ProviderSettingsSetupView: View {
                 }
             }
         }
+    }
+
+    private var serverBackedOwnershipToggle: some View {
+        Toggle("Use Mac inference settings", isOn: usesMacInferenceSettingsBinding)
+            .toggleStyle(.switch)
     }
 
     private var loadingState: some View {
@@ -236,6 +256,21 @@ struct ProviderSettingsSetupView: View {
 
     private var providerKind: ProviderKind? {
         store.provider?.kind
+    }
+
+    private var shouldShowServerBackedOwnershipToggle: Bool {
+        providerKind == .serverBacked && store.sessionState?.phase == .connected
+    }
+
+    private var usesMacInferenceSettingsForServerBacked: Bool {
+        appSettingsStore.withState(\.useMacInferenceSettingsForServerBacked)
+    }
+
+    private var usesMacInferenceSettingsBinding: Binding<Bool> {
+        Binding(
+            get: { usesMacInferenceSettingsForServerBacked },
+            set: { appSettingsStore.send(.setUseMacInferenceSettingsForServerBacked($0)) }
+        )
     }
 
     private var showsAppleIntelligenceHelp: Bool {

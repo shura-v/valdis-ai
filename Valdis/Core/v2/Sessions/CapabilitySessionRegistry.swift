@@ -38,6 +38,17 @@ enum ModelLifecycleStatus: String, Equatable, Sendable {
 struct CapabilitySessionRegistryClient: Sendable {
     var events: @Sendable () async -> AsyncStream<CapabilitySessionRegistryEvent>
     var sessionEvents: @Sendable () async -> AsyncStream<SessionEvent>
+    var currentSelection: @Sendable (_ capability: Capability) async -> RoleSelectionRecord?
+
+    init(
+        events: @escaping @Sendable () async -> AsyncStream<CapabilitySessionRegistryEvent>,
+        sessionEvents: @escaping @Sendable () async -> AsyncStream<SessionEvent>,
+        currentSelection: @escaping @Sendable (_ capability: Capability) async -> RoleSelectionRecord? = { _ in nil }
+    ) {
+        self.events = events
+        self.sessionEvents = sessionEvents
+        self.currentSelection = currentSelection
+    }
 }
 
 extension CapabilitySessionRegistryClient {
@@ -54,6 +65,10 @@ extension CapabilitySessionRegistryClient {
                 continuation.finish()
             }
         },
+        currentSelection: { capability in
+            XCTFail("CapabilitySessionRegistryClient.currentSelection(\(capability)) is unimplemented")
+            return nil
+        }
     )
 
     static func live(registry: CapabilitySessionRegistry) -> Self {
@@ -63,6 +78,9 @@ extension CapabilitySessionRegistryClient {
             },
             sessionEvents: {
                 await registry.sessionEvents()
+            },
+            currentSelection: { capability in
+                await registry.currentSelectionRecord(for: capability)
             }
         )
     }
@@ -127,5 +145,9 @@ actor CapabilitySessionRegistry {
         self.storageSelections = storageSelections
         self.providerInstances = providerInstances
         self.ttsVoiceCacheInvalidator = ttsVoiceCacheInvalidator
+    }
+
+    func currentSelectionRecord(for capability: Capability) -> RoleSelectionRecord? {
+        selectionRecords[capability] ?? nil
     }
 }

@@ -186,3 +186,20 @@ struct ChatConversationFeature {
         Reduce(self.reduce)
     }
 }
+
+extension ChatConversationFeature {
+    func serverBackedInferenceOverrides(
+        selection: RoleSelectionSnapshot<LLMParams>?,
+        useMacInferenceSettings: Bool
+    ) -> (model: String?, params: LLMParams?) {
+        guard useMacInferenceSettings == false else {
+            return (nil, nil)
+        }
+        return (selection?.resourceID.nonEmpty, selection?.params)
+    }
+
+    @MainActor
+    func usesMacInferenceSettingsForServerBacked() -> Bool {
+        appSettings().withState(\.useMacInferenceSettingsForServerBacked)
+    }
+}
