@@ -1,3 +1,10 @@
+### v1.4.0 (2026-03-07)
+
+- Added `Use server inference settings` for remote chats (enabled by default).
+- You can now choose whether responses in remote chats use model/LLM settings from the server (macOS) or from the client app.
+- Improved reliability of resume flow and model-selection validation when using client-owned settings.
+- Fixed iOS composer layout.
+
 ### v1.3.0
 
 - Image attachments in chat: add images from the device camera (iPhone or iPad), Photos, or files — plus paste and drag and drop. Preview attachments inline, remove them before sending, and edit your own messages later to add or remove image attachments.
