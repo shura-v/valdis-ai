@@ -7,8 +7,8 @@ struct MultilineTextInput: View {
     @State var placeholderText = "Ask a question…"
     @State private var editorHeight: CGFloat = 36
     var onSend: () -> Void
-    var onEscape: () -> Bool
-    var onPasteAttachments: ([NSItemProvider]) -> Void = { _ in }
+    var onEscape: (() -> Bool)? = nil
+    var onPasteAttachments: (([NSItemProvider]) -> Void)? = nil
     private let maxEditorHeight: CGFloat = 200 - 72
     private let maxEditorLengthCharacters: Int = AppEnvironment.shared.composerMaxCharacters
 

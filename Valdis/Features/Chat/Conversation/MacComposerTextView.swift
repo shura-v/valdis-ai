@@ -10,8 +10,8 @@ struct MacComposerTextView: NSViewRepresentable {
     var maxHeight: CGFloat
     var focusBinding: FocusState<Bool>.Binding?
     var onSend: () -> Void
-    var onEscape: () -> Bool
-    var onPasteAttachments: ([NSItemProvider]) -> Void
+    var onEscape: (() -> Bool)?
+    var onPasteAttachments: (([NSItemProvider]) -> Void)?
 
     func makeCoordinator() -> Coordinator {
         Coordinator(parent: self)
@@ -104,8 +104,8 @@ struct MacComposerTextView: NSViewRepresentable {
 @MainActor
 private final class ComposerNSTextView: NSTextView {
     var onSend: () -> Void = {}
-    var onEscape: () -> Bool = { false }
-    var onPasteAttachments: ([NSItemProvider]) -> Void = { _ in }
+    var onEscape: (() -> Bool)?
+    var onPasteAttachments: (([NSItemProvider]) -> Void)?
     var onHeightChange: (CGFloat) -> Void = { _ in }
     var focusBinding: FocusState<Bool>.Binding?
     var requestedFocus: Bool = false
@@ -157,7 +157,7 @@ private final class ComposerNSTextView: NSTextView {
                 onSend()
             }
         case #selector(cancelOperation(_:)):
-            if onEscape() == false {
+            if onEscape?() != true {
                 super.doCommand(by: selector)
             }
         default:
@@ -167,7 +167,8 @@ private final class ComposerNSTextView: NSTextView {
 
     override func paste(_ sender: Any?) {
         let providers = attachmentProvidersFromPasteboard()
-        if providers.isEmpty == false {
+        if providers.isEmpty == false,
+           let onPasteAttachments {
             onPasteAttachments(providers)
             return
         }
