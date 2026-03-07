@@ -1,3 +1,9 @@
+## 2026-03-07 04:09 – Global prompt tests completion and resilient voice-hint assertion
+- Added focused coverage for global system prompt policy limits (`4096` chars constant, `512` tokens validation outcomes).
+- Extended server-backed chat tests to assert global prompt source switching for resume/edit flows (`Use server inference settings` on/off).
+- Hardened unknown voice-hint stateless prompt test to assert stable `masculine` marker instead of brittle full instruction text.
+- Completed the last checkbox in `docs/tasks/user-system-prompt.md` for test coverage.
+
 ## 2026-03-07 03:41 – Global prompt UI polish, token counter live default, and 1.5.0 bump
 - Added `PlatformTextEditor` text-size mode (`small`/`normal`) and wired `small` for `Global System Prompt` settings while keeping composer input at `normal`.
 - Fixed server settings layout on iOS: `Use server inference settings` now appears before `Global System Prompt`, and local prompt/settings sections are hidden when server settings ownership is enabled.

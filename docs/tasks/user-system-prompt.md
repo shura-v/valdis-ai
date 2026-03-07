@@ -97,7 +97,7 @@
 - [x] Вынести `baseEditor` в `PlatformTextEditor` и перевести `MultilineTextInput` на новый компонент.
 - [x] Использовать `PlatformTextEditor` в UI секции `Global System Prompt`.
 - [x] Ввести лимиты: `4096` chars (жёсткий `maxLength` поля) и `512` tokens (валидация по нажатию `Save` с alert при превышении).
-- [ ] Обновить/добавить тесты на prompt composition, server-backed source switch и лимиты.
+- [x] Обновить/добавить тесты на prompt composition, server-backed source switch и лимиты.
 
 ## Acceptance
 
