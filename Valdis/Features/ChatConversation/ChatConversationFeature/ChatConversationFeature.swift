@@ -190,12 +190,13 @@ struct ChatConversationFeature {
 extension ChatConversationFeature {
     func serverBackedInferenceOverrides(
         selection: RoleSelectionSnapshot<LLMParams>?,
-        useMacInferenceSettings: Bool
-    ) -> (model: String?, params: LLMParams?) {
+        useMacInferenceSettings: Bool,
+        globalSystemPrompt: String
+    ) -> (model: String?, params: LLMParams?, globalSystemPrompt: String?) {
         guard useMacInferenceSettings == false else {
-            return (nil, nil)
+            return (nil, nil, nil)
         }
-        return (selection?.resourceID.nonEmpty, selection?.params)
+        return (selection?.resourceID.nonEmpty, selection?.params, globalSystemPrompt)
     }
 
     @MainActor

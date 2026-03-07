@@ -1,3 +1,10 @@
+## 2026-03-07 03:05 – Global system prompt for all providers
+- Added a global user-configurable system prompt in app settings and moved prompt ownership out of `LLMParams`.
+- Wired global prompt propagation through local and server-backed inference flows, including websocket contracts (`conversation.response.create` and edit/retry envelope paths).
+- Added a dedicated `Global System Prompt` section above provider params with separate `Save`, hard `4096` char input limit, and save-time `512` token validation alert.
+- Extracted cross-platform editor base into `PlatformTextEditor` and migrated `MultilineTextInput` to use it.
+- Updated targeted tests for new APIs (`AppSettingsClient` closure shape and `PromptOrchestrator.makeEnvelope` signature).
+
 ## 2026-03-06 03:36 – Server-backed settings task closure and test hardening
 - Added focused tests for server-backed inference ownership paths (history resume/edit), explicitly setting `useMacInferenceSettingsForServerBacked` where client-owned overrides are expected.
 - Added `AppSettingsFeature` default-state coverage for `Use Mac inference settings = on`.

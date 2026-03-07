@@ -135,6 +135,7 @@ extension AppleStatefulPromptAssembler {
             language: language,
             history: history,
             params: request.params,
+            globalSystemPrompt: request.globalSystemPrompt,
             config: config,
             provider: request.session.provider
         )

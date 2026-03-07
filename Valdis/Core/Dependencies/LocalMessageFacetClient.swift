@@ -15,6 +15,7 @@ struct LocalMessageRequest: Sendable, Equatable {
     var promptMode: PromptMode
     var languageCode: String?
     var voiceGenderHint: TTSVoiceGender?
+    var globalSystemPrompt: String?
 
     init(
         session: SessionState? = nil,
@@ -28,7 +29,8 @@ struct LocalMessageRequest: Sendable, Equatable {
         responseID: UUID? = nil,
         promptMode: PromptMode = .text,
         languageCode: String? = nil,
-        voiceGenderHint: TTSVoiceGender? = nil
+        voiceGenderHint: TTSVoiceGender? = nil,
+        globalSystemPrompt: String? = nil
     ) {
         self.session = session
         self.conversationID = conversationID
@@ -42,6 +44,7 @@ struct LocalMessageRequest: Sendable, Equatable {
         self.promptMode = promptMode
         self.languageCode = languageCode
         self.voiceGenderHint = voiceGenderHint
+        self.globalSystemPrompt = globalSystemPrompt
     }
 }
 

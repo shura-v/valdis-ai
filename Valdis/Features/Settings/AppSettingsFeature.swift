@@ -16,6 +16,7 @@ struct AppSettingsFeature {
         var realtimeLocalServerPort: Int
         var activeConversationId: UUID?
         var languageCode: String
+        var globalSystemPrompt: String
 
         init(
             isFirstLaunch: Bool = true,
@@ -27,7 +28,8 @@ struct AppSettingsFeature {
             useMacInferenceSettingsForServerBacked: Bool = true,
             realtimeLocalServerPort: Int = ProviderDefaults.LLM.ServerBacked.defaultPort,
             activeConversationId: UUID? = nil,
-            languageCode: String = AppSettingsFeature.defaultLanguageCode()
+            languageCode: String = AppSettingsFeature.defaultLanguageCode(),
+            globalSystemPrompt: String = ""
         ) {
             self.isFirstLaunch = isFirstLaunch
             self.isInitialSetupComplete = isInitialSetupComplete
@@ -39,6 +41,7 @@ struct AppSettingsFeature {
             self.realtimeLocalServerPort = realtimeLocalServerPort
             self.activeConversationId = activeConversationId
             self.languageCode = languageCode
+            self.globalSystemPrompt = globalSystemPrompt
         }
 
         static func defaultsSnapshot(from defaults: any DefaultsService) -> Self {
@@ -56,7 +59,8 @@ struct AppSettingsFeature {
                 realtimeLocalServerPort: defaults.get(Int.self, forKey: .realtimeLocalServerPort)
                     ?? ProviderDefaults.LLM.ServerBacked.defaultPort,
                 activeConversationId: defaults.get(UUID.self, forKey: .activeConversationId),
-                languageCode: defaults.get(String.self, forKey: .languageCode) ?? AppSettingsFeature.defaultLanguageCode()
+                languageCode: defaults.get(String.self, forKey: .languageCode) ?? AppSettingsFeature.defaultLanguageCode(),
+                globalSystemPrompt: defaults.get(String.self, forKey: .globalSystemPrompt) ?? ""
             )
         }
     }
@@ -74,6 +78,7 @@ struct AppSettingsFeature {
         case setRealtimeLocalServerPort(Int)
         case setActiveConversationId(UUID?)
         case setLanguageCode(String)
+        case setGlobalSystemPrompt(String)
         case defaultsFirstLaunchChanged(Bool?)
         case defaultsInitialSetupChanged(Bool?)
         case defaultsLocalRealtimeServerEnabledChanged(Bool?)
@@ -83,6 +88,7 @@ struct AppSettingsFeature {
         case defaultsRealtimeLocalServerPortChanged(Int?)
         case defaultsActiveConversationChanged(UUID?)
         case defaultsLanguageChanged(String?)
+        case defaultsGlobalSystemPromptChanged(String?)
     }
 
     private let logger = Logger(label: "Valdis.AppSettingsFeature")
@@ -118,7 +124,8 @@ struct AppSettingsFeature {
                                 .getInt(.realtimeLocalServerPort)
                                 ?? ProviderDefaults.LLM.ServerBacked.defaultPort,
                             activeConversationId: defaults.getUUID(.activeConversationId),
-                            languageCode: resolvedLanguage
+                            languageCode: resolvedLanguage,
+                            globalSystemPrompt: defaults.getString(.globalSystemPrompt) ?? ""
                         )
                         await send(.didLoad(snapshot))
                     },
@@ -192,6 +199,13 @@ struct AppSettingsFeature {
                     defaults.setString(code, .languageCode)
                 }
 
+            case let .setGlobalSystemPrompt(value):
+                guard state.globalSystemPrompt != value else { return .none }
+                state.globalSystemPrompt = value
+                return .run { [defaults] _ in
+                    defaults.setString(value, .globalSystemPrompt)
+                }
+
             case let .defaultsFirstLaunchChanged(value):
                 let resolved = value ?? true
                 if state.isFirstLaunch != resolved {
@@ -253,6 +267,13 @@ struct AppSettingsFeature {
                     state.languageCode = resolved
                 }
                 return .none
+
+            case let .defaultsGlobalSystemPromptChanged(value):
+                let resolved = value ?? ""
+                if state.globalSystemPrompt != resolved {
+                    state.globalSystemPrompt = resolved
+                }
+                return .none
             }
         }
     }
@@ -269,6 +290,7 @@ extension AppSettingsFeature {
         defaults.remove(.realtimeLocalServerPort)
         defaults.remove(.activeConversationId)
         defaults.remove(.languageCode)
+        defaults.remove(.globalSystemPrompt)
     }
 
     static func defaultLanguageCode() -> String {
@@ -338,6 +360,11 @@ private extension AppSettingsFeature {
             .run { [defaults] send in
                 for await value in defaults.observeString(.languageCode) {
                     await send(.defaultsLanguageChanged(value))
+                }
+            },
+            .run { [defaults] send in
+                for await value in defaults.observeString(.globalSystemPrompt) {
+                    await send(.defaultsGlobalSystemPromptChanged(value))
                 }
             }
         )

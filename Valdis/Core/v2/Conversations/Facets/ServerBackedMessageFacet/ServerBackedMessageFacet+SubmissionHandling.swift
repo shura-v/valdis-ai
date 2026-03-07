@@ -197,7 +197,8 @@ extension ServerBackedMessageFacet {
             params: request.params,
             promptMode: request.promptMode,
             languageCode: request.languageCode,
-            voiceGenderHint: request.voiceGenderHint
+            voiceGenderHint: request.voiceGenderHint,
+            globalSystemPrompt: request.globalSystemPrompt
         )
 
         logger.info(

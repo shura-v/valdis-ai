@@ -19,6 +19,14 @@ struct ProviderSettingsSetupView: View {
     @EnvironmentObject private var appSettingsStore: StoreOf<AppSettingsFeature>
     @EnvironmentObject private var capabilityStore: StoreOf<CapabilityStore>
     @EnvironmentObject private var sessionStateStore: StoreOf<SessionStateFeature>
+    @Dependency(\.tokenCounter) private var tokenCounter
+
+    @State private var globalSystemPromptDraft: String = ""
+    @State private var globalPromptAlertMessage: String = ""
+    @State private var isShowingGlobalPromptAlert = false
+
+    private let globalPromptMaxChars = 4_096
+    private let globalPromptMaxTokens = 512
 
     init(store: StoreOf<LLMSelectionFeature>) {
         self.store = store
@@ -38,6 +46,9 @@ struct ProviderSettingsSetupView: View {
             .task {
                 await store.send(.task).finish()
             }
+            .task(id: globalSystemPromptSettingValue) {
+                globalSystemPromptDraft = globalSystemPromptSettingValue
+            }
             .task(id: capabilityEntry) {
                 await store.send(.capabilityEntryUpdated(capabilityEntry)).finish()
             }
@@ -45,19 +56,53 @@ struct ProviderSettingsSetupView: View {
                 guard let sessionState else { return }
                 await store.send(.sessionStateUpdated(sessionState)).finish()
             }
+            .alert("Can't save prompt", isPresented: $isShowingGlobalPromptAlert) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(globalPromptAlertMessage)
+            }
     }
 
     @ViewBuilder
     private var content: some View {
-        if shouldShowServerBackedOwnershipToggle {
-            Group {
-                serverBackedOwnershipToggle
-                if usesMacInferenceSettingsForServerBacked == false {
-                    settingsContent
+        Group {
+            globalSystemPromptSection
+            if shouldShowServerBackedOwnershipToggle {
+                Group {
+                    serverBackedOwnershipToggle
+                    if usesMacInferenceSettingsForServerBacked == false {
+                        settingsContent
+                    }
                 }
+            } else {
+                settingsContent
             }
-        } else {
-            settingsContent
+        }
+    }
+
+    private var globalSystemPromptSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Global System Prompt")
+                .font(.headline)
+            Text("Applies to all providers.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            PlatformTextEditor(
+                text: $globalSystemPromptDraft,
+                minHeight: 96,
+                maxHeight: 180,
+                maxLength: globalPromptMaxChars
+            )
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .background(
+                RoundedRectangle(cornerRadius: 8)
+                    .stroke(Color.secondary.opacity(0.25), lineWidth: 1)
+            )
+            Button("Save") {
+                Task { await saveGlobalSystemPrompt() }
+            }
+            .buttonStyle(.bordered)
         }
     }
 
@@ -273,6 +318,10 @@ struct ProviderSettingsSetupView: View {
         )
     }
 
+    private var globalSystemPromptSettingValue: String {
+        appSettingsStore.withState(\.globalSystemPrompt)
+    }
+
     private var showsAppleIntelligenceHelp: Bool {
         guard providerKind == .apple else { return false }
         return store.errorMessage?.contains("Apple Intelligence") == true
@@ -308,6 +357,27 @@ struct ProviderSettingsSetupView: View {
             return "No models available from your Mac server. Try Refresh."
         default:
             return "No models available yet. Try Refresh."
+        }
+    }
+
+    private func saveGlobalSystemPrompt() async {
+        guard let tokenCount = await tokenCounter.count(globalSystemPromptDraft) else {
+            await MainActor.run {
+                globalPromptAlertMessage = "Failed to validate prompt token limit. Try again."
+                isShowingGlobalPromptAlert = true
+            }
+            return
+        }
+        guard tokenCount <= globalPromptMaxTokens else {
+            await MainActor.run {
+                globalPromptAlertMessage =
+                    "Prompt is too long (\(tokenCount)/\(globalPromptMaxTokens) tokens). Shorten it and try again."
+                isShowingGlobalPromptAlert = true
+            }
+            return
+        }
+        await MainActor.run {
+            _ = appSettingsStore.send(.setGlobalSystemPrompt(globalSystemPromptDraft))
         }
     }
 

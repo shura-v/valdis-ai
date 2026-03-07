@@ -23,7 +23,8 @@ extension ChatConversationFeature {
             localMessageFacet,
             uuid,
             providerSnapshot,
-            conversationId
+            conversationId,
+            appSettings
         ] send in
             do {
                 let ordered = try await messages.orderedMessages(conversationId, nil, false)
@@ -63,6 +64,9 @@ extension ChatConversationFeature {
                 )
                 let requestID = uuid.next()
                 let responseID = uuid.next()
+                let globalSystemPrompt = await MainActor.run {
+                    appSettings().withState(\.globalSystemPrompt)
+                }
 
                 let request = LocalMessageRequest(
                     conversationID: conversationId,
@@ -74,7 +78,8 @@ extension ChatConversationFeature {
                     requestID: requestID,
                     responseID: responseID,
                     promptMode: promptMode,
-                    voiceGenderHint: voiceGenderHint
+                    voiceGenderHint: voiceGenderHint,
+                    globalSystemPrompt: globalSystemPrompt
                 )
 
                 try await localMessageFacet.startResponse(request)
@@ -164,7 +169,10 @@ extension ChatConversationFeature {
                 }
                 let overrides = serverBackedInferenceOverrides(
                     selection: selection,
-                    useMacInferenceSettings: useMacInferenceSettings
+                    useMacInferenceSettings: useMacInferenceSettings,
+                    globalSystemPrompt: await MainActor.run {
+                        appSettings().withState(\.globalSystemPrompt)
+                    }
                 )
                 if useMacInferenceSettings == false, overrides.model == nil {
                     resumeLogger.error(
@@ -195,7 +203,8 @@ extension ChatConversationFeature {
                     replyTo: nil,
                     promptMode: promptMode,
                     languageCode: languageCode,
-                    voiceGenderHint: voiceGenderHint
+                    voiceGenderHint: voiceGenderHint,
+                    globalSystemPrompt: overrides.globalSystemPrompt
                 )
 
                 try await serverBackedMessageFacet.resumeResponse(resumeRequest)
