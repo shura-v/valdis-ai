@@ -1,3 +1,6 @@
+## 2026-03-07 05:33 – Global prompt editor switched to native TextEditor
+- Replaced the settings `Global System Prompt` input from `PlatformTextEditor` to a native SwiftUI `TextEditor` while preserving the existing character limit and container styling.
+
 ## 2026-03-07 05:25 – Global prompt editor background fallback
 - Added a solid system background fill for the `Global System Prompt` editor container (`textBackgroundColor` on macOS, `secondarySystemBackground` on iOS) to reduce visual artifacts in settings.
 

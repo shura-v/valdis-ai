@@ -85,13 +85,15 @@ struct ProviderSettingsSetupView: View {
             Text("Applies to all providers.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
-            PlatformTextEditor(
-                text: $globalSystemPromptDraft,
-                minHeight: 96,
-                maxHeight: 180,
-                textSize: .small,
-                maxLength: GlobalSystemPromptPolicy.maxChars
-            )
+            TextEditor(text: $globalSystemPromptDraft)
+                .font(.system(size: AppFonts.conversation - 2))
+                .scrollContentBackground(.hidden)
+                .onChange(of: globalSystemPromptDraft) { _, newValue in
+                    if newValue.count > GlobalSystemPromptPolicy.maxChars {
+                        globalSystemPromptDraft = String(newValue.prefix(GlobalSystemPromptPolicy.maxChars))
+                    }
+                }
+                .frame(minHeight: 96, maxHeight: 180)
             .padding(.horizontal, 8)
             .padding(.vertical, 6)
             .background(
