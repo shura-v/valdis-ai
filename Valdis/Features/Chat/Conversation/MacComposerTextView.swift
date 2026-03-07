@@ -8,6 +8,7 @@ struct MacComposerTextView: NSViewRepresentable {
     @Binding var contentHeight: CGFloat
     var minHeight: CGFloat
     var maxHeight: CGFloat
+    var fontSize: CGFloat
     var focusBinding: FocusState<Bool>.Binding?
     var onSend: (() -> Void)?
     var onEscape: (() -> Bool)?
@@ -39,7 +40,7 @@ struct MacComposerTextView: NSViewRepresentable {
         textView.isHorizontallyResizable = false
         textView.autoresizingMask = [.width]
         textView.textContainerInset = .zero
-        textView.font = .systemFont(ofSize: AppFonts.conversation)
+        textView.font = .systemFont(ofSize: fontSize)
         textView.string = text
         textView.onSend = onSend
         textView.onEscape = onEscape
@@ -53,6 +54,9 @@ struct MacComposerTextView: NSViewRepresentable {
         )
         textView.minHeight = minHeight
         textView.maxHeight = maxHeight
+        if textView.font?.pointSize != fontSize {
+            textView.font = .systemFont(ofSize: fontSize)
+        }
         textView.onHeightChange = { newHeight in
             DispatchQueue.main.async {
                 self.contentHeight = newHeight
@@ -66,6 +70,9 @@ struct MacComposerTextView: NSViewRepresentable {
 
     func updateNSView(_ nsView: NSScrollView, context: Context) {
         guard let textView = nsView.documentView as? ComposerNSTextView else { return }
+        if textView.font?.pointSize != fontSize {
+            textView.font = .systemFont(ofSize: fontSize)
+        }
         if textView.string != text {
             textView.string = text
             textView.didChangeText()

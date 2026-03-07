@@ -17,6 +17,7 @@ struct MultilineTextInput: View {
             focusBinding: focusBinding,
             minHeight: 36,
             maxHeight: maxEditorHeight,
+            textSize: .normal,
             maxLength: maxLength,
             onSend: onSend,
             onEscape: onEscape,

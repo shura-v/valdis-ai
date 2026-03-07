@@ -1,3 +1,11 @@
+## 2026-03-07 03:41 – Global prompt UI polish, token counter live default, and 1.5.0 bump
+- Added `PlatformTextEditor` text-size mode (`small`/`normal`) and wired `small` for `Global System Prompt` settings while keeping composer input at `normal`.
+- Fixed server settings layout on iOS: `Use server inference settings` now appears before `Global System Prompt`, and local prompt/settings sections are hidden when server settings ownership is enabled.
+- Fixed macOS editor update path to reapply dynamic font-size changes in `updateNSView`.
+- Fixed setup prompt save validation wiring by providing a real `TokenCounterClient` live dependency default (instead of `unimplemented`) for view-level dependency resolution.
+- Updated project versioning to `MARKETING_VERSION = 1.5.0` / `CURRENT_PROJECT_VERSION = 20260307.3`.
+- Removed explicit masculine/feminine Russian example lines from voice-style system prompt instructions.
+
 ## 2026-03-07 03:05 – Global system prompt for all providers
 - Added a global user-configurable system prompt in app settings and moved prompt ownership out of `LLMParams`.
 - Wired global prompt propagation through local and server-backed inference flows, including websocket contracts (`conversation.response.create` and edit/retry envelope paths).
