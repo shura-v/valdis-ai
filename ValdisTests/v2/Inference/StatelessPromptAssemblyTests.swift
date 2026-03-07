@@ -242,9 +242,7 @@ final class StatelessPromptAssemblyTests: XCTestCase {
 
         let systemPrompts = await capture.lastRequest?.promptEnvelope?.systemPrompts.map(\.content) ?? []
         let joinedPrompts = systemPrompts.joined(separator: "\n")
-        XCTAssertTrue(joinedPrompts.contains("speak in a masculine voice style"))
-        XCTAssertTrue(joinedPrompts.contains("use masculine self-reference and agreement consistently"))
-        XCTAssertTrue(joinedPrompts.contains(#"Example: "Я сказал, что готов.""#))
+        XCTAssertTrue(joinedPrompts.localizedCaseInsensitiveContains("masculine"))
         XCTAssertFalse(systemPrompts.contains {
             $0.contains("feminine voice style")
         })

@@ -25,9 +25,6 @@ struct ProviderSettingsSetupView: View {
     @State private var globalPromptAlertMessage: String = ""
     @State private var isShowingGlobalPromptAlert = false
 
-    private let globalPromptMaxChars = 4_096
-    private let globalPromptMaxTokens = 512
-
     init(store: StoreOf<LLMSelectionFeature>) {
         self.store = store
     }
@@ -93,7 +90,7 @@ struct ProviderSettingsSetupView: View {
                 minHeight: 96,
                 maxHeight: 180,
                 textSize: .small,
-                maxLength: globalPromptMaxChars
+                maxLength: GlobalSystemPromptPolicy.maxChars
             )
             .padding(.horizontal, 8)
             .padding(.vertical, 6)
@@ -363,20 +360,25 @@ struct ProviderSettingsSetupView: View {
     }
 
     private func saveGlobalSystemPrompt() async {
-        guard let tokenCount = await tokenCounter.count(globalSystemPromptDraft) else {
+        let tokenValidation = GlobalSystemPromptPolicy.validateTokenLimit(
+            tokenCount: await tokenCounter.count(globalSystemPromptDraft)
+        )
+        switch tokenValidation {
+        case .tokenizationFailed:
             await MainActor.run {
                 globalPromptAlertMessage = "Failed to validate prompt token limit. Try again."
                 isShowingGlobalPromptAlert = true
             }
             return
-        }
-        guard tokenCount <= globalPromptMaxTokens else {
+        case let .exceedsLimit(actual: actual, limit: limit):
             await MainActor.run {
                 globalPromptAlertMessage =
-                    "Prompt is too long (\(tokenCount)/\(globalPromptMaxTokens) tokens). Shorten it and try again."
+                    "Prompt is too long (\(actual)/\(limit) tokens). Shorten it and try again."
                 isShowingGlobalPromptAlert = true
             }
             return
+        case .valid:
+            break
         }
         await MainActor.run {
             _ = appSettingsStore.send(.setGlobalSystemPrompt(globalSystemPromptDraft))
