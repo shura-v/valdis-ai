@@ -18,7 +18,7 @@ final class PromptOrchestratorTests: XCTestCase {
             maxPromptTokens: 9,
             tokenizer: tokenCounter
         )
-        let params = LLMParams(userCustomPrompt: "  stay short ")
+        let params = LLMParams()
         let history = makeHistory([
             (.user, "First message"),
             (.assistant, "Assistant reply"),
@@ -30,6 +30,7 @@ final class PromptOrchestratorTests: XCTestCase {
             language: "ru",
             history: history,
             params: params,
+            globalSystemPrompt: "  stay short ",
             config: config
         )
 
@@ -61,6 +62,7 @@ final class PromptOrchestratorTests: XCTestCase {
             language: "en",
             history: history,
             params: nil,
+            globalSystemPrompt: nil,
             config: config
         )
 
@@ -82,13 +84,14 @@ final class PromptOrchestratorTests: XCTestCase {
                 return 24
             }
         )
-        let params = LLMParams(userCustomPrompt: "should be ignored")
+        let params = LLMParams()
 
         let envelope = await orchestrator.makeEnvelope(
             mode: .title,
             language: "es",
             history: [],
             params: params,
+            globalSystemPrompt: "should be ignored",
             config: config
         )
 
@@ -116,6 +119,7 @@ final class PromptOrchestratorTests: XCTestCase {
             language: "en",
             history: history,
             params: nil,
+            globalSystemPrompt: nil,
             config: config
         )
 
@@ -157,6 +161,7 @@ final class PromptOrchestratorTests: XCTestCase {
             language: "en",
             history: history,
             params: nil,
+            globalSystemPrompt: nil,
             config: config
         )
 

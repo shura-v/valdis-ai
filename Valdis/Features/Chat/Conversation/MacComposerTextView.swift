@@ -9,7 +9,7 @@ struct MacComposerTextView: NSViewRepresentable {
     var minHeight: CGFloat
     var maxHeight: CGFloat
     var focusBinding: FocusState<Bool>.Binding?
-    var onSend: () -> Void
+    var onSend: (() -> Void)?
     var onEscape: (() -> Bool)?
     var onPasteAttachments: (([NSItemProvider]) -> Void)?
 
@@ -103,7 +103,7 @@ struct MacComposerTextView: NSViewRepresentable {
 
 @MainActor
 private final class ComposerNSTextView: NSTextView {
-    var onSend: () -> Void = {}
+    var onSend: (() -> Void)?
     var onEscape: (() -> Bool)?
     var onPasteAttachments: (([NSItemProvider]) -> Void)?
     var onHeightChange: (CGFloat) -> Void = { _ in }
@@ -153,8 +153,10 @@ private final class ComposerNSTextView: NSTextView {
             let isShiftPressed = NSApp.currentEvent?.modifierFlags.contains(.shift) == true
             if isShiftPressed {
                 super.doCommand(by: selector)
-            } else {
+            } else if let onSend {
                 onSend()
+            } else {
+                super.doCommand(by: selector)
             }
         case #selector(cancelOperation(_:)):
             if onEscape?() != true {

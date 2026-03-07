@@ -345,7 +345,8 @@ private extension ServerBackedLlmCapability {
                     params: request.params,
                     promptMode: request.promptMode,
                     languageCode: request.languageCode,
-                    voiceGenderHint: request.voiceGenderHint
+                    voiceGenderHint: request.voiceGenderHint,
+                    globalSystemPrompt: request.globalSystemPrompt
                 ),
                 context: context
             )
@@ -386,7 +387,8 @@ private extension ServerBackedLlmCapability {
             params: request.params,
             prompt_mode: request.promptMode,
             language_code: request.languageCode,
-            voice_gender_hint: request.voiceGenderHint
+            voice_gender_hint: request.voiceGenderHint,
+            global_system_prompt: request.globalSystemPrompt
         )
 
         try await sendCommand(

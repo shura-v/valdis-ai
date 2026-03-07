@@ -603,7 +603,8 @@ final class RealtimeServerFeatureTests: XCTestCase {
                 setAvatarActive: { _ in },
                 setRealtimeLocalServerPort: { _ in },
                 setActiveConversationId: { _ in },
-                setLanguageCode: { _ in }
+                setLanguageCode: { _ in },
+                setGlobalSystemPrompt: { _ in }
             )
         }
 

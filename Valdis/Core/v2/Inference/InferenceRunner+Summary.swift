@@ -633,6 +633,7 @@ extension InferenceRunner {
             language: language,
             history: augmentedHistory,
             params: request.params,
+            globalSystemPrompt: request.globalSystemPrompt,
             config: summarizerConfig,
             provider: provider
         )

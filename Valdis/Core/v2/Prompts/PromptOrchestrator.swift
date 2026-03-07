@@ -66,13 +66,14 @@ struct PromptOrchestrator: Sendable {
         language: String,
         history: [MessageSnapshot],
         params: LLMParams?,
+        globalSystemPrompt: String?,
         config: PromptOrchestratorConfig,
         provider: ProviderSnapshot? = nil
     ) async -> PromptEnvelope {
         let systemPrompts = makeSystemPrompts(
             mode: mode,
             language: language,
-            userCustomPrompt: params?.userCustomPrompt,
+            globalSystemPrompt: globalSystemPrompt,
             provider: provider
         )
         let trailingPrompt = trailingPromptChunk(
@@ -203,7 +204,7 @@ extension PromptOrchestrator {
     func makeSystemPrompts(
         mode: PromptMode,
         language: String,
-        userCustomPrompt: String?,
+        globalSystemPrompt: String?,
         provider: ProviderSnapshot?
     ) -> [PromptChunk] {
         var prompts: [PromptChunk] = []
@@ -217,7 +218,7 @@ extension PromptOrchestrator {
         }
 
         if shouldIncludeUserCustomPrompt(mode: mode),
-           let custom = sanitized(userCustomPrompt) {
+           let custom = sanitized(globalSystemPrompt) {
             prompts.append(PromptChunk(role: .system, content: custom))
         }
 

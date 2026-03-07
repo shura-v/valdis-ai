@@ -44,6 +44,7 @@ struct ServerBackedResponseResumeRequest: Sendable, Equatable {
     var promptMode: PromptMode
     var languageCode: String?
     var voiceGenderHint: TTSVoiceGender?
+    var globalSystemPrompt: String?
 
     init(
         provider: ProviderSnapshot,
@@ -55,7 +56,8 @@ struct ServerBackedResponseResumeRequest: Sendable, Equatable {
         replyTo: UUID?,
         promptMode: PromptMode = .text,
         languageCode: String? = nil,
-        voiceGenderHint: TTSVoiceGender? = nil
+        voiceGenderHint: TTSVoiceGender? = nil,
+        globalSystemPrompt: String? = nil
     ) {
         self.provider = provider
         self.conversationID = conversationID
@@ -67,6 +69,7 @@ struct ServerBackedResponseResumeRequest: Sendable, Equatable {
         self.promptMode = promptMode
         self.languageCode = languageCode
         self.voiceGenderHint = voiceGenderHint
+        self.globalSystemPrompt = globalSystemPrompt
     }
 }
 

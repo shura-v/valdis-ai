@@ -66,7 +66,8 @@ extension RealtimeRoutes {
             responseID: event.response_id,
             promptMode: promptMode,
             languageCode: event.language_code,
-            voiceGenderHint: event.voice_gender_hint
+            voiceGenderHint: event.voice_gender_hint,
+            globalSystemPrompt: resolvedGlobalSystemPrompt(event.global_system_prompt)
         )
 
         do {
@@ -230,7 +231,8 @@ extension RealtimeRoutes {
             responseID: envelope.response_id,
             promptMode: promptMode,
             languageCode: envelope.language_code,
-            voiceGenderHint: envelope.voice_gender_hint
+            voiceGenderHint: envelope.voice_gender_hint,
+            globalSystemPrompt: resolvedGlobalSystemPrompt(envelope.global_system_prompt)
         )
 
         do {
@@ -278,5 +280,12 @@ extension RealtimeRoutes {
         }
 
         return (resolvedModel, LLMParams.from(data: selection.paramsJSON))
+    }
+
+    private func resolvedGlobalSystemPrompt(_ value: String?) -> String {
+        if let value {
+            return value
+        }
+        return UserDefaultsService().get(String.self, forKey: .globalSystemPrompt) ?? ""
     }
 }

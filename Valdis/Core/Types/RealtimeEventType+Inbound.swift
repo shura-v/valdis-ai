@@ -54,6 +54,7 @@ struct ConversationItemsCreateEvent: RealtimeEvent {
         let prompt_mode: PromptMode?
         let language_code: String?
         let voice_gender_hint: TTSVoiceGender?
+        let global_system_prompt: String?
 
         init(
             response_id: UUID,
@@ -62,7 +63,8 @@ struct ConversationItemsCreateEvent: RealtimeEvent {
             params: LLMParams?,
             prompt_mode: PromptMode? = nil,
             language_code: String? = nil,
-            voice_gender_hint: TTSVoiceGender? = nil
+            voice_gender_hint: TTSVoiceGender? = nil,
+            global_system_prompt: String? = nil
         ) {
             self.response_id = response_id
             self.reply_to = reply_to
@@ -71,6 +73,7 @@ struct ConversationItemsCreateEvent: RealtimeEvent {
             self.prompt_mode = prompt_mode
             self.language_code = language_code
             self.voice_gender_hint = voice_gender_hint
+            self.global_system_prompt = global_system_prompt
         }
     }
 
@@ -196,6 +199,7 @@ struct ConversationResponseCreateEvent: RealtimeEvent {
     let prompt_mode: PromptMode?
     let language_code: String?
     let voice_gender_hint: TTSVoiceGender?
+    let global_system_prompt: String?
 
     init(
         request_id: UUID,
@@ -206,7 +210,8 @@ struct ConversationResponseCreateEvent: RealtimeEvent {
         params: LLMParams?,
         prompt_mode: PromptMode? = nil,
         language_code: String? = nil,
-        voice_gender_hint: TTSVoiceGender? = nil
+        voice_gender_hint: TTSVoiceGender? = nil,
+        global_system_prompt: String? = nil
     ) {
         self.request_id = request_id
         self.conversation_id = conversation_id
@@ -217,6 +222,7 @@ struct ConversationResponseCreateEvent: RealtimeEvent {
         self.prompt_mode = prompt_mode
         self.language_code = language_code
         self.voice_gender_hint = voice_gender_hint
+        self.global_system_prompt = global_system_prompt
     }
 }
 

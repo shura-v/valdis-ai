@@ -10,18 +10,15 @@ struct LLMParams: Codable, Equatable, Sendable {
     var temperature: Double?
     var maxPromptTokens: Int?
     var maxOutputTokens: Int?
-    var userCustomPrompt: String?
 
     init(
         temperature: Double? = LLMParams.defaultTemperature,
         maxPromptTokens: Int? = nil,
-        maxOutputTokens: Int? = LLMParams.defaultMaxOutputTokens,
-        userCustomPrompt: String? = nil
+        maxOutputTokens: Int? = LLMParams.defaultMaxOutputTokens
     ) {
         self.temperature = temperature
         self.maxPromptTokens = maxPromptTokens
         self.maxOutputTokens = maxOutputTokens
-        self.userCustomPrompt = userCustomPrompt
     }
 }
 

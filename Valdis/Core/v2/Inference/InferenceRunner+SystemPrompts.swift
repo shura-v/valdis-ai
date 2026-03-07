@@ -12,7 +12,7 @@ extension InferenceRunner {
         var prompts = promptOrchestrator.makeSystemPrompts(
             mode: mode,
             language: language,
-            userCustomPrompt: params?.userCustomPrompt,
+            globalSystemPrompt: request.globalSystemPrompt,
             provider: provider
         )
         if let genderInstruction = promptVoiceGenderInstruction(for: request, mode: mode, provider: provider) {
