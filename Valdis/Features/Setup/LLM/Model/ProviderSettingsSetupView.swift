@@ -86,24 +86,16 @@ struct ProviderSettingsSetupView: View {
                 .font(.footnote)
                 .foregroundStyle(.secondary)
             TextEditor(text: $globalSystemPromptDraft)
-                .font(.system(size: AppFonts.conversation - 2))
+                .font(.system(size: AppFonts.conversation - 3))
                 .scrollContentBackground(.hidden)
                 .onChange(of: globalSystemPromptDraft) { _, newValue in
                     if newValue.count > GlobalSystemPromptPolicy.maxChars {
                         globalSystemPromptDraft = String(newValue.prefix(GlobalSystemPromptPolicy.maxChars))
                     }
                 }
-                .frame(minHeight: 96, maxHeight: 180)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 6)
-            .background(
-                RoundedRectangle(cornerRadius: 8)
-                    .fill(promptEditorBackground)
-            )
-            .background(
-                RoundedRectangle(cornerRadius: 8)
-                    .stroke(Color.secondary.opacity(0.25), lineWidth: 1)
-            )
+                .padding(8)
+                .frame(minHeight: 40, maxHeight: 180)
+                .appGlassEffect(.regular, in: .rect(cornerRadius: 8))
             Button("Save") {
                 Task { await saveGlobalSystemPrompt() }
             }
@@ -327,14 +319,6 @@ struct ProviderSettingsSetupView: View {
         appSettingsStore.withState(\.globalSystemPrompt)
     }
 
-    private var promptEditorBackground: Color {
-        #if os(macOS)
-            Color(nsColor: .textBackgroundColor)
-        #else
-            Color(uiColor: .secondarySystemBackground)
-        #endif
-    }
-
     private var showsAppleIntelligenceHelp: Bool {
         guard providerKind == .apple else { return false }
         return store.errorMessage?.contains("Apple Intelligence") == true
@@ -384,7 +368,7 @@ struct ProviderSettingsSetupView: View {
                 isShowingGlobalPromptAlert = true
             }
             return
-        case let .exceedsLimit(actual: actual, limit: limit):
+        case .exceedsLimit(actual: let actual, limit: let limit):
             await MainActor.run {
                 globalPromptAlertMessage =
                     "Prompt is too long (\(actual)/\(limit) tokens). Shorten it and try again."
