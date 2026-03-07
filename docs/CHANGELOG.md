@@ -1,3 +1,6 @@
+## 2026-03-07 05:25 – Global prompt editor background fallback
+- Added a solid system background fill for the `Global System Prompt` editor container (`textBackgroundColor` on macOS, `secondarySystemBackground` on iOS) to reduce visual artifacts in settings.
+
 ## 2026-03-07 04:09 – Global prompt tests completion and resilient voice-hint assertion
 - Added focused coverage for global system prompt policy limits (`4096` chars constant, `512` tokens validation outcomes).
 - Extended server-backed chat tests to assert global prompt source switching for resume/edit flows (`Use server inference settings` on/off).

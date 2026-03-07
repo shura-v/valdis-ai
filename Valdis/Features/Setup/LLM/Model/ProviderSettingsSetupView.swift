@@ -96,6 +96,10 @@ struct ProviderSettingsSetupView: View {
             .padding(.vertical, 6)
             .background(
                 RoundedRectangle(cornerRadius: 8)
+                    .fill(promptEditorBackground)
+            )
+            .background(
+                RoundedRectangle(cornerRadius: 8)
                     .stroke(Color.secondary.opacity(0.25), lineWidth: 1)
             )
             Button("Save") {
@@ -319,6 +323,14 @@ struct ProviderSettingsSetupView: View {
 
     private var globalSystemPromptSettingValue: String {
         appSettingsStore.withState(\.globalSystemPrompt)
+    }
+
+    private var promptEditorBackground: Color {
+        #if os(macOS)
+            Color(nsColor: .textBackgroundColor)
+        #else
+            Color(uiColor: .secondarySystemBackground)
+        #endif
     }
 
     private var showsAppleIntelligenceHelp: Bool {
