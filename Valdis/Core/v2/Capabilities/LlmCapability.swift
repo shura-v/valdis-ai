@@ -49,7 +49,6 @@ struct LlmInferenceRequest: Equatable, Sendable {
     var responseID: UUID
     var requestID: UUID
     var replyToMessageID: UUID?
-    var items: [ConversationItemsCreateEvent.Item]
     var modelID: String
     var params: LLMParams?
     var history: [MessageSnapshot]
@@ -57,26 +56,26 @@ struct LlmInferenceRequest: Equatable, Sendable {
     var promptEnvelope: PromptEnvelope?
     var languageCode: String?
     var voiceGenderHint: TTSVoiceGender?
+    var globalSystemPrompt: String?
 
     init(
         conversationID: UUID,
         responseID: UUID,
         requestID: UUID,
         replyToMessageID: UUID?,
-        items: [ConversationItemsCreateEvent.Item] = [],
         modelID: String,
         params: LLMParams? = nil,
         history: [MessageSnapshot] = [],
         promptEnvelope: PromptEnvelope? = nil,
         promptMode: PromptMode = .text,
         languageCode: String? = nil,
-        voiceGenderHint: TTSVoiceGender? = nil
+        voiceGenderHint: TTSVoiceGender? = nil,
+        globalSystemPrompt: String? = nil
     ) {
         self.conversationID = conversationID
         self.responseID = responseID
         self.requestID = requestID
         self.replyToMessageID = replyToMessageID
-        self.items = items
         self.modelID = modelID
         self.params = params
         self.history = history
@@ -84,6 +83,7 @@ struct LlmInferenceRequest: Equatable, Sendable {
         self.promptMode = promptMode
         self.languageCode = languageCode
         self.voiceGenderHint = voiceGenderHint
+        self.globalSystemPrompt = globalSystemPrompt
     }
 }
 
@@ -97,6 +97,7 @@ struct LlmResponseResumeRequest: Equatable, Sendable {
     var promptMode: PromptMode
     var languageCode: String?
     var voiceGenderHint: TTSVoiceGender?
+    var globalSystemPrompt: String?
 
     init(
         conversationID: UUID,
@@ -107,7 +108,8 @@ struct LlmResponseResumeRequest: Equatable, Sendable {
         params: LLMParams?,
         promptMode: PromptMode = .text,
         languageCode: String? = nil,
-        voiceGenderHint: TTSVoiceGender? = nil
+        voiceGenderHint: TTSVoiceGender? = nil,
+        globalSystemPrompt: String? = nil
     ) {
         self.conversationID = conversationID
         self.responseID = responseID
@@ -118,6 +120,7 @@ struct LlmResponseResumeRequest: Equatable, Sendable {
         self.promptMode = promptMode
         self.languageCode = languageCode
         self.voiceGenderHint = voiceGenderHint
+        self.globalSystemPrompt = globalSystemPrompt
     }
 }
 

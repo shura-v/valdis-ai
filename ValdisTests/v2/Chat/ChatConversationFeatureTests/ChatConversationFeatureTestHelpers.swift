@@ -20,18 +20,6 @@ func cancelledInferenceTask(
     }
 }
 
-actor SubmitRecorder {
-    private var requests: [ServerBackedMessageSubmitRequest] = []
-
-    func record(_ request: ServerBackedMessageSubmitRequest) {
-        requests.append(request)
-    }
-
-    func all() -> [ServerBackedMessageSubmitRequest] {
-        requests
-    }
-}
-
 actor ResumeRecorder {
     private var requests: [ServerBackedResponseResumeRequest] = []
 

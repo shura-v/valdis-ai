@@ -23,7 +23,10 @@ extension ChatConversationFeatureHistoryTests {
             provider: provider,
             selection: selection,
             appSettingsStore: Store(
-                initialState: AppSettingsFeature.State(useMacInferenceSettingsForServerBacked: true)
+                initialState: AppSettingsFeature.State(
+                    useMacInferenceSettingsForServerBacked: true,
+                    globalSystemPrompt: "client-global-prompt"
+                )
             ) {
                 AppSettingsFeature()
             },
@@ -42,6 +45,7 @@ extension ChatConversationFeatureHistoryTests {
         XCTAssertEqual(requests.count, 1)
         XCTAssertNil(requests.first?.model)
         XCTAssertNil(requests.first?.params)
+        XCTAssertNil(requests.first?.globalSystemPrompt)
 
         await store.finish()
     }
@@ -65,7 +69,10 @@ extension ChatConversationFeatureHistoryTests {
             provider: provider,
             selection: selection,
             appSettingsStore: Store(
-                initialState: AppSettingsFeature.State(useMacInferenceSettingsForServerBacked: false)
+                initialState: AppSettingsFeature.State(
+                    useMacInferenceSettingsForServerBacked: false,
+                    globalSystemPrompt: "client-global-prompt"
+                )
             ) {
                 AppSettingsFeature()
             },
@@ -84,6 +91,7 @@ extension ChatConversationFeatureHistoryTests {
         XCTAssertEqual(requests.count, 1)
         XCTAssertEqual(requests.first?.model, "client-model")
         XCTAssertEqual(requests.first?.params, selectionParams)
+        XCTAssertEqual(requests.first?.globalSystemPrompt, "client-global-prompt")
 
         await store.finish()
     }
@@ -208,9 +216,6 @@ private extension ChatConversationFeatureHistoryTests {
 
         let serverFacet = ServerBackedMessageFacetClient(
             stage: { _ in },
-            submitItemsCreate: { request in
-                ServerBackedMessageSubmitResult(messageIDs: request.items.map(\.id))
-            },
             edit: { _ in },
             resumeResponse: { request in
                 await resumeRecorder.record(request)

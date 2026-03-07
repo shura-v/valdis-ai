@@ -144,6 +144,7 @@ struct AppleSummarizer: Sendable {
             language: language,
             history: augmentedHistory,
             params: params,
+            globalSystemPrompt: nil,
             config: config,
             provider: provider
         )

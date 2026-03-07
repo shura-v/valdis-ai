@@ -51,7 +51,7 @@ extension TokenCounterClient {
 }
 
 private enum TokenCounterClientKey: DependencyKey, TestDependencyKey {
-    static let liveValue = TokenCounterClient.unimplemented
+    static let liveValue = TokenCounterClient.live(tokenizer: PromptTokenizer())
     static let testValue = TokenCounterClient.testValue
 }
 

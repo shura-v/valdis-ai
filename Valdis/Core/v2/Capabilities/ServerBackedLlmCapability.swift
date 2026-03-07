@@ -335,7 +335,21 @@ private extension ServerBackedLlmCapability {
         context: LogMetadataContext
     ) async {
         do {
-            try await sendCreateResponse(request: request, context: context)
+            try await sendResumeResponse(
+                request: LlmResponseResumeRequest(
+                    conversationID: request.conversationID,
+                    responseID: request.responseID,
+                    requestID: request.requestID,
+                    replyToMessageID: request.replyToMessageID,
+                    modelID: request.modelID,
+                    params: request.params,
+                    promptMode: request.promptMode,
+                    languageCode: request.languageCode,
+                    voiceGenderHint: request.voiceGenderHint,
+                    globalSystemPrompt: request.globalSystemPrompt
+                ),
+                context: context
+            )
         } catch {
             await failResponse(
                 responseID: request.responseID,
@@ -360,42 +374,6 @@ private extension ServerBackedLlmCapability {
         }
     }
 
-    private func sendCreateResponse(
-        request: LlmInferenceRequest,
-        context: LogMetadataContext
-    ) async throws {
-        guard request.items.isEmpty == false else {
-            logger.warning(
-                "Skipping response create: no items provided",
-                metadata: context.metadata()
-            )
-            throw ProviderError.operationFailed("Response items missing")
-        }
-
-        let responseEnvelope = ConversationItemsCreateEvent.ResponseEnvelope(
-            response_id: request.responseID,
-            reply_to: request.replyToMessageID,
-            model: request.modelID.nonEmpty,
-            params: request.params,
-            prompt_mode: request.promptMode,
-            language_code: request.languageCode,
-            voice_gender_hint: request.voiceGenderHint
-        )
-
-        let itemsEvent = ConversationItemsCreateEvent(
-            request_id: request.requestID,
-            conversation_id: request.conversationID,
-            items: request.items,
-            create_response: responseEnvelope
-        )
-
-        try await sendCommand(
-            id: request.requestID,
-            event: itemsEvent,
-            context: context
-        )
-    }
-
     private func sendResumeResponse(
         request: LlmResponseResumeRequest,
         context: LogMetadataContext
@@ -409,7 +387,8 @@ private extension ServerBackedLlmCapability {
             params: request.params,
             prompt_mode: request.promptMode,
             language_code: request.languageCode,
-            voice_gender_hint: request.voiceGenderHint
+            voice_gender_hint: request.voiceGenderHint,
+            global_system_prompt: request.globalSystemPrompt
         )
 
         try await sendCommand(

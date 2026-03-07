@@ -8,8 +8,9 @@ struct IOSComposerTextView: UIViewRepresentable {
     @Binding var contentHeight: CGFloat
     var minHeight: CGFloat
     var maxHeight: CGFloat
+    var fontSize: CGFloat
     var focusBinding: FocusState<Bool>.Binding?
-    var onPasteAttachments: ([NSItemProvider]) -> Void
+    var onPasteAttachments: (([NSItemProvider]) -> Void)?
 
     func makeCoordinator() -> Coordinator {
         Coordinator(parent: self)
@@ -19,7 +20,7 @@ struct IOSComposerTextView: UIViewRepresentable {
         let textView = ComposerUITextView()
         textView.delegate = context.coordinator
         textView.backgroundColor = .clear
-        textView.font = .systemFont(ofSize: AppFonts.conversation)
+        textView.font = .systemFont(ofSize: fontSize)
         textView.textContainerInset = .zero
         textView.textContainer.lineFragmentPadding = 0
         textView.textContainer.widthTracksTextView = true
@@ -50,6 +51,9 @@ struct IOSComposerTextView: UIViewRepresentable {
         }
         uiView.minHeight = minHeight
         uiView.maxHeight = maxHeight
+        if uiView.font?.pointSize != fontSize {
+            uiView.font = .systemFont(ofSize: fontSize)
+        }
         uiView.focusBinding = focusBinding
         uiView.onPasteAttachments = onPasteAttachments
         uiView.onHeightChange = { newHeight in
@@ -78,7 +82,7 @@ struct IOSComposerTextView: UIViewRepresentable {
 
 @MainActor
 final class ComposerUITextView: UITextView {
-    var onPasteAttachments: ([NSItemProvider]) -> Void = { _ in }
+    var onPasteAttachments: (([NSItemProvider]) -> Void)?
     var onHeightChange: (CGFloat) -> Void = { _ in }
     var focusBinding: FocusState<Bool>.Binding?
     var requestedFocus: Bool = false
@@ -89,6 +93,7 @@ final class ComposerUITextView: UITextView {
 
     override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
         if action == #selector(paste(_:)),
+           onPasteAttachments != nil,
            attachmentProvidersFromPasteboard().isEmpty == false {
             return true
         }
@@ -97,7 +102,8 @@ final class ComposerUITextView: UITextView {
 
     override func paste(_ sender: Any?) {
         let providers = attachmentProvidersFromPasteboard()
-        if providers.isEmpty == false {
+        if providers.isEmpty == false,
+           let onPasteAttachments {
             onPasteAttachments(providers)
             return
         }

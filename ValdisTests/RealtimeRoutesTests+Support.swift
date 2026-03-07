@@ -548,14 +548,13 @@ private struct IntegrationTestLlmCapability: LlmCapability {
     func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
         await handler.record(request: request)
         let now = Date()
-        let echoedUser = request.promptEnvelope?
+        let promptUser = request.promptEnvelope?
             .history
             .reversed()
             .first(where: { $0.role == .user })?
             .content
-            ?? request.history.last(where: { $0.role == .user })?.text
-            ?? request.items.last?.text
-            ?? ""
+        let historyUser = request.history.last(where: { $0.role == .user })?.text
+        let echoedUser = promptUser ?? historyUser ?? ""
         let dto = MessageDTO(
             id: UUID(),
             conversation_id: request.conversationID,
