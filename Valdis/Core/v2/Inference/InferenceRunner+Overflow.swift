@@ -133,7 +133,6 @@ extension InferenceRunner {
             responseID: request.responseID ?? UUID(),
             requestID: request.requestID ?? UUID(),
             replyToMessageID: request.replyToMessageID ?? UUID(),
-            items: [],
             modelID: request.model,
             params: request.params,
             history: request.history,

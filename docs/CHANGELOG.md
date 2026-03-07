@@ -1,3 +1,24 @@
+## 2026-03-07 04:09 – Global prompt tests completion and resilient voice-hint assertion
+- Added focused coverage for global system prompt policy limits (`4096` chars constant, `512` tokens validation outcomes).
+- Extended server-backed chat tests to assert global prompt source switching for resume/edit flows (`Use server inference settings` on/off).
+- Hardened unknown voice-hint stateless prompt test to assert stable `masculine` marker instead of brittle full instruction text.
+- Completed the last checkbox in `docs/tasks/user-system-prompt.md` for test coverage.
+
+## 2026-03-07 03:41 – Global prompt UI polish, token counter live default, and 1.5.0 bump
+- Added `PlatformTextEditor` text-size mode (`small`/`normal`) and wired `small` for `Global System Prompt` settings while keeping composer input at `normal`.
+- Fixed server settings layout on iOS: `Use server inference settings` now appears before `Global System Prompt`, and local prompt/settings sections are hidden when server settings ownership is enabled.
+- Fixed macOS editor update path to reapply dynamic font-size changes in `updateNSView`.
+- Fixed setup prompt save validation wiring by providing a real `TokenCounterClient` live dependency default (instead of `unimplemented`) for view-level dependency resolution.
+- Updated project versioning to `MARKETING_VERSION = 1.5.0` / `CURRENT_PROJECT_VERSION = 20260307.3`.
+- Removed explicit masculine/feminine Russian example lines from voice-style system prompt instructions.
+
+## 2026-03-07 03:05 – Global system prompt for all providers
+- Added a global user-configurable system prompt in app settings and moved prompt ownership out of `LLMParams`.
+- Wired global prompt propagation through local and server-backed inference flows, including websocket contracts (`conversation.response.create` and edit/retry envelope paths).
+- Added a dedicated `Global System Prompt` section above provider params with separate `Save`, hard `4096` char input limit, and save-time `512` token validation alert.
+- Extracted cross-platform editor base into `PlatformTextEditor` and migrated `MultilineTextInput` to use it.
+- Updated targeted tests for new APIs (`AppSettingsClient` closure shape and `PromptOrchestrator.makeEnvelope` signature).
+
 ## 2026-03-06 03:36 – Server-backed settings task closure and test hardening
 - Added focused tests for server-backed inference ownership paths (history resume/edit), explicitly setting `useMacInferenceSettingsForServerBacked` where client-owned overrides are expected.
 - Added `AppSettingsFeature` default-state coverage for `Use Mac inference settings = on`.

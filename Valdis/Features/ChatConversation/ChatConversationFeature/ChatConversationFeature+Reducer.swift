@@ -130,16 +130,33 @@ extension ChatConversationFeature {
                 normalized,
                 promptMode,
                 promptTemplates,
-                tokenCounter
+                tokenCounter,
+                appSettings
             ] send in
                 let selectionContext = await chatSelection.llmContext()
                 let orchestrator = PromptOrchestrator(promptTemplates: promptTemplates)
+                let appSettingsSnapshot = await MainActor.run {
+                    appSettings().withState { state in
+                        (
+                            globalSystemPrompt: state.globalSystemPrompt,
+                            useServerInferenceSettings: state.useMacInferenceSettingsForServerBacked
+                        )
+                    }
+                }
+                let usesHostPrompt =
+                    selectionContext.provider?.conversationAuthority.isServerBacked == true
+                    && appSettingsSnapshot.useServerInferenceSettings
+                let globalSystemPromptForValidation = usesHostPrompt
+                    ? nil
+                    : appSettingsSnapshot.globalSystemPrompt
+                let validationPrompt = globalSystemPromptForValidation ?? ""
                 let validation = await validateUserMessage(
                     normalized,
                     promptMode: promptMode,
                     selectionContext: selectionContext,
                     promptOrchestrator: orchestrator,
-                    tokenCounter: tokenCounter
+                    tokenCounter: tokenCounter,
+                    globalSystemPrompt: validationPrompt
                 )
                 switch validation {
                 case .accepted:
@@ -197,16 +214,33 @@ extension ChatConversationFeature {
                 attachmentIDs,
                 promptMode,
                 promptTemplates,
-                tokenCounter
+                tokenCounter,
+                appSettings
             ] send in
                 let selectionContext = await chatSelection.llmContext()
                 let orchestrator = PromptOrchestrator(promptTemplates: promptTemplates)
+                let appSettingsSnapshot = await MainActor.run {
+                    appSettings().withState { state in
+                        (
+                            globalSystemPrompt: state.globalSystemPrompt,
+                            useServerInferenceSettings: state.useMacInferenceSettingsForServerBacked
+                        )
+                    }
+                }
+                let usesHostPrompt =
+                    selectionContext.provider?.conversationAuthority.isServerBacked == true
+                    && appSettingsSnapshot.useServerInferenceSettings
+                let globalSystemPromptForValidation = usesHostPrompt
+                    ? nil
+                    : appSettingsSnapshot.globalSystemPrompt
+                let validationPrompt = globalSystemPromptForValidation ?? ""
                 let validation = await validateUserMessage(
                     normalized,
                     promptMode: promptMode,
                     selectionContext: selectionContext,
                     promptOrchestrator: orchestrator,
-                    tokenCounter: tokenCounter
+                    tokenCounter: tokenCounter,
+                    globalSystemPrompt: validationPrompt
                 )
                 switch validation {
                 case .accepted:
@@ -274,7 +308,8 @@ extension ChatConversationFeature {
                     messageId,
                     pendingAttachmentIDs,
                     normalized,
-                    uuid
+                    uuid,
+                    appSettings
                 ] send in
                     sendLogger.info(
                         "stage_temp_message_enqueued",
@@ -300,6 +335,9 @@ extension ChatConversationFeature {
                     }
 
                     let selection = selectionContext.selection
+                    let globalSystemPrompt = await MainActor.run {
+                        appSettings().withState(\.globalSystemPrompt)
+                    }
                     let authority = provider.conversationAuthority
                     let voiceGenderHint = await resolveVoiceGenderHint(
                         capabilityStore: capabilityStore,
@@ -397,7 +435,8 @@ extension ChatConversationFeature {
                         requestID: requestID,
                         responseID: responseID,
                         promptMode: promptMode,
-                        voiceGenderHint: voiceGenderHint
+                        voiceGenderHint: voiceGenderHint,
+                        globalSystemPrompt: globalSystemPrompt
                     )
 
                     do {
@@ -426,7 +465,8 @@ extension ChatConversationFeature {
                             requestID: requestID,
                             responseID: responseID,
                             promptMode: promptMode,
-                            voiceGenderHint: voiceGenderHint
+                            voiceGenderHint: voiceGenderHint,
+                            globalSystemPrompt: globalSystemPrompt
                         )
                         try await localMessageFacet.startResponse(responseRequest)
                         sendLogger.info(
@@ -494,6 +534,9 @@ extension ChatConversationFeature {
                     capabilityStore: capabilityStore,
                     capabilitySessions: capabilitySessions
                 )
+                let globalSystemPrompt = await MainActor.run {
+                    appSettings().withState(\.globalSystemPrompt)
+                }
                 if isServerBacked {
                     do {
                         let selectionContext = await chatSelection.llmContext()
@@ -510,7 +553,8 @@ extension ChatConversationFeature {
                         }
                         let overrides = serverBackedInferenceOverrides(
                             selection: selectionContext.selection,
-                            useMacInferenceSettings: useMacInferenceSettings
+                            useMacInferenceSettings: useMacInferenceSettings,
+                            globalSystemPrompt: globalSystemPrompt
                         )
                         if useMacInferenceSettings == false,
                            overrides.model == nil {
@@ -527,7 +571,8 @@ extension ChatConversationFeature {
                             params: overrides.params,
                             prompt_mode: promptMode,
                             language_code: languageCode,
-                            voice_gender_hint: voiceGenderHint
+                            voice_gender_hint: voiceGenderHint,
+                            global_system_prompt: overrides.globalSystemPrompt
                         )
                         let request = ServerBackedMessageEditRequest(
                             conversationID: conversationId,
@@ -594,7 +639,8 @@ extension ChatConversationFeature {
                     requestID: uuid.next(),
                     responseID: uuid.next(),
                     promptMode: promptMode,
-                    voiceGenderHint: voiceGenderHint
+                    voiceGenderHint: voiceGenderHint,
+                    globalSystemPrompt: globalSystemPrompt
                 )
                 do {
                     try await localMessageFacet.startResponse(responseRequest)
@@ -839,7 +885,8 @@ private extension ChatConversationFeature {
         promptMode: PromptMode,
         selectionContext: LlmSelectionContext,
         promptOrchestrator: PromptOrchestrator,
-        tokenCounter: TokenCounterClient
+        tokenCounter: TokenCounterClient,
+        globalSystemPrompt: String
     ) async -> SendValidationResult {
         guard let provider = selectionContext.provider else { return .accepted }
         guard provider.kind == .ollama else { return .accepted }
@@ -867,7 +914,7 @@ private extension ChatConversationFeature {
         let systemPrompts = promptOrchestrator.makeSystemPrompts(
             mode: promptMode,
             language: "en",
-            userCustomPrompt: params?.userCustomPrompt,
+            globalSystemPrompt: globalSystemPrompt,
             provider: nil
         )
         let systemTokens = await promptOrchestrator.totalTokens(

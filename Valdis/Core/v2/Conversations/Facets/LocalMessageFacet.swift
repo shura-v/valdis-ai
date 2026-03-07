@@ -461,7 +461,8 @@ private extension LocalMessageFacet {
                 history: historyWithImageContext,
                 promptMode: enrichedRequest.promptMode,
                 languageCode: enrichedRequest.languageCode,
-                voiceGenderHint: enrichedRequest.voiceGenderHint
+                voiceGenderHint: enrichedRequest.voiceGenderHint,
+                globalSystemPrompt: enrichedRequest.globalSystemPrompt
             )
             latestRequests[conversationId] = inferenceRequest
             try await inferenceRunner.run(inferenceRequest)

@@ -178,6 +178,7 @@ private extension ConversationTitleGenerator {
                 language: language,
                 history: preparedHistory,
                 params: baseRequest.params,
+                globalSystemPrompt: baseRequest.globalSystemPrompt,
                 config: config,
                 provider: baseRequest.session.provider
             )
@@ -237,7 +238,6 @@ private extension ConversationTitleGenerator {
             responseID: responseID,
             requestID: requestID,
             replyToMessageID: nil,
-            items: [],
             modelID: baseRequest.model,
             params: baseRequest.params,
             history: history,

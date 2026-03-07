@@ -17,6 +17,7 @@ struct InferenceRequest: Equatable, Sendable {
     var promptMode: PromptMode
     var languageCode: String?
     var voiceGenderHint: TTSVoiceGender?
+    var globalSystemPrompt: String?
 
     init(
         session: SessionState,
@@ -29,7 +30,8 @@ struct InferenceRequest: Equatable, Sendable {
         history: [MessageSnapshot] = [],
         promptMode: PromptMode = .text,
         languageCode: String? = nil,
-        voiceGenderHint: TTSVoiceGender? = nil
+        voiceGenderHint: TTSVoiceGender? = nil,
+        globalSystemPrompt: String? = nil
     ) {
         self.session = session
         self.conversationId = conversationId
@@ -42,6 +44,7 @@ struct InferenceRequest: Equatable, Sendable {
         self.promptMode = promptMode
         self.languageCode = languageCode
         self.voiceGenderHint = voiceGenderHint
+        self.globalSystemPrompt = globalSystemPrompt
     }
 }
 
@@ -248,6 +251,7 @@ extension InferenceRunner {
             language: language,
             history: request.history,
             params: request.params,
+            globalSystemPrompt: request.globalSystemPrompt,
             config: config,
             provider: request.session.provider
         )

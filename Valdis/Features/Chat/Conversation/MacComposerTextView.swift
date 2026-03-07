@@ -8,10 +8,11 @@ struct MacComposerTextView: NSViewRepresentable {
     @Binding var contentHeight: CGFloat
     var minHeight: CGFloat
     var maxHeight: CGFloat
+    var fontSize: CGFloat
     var focusBinding: FocusState<Bool>.Binding?
-    var onSend: () -> Void
-    var onEscape: () -> Bool
-    var onPasteAttachments: ([NSItemProvider]) -> Void
+    var onSend: (() -> Void)?
+    var onEscape: (() -> Bool)?
+    var onPasteAttachments: (([NSItemProvider]) -> Void)?
 
     func makeCoordinator() -> Coordinator {
         Coordinator(parent: self)
@@ -39,7 +40,7 @@ struct MacComposerTextView: NSViewRepresentable {
         textView.isHorizontallyResizable = false
         textView.autoresizingMask = [.width]
         textView.textContainerInset = .zero
-        textView.font = .systemFont(ofSize: AppFonts.conversation)
+        textView.font = .systemFont(ofSize: fontSize)
         textView.string = text
         textView.onSend = onSend
         textView.onEscape = onEscape
@@ -53,6 +54,9 @@ struct MacComposerTextView: NSViewRepresentable {
         )
         textView.minHeight = minHeight
         textView.maxHeight = maxHeight
+        if textView.font?.pointSize != fontSize {
+            textView.font = .systemFont(ofSize: fontSize)
+        }
         textView.onHeightChange = { newHeight in
             DispatchQueue.main.async {
                 self.contentHeight = newHeight
@@ -66,6 +70,9 @@ struct MacComposerTextView: NSViewRepresentable {
 
     func updateNSView(_ nsView: NSScrollView, context: Context) {
         guard let textView = nsView.documentView as? ComposerNSTextView else { return }
+        if textView.font?.pointSize != fontSize {
+            textView.font = .systemFont(ofSize: fontSize)
+        }
         if textView.string != text {
             textView.string = text
             textView.didChangeText()
@@ -103,9 +110,9 @@ struct MacComposerTextView: NSViewRepresentable {
 
 @MainActor
 private final class ComposerNSTextView: NSTextView {
-    var onSend: () -> Void = {}
-    var onEscape: () -> Bool = { false }
-    var onPasteAttachments: ([NSItemProvider]) -> Void = { _ in }
+    var onSend: (() -> Void)?
+    var onEscape: (() -> Bool)?
+    var onPasteAttachments: (([NSItemProvider]) -> Void)?
     var onHeightChange: (CGFloat) -> Void = { _ in }
     var focusBinding: FocusState<Bool>.Binding?
     var requestedFocus: Bool = false
@@ -153,11 +160,13 @@ private final class ComposerNSTextView: NSTextView {
             let isShiftPressed = NSApp.currentEvent?.modifierFlags.contains(.shift) == true
             if isShiftPressed {
                 super.doCommand(by: selector)
-            } else {
+            } else if let onSend {
                 onSend()
+            } else {
+                super.doCommand(by: selector)
             }
         case #selector(cancelOperation(_:)):
-            if onEscape() == false {
+            if onEscape?() != true {
                 super.doCommand(by: selector)
             }
         default:
@@ -167,7 +176,8 @@ private final class ComposerNSTextView: NSTextView {
 
     override func paste(_ sender: Any?) {
         let providers = attachmentProvidersFromPasteboard()
-        if providers.isEmpty == false {
+        if providers.isEmpty == false,
+           let onPasteAttachments {
             onPasteAttachments(providers)
             return
         }

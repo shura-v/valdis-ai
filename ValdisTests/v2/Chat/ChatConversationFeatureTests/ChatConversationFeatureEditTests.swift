@@ -37,9 +37,6 @@ final class ChatConversationFeatureEditTests: XCTestCase {
         let editRequests = LockIsolated<[ServerBackedMessageEditRequest]>([])
         let serverFacet = ServerBackedMessageFacetClient(
             stage: { _ in },
-            submitItemsCreate: { request in
-                ServerBackedMessageSubmitResult(messageIDs: request.items.map(\.id))
-            },
             edit: { request in
                 editRequests.withValue { $0.append(request) }
             },
@@ -79,7 +76,10 @@ final class ChatConversationFeatureEditTests: XCTestCase {
             $0.tokenCounter = .testValue
             $0.appSettings = AppSettingsDependency.live(
                 store: Store(
-                    initialState: AppSettingsFeature.State(useMacInferenceSettingsForServerBacked: false)
+                    initialState: AppSettingsFeature.State(
+                        useMacInferenceSettingsForServerBacked: false,
+                        globalSystemPrompt: "client-global-prompt"
+                    )
                 ) {
                     AppSettingsFeature()
                 }
@@ -127,6 +127,116 @@ final class ChatConversationFeatureEditTests: XCTestCase {
         XCTAssertEqual(envelope.model, selection.resourceID)
         XCTAssertEqual(envelope.prompt_mode, .text)
         XCTAssertEqual(envelope.response_id, responseID)
+        XCTAssertEqual(envelope.global_system_prompt, "client-global-prompt")
+    }
+
+    func testServerBackedSubmitEditOmitsGlobalPromptWhenServerInferenceSettingsEnabled() async {
+        let conversationID = UUID()
+        let messageID = UUID()
+        let requestID = UUID()
+        let responseID = UUID()
+
+        let provider = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .serverBacked,
+            label: "Server",
+            baseURL: "https://example.com"
+        )
+        let selection = RoleSelectionSnapshot<LLMParams>(
+            instanceId: provider.id,
+            resourceID: "gpt-4",
+            params: nil,
+            updatedAt: Date()
+        )
+        let selectionClient = ChatSelectionClient(
+            llmSelection: { selection },
+            llmProvider: { provider },
+            llmContext: {
+                LlmSelectionContext(selection: selection, provider: provider)
+            }
+        )
+
+        let editRequests = LockIsolated<[ServerBackedMessageEditRequest]>([])
+        let serverFacet = ServerBackedMessageFacetClient(
+            stage: { _ in },
+            edit: { request in
+                editRequests.withValue { $0.append(request) }
+            },
+            resumeResponse: { _ in },
+            cancelActiveInference: { _ in },
+            handleMessageCreated: { _ in },
+            handleMessageUpdated: { _ in },
+            handleConversationCreated: { _ in },
+            handleConversationUpdated: { _ in },
+            handleConversationDeleted: { _ in }
+        )
+
+        let uuidValues = LockIsolated([requestID, responseID])
+        let sessionState = SessionState(
+            capability: .llm,
+            provider: provider,
+            phase: .connected,
+            failure: nil
+        )
+
+        let store = TestStore(
+            initialState: ChatConversationFeature.State(
+                activeConversationId: conversationID,
+                sessionState: sessionState,
+                editingMessage: .init(conversationId: conversationID, messageId: messageID)
+            )
+        ) {
+            ChatConversationFeature()
+        } withDependencies: {
+            $0.chatSelection = selectionClient
+            $0.serverBackedMessageFacet = serverFacet
+            $0.localMessageFacet = .testValue
+            $0.chatSettings = .testValue
+            $0.capabilitySessions = .noop
+            $0.promptTemplates = .testValue
+            $0.tokenCounter = .testValue
+            $0.appSettings = AppSettingsDependency.live(
+                store: Store(
+                    initialState: AppSettingsFeature.State(
+                        useMacInferenceSettingsForServerBacked: true,
+                        globalSystemPrompt: "client-global-prompt"
+                    )
+                ) {
+                    AppSettingsFeature()
+                }
+            )
+            $0.uuid = IdGenerator {
+                uuidValues.withValue { $0.removeFirst() }
+            }
+        }
+
+        await store.send(.submitEdit(text: "Edited", attachmentIDs: [])) {
+            $0.editSubmissionPhase = .validating
+        }
+
+        await store.receive(._editValidated(text: "Edited", attachmentIDs: [])) {
+            $0.editingMessage = nil
+            $0.editSubmissionPhase = .requestInFlight
+        }
+
+        await store.receive(._editRequestSucceeded) {
+            $0.editingMessage = nil
+            $0.editSubmissionPhase = .idle
+            $0.presentedError = nil
+        }
+
+        await store.finish()
+
+        let requests = editRequests.withValue { $0 }
+        XCTAssertEqual(requests.count, 1)
+        guard let envelope = requests.first?.createResponse else {
+            XCTFail("Expected response envelope")
+            return
+        }
+        XCTAssertNil(envelope.model)
+        XCTAssertNil(envelope.params)
+        XCTAssertNil(envelope.global_system_prompt)
     }
 
     func testLocalSubmitEditEditsAndStartsResponse() async {
@@ -278,9 +388,6 @@ final class ChatConversationFeatureEditTests: XCTestCase {
 
         let serverFacet = ServerBackedMessageFacetClient(
             stage: { _ in },
-            submitItemsCreate: { request in
-                ServerBackedMessageSubmitResult(messageIDs: request.items.map(\.id))
-            },
             edit: { _ in
                 XCTFail("Edit should not be invoked when provider changes")
             },
@@ -423,9 +530,6 @@ final class ChatConversationFeatureEditTests: XCTestCase {
         let editRequests = LockIsolated<[ServerBackedMessageEditRequest]>([])
         let serverFacet = ServerBackedMessageFacetClient(
             stage: { _ in },
-            submitItemsCreate: { request in
-                ServerBackedMessageSubmitResult(messageIDs: request.items.map(\.id))
-            },
             edit: { request in
                 editRequests.withValue { $0.append(request) }
             },

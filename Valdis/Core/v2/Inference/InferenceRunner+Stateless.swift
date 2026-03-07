@@ -67,7 +67,6 @@ extension InferenceRunner {
             responseID: responseId,
             requestID: requestId,
             replyToMessageID: replyToMessageID,
-            items: [],
             modelID: request.model,
             params: request.params,
             history: request.history,

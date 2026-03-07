@@ -1,3 +1,8 @@
+### v1.5.0 (2026-03-07)
+
+- Added "Global System Prompt" in settings.
+- In remote chats, if `Use server inference settings` is enabled, responses use the system prompt from the server.
+
 ### v1.4.0 (2026-03-07)
 
 - Added `Use server inference settings` for remote chats (enabled by default).

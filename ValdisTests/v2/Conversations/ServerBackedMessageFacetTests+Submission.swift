@@ -57,62 +57,6 @@ extension ServerBackedMessageFacetTests {
         XCTAssertEqual(updated?.state, .streaming)
     }
 
-    func testSubmitDispatchesInferenceCommand() async throws {
-        let storage = try Storage.makeInMemoryTestStorage()
-        let storageClient = StorageClient.live(storage: storage)
-        let conversationsClient = ConversationsClient.live(storageClient: storageClient)
-        let provider = makeServerBackedFacetSnapshot()
-        let sessionState = makeServerBackedFacetSessionState(provider: provider)
-        let inferenceRecorder = ServerBackedFacetInferenceSessionsRecorder(states: [sessionState])
-        let inferenceSessions = inferenceRecorder.makeClient()
-        let facet = ServerBackedMessageFacet(
-            conversations: conversationsClient,
-            messages: MessagesClient.live(repo: storage.messages),
-            eventEmitter: ServerBackedFacetNoopEventEmitter(),
-            dateProvider: .init(now: { Date(timeIntervalSince1970: 1_700_000_000) }),
-            inferenceSessions: inferenceSessions
-        )
-
-        let conversationID = UUID()
-        let createdAt = Date(timeIntervalSince1970: 1_700_000_100)
-
-        try await facet.stage(
-            ServerBackedMessageStageRequest(
-                provider: provider,
-                conversationID: conversationID,
-                messageID: UUID(),
-                text: "Hello",
-                createdAt: createdAt,
-                isNewConversation: true
-            )
-        )
-
-        let messageID = UUID()
-        let responseID = UUID()
-        _ = try await facet.submit(
-            ServerBackedMessageSubmitRequest(
-                provider: provider,
-                conversationID: conversationID,
-                requestID: messageID,
-                responseID: responseID,
-                items: [.init(text: "Hello", id: messageID)],
-                model: "gpt",
-                params: nil
-            )
-        )
-
-        let commands = await inferenceRecorder.waitForCommands(count: 1)
-        XCTAssertEqual(commands.count, 1)
-        XCTAssertEqual(commands.first?.request.conversationID, conversationID)
-        XCTAssertEqual(commands.first?.request.items.first?.id, messageID)
-        XCTAssertEqual(commands.first?.request.modelID, "gpt")
-        XCTAssertEqual(commands.first?.request.responseID, responseID)
-        XCTAssertEqual(commands.first?.sessionState.provider?.id, provider.id)
-
-        let snapshot = try await storage.conversations.snapshot(conversationID)
-        XCTAssertEqual(snapshot?.state, .idle)
-    }
-
     func testResumeResponseDispatchesInferenceCommand() async throws {
         let storage = try Storage.makeInMemoryTestStorage()
         let storageClient = StorageClient.live(storage: storage)
@@ -141,80 +85,14 @@ extension ServerBackedMessageFacetTests {
         )
 
         try await facet.resumeResponse(resumeRequest)
-        try await Task.sleep(nanoseconds: 20_000_000)
-        let resumeCommands = await inferenceRecorder.resumeCommands
+        let resumeCommands = await inferenceRecorder.waitForResumeCommands(count: 1)
         XCTAssertEqual(resumeCommands.count, 1)
         XCTAssertEqual(resumeCommands.first?.request.conversationID, conversationID)
         XCTAssertEqual(resumeCommands.first?.request.requestID, resumeRequest.requestID)
         XCTAssertEqual(resumeCommands.first?.request.responseID, resumeRequest.responseID)
     }
 
-    func testSubmitAnchorsResponseToNewestBufferedMessage() async throws {
-        let storage = try Storage.makeInMemoryTestStorage()
-        let storageClient = StorageClient.live(storage: storage)
-        let conversationsClient = ConversationsClient.live(storageClient: storageClient)
-        let provider = makeServerBackedFacetSnapshot()
-        let sessionState = makeServerBackedFacetSessionState(provider: provider)
-        let inferenceRecorder = ServerBackedFacetInferenceSessionsRecorder(states: [sessionState])
-        let facet = ServerBackedMessageFacet(
-            conversations: conversationsClient,
-            messages: MessagesClient.live(repo: storage.messages),
-            eventEmitter: ServerBackedFacetNoopEventEmitter(),
-            dateProvider: .init(now: { Date(timeIntervalSince1970: 1_700_000_500) }),
-            inferenceSessions: inferenceRecorder.makeClient()
-        )
-
-        let conversationID = UUID()
-        let firstMessageID = UUID()
-        let secondMessageID = UUID()
-        let createdAt = Date(timeIntervalSince1970: 1_700_000_500)
-
-        try await facet.stage(
-            ServerBackedMessageStageRequest(
-                provider: provider,
-                conversationID: conversationID,
-                messageID: firstMessageID,
-                text: "First",
-                createdAt: createdAt,
-                isNewConversation: true
-            )
-        )
-
-        try await facet.stage(
-            ServerBackedMessageStageRequest(
-                provider: provider,
-                conversationID: conversationID,
-                messageID: secondMessageID,
-                text: "Second",
-                createdAt: createdAt.addingTimeInterval(1),
-                isNewConversation: false
-            )
-        )
-
-        let requestID = UUID()
-        let responseID = UUID()
-        _ = try await facet.submit(
-            ServerBackedMessageSubmitRequest(
-                provider: provider,
-                conversationID: conversationID,
-                requestID: requestID,
-                responseID: responseID,
-                items: [
-                    .init(text: "First", id: firstMessageID),
-                    .init(text: "Second", id: secondMessageID)
-                ],
-                model: "gpt",
-                params: nil
-            )
-        )
-
-        let commands = await inferenceRecorder.waitForCommands(count: 1)
-        XCTAssertEqual(commands.count, 1)
-        XCTAssertEqual(commands.first?.request.items.map(\.id), [firstMessageID, secondMessageID])
-        XCTAssertEqual(commands.first?.request.replyToMessageID, secondMessageID)
-    }
-
-    func testSubmitFetchesSessionForEachRequest() async throws {
+    func testResumeFetchesSessionForEachRequest() async throws {
         let storage = try Storage.makeInMemoryTestStorage()
         let storageClient = StorageClient.live(storage: storage)
         let conversationsClient = ConversationsClient.live(storageClient: storageClient)
@@ -235,62 +113,34 @@ extension ServerBackedMessageFacetTests {
         )
 
         let conversationID = UUID()
-        let createdAt = Date(timeIntervalSince1970: 1_700_001_300)
 
-        try await facet.stage(
-            ServerBackedMessageStageRequest(
+        try await facet.resumeResponse(
+            ServerBackedResponseResumeRequest(
                 provider: provider,
                 conversationID: conversationID,
-                messageID: UUID(),
-                text: "Hello",
-                createdAt: createdAt,
-                isNewConversation: true
-            )
-        )
-
-        let firstRequestID = UUID()
-        let firstResponseID = UUID()
-        _ = try await facet.submit(
-            ServerBackedMessageSubmitRequest(
-                provider: provider,
-                conversationID: conversationID,
-                requestID: firstRequestID,
-                responseID: firstResponseID,
-                items: [.init(text: "Hi again", id: firstRequestID)],
+                requestID: UUID(),
+                responseID: UUID(),
                 model: "gpt",
-                params: nil
+                params: nil,
+                replyTo: nil
             )
         )
 
-        try await facet.stage(
-            ServerBackedMessageStageRequest(
+        try await facet.resumeResponse(
+            ServerBackedResponseResumeRequest(
                 provider: provider,
                 conversationID: conversationID,
-                messageID: UUID(),
-                text: "Second",
-                createdAt: createdAt.addingTimeInterval(1),
-                isNewConversation: false
-            )
-        )
-
-        let secondRequestID = UUID()
-        let secondResponseID = UUID()
-        _ = try await facet.submit(
-            ServerBackedMessageSubmitRequest(
-                provider: provider,
-                conversationID: conversationID,
-                requestID: secondRequestID,
-                responseID: secondResponseID,
-                items: [.init(text: "Another", id: secondRequestID)],
+                requestID: UUID(),
+                responseID: UUID(),
                 model: "gpt",
-                params: nil
+                params: nil,
+                replyTo: nil
             )
         )
 
-        let commands = await inferenceRecorder.waitForCommands(count: 2)
-        XCTAssertEqual(commands.count, 2)
-        XCTAssertEqual(commands.first?.sessionState.inventory.first?.id, "first")
-        XCTAssertEqual(commands.last?.sessionState.inventory.first?.id, "second")
+        let resumeCommands = await inferenceRecorder.waitForResumeCommands(count: 2)
+        XCTAssertEqual(resumeCommands.count, 2)
+        XCTAssertEqual(resumeCommands.first?.sessionState.inventory.first?.id, "first")
+        XCTAssertEqual(resumeCommands.last?.sessionState.inventory.first?.id, "second")
     }
-
 }

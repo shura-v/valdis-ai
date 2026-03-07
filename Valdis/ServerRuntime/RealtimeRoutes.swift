@@ -18,7 +18,6 @@ final class RealtimeRoutes: @unchecked Sendable {
     }
     internal let logger = Logger(label: "RealtimeRoutes")
     internal let serverPasswordRef = RealtimeServerPassword.keychainRef
-    @MainActor internal var pendingItemChunks: [UUID: ConversationItemsChunk] = [:]
     internal var registryEventsTask: Task<Void, Never>?
 
 
@@ -190,7 +189,11 @@ final class RealtimeRoutes: @unchecked Sendable {
         switch type(of: event).eventType {
         case .conversationItemsCreate:
             guard let ev = event as? ConversationItemsCreateEvent else { return }
-            await handleConversationItemsCreate(ev, clientId: clientId)
+            await emitDeprecatedEventError(
+                eventType: .conversationItemsCreate,
+                clientId: clientId,
+                conversationId: ev.conversation_id
+            )
         case .conversationItemUpdateRequest:
             guard let ev = event as? ConversationItemUpdateRequestEvent else { return }
             try await handleConversationItemUpdate(ev, ws: ws, clientId: clientId)

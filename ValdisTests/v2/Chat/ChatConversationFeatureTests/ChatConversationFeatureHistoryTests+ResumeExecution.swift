@@ -109,10 +109,6 @@ extension ChatConversationFeatureHistoryTests {
 
         let serverFacet = ServerBackedMessageFacetClient(
             stage: { _ in },
-            submitItemsCreate: { request in
-                XCTFail("submit should not be invoked during history resume")
-                return ServerBackedMessageSubmitResult(messageIDs: request.items.map(\.id))
-            },
             edit: { _ in },
             resumeResponse: { request in
                 await resumeRecorder.record(request)
@@ -272,10 +268,6 @@ extension ChatConversationFeatureHistoryTests {
 
         let serverFacet = ServerBackedMessageFacetClient(
             stage: { _ in },
-            submitItemsCreate: { request in
-                XCTFail("submit should not be invoked during history resume")
-                return ServerBackedMessageSubmitResult(messageIDs: request.items.map(\.id))
-            },
             edit: { _ in },
             resumeResponse: { request in
                 await resumeRecorder.record(request)
@@ -446,9 +438,6 @@ extension ChatConversationFeatureHistoryTests {
 
         let facetClient = ServerBackedMessageFacetClient(
             stage: { _ in },
-            submitItemsCreate: { _ in
-                throw InferenceSessionsError.sessionUnavailable(.llm)
-            },
             edit: { _ in },
             resumeResponse: { _ in },
             cancelActiveInference: { _ in },
@@ -547,9 +536,6 @@ extension ChatConversationFeatureHistoryTests {
 
         let facetClient = ServerBackedMessageFacetClient(
             stage: { _ in },
-            submitItemsCreate: { _ in
-                throw InferenceSessionsError.sessionNotConnected(.llm)
-            },
             edit: { _ in },
             resumeResponse: { _ in },
             cancelActiveInference: { _ in },

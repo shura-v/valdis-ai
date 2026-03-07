@@ -66,7 +66,8 @@ extension RealtimeRoutes {
             responseID: event.response_id,
             promptMode: promptMode,
             languageCode: event.language_code,
-            voiceGenderHint: event.voice_gender_hint
+            voiceGenderHint: event.voice_gender_hint,
+            globalSystemPrompt: resolvedGlobalSystemPrompt(event.global_system_prompt)
         )
 
         do {
@@ -153,17 +154,13 @@ extension RealtimeRoutes {
                 responseId: responseEnvelope.response_id,
                 requireConnected: false
             ) else { return }
-            let responseEvent = ConversationItemsCreateEvent(
-                request_id: requestId,
-                conversation_id: conversationId,
-                items: [],
-                create_response: responseEnvelope
-            )
             await startResponse(
                 responseEnvelope,
-                for: responseEvent,
+                conversationId: conversationId,
+                requestId: requestId,
                 sessionState: sessionState,
-                clientId: clientId
+                clientId: clientId,
+                sourceEventType: .conversationItemUpdateRequest
             )
         }
     }
@@ -184,184 +181,14 @@ extension RealtimeRoutes {
     }
 
     @MainActor
-    func handleConversationItemsCreate(_ event: ConversationItemsCreateEvent, clientId: UUID) async {
-        let conversationId = event.conversation_id
-        logger.debug(
-            "Handling conversation.items.create",
-            metadata: [
-                "clientId": .string(clientId.uuidString),
-                "conversationId": .string(conversationId.uuidString),
-                "itemCount": .stringConvertible(event.items.count),
-                "requestId": .string(event.request_id.uuidString)
-            ]
-        )
-
-        guard let resolvedEvent = mergeItemChunks(event, clientId: clientId) else {
-            return
-        }
-
-        guard let sessionState = await capabilitySessions.current(.llm) else {
-            await emitSessionError(
-                .notSelected,
-                clientId: clientId,
-                conversationId: resolvedEvent.conversation_id,
-                eventType: .conversationItemsCreate,
-                requestId: resolvedEvent.request_id,
-                responseId: nil
-            )
-            return
-        }
-
-        guard let provider = sessionState.provider else {
-            await emitSessionError(
-                .notSelected,
-                clientId: clientId,
-                conversationId: resolvedEvent.conversation_id,
-                eventType: .conversationItemsCreate,
-                requestId: resolvedEvent.request_id,
-                responseId: nil
-            )
-            return
-        }
-
-        if provider.conversationAuthority.isServerBacked {
-            await emitSessionError(
-                .serverBackedProvider(provider.providerKind),
-                clientId: clientId,
-                conversationId: resolvedEvent.conversation_id,
-                eventType: .conversationItemsCreate,
-                requestId: resolvedEvent.request_id,
-                responseId: nil
-            )
-            return
-        }
-
-        if sessionState.phase == .failed {
-            await emitSessionError(
-                .notReady(sessionState.phase),
-                clientId: clientId,
-                conversationId: resolvedEvent.conversation_id,
-                eventType: .conversationItemsCreate,
-                requestId: resolvedEvent.request_id,
-                responseId: nil
-            )
-            return
-        }
-
-        let request = LocalMessageRequest(
-            session: sessionState,
-            conversationID: resolvedEvent.conversation_id,
-            items: resolvedEvent.items,
-            model: nil,
-            params: nil,
-            source: .realtime,
-            requestID: resolvedEvent.request_id,
-            responseID: nil,
-            promptMode: resolvedEvent.create_response?.prompt_mode ?? .text,
-            voiceGenderHint: resolvedEvent.create_response?.voice_gender_hint
-        )
-
-        do {
-            try await localMessageFacet.ingest(request)
-        } catch {
-            logger.error(
-                "Local facet failed",
-                metadata: [
-                    "conversationId": .string(resolvedEvent.conversation_id.uuidString),
-                    "error": .string(String(describing: error))
-                ]
-            )
-            await emitError(
-                error.localizedDescription,
-                ws: nil,
-                clientId: clientId,
-                conversationId: resolvedEvent.conversation_id,
-                details: [
-                    "conversation_id": resolvedEvent.conversation_id.uuidString,
-                    "type": RealtimeEventType.conversationItemsCreate.rawValue
-                ]
-            )
-            return
-        }
-
-        guard let responseEnvelope = resolvedEvent.create_response else {
-            logger.info(
-                "conversation.items.create missing create_response payload",
-                metadata: [
-                    "clientId": .string(clientId.uuidString),
-                    "conversationId": .string(resolvedEvent.conversation_id.uuidString),
-                    "requestId": .string(resolvedEvent.request_id.uuidString)
-                ]
-            )
-            return
-        }
-
-        await startResponse(
-            responseEnvelope,
-            for: resolvedEvent,
-            sessionState: sessionState,
-            clientId: clientId
-        )
-    }
-
-    @MainActor
-    internal func mergeItemChunks(
-        _ event: ConversationItemsCreateEvent,
-        clientId: UUID
-    ) -> ConversationItemsCreateEvent? {
-        let requestID = event.request_id
-        let conversationID = event.conversation_id
-        let isChunked = event.has_more || pendingItemChunks[requestID] != nil
-
-        guard isChunked else { return event }
-
-        if let pending = pendingItemChunks[requestID], pending.conversationID != conversationID {
-            logger.error(
-                "conversation.items.create chunk conversation mismatch",
-                metadata: [
-                    "clientId": .string(clientId.uuidString),
-                    "conversationId": .string(conversationID.uuidString),
-                    "pendingConversationId": .string(pending.conversationID.uuidString),
-                    "requestId": .string(requestID.uuidString)
-                ]
-            )
-            pendingItemChunks.removeValue(forKey: requestID)
-            return nil
-        }
-
-        var pending = pendingItemChunks[requestID] ?? ConversationItemsChunk(
-            conversationID: conversationID,
-            items: [],
-            response: nil
-        )
-        pending.items.append(contentsOf: event.items)
-        if let response = event.create_response {
-            pending.response = response
-        }
-
-        if event.has_more {
-            pendingItemChunks[requestID] = pending
-            return nil
-        }
-
-        pendingItemChunks.removeValue(forKey: requestID)
-
-        return ConversationItemsCreateEvent(
-            request_id: requestID,
-            conversation_id: conversationID,
-            items: pending.items,
-            create_response: pending.response ?? event.create_response
-        )
-    }
-
-    @MainActor
     internal func startResponse(
         _ envelope: ConversationItemsCreateEvent.ResponseEnvelope,
-        for event: ConversationItemsCreateEvent,
+        conversationId: UUID,
+        requestId: UUID,
         sessionState: SessionState,
-        clientId: UUID
+        clientId: UUID,
+        sourceEventType: RealtimeEventType
     ) async {
-        let conversationId = event.conversation_id
         let promptMode = envelope.prompt_mode ?? .text
         let resolvedSelection: (model: String, params: LLMParams?)
         do {
@@ -372,7 +199,7 @@ extension RealtimeRoutes {
             )
         } catch {
             logger.error(
-                "Failed to resolve LLM selection for conversation.items.create",
+                "Failed to resolve LLM selection for response start",
                 metadata: [
                     "conversationId": .string(conversationId.uuidString),
                     "responseId": .string(envelope.response_id.uuidString),
@@ -386,7 +213,7 @@ extension RealtimeRoutes {
                 conversationId: conversationId,
                 details: [
                     "conversation_id": conversationId.uuidString,
-                    "type": RealtimeEventType.conversationItemsCreate.rawValue
+                    "type": sourceEventType.rawValue
                 ]
             )
             return
@@ -400,18 +227,19 @@ extension RealtimeRoutes {
             params: resolvedSelection.params,
             source: .realtime,
             replyTo: envelope.reply_to,
-            requestID: event.request_id,
+            requestID: requestId,
             responseID: envelope.response_id,
             promptMode: promptMode,
             languageCode: envelope.language_code,
-            voiceGenderHint: envelope.voice_gender_hint
+            voiceGenderHint: envelope.voice_gender_hint,
+            globalSystemPrompt: resolvedGlobalSystemPrompt(envelope.global_system_prompt)
         )
 
         do {
             try await localMessageFacet.startResponse(request)
         } catch {
             logger.error(
-                "Failed to start local inference from conversation.items.create",
+                "Failed to start local inference from response envelope",
                 metadata: [
                     "conversationId": .string(conversationId.uuidString),
                     "responseId": .string(envelope.response_id.uuidString),
@@ -425,7 +253,7 @@ extension RealtimeRoutes {
                 conversationId: conversationId,
                 details: [
                     "conversation_id": conversationId.uuidString,
-                    "type": RealtimeEventType.conversationItemsCreate.rawValue
+                    "type": sourceEventType.rawValue
                 ]
             )
         }
@@ -453,10 +281,11 @@ extension RealtimeRoutes {
 
         return (resolvedModel, LLMParams.from(data: selection.paramsJSON))
     }
-}
 
-internal struct ConversationItemsChunk: Sendable {
-    var conversationID: UUID
-    var items: [ConversationItemsCreateEvent.Item]
-    var response: ConversationItemsCreateEvent.ResponseEnvelope?
+    private func resolvedGlobalSystemPrompt(_ value: String?) -> String {
+        if let value {
+            return value
+        }
+        return UserDefaultsService().get(String.self, forKey: .globalSystemPrompt) ?? ""
+    }
 }

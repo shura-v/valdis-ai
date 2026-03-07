@@ -10,6 +10,7 @@ struct AppSettingsClient: Sendable {
     var setRealtimeLocalServerPort: @Sendable (Int) async -> Void
     var setActiveConversationId: @Sendable (UUID?) async -> Void
     var setLanguageCode: @Sendable (String) async -> Void
+    var setGlobalSystemPrompt: @Sendable (String) async -> Void
 }
 
 extension AppSettingsClient {
@@ -20,7 +21,8 @@ extension AppSettingsClient {
         setAvatarActive: { _ in XCTFail("AppSettingsClient.setAvatarActive is unimplemented") },
         setRealtimeLocalServerPort: { _ in XCTFail("AppSettingsClient.setRealtimeLocalServerPort is unimplemented") },
         setActiveConversationId: { _ in XCTFail("AppSettingsClient.setActiveConversationId is unimplemented") },
-        setLanguageCode: { _ in XCTFail("AppSettingsClient.setLanguageCode is unimplemented") }
+        setLanguageCode: { _ in XCTFail("AppSettingsClient.setLanguageCode is unimplemented") },
+        setGlobalSystemPrompt: { _ in XCTFail("AppSettingsClient.setGlobalSystemPrompt is unimplemented") }
     )
 
     static func live(store: StoreOf<AppSettingsFeature>) -> Self {
@@ -45,6 +47,9 @@ extension AppSettingsClient {
             },
             setLanguageCode: { code in
                 await store.send(.setLanguageCode(code))
+            },
+            setGlobalSystemPrompt: { prompt in
+                await store.send(.setGlobalSystemPrompt(prompt))
             }
         )
     }
@@ -56,7 +61,8 @@ extension AppSettingsClient {
         setAvatarActive: { _ in },
         setRealtimeLocalServerPort: { _ in },
         setActiveConversationId: { _ in },
-        setLanguageCode: { _ in }
+        setLanguageCode: { _ in },
+        setGlobalSystemPrompt: { _ in }
     )
 }
 

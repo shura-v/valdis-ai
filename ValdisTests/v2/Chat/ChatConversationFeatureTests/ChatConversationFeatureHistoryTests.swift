@@ -76,8 +76,6 @@ final class ChatConversationFeatureHistoryTests: XCTestCase {
             phase: .connected,
             failure: nil
         )
-        let submitExpectation = expectation(description: "submit should not be called")
-        submitExpectation.isInverted = true
         let resumeExpectation = expectation(description: "resume should not be called")
         resumeExpectation.isInverted = true
 
@@ -89,10 +87,6 @@ final class ChatConversationFeatureHistoryTests: XCTestCase {
 
         let serverFacet = ServerBackedMessageFacetClient(
             stage: { _ in },
-            submitItemsCreate: { request in
-                submitExpectation.fulfill()
-                return ServerBackedMessageSubmitResult(messageIDs: request.items.map(\.id))
-            },
             edit: { _ in },
             resumeResponse: { _ in
                 resumeExpectation.fulfill()
@@ -134,7 +128,7 @@ final class ChatConversationFeatureHistoryTests: XCTestCase {
             $0.isFlushInFlight = false
         }
 
-        await fulfillment(of: [submitExpectation, resumeExpectation], timeout: 0.2)
+        await fulfillment(of: [resumeExpectation], timeout: 0.2)
         await store.finish()
     }
 
