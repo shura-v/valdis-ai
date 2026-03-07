@@ -66,15 +66,16 @@ struct ProviderSettingsSetupView: View {
     @ViewBuilder
     private var content: some View {
         Group {
-            globalSystemPromptSection
             if shouldShowServerBackedOwnershipToggle {
                 Group {
                     serverBackedOwnershipToggle
                     if usesMacInferenceSettingsForServerBacked == false {
+                        globalSystemPromptSection
                         settingsContent
                     }
                 }
             } else {
+                globalSystemPromptSection
                 settingsContent
             }
         }
@@ -91,6 +92,7 @@ struct ProviderSettingsSetupView: View {
                 text: $globalSystemPromptDraft,
                 minHeight: 96,
                 maxHeight: 180,
+                textSize: .small,
                 maxLength: globalPromptMaxChars
             )
             .padding(.horizontal, 8)

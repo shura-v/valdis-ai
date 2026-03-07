@@ -2,10 +2,16 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct PlatformTextEditor: View {
+    enum TextSize {
+        case small
+        case normal
+    }
+
     @Binding var text: String
     var focusBinding: FocusState<Bool>.Binding?
     var minHeight: CGFloat = 36
     var maxHeight: CGFloat = 128
+    var textSize: TextSize = .normal
     var maxLength: Int? = nil
     var onSend: (() -> Void)? = nil
     var onEscape: (() -> Bool)? = nil
@@ -33,6 +39,7 @@ struct PlatformTextEditor: View {
                 contentHeight: $editorHeight,
                 minHeight: minHeight,
                 maxHeight: maxHeight,
+                fontSize: resolvedFontSize,
                 focusBinding: focusBinding,
                 onSend: onSend,
                 onEscape: onEscape,
@@ -45,11 +52,21 @@ struct PlatformTextEditor: View {
                 contentHeight: $editorHeight,
                 minHeight: minHeight,
                 maxHeight: maxHeight,
+                fontSize: resolvedFontSize,
                 focusBinding: focusBinding,
                 onPasteAttachments: onPasteAttachments
             )
             .frame(height: min(max(editorHeight, minHeight), maxHeight))
         #endif
+    }
+
+    private var resolvedFontSize: CGFloat {
+        switch textSize {
+        case .small:
+            return AppFonts.conversation - 2
+        case .normal:
+            return AppFonts.conversation
+        }
     }
 
     private func clamp(_ value: String, limit: Int) -> String {
