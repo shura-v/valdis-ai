@@ -1,3 +1,7 @@
+## 2026-03-10 01:59 – Tools task rewritten around UI-first flow
+- Replaced the broad tools architecture draft with a narrower `docs/tasks/tools.md` focused on `Settings > Tools`, persisted app settings via `AppSettingsFeature`/`DefaultsService`, post-handshake `client.tools.updated`, and server-side merge policy for client/server/MCP tools.
+- Documented execution boundaries so `LocalMessageFacet` remains the response entry point, `RealtimeEventEmitter` is reused for tool events, and tools-side session state/correlation stays next to websocket session handling instead of spreading across conversation call sites.
+
 ## 2026-03-07 05:33 – Global prompt editor switched to native TextEditor
 - Replaced the settings `Global System Prompt` input from `PlatformTextEditor` to a native SwiftUI `TextEditor` while preserving the existing character limit and container styling.
 
