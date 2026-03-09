@@ -343,7 +343,7 @@ private extension LocalMessageFacet {
         case restored
     }
 
-    private func normalize(items: [ConversationItemsCreateEvent.Item]) -> [NormalizedItem] {
+    private func normalize(items: [ConversationInputItem]) -> [NormalizedItem] {
         items.map { payload in
             let trimmed = payload.text.trimmingCharacters(in: .whitespacesAndNewlines)
             return NormalizedItem(

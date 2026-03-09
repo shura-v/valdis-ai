@@ -422,7 +422,7 @@ extension ChatConversationFeature {
                         session: nil,
                         conversationID: resolvedConversationID,
                         items: [
-                            ConversationItemsCreateEvent.Item(
+                            ConversationInputItem(
                                 text: normalized,
                                 id: messageId,
                                 attachmentIDs: pendingAttachmentIDs
@@ -564,7 +564,7 @@ extension ChatConversationFeature {
                         let languageCode = await MainActor.run {
                             appSettings().withState { $0.languageCode }
                         }
-                        let responseEnvelope = ConversationItemsCreateEvent.ResponseEnvelope(
+                        let responseEnvelope = ConversationResponseEnvelope(
                             response_id: uuid.next(),
                             reply_to: messageId,
                             model: overrides.model,

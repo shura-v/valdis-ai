@@ -182,7 +182,7 @@ extension RealtimeRoutes {
 
     @MainActor
     internal func startResponse(
-        _ envelope: ConversationItemsCreateEvent.ResponseEnvelope,
+        _ envelope: ConversationResponseEnvelope,
         conversationId: UUID,
         requestId: UUID,
         sessionState: SessionState,

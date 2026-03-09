@@ -59,6 +59,7 @@
   - `.deviceLocal`
   - `.hostLocal`
   - `.mcp`
+- [ ] В `ToolDefinition` добавить `isExposedToRemoteClient`, чтобы отдельно управлять доступностью tool для server-backed client flow.
 - [ ] Tool definitions должны быть app-owned и provider-agnostic.
 - [ ] Tool results должны быть typed/structured, а не строковыми blob-ответами по умолчанию.
 - [ ] User-facing ошибки tool execution маппить в `AppError` на границе catch site.
@@ -68,10 +69,11 @@
 - [ ] Добавить единый `ToolRegistry`/`ToolCatalog`, который собирает доступные tools для текущего inference context.
 - [ ] Добавить `ToolRouter`, который выбирает executor по `ToolExecutionDomain`.
 - [ ] Не зашивать tool list внутрь отдельных `LlmCapability` реализаций.
-- [ ] Доступность tools должна зависеть от runtime-контекста:
+- [ ] Доступность tools должна зависеть от runtime-контекста и `isExposedToRemoteClient`:
   - на iPhone доступны device-local tools,
   - на Mac доступны host-local tools,
-  - при активной MCP session доступны MCP tools.
+  - при активной MCP session доступны MCP tools,
+  - не все `hostLocal` tools обязаны экспонироваться удалённому клиенту.
 
 ### 3. Tool execution loop
 
@@ -184,6 +186,7 @@
 - Никаких silent fallback для business/user-facing tool data.
 - Никаких implicit caches или short-circuit reuse без отдельного согласования.
 - Один внутренний tool contract для local и MCP flows.
+- `ToolExecutionDomain` определяет место исполнения, а не факт exposure удалённому клиенту.
 - Tool architecture не должна ломать текущий capability/session split.
 - Tool execution ошибки должны быть контролируемыми и user-facing через `AppError`.
 - Первый этап остаётся минимальным: один tool, один execution path, без массовой переработки providers.
@@ -191,7 +194,7 @@
 ## Open questions before implementation
 
 - [ ] В каком именно слое удобнее держать app-level tool loop: рядом с `InferenceRunner` или как отдельный orchestration layer поверх `LlmSession`?
-- [ ] Нужен ли в Phase 1 provider-specific native tool calling для каких-то backend'ов, или достаточно общего app-level loop?
+- [x] В Phase 1 достаточно общего app-owned tool loop с provider-specific adapters на границе `LlmCapability`; orchestration semantics не переносим внутрь provider SDK/API.
 - [ ] Какой точный realtime event contract минимален для device-local tool roundtrip без лишней общей абстракции?
 - [ ] Нужен ли явный user consent gate на каждый location tool call, или достаточно системного location permission + явного user prompt?
 
