@@ -187,13 +187,6 @@ final class RealtimeRoutes: @unchecked Sendable {
 
     internal func handleInbound(event: any RealtimeEvent, ws: WebSocket, clientId: UUID) async throws {
         switch type(of: event).eventType {
-        case .conversationItemsCreate:
-            guard let ev = event as? ConversationItemsCreateEvent else { return }
-            await emitDeprecatedEventError(
-                eventType: .conversationItemsCreate,
-                clientId: clientId,
-                conversationId: ev.conversation_id
-            )
         case .conversationItemUpdateRequest:
             guard let ev = event as? ConversationItemUpdateRequestEvent else { return }
             try await handleConversationItemUpdate(ev, ws: ws, clientId: clientId)

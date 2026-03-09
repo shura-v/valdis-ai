@@ -8,7 +8,6 @@ import Foundation
 
 enum RealtimeEventType: String, Codable {
     // inbound (client → server)
-    case conversationItemsCreate = "conversation.items.create"
     case conversationItemUpdateRequest = "conversation.item.update.request"
     case conversationHistoryRequest = "conversation.history.request"
     case historySyncRequest = "history.sync.request"
@@ -173,4 +172,3 @@ extension RealtimeEvent {
         try Self.encoder.encode(self)
     }
 }
-

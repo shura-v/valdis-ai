@@ -4,24 +4,6 @@ import Vapor
 
 @MainActor
 final class RealtimeRoutesTests: XCTestCase {
-    func testDeprecatedConversationItemsCreateEmitsUpdateError() async throws {
-        let system = try await makeSystem()
-        let clientId = UUID()
-        let conversationId = UUID()
-        await system.routes.emitDeprecatedEventError(
-            eventType: .conversationItemsCreate,
-            clientId: clientId,
-            conversationId: conversationId
-        )
-
-        let errors = await system.eventEmitter.errors
-        XCTAssertEqual(errors.count, 1)
-        XCTAssertEqual(
-            errors.first,
-            "This event is no longer supported by the server. Update \(AppEnvironment.shared.appName) on current device."
-        )
-    }
-
     func testHandleConversationResponseCreateDelegatesToLocalFacetStart() async throws {
         let system = try await makeSystem()
         let clientId = UUID()

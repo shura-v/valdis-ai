@@ -2,129 +2,76 @@ import Foundation
 
 // MARK: - Inbound Events (client → server)
 
-struct ConversationItemsCreateEvent: RealtimeEvent {
-    struct Item: Codable, Equatable, Sendable {
-        let text: String
-        let id: UUID
-        let attachmentIDs: [UUID]
-
-        init(
-            text: String,
-            id: UUID,
-            kind: MessageKind = .chat,
-            attachmentIDs: [UUID] = []
-        ) {
-            self.text = text
-            self.id = id
-            self.kind = kind
-            self.attachmentIDs = attachmentIDs
-        }
-
-        private enum CodingKeys: String, CodingKey {
-            case text
-            case id
-            case kind
-            case attachmentIDs = "attachment_ids"
-        }
-
-        init(from decoder: Decoder) throws {
-            let container = try decoder.container(keyedBy: CodingKeys.self)
-            self.text = try container.decode(String.self, forKey: .text)
-            self.id = try container.decode(UUID.self, forKey: .id)
-            self.kind = try container.decodeIfPresent(MessageKind.self, forKey: .kind) ?? .chat
-            self.attachmentIDs = try container.decodeIfPresent([UUID].self, forKey: .attachmentIDs) ?? []
-        }
-
-        func encode(to encoder: Encoder) throws {
-            var container = encoder.container(keyedBy: CodingKeys.self)
-            try container.encode(text, forKey: .text)
-            try container.encode(id, forKey: .id)
-            try container.encode(kind, forKey: .kind)
-            try container.encode(attachmentIDs, forKey: .attachmentIDs)
-        }
-
-        let kind: MessageKind
-    }
-
-    struct ResponseEnvelope: Codable, Equatable, Sendable {
-        let response_id: UUID
-        let reply_to: UUID?
-        let model: String?
-        let params: LLMParams?
-        let prompt_mode: PromptMode?
-        let language_code: String?
-        let voice_gender_hint: TTSVoiceGender?
-        let global_system_prompt: String?
-
-        init(
-            response_id: UUID,
-            reply_to: UUID?,
-            model: String?,
-            params: LLMParams?,
-            prompt_mode: PromptMode? = nil,
-            language_code: String? = nil,
-            voice_gender_hint: TTSVoiceGender? = nil,
-            global_system_prompt: String? = nil
-        ) {
-            self.response_id = response_id
-            self.reply_to = reply_to
-            self.model = model
-            self.params = params
-            self.prompt_mode = prompt_mode
-            self.language_code = language_code
-            self.voice_gender_hint = voice_gender_hint
-            self.global_system_prompt = global_system_prompt
-        }
-    }
-
-    static let eventType = RealtimeEventType.conversationItemsCreate
-
-    let request_id: UUID
-    let conversation_id: UUID
-    let items: [Item]
-    let create_response: ResponseEnvelope?
-    let has_more: Bool
+struct ConversationInputItem: Codable, Equatable, Sendable {
+    let text: String
+    let id: UUID
+    let kind: MessageKind
+    let attachmentIDs: [UUID]
 
     init(
-        request_id: UUID,
-        conversation_id: UUID,
-        items: [Item],
-        create_response: ResponseEnvelope? = nil,
-        has_more: Bool = false
+        text: String,
+        id: UUID,
+        kind: MessageKind = .chat,
+        attachmentIDs: [UUID] = []
     ) {
-        self.request_id = request_id
-        self.conversation_id = conversation_id
-        self.items = items
-        self.create_response = create_response
-        self.has_more = has_more
+        self.text = text
+        self.id = id
+        self.kind = kind
+        self.attachmentIDs = attachmentIDs
     }
 
     private enum CodingKeys: String, CodingKey {
-        case request_id
-        case conversation_id
-        case items
-        case create_response
-        case has_more
+        case text
+        case id
+        case kind
+        case attachmentIDs = "attachment_ids"
     }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.request_id = try container.decode(UUID.self, forKey: .request_id)
-        self.conversation_id = try container.decode(UUID.self, forKey: .conversation_id)
-        self.items = try container.decode([Item].self, forKey: .items)
-        self.create_response = try container.decodeIfPresent(ResponseEnvelope.self, forKey: .create_response)
-        self.has_more = try container.decodeIfPresent(Bool.self, forKey: .has_more) ?? false
+        self.text = try container.decode(String.self, forKey: .text)
+        self.id = try container.decode(UUID.self, forKey: .id)
+        self.kind = try container.decodeIfPresent(MessageKind.self, forKey: .kind) ?? .chat
+        self.attachmentIDs = try container.decodeIfPresent([UUID].self, forKey: .attachmentIDs) ?? []
     }
 
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(request_id, forKey: .request_id)
-        try container.encode(conversation_id, forKey: .conversation_id)
-        try container.encode(items, forKey: .items)
-        try container.encodeIfPresent(create_response, forKey: .create_response)
-        if has_more {
-            try container.encode(has_more, forKey: .has_more)
-        }
+        try container.encode(text, forKey: .text)
+        try container.encode(id, forKey: .id)
+        try container.encode(kind, forKey: .kind)
+        try container.encode(attachmentIDs, forKey: .attachmentIDs)
+    }
+}
+
+struct ConversationResponseEnvelope: Codable, Equatable, Sendable {
+    let response_id: UUID
+    let reply_to: UUID?
+    let model: String?
+    let params: LLMParams?
+    let prompt_mode: PromptMode?
+    let language_code: String?
+    let voice_gender_hint: TTSVoiceGender?
+    let global_system_prompt: String?
+
+    init(
+        response_id: UUID,
+        reply_to: UUID?,
+        model: String?,
+        params: LLMParams?,
+        prompt_mode: PromptMode? = nil,
+        language_code: String? = nil,
+        voice_gender_hint: TTSVoiceGender? = nil,
+        global_system_prompt: String? = nil
+    ) {
+        self.response_id = response_id
+        self.reply_to = reply_to
+        self.model = model
+        self.params = params
+        self.prompt_mode = prompt_mode
+        self.language_code = language_code
+        self.voice_gender_hint = voice_gender_hint
+        self.global_system_prompt = global_system_prompt
     }
 }
 
@@ -145,7 +92,7 @@ struct ConversationItemUpdateRequestEvent: RealtimeEvent {
     let message_id: UUID
     let text: String
     let attachment_ids: [UUID]?
-    let create_response: ConversationItemsCreateEvent.ResponseEnvelope?
+    let create_response: ConversationResponseEnvelope?
 
     init(
         request_id: UUID,
@@ -153,7 +100,7 @@ struct ConversationItemUpdateRequestEvent: RealtimeEvent {
         message_id: UUID,
         text: String,
         attachment_ids: [UUID]? = nil,
-        create_response: ConversationItemsCreateEvent.ResponseEnvelope?
+        create_response: ConversationResponseEnvelope?
     ) {
         self.request_id = request_id
         self.conversation_id = conversation_id
@@ -171,7 +118,7 @@ struct ConversationItemUpdateRequestEvent: RealtimeEvent {
         self.text = try container.decode(String.self, forKey: .text)
         self.attachment_ids = try container.decodeIfPresent([UUID].self, forKey: .attachment_ids)
         self.create_response = try container.decodeIfPresent(
-            ConversationItemsCreateEvent.ResponseEnvelope.self,
+            ConversationResponseEnvelope.self,
             forKey: .create_response
         )
     }

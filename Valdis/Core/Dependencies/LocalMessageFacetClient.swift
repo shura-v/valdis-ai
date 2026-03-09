@@ -5,7 +5,7 @@ import XCTestDynamicOverlay
 struct LocalMessageRequest: Sendable, Equatable {
     var session: SessionState?
     var conversationID: UUID
-    var items: [ConversationItemsCreateEvent.Item]
+    var items: [ConversationInputItem]
     var model: String?
     var params: LLMParams?
     var source: LocalMessageSource
@@ -20,7 +20,7 @@ struct LocalMessageRequest: Sendable, Equatable {
     init(
         session: SessionState? = nil,
         conversationID: UUID,
-        items: [ConversationItemsCreateEvent.Item],
+        items: [ConversationInputItem],
         model: String? = nil,
         params: LLMParams?,
         source: LocalMessageSource,

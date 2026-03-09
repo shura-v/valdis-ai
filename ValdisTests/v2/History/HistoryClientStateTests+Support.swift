@@ -16,7 +16,6 @@ actor SessionStateHolder {
 }
 
 actor HistoryTransportRecorder {
-    private var itemEvents: [ConversationItemsCreateEvent] = []
     private var responseEvents: [ConversationResponseCreateEvent] = []
     private var historyRequests: [HistorySyncRequestEvent] = []
     private var attachmentPreflightRequests: [AttachmentSyncPreflightRequestEvent] = []
@@ -27,15 +26,9 @@ actor HistoryTransportRecorder {
             attachmentPreflightRequests.append(request)
         } else if let request = envelope.decode(HistorySyncRequestEvent.self) {
             historyRequests.append(request)
-        } else if let items = envelope.decode(ConversationItemsCreateEvent.self) {
-            itemEvents.append(items)
         } else if let response = envelope.decode(ConversationResponseCreateEvent.self) {
             responseEvents.append(response)
         }
-    }
-
-    func items() -> [ConversationItemsCreateEvent] {
-        itemEvents
     }
 
     func responses() -> [ConversationResponseCreateEvent] {

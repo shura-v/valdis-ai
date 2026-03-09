@@ -5,21 +5,6 @@ import XCTest
 
 // MARK: - Test Helpers
 
-func cancelledInferenceTask(
-    itemsEvent: ConversationItemsCreateEvent
-) -> Task<LlmResponseResult, Error> {
-    Task {
-        let responseID = itemsEvent.create_response?.response_id ?? UUID()
-        return .cancelled(
-            ConversationResponseCancelledEvent(
-                conversationID: itemsEvent.conversation_id,
-                responseID: responseID,
-                updatedAt: Date()
-            )
-        )
-    }
-}
-
 actor ResumeRecorder {
     private var requests: [ServerBackedResponseResumeRequest] = []
 
