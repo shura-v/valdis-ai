@@ -28,6 +28,22 @@
 - Для кейса с геопозицией источник истины находится на iPhone, а не рядом с LLM на Mac. Значит, tool execution обязан поддерживать device-local вызов через текущий realtime split.
 - Никаких silent fallback: если permission, location fix или поиск недоступны, модель и UI получают явную контролируемую ошибку.
 
+### Design stance: MCP-compatible, not MCP-dependent
+
+- Внутренний `ToolDefinition` / `ToolCall` / `ToolResult` является source of truth для tools внутри приложения.
+- MCP рассматривается как внешний backend discovery/execution, а не как каноническая архитектура всех tools.
+- First-party local tools не должны зависеть от MCP transport, MCP session lifecycle или MCP-specific abstractions.
+- Local и MCP tools по возможности используют один app-owned contract.
+- Schema и structured results должны маппиться в MCP, но Phase 1 runtime не должен проходить через MCP.
+- Архитектура должна позволять позже адаптировать first-party tools к MCP, но не моделировать first-party runtime как "MCP internally" по умолчанию.
+
+### Почему
+
+- Это сохраняет Phase 1 минимальным и нативным для Apple/Swift runtime.
+- Это удерживает явную trust boundary между локальным исполнением и внешними MCP tools.
+- Это не заставляет permission-sensitive device-local flows проходить через преждевременный generic protocol layer.
+- Это уменьшает blast radius для первого production tool и realtime-пути iPhone ↔ Mac.
+
 ## Target architecture
 
 ### 1. Internal tool contract
