@@ -67,12 +67,10 @@ struct ProviderSettingsSetupView: View {
                 Group {
                     serverBackedOwnershipToggle
                     if usesMacInferenceSettingsForServerBacked == false {
-                        globalSystemPromptSection
                         settingsContent
                     }
                 }
             } else {
-                globalSystemPromptSection
                 settingsContent
             }
         }
@@ -94,13 +92,22 @@ struct ProviderSettingsSetupView: View {
                     }
                 }
                 .padding(8)
+                .background(globalSystemPromptEditorBackground)
                 .frame(minHeight: 40, maxHeight: 180)
-                .appGlassEffect(.regular, in: .rect(cornerRadius: 8))
+                .cornerRadius(8)
             Button("Save") {
                 Task { await saveGlobalSystemPrompt() }
             }
             .buttonStyle(.bordered)
         }
+    }
+
+    private var globalSystemPromptEditorBackground: Color {
+        #if os(macOS)
+            Color(nsColor: .textBackgroundColor)
+        #else
+            Color(uiColor: .secondarySystemBackground)
+        #endif
     }
 
     @ViewBuilder
@@ -116,6 +123,7 @@ struct ProviderSettingsSetupView: View {
         } else {
             Group {
                 modelPicker
+                globalSystemPromptSection
                 temperatureControl
                 if store.showsPromptControls {
                     promptTokensControl
