@@ -290,4 +290,34 @@ final class RealtimeRoutesTests: XCTestCase {
         XCTAssertEqual(started.last?.session?.provider?.baseURL, "http://localhost:11435")
     }
 
+    func testHandleClientToolsUpdatedStoresSnapshotPerClient() async throws {
+        let system = try await makeSystem()
+        let clientId = await system.routes.clientHub.register()
+        let event = ClientToolsUpdatedEvent(
+            use_server_tools: true,
+            tools: [ToolDefinitionCatalog.location.dto]
+        )
+
+        await system.routes.handleClientToolsUpdated(event, clientId: clientId)
+
+        let snapshot = await system.routes.clientHub.clientToolsSnapshot(for: clientId)
+        XCTAssertEqual(snapshot?.tools, [ToolDefinitionCatalog.location.dto])
+        XCTAssertEqual(snapshot?.useServerTools, true)
+    }
+
+    func testUnregisterConnectionClearsClientToolsSnapshot() async throws {
+        let system = try await makeSystem()
+        let clientId = await system.routes.clientHub.register()
+        let event = ClientToolsUpdatedEvent(
+            use_server_tools: false,
+            tools: [ToolDefinitionCatalog.location.dto]
+        )
+
+        await system.routes.handleClientToolsUpdated(event, clientId: clientId)
+        await system.routes.unregisterConnection(clientId: clientId)
+
+        let snapshot = await system.routes.clientHub.clientToolsSnapshot(for: clientId)
+        XCTAssertNil(snapshot)
+    }
+
 }

@@ -75,7 +75,10 @@ final class ServerSetupFeatureTests: XCTestCase {
                 },
                 setActiveConversationId: { _ in },
                 setLanguageCode: { _ in },
-                setGlobalSystemPrompt: { _ in }
+                setGlobalSystemPrompt: { _ in },
+                setEnabledLocalTools: { _ in },
+                setUseServerTools: { _ in },
+                setMcpServersJSON: { _ in }
             )
             $0.realtimeServerStore = .live(store: realtimeStore)
         }
@@ -124,7 +127,10 @@ final class ServerSetupFeatureTests: XCTestCase {
                 setRealtimeLocalServerPort: { _ in },
                 setActiveConversationId: { _ in },
                 setLanguageCode: { _ in },
-                setGlobalSystemPrompt: { _ in }
+                setGlobalSystemPrompt: { _ in },
+                setEnabledLocalTools: { _ in },
+                setUseServerTools: { _ in },
+                setMcpServersJSON: { _ in }
             )
             $0.realtimeServerStore = .live(store: realtimeStore)
         }
@@ -190,7 +196,10 @@ final class ServerSetupFeatureTests: XCTestCase {
                 },
                 setActiveConversationId: { _ in },
                 setLanguageCode: { _ in },
-                setGlobalSystemPrompt: { _ in }
+                setGlobalSystemPrompt: { _ in },
+                setEnabledLocalTools: { _ in },
+                setUseServerTools: { _ in },
+                setMcpServersJSON: { _ in }
             )
             $0.realtimeServerStore = .live(store: realtimeStore)
         }

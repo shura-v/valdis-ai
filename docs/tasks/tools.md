@@ -70,15 +70,16 @@
 
 ### Инкремент 3. Client tools session propagation
 
-- [ ] После успешного realtime handshake клиент должен отправлять `client.tools.updated`.
-- [ ] `client.tools.updated` содержит полный snapshot доступных client tools для текущей session, включая как минимум `id`, `name` и `displayName`.
-- [ ] При изменении tools settings клиент повторно отправляет полный snapshot.
-- [ ] До получения `client.tools.updated` сервер считает, что client tools отсутствуют.
-- [ ] При disconnect snapshot client tools очищается.
+- [x] Persisted tools settings остаются app-level source of truth, но runtime snapshot client tools существует только per active connection.
+- [x] После успешного realtime handshake клиент должен отправлять `client.tools.updated`.
+- [x] `client.tools.updated` содержит полный snapshot доступных client tools для текущей session, включая как минимум `id`, `name` и `displayName`.
+- [x] При изменении tools settings клиент повторно отправляет полный snapshot.
+- [x] До получения `client.tools.updated` сервер считает, что client tools отсутствуют.
+- [x] При disconnect snapshot client tools очищается.
 
 ### Инкремент 4. Server runtime merge policy
 
-- [ ] Сервер хранит текущий snapshot client tools рядом с realtime session state.
+- [x] Сервер хранит текущий snapshot client tools рядом с realtime session state, только для текущего active connection.
 - [ ] `ToolCatalog` для inference собирается по простой policy:
   - сначала `remoteClient`,
   - затем `local`, если включен `Use server tools`,
@@ -91,9 +92,9 @@
 
 - [ ] `LocalMessageFacet` остаётся entry point для response execution.
 - [ ] `LocalMessageFacet` отвечает только за conversation response lifecycle: history, state transitions, request/response ids, error application.
-- [ ] Session-level tools settings и `client.tools.updated` не должны идти через `LocalMessageFacet`.
-- [ ] Хранение client tool snapshot и server merge policy должно жить рядом с websocket/session state.
-- [ ] `client.tools.updated` остаётся session-level state, а не conversation-level command.
+- [x] Session-level tools settings и `client.tools.updated` не должны идти через `LocalMessageFacet`.
+- [x] Хранение client tool snapshot и server merge policy должно жить рядом с websocket/session state.
+- [x] `client.tools.updated` остаётся session-level state, а не conversation-level command.
 - [ ] Для tool events переиспользуется существующий `RealtimeEventEmitter`; отдельный `ToolEventEmitter` не вводим.
 - [ ] Отдельная tools-side прослойка нужна не для transport, а для хранения client tool snapshot, pending tool calls и request/result correlation.
 - [ ] Tools wiring должно идти через эту tools-side прослойку рядом с websocket/session state, а не через размазывание по `LocalMessageFacet` и связанным call-sites.

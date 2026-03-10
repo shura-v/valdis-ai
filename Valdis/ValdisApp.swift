@@ -56,6 +56,7 @@ struct RealValdisApp: App {
     internal let historyClient: HistoryClient
     internal let setupSelectionClient: SetupSelectionClient
     internal let alertClient: AlertClient
+    internal let clientToolsSessionCoordinator: ClientToolsSessionCoordinator
 
     @MainActor init() {
         let appName = AppEnvironment.shared.appName
@@ -190,6 +191,14 @@ struct RealValdisApp: App {
                 stateRegistry: capabilitySessionStateRegistry
             )
             self.capabilitySessionsClient = capabilitySessionsClient
+            let clientToolsSessionCoordinator = ClientToolsSessionCoordinator(
+                capabilitySessions: capabilitySessionsClient,
+                defaults: .live()
+            )
+            self.clientToolsSessionCoordinator = clientToolsSessionCoordinator
+            Task {
+                await clientToolsSessionCoordinator.start()
+            }
             let inferenceSessionsClient = InferenceSessionsClient.live(
                 capabilitySessions: capabilitySessionsClient,
                 logger: Logger(label: "App.InferenceSessionsClient")
