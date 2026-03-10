@@ -34,9 +34,11 @@
 - [ ] Сделать обычную форму с секциями по аналогии с другими вкладками `Settings`.
 - [ ] В секции local tools показать список локальных tools текущего runtime с поштучным включением.
 - [ ] Под каждым local tool показывать краткий explanatory text.
+- [ ] Для tools, зависящих от системных permissions, под toggle показывать пояснение, что доступ нужно отдельно подтвердить в permission prompt системы.
 - [ ] Добавить чекбокс `Use server tools`.
 - [ ] Если активен `Server Backed Provider`, чекбокс доступен; иначе остаётся видимым, но disabled.
 - [ ] Добавить секцию `MCP servers` с JSON-конфигом, совместимым с LM Studio.
+- [ ] В фазе 1 секция `MCP servers` уже содержит multiline JSON editor, а не только placeholder под будущий runtime.
 - [ ] Если включен `Use server tools`, секция `MCP servers` остаётся видимой, но disabled, с явным пояснением, и не участвует в runtime policy.
 - [ ] Если `Use server tools` выключен, сохранённые MCP settings снова показываются и продолжают действовать.
 
