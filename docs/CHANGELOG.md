@@ -1,3 +1,7 @@
+## 2026-03-11 02:42 – Apple tools wiring deferred until tool loop
+- Disabled Apple Foundation tool-definition injection in runtime transcripts and stateful sessions so Apple no longer advertises tools before tool-call responses are handled.
+- Updated Apple Foundation tests to reflect the current rollout boundary: runtime tool propagation exists, but provider-facing tool execution remains deferred with the other providers until the shared execution-event/tool-loop work lands.
+
 ## 2026-03-11 02:45 – Tools phase boundary clarified
 - Refined `docs/tasks/tools.md` so Increment 4 now ends at runtime tool-catalog propagation into `LlmInferenceRequest.tools`, without implying provider-facing tool execution is already enabled.
 - Moved provider-facing tool execution for OpenAI-compatible, Anthropic, Ollama, and Apple Foundation into a new follow-up `5.5` step after the execution-event/tool-loop architecture work.
