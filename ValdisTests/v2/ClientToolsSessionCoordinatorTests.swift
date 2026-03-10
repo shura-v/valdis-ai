@@ -33,7 +33,7 @@ final class ClientToolsSessionCoordinatorTests: XCTestCase {
         let envelope = try await waitForEnvelope(on: transport, matching: .clientToolsUpdated)
         let event = try XCTUnwrap(envelope.decode(ClientToolsUpdatedEvent.self))
         XCTAssertTrue(event.use_server_tools)
-        XCTAssertEqual(event.tools, [ToolDefinitionCatalog.location.dto])
+        XCTAssertEqual(event.tools, [expectedLocationTool(enabled: true)])
 
         await coordinator.stop()
     }
@@ -68,16 +68,52 @@ final class ClientToolsSessionCoordinatorTests: XCTestCase {
         _ = try await waitForEnvelope(on: transport, matching: .clientToolsUpdated)
         let initialCount = await transport.commands().count
 
-        await defaultsStore.setEnabledLocalTools(["location"])
+        defaultsStore.setEnabledLocalTools(["location"])
 
         try await waitForCondition(timeout: 2) {
             await transport.commands().count > initialCount
         }
 
-        let lastEnvelope = try XCTUnwrap(await transport.commands().last?.realtimeEnvelope)
+        let recordedCommands = await transport.commands()
+        let lastEnvelope = try XCTUnwrap(recordedCommands.last?.realtimeEnvelope)
         let event = try XCTUnwrap(lastEnvelope.decode(ClientToolsUpdatedEvent.self))
-        XCTAssertEqual(event.tools, [ToolDefinitionCatalog.location.dto])
+        XCTAssertEqual(event.tools, [expectedLocationTool(enabled: true)])
         XCTAssertFalse(event.use_server_tools)
+
+        await coordinator.stop()
+    }
+
+    func testDisabledLocalToolStillAppearsInSnapshot() async throws {
+        let transport = RecordingTransportConnection()
+        let defaultsStore = DefaultsHarness(
+            enabledLocalTools: [],
+            useServerTools: false
+        )
+        let sessions = CapabilitySessionsHarness(
+            transport: transport,
+            initialState: SessionState(
+                capability: .llm,
+                provider: ProviderSnapshot(
+                    id: UUID(),
+                    capability: .llm,
+                    kind: .serverBacked,
+                    label: "Server",
+                    baseURL: "wss://example.invalid"
+                ),
+                phase: .connected,
+                failure: nil
+            )
+        )
+        let coordinator = ClientToolsSessionCoordinator(
+            capabilitySessions: sessions.client,
+            defaults: defaultsStore.client
+        )
+
+        await coordinator.start()
+
+        let envelope = try await waitForEnvelope(on: transport, matching: .clientToolsUpdated)
+        let event = try XCTUnwrap(envelope.decode(ClientToolsUpdatedEvent.self))
+        XCTAssertEqual(event.tools, [expectedLocationTool(enabled: false)])
 
         await coordinator.stop()
     }
@@ -158,13 +194,13 @@ private final class DefaultsHarness: @unchecked Sendable {
     private func currentEnabledLocalTools() -> [String] {
         lock.lock()
         defer { lock.unlock() }
-        enabledLocalTools
+        return enabledLocalTools
     }
 
     private func currentUseServerTools() -> Bool {
         lock.lock()
         defer { lock.unlock() }
-        useServerTools
+        return useServerTools
     }
 
     private func observeEnabledLocalTools() -> AsyncStream<[String]?> {
@@ -209,7 +245,7 @@ private final class DefaultsHarness: @unchecked Sendable {
 }
 
 private actor CapabilitySessionsHarness {
-    private let state: SessionState
+    nonisolated let state: SessionState
     private let transport: RecordingTransportConnection
 
     init(transport: RecordingTransportConnection, initialState: SessionState) {
@@ -221,18 +257,18 @@ private actor CapabilitySessionsHarness {
         CapabilitySessionsClient(
             current: { [weak self] capability in
                 guard let self, capability == .llm else { return nil }
-                return await self.currentState()
+                return self.currentState()
             },
             observeStream: { [weak self] capability, replayCurrent in
                 guard let self, capability == .llm else {
                     return AsyncStream { $0.finish() }
                 }
-                return await self.observe(replayCurrent: replayCurrent)
+                return self.observe(replayCurrent: replayCurrent)
             },
             observeHistory: { _ in AsyncStream { $0.finish() } },
             withLlmSession: { [weak self] body in
                 guard let self else { return }
-                let state = await self.currentState()
+                let state = self.currentState()
                 guard let provider = state.provider else {
                     throw NSError(domain: "CapabilitySessionsHarness", code: 1)
                 }
@@ -254,15 +290,16 @@ private actor CapabilitySessionsHarness {
         )
     }
 
-    private func currentState() -> SessionState {
+    nonisolated private func currentState() -> SessionState {
         state
     }
 
-    private func observe(replayCurrent: Bool) -> AsyncStream<SessionState> {
+    nonisolated private func observe(replayCurrent: Bool) -> AsyncStream<SessionState> {
         AsyncStream { continuation in
             if replayCurrent {
                 continuation.yield(state)
             }
+            continuation.finish()
         }
     }
 }
@@ -286,15 +323,15 @@ private actor RecordingTransportConnection: TransportConnection {
         recordedCommands.append(command)
     }
 
-    func events() -> AsyncStream<RealtimeSessionEvent> {
+    nonisolated func events() -> AsyncStream<RealtimeSessionEvent> {
         AsyncStream { $0.finish() }
     }
 
-    func provisioningEvents() -> AsyncStream<ProvisionEvent> {
+    nonisolated func provisioningEvents() -> AsyncStream<ProvisionEvent> {
         AsyncStream { $0.finish() }
     }
 
-    func cancel(id: TransportCancellation) {}
+    nonisolated func cancel(id: TransportCancellation) {}
 
     func shutdown() async {}
 
@@ -341,4 +378,8 @@ private func waitForCondition(
         try await Task.sleep(nanoseconds: nanoseconds)
     }
     XCTFail("Condition was not satisfied before timeout")
+}
+
+private func expectedLocationTool(enabled: Bool) -> ToolDefinitionDTO {
+    ToolDefinitionCatalog.location.definition(enabled: enabled)
 }

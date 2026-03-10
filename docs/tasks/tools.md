@@ -72,8 +72,9 @@
 
 - [x] Persisted tools settings остаются app-level source of truth, но runtime snapshot client tools существует только per active connection.
 - [x] После успешного realtime handshake клиент должен отправлять `client.tools.updated`.
-- [x] `client.tools.updated` содержит полный snapshot доступных client tools для текущей session, включая как минимум `id`, `name` и `displayName`.
+- [x] `client.tools.updated` содержит полный snapshot доступных client tools для текущей session, включая как минимум `id`, `name`, `displayName`, `description`, `inputSchema` и `enabled`.
 - [x] При изменении tools settings клиент повторно отправляет полный snapshot.
+- [x] Для известных клиенту overlapping tools snapshot должен различать `enabled` и `disabled`, а не только присутствие/отсутствие tool в списке.
 - [x] До получения `client.tools.updated` сервер считает, что client tools отсутствуют.
 - [x] При disconnect snapshot client tools очищается.
 
@@ -85,6 +86,7 @@
   - затем `local`, если включен `Use server tools`,
   - затем `mcp`, если этот режим позже активен.
 - [ ] При одинаковом runtime name tool приоритет у `remoteClient`.
+- [ ] Если клиент явно знает tool по runtime `name`, но пометил её как `disabled`, server-local tool с тем же `name` не должен подмешиваться.
 - [ ] Stable `id` используется для persistence и локального сопоставления client tools; merge и conflict resolution выполняются по runtime `name`; `displayName` используется только в UI.
 - [ ] Клиент не получает обратный список server-local tools.
 

@@ -5,16 +5,31 @@ enum ToolDefinitionCatalog {
         let id: String
         let name: String
         let displayName: String
+        let description: String
+        let inputSchema: JSONValue
 
-        var dto: ToolDefinitionDTO {
-            ToolDefinitionDTO(id: id, name: name, display_name: displayName)
+        func definition(enabled: Bool) -> ToolDefinitionDTO {
+            ToolDefinitionDTO(
+                id: id,
+                name: name,
+                display_name: displayName,
+                description: description,
+                input_schema: inputSchema,
+                enabled: enabled
+            )
         }
     }
 
     static let location = Tool(
         id: "location",
         name: "location",
-        displayName: "Location"
+        displayName: "Location",
+        description: "Returns the user's current location for location-aware requests.",
+        inputSchema: .object([
+            "type": .string("object"),
+            "properties": .object([:]),
+            "additionalProperties": .bool(false)
+        ])
     )
 
     static let supportedTools: [Tool] = [
@@ -24,7 +39,6 @@ enum ToolDefinitionCatalog {
     static func snapshot(enabledToolIDs: [String]) -> [ToolDefinitionDTO] {
         let enabledIDs = Set(enabledToolIDs)
         return supportedTools
-            .filter { enabledIDs.contains($0.id) }
-            .map(\.dto)
+            .map { $0.definition(enabled: enabledIDs.contains($0.id)) }
     }
 }

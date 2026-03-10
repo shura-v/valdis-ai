@@ -133,6 +133,9 @@ struct ToolDefinitionDTO: Codable, Equatable, Sendable {
     let id: String
     let name: String
     let display_name: String
+    let description: String
+    let input_schema: JSONValue
+    let enabled: Bool
 }
 
 struct ClientToolsUpdatedEvent: RealtimeEvent {

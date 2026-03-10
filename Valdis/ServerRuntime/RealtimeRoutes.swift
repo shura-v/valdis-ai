@@ -256,6 +256,7 @@ final class RealtimeRoutes: @unchecked Sendable {
             metadata: [
                 "clientId": .string(clientId.uuidString),
                 "toolCount": .stringConvertible(event.tools.count),
+                "enabledToolCount": .stringConvertible(event.tools.filter(\.enabled).count),
                 "useServerTools": .stringConvertible(event.use_server_tools)
             ]
         )
