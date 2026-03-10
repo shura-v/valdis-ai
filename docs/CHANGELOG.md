@@ -1,3 +1,7 @@
+## 2026-03-10 20:35 – Server-settings validation and iOS editor contrast follow-up
+- Fixed LLM setup health validation so server-backed provider setup no longer reports `Model not selected` when `Use server inference settings` is enabled and the server owns model/settings selection.
+- Improved `SettingsMultilineTextEditor` contrast on iPhone by switching to a stronger grouped-background fill and adding a subtle border, which makes the MCP JSON editor visible in dark mode.
+
 ## 2026-03-10 20:25 – Tools settings UI and persisted phase-2 baseline
 - Added a new `Tools` step in settings and initial setup with the `wrench.and.screwdriver` tab icon, a phase-1 `Location` local tool toggle, `Use server tools`, and an MCP servers JSON editor with validation and disabled-state copy.
 - Added persisted tools settings in `AppSettingsFeature`/`DefaultsService` for enabled local tools, `Use server tools`, and raw MCP JSON, and introduced a dedicated `ToolsSettingsFeature` reducer to drive the screen state and MCP draft/save flow.
