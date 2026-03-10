@@ -1,3 +1,7 @@
+## 2026-03-11 02:45 – Tools phase boundary clarified
+- Refined `docs/tasks/tools.md` so Increment 4 now ends at runtime tool-catalog propagation into `LlmInferenceRequest.tools`, without implying provider-facing tool execution is already enabled.
+- Moved provider-facing tool execution for OpenAI-compatible, Anthropic, Ollama, and Apple Foundation into a new follow-up `5.5` step after the execution-event/tool-loop architecture work.
+
 ## 2026-03-11 02:05 – Tools runtime groundwork and execution-plan follow-up
 - Added the global `Use tools` gate to tools settings, realtime client snapshot propagation, and runtime tool-catalog resolution in the execution path, with `client.tools.updated` now carrying `tools_enabled` plus the effective client snapshot.
 - Moved runtime merge policy out of the websocket helper layer so local and realtime execution paths resolve tools consistently through `LocalMessageFacet`.
