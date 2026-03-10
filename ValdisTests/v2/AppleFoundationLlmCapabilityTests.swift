@@ -146,14 +146,11 @@ final class AppleFoundationLlmCapabilityTests: XCTestCase {
             PromptChunk(role: .assistant, content: "Hi"),
             PromptChunk(role: .user, content: "You?")
         ]
-        let tools = [
-            ToolDefinitionCatalog.location.definition(enabled: true)
-        ]
         try await capability.ensureSession(
             conversationID: conversationID,
             instructions: instructions,
             history: history,
-            tools: tools
+            tools: [ToolDefinitionCatalog.location.definition(enabled: true)]
         )
 
         let stored = await runtimeStore.existingConversationSession(
@@ -173,10 +170,10 @@ final class AppleFoundationLlmCapabilityTests: XCTestCase {
             XCTFail("Expected first transcript entry to be instructions")
             return
         }
-        XCTAssertEqual(instructionEntry.toolDefinitions.map(\.name), ["location"])
+        XCTAssertTrue(instructionEntry.toolDefinitions.isEmpty)
     }
 
-    func testEnsureSessionSynthesizesInstructionsEntryForToolsWithoutSystemPrompt() async throws {
+    func testEnsureSessionDoesNotSynthesizeInstructionsEntryForToolsWithoutSystemPromptYet() async throws {
         try requireAppleIntelligence()
 
         let conversationID = UUID()
@@ -208,11 +205,11 @@ final class AppleFoundationLlmCapabilityTests: XCTestCase {
             XCTFail("Expected AppleStatefulSessionBox")
             return
         }
-        guard case let .instructions(instructionEntry) = box.session.transcript[0] else {
-            XCTFail("Expected synthesized instructions entry")
+        guard case let .prompt(promptEntry) = box.session.transcript[0] else {
+            XCTFail("Expected first entry to remain the user prompt")
             return
         }
-        XCTAssertEqual(instructionEntry.toolDefinitions.map(\.name), ["location"])
+        XCTAssertEqual(AppleTranscriptUtils().segmentsText(promptEntry.segments), "Hi")
     }
 
     func testPromptHistoryPassesThroughEnvelope() {

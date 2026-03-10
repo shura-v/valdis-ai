@@ -87,11 +87,11 @@
 ### Инкремент 4. Runtime merge policy
 
 - [x] Сервер хранит текущий snapshot client tools рядом с realtime session state, только для текущего active connection.
-- [ ] `ToolCatalog` для inference реально подключён в execution path и собирается по простой policy:
+- [x] В execution path runtime `ToolCatalog` уже собирается по простой policy:
   - [x] сначала проверяется глобальный `useTools` / `toolsEnabled`,
-  - сначала `remoteClient`,
-  - затем `local` текущего runtime, если этот источник разрешён текущим request context,
-  - затем `mcp`, если этот режим позже активен.
+  - [x] сначала `remoteClient`,
+  - [x] затем `local` текущего runtime, если этот источник разрешён текущим request context,
+  - [x] затем `mcp`, если этот режим позже активен.
 - [x] При одинаковом runtime name tool приоритет у `remoteClient` уже действует в runtime execution path.
 - [x] Если клиент явно знает tool по runtime `name`, но пометил её как `disabled`, server-local tool с тем же `name` не должен подмешиваться в runtime execution path.
 - [x] Stable `id` используется для persistence и локального сопоставления client tools; merge и conflict resolution выполняются по runtime `name`; `displayName` используется только в UI.
@@ -112,7 +112,7 @@
 ##### 4.3 Current closure
 
 - [x] Инкремент 4 заканчивается на runtime tool catalog propagation до execution path (`LlmInferenceRequest.tools`) без включения provider-specific tool execution.
-- [x] Provider-facing tool execution для `OpenAICompatible`, `Anthropic`, `Ollama` и `AppleFoundationModels` выносится в follow-up после `5.4`, потому что зависит от execution event model и tool loop поверх него.
+- [x] Provider-facing tool execution для `OpenAICompatible`, `Anthropic`, `Ollama` и `AppleFoundationModels` вынесен в follow-up phase.
 
 ### Phase 1 guardrails. Execution boundary
 
@@ -158,19 +158,18 @@
 ## Что не входит в эту задачу
 
 - [ ] MCP execution/discovery runtime.
-- [ ] Дополнительные local tools beyond phase-1 client набор.
-- [ ] Реализация полного `ToolCall` / `ToolResult` loop.
-- [ ] Realtime roundtrip `conversation.tool.call.request/result`.
-- [ ] Полный `Core/Tools/` каркас "на будущее".
+- [ ] Реальное выполнение конкретных tools/executors (включая `location`) и продуктовый tool set beyond architecture/runtime groundwork.
 
 ## Acceptance
 
 - Есть отдельная вкладка `Settings > Tools` с нужными секциями и правилами доступности.
 - Есть глобальный `Use tools`; если он выключен, остальные tools settings скрыты и runtime tools не используются.
-- В phase 1 клиентская секция local tools поддерживает multi-select, а первой доступной tool является `location`.
+- В phase 1 клиентская секция local tools поддерживает multi-select, а первой зарегистрированной tool в UI/policy/catalog является `location`.
 - Есть persisted settings model для `Use tools`, local tools, `Use server tools` и raw MCP JSON.
 - MCP JSON editor валидирует конфиг, но этот JSON пока не участвует в runtime.
 - После успешного handshake клиент умеет отправлять `client.tools.updated` с `toolsEnabled` и effective snapshot.
 - Изменение tools settings во время активной session приводит к повторной отправке `client.tools.updated` с обновлённым полным snapshot.
 - Сервер умеет хранить snapshot client tools на уровне текущей realtime session.
-- Merge policy зафиксирована и не требует от клиента знания local tools текущего runtime.
+- Merge policy уже работает на уровне execution-path catalog assembly и не требует от клиента знания local tools текущего runtime.
+- Реальное выполнение конкретных tools, включая `location`, остаётся вне текущего acceptance.
+- Provider-facing tool execution остаётся follow-up scope и не считается частью текущего acceptance.

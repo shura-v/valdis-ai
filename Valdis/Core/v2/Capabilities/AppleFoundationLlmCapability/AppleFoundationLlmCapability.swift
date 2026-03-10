@@ -110,7 +110,7 @@ final actor AppleFoundationLlmCapability: StatefulLlmCapability, SummarizingLlmC
             systemPrompts: envelope.systemPrompts,
             history: Array(envelope.history.dropLast()),
             dropLastHistoryEntry: false,
-            tools: request.tools
+            tools: []
         ) else {
             throw ProviderError.operationFailed("Failed to build transcript for stateless request")
         }
@@ -378,7 +378,7 @@ final actor AppleFoundationLlmCapability: StatefulLlmCapability, SummarizingLlmC
             systemPrompts: promptEnvelope.systemPrompts,
             history: Array(promptEnvelope.history.dropLast()),
             dropLastHistoryEntry: false,
-            tools: request.tools
+            tools: []
         ) else {
             throw ProviderError.operationFailed("Failed to build transcript for summary request")
         }
@@ -682,12 +682,13 @@ private extension AppleFoundationLlmCapability {
         history: [PromptChunk],
         tools: [ToolDefinitionDTO]
     ) -> Transcript? {
+        _ = tools
         let systemPrompts = instructions.map { PromptChunk(role: .system, content: $0) }
         return AppleTranscriptUtils().transcript(
             systemPrompts: systemPrompts,
             history: history,
             dropLastHistoryEntry: false,
-            tools: tools
+            tools: []
         )
     }
 }
