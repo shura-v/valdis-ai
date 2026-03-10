@@ -1,7 +1,155 @@
 import XCTest
+import OpenAI
 @testable import Valdis
 
 final class OpenAICompatibleLlmCapabilityImageContextTests: XCTestCase {
+    func testMakeChatQueryOmitsToolsUntilToolCallsAreHandled() async {
+        let capability = OpenAICompatibleLlmCapability(
+            snapshot: ProviderSnapshot(
+                id: UUID(),
+                capability: .llm,
+                kind: .openAICompatible,
+                label: "OpenAI-compatible",
+                baseURL: "http://localhost"
+            )
+        )
+        let request = LlmInferenceRequest(
+            conversationID: UUID(),
+            responseID: UUID(),
+            requestID: UUID(),
+            replyToMessageID: nil,
+            modelID: "gpt-4o-mini",
+            tools: [
+                ToolDefinitionDTO(
+                    id: "location",
+                    name: "location",
+                    display_name: "Location",
+                    description: "Returns the user's current location.",
+                    input_schema: .object([
+                        "type": .string("object"),
+                        "properties": .object([:]),
+                        "additionalProperties": .bool(false)
+                    ]),
+                    enabled: true
+                ),
+                ToolDefinitionDTO(
+                    id: "disabled-location",
+                    name: "location_disabled",
+                    display_name: "Location Disabled",
+                    description: "Should not be sent.",
+                    input_schema: .object([
+                        "type": .string("object")
+                    ]),
+                    enabled: false
+                )
+            ]
+        )
+        let messages: [ChatQuery.ChatCompletionMessageParam] = [
+            .user(.init(content: .string("Hello")))
+        ]
+
+        let query = await capability.makeChatQuery(
+            kind: "openai",
+            request: request,
+            supportSnapshot: .init(tools: .supported),
+            messages: messages,
+            maxOutputTokens: 128,
+            temperature: 0.2
+        )
+
+        XCTAssertNil(query.tools)
+    }
+
+    func testMakeChatQueryOmitsToolsWhenNoEnabledToolsRemain() async {
+        let capability = OpenAICompatibleLlmCapability(
+            snapshot: ProviderSnapshot(
+                id: UUID(),
+                capability: .llm,
+                kind: .openAICompatible,
+                label: "OpenAI-compatible",
+                baseURL: "http://localhost"
+            )
+        )
+        let request = LlmInferenceRequest(
+            conversationID: UUID(),
+            responseID: UUID(),
+            requestID: UUID(),
+            replyToMessageID: nil,
+            modelID: "gpt-4o-mini",
+            tools: [
+                ToolDefinitionDTO(
+                    id: "location",
+                    name: "location",
+                    display_name: "Location",
+                    description: "Returns the user's current location.",
+                    input_schema: .object([
+                        "type": .string("object")
+                    ]),
+                    enabled: false
+                )
+            ]
+        )
+        let messages: [ChatQuery.ChatCompletionMessageParam] = [
+            .user(.init(content: .string("Hello")))
+        ]
+
+        let query = await capability.makeChatQuery(
+            kind: "openai",
+            request: request,
+            supportSnapshot: .init(tools: .supported),
+            messages: messages,
+            maxOutputTokens: 128,
+            temperature: 0.2
+        )
+
+        XCTAssertNil(query.tools)
+    }
+
+    func testMakeChatQueryOmitsToolsWhenModelExplicitlyDoesNotSupportThem() async {
+        let capability = OpenAICompatibleLlmCapability(
+            snapshot: ProviderSnapshot(
+                id: UUID(),
+                capability: .llm,
+                kind: .openAICompatible,
+                label: "OpenAI-compatible",
+                baseURL: "http://localhost"
+            )
+        )
+        let request = LlmInferenceRequest(
+            conversationID: UUID(),
+            responseID: UUID(),
+            requestID: UUID(),
+            replyToMessageID: nil,
+            modelID: "gpt-4o-mini",
+            tools: [
+                ToolDefinitionDTO(
+                    id: "location",
+                    name: "location",
+                    display_name: "Location",
+                    description: "Returns the user's current location.",
+                    input_schema: .object([
+                        "type": .string("object")
+                    ]),
+                    enabled: true
+                )
+            ]
+        )
+        let messages: [ChatQuery.ChatCompletionMessageParam] = [
+            .user(.init(content: .string("Hello")))
+        ]
+
+        let query = await capability.makeChatQuery(
+            kind: "openai",
+            request: request,
+            supportSnapshot: .init(tools: .unsupported),
+            messages: messages,
+            maxOutputTokens: 128,
+            temperature: 0.2
+        )
+
+        XCTAssertNil(query.tools)
+    }
+
     func testLMStudioModelsDecodeSupportsStringArchitecture() throws {
         let json = """
         {
@@ -326,4 +474,9 @@ final class OpenAICompatibleLlmCapabilityImageContextTests: XCTestCase {
 
         XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer token-123")
     }
+}
+
+private func decodeJSONValue(_ schema: JSONSchema) throws -> JSONValue {
+    let data = try JSONEncoder().encode(schema)
+    return try JSONValue(data: data, decoder: JSONDecoder())
 }

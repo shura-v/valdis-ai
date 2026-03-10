@@ -248,6 +248,7 @@ final class RealtimeRoutes: @unchecked Sendable {
     ) async {
         await clientHub.updateClientTools(
             clientId: clientId,
+            toolsEnabled: event.tools_enabled,
             tools: event.tools,
             useServerTools: event.use_server_tools
         )
@@ -255,6 +256,7 @@ final class RealtimeRoutes: @unchecked Sendable {
             "client_tools_updated",
             metadata: [
                 "clientId": .string(clientId.uuidString),
+                "toolsEnabled": .stringConvertible(event.tools_enabled),
                 "toolCount": .stringConvertible(event.tools.count),
                 "enabledToolCount": .stringConvertible(event.tools.filter(\.enabled).count),
                 "useServerTools": .stringConvertible(event.use_server_tools)

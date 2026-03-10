@@ -266,6 +266,7 @@ extension OpenAICompatibleLlmCapability {
         let query = makeChatQuery(
             kind: kind,
             request: request,
+            supportSnapshot: modelSupportCache[request.modelID] ?? .unknown,
             messages: messages,
             maxOutputTokens: maxOutputTokens,
             temperature: temperature

@@ -208,7 +208,8 @@ final class OverflowRetryTests: XCTestCase {
             return PromptOrchestratorConfig(maxPromptTokens: 1024)
         }
         let transcriptCapture = TranscriptCapture()
-        let summarizer = TestLlmSummarizer { _, envelope in
+        let summarizer = TestLlmSummarizer { request, envelope in
+            XCTAssertTrue(request.tools.isEmpty)
             guard let transcript = AppleTranscriptUtils().transcript(
                 systemPrompts: envelope.systemPrompts,
                 history: envelope.history,
@@ -319,7 +320,21 @@ final class OverflowRetryTests: XCTestCase {
             params: nil,
             responseID: responseId,
             history: history,
-            promptMode: .text
+            promptMode: .text,
+            tools: [
+                ToolDefinitionDTO(
+                    id: "location",
+                    name: "location",
+                    display_name: "Location",
+                    description: "Returns the user's current location.",
+                    input_schema: .object([
+                        "type": .string("object"),
+                        "properties": .object([:]),
+                        "additionalProperties": .bool(false)
+                    ]),
+                    enabled: true
+                )
+            ]
         )
 
         let result = await runner.handleAppleOverflow(
@@ -600,9 +615,11 @@ private final class FakeOverflowCapability: StatefulLlmCapability, SummarizingLl
     func ensureSession(
         conversationID: UUID,
         instructions: [String],
-        history: [PromptChunk]
+        history: [PromptChunk],
+        tools: [ToolDefinitionDTO]
     ) async throws {
         _ = conversationID
+        _ = tools
         ensuredInstructions = instructions
         ensuredHistory = history
     }

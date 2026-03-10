@@ -20,6 +20,7 @@ actor LocalMessageFacet {
     private let inferenceSessions: InferenceSessionsClient
     private let idGenerator: IdGenerator
     private let titleGenerator: ConversationTitleGenerator?
+    private let defaults: any DefaultsService
     private var activeInferences: [UUID: ActiveInference] = [:]
     private var latestSessionState: SessionState?
     private var sessionObservationTask: Task<Void, Never>?
@@ -41,7 +42,8 @@ actor LocalMessageFacet {
         capabilitySessions: CapabilitySessionsClient = .noop,
         inferenceSessions: InferenceSessionsClient = .noop,
         idGenerator: IdGenerator = .live,
-        titleGenerator: ConversationTitleGenerator? = nil
+        titleGenerator: ConversationTitleGenerator? = nil,
+        defaults: any DefaultsService = UserDefaultsService()
     ) {
         self.conversationRepo = conversationRepo
         self.messageRepo = messageRepo
@@ -54,6 +56,7 @@ actor LocalMessageFacet {
         self.inferenceSessions = inferenceSessions
         self.idGenerator = idGenerator
         self.titleGenerator = titleGenerator
+        self.defaults = defaults
         Task { [weak self] in
             await self?.startSessionObservation()
         }
@@ -450,6 +453,11 @@ private extension LocalMessageFacet {
 
         do {
             let historyWithImageContext = historyApplyingImageContextPolicy(history)
+            let runtimeTools = runtimeToolCatalog(for: enrichedRequest)
+            await refreshStatefulSessionIfNeeded(
+                conversationId: conversationId,
+                runtimeTools: runtimeTools
+            )
             let inferenceRequest = InferenceRequest(
                 session: sessionState,
                 conversationId: conversationId,
@@ -462,7 +470,8 @@ private extension LocalMessageFacet {
                 promptMode: enrichedRequest.promptMode,
                 languageCode: enrichedRequest.languageCode,
                 voiceGenderHint: enrichedRequest.voiceGenderHint,
-                globalSystemPrompt: enrichedRequest.globalSystemPrompt
+                globalSystemPrompt: enrichedRequest.globalSystemPrompt,
+                tools: runtimeTools
             )
             latestRequests[conversationId] = inferenceRequest
             try await inferenceRunner.run(inferenceRequest)
@@ -482,6 +491,15 @@ private extension LocalMessageFacet {
         }
     }
 
+    func refreshStatefulSessionIfNeeded(
+        conversationId: UUID,
+        runtimeTools: [ToolDefinitionDTO]
+    ) async {
+        guard let previousRequest = latestRequests[conversationId] else { return }
+        guard previousRequest.tools != runtimeTools else { return }
+        await runtimeStore.clearSessions(for: conversationId)
+    }
+
     func validate(state: SessionState) throws {
         guard state.capability == .llm else {
             throw LocalMessageFacetError.sessionUnavailable
@@ -499,6 +517,26 @@ private extension LocalMessageFacet {
             throw LocalMessageFacetError.sessionNotConnected(state.phase)
         }
 
+    }
+
+    func runtimeToolCatalog(for request: LocalMessageRequest) -> [ToolDefinitionDTO] {
+        let hostUseTools = defaults.get(Bool.self, forKey: .useTools) ?? true
+        let enabledLocalTools = defaults.get([String].self, forKey: .enabledLocalTools) ?? []
+        let localTools = ToolDefinitionCatalog.snapshot(enabledToolIDs: enabledLocalTools)
+
+        switch request.source {
+        case .ui:
+            guard hostUseTools else { return [] }
+            return localTools.filter(\.enabled)
+        case .realtime:
+            return ClientHub.mergeToolCatalog(
+                clientToolsEnabled: request.toolsEnabled,
+                clientTools: request.tools,
+                includeServerLocalTools: hostUseTools && request.useServerTools,
+                serverLocalTools: localTools,
+                mcpTools: []
+            )
+        }
     }
 
     func updateConversationState(conversationId: UUID, state: ConversationState) async {

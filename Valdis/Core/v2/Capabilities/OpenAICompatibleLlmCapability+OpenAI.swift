@@ -1,9 +1,11 @@
+import Foundation
 import OpenAI
 
 extension OpenAICompatibleLlmCapability {
     func makeChatQuery(
         kind: String,
         request: LlmInferenceRequest,
+        supportSnapshot: LlmModelSupportSnapshot,
         messages: [ChatQuery.ChatCompletionMessageParam],
         maxOutputTokens: Int,
         temperature: Double
@@ -12,7 +14,8 @@ extension OpenAICompatibleLlmCapability {
             messages: messages,
             model: request.modelID,
             maxCompletionTokens: maxOutputTokens,
-            temperature: temperature
+            temperature: temperature,
+            tools: nil
         )
         if kind != "openai" {
             query.maxTokens = maxOutputTokens

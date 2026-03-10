@@ -73,7 +73,8 @@ extension InferenceRunner {
             promptEnvelope: promptEnvelope,
             promptMode: request.promptMode,
             languageCode: request.languageCode,
-            voiceGenderHint: request.voiceGenderHint
+            voiceGenderHint: request.voiceGenderHint,
+            tools: request.tools
         )
         return try await inferenceSessions.runInference(
             InferenceCommand(sessionState: currentState, request: inferenceRequest)

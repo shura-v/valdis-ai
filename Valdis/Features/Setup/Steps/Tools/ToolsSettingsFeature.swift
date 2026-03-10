@@ -5,6 +5,7 @@ import Foundation
 struct ToolsSettingsFeature {
     @ObservableState
     struct State: Equatable {
+        var useTools: Bool = true
         var enabledLocalToolIDs: Set<String> = []
         var useServerTools: Bool = false
         var mcpServersJSONDraft: String = ""
@@ -33,6 +34,7 @@ struct ToolsSettingsFeature {
     }
 
     struct AppSettingsSnapshot: Equatable, Sendable {
+        var useTools: Bool
         var enabledLocalTools: [String]
         var useServerTools: Bool
         var mcpServersJSON: String
@@ -41,6 +43,7 @@ struct ToolsSettingsFeature {
     @CasePathable
     enum Action: Equatable {
         case appSettingsChanged(AppSettingsSnapshot)
+        case setUseTools(Bool)
         case setLocalToolEnabled(String, Bool)
         case setUseServerTools(Bool)
         case setMcpServersJSONDraft(String)
@@ -54,6 +57,7 @@ struct ToolsSettingsFeature {
         Reduce { state, action in
             switch action {
             case let .appSettingsChanged(snapshot):
+                state.useTools = snapshot.useTools
                 state.enabledLocalToolIDs = Set(snapshot.enabledLocalTools)
                 state.useServerTools = snapshot.useServerTools
 
@@ -64,6 +68,13 @@ struct ToolsSettingsFeature {
                 state.savedMcpServersJSON = snapshot.mcpServersJSON
                 state.hasLoadedSettings = true
                 return .none
+
+            case let .setUseTools(value):
+                guard state.useTools != value else { return .none }
+                state.useTools = value
+                return .run { [appSettingsClient] _ in
+                    await appSettingsClient.setUseTools(value)
+                }
 
             case let .setLocalToolEnabled(id, isEnabled):
                 if isEnabled {

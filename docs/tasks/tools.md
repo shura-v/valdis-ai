@@ -6,6 +6,7 @@
 
 - `Tools` это отдельная вкладка в `Settings`.
 - Пользователь управляет локальными tools текущего runtime.
+- Есть глобальный чекбокс `Use tools`; если он выключен, весь tools runtime считается отключённым.
 - При подключении к серверу есть только общий чекбокс `Use server tools`.
 - MCP servers редактируются как валидный JSON-конфиг для MCP servers и не используются при включенном `Use server tools`.
 - Перед реализацией tool loop сначала нужно зафиксировать UI, persisted settings и session-level propagation client tools.
@@ -14,12 +15,13 @@
 
 - Сначала реализовать `Settings > Tools` как source of truth для tool policy.
 - После handshake отправлять на сервер session-level snapshot client tools.
-- На сервере собирать runtime `ToolCatalog` из client tools, server-local tools и позже MCP tools по простой merge policy.
+- В runtime execution path собирать итоговый `ToolCatalog` из client tools, local tools текущего runtime и позже MCP tools по простой merge policy.
 - Не начинать с полной tool-loop архитектуры, пока не зафиксирован пользовательский flow.
 
 ## Основные решения
 
 - `Tools` это отдельная вкладка в `Settings`, а не вторичный экран внутри provider setup.
+- Глобальный `Use tools` включает/выключает весь tools runtime целиком и является верхнеуровневым gate для local, server и позже MCP tools.
 - Фаза 1 поддерживает multi-select для локальных client tools, но первая реально реализованная tool в этом наборе — `location`.
 - Клиент не знает и не показывает список server-local tools.
 - `Use server tools` только разрешает серверу добавлять свои local tools в inference catalog.
@@ -33,13 +35,15 @@
 - Инкремент 1: `Settings > Tools` surface.
 - Инкремент 2: persistence и MCP JSON validation.
 - Инкремент 3: session-level propagation client tools.
-- Инкремент 4: server-side session snapshot и merge policy.
+- Инкремент 4: runtime merge policy и wiring.
 - Execution boundary фиксируем в рамках phase 1 и не размываем между инкрементами.
 
 ### Инкремент 1. Settings surface
 
 - [x] Добавить вкладку `Settings > Tools`.
 - [x] Сделать обычную форму с секциями по аналогии с другими вкладками `Settings`.
+- [x] Добавить глобальный чекбокс `Use tools`.
+- [x] Если `Use tools` выключен, скрывать остальные tools settings (`local tools`, `Use server tools`, `MCP servers`).
 - [x] В фазе 1 секция local tools поддерживает multi-select для локальных client tools.
 - [x] Первая реально доступная local tool в phase 1 — `location`.
 - [x] Под каждым local tool показывать краткий explanatory text.
@@ -57,6 +61,7 @@
 - [x] Не вводить новую SwiftData-модель для tools settings.
 - [x] Хранить tools settings в существующем `AppSettingsFeature` через `DefaultsService`.
 - [x] В app settings хранить:
+  - `useTools` как `Bool`,
   - `enabledLocalTools` как список stable ids (`[String]`) для локальных client tools,
   - `useServerTools` как `Bool`,
   - raw MCP JSON как `String`.
@@ -72,35 +77,82 @@
 
 - [x] Persisted tools settings остаются app-level source of truth, но runtime snapshot client tools существует только per active connection.
 - [x] После успешного realtime handshake клиент должен отправлять `client.tools.updated`.
-- [x] `client.tools.updated` содержит полный snapshot доступных client tools для текущей session, включая как минимум `id`, `name`, `displayName`, `description`, `inputSchema` и `enabled`.
+- [x] `client.tools.updated` содержит `toolsEnabled` и полный effective snapshot client tools для текущей session; при `toolsEnabled = false` snapshot отправляется пустым.
+- [x] Effective snapshot client tools для текущей session содержит как минимум `id`, `name`, `displayName`, `description`, `inputSchema` и `enabled`.
 - [x] При изменении tools settings клиент повторно отправляет полный snapshot.
 - [x] Для известных клиенту overlapping tools snapshot должен различать `enabled` и `disabled`, а не только присутствие/отсутствие tool в списке.
 - [x] До получения `client.tools.updated` сервер считает, что client tools отсутствуют.
 - [x] При disconnect snapshot client tools очищается.
 
-### Инкремент 4. Server runtime merge policy
+### Инкремент 4. Runtime merge policy
 
 - [x] Сервер хранит текущий snapshot client tools рядом с realtime session state, только для текущего active connection.
-- [ ] `ToolCatalog` для inference собирается по простой policy:
+- [ ] `ToolCatalog` для inference реально подключён в execution path и собирается по простой policy:
+  - [x] сначала проверяется глобальный `useTools` / `toolsEnabled`,
   - сначала `remoteClient`,
-  - затем `local`, если включен `Use server tools`,
+  - затем `local` текущего runtime, если этот источник разрешён текущим request context,
   - затем `mcp`, если этот режим позже активен.
-- [ ] При одинаковом runtime name tool приоритет у `remoteClient`.
-- [ ] Если клиент явно знает tool по runtime `name`, но пометил её как `disabled`, server-local tool с тем же `name` не должен подмешиваться.
-- [ ] Stable `id` используется для persistence и локального сопоставления client tools; merge и conflict resolution выполняются по runtime `name`; `displayName` используется только в UI.
-- [ ] Клиент не получает обратный список server-local tools.
+- [x] При одинаковом runtime name tool приоритет у `remoteClient` уже действует в runtime execution path.
+- [x] Если клиент явно знает tool по runtime `name`, но пометил её как `disabled`, server-local tool с тем же `name` не должен подмешиваться в runtime execution path.
+- [x] Stable `id` используется для persistence и локального сопоставления client tools; merge и conflict resolution выполняются по runtime `name`; `displayName` используется только в UI.
+- [x] Клиент не получает обратный список server-local tools.
+
+#### Подинкременты для Инкремента 4
+
+##### 4.1 Session-layer client snapshot
+
+- [x] Realtime session state хранит только client snapshot и не требует от клиента знания local/MCP tools текущего runtime.
+- [x] Merge policy не привязана к websocket/server helper и может одинаково применяться в local и realtime execution paths.
+
+##### 4.2 Runtime wiring: request assembly
+
+- [x] `RealtimeRoutes` передаёт дальше только client tools snapshot и `useServerTools` для текущего active connection, без runtime merge.
+- [x] `LocalMessageFacet` остаётся entry point и сам собирает runtime `ToolCatalog` для execution path из client snapshot, local tools и позже MCP tools.
+
+##### 4.3 Provider wiring: OpenAI-compatible minimum
+
+- [ ] Для server-side `OpenAICompatible` merged runtime tools реально попадают в provider request payload.
+- [ ] Этот шаг считается минимальным closure для текущего этапа Инкремента 4.
+
+##### 4.4 Follow-up provider wiring
+
+- [ ] Для server-side `Anthropic` merged runtime tools попадают в provider request payload.
+- [ ] Для server-side `Ollama` merged runtime tools попадают в provider request payload.
+- [x] Для server-side `AppleFoundationModels` merged runtime tools попадают в provider request payload.
 
 ### Phase 1 guardrails. Execution boundary
 
-- [ ] `LocalMessageFacet` остаётся entry point для response execution.
-- [ ] `LocalMessageFacet` отвечает только за conversation response lifecycle: history, state transitions, request/response ids, error application.
+- [x] `LocalMessageFacet` остаётся entry point для response execution.
+- [x] `LocalMessageFacet` отвечает за conversation response lifecycle и подготовку runtime inference request: history, state transitions, request/response ids, error application, effective tool catalog resolution и reset stateful session при изменении effective tool set.
 - [x] Session-level tools settings и `client.tools.updated` не должны идти через `LocalMessageFacet`.
-- [x] Хранение client tool snapshot и server merge policy должно жить рядом с websocket/session state.
+- [x] Хранение client tool snapshot должно жить рядом с websocket/session state.
+- [x] Merge policy живёт в execution path, а не только в realtime/server layer; realtime лишь поставляет client tool state, когда он доступен.
 - [x] `client.tools.updated` остаётся session-level state, а не conversation-level command.
-- [ ] Для tool events переиспользуется существующий `RealtimeEventEmitter`; отдельный `ToolEventEmitter` не вводим.
-- [ ] Отдельная tools-side прослойка нужна не для transport, а для хранения client tool snapshot, pending tool calls и request/result correlation.
-- [ ] Tools wiring должно идти через эту tools-side прослойку рядом с websocket/session state, а не через размазывание по `LocalMessageFacet` и связанным call-sites.
-- [ ] Когда появится tool loop, `LocalMessageFacet` сможет вызывать отдельный tool-aware runner, но не должен сам становиться registry/executor слоем.
+
+### Follow-up phase. Execution event architecture plan
+
+#### 5.1 Introduce execution event model
+
+- [ ] Ввести `InferenceEvent` / более rich `LlmInferenceResult` как execution stream model рядом с текущим terminal `LlmResponseResult`.
+- [ ] На первом шаге покрыть только уже существующие terminal состояния: `completed`, `failed`, `cancelled`, без tool loop и без text streaming.
+- [ ] `InferenceRunner` должен уметь выдавать `AsyncStream<InferenceEvent>` без знания про UI, transport и side-effect consumers.
+
+#### 5.2 Bridge to current response lifecycle
+
+- [ ] Добавить adapter/collector, который собирает `AsyncStream<InferenceEvent>` обратно в текущий `LlmResponseResult`, чтобы не ломать существующие call-sites одним большим diff.
+- [ ] Текущие stateless/stateful/summary/overflow paths должны продолжать работать через этот adapter без изменения бизнес-поведения.
+
+#### 5.3 Move orchestration to event consumption
+
+- [ ] `LocalMessageFacet` должен остаться orchestration layer: слушать execution stream и применять текущий conversation response lifecycle поверх событий.
+- [ ] Не раздувать `LocalMessageFacet` большим `switch` по всем event types; нужен `InferenceEventHandler` layer или набор специализированных handlers.
+- [ ] Side effects должны жить вне `InferenceRunner`: conversation/history application, tool execution, streaming UI state и realtime emission должны обрабатываться отдельными consumers/dependencies.
+
+#### 5.4 Prepare tool and streaming integration
+
+- [ ] Tool loop и streaming нужно строить поверх этого execution stream, а не через отдельные параллельные event models.
+- [ ] Когда появятся tool events, они должны быть response-scoped и проходить через тот же execution stream / общий event pipeline.
+- [ ] Пользовательский индикатор `tool is being called` должен строиться как ephemeral response-scoped UI state, а не как `ConversationItem` и не как persisted history.
 
 ## Что не входит в эту задачу
 
@@ -113,10 +165,11 @@
 ## Acceptance
 
 - Есть отдельная вкладка `Settings > Tools` с нужными секциями и правилами доступности.
+- Есть глобальный `Use tools`; если он выключен, остальные tools settings скрыты и runtime tools не используются.
 - В phase 1 клиентская секция local tools поддерживает multi-select, а первой доступной tool является `location`.
-- Есть persisted settings model для local tools, `Use server tools` и raw MCP JSON.
+- Есть persisted settings model для `Use tools`, local tools, `Use server tools` и raw MCP JSON.
 - MCP JSON editor валидирует конфиг, но этот JSON пока не участвует в runtime.
-- После успешного handshake клиент умеет отправлять `client.tools.updated` с полным snapshot.
+- После успешного handshake клиент умеет отправлять `client.tools.updated` с `toolsEnabled` и effective snapshot.
 - Изменение tools settings во время активной session приводит к повторной отправке `client.tools.updated` с обновлённым полным snapshot.
 - Сервер умеет хранить snapshot client tools на уровне текущей realtime session.
-- Merge policy зафиксирована и не требует от клиента знания server-local tools.
+- Merge policy зафиксирована и не требует от клиента знания local tools текущего runtime.

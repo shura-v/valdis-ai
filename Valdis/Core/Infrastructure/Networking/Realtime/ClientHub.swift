@@ -2,8 +2,8 @@ import Foundation
 
 actor ClientHub {
     struct Connection {
-        let clientId: UUID
         var subscribedConversationId: UUID?
+        var toolsEnabled: Bool
         var clientTools: [ToolDefinitionDTO]
         var useServerTools: Bool
     }
@@ -14,8 +14,8 @@ actor ClientHub {
     func register() -> UUID {
         let clientId = UUID()
         connections[clientId] = Connection(
-            clientId: clientId,
             subscribedConversationId: nil,
+            toolsEnabled: false,
             clientTools: [],
             useServerTools: false
         )
@@ -86,17 +86,63 @@ actor ClientHub {
 
     func updateClientTools(
         clientId: UUID,
+        toolsEnabled: Bool,
         tools: [ToolDefinitionDTO],
         useServerTools: Bool
     ) {
         guard var connection = connections[clientId] else { return }
+        connection.toolsEnabled = toolsEnabled
         connection.clientTools = tools
         connection.useServerTools = useServerTools
         connections[clientId] = connection
     }
 
-    func clientToolsSnapshot(for clientId: UUID) -> (tools: [ToolDefinitionDTO], useServerTools: Bool)? {
+    func clientToolsSnapshot(for clientId: UUID) -> (toolsEnabled: Bool, tools: [ToolDefinitionDTO], useServerTools: Bool)? {
         guard let connection = connections[clientId] else { return nil }
-        return (connection.clientTools, connection.useServerTools)
+        return (connection.toolsEnabled, connection.clientTools, connection.useServerTools)
+    }
+
+    static func mergeToolCatalog(
+        clientToolsEnabled: Bool,
+        clientTools: [ToolDefinitionDTO],
+        includeServerLocalTools: Bool,
+        serverLocalTools: [ToolDefinitionDTO] = [],
+        mcpTools: [ToolDefinitionDTO] = []
+    ) -> [ToolDefinitionDTO] {
+        guard clientToolsEnabled else { return [] }
+        let clientKnownNames = Set(clientTools.map(\.name))
+        var mergedTools = clientTools.filter(\.enabled)
+        var appendedNames = Set(mergedTools.map(\.name))
+
+        if includeServerLocalTools {
+            appendTools(
+                serverLocalTools,
+                suppressing: clientKnownNames,
+                into: &mergedTools,
+                appendedNames: &appendedNames
+            )
+        }
+
+        appendTools(
+            mcpTools,
+            suppressing: clientKnownNames.union(appendedNames),
+            into: &mergedTools,
+            appendedNames: &appendedNames
+        )
+
+        return mergedTools
+    }
+
+    private static func appendTools(
+        _ candidates: [ToolDefinitionDTO],
+        suppressing suppressedNames: Set<String>,
+        into mergedTools: inout [ToolDefinitionDTO],
+        appendedNames: inout Set<String>
+    ) {
+        for tool in candidates where tool.enabled {
+            guard !suppressedNames.contains(tool.name), !appendedNames.contains(tool.name) else { continue }
+            mergedTools.append(tool)
+            appendedNames.insert(tool.name)
+        }
     }
 }

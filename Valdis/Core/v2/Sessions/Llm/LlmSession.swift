@@ -91,7 +91,8 @@ actor LlmSession {
     func ensureStatefulSession(
         conversationID: UUID,
         instructions: [String],
-        history: [PromptChunk]
+        history: [PromptChunk],
+        tools: [ToolDefinitionDTO]
     ) async throws {
         guard let stateful = capability as? any StatefulLlmCapability else {
             throw ProviderError.operationFailed("Capability is not stateful")
@@ -99,7 +100,8 @@ actor LlmSession {
         try await stateful.ensureSession(
             conversationID: conversationID,
             instructions: instructions,
-            history: history
+            history: history,
+            tools: tools
         )
     }
 

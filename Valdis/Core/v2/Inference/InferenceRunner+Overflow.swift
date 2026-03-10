@@ -139,7 +139,8 @@ extension InferenceRunner {
             promptEnvelope: promptEnvelope,
             promptMode: request.promptMode,
             languageCode: request.languageCode,
-            voiceGenderHint: request.voiceGenderHint
+            voiceGenderHint: request.voiceGenderHint,
+            tools: []
         )
 
         let summaryText: String
@@ -237,7 +238,8 @@ extension InferenceRunner {
             try await session.ensureStatefulSession(
                 conversationID: request.conversationId,
                 instructions: instructionsText,
-                history: transcriptHistory
+                history: transcriptHistory,
+                tools: request.tools
             )
             return try await session.sendStatefulTurn(
                 conversationID: request.conversationId,
