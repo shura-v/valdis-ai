@@ -110,6 +110,33 @@ final class RealtimeRoutesTests: XCTestCase {
         XCTAssertEqual(started.first?.session?.phase, .connected)
     }
 
+    func testHandleConversationResponseCreateAttachesRuntimeToolCatalog() async throws {
+        let system = try await makeSystem()
+        let clientId = await system.routes.clientHub.register()
+        let conversationId = UUID()
+        let event = ConversationResponseCreateEvent(
+            request_id: UUID(),
+            conversation_id: conversationId,
+            reply_to: UUID(),
+            response_id: UUID(),
+            model: "llama",
+            params: nil
+        )
+        let toolsEvent = ClientToolsUpdatedEvent(
+            tools_enabled: true,
+            use_server_tools: false,
+            tools: [expectedLocationTool(enabled: true)]
+        )
+
+        await system.routes.handleClientToolsUpdated(toolsEvent, clientId: clientId)
+        await system.selection.setProvider(kind: .ollama)
+        await system.routes.handleConversationResponseCreate(event, clientId: clientId)
+
+        let started = await system.facet.recordedStartRequests()
+        XCTAssertEqual(started.count, 1)
+        XCTAssertEqual(started.first?.tools, [expectedLocationTool(enabled: true)])
+    }
+
     func testHandleConversationResponseCreateEmitsErrorOnFacetFailure() async throws {
         let system = try await makeSystem()
         let clientId = UUID()
@@ -294,6 +321,7 @@ final class RealtimeRoutesTests: XCTestCase {
         let system = try await makeSystem()
         let clientId = await system.routes.clientHub.register()
         let event = ClientToolsUpdatedEvent(
+            tools_enabled: true,
             use_server_tools: true,
             tools: [expectedLocationTool(enabled: true)]
         )
@@ -301,6 +329,7 @@ final class RealtimeRoutesTests: XCTestCase {
         await system.routes.handleClientToolsUpdated(event, clientId: clientId)
 
         let snapshot = await system.routes.clientHub.clientToolsSnapshot(for: clientId)
+        XCTAssertEqual(snapshot?.toolsEnabled, true)
         XCTAssertEqual(snapshot?.tools, [expectedLocationTool(enabled: true)])
         XCTAssertEqual(snapshot?.useServerTools, true)
     }
@@ -309,6 +338,7 @@ final class RealtimeRoutesTests: XCTestCase {
         let system = try await makeSystem()
         let clientId = await system.routes.clientHub.register()
         let event = ClientToolsUpdatedEvent(
+            tools_enabled: false,
             use_server_tools: false,
             tools: [expectedLocationTool(enabled: false)]
         )

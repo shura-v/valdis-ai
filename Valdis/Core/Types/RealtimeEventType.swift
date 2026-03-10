@@ -141,6 +141,7 @@ struct ToolDefinitionDTO: Codable, Equatable, Sendable {
 struct ClientToolsUpdatedEvent: RealtimeEvent {
     static let eventType = RealtimeEventType.clientToolsUpdated
 
+    let tools_enabled: Bool
     let use_server_tools: Bool
     let tools: [ToolDefinitionDTO]
 }

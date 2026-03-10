@@ -18,6 +18,7 @@ struct InferenceRequest: Equatable, Sendable {
     var languageCode: String?
     var voiceGenderHint: TTSVoiceGender?
     var globalSystemPrompt: String?
+    var tools: [ToolDefinitionDTO]
 
     init(
         session: SessionState,
@@ -31,7 +32,8 @@ struct InferenceRequest: Equatable, Sendable {
         promptMode: PromptMode = .text,
         languageCode: String? = nil,
         voiceGenderHint: TTSVoiceGender? = nil,
-        globalSystemPrompt: String? = nil
+        globalSystemPrompt: String? = nil,
+        tools: [ToolDefinitionDTO] = []
     ) {
         self.session = session
         self.conversationId = conversationId
@@ -45,6 +47,7 @@ struct InferenceRequest: Equatable, Sendable {
         self.languageCode = languageCode
         self.voiceGenderHint = voiceGenderHint
         self.globalSystemPrompt = globalSystemPrompt
+        self.tools = tools
     }
 }
 

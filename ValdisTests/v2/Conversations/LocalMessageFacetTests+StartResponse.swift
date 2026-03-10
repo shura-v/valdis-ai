@@ -93,6 +93,217 @@ extension LocalMessageFacetTests {
         XCTAssertTrue(states.contains { $0.state == .streaming })
     }
 
+    func testStartResponseMergesRealtimeClientAndLocalToolsInFacet() async throws {
+        let storage = try Valdis.Storage.makeInMemoryTestStorage()
+        let conversationRepo = storage.conversations
+        let messageRepo = storage.messages
+        let eventEmitter = TestEventEmitter()
+        let runner = InferenceRunnerStub()
+        let runtimeStore = ConversationRuntimeStore()
+        let provider = makeProviderSnapshot()
+        let session = makeSessionState(provider: provider)
+        let defaults = UserDefaultsService(suiteName: "LocalMessageFacetTests.tools.\(UUID().uuidString)")
+        defaults.set(true, forKey: .useTools)
+        defaults.set(["location"], forKey: .enabledLocalTools)
+
+        let facet = LocalMessageFacet(
+            conversationRepo: conversationRepo,
+            messageRepo: messageRepo,
+            inferenceRunner: runner,
+            eventEmitter: eventEmitter,
+            runtimeStore: runtimeStore,
+            dateProvider: DateProvider(now: { localFacetFixedDate }),
+            inferenceSessions: makeInferenceSessionsStub(session: session),
+            defaults: defaults
+        )
+
+        let conversationID = UUID()
+        let messageID = UUID()
+        let ingestRequest = LocalMessageRequest(
+            session: session,
+            conversationID: conversationID,
+            items: [.init(text: "Hello", id: messageID)],
+            model: nil,
+            params: nil,
+            source: .realtime
+        )
+        try await facet.ingest(ingestRequest)
+
+        let clientTool = ToolDefinitionDTO(
+            id: "weather",
+            name: "weather",
+            display_name: "Weather",
+            description: "Returns the current weather.",
+            input_schema: .object([
+                "type": .string("object"),
+                "properties": .object([:]),
+                "additionalProperties": .bool(false)
+            ]),
+            enabled: true
+        )
+        let startRequest = LocalMessageRequest(
+            session: session,
+            conversationID: conversationID,
+            items: [],
+            model: "llama",
+            params: nil,
+            source: .realtime,
+            replyTo: messageID,
+            requestID: UUID(),
+            responseID: UUID(),
+            toolsEnabled: true,
+            tools: [clientTool],
+            useServerTools: true
+        )
+
+        try await facet.startResponse(startRequest)
+
+        let recorded = await runner.recordedRequests()
+        XCTAssertEqual(recorded.count, 1)
+        XCTAssertEqual(Set(recorded[0].tools.map(\.name)), Set(["weather", "location"]))
+    }
+
+    func testStartResponseSuppressesOnlyServerToolsWhenHostToolsDisabled() async throws {
+        let storage = try Valdis.Storage.makeInMemoryTestStorage()
+        let conversationRepo = storage.conversations
+        let messageRepo = storage.messages
+        let eventEmitter = TestEventEmitter()
+        let runner = InferenceRunnerStub()
+        let runtimeStore = ConversationRuntimeStore()
+        let provider = makeProviderSnapshot()
+        let session = makeSessionState(provider: provider)
+        let defaults = UserDefaultsService(suiteName: "LocalMessageFacetTests.hostToolsDisabled.\(UUID().uuidString)")
+        defaults.set(false, forKey: .useTools)
+        defaults.set(["location"], forKey: .enabledLocalTools)
+
+        let facet = LocalMessageFacet(
+            conversationRepo: conversationRepo,
+            messageRepo: messageRepo,
+            inferenceRunner: runner,
+            eventEmitter: eventEmitter,
+            runtimeStore: runtimeStore,
+            dateProvider: DateProvider(now: { localFacetFixedDate }),
+            inferenceSessions: makeInferenceSessionsStub(session: session),
+            defaults: defaults
+        )
+
+        let conversationID = UUID()
+        let messageID = UUID()
+        let ingestRequest = LocalMessageRequest(
+            session: session,
+            conversationID: conversationID,
+            items: [.init(text: "Hello", id: messageID)],
+            model: nil,
+            params: nil,
+            source: .realtime
+        )
+        try await facet.ingest(ingestRequest)
+
+        let clientTool = ToolDefinitionDTO(
+            id: "weather",
+            name: "weather",
+            display_name: "Weather",
+            description: "Returns the current weather.",
+            input_schema: .object([
+                "type": .string("object"),
+                "properties": .object([:]),
+                "additionalProperties": .bool(false)
+            ]),
+            enabled: true
+        )
+        let startRequest = LocalMessageRequest(
+            session: session,
+            conversationID: conversationID,
+            items: [],
+            model: "llama",
+            params: nil,
+            source: .realtime,
+            replyTo: messageID,
+            requestID: UUID(),
+            responseID: UUID(),
+            toolsEnabled: true,
+            tools: [clientTool],
+            useServerTools: true
+        )
+
+        try await facet.startResponse(startRequest)
+
+        let recorded = await runner.recordedRequests()
+        XCTAssertEqual(recorded.count, 1)
+        XCTAssertEqual(recorded[0].tools, [clientTool])
+    }
+
+    func testStartResponseClearsStatefulSessionWhenToolCatalogChanges() async throws {
+        final class DummyStatefulSession: StatefulSession, @unchecked Sendable {}
+
+        let storage = try Valdis.Storage.makeInMemoryTestStorage()
+        let conversationRepo = storage.conversations
+        let messageRepo = storage.messages
+        let eventEmitter = TestEventEmitter()
+        let runner = InferenceRunnerStub()
+        let runtimeStore = ConversationRuntimeStore()
+        let provider = makeProviderSnapshot()
+        let session = makeSessionState(provider: provider)
+        let defaults = UserDefaultsService(suiteName: "LocalMessageFacetTests.toolRefresh.\(UUID().uuidString)")
+        defaults.set(true, forKey: .useTools)
+        defaults.set(["location"], forKey: .enabledLocalTools)
+
+        let facet = LocalMessageFacet(
+            conversationRepo: conversationRepo,
+            messageRepo: messageRepo,
+            inferenceRunner: runner,
+            eventEmitter: eventEmitter,
+            runtimeStore: runtimeStore,
+            dateProvider: DateProvider(now: { localFacetFixedDate }),
+            inferenceSessions: makeInferenceSessionsStub(session: session),
+            defaults: defaults
+        )
+
+        let conversationID = UUID()
+        let messageID = UUID()
+        let ingestRequest = LocalMessageRequest(
+            session: session,
+            conversationID: conversationID,
+            items: [.init(text: "Hello", id: messageID)],
+            model: nil,
+            params: nil,
+            source: .ui
+        )
+        try await facet.ingest(ingestRequest)
+
+        let firstRequest = LocalMessageRequest(
+            session: session,
+            conversationID: conversationID,
+            items: [],
+            model: "llama",
+            params: nil,
+            source: .ui,
+            replyTo: messageID,
+            requestID: UUID(),
+            responseID: UUID()
+        )
+        try await facet.startResponse(firstRequest)
+
+        await runtimeStore.setConversationSession(DummyStatefulSession(), for: conversationID)
+        defaults.set([], forKey: .enabledLocalTools)
+
+        let secondRequest = LocalMessageRequest(
+            session: session,
+            conversationID: conversationID,
+            items: [],
+            model: "llama",
+            params: nil,
+            source: .ui,
+            replyTo: messageID,
+            requestID: UUID(),
+            responseID: UUID()
+        )
+        try await facet.startResponse(secondRequest)
+
+        let statefulSession = await runtimeStore.existingConversationSession(for: conversationID)
+        XCTAssertNil(statefulSession)
+    }
+
 
     func testStartResponseCompletesWithoutDisconnectHooks() async throws {
         let storage = try Valdis.Storage.makeInMemoryTestStorage()

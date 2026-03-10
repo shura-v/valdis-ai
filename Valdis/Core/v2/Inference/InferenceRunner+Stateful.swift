@@ -107,7 +107,8 @@ extension InferenceRunner {
                 try await session.ensureStatefulSession(
                     conversationID: request.conversationId,
                     instructions: instructions,
-                    history: statefulPrompt.transcriptHistory
+                    history: statefulPrompt.transcriptHistory,
+                    tools: request.tools
                 )
             }
             self.logger.debug(

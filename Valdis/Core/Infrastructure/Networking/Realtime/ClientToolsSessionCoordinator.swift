@@ -21,6 +21,7 @@ actor ClientToolsSessionCoordinator {
         guard observationTasks.isEmpty else { return }
         observationTasks = [
             Task { await observeSessionState() },
+            Task { await observeUseTools() },
             Task { await observeEnabledLocalTools() },
             Task { await observeUseServerTools() }
         ]
@@ -38,6 +39,14 @@ actor ClientToolsSessionCoordinator {
             guard Task.isCancelled == false else { break }
             guard state.provider?.kind == .serverBacked, state.phase == .connected else { continue }
             await sendCurrentSnapshot(reason: "session_connected")
+        }
+    }
+
+    private func observeUseTools() async {
+        let values = defaults.observeBool(.useTools)
+        for await _ in values {
+            guard Task.isCancelled == false else { break }
+            await sendCurrentSnapshot(reason: "use_tools_changed")
         }
     }
 
@@ -66,15 +75,17 @@ actor ClientToolsSessionCoordinator {
         }
 
         do {
+            let useTools = defaults.getBool(.useTools) ?? true
             let enabledLocalTools = defaults.getStringArray(.enabledLocalTools) ?? []
             let useServerTools = defaults.getBool(.useServerTools) ?? false
-            let tools = ToolDefinitionCatalog.snapshot(enabledToolIDs: enabledLocalTools)
+            let tools = useTools ? ToolDefinitionCatalog.snapshot(enabledToolIDs: enabledLocalTools) : []
 
             try await capabilitySessions.withLlmSession { session, state in
                 guard state.provider?.kind == .serverBacked, state.phase == .connected else { return }
                 guard let transport = await session.transportConnection() else { return }
 
                 let event = ClientToolsUpdatedEvent(
+                    tools_enabled: useTools,
                     use_server_tools: useServerTools,
                     tools: tools
                 )
@@ -90,6 +101,7 @@ actor ClientToolsSessionCoordinator {
                         "reason": .string(reason),
                         "toolCount": .stringConvertible(tools.count),
                         "enabledToolCount": .stringConvertible(tools.filter(\.enabled).count),
+                        "toolsEnabled": .stringConvertible(useTools),
                         "useServerTools": .stringConvertible(useServerTools)
                     ]
                 )

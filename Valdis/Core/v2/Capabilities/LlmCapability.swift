@@ -57,6 +57,7 @@ struct LlmInferenceRequest: Equatable, Sendable {
     var languageCode: String?
     var voiceGenderHint: TTSVoiceGender?
     var globalSystemPrompt: String?
+    var tools: [ToolDefinitionDTO]
 
     init(
         conversationID: UUID,
@@ -70,7 +71,8 @@ struct LlmInferenceRequest: Equatable, Sendable {
         promptMode: PromptMode = .text,
         languageCode: String? = nil,
         voiceGenderHint: TTSVoiceGender? = nil,
-        globalSystemPrompt: String? = nil
+        globalSystemPrompt: String? = nil,
+        tools: [ToolDefinitionDTO] = []
     ) {
         self.conversationID = conversationID
         self.responseID = responseID
@@ -84,6 +86,7 @@ struct LlmInferenceRequest: Equatable, Sendable {
         self.languageCode = languageCode
         self.voiceGenderHint = voiceGenderHint
         self.globalSystemPrompt = globalSystemPrompt
+        self.tools = tools
     }
 }
 
@@ -181,7 +184,8 @@ protocol StatefulLlmCapability: LlmCapability {
     func ensureSession(
         conversationID: UUID,
         instructions: [String],
-        history: [PromptChunk]
+        history: [PromptChunk],
+        tools: [ToolDefinitionDTO]
     ) async throws
     /// Send a single user turn to the active stateful session.
     func sendTurn(

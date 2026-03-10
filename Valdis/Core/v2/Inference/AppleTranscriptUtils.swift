@@ -58,7 +58,8 @@ struct AppleTranscriptUtils {
     func transcript(
         systemPrompts: [PromptChunk],
         history: [PromptChunk],
-        dropLastHistoryEntry: Bool
+        dropLastHistoryEntry: Bool,
+        tools: [ToolDefinitionDTO] = []
     ) -> Transcript? {
         let historyEntries = makeHistoryEntries(
             from: history,
@@ -67,7 +68,10 @@ struct AppleTranscriptUtils {
         let instructionEntries = systemPrompts.compactMap { prompt in
             makeEntry(role: "instructions", text: prompt.content, includeOptions: false)
         }
-        let entries = instructionEntries + historyEntries
+        let shouldAddEmptyInstructionsEntry = instructionEntries.isEmpty && tools.contains(where: \.enabled)
+        let entries = (shouldAddEmptyInstructionsEntry
+            ? [makeEntry(role: "instructions", text: "", includeOptions: false)]
+            : instructionEntries) + historyEntries
         let json: [String: Any] = [
             "version": 1,
             "type": "FoundationModels.Transcript",
@@ -80,7 +84,23 @@ struct AppleTranscriptUtils {
         }
         do {
             let data = try JSONSerialization.data(withJSONObject: json)
-            return try JSONDecoder().decode(Transcript.self, from: data)
+            var transcript = try JSONDecoder().decode(Transcript.self, from: data)
+            let toolDefinitions = try makeToolDefinitions(from: tools)
+            if toolDefinitions.isEmpty == false {
+                for index in transcript.indices {
+                    guard case let .instructions(entry) = transcript[index] else {
+                        continue
+                    }
+                    transcript[index] = .instructions(
+                        Transcript.Instructions(
+                            id: entry.id,
+                            segments: entry.segments,
+                            toolDefinitions: toolDefinitions
+                        )
+                    )
+                }
+            }
+            return transcript
         } catch {
             return nil
         }
@@ -124,5 +144,186 @@ struct AppleTranscriptUtils {
             entry["options"] = [String: Any]()
         }
         return entry
+    }
+
+    func makeToolDefinitions(from tools: [ToolDefinitionDTO]) throws -> [Transcript.ToolDefinition] {
+        try tools
+            .filter(\.enabled)
+            .map(makeToolDefinition(from:))
+    }
+
+    func makeToolDefinition(from tool: ToolDefinitionDTO) throws -> Transcript.ToolDefinition {
+        let schema = try GenerationSchema(
+            root: dynamicSchema(
+                from: tool.input_schema,
+                name: tool.name,
+                fallbackDescription: tool.description
+            ),
+            dependencies: []
+        )
+        return Transcript.ToolDefinition(
+            name: tool.name,
+            description: tool.description,
+            parameters: schema
+        )
+    }
+
+    func dynamicSchema(
+        from value: JSONValue,
+        name: String,
+        fallbackDescription: String? = nil
+    ) -> DynamicGenerationSchema {
+        switch value {
+        case let .object(object):
+            let description = object.stringValue(for: "description") ?? fallbackDescription
+
+            if let anyOf = object.arrayValue(for: "anyOf") {
+                return DynamicGenerationSchema(
+                    name: name,
+                    description: description,
+                    anyOf: anyOf.enumerated().map { index, item in
+                        dynamicSchema(
+                            from: item,
+                            name: "\(name)_choice_\(index)",
+                            fallbackDescription: description
+                        )
+                    }
+                )
+            }
+
+            let typeNames = object.typeNames
+            if typeNames.contains("object") || object["properties"] != nil {
+                let required = Set(object.stringArrayValue(for: "required") ?? [])
+                let propertiesObject = object.objectValue(for: "properties") ?? [:]
+                let properties: [DynamicGenerationSchema.Property] = propertiesObject.keys.sorted().map { key in
+                    let property = propertiesObject[key] ?? .object([:])
+                    return DynamicGenerationSchema.Property(
+                        name: key,
+                        description: property.objectDescription,
+                        schema: dynamicSchema(from: property, name: key),
+                        isOptional: required.contains(key) == false
+                    )
+                }
+                return DynamicGenerationSchema(
+                    name: name,
+                    description: description,
+                    properties: properties
+                )
+            }
+
+            if typeNames.contains("array") {
+                let itemValue = object["items"] ?? .object(["type": .string("string")])
+                return DynamicGenerationSchema(
+                    arrayOf: dynamicSchema(
+                        from: itemValue,
+                        name: "\(name)_item"
+                    ),
+                    minimumElements: object.intValue(for: "minItems"),
+                    maximumElements: object.intValue(for: "maxItems")
+                )
+            }
+
+            if typeNames.contains("string"),
+               let choices = object.stringArrayValue(for: "enum") {
+                return DynamicGenerationSchema(
+                    name: name,
+                    description: description,
+                    anyOf: choices
+                )
+            }
+
+            if typeNames.contains("integer") {
+                return DynamicGenerationSchema(type: Int.self)
+            }
+            if typeNames.contains("number") {
+                return DynamicGenerationSchema(type: Double.self)
+            }
+            if typeNames.contains("boolean") {
+                return DynamicGenerationSchema(type: Bool.self)
+            }
+            return DynamicGenerationSchema(type: String.self)
+
+        case .array:
+            return DynamicGenerationSchema(
+                arrayOf: DynamicGenerationSchema(type: String.self)
+            )
+
+        case .string:
+            return DynamicGenerationSchema(type: String.self)
+        case .number:
+            return DynamicGenerationSchema(type: Double.self)
+        case .bool:
+            return DynamicGenerationSchema(type: Bool.self)
+        case .null:
+            return DynamicGenerationSchema(type: String.self)
+        }
+    }
+}
+
+private extension Dictionary where Key == String, Value == JSONValue {
+    func stringValue(for key: String) -> String? {
+        guard case let .string(value)? = self[key] else {
+            return nil
+        }
+        return value
+    }
+
+    func arrayValue(for key: String) -> [JSONValue]? {
+        guard case let .array(value)? = self[key] else {
+            return nil
+        }
+        return value
+    }
+
+    func objectValue(for key: String) -> [String: JSONValue]? {
+        guard case let .object(value)? = self[key] else {
+            return nil
+        }
+        return value
+    }
+
+    func stringArrayValue(for key: String) -> [String]? {
+        guard let values = arrayValue(for: key) else {
+            return nil
+        }
+        return values.compactMap {
+            guard case let .string(value) = $0 else {
+                return nil
+            }
+            return value
+        }
+    }
+
+    func intValue(for key: String) -> Int? {
+        guard case let .number(value)? = self[key] else {
+            return nil
+        }
+        return Int(exactly: value)
+    }
+
+    var typeNames: [String] {
+        switch self["type"] {
+        case let .string(value):
+            return [value]
+        case let .array(values):
+            return values.compactMap {
+                guard case let .string(value) = $0 else {
+                    return nil
+                }
+                return value
+            }
+        default:
+            return []
+        }
+    }
+}
+
+private extension JSONValue {
+    var objectDescription: String? {
+        guard case let .object(value) = self,
+              case let .string(description)? = value["description"] else {
+            return nil
+        }
+        return description
     }
 }

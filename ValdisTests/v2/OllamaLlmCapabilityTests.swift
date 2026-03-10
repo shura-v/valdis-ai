@@ -63,6 +63,12 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             label: "Test Ollama",
             baseURL: "http://localhost"
         )
+        let tagsPayload = """
+        {"models":[{"name":"llama"}]}
+        """.data(using: .utf8)!
+        let showPayload = """
+        {"capabilities":["completion","tools"]}
+        """.data(using: .utf8)!
         let responsePayload = """
         {"message":{"content":"Hello world"},"eval_count":2}
         """.data(using: .utf8)!
@@ -106,24 +112,34 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             snapshot: snapshot,
             networkClient: .init(
                 data: { request in
-                    XCTAssertEqual(request.url?.path, "/api/chat")
-                    XCTAssertEqual(request.httpMethod, "POST")
-                    let body = try XCTUnwrap(request.httpBody)
-                    let payload = try JSONDecoder().decode(TestChatRequest.self, from: body)
-                    XCTAssertEqual(payload.model, "llama")
-                    XCTAssertEqual(payload.messages.count, envelope.systemPrompts.count + envelope.history.count)
-                    XCTAssertEqual(payload.messages.first?.role, "system")
-                    XCTAssertEqual(payload.messages.first?.content, "GLOBAL_PROMPT")
-                    XCTAssertFalse(payload.stream)
-                    XCTAssertEqual(payload.options?.num_keep, 128)
-                    XCTAssertEqual(payload.options?.num_predict, 1_000)
                     let response = HTTPURLResponse(
                         url: request.url!,
                         statusCode: 200,
                         httpVersion: nil,
                         headerFields: nil
                     )!
-                    return (responsePayload, response)
+                    switch request.url?.path {
+                    case "/api/tags":
+                        return (tagsPayload, response)
+                    case "/api/show":
+                        return (showPayload, response)
+                    case "/api/chat":
+                        XCTAssertEqual(request.httpMethod, "POST")
+                        let body = try XCTUnwrap(request.httpBody)
+                        let payload = try JSONDecoder().decode(TestChatRequest.self, from: body)
+                        XCTAssertEqual(payload.model, "llama")
+                        XCTAssertEqual(payload.messages.count, envelope.systemPrompts.count + envelope.history.count)
+                        XCTAssertEqual(payload.messages.first?.role, "system")
+                        XCTAssertEqual(payload.messages.first?.content, "GLOBAL_PROMPT")
+                        XCTAssertNil(payload.tools)
+                        XCTAssertFalse(payload.stream)
+                        XCTAssertEqual(payload.options?.num_keep, 128)
+                        XCTAssertEqual(payload.options?.num_predict, 1_000)
+                        return (responsePayload, response)
+                    default:
+                        XCTFail("Unexpected path \(String(describing: request.url?.path))")
+                        return (responsePayload, response)
+                    }
                 },
                 stream: { request in
                     XCTFail("Stream should not be requested for chat completions \(String(describing: request.url))")
@@ -143,6 +159,8 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             uuidProvider: { UUID(uuidString: "00000000-0000-0000-0000-000000000042")! }
         )
 
+        _ = try await capability.listModels(LlmModelListRequest(requestID: UUID()))
+
         let responseID = UUID()
         let messageID = UUID()
         let request = LlmInferenceRequest(
@@ -153,7 +171,31 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             modelID: "llama",
             params: LLMParams(maxPromptTokens: 32_768),
             history: history,
-            promptEnvelope: envelope
+            promptEnvelope: envelope,
+            tools: [
+                ToolDefinitionDTO(
+                    id: "location",
+                    name: "location",
+                    display_name: "Location",
+                    description: "Returns the user's current location.",
+                    input_schema: .object([
+                        "type": .string("object"),
+                        "properties": .object([:]),
+                        "additionalProperties": .bool(false)
+                    ]),
+                    enabled: true
+                ),
+                ToolDefinitionDTO(
+                    id: "disabled",
+                    name: "disabled_tool",
+                    display_name: "Disabled",
+                    description: "Should not be sent.",
+                    input_schema: .object([
+                        "type": .string("object")
+                    ]),
+                    enabled: false
+                )
+            ]
         )
 
         let result = try await capability.createResponse(request)
@@ -167,6 +209,107 @@ final class OllamaLlmCapabilityTests: XCTestCase {
         XCTAssertEqual(message.text, "Hello world")
         XCTAssertEqual(completion.conversationID, conversationID)
         XCTAssertEqual(completion.responseID, responseID)
+    }
+
+    func testCreateResponseOmitsToolsForModelWithoutToolCapability() async throws {
+        let snapshot = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .ollama,
+            label: "Test Ollama",
+            baseURL: "http://localhost"
+        )
+        let tagsPayload = """
+        {"models":[{"name":"llama"}]}
+        """.data(using: .utf8)!
+        let showPayload = """
+        {"capabilities":["completion"]}
+        """.data(using: .utf8)!
+        let responsePayload = """
+        {"message":{"content":"Hello world"},"eval_count":2}
+        """.data(using: .utf8)!
+
+        let capability = OllamaLlmCapability(
+            snapshot: snapshot,
+            networkClient: .init(
+                data: { request in
+                    let response = HTTPURLResponse(
+                        url: request.url!,
+                        statusCode: 200,
+                        httpVersion: nil,
+                        headerFields: nil
+                    )!
+                    switch request.url?.path {
+                    case "/api/tags":
+                        return (tagsPayload, response)
+                    case "/api/show":
+                        return (showPayload, response)
+                    case "/api/chat":
+                        let body = try XCTUnwrap(request.httpBody)
+                        let payload = try JSONDecoder().decode(TestChatRequest.self, from: body)
+                        XCTAssertNil(payload.tools)
+                        return (responsePayload, response)
+                    default:
+                        XCTFail("Unexpected path \(String(describing: request.url?.path))")
+                        return (responsePayload, response)
+                    }
+                },
+                stream: { request in
+                    XCTFail("Stream should not be requested for chat completions \(String(describing: request.url))")
+                    let response = HTTPURLResponse(
+                        url: request.url ?? URL(string: "http://localhost")!,
+                        statusCode: 500,
+                        httpVersion: nil,
+                        headerFields: nil
+                    )!
+                    let stream = AsyncThrowingStream<Data, Error> { continuation in
+                        continuation.finish()
+                    }
+                    return (stream, response)
+                }
+            ),
+            dateProvider: { Date(timeIntervalSince1970: 0) },
+            uuidProvider: { UUID(uuidString: "00000000-0000-0000-0000-000000000042")! }
+        )
+
+        _ = try await capability.listModels(LlmModelListRequest(requestID: UUID()))
+
+        let request = LlmInferenceRequest(
+            conversationID: UUID(),
+            responseID: UUID(),
+            requestID: UUID(),
+            replyToMessageID: UUID(),
+            modelID: "llama",
+            params: nil,
+            history: [],
+            promptEnvelope: PromptEnvelope(
+                mode: .text,
+                language: .appPreferred,
+                systemPrompts: [PromptChunk(role: .system, content: "GLOBAL_PROMPT")],
+                history: [PromptChunk(role: .user, content: "Hi")],
+                numKeepTokens: nil
+            ),
+            tools: [
+                ToolDefinitionDTO(
+                    id: "location",
+                    name: "location",
+                    display_name: "Location",
+                    description: "Returns the user's current location.",
+                    input_schema: .object([
+                        "type": .string("object"),
+                        "properties": .object([:]),
+                        "additionalProperties": .bool(false)
+                    ]),
+                    enabled: true
+                )
+            ]
+        )
+
+        let result = try await capability.createResponse(request)
+        guard case .completed = result else {
+            XCTFail("Expected completed result, got \(result)")
+            return
+        }
     }
 
     func testCreateResponseFailsForEmptyAssistantContentWithoutImages() async throws {
@@ -621,6 +764,17 @@ final class OllamaLlmCapabilityTests: XCTestCase {
 }
 
 private struct TestChatRequest: Decodable {
+    struct Tool: Decodable {
+        struct Function: Decodable {
+            let name: String
+            let description: String
+            let parameters: JSONValue
+        }
+
+        let type: String
+        let function: Function
+    }
+
     struct Message: Decodable {
         let role: String
         let content: String
@@ -633,6 +787,7 @@ private struct TestChatRequest: Decodable {
 
     let model: String
     let messages: [Message]
+    let tools: [Tool]?
     let stream: Bool
     let options: Options?
 }

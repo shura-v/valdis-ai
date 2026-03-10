@@ -283,9 +283,9 @@ private extension AnthropicLlmCapability {
             )
             throw error
         }
-        let parameter = promptBuilder.makeParameter(
-            envelope: promptEnvelope,
-            model: request.modelID,
+        let parameter = makeMessageParameter(
+            request: request,
+            promptEnvelope: promptEnvelope,
             maxTokens: maxTokens,
             temperature: temperature,
             imageSourcesByAttachmentID: imageSourcesByAttachmentID
@@ -382,6 +382,23 @@ private extension AnthropicLlmCapability {
 
     func sanitizedTemperature(from params: LLMParams?) -> Double {
         return (params ?? LLMParams()).sanitizedTemperature()
+    }
+
+    func makeMessageParameter(
+        request: LlmInferenceRequest,
+        promptEnvelope: PromptEnvelope,
+        maxTokens: Int,
+        temperature: Double,
+        imageSourcesByAttachmentID: [UUID: MessageParameter.Message.Content.ImageSource] = [:]
+    ) -> MessageParameter {
+        promptBuilder.makeParameter(
+            envelope: promptEnvelope,
+            model: request.modelID,
+            maxTokens: maxTokens,
+            temperature: temperature,
+            imageSourcesByAttachmentID: imageSourcesByAttachmentID,
+            tools: nil
+        )
     }
 
     func describeAnthropicError(_ error: Error) -> String {
@@ -560,6 +577,146 @@ private extension AnthropicLlmCapability {
         }
         return errorResponse.error.message
     }
+
+    func anthropicTools(from definitions: [ToolDefinitionDTO]) -> [MessageParameter.Tool]? {
+        let tools = definitions
+            .filter(\.enabled)
+            .compactMap(anthropicTool(from:))
+        return tools.isEmpty ? nil : tools
+    }
+
+    func anthropicTool(from definition: ToolDefinitionDTO) -> MessageParameter.Tool? {
+        MessageParameter.Tool(
+            name: definition.name,
+            description: definition.description,
+            inputSchema: anthropicJSONSchema(from: definition.input_schema)
+        )
+    }
+
+    func anthropicJSONSchema(from value: JSONValue) -> MessageParameter.Tool.JSONSchema? {
+        switch value {
+        case .object(let dictionary):
+            let properties = dictionary["properties"].flatMap(anthropicProperties(from:))
+            let required = dictionary["required"].flatMap(stringArray(from:))
+            let pattern = dictionary["pattern"]?.stringValue
+            let const = dictionary["const"]?.stringValue
+            let enumValues = dictionary["enum"].flatMap(stringArray(from:))
+            let multipleOf = dictionary["multipleOf"].flatMap(intValue(from:))
+            let minimum = dictionary["minimum"].flatMap(intValue(from:))
+            let maximum = dictionary["maximum"].flatMap(intValue(from:))
+            guard let type = anthropicJSONType(from: dictionary["type"]) else { return nil }
+            return .init(
+                type: type,
+                properties: properties,
+                required: required,
+                pattern: pattern,
+                const: const,
+                enumValues: enumValues,
+                multipleOf: multipleOf,
+                minimum: minimum,
+                maximum: maximum
+            )
+
+        default:
+            return nil
+        }
+    }
+
+    func anthropicProperties(
+        from value: JSONValue
+    ) -> [String: MessageParameter.Tool.JSONSchema.Property]? {
+        guard case .object(let dictionary) = value else { return nil }
+        var properties: [String: MessageParameter.Tool.JSONSchema.Property] = [:]
+        properties.reserveCapacity(dictionary.count)
+        for (key, propertyValue) in dictionary {
+            guard let property = anthropicProperty(from: propertyValue) else { return nil }
+            properties[key] = property
+        }
+        return properties
+    }
+
+    func anthropicProperty(
+        from value: JSONValue
+    ) -> MessageParameter.Tool.JSONSchema.Property? {
+        guard case .object(let dictionary) = value,
+              let type = anthropicJSONType(from: dictionary["type"]) else {
+            return nil
+        }
+        return .init(
+            type: type,
+            description: dictionary["description"]?.stringValue,
+            format: dictionary["format"]?.stringValue,
+            items: dictionary["items"].flatMap(anthropicItems(from:)),
+            required: dictionary["required"].flatMap(stringArray(from:)),
+            pattern: dictionary["pattern"]?.stringValue,
+            const: dictionary["const"]?.stringValue,
+            enumValues: dictionary["enum"].flatMap(stringArray(from:)),
+            multipleOf: dictionary["multipleOf"].flatMap(intValue(from:)),
+            minimum: dictionary["minimum"]?.doubleValue,
+            maximum: dictionary["maximum"]?.doubleValue,
+            minItems: dictionary["minItems"].flatMap(intValue(from:)),
+            maxItems: dictionary["maxItems"].flatMap(intValue(from:)),
+            uniqueItems: dictionary["uniqueItems"]?.boolValue
+        )
+    }
+
+    func anthropicItems(
+        from value: JSONValue
+    ) -> MessageParameter.Tool.JSONSchema.Items? {
+        guard case .object(let dictionary) = value,
+              let type = anthropicJSONType(from: dictionary["type"]) else {
+            return nil
+        }
+        return .init(
+            type: type,
+            properties: dictionary["properties"].flatMap(anthropicProperties(from:)),
+            pattern: dictionary["pattern"]?.stringValue,
+            const: dictionary["const"]?.stringValue,
+            enumValues: dictionary["enum"].flatMap(stringArray(from:)),
+            multipleOf: dictionary["multipleOf"].flatMap(intValue(from:)),
+            minimum: dictionary["minimum"]?.doubleValue,
+            maximum: dictionary["maximum"]?.doubleValue,
+            minItems: dictionary["minItems"].flatMap(intValue(from:)),
+            maxItems: dictionary["maxItems"].flatMap(intValue(from:)),
+            uniqueItems: dictionary["uniqueItems"]?.boolValue
+        )
+    }
+
+    func anthropicJSONType(from value: JSONValue?) -> MessageParameter.Tool.JSONSchema.JSONType? {
+        guard let rawValue = value?.stringValue else { return nil }
+        return .init(rawValue: rawValue)
+    }
+
+    func stringArray(from value: JSONValue) -> [String]? {
+        guard case .array(let values) = value else { return nil }
+        return values.compactMap(\.stringValue)
+    }
+
+    func intValue(from value: JSONValue) -> Int? {
+        guard let double = value.doubleValue else { return nil }
+        return Int(exactly: double)
+    }
+}
+
+extension AnthropicLlmCapability {
+    func makeMessageParameterPayload(
+        request: LlmInferenceRequest,
+        promptEnvelope: PromptEnvelope,
+        maxTokens: Int,
+        temperature: Double,
+        imageSourcesByAttachmentID: [UUID: MessageParameter.Message.Content.ImageSource] = [:]
+    ) throws -> JSONValue {
+        let parameter = promptBuilder.makeParameter(
+            envelope: promptEnvelope,
+            model: request.modelID,
+            maxTokens: maxTokens,
+            temperature: temperature,
+            imageSourcesByAttachmentID: imageSourcesByAttachmentID,
+            tools: nil
+        )
+        let data = try JSONEncoder().encode(parameter)
+        return try JSONValue(data: data, decoder: JSONDecoder())
+    }
 }
 
 private struct AnthropicModelsResponse: Decodable, Sendable {
@@ -595,7 +752,8 @@ private struct AnthropicPromptBuilder: LlmPromptBuilder {
         model: String,
         maxTokens: Int,
         temperature: Double,
-        imageSourcesByAttachmentID: [UUID: MessageParameter.Message.Content.ImageSource] = [:]
+        imageSourcesByAttachmentID: [UUID: MessageParameter.Message.Content.ImageSource] = [:],
+        tools: [MessageParameter.Tool]? = nil
     ) -> MessageParameter {
         let components = buildComponents(envelope: envelope)
         var apiMessages: [MessageParameter.Message] = []
@@ -633,7 +791,8 @@ private struct AnthropicPromptBuilder: LlmPromptBuilder {
             messages: apiMessages,
             maxTokens: maxTokens,
             system: components.system,
-            temperature: temperature
+            temperature: temperature,
+            tools: tools
         )
     }
 
@@ -669,5 +828,22 @@ private struct AnthropicPromptBuilder: LlmPromptBuilder {
             : .text(systemSegments.joined(separator: "\n\n"))
 
         return (messages, system)
+    }
+}
+
+private extension JSONValue {
+    var stringValue: String? {
+        guard case let .string(value) = self else { return nil }
+        return value
+    }
+
+    var doubleValue: Double? {
+        guard case let .number(value) = self else { return nil }
+        return value
+    }
+
+    var boolValue: Bool? {
+        guard case let .bool(value) = self else { return nil }
+        return value
     }
 }

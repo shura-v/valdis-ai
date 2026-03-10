@@ -5,6 +5,7 @@ final class ClientToolsSessionCoordinatorTests: XCTestCase {
     func testConnectedServerBackedSessionSendsClientToolsSnapshot() async throws {
         let transport = RecordingTransportConnection()
         let defaultsStore = DefaultsHarness(
+            useTools: true,
             enabledLocalTools: ["location"],
             useServerTools: true
         )
@@ -32,6 +33,7 @@ final class ClientToolsSessionCoordinatorTests: XCTestCase {
 
         let envelope = try await waitForEnvelope(on: transport, matching: .clientToolsUpdated)
         let event = try XCTUnwrap(envelope.decode(ClientToolsUpdatedEvent.self))
+        XCTAssertTrue(event.tools_enabled)
         XCTAssertTrue(event.use_server_tools)
         XCTAssertEqual(event.tools, [expectedLocationTool(enabled: true)])
 
@@ -41,6 +43,7 @@ final class ClientToolsSessionCoordinatorTests: XCTestCase {
     func testSettingsChangeResendsFullSnapshot() async throws {
         let transport = RecordingTransportConnection()
         let defaultsStore = DefaultsHarness(
+            useTools: true,
             enabledLocalTools: [],
             useServerTools: false
         )
@@ -77,6 +80,7 @@ final class ClientToolsSessionCoordinatorTests: XCTestCase {
         let recordedCommands = await transport.commands()
         let lastEnvelope = try XCTUnwrap(recordedCommands.last?.realtimeEnvelope)
         let event = try XCTUnwrap(lastEnvelope.decode(ClientToolsUpdatedEvent.self))
+        XCTAssertTrue(event.tools_enabled)
         XCTAssertEqual(event.tools, [expectedLocationTool(enabled: true)])
         XCTAssertFalse(event.use_server_tools)
 
@@ -86,6 +90,7 @@ final class ClientToolsSessionCoordinatorTests: XCTestCase {
     func testDisabledLocalToolStillAppearsInSnapshot() async throws {
         let transport = RecordingTransportConnection()
         let defaultsStore = DefaultsHarness(
+            useTools: true,
             enabledLocalTools: [],
             useServerTools: false
         )
@@ -113,7 +118,46 @@ final class ClientToolsSessionCoordinatorTests: XCTestCase {
 
         let envelope = try await waitForEnvelope(on: transport, matching: .clientToolsUpdated)
         let event = try XCTUnwrap(envelope.decode(ClientToolsUpdatedEvent.self))
+        XCTAssertTrue(event.tools_enabled)
         XCTAssertEqual(event.tools, [expectedLocationTool(enabled: false)])
+
+        await coordinator.stop()
+    }
+
+    func testToolsDisabledSendsEmptySnapshot() async throws {
+        let transport = RecordingTransportConnection()
+        let defaultsStore = DefaultsHarness(
+            useTools: false,
+            enabledLocalTools: ["location"],
+            useServerTools: true
+        )
+        let sessions = CapabilitySessionsHarness(
+            transport: transport,
+            initialState: SessionState(
+                capability: .llm,
+                provider: ProviderSnapshot(
+                    id: UUID(),
+                    capability: .llm,
+                    kind: .serverBacked,
+                    label: "Server",
+                    baseURL: "wss://example.invalid"
+                ),
+                phase: .connected,
+                failure: nil
+            )
+        )
+        let coordinator = ClientToolsSessionCoordinator(
+            capabilitySessions: sessions.client,
+            defaults: defaultsStore.client
+        )
+
+        await coordinator.start()
+
+        let envelope = try await waitForEnvelope(on: transport, matching: .clientToolsUpdated)
+        let event = try XCTUnwrap(envelope.decode(ClientToolsUpdatedEvent.self))
+        XCTAssertFalse(event.tools_enabled)
+        XCTAssertTrue(event.tools.isEmpty)
+        XCTAssertTrue(event.use_server_tools)
 
         await coordinator.stop()
     }
@@ -121,12 +165,15 @@ final class ClientToolsSessionCoordinatorTests: XCTestCase {
 
 private final class DefaultsHarness: @unchecked Sendable {
     private let lock = NSLock()
+    private var useTools: Bool
     private var enabledLocalTools: [String]
     private var useServerTools: Bool
+    private var useToolsContinuations: [UUID: AsyncStream<Bool?>.Continuation] = [:]
     private var enabledLocalToolsContinuations: [UUID: AsyncStream<[String]?>.Continuation] = [:]
     private var useServerToolsContinuations: [UUID: AsyncStream<Bool?>.Continuation] = [:]
 
-    init(enabledLocalTools: [String], useServerTools: Bool) {
+    init(useTools: Bool, enabledLocalTools: [String], useServerTools: Bool) {
+        self.useTools = useTools
         self.enabledLocalTools = enabledLocalTools
         self.useServerTools = useServerTools
     }
@@ -135,6 +182,9 @@ private final class DefaultsHarness: @unchecked Sendable {
         DefaultsClient(
             getBool: { [weak self] key in
                 guard let self else { return nil }
+                if key.rawValue == DefaultsKey<Bool>.useTools.rawValue {
+                    return self.currentUseTools()
+                }
                 guard key.rawValue == DefaultsKey<Bool>.useServerTools.rawValue else { return nil }
                 return self.currentUseServerTools()
             },
@@ -142,6 +192,9 @@ private final class DefaultsHarness: @unchecked Sendable {
             observeBool: { [weak self] key in
                 guard let self else {
                     return AsyncStream { $0.finish() }
+                }
+                if key.rawValue == DefaultsKey<Bool>.useTools.rawValue {
+                    return self.observeUseTools()
                 }
                 guard key.rawValue == DefaultsKey<Bool>.useServerTools.rawValue else {
                     return AsyncStream { continuation in
@@ -197,6 +250,12 @@ private final class DefaultsHarness: @unchecked Sendable {
         return enabledLocalTools
     }
 
+    private func currentUseTools() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return useTools
+    }
+
     private func currentUseServerTools() -> Bool {
         lock.lock()
         defer { lock.unlock() }
@@ -213,6 +272,20 @@ private final class DefaultsHarness: @unchecked Sendable {
             continuation.yield(currentValue)
             continuation.onTermination = { @Sendable _ in
                 self.removeEnabledLocalToolsContinuation(id)
+            }
+        }
+    }
+
+    private func observeUseTools() -> AsyncStream<Bool?> {
+        AsyncStream { continuation in
+            let id = UUID()
+            self.lock.lock()
+            useToolsContinuations[id] = continuation
+            let currentValue = useTools
+            self.lock.unlock()
+            continuation.yield(currentValue)
+            continuation.onTermination = { @Sendable _ in
+                self.removeUseToolsContinuation(id)
             }
         }
     }
@@ -235,6 +308,12 @@ private final class DefaultsHarness: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         enabledLocalToolsContinuations.removeValue(forKey: id)
+    }
+
+    private func removeUseToolsContinuation(_ id: UUID) {
+        lock.lock()
+        defer { lock.unlock() }
+        useToolsContinuations.removeValue(forKey: id)
     }
 
     private func removeUseServerToolsContinuation(_ id: UUID) {

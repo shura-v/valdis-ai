@@ -1,3 +1,9 @@
+## 2026-03-11 02:05 – Tools runtime groundwork and execution-plan follow-up
+- Added the global `Use tools` gate to tools settings, realtime client snapshot propagation, and runtime tool-catalog resolution in the execution path, with `client.tools.updated` now carrying `tools_enabled` plus the effective client snapshot.
+- Moved runtime merge policy out of the websocket helper layer so local and realtime execution paths resolve tools consistently through `LocalMessageFacet`.
+- Tightened the current rollout boundary by keeping provider-facing tool payloads disabled for OpenAI-compatible, Anthropic, and Ollama until tool-call response handling exists, while leaving Apple Foundation wiring in place.
+- Reworked `docs/tasks/tools.md` to describe the honest current phase-4 status and added a concrete follow-up implementation plan around an `InferenceEvent` / richer `LlmInferenceResult` execution stream.
+
 ## 2026-03-10 21:40 – Client tools payload aligned with MCP-style definitions
 - Extended `client.tools.updated` so each tool definition now includes `description`, `input_schema`, and `enabled` alongside `id` / `name` / `display_name`.
 - Changed the local client tools snapshot to publish all known tools with explicit enabled state, so disabling a client-side tool like `location` is sent to the server as an explicit policy choice instead of relying on tool absence.
@@ -18,7 +24,7 @@
 - Fixed the shared multiline settings editor bridge so disabling it now removes focus and stops further text entry in the underlying AppKit/UIKit text views.
 
 ## 2026-03-10 17:03 – Location baseline enabled and settings editor extracted
-- Enabled the initial project baseline for location-aware tools on iPhone: location resource access is on, `UIBackgroundModes` now includes `location`, and `NSLocationWhenInUseUsageDescription` explains nearby-question usage.
+- Enabled the initial project baseline for location-aware tools on iPhone: location resource access is on, `NSLocationAlwaysAndWhenInUseUsageDescription` explains nearby-question usage, and the app keeps only the existing `audio` background mode instead of enabling continuous background location updates.
 - Extracted a reusable `SettingsMultilineTextEditor` from the global system prompt UI so the upcoming `MCP servers` JSON editor can reuse the same settings-style multiline control with configurable height.
 - Clarified `docs/tasks/tools.md` that phase 1 already includes a multiline MCP JSON editor and that permission-gated tools should show explanatory text under their toggle telling the user they still need to confirm system permissions.
 

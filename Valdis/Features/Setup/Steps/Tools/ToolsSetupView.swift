@@ -25,14 +25,28 @@ struct ToolsSetupView: View {
     var body: some View {
         SetupContainerView(title: "Tools") {
             Form {
-                localToolsSection
-                serverToolsSection
-                mcpServersSection
+                useToolsSection
+                if store.useTools {
+                    localToolsSection
+                    serverToolsSection
+                    mcpServersSection
+                }
             }
             .styledForm()
         }
         .task(id: appSettingsSnapshot) {
             await store.send(.appSettingsChanged(appSettingsSnapshot)).finish()
+        }
+    }
+
+    private var useToolsSection: some View {
+        Section {
+            Toggle("Use tools", isOn: useToolsBinding)
+
+            Text("Gives \(AppEnvironment.shared.appName) a few extra hands 🪄")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -127,6 +141,7 @@ struct ToolsSetupView: View {
     private var appSettingsSnapshot: ToolsSettingsFeature.AppSettingsSnapshot {
         appSettingsStore.withState {
             ToolsSettingsFeature.AppSettingsSnapshot(
+                useTools: $0.useTools,
                 enabledLocalTools: $0.enabledLocalTools,
                 useServerTools: $0.useServerTools,
                 mcpServersJSON: $0.mcpServersJSON
@@ -149,6 +164,13 @@ struct ToolsSetupView: View {
         Binding(
             get: { usesServerToolsInCurrentContext },
             set: { store.send(.setUseServerTools($0)) }
+        )
+    }
+
+    private var useToolsBinding: Binding<Bool> {
+        Binding(
+            get: { store.useTools },
+            set: { store.send(.setUseTools($0)) }
         )
     }
 

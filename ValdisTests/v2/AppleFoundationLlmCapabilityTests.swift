@@ -62,7 +62,8 @@ final class AppleFoundationLlmCapabilityTests: XCTestCase {
         try await capability.ensureSession(
             conversationID: conversationID,
             instructions: ["instr"],
-            history: []
+            history: [],
+            tools: []
         )
 
         let responseID = UUID()
@@ -106,7 +107,8 @@ final class AppleFoundationLlmCapabilityTests: XCTestCase {
         try await capability.ensureSession(
             conversationID: conversationID,
             instructions: ["instr"],
-            history: []
+            history: [],
+            tools: []
         )
 
         let responseID = UUID()
@@ -144,10 +146,14 @@ final class AppleFoundationLlmCapabilityTests: XCTestCase {
             PromptChunk(role: .assistant, content: "Hi"),
             PromptChunk(role: .user, content: "You?")
         ]
+        let tools = [
+            ToolDefinitionCatalog.location.definition(enabled: true)
+        ]
         try await capability.ensureSession(
             conversationID: conversationID,
             instructions: instructions,
-            history: history
+            history: history,
+            tools: tools
         )
 
         let stored = await runtimeStore.existingConversationSession(
@@ -163,6 +169,50 @@ final class AppleFoundationLlmCapabilityTests: XCTestCase {
         )
         XCTAssertEqual(parsed.instructions, instructions)
         XCTAssertEqual(parsed.history, history)
+        guard case let .instructions(instructionEntry) = box.session.transcript[0] else {
+            XCTFail("Expected first transcript entry to be instructions")
+            return
+        }
+        XCTAssertEqual(instructionEntry.toolDefinitions.map(\.name), ["location"])
+    }
+
+    func testEnsureSessionSynthesizesInstructionsEntryForToolsWithoutSystemPrompt() async throws {
+        try requireAppleIntelligence()
+
+        let conversationID = UUID()
+        let runtimeStore = ConversationRuntimeStore()
+        let capability = AppleFoundationLlmCapability(
+            snapshot: ProviderSnapshot(
+                id: UUID(),
+                capability: .llm,
+                kind: .apple,
+                label: "Apple Foundation",
+                baseURL: ""
+            ),
+            languageResolver: { "en" },
+            dateProvider: { Date(timeIntervalSince1970: 0) },
+            runtimeStore: runtimeStore
+        )
+
+        try await capability.ensureSession(
+            conversationID: conversationID,
+            instructions: [],
+            history: [PromptChunk(role: .user, content: "Hi")],
+            tools: [ToolDefinitionCatalog.location.definition(enabled: true)]
+        )
+
+        let stored = await runtimeStore.existingConversationSession(
+            for: conversationID
+        )
+        guard let box = stored as? AppleStatefulSessionBox else {
+            XCTFail("Expected AppleStatefulSessionBox")
+            return
+        }
+        guard case let .instructions(instructionEntry) = box.session.transcript[0] else {
+            XCTFail("Expected synthesized instructions entry")
+            return
+        }
+        XCTAssertEqual(instructionEntry.toolDefinitions.map(\.name), ["location"])
     }
 
     func testPromptHistoryPassesThroughEnvelope() {

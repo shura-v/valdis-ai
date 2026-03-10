@@ -76,6 +76,7 @@ final class ServerSetupFeatureTests: XCTestCase {
                 setActiveConversationId: { _ in },
                 setLanguageCode: { _ in },
                 setGlobalSystemPrompt: { _ in },
+                setUseTools: { _ in },
                 setEnabledLocalTools: { _ in },
                 setUseServerTools: { _ in },
                 setMcpServersJSON: { _ in }
@@ -128,6 +129,7 @@ final class ServerSetupFeatureTests: XCTestCase {
                 setActiveConversationId: { _ in },
                 setLanguageCode: { _ in },
                 setGlobalSystemPrompt: { _ in },
+                setUseTools: { _ in },
                 setEnabledLocalTools: { _ in },
                 setUseServerTools: { _ in },
                 setMcpServersJSON: { _ in }
@@ -197,6 +199,7 @@ final class ServerSetupFeatureTests: XCTestCase {
                 setActiveConversationId: { _ in },
                 setLanguageCode: { _ in },
                 setGlobalSystemPrompt: { _ in },
+                setUseTools: { _ in },
                 setEnabledLocalTools: { _ in },
                 setUseServerTools: { _ in },
                 setMcpServersJSON: { _ in }

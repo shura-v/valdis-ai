@@ -88,8 +88,20 @@ final actor OllamaLlmCapability: LlmCapability {
     }
 
     private struct ChatRequest: Encodable, Sendable {
+        struct Tool: Encodable, Sendable {
+            struct Function: Encodable, Sendable {
+                let name: String
+                let description: String
+                let parameters: JSONValue
+            }
+
+            let type: String
+            let function: Function
+        }
+
         let model: String
         let messages: [OllamaPromptBuilder.Message]
+        let tools: [Tool]?
         let stream: Bool
         let options: ChatOptions?
         let think: Bool
@@ -239,7 +251,8 @@ private extension OllamaLlmCapability {
         let normalized = Set(capabilities.map { $0.lowercased() })
         let text: LlmModalitySupportState = .supported
         let image: LlmModalitySupportState = normalized.contains("vision") ? .supported : .unsupported
-        return LlmModelSupportSnapshot(text: text, image: image)
+        let tools: LlmModalitySupportState = normalized.contains("tools") ? .supported : .unsupported
+        return LlmModelSupportSnapshot(text: text, image: image, tools: tools)
     }
 
     private func displayName(for tag: TagsResponse.Tag) -> String? {
@@ -328,7 +341,8 @@ private extension OllamaLlmCapability {
         var startMetadata: Logger.Metadata = [
             "model": MetadataValue.string(request.modelID),
             "historyCount": MetadataValue.stringConvertible(request.history.count),
-            "modelSupportImage": MetadataValue.string(supportSnapshot.image.rawValue)
+            "modelSupportImage": MetadataValue.string(supportSnapshot.image.rawValue),
+            "modelSupportTools": MetadataValue.string(supportSnapshot.tools.rawValue)
         ]
         if imageAttachmentCount > 0 {
             startMetadata["imageAttachmentCount"] = MetadataValue.stringConvertible(imageAttachmentCount)
@@ -353,6 +367,7 @@ private extension OllamaLlmCapability {
         let uuidProvider = uuidProvider
         let logger = logger
         let storageAttachments = storageAttachments
+        let runtimeTools: [ChatRequest.Tool]? = nil
         let nextSequence: @Sendable (UUID) async -> Int = { [self] conversationID in
             await self.nextSequence(for: conversationID)
         }
@@ -400,6 +415,7 @@ private extension OllamaLlmCapability {
                     let chatPayload = ChatRequest(
                         model: request.modelID,
                         messages: messages,
+                        tools: runtimeTools,
                         stream: false,
                         options: chatOptions,
                         think: false,
@@ -624,6 +640,22 @@ private extension OllamaLlmCapability {
         }
         return ids
     }
+
+    private static func ollamaTools(from definitions: [ToolDefinitionDTO]) -> [ChatRequest.Tool]? {
+        let tools = definitions
+            .filter(\.enabled)
+            .map { definition in
+                ChatRequest.Tool(
+                    type: "function",
+                    function: .init(
+                        name: definition.name,
+                        description: definition.description,
+                        parameters: definition.input_schema
+                    )
+                )
+            }
+        return tools.isEmpty ? nil : tools
+    }
 }
 
 extension OllamaLlmCapability: SummarizingLlmCapability {
@@ -648,6 +680,7 @@ extension OllamaLlmCapability: SummarizingLlmCapability {
         let chatPayload = ChatRequest(
             model: request.modelID,
             messages: messages,
+            tools: nil,
             stream: false,
             options: chatOptions,
             think: false
