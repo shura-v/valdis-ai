@@ -27,28 +27,33 @@ actor SetupAggregator {
     private let capabilityEvents: CapabilityEvents
     private let installables: StorageInstallablesClient
     private let languageSource: LanguageSource
+    private let serverInferenceSettingsSource: ServerInferenceSettingsSource
 
     private var sessionTasks: [SetupHealthCheckKind: Task<Void, Never>] = [:]
     private var eventsTask: Task<Void, Never>?
     private var languageTask: Task<Void, Never>?
+    private var serverInferenceSettingsTask: Task<Void, Never>?
     private var continuations: [UUID: AsyncStream<Snapshot>.Continuation] = [:]
     private var cachedSnapshot: Snapshot
     private var channels: [SetupHealthCheckKind: CapabilityChannels]
     private var sessionStates: [SetupHealthCheckKind: SessionState?] = [:]
     private var languageCode: String?
+    private var useServerInferenceSettingsForServerBacked = true
 
     init(
         capabilitySessions: CapabilitySessionsClient,
         capabilityStore: StoreOf<CapabilityStore>,
         capabilityEvents: CapabilityEvents,
         installables: StorageInstallablesClient,
-        languageSource: LanguageSource
+        languageSource: LanguageSource,
+        serverInferenceSettingsSource: ServerInferenceSettingsSource
     ) {
         self.capabilitySessions = capabilitySessions
         self.capabilityStore = capabilityStore
         self.capabilityEvents = capabilityEvents
         self.installables = installables
         self.languageSource = languageSource
+        self.serverInferenceSettingsSource = serverInferenceSettingsSource
 
         self.channels = [:]
         self.cachedSnapshot = Snapshot(channels: [:])
@@ -93,6 +98,9 @@ private extension SetupAggregator {
             if languageTask == nil {
                 startLanguageTask()
             }
+            if serverInferenceSettingsTask == nil {
+                startServerInferenceSettingsTask()
+            }
             return
         }
 
@@ -121,6 +129,7 @@ private extension SetupAggregator {
         }
 
         startLanguageTask()
+        startServerInferenceSettingsTask()
     }
 
     func stopAllTasks() {
@@ -139,6 +148,9 @@ private extension SetupAggregator {
 
         languageTask?.cancel()
         languageTask = nil
+
+        serverInferenceSettingsTask?.cancel()
+        serverInferenceSettingsTask = nil
     }
 
     func startLanguageTask() {
@@ -165,6 +177,30 @@ private extension SetupAggregator {
         languageCode = normalized
         await refresh(kind: .stt)
         await refresh(kind: .tts)
+    }
+
+    func startServerInferenceSettingsTask() {
+        guard serverInferenceSettingsTask == nil else { return }
+        serverInferenceSettingsTask = Task { [weak self] in
+            guard let self else { return }
+            await self.observeServerInferenceSettingsChanges()
+        }
+    }
+
+    func observeServerInferenceSettingsChanges() async {
+        let initial = await serverInferenceSettingsSource.current()
+        await updateServerInferenceSettings(initial)
+        let stream = serverInferenceSettingsSource.updates()
+        for await isEnabled in stream {
+            guard Task.isCancelled == false else { break }
+            await updateServerInferenceSettings(isEnabled)
+        }
+    }
+
+    func updateServerInferenceSettings(_ isEnabled: Bool) async {
+        guard useServerInferenceSettingsForServerBacked != isEnabled else { return }
+        useServerInferenceSettingsForServerBacked = isEnabled
+        await refresh(kind: .llm)
     }
     func didUpdateSession(_ session: SessionState, for kind: SetupHealthCheckKind) async {
         sessionStates[kind] = session
@@ -195,7 +231,8 @@ private extension SetupAggregator {
             session: session,
             entry: entry,
             languageCode: languageCode,
-            installables: installables
+            installables: installables,
+            useServerInferenceSettingsForServerBacked: useServerInferenceSettingsForServerBacked
         )
         channels[kind] = updatedChannels
         cachedSnapshot = Snapshot(channels: channels)
@@ -219,13 +256,18 @@ private extension SetupAggregator {
         session: SessionState?,
         entry: CapabilityStore.State.Entry,
         languageCode: String?,
-        installables: StorageInstallablesClient
+        installables: StorageInstallablesClient,
+        useServerInferenceSettingsForServerBacked: Bool
     ) async -> CapabilityChannels {
         let normalizedLanguage = languageCode?.nonEmpty
         let computation: ChannelComputation
         switch kind {
         case .llm:
-            computation = deriveLLMStatus(entry: entry, session: session)
+            computation = deriveLLMStatus(
+                entry: entry,
+                session: session,
+                useServerInferenceSettingsForServerBacked: useServerInferenceSettingsForServerBacked
+            )
         case .stt:
             computation = await deriveSTTStatus(
                 entry: entry,
@@ -254,11 +296,25 @@ private extension SetupAggregator {
 
     private static func deriveLLMStatus(
         entry: CapabilityStore.State.Entry,
-        session: SessionState?
+        session: SessionState?,
+        useServerInferenceSettingsForServerBacked: Bool
     ) -> ChannelComputation {
         guard let selection = entry.selection else {
             return (.missing("Model not selected"), nil)
         }
+
+        if entry.provider?.kind == .serverBacked,
+           useServerInferenceSettingsForServerBacked {
+            guard entry.provider != nil else {
+                return (.missing("Provider unavailable"), nil)
+            }
+            if let session, session.phase == .failed {
+                let message = session.failure?.displayMessage ?? "Session failed"
+                return (.unavailable(message), nil)
+            }
+            return (.ok, nil)
+        }
+
         guard let resourceID = selection.resourceID.nonEmpty else {
             return (.missing("Model not selected"), nil)
         }
@@ -450,6 +506,13 @@ private extension SetupAggregator {
         in inventory: [CapabilityInventoryItem]
     ) -> TTSVoice? {
         inventory.compactMap(\.voice).first(where: { $0.id == id })
+    }
+}
+
+extension SetupAggregator {
+    struct ServerInferenceSettingsSource: Sendable {
+        var current: @Sendable () async -> Bool
+        var updates: @Sendable () -> AsyncStream<Bool>
     }
 }
 

@@ -16,15 +16,29 @@ struct SettingsMultilineTextEditor: View {
             maxLength: maxLength
         )
         .padding(8)
-        .background(editorBackground)
-        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .background {
+            RoundedRectangle(cornerRadius: 8)
+                .fill(editorBackground)
+                .overlay {
+                    RoundedRectangle(cornerRadius: 8)
+                        .strokeBorder(editorBorder, lineWidth: 1)
+                }
+        }
     }
 
     private var editorBackground: Color {
         #if os(macOS)
             Color(nsColor: .textBackgroundColor)
         #else
-            Color(uiColor: .secondarySystemBackground)
+            Color(uiColor: .tertiarySystemBackground)
+        #endif
+    }
+
+    private var editorBorder: Color {
+        #if os(macOS)
+            Color(nsColor: .separatorColor).opacity(0.35)
+        #else
+            Color(uiColor: .separator).opacity(0.35)
         #endif
     }
 }
