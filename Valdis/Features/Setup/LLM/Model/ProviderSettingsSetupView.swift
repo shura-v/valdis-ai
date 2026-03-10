@@ -83,31 +83,18 @@ struct ProviderSettingsSetupView: View {
             Text("Applies to all providers.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
-            TextEditor(text: $globalSystemPromptDraft)
-                .font(.system(size: AppFonts.conversation - 3))
-                .scrollContentBackground(.hidden)
-                .onChange(of: globalSystemPromptDraft) { _, newValue in
-                    if newValue.count > GlobalSystemPromptPolicy.maxChars {
-                        globalSystemPromptDraft = String(newValue.prefix(GlobalSystemPromptPolicy.maxChars))
-                    }
-                }
-                .padding(8)
-                .background(globalSystemPromptEditorBackground)
-                .frame(minHeight: 40, maxHeight: 180)
-                .cornerRadius(8)
+            SettingsMultilineTextEditor(
+                text: $globalSystemPromptDraft,
+                minHeight: 40,
+                maxHeight: 180,
+                textSize: .small,
+                maxLength: GlobalSystemPromptPolicy.maxChars
+            )
             Button("Save") {
                 Task { await saveGlobalSystemPrompt() }
             }
             .buttonStyle(.bordered)
         }
-    }
-
-    private var globalSystemPromptEditorBackground: Color {
-        #if os(macOS)
-            Color(nsColor: .textBackgroundColor)
-        #else
-            Color(uiColor: .secondarySystemBackground)
-        #endif
     }
 
     @ViewBuilder

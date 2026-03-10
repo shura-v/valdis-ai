@@ -1,3 +1,8 @@
+## 2026-03-10 17:03 – Location baseline enabled and settings editor extracted
+- Enabled the initial project baseline for location-aware tools on iPhone: location resource access is on, `UIBackgroundModes` now includes `location`, and `NSLocationWhenInUseUsageDescription` explains nearby-question usage.
+- Extracted a reusable `SettingsMultilineTextEditor` from the global system prompt UI so the upcoming `MCP servers` JSON editor can reuse the same settings-style multiline control with configurable height.
+- Clarified `docs/tasks/tools.md` that phase 1 already includes a multiline MCP JSON editor and that permission-gated tools should show explanatory text under their toggle telling the user they still need to confirm system permissions.
+
 ## 2026-03-10 16:33 – Tools task clarified for MCP visibility and tool identity
 - Updated `docs/tasks/tools.md` so `MCP servers` stays visible but disabled with explicit explanation when `Use server tools` is enabled, instead of allowing the section to be hidden.
 - Clarified tools identity semantics in the task: app settings persist enabled tools by stable `id`, runtime snapshots carry `id` / `name` / `displayName`, merge conflicts resolve by runtime `name`, and acceptance now explicitly requires re-sending `client.tools.updated` when tool settings change during an active session.
