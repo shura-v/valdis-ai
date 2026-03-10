@@ -1,3 +1,7 @@
+## 2026-03-10 16:33 – Tools task clarified for MCP visibility and tool identity
+- Updated `docs/tasks/tools.md` so `MCP servers` stays visible but disabled with explicit explanation when `Use server tools` is enabled, instead of allowing the section to be hidden.
+- Clarified tools identity semantics in the task: app settings persist enabled tools by stable `id`, runtime snapshots carry `id` / `name` / `displayName`, merge conflicts resolve by runtime `name`, and acceptance now explicitly requires re-sending `client.tools.updated` when tool settings change during an active session.
+
 ## 2026-03-10 01:59 – Tools task rewritten around UI-first flow
 - Replaced the broad tools architecture draft with a narrower `docs/tasks/tools.md` focused on `Settings > Tools`, persisted app settings via `AppSettingsFeature`/`DefaultsService`, post-handshake `client.tools.updated`, and server-side merge policy for client/server/MCP tools.
 - Documented execution boundaries so `LocalMessageFacet` remains the response entry point, `RealtimeEventEmitter` is reused for tool events, and tools-side session state/correlation stays next to websocket session handling instead of spreading across conversation call sites.

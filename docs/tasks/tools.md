@@ -37,7 +37,7 @@
 - [ ] Добавить чекбокс `Use server tools`.
 - [ ] Если активен `Server Backed Provider`, чекбокс доступен; иначе остаётся видимым, но disabled.
 - [ ] Добавить секцию `MCP servers` с JSON-конфигом, совместимым с LM Studio.
-- [ ] Если включен `Use server tools`, секция `MCP servers` скрыта или disabled и не участвует в runtime policy.
+- [ ] Если включен `Use server tools`, секция `MCP servers` остаётся видимой, но disabled, с явным пояснением, и не участвует в runtime policy.
 - [ ] Если `Use server tools` выключен, сохранённые MCP settings снова показываются и продолжают действовать.
 
 ### 2. Persisted app settings
@@ -45,16 +45,20 @@
 - [ ] Не вводить новую SwiftData-модель для tools settings.
 - [ ] Хранить tools settings в существующем `AppSettingsFeature` через `DefaultsService`.
 - [ ] В app settings хранить:
-  - `enabledLocalTools` как список имён/идентификаторов (`[String]`),
+  - `enabledLocalTools` как список stable ids (`[String]`),
   - `useServerTools` как `Bool`,
   - raw MCP JSON как `String`.
+- [ ] Для client tool различать:
+  - `id` как stable local identity для persistence и внутреннего сопоставления,
+  - `name` как protocol/runtime tool name, уникальный в `ToolCatalog`,
+  - `displayName` как UI label.
 - [ ] Не хранить в settings список server-local tools.
 - [ ] Не проектировать здесь общий registry/tool loop API заранее.
 
 ### 3. Client tools session propagation
 
 - [ ] После успешного realtime handshake клиент должен отправлять `client.tools.updated`.
-- [ ] `client.tools.updated` содержит полный snapshot доступных client tools для текущей session.
+- [ ] `client.tools.updated` содержит полный snapshot доступных client tools для текущей session, включая как минимум `id`, `name` и `displayName`.
 - [ ] При изменении tools settings клиент повторно отправляет полный snapshot.
 - [ ] До получения `client.tools.updated` сервер считает, что client tools отсутствуют.
 - [ ] При disconnect snapshot client tools очищается.
@@ -66,7 +70,8 @@
   - сначала `remoteClient`,
   - затем `local`, если включен `Use server tools`,
   - затем `mcp`, если этот режим позже активен.
-- [ ] При одинаковом имени tool приоритет у `remoteClient`.
+- [ ] При одинаковом runtime name tool приоритет у `remoteClient`.
+- [ ] Stable `id` используется для persistence и локального сопоставления client tools; merge и conflict resolution выполняются по runtime `name`; `displayName` используется только в UI.
 - [ ] Клиент не получает обратный список server-local tools.
 
 ### 5. Execution boundary
@@ -91,8 +96,9 @@
 
 ## Acceptance
 
-- Есть отдельная вкладка `Settings > Tools` с нужными секциями и правилами видимости.
+- Есть отдельная вкладка `Settings > Tools` с нужными секциями и правилами доступности.
 - Есть persisted settings model для local tools, `Use server tools` и raw MCP JSON.
 - После успешного handshake клиент умеет отправлять `client.tools.updated` с полным snapshot.
+- Изменение tools settings во время активной session приводит к повторной отправке `client.tools.updated` с обновлённым полным snapshot.
 - Сервер умеет хранить snapshot client tools на уровне текущей realtime session.
 - Merge policy зафиксирована и не требует от клиента знания server-local tools.
