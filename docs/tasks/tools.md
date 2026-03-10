@@ -20,9 +20,11 @@
 ## Основные решения
 
 - `Tools` это отдельная вкладка в `Settings`, а не вторичный экран внутри provider setup.
+- Фаза 1 поддерживает multi-select для локальных client tools, но первая реально реализованная tool в этом наборе — `location`.
 - Клиент не знает и не показывает список server-local tools.
 - `Use server tools` только разрешает серверу добавлять свои local tools в inference catalog.
 - При конфликте имени tool приоритет у client tool.
+- MCP settings уже редактируются и валидируются в phase 1, но сам MCP JSON пока не участвует в runtime execution.
 - MCP settings сохраняются независимо, но не используются, если включен `Use server tools`.
 - Session-level tool catalog клиента отправляется отдельным event после успешного handshake, а не через `conversation.response.create`.
 
@@ -32,13 +34,15 @@
 
 - [ ] Добавить вкладку `Settings > Tools`.
 - [ ] Сделать обычную форму с секциями по аналогии с другими вкладками `Settings`.
-- [ ] В секции local tools показать список локальных tools текущего runtime с поштучным включением.
+- [ ] В фазе 1 секция local tools поддерживает multi-select для локальных client tools.
+- [ ] Первая реально доступная local tool в phase 1 — `location`.
 - [ ] Под каждым local tool показывать краткий explanatory text.
 - [ ] Для tools, зависящих от системных permissions, под toggle показывать пояснение, что доступ нужно отдельно подтвердить в permission prompt системы.
 - [ ] Добавить чекбокс `Use server tools`.
 - [ ] Если активен `Server Backed Provider`, чекбокс доступен; иначе остаётся видимым, но disabled.
 - [ ] Добавить секцию `MCP servers` с JSON-конфигом, совместимым с LM Studio.
 - [ ] В фазе 1 секция `MCP servers` уже содержит multiline JSON editor, а не только placeholder под будущий runtime.
+- [ ] MCP JSON editor валидирует JSON-формат и не даёт сохранить некорректный конфиг.
 - [ ] Если включен `Use server tools`, секция `MCP servers` остаётся видимой, но disabled, с явным пояснением, и не участвует в runtime policy.
 - [ ] Если `Use server tools` выключен, сохранённые MCP settings снова показываются и продолжают действовать.
 
@@ -47,7 +51,7 @@
 - [ ] Не вводить новую SwiftData-модель для tools settings.
 - [ ] Хранить tools settings в существующем `AppSettingsFeature` через `DefaultsService`.
 - [ ] В app settings хранить:
-  - `enabledLocalTools` как список stable ids (`[String]`),
+  - `enabledLocalTools` как список stable ids (`[String]`) для локальных client tools,
   - `useServerTools` как `Bool`,
   - raw MCP JSON как `String`.
 - [ ] Для client tool различать:
@@ -90,16 +94,18 @@
 
 ## Что не входит в эту задачу
 
-- [ ] Реализация nearby/location tool.
+- [ ] MCP execution/discovery runtime.
+- [ ] Дополнительные local tools beyond phase-1 client набор.
 - [ ] Реализация полного `ToolCall` / `ToolResult` loop.
 - [ ] Realtime roundtrip `conversation.tool.call.request/result`.
-- [ ] MCP execution/discovery runtime.
 - [ ] Полный `Core/Tools/` каркас "на будущее".
 
 ## Acceptance
 
 - Есть отдельная вкладка `Settings > Tools` с нужными секциями и правилами доступности.
+- В phase 1 клиентская секция local tools поддерживает multi-select, а первой доступной tool является `location`.
 - Есть persisted settings model для local tools, `Use server tools` и raw MCP JSON.
+- MCP JSON editor валидирует конфиг, но этот JSON пока не участвует в runtime.
 - После успешного handshake клиент умеет отправлять `client.tools.updated` с полным snapshot.
 - Изменение tools settings во время активной session приводит к повторной отправке `client.tools.updated` с обновлённым полным snapshot.
 - Сервер умеет хранить snapshot client tools на уровне текущей realtime session.
