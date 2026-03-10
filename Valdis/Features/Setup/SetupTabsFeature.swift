@@ -77,6 +77,8 @@ extension SetupStep {
             return .stt
         case .tts:
             return .tts
+        case .tools:
+            return nil
         case .about:
             return nil
         }

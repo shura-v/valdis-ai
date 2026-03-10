@@ -9,6 +9,7 @@ struct MacComposerTextView: NSViewRepresentable {
     var minHeight: CGFloat
     var maxHeight: CGFloat
     var fontSize: CGFloat
+    var isEnabled: Bool
     var focusBinding: FocusState<Bool>.Binding?
     var onSend: (() -> Void)?
     var onEscape: (() -> Bool)?
@@ -42,6 +43,8 @@ struct MacComposerTextView: NSViewRepresentable {
         textView.textContainerInset = .zero
         textView.font = .systemFont(ofSize: fontSize)
         textView.string = text
+        textView.isEditable = isEnabled
+        textView.isSelectable = isEnabled
         textView.onSend = onSend
         textView.onEscape = onEscape
         textView.onPasteAttachments = onPasteAttachments
@@ -77,6 +80,8 @@ struct MacComposerTextView: NSViewRepresentable {
             textView.string = text
             textView.didChangeText()
         }
+        textView.isEditable = isEnabled
+        textView.isSelectable = isEnabled
         textView.onSend = onSend
         textView.onEscape = onEscape
         textView.onPasteAttachments = onPasteAttachments
@@ -88,7 +93,14 @@ struct MacComposerTextView: NSViewRepresentable {
                 self.contentHeight = newHeight
             }
         }
-        textView.requestedFocus = focusBinding?.wrappedValue ?? false
+        if isEnabled == false {
+            textView.requestedFocus = false
+            if let window = textView.window, window.firstResponder === textView {
+                window.makeFirstResponder(nil)
+            }
+        } else {
+            textView.requestedFocus = focusBinding?.wrappedValue ?? false
+        }
         textView.applyRequestedFocusIfNeeded()
         textView.recalculateHeight()
     }
@@ -137,6 +149,14 @@ private final class ComposerNSTextView: NSTextView {
     }
 
     override var acceptsFirstResponder: Bool { true }
+
+    override var isEditable: Bool {
+        didSet {
+            if isEditable == false, window?.firstResponder === self {
+                window?.makeFirstResponder(nil)
+            }
+        }
+    }
 
     override func layout() {
         super.layout()

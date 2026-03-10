@@ -7,6 +7,7 @@ struct InitialSetupView: View {
     @EnvironmentObject private var initialSetupStore: StoreOf<InitialSetupFeature>
     @ObservedObject private var appSettingsStore: StoreOf<AppSettingsFeature>
     private let serverSetupStore: StoreOf<ServerSetupFeature>
+    private let toolsSettingsStore: StoreOf<ToolsSettingsFeature>
     @State private var renderedStep: SetupStep = .server
     @State private var transitionDirection: InitialSetupFeature.State.NavDirection = .forward
 
@@ -25,9 +26,14 @@ struct InitialSetupView: View {
         }
     }
 
-    init(appSettingsStore: StoreOf<AppSettingsFeature>, serverSetupStore: StoreOf<ServerSetupFeature>) {
+    init(
+        appSettingsStore: StoreOf<AppSettingsFeature>,
+        serverSetupStore: StoreOf<ServerSetupFeature>,
+        toolsSettingsStore: StoreOf<ToolsSettingsFeature>
+    ) {
         self._appSettingsStore = ObservedObject(wrappedValue: appSettingsStore)
         self.serverSetupStore = serverSetupStore
+        self.toolsSettingsStore = toolsSettingsStore
     }
 
     var body: some View {
@@ -113,6 +119,8 @@ struct InitialSetupView: View {
         case .tts:
             CapabilitySetupView(store: capabilitySetupStores.tts)
                 .environmentObject(appSettingsStore)
+        case .tools:
+            ToolsSetupView(appSettingsStore: appSettingsStore, store: toolsSettingsStore)
         case .about:
             AboutView(appName: AppEnvironment.shared.appName)
                 .environmentObject(appSettingsStore)
