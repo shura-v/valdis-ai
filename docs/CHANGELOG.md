@@ -1,3 +1,8 @@
+## 2026-03-10 21:40 – Client tools payload aligned with MCP-style definitions
+- Extended `client.tools.updated` so each tool definition now includes `description`, `input_schema`, and `enabled` alongside `id` / `name` / `display_name`.
+- Changed the local client tools snapshot to publish all known tools with explicit enabled state, so disabling a client-side tool like `location` is sent to the server as an explicit policy choice instead of relying on tool absence.
+- Updated realtime logging and focused tests to match the expanded tool-definition contract and the new disabled-tool snapshot semantics.
+
 ## 2026-03-10 21:00 – Client tools session propagation baseline
 - Added session-level `client.tools.updated` propagation for server-backed LLM connections, including resend on tools settings changes and server-side per-connection snapshot storage/cleanup.
 - Added the initial client tools coordinator and realtime transport types for the phase-3 tools snapshot flow, while keeping the flow outside `LocalMessageFacet`.

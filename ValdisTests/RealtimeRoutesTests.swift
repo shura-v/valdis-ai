@@ -295,13 +295,13 @@ final class RealtimeRoutesTests: XCTestCase {
         let clientId = await system.routes.clientHub.register()
         let event = ClientToolsUpdatedEvent(
             use_server_tools: true,
-            tools: [ToolDefinitionCatalog.location.dto]
+            tools: [expectedLocationTool(enabled: true)]
         )
 
         await system.routes.handleClientToolsUpdated(event, clientId: clientId)
 
         let snapshot = await system.routes.clientHub.clientToolsSnapshot(for: clientId)
-        XCTAssertEqual(snapshot?.tools, [ToolDefinitionCatalog.location.dto])
+        XCTAssertEqual(snapshot?.tools, [expectedLocationTool(enabled: true)])
         XCTAssertEqual(snapshot?.useServerTools, true)
     }
 
@@ -310,7 +310,7 @@ final class RealtimeRoutesTests: XCTestCase {
         let clientId = await system.routes.clientHub.register()
         let event = ClientToolsUpdatedEvent(
             use_server_tools: false,
-            tools: [ToolDefinitionCatalog.location.dto]
+            tools: [expectedLocationTool(enabled: false)]
         )
 
         await system.routes.handleClientToolsUpdated(event, clientId: clientId)
@@ -320,4 +320,8 @@ final class RealtimeRoutesTests: XCTestCase {
         XCTAssertNil(snapshot)
     }
 
+}
+
+private func expectedLocationTool(enabled: Bool) -> ToolDefinitionDTO {
+    ToolDefinitionCatalog.location.definition(enabled: enabled)
 }

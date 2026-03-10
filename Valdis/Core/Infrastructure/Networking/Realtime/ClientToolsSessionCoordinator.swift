@@ -89,6 +89,7 @@ actor ClientToolsSessionCoordinator {
                     metadata: [
                         "reason": .string(reason),
                         "toolCount": .stringConvertible(tools.count),
+                        "enabledToolCount": .stringConvertible(tools.filter(\.enabled).count),
                         "useServerTools": .stringConvertible(useServerTools)
                     ]
                 )
