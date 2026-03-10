@@ -38,6 +38,7 @@ struct RealValdisApp: App {
     @StateObject internal var capabilitySetupStores: CapabilitySetupStores
     @StateObject internal var initialSetupStore: StoreOf<InitialSetupFeature>
     @StateObject internal var setupTabsStore: StoreOf<SetupTabsFeature>
+    @StateObject internal var toolsSettingsStore: StoreOf<ToolsSettingsFeature>
     @StateObject internal var sessionStateFeatureStore: StoreOf<SessionStateFeature>
     @StateObject internal var capabilityStore: StoreOf<CapabilityStore>
     @StateObject internal var alertStore: StoreOf<AlertFeature>
@@ -493,6 +494,14 @@ struct RealValdisApp: App {
                 resolvedDependencies.apply(to: &$0)
             }
             _setupTabsStore = StateObject(wrappedValue: setupTabsStore)
+
+            let toolsSettingsStore = Store(initialState: ToolsSettingsFeature.State()) {
+                ToolsSettingsFeature()
+            } withDependencies: {
+                resolvedDependencies.apply(to: &$0)
+                $0.appSettingsClient = .live(store: appSettingsStore)
+            }
+            _toolsSettingsStore = StateObject(wrappedValue: toolsSettingsStore)
 
             let chatRootStore = Store(
                 initialState: ChatRootFeature.State(

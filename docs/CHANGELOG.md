@@ -1,3 +1,8 @@
+## 2026-03-10 20:25 – Tools settings UI and persisted phase-2 baseline
+- Added a new `Tools` step in settings and initial setup with the `wrench.and.screwdriver` tab icon, a phase-1 `Location` local tool toggle, `Use server tools`, and an MCP servers JSON editor with validation and disabled-state copy.
+- Added persisted tools settings in `AppSettingsFeature`/`DefaultsService` for enabled local tools, `Use server tools`, and raw MCP JSON, and introduced a dedicated `ToolsSettingsFeature` reducer to drive the screen state and MCP draft/save flow.
+- Fixed the shared multiline settings editor bridge so disabling it now removes focus and stops further text entry in the underlying AppKit/UIKit text views.
+
 ## 2026-03-10 17:03 – Location baseline enabled and settings editor extracted
 - Enabled the initial project baseline for location-aware tools on iPhone: location resource access is on, `UIBackgroundModes` now includes `location`, and `NSLocationWhenInUseUsageDescription` explains nearby-question usage.
 - Extracted a reusable `SettingsMultilineTextEditor` from the global system prompt UI so the upcoming `MCP servers` JSON editor can reuse the same settings-style multiline control with configurable height.

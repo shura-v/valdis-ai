@@ -6,8 +6,8 @@
 
 - `Tools` это отдельная вкладка в `Settings`.
 - Пользователь управляет локальными tools текущего runtime.
-- В server-backed режиме есть только общий чекбокс `Use server tools`.
-- MCP servers редактируются как JSON, совместимый с LM Studio, и не используются при включенном `Use server tools`.
+- При подключении к серверу есть только общий чекбокс `Use server tools`.
+- MCP servers редактируются как валидный JSON-конфиг для MCP servers и не используются при включенном `Use server tools`.
 - Перед реализацией tool loop сначала нужно зафиксировать UI, persisted settings и session-level propagation client tools.
 
 ## Цель
@@ -28,40 +28,47 @@
 - MCP settings сохраняются независимо, но не используются, если включен `Use server tools`.
 - Session-level tool catalog клиента отправляется отдельным event после успешного handshake, а не через `conversation.response.create`.
 
-## Scope
+## Инкременты phase 1
 
-### 1. Settings surface
+- Инкремент 1: `Settings > Tools` surface.
+- Инкремент 2: persistence и MCP JSON validation.
+- Инкремент 3: session-level propagation client tools.
+- Инкремент 4: server-side session snapshot и merge policy.
+- Execution boundary фиксируем в рамках phase 1 и не размываем между инкрементами.
 
-- [ ] Добавить вкладку `Settings > Tools`.
-- [ ] Сделать обычную форму с секциями по аналогии с другими вкладками `Settings`.
-- [ ] В фазе 1 секция local tools поддерживает multi-select для локальных client tools.
-- [ ] Первая реально доступная local tool в phase 1 — `location`.
-- [ ] Под каждым local tool показывать краткий explanatory text.
-- [ ] Для tools, зависящих от системных permissions, под toggle показывать пояснение, что доступ нужно отдельно подтвердить в permission prompt системы.
-- [ ] Добавить чекбокс `Use server tools`.
-- [ ] Если активен `Server Backed Provider`, чекбокс доступен; иначе остаётся видимым, но disabled.
-- [ ] Добавить секцию `MCP servers` с JSON-конфигом, совместимым с LM Studio.
-- [ ] В фазе 1 секция `MCP servers` уже содержит multiline JSON editor, а не только placeholder под будущий runtime.
-- [ ] MCP JSON editor валидирует JSON-формат и не даёт сохранить некорректный конфиг.
-- [ ] Если включен `Use server tools`, секция `MCP servers` остаётся видимой, но disabled, с явным пояснением, и не участвует в runtime policy.
-- [ ] Если `Use server tools` выключен, сохранённые MCP settings снова показываются и продолжают действовать.
+### Инкремент 1. Settings surface
 
-### 2. Persisted app settings
+- [x] Добавить вкладку `Settings > Tools`.
+- [x] Сделать обычную форму с секциями по аналогии с другими вкладками `Settings`.
+- [x] В фазе 1 секция local tools поддерживает multi-select для локальных client tools.
+- [x] Первая реально доступная local tool в phase 1 — `location`.
+- [x] Под каждым local tool показывать краткий explanatory text.
+- [x] Для tools, зависящих от системных permissions, под toggle показывать пояснение, что доступ нужно отдельно подтвердить в permission prompt системы.
+- [x] Добавить чекбокс `Use server tools`.
+- [x] Если активен server provider, чекбокс доступен; иначе остаётся видимым, но disabled.
+- [x] Добавить секцию `MCP servers` с валидным JSON-конфигом для MCP servers.
+- [x] В фазе 1 секция `MCP servers` уже содержит multiline JSON editor, а не только placeholder под будущий runtime.
+- [x] MCP JSON editor валидирует JSON-формат и не даёт сохранить некорректный конфиг.
+- [x] Если включен `Use server tools`, секция `MCP servers` остаётся видимой, но disabled, с явным пояснением, и не участвует в runtime policy.
+- [x] Если `Use server tools` выключен, сохранённые MCP settings снова показываются и продолжают действовать.
 
-- [ ] Не вводить новую SwiftData-модель для tools settings.
-- [ ] Хранить tools settings в существующем `AppSettingsFeature` через `DefaultsService`.
-- [ ] В app settings хранить:
+### Инкремент 2. Persisted app settings
+
+- [x] Не вводить новую SwiftData-модель для tools settings.
+- [x] Хранить tools settings в существующем `AppSettingsFeature` через `DefaultsService`.
+- [x] В app settings хранить:
   - `enabledLocalTools` как список stable ids (`[String]`) для локальных client tools,
   - `useServerTools` как `Bool`,
   - raw MCP JSON как `String`.
-- [ ] Для client tool различать:
+- [x] Persisted `useServerTools` остаётся source of truth: если toggle временно недоступен вне server provider, это не перетирает сохранённое значение, и при возврате к server provider UI восстанавливает его из settings.
+- [x] Для client tool различать:
   - `id` как stable local identity для persistence и внутреннего сопоставления,
   - `name` как protocol/runtime tool name, уникальный в `ToolCatalog`,
   - `displayName` как UI label.
-- [ ] Не хранить в settings список server-local tools.
-- [ ] Не проектировать здесь общий registry/tool loop API заранее.
+- [x] Не хранить в settings список server-local tools.
+- [x] Не проектировать здесь общий registry/tool loop API заранее.
 
-### 3. Client tools session propagation
+### Инкремент 3. Client tools session propagation
 
 - [ ] После успешного realtime handshake клиент должен отправлять `client.tools.updated`.
 - [ ] `client.tools.updated` содержит полный snapshot доступных client tools для текущей session, включая как минимум `id`, `name` и `displayName`.
@@ -69,7 +76,7 @@
 - [ ] До получения `client.tools.updated` сервер считает, что client tools отсутствуют.
 - [ ] При disconnect snapshot client tools очищается.
 
-### 4. Server runtime merge policy
+### Инкремент 4. Server runtime merge policy
 
 - [ ] Сервер хранит текущий snapshot client tools рядом с realtime session state.
 - [ ] `ToolCatalog` для inference собирается по простой policy:
@@ -80,7 +87,7 @@
 - [ ] Stable `id` используется для persistence и локального сопоставления client tools; merge и conflict resolution выполняются по runtime `name`; `displayName` используется только в UI.
 - [ ] Клиент не получает обратный список server-local tools.
 
-### 5. Execution boundary
+### Phase 1 guardrails. Execution boundary
 
 - [ ] `LocalMessageFacet` остаётся entry point для response execution.
 - [ ] `LocalMessageFacet` отвечает только за conversation response lifecycle: history, state transitions, request/response ids, error application.
