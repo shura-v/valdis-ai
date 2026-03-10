@@ -1,3 +1,8 @@
+## 2026-03-10 21:00 – Client tools session propagation baseline
+- Added session-level `client.tools.updated` propagation for server-backed LLM connections, including resend on tools settings changes and server-side per-connection snapshot storage/cleanup.
+- Added the initial client tools coordinator and realtime transport types for the phase-3 tools snapshot flow, while keeping the flow outside `LocalMessageFacet`.
+- Refined the MCP servers settings copy with a dedicated documentation link from `AppEnvironment` and moved the advanced-usage helper text into the section footer.
+
 ## 2026-03-10 20:35 – Server-settings validation and iOS editor contrast follow-up
 - Fixed LLM setup health validation so server-backed provider setup no longer reports `Model not selected` when `Use server inference settings` is enabled and the server owns model/settings selection.
 - Improved `SettingsMultilineTextEditor` contrast on iPhone by switching to a stronger grouped-background fill and adding a subtle border, which makes the MCP JSON editor visible in dark mode.

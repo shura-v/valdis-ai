@@ -187,6 +187,9 @@ final class RealtimeRoutes: @unchecked Sendable {
 
     internal func handleInbound(event: any RealtimeEvent, ws: WebSocket, clientId: UUID) async throws {
         switch type(of: event).eventType {
+        case .clientToolsUpdated:
+            guard let ev = event as? ClientToolsUpdatedEvent else { return }
+            await handleClientToolsUpdated(ev, clientId: clientId)
         case .conversationItemUpdateRequest:
             guard let ev = event as? ConversationItemUpdateRequestEvent else { return }
             try await handleConversationItemUpdate(ev, ws: ws, clientId: clientId)
@@ -237,5 +240,24 @@ final class RealtimeRoutes: @unchecked Sendable {
             )
             break
         }
+    }
+
+    internal func handleClientToolsUpdated(
+        _ event: ClientToolsUpdatedEvent,
+        clientId: UUID
+    ) async {
+        await clientHub.updateClientTools(
+            clientId: clientId,
+            tools: event.tools,
+            useServerTools: event.use_server_tools
+        )
+        logger.info(
+            "client_tools_updated",
+            metadata: [
+                "clientId": .string(clientId.uuidString),
+                "toolCount": .stringConvertible(event.tools.count),
+                "useServerTools": .stringConvertible(event.use_server_tools)
+            ]
+        )
     }
 }

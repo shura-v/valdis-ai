@@ -73,7 +73,7 @@ struct ToolsSetupView: View {
     }
 
     private var mcpServersSection: some View {
-        Section("MCP servers") {
+        Section {
             SettingsMultilineTextEditor(
                 text: mcpServersJSONDraftBinding,
                 minHeight: 120,
@@ -91,11 +91,6 @@ struct ToolsSetupView: View {
                 Label(validationMessage, systemImage: "exclamationmark.triangle.fill")
                     .font(.footnote)
                     .foregroundStyle(.red)
-            } else {
-                Text("Paste a valid JSON configuration for MCP servers.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
             }
 
             Button("Save MCP JSON") {
@@ -103,6 +98,17 @@ struct ToolsSetupView: View {
             }
             .buttonStyle(.bordered)
             .disabled(usesServerToolsInCurrentContext || store.canSaveMcpServersJSON == false)
+        } header: {
+            Text("MCP servers")
+        } footer: {
+            if usesServerToolsInCurrentContext == false, store.mcpValidationMessage == nil {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Valdis supports command-based MCP servers for advanced users.")
+                    Text("The required runtime must already be installed on the system.")
+                    Link("MCP documentation", destination: AppEnvironment.shared.mcpHelpLink)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .disabled(usesServerToolsInCurrentContext)
         .opacity(usesServerToolsInCurrentContext ? 0.303 : 1)

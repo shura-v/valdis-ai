@@ -4,6 +4,8 @@ actor ClientHub {
     struct Connection {
         let clientId: UUID
         var subscribedConversationId: UUID?
+        var clientTools: [ToolDefinitionDTO]
+        var useServerTools: Bool
     }
 
     private var connections: [UUID: Connection] = [:]
@@ -11,7 +13,12 @@ actor ClientHub {
 
     func register() -> UUID {
         let clientId = UUID()
-        connections[clientId] = Connection(clientId: clientId, subscribedConversationId: nil)
+        connections[clientId] = Connection(
+            clientId: clientId,
+            subscribedConversationId: nil,
+            clientTools: [],
+            useServerTools: false
+        )
         return clientId
     }
 
@@ -75,5 +82,21 @@ actor ClientHub {
 
     func clientIds() -> [UUID] {
         Array(connections.keys)
+    }
+
+    func updateClientTools(
+        clientId: UUID,
+        tools: [ToolDefinitionDTO],
+        useServerTools: Bool
+    ) {
+        guard var connection = connections[clientId] else { return }
+        connection.clientTools = tools
+        connection.useServerTools = useServerTools
+        connections[clientId] = connection
+    }
+
+    func clientToolsSnapshot(for clientId: UUID) -> (tools: [ToolDefinitionDTO], useServerTools: Bool)? {
+        guard let connection = connections[clientId] else { return nil }
+        return (connection.clientTools, connection.useServerTools)
     }
 }

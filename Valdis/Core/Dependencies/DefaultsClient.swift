@@ -228,6 +228,10 @@ extension DefaultsClientKey: TestDependencyKey {
 }
 
 extension DefaultsClient {
+    static func live() -> Self {
+        DependencyValues().defaults
+    }
+
     static let testValue = DefaultsClient(
         getBool: { _ in nil },
         setBool: { _, _ in },

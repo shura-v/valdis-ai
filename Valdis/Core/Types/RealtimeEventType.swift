@@ -8,6 +8,7 @@ import Foundation
 
 enum RealtimeEventType: String, Codable {
     // inbound (client → server)
+    case clientToolsUpdated = "client.tools.updated"
     case conversationItemUpdateRequest = "conversation.item.update.request"
     case conversationHistoryRequest = "conversation.history.request"
     case historySyncRequest = "history.sync.request"
@@ -126,6 +127,19 @@ struct ErrorEvent: RealtimeEvent {
 
 struct RealtimeReadyEvent: RealtimeEvent {
     static let eventType = RealtimeEventType.realtimeReady
+}
+
+struct ToolDefinitionDTO: Codable, Equatable, Sendable {
+    let id: String
+    let name: String
+    let display_name: String
+}
+
+struct ClientToolsUpdatedEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.clientToolsUpdated
+
+    let use_server_tools: Bool
+    let tools: [ToolDefinitionDTO]
 }
 
 protocol RealtimeEvent: Codable, Equatable, Sendable {
