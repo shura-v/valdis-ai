@@ -109,16 +109,10 @@
 - [x] `RealtimeRoutes` передаёт дальше только client tools snapshot и `useServerTools` для текущего active connection, без runtime merge.
 - [x] `LocalMessageFacet` остаётся entry point и сам собирает runtime `ToolCatalog` для execution path из client snapshot, local tools и позже MCP tools.
 
-##### 4.3 Provider wiring: OpenAI-compatible minimum
+##### 4.3 Current closure
 
-- [ ] Для server-side `OpenAICompatible` merged runtime tools реально попадают в provider request payload.
-- [ ] Этот шаг считается минимальным closure для текущего этапа Инкремента 4.
-
-##### 4.4 Follow-up provider wiring
-
-- [ ] Для server-side `Anthropic` merged runtime tools попадают в provider request payload.
-- [ ] Для server-side `Ollama` merged runtime tools попадают в provider request payload.
-- [x] Для server-side `AppleFoundationModels` merged runtime tools попадают в provider request payload.
+- [x] Инкремент 4 заканчивается на runtime tool catalog propagation до execution path (`LlmInferenceRequest.tools`) без включения provider-specific tool execution.
+- [x] Provider-facing tool execution для `OpenAICompatible`, `Anthropic`, `Ollama` и `AppleFoundationModels` выносится в follow-up после `5.4`, потому что зависит от execution event model и tool loop поверх него.
 
 ### Phase 1 guardrails. Execution boundary
 
@@ -153,6 +147,13 @@
 - [ ] Tool loop и streaming нужно строить поверх этого execution stream, а не через отдельные параллельные event models.
 - [ ] Когда появятся tool events, они должны быть response-scoped и проходить через тот же execution stream / общий event pipeline.
 - [ ] Пользовательский индикатор `tool is being called` должен строиться как ephemeral response-scoped UI state, а не как `ConversationItem` и не как persisted history.
+
+#### 5.5 Provider-facing tool execution
+
+- [ ] Включить provider-facing tool execution для `OpenAICompatible`.
+- [ ] Включить provider-facing tool execution для `Anthropic`.
+- [ ] Включить provider-facing tool execution для `Ollama`.
+- [ ] Включить provider-facing tool execution для `AppleFoundationModels`.
 
 ## Что не входит в эту задачу
 

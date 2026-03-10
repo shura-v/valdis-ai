@@ -154,7 +154,7 @@ struct ToolsSetupView: View {
             LocalTool(
                 id: "location",
                 title: "Location",
-                description: "Lets the app answer location-aware questions like “What’s interesting nearby?”",
+                description: "Lets \(AppEnvironment.shared.appName) answer location-aware questions like “What’s interesting nearby?”",
                 permissionHint: "You’ll still need to confirm location permission in the system prompt."
             )
         ]
