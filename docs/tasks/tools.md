@@ -127,9 +127,9 @@
 
 #### 5.1 Introduce execution event model
 
-- [ ] Ввести `InferenceEvent` / более rich `LlmInferenceResult` как execution stream model рядом с текущим terminal `LlmResponseResult`.
-- [ ] На первом шаге покрыть только уже существующие terminal состояния: `completed`, `failed`, `cancelled`, без tool loop и без text streaming.
-- [ ] `InferenceRunner` должен уметь выдавать `AsyncStream<InferenceEvent>` без знания про UI, transport и side-effect consumers.
+- [x] Ввести `InferenceEvent` / более rich `LlmInferenceResult` как execution stream model рядом с текущим terminal `LlmResponseResult`.
+- [x] На первом шаге покрыть только уже существующие terminal состояния: `completed`, `failed`, `cancelled`, без tool loop и без text streaming.
+- [x] `InferenceRunner` должен уметь выдавать `AsyncStream<InferenceEvent>` без знания про UI, transport и side-effect consumers.
 
 #### 5.2 Bridge to current response lifecycle
 
