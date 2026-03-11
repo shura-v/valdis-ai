@@ -3,6 +3,33 @@ import XCTest
 import Vapor
 
 final class InferenceRunnerEventStreamTests: XCTestCase {
+    func testEventResultCollectorBridgesCompletedEventBackToResponseResult() async {
+        let collector = InferenceEventResultCollector()
+        let now = Date(timeIntervalSince1970: 10)
+        let message = ConversationItemAddedEvent(
+            conversationID: UUID(),
+            messageID: UUID(),
+            seq: 1,
+            role: .assistant,
+            text: "done",
+            createdAt: now,
+            updatedAt: now
+        )
+        let completion = ConversationResponseCompletedEvent(
+            conversationID: message.conversationID,
+            responseID: UUID(),
+            updatedAt: now
+        )
+        let stream = AsyncStream<InferenceEvent> { continuation in
+            continuation.yield(.completed(message: message, completion: completion))
+            continuation.finish()
+        }
+
+        let result = await collector.collectResult(from: stream)
+
+        XCTAssertEqual(result, .completed(message: message, completion: completion))
+    }
+
     func testRunEventsYieldsCompletedEvent() async throws {
         let conversationID = UUID()
         let responseID = UUID()
@@ -112,6 +139,73 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
         XCTAssertTrue(collected.isEmpty)
     }
 
+    func testRunBridgesEventStreamBackToCurrentPersistenceLifecycle() async throws {
+        let storage = try Storage.makeInMemoryTestStorage()
+        let eventEmitter = CapturingEventEmitter()
+        let now = Date(timeIntervalSince1970: 5)
+        let conversationID = UUID()
+        let responseID = UUID()
+        let messageID = UUID()
+        try await storage.conversations.upsert(
+            ConversationSnapshot(
+                id: conversationID,
+                title: "Test",
+                createdAt: now,
+                lastActivityAt: now,
+                state: .streaming
+            )
+        )
+
+        let result = LlmResponseResult.completed(
+            message: ConversationItemAddedEvent(
+                conversationID: conversationID,
+                messageID: messageID,
+                seq: 1,
+                role: .assistant,
+                text: "bridge",
+                createdAt: now,
+                updatedAt: now
+            ),
+            completion: ConversationResponseCompletedEvent(
+                conversationID: conversationID,
+                responseID: responseID,
+                updatedAt: now
+            )
+        )
+        let runner = InferenceRunner(
+            conversationRepo: storage.conversations,
+            messageRepo: storage.messages,
+            runtimeStore: ConversationRuntimeStore(),
+            eventEmitter: eventEmitter,
+            idGenerator: .deterministic,
+            dateProvider: DateProvider(now: { Date(timeIntervalSince1970: 1) }),
+            inferenceSessions: EventStreamInferenceSessions(mode: .result(result)).client(),
+            promptOrchestrator: PromptOrchestrator(promptTemplates: .testValue),
+            promptConfigResolver: { provider, _ in
+                guard provider != nil else { return nil }
+                return PromptOrchestratorConfig(
+                    maxPromptTokens: 64,
+                    tokenizer: .init { _ in 1 }
+                )
+            },
+            languageResolver: { "en" },
+            statefulPromptAssembler: StatefulPromptAssemblerPassthrough()
+        )
+
+        try await runner.run(
+            makeRequest(conversationID: conversationID, responseID: responseID)
+        )
+
+        let stored = try await storage.messages.getSnapshot(messageID)
+        XCTAssertEqual(stored?.text, "bridge")
+        XCTAssertEqual(stored?.attachmentIDs, [])
+
+        let snapshot = try await storage.conversations.snapshot(conversationID)
+        XCTAssertEqual(snapshot?.state, .idle)
+        let emitted = await eventEmitter.createdMessages()
+        XCTAssertEqual(emitted.first?.text, "bridge")
+    }
+
     private func makeRunner(inferenceSessions: InferenceSessionsClient) -> InferenceRunner {
         InferenceRunner(
             conversationRepo: makeConversationRepoForEventStreamTests(),
@@ -199,6 +293,26 @@ private struct NoopEventEmitterForEventStreamTests: RealtimeEventEmitting {
     func sendConversationDeleted(conversationId: UUID) async {}
     func broadcastToAllConnections(_ event: any RealtimeEvent) async {}
     func sendError(msg: String, ws: WebSocket?, conversationId: UUID?, details: [String: String]) async {}
+}
+
+private actor CapturingEventEmitter: RealtimeEventEmitting {
+    private var created: [MessageDTO] = []
+
+    func sendMessageIgnored(id: UUID) async {}
+
+    func sendMessageCreated(_ dto: MessageDTO, conversationId: UUID) async throws {
+        created.append(dto)
+    }
+
+    func sendMessageUpdated(_ dto: MessageDTO, conversationId: UUID) async throws {}
+    func sendConversationStateChanged(_ dto: ConversationDTO) async {}
+    func sendConversationDeleted(conversationId: UUID) async {}
+    func broadcastToAllConnections(_ event: any RealtimeEvent) async {}
+    func sendError(msg: String, ws: WebSocket?, conversationId: UUID?, details: [String: String]) async {}
+
+    func createdMessages() -> [MessageDTO] {
+        created
+    }
 }
 
 private actor EventStreamInferenceSessions {

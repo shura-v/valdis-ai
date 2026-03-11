@@ -1,3 +1,8 @@
+## 2026-03-11 22:45 – Inference result bridge for execution events
+- Added an explicit `InferenceEventResultCollector` bridge so `InferenceRunner.run` now collects the terminal `AsyncStream<InferenceEvent>` back into `LlmResponseResult` and reuses the existing response lifecycle with a small diff.
+- Added focused bridge coverage to confirm the current persistence/finalization path still works when driven through the new execution-event stream.
+- Added a local `tmp/` workspace folder to `.gitignore` for test logs and other throwaway artifacts created during local agent runs.
+
 ## 2026-03-11 22:10 – Inference execution events baseline
 - Added a terminal `InferenceEvent` stream model to `InferenceRunner` so inference execution now emits `completed`, `failed`, and `cancelled` events before the later tool-loop and streaming work lands.
 - Moved the runner onto event consumption internally while preserving the existing response side effects, and fixed the new path so immediate cancellation still cancels the underlying inference task.
