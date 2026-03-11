@@ -91,7 +91,6 @@ actor InferenceRunner: InferenceRunning {
     let titleGenerator: ConversationTitleGenerator?
     let statefulPromptAssembler: any StatefulPromptAssembling
     let defaultSummarizer: (any LlmSummarizer)?
-    let eventResultCollector: InferenceEventResultCollector
     let responseLifecycleHandler: any InferenceResponseLifecycleHandling
 
     enum PromptAssemblyMode {
@@ -127,7 +126,6 @@ actor InferenceRunner: InferenceRunning {
         titleGenerator: ConversationTitleGenerator? = nil,
         statefulPromptAssembler: any StatefulPromptAssembling = StatefulPromptAssemblerPassthrough(),
         defaultSummarizer: (any LlmSummarizer)? = nil,
-        eventResultCollector: InferenceEventResultCollector = InferenceEventResultCollector(),
         responseLifecycleHandler: (any InferenceResponseLifecycleHandling)? = nil
     ) {
         self.conversationRepo = conversationRepo
@@ -144,7 +142,6 @@ actor InferenceRunner: InferenceRunning {
         self.titleGenerator = titleGenerator
         self.statefulPromptAssembler = statefulPromptAssembler
         self.defaultSummarizer = defaultSummarizer
-        self.eventResultCollector = eventResultCollector
         self.responseLifecycleHandler = responseLifecycleHandler ?? InferenceResponseLifecycleHandler(
             conversationRepo: conversationRepo,
             messageRepo: messageRepo,
@@ -157,11 +154,8 @@ actor InferenceRunner: InferenceRunning {
     func run(_ request: InferenceRequest) async throws {
         let context = try await prepareExecutionContext(for: request)
         let events = await startEventStream(for: request, context: context)
-        guard let result = await eventResultCollector.collectResult(from: events) else {
-            return
-        }
-        await responseLifecycleHandler.handle(
-            result: result,
+        await responseLifecycleHandler.consume(
+            events: events,
             request: request,
             responseId: context.responseId
         )
@@ -209,7 +203,7 @@ extension InferenceRunner {
         for request: InferenceRequest,
         context: ExecutionContext
     ) async -> AsyncStream<InferenceEvent> {
-        let pair = AsyncStream<InferenceEvent>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        let pair = AsyncStream<InferenceEvent>.makeStream(bufferingPolicy: .unbounded)
         let inferenceTask = Task<Void, Never> {
             defer { pair.continuation.finish() }
 

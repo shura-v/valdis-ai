@@ -144,9 +144,9 @@
 
 #### 5.4 Prepare tool and streaming integration
 
-- [ ] Tool loop и streaming нужно строить поверх этого execution stream, а не через отдельные параллельные event models.
-- [ ] Когда появятся tool events, они должны быть response-scoped и проходить через тот же execution stream / общий event pipeline.
-- [ ] Пользовательский индикатор `tool is being called` должен строиться как ephemeral response-scoped UI state, а не как `ConversationItem` и не как persisted history.
+- [x] Tool loop и streaming нужно строить поверх этого execution stream, а не через отдельные параллельные event models.
+- [x] Когда появятся tool events, они должны быть response-scoped и проходить через тот же execution stream / общий event pipeline.
+- [x] Пользовательский индикатор `tool is being called` должен строиться как ephemeral response-scoped UI state, а не как `ConversationItem` и не как persisted history.
 
 #### 5.5 Provider-facing tool execution
 

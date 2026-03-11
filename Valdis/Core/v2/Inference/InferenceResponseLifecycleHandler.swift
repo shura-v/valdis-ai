@@ -9,6 +9,12 @@ protocol InferenceResponseLifecycleHandling: Sendable {
     ) async
 
     func handle(
+        event: InferenceEvent,
+        request: InferenceRequest,
+        responseId: UUID
+    ) async
+
+    func handle(
         result: LlmResponseResult,
         request: InferenceRequest,
         responseId: UUID
@@ -21,6 +27,23 @@ struct InferenceResponseLifecycleHandler: InferenceResponseLifecycleHandling, Se
     let eventEmitter: any RealtimeEventEmitting
     let logger: Logger
     let titleGenerator: ConversationTitleGenerator?
+    let ephemeralStateStore: any InferenceResponseEphemeralStateStoring
+
+    init(
+        conversationRepo: ConversationRepo,
+        messageRepo: MessageRepo,
+        eventEmitter: any RealtimeEventEmitting,
+        logger: Logger,
+        titleGenerator: ConversationTitleGenerator?,
+        ephemeralStateStore: (any InferenceResponseEphemeralStateStoring)? = nil
+    ) {
+        self.conversationRepo = conversationRepo
+        self.messageRepo = messageRepo
+        self.eventEmitter = eventEmitter
+        self.logger = logger
+        self.titleGenerator = titleGenerator
+        self.ephemeralStateStore = ephemeralStateStore ?? InferenceResponseEphemeralStateStore()
+    }
 
     func consume(
         events: AsyncStream<InferenceEvent>,
@@ -29,10 +52,51 @@ struct InferenceResponseLifecycleHandler: InferenceResponseLifecycleHandling, Se
     ) async {
         for await event in events {
             await handle(
-                result: event.result,
+                event: event,
                 request: request,
                 responseId: responseId
             )
+        }
+    }
+
+    func handle(
+        event: InferenceEvent,
+        request: InferenceRequest,
+        responseId: UUID
+    ) async {
+        guard event.conversationID == request.conversationId else { return }
+        guard event.responseID == nil || event.responseID == responseId else { return }
+
+        switch event {
+        case let .textDelta(payload):
+            await ephemeralStateStore.applyTextDelta(payload)
+
+        case let .toolCall(payload):
+            await ephemeralStateStore.applyToolCall(payload)
+
+        case let .completed(message, completion):
+            await handle(
+                result: .completed(message: message, completion: completion),
+                request: request,
+                responseId: responseId
+            )
+            await ephemeralStateStore.clear(responseID: responseId)
+
+        case let .failed(payload):
+            await handle(
+                result: .failed(payload),
+                request: request,
+                responseId: responseId
+            )
+            await ephemeralStateStore.clear(responseID: responseId)
+
+        case let .cancelled(payload):
+            await handle(
+                result: .cancelled(payload),
+                request: request,
+                responseId: responseId
+            )
+            await ephemeralStateStore.clear(responseID: responseId)
         }
     }
 

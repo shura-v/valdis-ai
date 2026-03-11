@@ -4,7 +4,6 @@ import Vapor
 
 final class InferenceRunnerEventStreamTests: XCTestCase {
     func testEventResultCollectorBridgesCompletedEventBackToResponseResult() async {
-        let collector = InferenceEventResultCollector()
         let now = Date(timeIntervalSince1970: 10)
         let message = ConversationItemAddedEvent(
             conversationID: UUID(),
@@ -25,9 +24,63 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
             continuation.finish()
         }
 
-        let result = await collector.collectResult(from: stream)
+        let result = await collectTerminalResult(from: stream)
 
         XCTAssertEqual(result, .completed(message: message, completion: completion))
+    }
+
+    func testEventResultCollectorIgnoresNonTerminalEventsUntilTerminalResultArrives() async {
+        let conversationID = UUID()
+        let responseID = UUID()
+        let now = Date(timeIntervalSince1970: 10)
+        let stream = AsyncStream<InferenceEvent> { continuation in
+            continuation.yield(
+                .textDelta(
+                    InferenceTextDeltaEvent(
+                        conversationID: conversationID,
+                        responseID: responseID,
+                        text: "hel",
+                        updatedAt: now
+                    )
+                )
+            )
+            continuation.yield(
+                .toolCall(
+                    InferenceToolCallEvent(
+                        conversationID: conversationID,
+                        responseID: responseID,
+                        toolCallID: UUID(),
+                        toolName: "location",
+                        phase: .started,
+                        detail: "Resolving coordinates",
+                        updatedAt: now
+                    )
+                )
+            )
+            continuation.yield(
+                .cancelled(
+                    ConversationResponseCancelledEvent(
+                        conversationID: conversationID,
+                        responseID: responseID,
+                        updatedAt: now
+                    )
+                )
+            )
+            continuation.finish()
+        }
+
+        let result = await collectTerminalResult(from: stream)
+
+        XCTAssertEqual(
+            result,
+            .cancelled(
+                ConversationResponseCancelledEvent(
+                    conversationID: conversationID,
+                    responseID: responseID,
+                    updatedAt: now
+                )
+            )
+        )
     }
 
     func testRunEventsYieldsCompletedEvent() async throws {
@@ -226,6 +279,17 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
             languageResolver: { "en" },
             statefulPromptAssembler: StatefulPromptAssemblerPassthrough()
         )
+    }
+
+    private func collectTerminalResult(
+        from events: AsyncStream<InferenceEvent>
+    ) async -> LlmResponseResult? {
+        for await event in events {
+            if let result = event.terminalResult {
+                return result
+            }
+        }
+        return nil
     }
 
     private func makeRequest(conversationID: UUID, responseID: UUID) -> InferenceRequest {

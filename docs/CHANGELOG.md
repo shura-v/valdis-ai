@@ -1,3 +1,8 @@
+## 2026-03-11 23:40 – Prepared execution stream for tool and streaming events
+- Extended `InferenceEvent` beyond terminal results with response-scoped non-terminal event shapes for text deltas and tool calls, so upcoming tool loop and streaming work can stay on the same execution-event pipeline.
+- Added an in-memory `InferenceResponseEphemeralStateStore` and wired lifecycle consumption through raw `InferenceEvent`, giving response-scoped ephemeral state for future UI like `tool is being called` without persisting it into conversation history.
+- Simplified `InferenceRunner.run` to consume the execution stream directly, removed the now-unused terminal-result collector, and added focused tests for non-terminal event bridging and ephemeral-state cleanup on terminal events.
+
 ## 2026-03-11 23:05 – Response lifecycle moved to event consumers
 - Moved terminal response side effects out of `InferenceRunner` into a dedicated `InferenceResponseLifecycleHandler`, so persistence, state updates, and realtime emission now live in an event-consumption layer instead of inside the runner.
 - Switched `LocalMessageFacet` to consume `AsyncStream<InferenceEvent>` directly and apply the current conversation lifecycle through the handler while keeping the facet as the orchestration entry point.
