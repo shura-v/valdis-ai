@@ -3,6 +3,7 @@ import Logging
 
 protocol InferenceRunning: Sendable {
     func run(_ request: InferenceRequest) async throws
+    func runEvents(_ request: InferenceRequest) async throws -> AsyncStream<InferenceEvent>
 }
 
 struct InferenceRequest: Equatable, Sendable {
@@ -91,6 +92,7 @@ actor InferenceRunner: InferenceRunning {
     let statefulPromptAssembler: any StatefulPromptAssembling
     let defaultSummarizer: (any LlmSummarizer)?
     let eventResultCollector: InferenceEventResultCollector
+    let responseLifecycleHandler: any InferenceResponseLifecycleHandling
 
     enum PromptAssemblyMode {
         case stateful
@@ -125,7 +127,8 @@ actor InferenceRunner: InferenceRunning {
         titleGenerator: ConversationTitleGenerator? = nil,
         statefulPromptAssembler: any StatefulPromptAssembling = StatefulPromptAssemblerPassthrough(),
         defaultSummarizer: (any LlmSummarizer)? = nil,
-        eventResultCollector: InferenceEventResultCollector = InferenceEventResultCollector()
+        eventResultCollector: InferenceEventResultCollector = InferenceEventResultCollector(),
+        responseLifecycleHandler: (any InferenceResponseLifecycleHandling)? = nil
     ) {
         self.conversationRepo = conversationRepo
         self.messageRepo = messageRepo
@@ -142,6 +145,13 @@ actor InferenceRunner: InferenceRunning {
         self.statefulPromptAssembler = statefulPromptAssembler
         self.defaultSummarizer = defaultSummarizer
         self.eventResultCollector = eventResultCollector
+        self.responseLifecycleHandler = responseLifecycleHandler ?? InferenceResponseLifecycleHandler(
+            conversationRepo: conversationRepo,
+            messageRepo: messageRepo,
+            eventEmitter: eventEmitter,
+            logger: logger,
+            titleGenerator: titleGenerator
+        )
     }
 
     func run(_ request: InferenceRequest) async throws {
@@ -150,11 +160,10 @@ actor InferenceRunner: InferenceRunning {
         guard let result = await eventResultCollector.collectResult(from: events) else {
             return
         }
-        await handleResult(
-            result,
+        await responseLifecycleHandler.handle(
+            result: result,
             request: request,
-            responseId: context.responseId,
-            inferenceId: context.inferenceId
+            responseId: context.responseId
         )
     }
 }
@@ -451,211 +460,6 @@ extension InferenceRunner {
             return .stateful
         }
         return .stateless
-    }
-
-    func handleResult(
-        _ result: LlmResponseResult,
-        request: InferenceRequest,
-        responseId: UUID,
-        inferenceId: UUID
-    ) async {
-        switch result {
-        case let .completed(message, completion):
-            guard message.conversationID == request.conversationId,
-                  completion.responseID == responseId
-            else {
-                logger.debug(
-                    "Ignoring completion for mismatched response",
-                    metadata: [
-                        "conversationId": .string(request.conversationId.uuidString),
-                        "responseId": .string(responseId.uuidString),
-                    ]
-                )
-                return
-            }
-            await handleMessageCreated(message, request: request)
-            await finalizeCompletion(
-                payload: completion,
-                request: request,
-                inferenceId: inferenceId
-            )
-
-        case let .failed(payload):
-            guard payload.responseID == responseId else { return }
-            await finalizeFailure(
-                payload: payload,
-                request: request,
-                inferenceId: inferenceId
-            )
-
-        case let .cancelled(payload):
-            guard payload.responseID == responseId else { return }
-            await finalizeCancellation(
-                payload: payload,
-                request: request,
-                inferenceId: inferenceId
-            )
-        }
-    }
-
-    func handleMessageCreated(
-        _ message: ConversationItemAddedEvent,
-        request: InferenceRequest
-    ) async {
-        guard message.conversationID == request.conversationId else { return }
-
-        let snapshot = MessageSnapshot(
-            id: message.messageID,
-            conversationId: message.conversationID,
-            seq: message.seq,
-            isDeleted: message.isDeleted,
-            role: message.role,
-            kind: message.kind,
-            text: message.text,
-            createdAt: message.createdAt,
-            updatedAt: message.updatedAt,
-            attachmentIDs: message.message.attachment_ids
-        )
-
-        do {
-            try await messageRepo.upsert(snapshot)
-            try await conversationRepo.markActivity(
-                conversationId: message.conversationID,
-                at: message.updatedAt
-            )
-        } catch {
-            logger.error(
-                "Failed to persist assistant message",
-                metadata: [
-                    "conversationId": .string(message.conversationID.uuidString),
-                    "messageId": .string(message.messageID.uuidString),
-                    "error": .string(String(describing: error)),
-                ]
-            )
-        }
-
-        do {
-            try await eventEmitter.sendMessageCreated(
-                MessageDTO(snapshot: snapshot),
-                conversationId: message.conversationID
-            )
-        } catch {
-            logger.error(
-                "Failed to emit assistant message",
-                metadata: [
-                    "conversationId": .string(message.conversationID.uuidString),
-                    "messageId": .string(message.messageID.uuidString),
-                    "error": .string(String(describing: error)),
-                ]
-            )
-        }
-
-    }
-
-    func finalizeCompletion(
-        payload: ConversationResponseCompletedEvent,
-        request: InferenceRequest,
-        inferenceId: UUID
-    ) async {
-        await runtimeStore.clear(
-            conversationId: payload.conversationID,
-            inferenceId: inferenceId
-        )
-        await applyConversationState(
-            payload.conversationID,
-            state: .idle
-        )
-        logger.debug(
-            "Inference completion finalized",
-            metadata: [
-                "conversationId": .string(payload.conversationID.uuidString),
-                "responseId": .string(payload.responseID.uuidString),
-            ]
-        )
-
-        if let titleGenerator {
-            _ = await titleGenerator.requestGeneration(
-                conversationId: payload.conversationID,
-                request: request
-            )
-        }
-    }
-
-    func finalizeFailure(
-        payload: ConversationResponseFailedEvent,
-        request: InferenceRequest,
-        inferenceId: UUID
-    ) async {
-        await runtimeStore.clear(
-            conversationId: payload.conversationID,
-            inferenceId: inferenceId
-        )
-        await applyConversationState(
-            payload.conversationID,
-            state: .error(ConversationErrorType(details: payload.error.details)),
-            errorMessage: payload.error.message
-        )
-        await eventEmitter.sendError(
-            msg: payload.error.message,
-            ws: nil,
-            conversationId: payload.conversationID,
-            details: ["conversation_id": payload.conversationID.uuidString]
-        )
-        logger.error(
-            "Inference failed",
-            metadata: [
-                "conversationId": .string(payload.conversationID.uuidString),
-                "responseId": .string(payload.responseID.uuidString),
-                "error": .string(payload.error.message),
-            ]
-        )
-    }
-
-    func finalizeCancellation(
-        payload: ConversationResponseCancelledEvent,
-        request: InferenceRequest,
-        inferenceId: UUID
-    ) async {
-        await runtimeStore.clear(
-            conversationId: payload.conversationID,
-            inferenceId: inferenceId
-        )
-        await applyConversationState(
-            payload.conversationID,
-            state: .idle
-        )
-        logger.debug(
-            "Inference cancelled",
-            metadata: [
-                "conversationId": .string(payload.conversationID.uuidString),
-                "responseId": .string(payload.responseID.uuidString),
-            ]
-        )
-    }
-
-    func applyConversationState(
-        _ conversationId: UUID,
-        state: ConversationState,
-        errorMessage: String? = nil
-    ) async {
-        do {
-            try await conversationRepo.updateState(
-                conversationId: conversationId,
-                state: state,
-                lastErrorMessage: errorMessage
-            )
-            if let snapshot = try await conversationRepo.snapshot(conversationId) {
-                await eventEmitter.sendConversationStateChanged(ConversationDTO(snapshot: snapshot))
-            }
-        } catch {
-            logger.error(
-                "Failed to apply conversation state",
-                metadata: [
-                    "conversationId": .string(conversationId.uuidString),
-                    "error": .string(String(describing: error)),
-                ]
-            )
-        }
     }
 
     func loggerMetadata(for params: LLMParams) -> Logger.Metadata {

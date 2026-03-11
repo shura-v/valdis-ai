@@ -3,20 +3,20 @@ import XCTest
 import Vapor
 
 final class InferenceRunnerMessagePersistenceTests: XCTestCase {
-    func testHandleMessageCreatedPersistsAssistantAttachmentIDs() async throws {
+    func testLifecycleHandlerPersistsAssistantAttachmentIDs() async throws {
         let storage = try Storage.makeInMemoryTestStorage()
         let eventEmitter = CapturingEventEmitter()
-        let runner = InferenceRunner(
+        let handler = InferenceResponseLifecycleHandler(
             conversationRepo: storage.conversations,
             messageRepo: storage.messages,
-            runtimeStore: ConversationRuntimeStore(),
             eventEmitter: eventEmitter,
-            idGenerator: .deterministic,
-            promptOrchestrator: PromptOrchestrator(promptTemplates: .testValue)
+            logger: .init(label: "InferenceRunnerMessagePersistenceTests"),
+            titleGenerator: nil
         )
 
         let conversationID = UUID()
         let messageID = UUID()
+        let responseID = UUID()
         let now = Date()
         let attachmentIDs = [UUID(), UUID()]
         try await storage.conversations.upsert(
@@ -29,7 +29,7 @@ final class InferenceRunnerMessagePersistenceTests: XCTestCase {
             )
         )
 
-        let event = ConversationItemAddedEvent(
+        let message = ConversationItemAddedEvent(
             conversationID: conversationID,
             messageID: messageID,
             seq: 1,
@@ -47,7 +47,18 @@ final class InferenceRunnerMessagePersistenceTests: XCTestCase {
             params: nil
         )
 
-        await runner.handleMessageCreated(event, request: request)
+        await handler.handle(
+            result: .completed(
+                message: message,
+                completion: ConversationResponseCompletedEvent(
+                    conversationID: conversationID,
+                    responseID: responseID,
+                    updatedAt: now
+                )
+            ),
+            request: request,
+            responseId: responseID
+        )
 
         let stored = try await storage.messages.getSnapshot(messageID)
         XCTAssertEqual(stored?.attachmentIDs, attachmentIDs)

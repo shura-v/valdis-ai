@@ -18,4 +18,15 @@ enum InferenceEvent: Equatable, Sendable {
             self = .cancelled(payload)
         }
     }
+
+    var result: LlmResponseResult {
+        switch self {
+        case let .completed(message, completion):
+            return .completed(message: message, completion: completion)
+        case let .failed(payload):
+            return .failed(payload)
+        case let .cancelled(payload):
+            return .cancelled(payload)
+        }
+    }
 }

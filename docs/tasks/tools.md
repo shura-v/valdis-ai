@@ -138,9 +138,9 @@
 
 #### 5.3 Move orchestration to event consumption
 
-- [ ] `LocalMessageFacet` должен остаться orchestration layer: слушать execution stream и применять текущий conversation response lifecycle поверх событий.
-- [ ] Не раздувать `LocalMessageFacet` большим `switch` по всем event types; нужен `InferenceEventHandler` layer или набор специализированных handlers.
-- [ ] Side effects должны жить вне `InferenceRunner`: conversation/history application, tool execution, streaming UI state и realtime emission должны обрабатываться отдельными consumers/dependencies.
+- [x] `LocalMessageFacet` должен остаться orchestration layer: слушать execution stream и применять текущий conversation response lifecycle поверх событий.
+- [x] Не раздувать `LocalMessageFacet` большим `switch` по всем event types; нужен `InferenceEventHandler` layer или набор специализированных handlers.
+- [x] Side effects должны жить вне `InferenceRunner`: conversation/history application, tool execution, streaming UI state и realtime emission должны обрабатываться отдельными consumers/dependencies.
 
 #### 5.4 Prepare tool and streaming integration
 
