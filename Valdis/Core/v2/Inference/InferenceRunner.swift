@@ -90,6 +90,7 @@ actor InferenceRunner: InferenceRunning {
     let titleGenerator: ConversationTitleGenerator?
     let statefulPromptAssembler: any StatefulPromptAssembling
     let defaultSummarizer: (any LlmSummarizer)?
+    let eventResultCollector: InferenceEventResultCollector
 
     enum PromptAssemblyMode {
         case stateful
@@ -123,7 +124,8 @@ actor InferenceRunner: InferenceRunning {
         languageResolver: @escaping @Sendable () async -> String = { "en" },
         titleGenerator: ConversationTitleGenerator? = nil,
         statefulPromptAssembler: any StatefulPromptAssembling = StatefulPromptAssemblerPassthrough(),
-        defaultSummarizer: (any LlmSummarizer)? = nil
+        defaultSummarizer: (any LlmSummarizer)? = nil,
+        eventResultCollector: InferenceEventResultCollector = InferenceEventResultCollector()
     ) {
         self.conversationRepo = conversationRepo
         self.messageRepo = messageRepo
@@ -139,20 +141,21 @@ actor InferenceRunner: InferenceRunning {
         self.titleGenerator = titleGenerator
         self.statefulPromptAssembler = statefulPromptAssembler
         self.defaultSummarizer = defaultSummarizer
+        self.eventResultCollector = eventResultCollector
     }
 
     func run(_ request: InferenceRequest) async throws {
         let context = try await prepareExecutionContext(for: request)
         let events = await startEventStream(for: request, context: context)
-
-        for await event in events {
-            await handleEvent(
-                event,
-                request: request,
-                responseId: context.responseId,
-                inferenceId: context.inferenceId
-            )
+        guard let result = await eventResultCollector.collectResult(from: events) else {
+            return
         }
+        await handleResult(
+            result,
+            request: request,
+            responseId: context.responseId,
+            inferenceId: context.inferenceId
+        )
     }
 }
 
@@ -416,51 +419,6 @@ extension InferenceRunner {
         return details
     }
 
-    func handleEvent(
-        _ event: InferenceEvent,
-        request: InferenceRequest,
-        responseId: UUID,
-        inferenceId: UUID
-    ) async {
-        switch event {
-        case let .completed(message, completion):
-            guard message.conversationID == request.conversationId,
-                  completion.responseID == responseId
-            else {
-                logger.debug(
-                    "Ignoring completion for mismatched response",
-                    metadata: [
-                        "conversationId": .string(request.conversationId.uuidString),
-                        "responseId": .string(completion.responseID.uuidString),
-                    ]
-                )
-                return
-            }
-            await handleMessageCreated(message, request: request)
-            await finalizeCompletion(
-                payload: completion,
-                request: request,
-                inferenceId: inferenceId
-            )
-
-        case let .failed(payload):
-            guard payload.responseID == responseId else { return }
-            await finalizeFailure(
-                payload: payload,
-                request: request,
-                inferenceId: inferenceId
-            )
-
-        case let .cancelled(payload):
-            guard payload.responseID == responseId else { return }
-            await finalizeCancellation(
-                payload: payload,
-                request: request,
-                inferenceId: inferenceId
-            )
-        }
-    }
-
     /// Assumes system prompts are static during a session; updates apply only on reset/overflow.
     func makeBasePromptEnvelope(
         for request: InferenceRequest,
@@ -493,6 +451,51 @@ extension InferenceRunner {
             return .stateful
         }
         return .stateless
+    }
+
+    func handleResult(
+        _ result: LlmResponseResult,
+        request: InferenceRequest,
+        responseId: UUID,
+        inferenceId: UUID
+    ) async {
+        switch result {
+        case let .completed(message, completion):
+            guard message.conversationID == request.conversationId,
+                  completion.responseID == responseId
+            else {
+                logger.debug(
+                    "Ignoring completion for mismatched response",
+                    metadata: [
+                        "conversationId": .string(request.conversationId.uuidString),
+                        "responseId": .string(responseId.uuidString),
+                    ]
+                )
+                return
+            }
+            await handleMessageCreated(message, request: request)
+            await finalizeCompletion(
+                payload: completion,
+                request: request,
+                inferenceId: inferenceId
+            )
+
+        case let .failed(payload):
+            guard payload.responseID == responseId else { return }
+            await finalizeFailure(
+                payload: payload,
+                request: request,
+                inferenceId: inferenceId
+            )
+
+        case let .cancelled(payload):
+            guard payload.responseID == responseId else { return }
+            await finalizeCancellation(
+                payload: payload,
+                request: request,
+                inferenceId: inferenceId
+            )
+        }
     }
 
     func handleMessageCreated(

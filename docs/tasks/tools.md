@@ -133,8 +133,8 @@
 
 #### 5.2 Bridge to current response lifecycle
 
-- [ ] Добавить adapter/collector, который собирает `AsyncStream<InferenceEvent>` обратно в текущий `LlmResponseResult`, чтобы не ломать существующие call-sites одним большим diff.
-- [ ] Текущие stateless/stateful/summary/overflow paths должны продолжать работать через этот adapter без изменения бизнес-поведения.
+- [x] Добавить adapter/collector, который собирает `AsyncStream<InferenceEvent>` обратно в текущий `LlmResponseResult`, чтобы не ломать существующие call-sites одним большим diff.
+- [x] Текущие stateless/stateful/summary/overflow paths должны продолжать работать через этот adapter без изменения бизнес-поведения.
 
 #### 5.3 Move orchestration to event consumption
 
