@@ -1,3 +1,8 @@
+## 2026-03-11 23:05 – Response lifecycle moved to event consumers
+- Moved terminal response side effects out of `InferenceRunner` into a dedicated `InferenceResponseLifecycleHandler`, so persistence, state updates, and realtime emission now live in an event-consumption layer instead of inside the runner.
+- Switched `LocalMessageFacet` to consume `AsyncStream<InferenceEvent>` directly and apply the current conversation lifecycle through the handler while keeping the facet as the orchestration entry point.
+- Updated focused local-message and inference tests to cover the new consumption path and preserve the existing completed/cancelled behavior.
+
 ## 2026-03-11 22:45 – Inference result bridge for execution events
 - Added an explicit `InferenceEventResultCollector` bridge so `InferenceRunner.run` now collects the terminal `AsyncStream<InferenceEvent>` back into `LlmResponseResult` and reuses the existing response lifecycle with a small diff.
 - Added focused bridge coverage to confirm the current persistence/finalization path still works when driven through the new execution-event stream.

@@ -124,9 +124,25 @@ struct LocalMessageFacetTestLlmCapability: LlmCapability {
 
 actor InferenceRunnerStub: InferenceRunning {
     private(set) var recorded: [InferenceRequest] = []
+    private let events: [InferenceEvent]
+
+    init(events: [InferenceEvent] = []) {
+        self.events = events
+    }
 
     func run(_ request: InferenceRequest) async throws {
         recorded.append(request)
+    }
+
+    func runEvents(_ request: InferenceRequest) async throws -> AsyncStream<InferenceEvent> {
+        recorded.append(request)
+        let events = self.events
+        return AsyncStream { continuation in
+            for event in events {
+                continuation.yield(event)
+            }
+            continuation.finish()
+        }
     }
 
     func recordedRequests() -> [InferenceRequest] {
@@ -144,6 +160,24 @@ actor HangingInferenceRunner: InferenceRunning {
         startedPair.continuation.yield(())
         await withCheckedContinuation { continuation in
             finishContinuation = continuation
+        }
+    }
+
+    func runEvents(_ request: InferenceRequest) async throws -> AsyncStream<InferenceEvent> {
+        recordedRequests.append(request)
+        let startedContinuation = startedPair.continuation
+        return AsyncStream { continuation in
+            let task = Task {
+                startedContinuation.yield(())
+                await withCheckedContinuation { (resume: CheckedContinuation<Void, Never>) in
+                    finishContinuation = resume
+                }
+                continuation.finish()
+            }
+
+            continuation.onTermination = { _ in
+                task.cancel()
+            }
         }
     }
 
