@@ -96,6 +96,15 @@ actor InferenceRunner: InferenceRunning {
         case stateless
     }
 
+    struct ExecutionContext: Sendable {
+        var currentState: SessionState
+        var inferenceId: UUID
+        var responseId: UUID
+        var requestId: UUID
+        var replyToMessageID: UUID
+        var promptAssemblyMode: PromptAssemblyMode
+    }
+
     init(
         conversationRepo: ConversationRepo,
         messageRepo: MessageRepo,
@@ -133,6 +142,27 @@ actor InferenceRunner: InferenceRunning {
     }
 
     func run(_ request: InferenceRequest) async throws {
+        let context = try await prepareExecutionContext(for: request)
+        let events = await startEventStream(for: request, context: context)
+
+        for await event in events {
+            await handleEvent(
+                event,
+                request: request,
+                responseId: context.responseId,
+                inferenceId: context.inferenceId
+            )
+        }
+    }
+}
+
+extension InferenceRunner {
+    func runEvents(_ request: InferenceRequest) async throws -> AsyncStream<InferenceEvent> {
+        let context = try await prepareExecutionContext(for: request)
+        return await startEventStream(for: request, context: context)
+    }
+
+    func prepareExecutionContext(for request: InferenceRequest) async throws -> ExecutionContext {
         let currentState = request.session
         guard currentState.provider != nil else {
             logger.error(
@@ -153,93 +183,284 @@ actor InferenceRunner: InferenceRunning {
             inferenceId: inferenceId
         )
 
+        return ExecutionContext(
+            currentState: currentState,
+            inferenceId: inferenceId,
+            responseId: responseId,
+            requestId: requestId,
+            replyToMessageID: replyToMessageID,
+            promptAssemblyMode: promptAssemblyMode
+        )
+    }
+
+    func startEventStream(
+        for request: InferenceRequest,
+        context: ExecutionContext
+    ) async -> AsyncStream<InferenceEvent> {
+        let pair = AsyncStream<InferenceEvent>.makeStream(bufferingPolicy: .bufferingNewest(1))
         let inferenceTask = Task<Void, Never> {
+            defer { pair.continuation.finish() }
+
             do {
-                let result = try await runMode(
-                    mode: promptAssemblyMode,
+                let result = try await self.runMode(
+                    mode: context.promptAssemblyMode,
                     request: request,
-                    requestId: requestId,
-                    replyToMessageID: replyToMessageID,
-                    responseId: responseId,
-                    inferenceId: inferenceId,
-                    currentState: currentState
+                    requestId: context.requestId,
+                    replyToMessageID: context.replyToMessageID,
+                    responseId: context.responseId,
+                    inferenceId: context.inferenceId,
+                    currentState: context.currentState
                 )
 
-                logger.debug(
+                guard await self.runtimeStore.matches(
+                    conversationId: request.conversationId,
+                    inferenceId: context.inferenceId
+                ) else {
+                    return
+                }
+
+                await self.runtimeStore.clear(
+                    conversationId: request.conversationId,
+                    inferenceId: context.inferenceId
+                )
+                self.logger.debug(
                     "Inference run finished",
                     metadata: [
                         "conversationId": .string(request.conversationId.uuidString),
-                        "responseId": .string(responseId.uuidString),
+                        "responseId": .string(context.responseId.uuidString),
                     ]
                 )
-                await handleResult(
-                    result,
-                    request: request,
-                    responseId: responseId,
-                    inferenceId: inferenceId
-                )
+                pair.continuation.yield(InferenceEvent(result: result))
             } catch let overflow as LlmOverflowError {
-                await handleOverflow(
-                    overflow,
-                    request: request,
-                    responseId: responseId,
-                    inferenceId: inferenceId
+                guard await self.runtimeStore.matches(
+                    conversationId: request.conversationId,
+                    inferenceId: context.inferenceId
+                ) else {
+                    return
+                }
+
+                if request.session.provider?.kind == .apple,
+                   let result = await self.handleAppleOverflow(
+                       request: request,
+                       responseId: context.responseId,
+                       inferenceId: context.inferenceId
+                   ) {
+                    await self.runtimeStore.clear(
+                        conversationId: request.conversationId,
+                        inferenceId: context.inferenceId
+                    )
+                    pair.continuation.yield(InferenceEvent(result: result))
+                    return
+                }
+
+                _ = overflow
+                await self.runtimeStore.clear(
+                    conversationId: request.conversationId,
+                    inferenceId: context.inferenceId
+                )
+                self.logger.error(
+                    "Inference overflow",
+                    metadata: [
+                        "conversationId": .string(request.conversationId.uuidString),
+                        "responseId": .string(context.responseId.uuidString)
+                    ]
+                )
+                pair.continuation.yield(
+                    .failed(
+                        failurePayload(
+                            conversationId: request.conversationId,
+                            responseId: context.responseId,
+                            error: LlmOverflowError.contextWindowExceeded
+                        )
+                    )
                 )
             } catch is CancellationError {
-                guard await runtimeStore.matches(
+                guard await self.runtimeStore.matches(
                     conversationId: request.conversationId,
-                    inferenceId: inferenceId
+                    inferenceId: context.inferenceId
                 ) else {
                     return
                 }
-                await runtimeStore.clear(
+
+                await self.runtimeStore.clear(
                     conversationId: request.conversationId,
-                    inferenceId: inferenceId
+                    inferenceId: context.inferenceId
                 )
-                await applyConversationState(
-                    request.conversationId,
-                    state: .idle
+                pair.continuation.yield(
+                    .cancelled(
+                        cancelledPayload(
+                            conversationId: request.conversationId,
+                            responseId: context.responseId
+                        )
+                    )
                 )
-            } catch let error as InferenceSessionsError {
-                guard await runtimeStore.matches(
-                    conversationId: request.conversationId,
-                    inferenceId: inferenceId
-                ) else {
-                    return
-                }
-                await runtimeStore.clear(
-                    conversationId: request.conversationId,
-                    inferenceId: inferenceId
-                )
-                await handleImmediateFailure(error: error, request: request)
             } catch {
-                guard await runtimeStore.matches(
+                guard await self.runtimeStore.matches(
                     conversationId: request.conversationId,
-                    inferenceId: inferenceId
+                    inferenceId: context.inferenceId
                 ) else {
                     return
                 }
-                await runtimeStore.clear(
+
+                await self.runtimeStore.clear(
                     conversationId: request.conversationId,
-                    inferenceId: inferenceId
+                    inferenceId: context.inferenceId
                 )
-                await handleImmediateFailure(error: error, request: request)
+                pair.continuation.yield(
+                    .failed(
+                        failurePayload(
+                            conversationId: request.conversationId,
+                            responseId: context.responseId,
+                            error: error
+                        )
+                    )
+                )
             }
         }
+
         let attached = await runtimeStore.attachTask(
             conversationId: request.conversationId,
-            inferenceId: inferenceId,
+            inferenceId: context.inferenceId,
             task: inferenceTask
         )
         if attached == false {
             inferenceTask.cancel()
-            return
+            pair.continuation.finish()
         }
-        await inferenceTask.value
-    }
-}
 
-extension InferenceRunner {
+        pair.continuation.onTermination = { _ in
+            inferenceTask.cancel()
+        }
+
+        return pair.stream
+    }
+
+    func failurePayload(
+        conversationId: UUID,
+        responseId: UUID,
+        error: Error
+    ) -> ConversationResponseFailedEvent {
+        let appError = inferenceAppError(from: error)
+        return ConversationResponseFailedEvent(
+            conversationID: conversationId,
+            responseID: responseId,
+            error: RealtimeErrorPayload(
+                message: appError.userFacingMessage,
+                details: inferenceErrorDetails(from: error, appError: appError)
+            ),
+            updatedAt: dateProvider.now()
+        )
+    }
+
+    func cancelledPayload(
+        conversationId: UUID,
+        responseId: UUID
+    ) -> ConversationResponseCancelledEvent {
+        ConversationResponseCancelledEvent(
+            conversationID: conversationId,
+            responseID: responseId,
+            updatedAt: dateProvider.now()
+        )
+    }
+
+    func inferenceAppError(from error: Error) -> AppError {
+        if let appError = LlmImageInputAppErrorMapper.appError(from: error) {
+            return appError
+        }
+
+        if case let .capabilityUnavailable(reason) = error as? ProviderError {
+            return AppError(
+                code: .provider(.misconfigured),
+                context: nil,
+                details: AppErrorDetails([
+                    "provider_error": "capability_unavailable",
+                    "provider_reason": reason
+                ]),
+                underlying: AppErrorUnderlying(
+                    domain: String(reflecting: ProviderError.self),
+                    code: 0,
+                    description: reason
+                )
+            )
+        }
+
+        return AppError.from(error)
+    }
+
+    func inferenceErrorDetails(
+        from error: Error,
+        appError: AppError
+    ) -> [String: String] {
+        var details: [String: String] = [
+            "error_type": ConversationErrorType(from: error).rawValue,
+            "app_error_code": appError.code.stableCode
+        ]
+
+        if let context = appError.context {
+            details["app_error_context"] = context.rawValue
+        }
+        if let appErrorDetails = appError.details {
+            for entry in appErrorDetails.entries {
+                details[entry.key] = entry.value
+            }
+        }
+        if let underlying = appError.underlying {
+            details["underlying_domain"] = underlying.domain
+            details["underlying_code"] = String(underlying.code)
+            let description = underlying.description.trimmingCharacters(in: .whitespacesAndNewlines)
+            if description.isEmpty == false {
+                details["underlying_description"] = description
+            }
+        }
+
+        return details
+    }
+
+    func handleEvent(
+        _ event: InferenceEvent,
+        request: InferenceRequest,
+        responseId: UUID,
+        inferenceId: UUID
+    ) async {
+        switch event {
+        case let .completed(message, completion):
+            guard message.conversationID == request.conversationId,
+                  completion.responseID == responseId
+            else {
+                logger.debug(
+                    "Ignoring completion for mismatched response",
+                    metadata: [
+                        "conversationId": .string(request.conversationId.uuidString),
+                        "responseId": .string(completion.responseID.uuidString),
+                    ]
+                )
+                return
+            }
+            await handleMessageCreated(message, request: request)
+            await finalizeCompletion(
+                payload: completion,
+                request: request,
+                inferenceId: inferenceId
+            )
+
+        case let .failed(payload):
+            guard payload.responseID == responseId else { return }
+            await finalizeFailure(
+                payload: payload,
+                request: request,
+                inferenceId: inferenceId
+            )
+
+        case let .cancelled(payload):
+            guard payload.responseID == responseId else { return }
+            await finalizeCancellation(
+                payload: payload,
+                request: request,
+                inferenceId: inferenceId
+            )
+        }
+    }
+
     /// Assumes system prompts are static during a session; updates apply only on reset/overflow.
     func makeBasePromptEnvelope(
         for request: InferenceRequest,
@@ -272,51 +493,6 @@ extension InferenceRunner {
             return .stateful
         }
         return .stateless
-    }
-
-    func handleResult(
-        _ result: LlmResponseResult,
-        request: InferenceRequest,
-        responseId: UUID,
-        inferenceId: UUID
-    ) async {
-        switch result {
-        case .completed(let message, let completion):
-            guard message.conversationID == request.conversationId,
-                completion.responseID == responseId
-            else {
-                logger.debug(
-                    "Ignoring completion for mismatched response",
-                    metadata: [
-                        "conversationId": .string(request.conversationId.uuidString),
-                        "responseId": .string(responseId.uuidString),
-                    ]
-                )
-                return
-            }
-            await handleMessageCreated(message, request: request)
-            await finalizeCompletion(
-                payload: completion,
-                request: request,
-                inferenceId: inferenceId
-            )
-
-        case .failed(let payload):
-            guard payload.responseID == responseId else { return }
-            await finalizeFailure(
-                payload: payload,
-                request: request,
-                inferenceId: inferenceId
-            )
-
-        case .cancelled(let payload):
-            guard payload.responseID == responseId else { return }
-            await finalizeCancellation(
-                payload: payload,
-                request: request,
-                inferenceId: inferenceId
-            )
-        }
     }
 
     func handleMessageCreated(
@@ -450,31 +626,6 @@ extension InferenceRunner {
             metadata: [
                 "conversationId": .string(payload.conversationID.uuidString),
                 "responseId": .string(payload.responseID.uuidString),
-            ]
-        )
-    }
-
-    func handleImmediateFailure(
-        error: Error,
-        request: InferenceRequest
-    ) async {
-        let message = error.localizedDescription
-        await applyConversationState(
-            request.conversationId,
-            state: .error(ConversationErrorType(from: error)),
-            errorMessage: message
-        )
-        await eventEmitter.sendError(
-            msg: message,
-            ws: nil,
-            conversationId: request.conversationId,
-            details: ["conversation_id": request.conversationId.uuidString]
-        )
-        logger.error(
-            "Failed to start inference",
-            metadata: [
-                "conversationId": .string(request.conversationId.uuidString),
-                "error": .string(String(describing: error)),
             ]
         )
     }

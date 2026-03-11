@@ -1,3 +1,8 @@
+## 2026-03-11 22:10 – Inference execution events baseline
+- Added a terminal `InferenceEvent` stream model to `InferenceRunner` so inference execution now emits `completed`, `failed`, and `cancelled` events before the later tool-loop and streaming work lands.
+- Moved the runner onto event consumption internally while preserving the existing response side effects, and fixed the new path so immediate cancellation still cancels the underlying inference task.
+- Switched thrown inference failures on the event path to structured `AppError`-backed payloads with preserved `error_type` details, then added focused tests for completed events, typed failures, and fast cancellation.
+
 ## 2026-03-11 02:42 – Apple tools wiring deferred until tool loop
 - Disabled Apple Foundation tool-definition injection in runtime transcripts and stateful sessions so Apple no longer advertises tools before tool-call responses are handled.
 - Updated Apple Foundation tests to reflect the current rollout boundary: runtime tool propagation exists, but provider-facing tool execution remains deferred with the other providers until the shared execution-event/tool-loop work lands.

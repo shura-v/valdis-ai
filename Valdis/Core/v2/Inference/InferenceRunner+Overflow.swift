@@ -2,60 +2,6 @@ import Foundation
 import Logging
 
 extension InferenceRunner {
-    func handleOverflow(
-        _ overflow: LlmOverflowError,
-        request: InferenceRequest,
-        responseId: UUID,
-        inferenceId: UUID
-    ) async {
-        guard await runtimeStore.matches(
-            conversationId: request.conversationId,
-            inferenceId: inferenceId
-        ) else {
-            return
-        }
-        _ = overflow
-        if request.session.provider?.kind == .apple,
-            let result = await handleAppleOverflow(
-                request: request,
-                responseId: responseId,
-                inferenceId: inferenceId
-            )
-        {
-            await handleResult(
-                result,
-                request: request,
-                responseId: responseId,
-                inferenceId: inferenceId
-            )
-            return
-        }
-
-        await runtimeStore.clear(
-            conversationId: request.conversationId,
-            inferenceId: inferenceId
-        )
-        await applyConversationState(
-            request.conversationId,
-            state: .error(.failed)
-        )
-        await eventEmitter.sendError(
-            msg: "Prompt token limit exceeded",
-            ws: nil,
-            conversationId: request.conversationId,
-            details: [
-                "conversation_id": request.conversationId.uuidString
-            ]
-        )
-        logger.error(
-            "Inference overflow",
-            metadata: [
-                "conversationId": .string(request.conversationId.uuidString),
-                "responseId": .string(responseId.uuidString)
-            ]
-        )
-    }
-
     func handleAppleOverflow(
         request: InferenceRequest,
         responseId: UUID,
