@@ -397,7 +397,7 @@ private extension AnthropicLlmCapability {
             maxTokens: maxTokens,
             temperature: temperature,
             imageSourcesByAttachmentID: imageSourcesByAttachmentID,
-            tools: nil
+            tools: anthropicTools(from: request.tools)
         )
     }
 
@@ -712,7 +712,7 @@ extension AnthropicLlmCapability {
             maxTokens: maxTokens,
             temperature: temperature,
             imageSourcesByAttachmentID: imageSourcesByAttachmentID,
-            tools: nil
+            tools: anthropicTools(from: request.tools)
         )
         let data = try JSONEncoder().encode(parameter)
         return try JSONValue(data: data, decoder: JSONDecoder())
