@@ -170,10 +170,10 @@ final class AppleFoundationLlmCapabilityTests: XCTestCase {
             XCTFail("Expected first transcript entry to be instructions")
             return
         }
-        XCTAssertTrue(instructionEntry.toolDefinitions.isEmpty)
+        XCTAssertEqual(AppleTranscriptUtils().segmentsText(instructionEntry.segments), "SYS")
     }
 
-    func testEnsureSessionDoesNotSynthesizeInstructionsEntryForToolsWithoutSystemPromptYet() async throws {
+    func testEnsureSessionSynthesizesInstructionsEntryForToolsWithoutSystemPrompt() async throws {
         try requireAppleIntelligence()
 
         let conversationID = UUID()
@@ -205,8 +205,13 @@ final class AppleFoundationLlmCapabilityTests: XCTestCase {
             XCTFail("Expected AppleStatefulSessionBox")
             return
         }
-        guard case let .prompt(promptEntry) = box.session.transcript[0] else {
-            XCTFail("Expected first entry to remain the user prompt")
+        guard case let .instructions(instructionEntry) = box.session.transcript[0] else {
+            XCTFail("Expected tools to synthesize an instructions entry")
+            return
+        }
+        XCTAssertTrue(AppleTranscriptUtils().segmentsText(instructionEntry.segments).isEmpty)
+        guard case let .prompt(promptEntry) = box.session.transcript[1] else {
+            XCTFail("Expected user prompt after synthesized instructions entry")
             return
         }
         XCTAssertEqual(AppleTranscriptUtils().segmentsText(promptEntry.segments), "Hi")

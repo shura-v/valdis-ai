@@ -3,7 +3,7 @@ import OpenAI
 @testable import Valdis
 
 final class OpenAICompatibleLlmCapabilityImageContextTests: XCTestCase {
-    func testMakeChatQueryOmitsToolsUntilToolCallsAreHandled() async {
+    func testMakeChatQueryIncludesEnabledToolsWhenModelSupportsThem() async {
         let capability = OpenAICompatibleLlmCapability(
             snapshot: ProviderSnapshot(
                 id: UUID(),
@@ -57,7 +57,8 @@ final class OpenAICompatibleLlmCapabilityImageContextTests: XCTestCase {
             temperature: 0.2
         )
 
-        XCTAssertNil(query.tools)
+        XCTAssertEqual(query.tools?.count, 1)
+        XCTAssertEqual(query.tools?.first?.function.name, "location")
     }
 
     func testMakeChatQueryOmitsToolsWhenNoEnabledToolsRemain() async {

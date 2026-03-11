@@ -2,7 +2,7 @@ import XCTest
 @testable import Valdis
 
 final class AnthropicLlmCapabilityTests: XCTestCase {
-    func testMakeMessageParameterOmitsToolsUntilToolUseBlocksAreHandled() async throws {
+    func testMakeMessageParameterIncludesEnabledTools() async throws {
         let capability = AnthropicLlmCapability(
             snapshot: ProviderSnapshot(
                 id: UUID(),
@@ -60,7 +60,9 @@ final class AnthropicLlmCapabilityTests: XCTestCase {
             maxTokens: 256,
             temperature: 0.2
         )
-        XCTAssertNil(payload.objectValue?["tools"])
+        let tools = payload.objectValue?["tools"]?.arrayValue
+        XCTAssertEqual(tools?.count, 1)
+        XCTAssertEqual(tools?.first?.objectValue?["name"]?.stringValue, "location")
     }
 }
 

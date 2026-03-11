@@ -203,9 +203,12 @@ private extension OllamaLlmCapability {
         let decoded = try decoder.decode(TagsResponse.self, from: data)
         let sortedTags = decoded.models.sorted(by: { $0.name < $1.name })
         var models: [LlmModel] = []
+        var supportByModelID: [String: LlmModelSupportSnapshot] = [:]
         models.reserveCapacity(sortedTags.count)
+        supportByModelID.reserveCapacity(sortedTags.count)
         for tag in sortedTags {
             let support = try await fetchModelSupport(modelID: tag.name)
+            supportByModelID[tag.name] = support
             models.append(
                 LlmModel(
                     id: tag.name,
@@ -214,7 +217,7 @@ private extension OllamaLlmCapability {
                 )
             )
         }
-        modelSupportCache = makeUnknownModelSupportCache(models: models)
+        modelSupportCache = supportByModelID
         logger.debug(
             "Models received",
             metadata: context.metadata([
@@ -367,7 +370,9 @@ private extension OllamaLlmCapability {
         let uuidProvider = uuidProvider
         let logger = logger
         let storageAttachments = storageAttachments
-        let runtimeTools: [ChatRequest.Tool]? = nil
+        let runtimeTools: [ChatRequest.Tool]? = supportSnapshot.tools == .unsupported
+            ? nil
+            : Self.ollamaTools(from: request.tools)
         let nextSequence: @Sendable (UUID) async -> Int = { [self] conversationID in
             await self.nextSequence(for: conversationID)
         }
