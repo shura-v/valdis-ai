@@ -441,29 +441,34 @@ private actor CapturingInferenceSessions {
             current: { _ in nil },
             observeStream: { _, _ in AsyncStream { $0.finish() } },
             withSession: { _, _ in },
-            runInference: { command in
+            runInferenceEvents: { command in
                 await actor.record(command.request)
-                return .completed(
-                    message: ConversationItemAddedEvent(
-                        conversation_id: command.request.conversationID,
-                        message: MessageDTO(
-                            id: UUID(),
-                            conversation_id: command.request.conversationID,
-                            seq: 0,
-                            role: .assistant,
-                            text: "ok",
-                            created_at: Date(),
-                            updated_at: Date()
+                return AsyncStream { continuation in
+                    continuation.yield(
+                        .completed(
+                            message: ConversationItemAddedEvent(
+                                conversation_id: command.request.conversationID,
+                                message: MessageDTO(
+                                    id: UUID(),
+                                    conversation_id: command.request.conversationID,
+                                    seq: 0,
+                                    role: .assistant,
+                                    text: "ok",
+                                    created_at: Date(),
+                                    updated_at: Date()
+                                )
+                            ),
+                            completion: ConversationResponseCompletedEvent(
+                                conversation_id: command.request.conversationID,
+                                response_id: command.request.responseID,
+                                updated_at: Date()
+                            )
                         )
-                    ),
-                    completion: ConversationResponseCompletedEvent(
-                        conversation_id: command.request.conversationID,
-                        response_id: command.request.responseID,
-                        updated_at: Date()
                     )
-                )
+                    continuation.finish()
+                }
             },
-            resumeInference: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
+            resumeInferenceEvents: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
             cancelInference: { _ in }
         )
     }

@@ -12,6 +12,7 @@ actor LocalMessageFacet {
     private let conversationRepo: ConversationRepo
     private let messageRepo: MessageRepo
     private let inferenceRunner: InferenceRunning
+    private let inferenceEventHandler: any InferenceResponseLifecycleHandling
     private let eventEmitter: any RealtimeEventEmitting
     private let runtimeStore: ConversationRuntimeStore
     private let dateProvider: DateProvider
@@ -57,6 +58,13 @@ actor LocalMessageFacet {
         self.idGenerator = idGenerator
         self.titleGenerator = titleGenerator
         self.defaults = defaults
+        self.inferenceEventHandler = InferenceResponseLifecycleHandler(
+            conversationRepo: conversationRepo,
+            messageRepo: messageRepo,
+            eventEmitter: eventEmitter,
+            logger: logger,
+            titleGenerator: titleGenerator
+        )
         Task { [weak self] in
             await self?.startSessionObservation()
         }
@@ -471,10 +479,17 @@ private extension LocalMessageFacet {
                 languageCode: enrichedRequest.languageCode,
                 voiceGenderHint: enrichedRequest.voiceGenderHint,
                 globalSystemPrompt: enrichedRequest.globalSystemPrompt,
-                tools: runtimeTools
+                tools: runtimeTools,
+                realtimeClientID: enrichedRequest.realtimeClientID,
+                clientTools: enrichedRequest.clientTools
             )
             latestRequests[conversationId] = inferenceRequest
-            try await inferenceRunner.run(inferenceRequest)
+            let events = try await inferenceRunner.runEvents(inferenceRequest)
+            await inferenceEventHandler.consume(
+                events: events,
+                request: inferenceRequest,
+                responseId: responseID
+            )
         } catch {
             logger.error(
                 "Inference runner failed",
@@ -580,6 +595,8 @@ private extension LocalMessageFacet {
             switch runnerError {
             case .providerUnavailable:
                 return .sessionUnavailable
+            case .streamEndedEarly:
+                return nil
             }
         }
         return nil

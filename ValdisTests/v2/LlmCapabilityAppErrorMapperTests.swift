@@ -1,12 +1,12 @@
 import XCTest
 @testable import Valdis
 
-final class LlmImageInputAppErrorMapperTests: XCTestCase {
+final class LlmCapabilityAppErrorMapperTests: XCTestCase {
     func testAttachmentNotFoundMapsToMissingImageInputAppError() {
         let attachmentID = UUID()
         let error = AttachmentBinaryResolverError.attachmentNotFound(attachmentID)
 
-        let appError = LlmImageInputAppErrorMapper.appError(from: error)
+        let appError = LlmCapabilityAppErrorMapper.appError(from: error)
 
         XCTAssertEqual(appError?.code, .attachment(.missingImageInput))
         XCTAssertEqual(appError?.details?.entries["attachment_id"], attachmentID.uuidString)
@@ -18,7 +18,7 @@ final class LlmImageInputAppErrorMapperTests: XCTestCase {
         let fileURL = URL(fileURLWithPath: "/tmp/image.jpg")
         let error = AttachmentBinaryResolverError.unreadableFile(id: attachmentID, fileURL: fileURL)
 
-        let appError = LlmImageInputAppErrorMapper.appError(from: error)
+        let appError = LlmCapabilityAppErrorMapper.appError(from: error)
 
         XCTAssertEqual(appError?.code, .attachment(.unreadableImageInput))
         XCTAssertEqual(appError?.details?.entries["attachment_id"], attachmentID.uuidString)
@@ -30,7 +30,7 @@ final class LlmImageInputAppErrorMapperTests: XCTestCase {
         let attachmentID = UUID()
         let error = AttachmentPayloadEncodingError.imageDecodeFailed(attachmentID)
 
-        let appError = LlmImageInputAppErrorMapper.appError(from: error)
+        let appError = LlmCapabilityAppErrorMapper.appError(from: error)
 
         XCTAssertEqual(appError?.code, .attachment(.corruptImageInput))
         XCTAssertEqual(appError?.details?.entries["attachment_id"], attachmentID.uuidString)
@@ -41,7 +41,7 @@ final class LlmImageInputAppErrorMapperTests: XCTestCase {
         let attachmentID = UUID()
         let sourceError = AttachmentPayloadEncodingError.imageEncodeFailed(attachmentID)
 
-        let payload = LlmImageInputAppErrorMapper.realtimePayload(
+        let payload = LlmCapabilityAppErrorMapper.realtimePayload(
             for: sourceError,
             fallbackDetails: [
                 "providerKind": ProviderKind.ollama.rawValue,
@@ -55,5 +55,36 @@ final class LlmImageInputAppErrorMapperTests: XCTestCase {
         XCTAssertEqual(payload.details["image_input_failure"], "encode_failed")
         XCTAssertEqual(payload.details["providerKind"], ProviderKind.ollama.rawValue)
         XCTAssertEqual(payload.details["connectionType"], ConnectionType.http.rawValue)
+    }
+
+    func testProviderToolCallParseErrorPreservesAppErrorMetadata() {
+        let error = ProviderToolCallParseError(
+            appError: AppError(
+                code: .unknown,
+                context: nil,
+                details: AppErrorDetails([
+                    "provider": "openai_compatible",
+                    "tool_name": "location",
+                    "tool_call_id": "call_123"
+                ]),
+                underlying: AppErrorUnderlying(
+                    domain: "NSCocoaErrorDomain",
+                    code: 3840,
+                    description: "Malformed JSON"
+                )
+            )
+        )
+
+        let payload = LlmCapabilityAppErrorMapper.realtimePayload(
+            for: error,
+            fallbackDetails: [
+                "providerKind": ProviderKind.openAICompatible.rawValue
+            ]
+        )
+
+        XCTAssertEqual(payload.details["app_error_code"], AppErrorCode.unknown.stableCode)
+        XCTAssertEqual(payload.details["provider"], "openai_compatible")
+        XCTAssertEqual(payload.details["tool_name"], "location")
+        XCTAssertEqual(payload.details["tool_call_id"], "call_123")
     }
 }

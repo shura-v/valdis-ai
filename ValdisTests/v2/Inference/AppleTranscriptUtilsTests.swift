@@ -4,6 +4,111 @@ import FoundationModels
 
 @available(iOS 26, macOS 26, *)
 final class AppleTranscriptUtilsTests: XCTestCase {
+    func testToolOutputEntryBuildsAppendBackTranscriptEntry() throws {
+        let entry = try AppleTranscriptUtils().toolOutputEntry(
+            for: ProviderToolCallPayload(
+                id: "tool-call-1",
+                toolName: "location",
+                arguments: .object([:])
+            ),
+            result: ToolExecutionResult(
+                toolCallID: UUID(),
+                toolName: "location",
+                output: .object(["city": .string("Moscow")])
+            )
+        )
+
+        guard case let .toolOutput(payload) = entry else {
+            return XCTFail("Expected toolOutput transcript entry")
+        }
+        XCTAssertEqual(payload.id, "tool-call-1")
+        XCTAssertEqual(payload.toolName, "location")
+        XCTAssertEqual(payload.segments, [
+            .text(Transcript.TextSegment(content: "{\"city\":\"Moscow\"}"))
+        ])
+    }
+
+    func testToolEntriesExposeToolCallsAndOutputs() throws {
+        let transcript = Transcript(entries: [
+            .toolCalls(
+                Transcript.ToolCalls([
+                    Transcript.ToolCall(
+                        id: "tool-call-1",
+                        toolName: "location",
+                        arguments: try GeneratedContent(json: "{\"city\":\"Moscow\",\"radius\":5}")
+                    )
+                ])
+            ),
+            .toolOutput(
+                Transcript.ToolOutput(
+                    id: "tool-call-1",
+                    toolName: "location",
+                    segments: [
+                        .text(Transcript.TextSegment(content: "Moscow"))
+                    ]
+                )
+            )
+        ])
+
+        let utils = AppleTranscriptUtils()
+        let toolCalls = try utils.toolCalls(from: transcript)
+        let toolOutputs = utils.toolOutputs(from: transcript)
+
+        XCTAssertEqual(toolCalls, [
+            ProviderToolCallPayload(
+                id: "tool-call-1",
+                toolName: "location",
+                arguments: .object([
+                    "city": .string("Moscow"),
+                    "radius": .number(5)
+                ])
+            )
+        ])
+        XCTAssertEqual(toolOutputs, [
+            ProviderToolOutputPayload(
+                id: "tool-call-1",
+                toolName: "location",
+                content: "Moscow"
+            )
+        ])
+    }
+
+    func testLatestUnresolvedToolCallsIgnoresHistoricalResolvedCallsWhenTranscriptEndsWithResponse() throws {
+        let transcript = Transcript(entries: [
+            .toolCalls(
+                Transcript.ToolCalls([
+                    Transcript.ToolCall(
+                        id: "tool-call-1",
+                        toolName: "location",
+                        arguments: try GeneratedContent(json: "{\"city\":\"Moscow\"}")
+                    )
+                ])
+            ),
+            .toolOutput(
+                Transcript.ToolOutput(
+                    id: "tool-call-1",
+                    toolName: "location",
+                    segments: [
+                        .text(Transcript.TextSegment(content: "Moscow"))
+                    ]
+                )
+            ),
+            .response(
+                Transcript.Response(
+                    id: UUID().uuidString,
+                    assetIDs: [],
+                    segments: [
+                        .text(Transcript.TextSegment(content: "Ready"))
+                    ]
+                )
+            )
+        ])
+
+        let unresolved = try AppleTranscriptUtils().latestUnresolvedToolCalls(from: transcript)
+
+        XCTAssertTrue(unresolved.isEmpty)
+    }
+
     func testExtractMapsResponseAndDropsLastUser() throws {
         let transcript = try makeTranscript(entries: [
             makeEntry(role: "instructions", text: "SYS"),

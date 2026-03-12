@@ -32,7 +32,8 @@ final class LlmSessionTests: XCTestCase {
             replyToMessageID: messageID,
             modelID: "gpt-test"
         )
-        _ = try await session.createResponse(inference)
+        let events = try await session.createResponseEvents(inference)
+        _ = await LlmResponseResult.collect(from: events)
 
         let cancellation = LlmResponseCancellation(conversationID: inference.conversationID, responseID: inference.responseID)
         try await session.cancelResponse(cancellation)
@@ -239,9 +240,9 @@ private actor TestLlmCapability: LlmCapability {
         return []
     }
 
-    func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
+    func createResponseEvents(_ request: LlmInferenceRequest) async throws -> AsyncStream<InferenceEvent> {
         storedInferenceRequests.append(request)
-        return .completed(
+        return LlmResponseResult.completed(
             message: ConversationItemAddedEvent(
                 conversation_id: request.conversationID,
                 message: MessageDTO(
@@ -259,7 +260,7 @@ private actor TestLlmCapability: LlmCapability {
                 response_id: request.responseID,
                 updated_at: Date()
             )
-        )
+        ).stream()
     }
 
     func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {

@@ -9,8 +9,8 @@ extension InferenceRunner {
         responseId: UUID,
         inferenceId: UUID,
         currentState: SessionState
-    ) async throws -> LlmResponseResult {
-        if let proactiveResult = await handleProactiveSummary(
+    ) async throws -> AsyncStream<InferenceEvent> {
+        if let proactiveEvents = await handleProactiveSummary(
             statefulPrompt: nil,
             request: request,
             requestId: requestId,
@@ -19,7 +19,7 @@ extension InferenceRunner {
             inferenceId: inferenceId,
             currentState: currentState
         ) {
-            return proactiveResult
+            return proactiveEvents
         }
 
         guard let promptEnvelope = await makeStatelessPromptEnvelope(
@@ -76,9 +76,28 @@ extension InferenceRunner {
             voiceGenderHint: request.voiceGenderHint,
             tools: request.tools
         )
-        return try await inferenceSessions.runInference(
-            InferenceCommand(sessionState: currentState, request: inferenceRequest)
-        )
+        return try await inferenceSessions.withActiveLlmSession(
+            capability: .llm
+        ) { session in
+            InferenceRunner.makeToolLoopStream(
+                toolExecutor: self.toolExecutor,
+                clientToolExecutionBroker: self.clientToolExecutionBroker,
+                now: self.dateProvider.now,
+                request: request,
+                conversationId: request.conversationId,
+                responseId: responseId,
+                initialStep: {
+                    try await session.createResponseEvents(inferenceRequest)
+                },
+                continueStep: { rounds in
+                    try await session.continueResponseEventsAfterToolResults(
+                        request: inferenceRequest,
+                        promptEnvelope: promptEnvelope,
+                        rounds: rounds
+                    )
+                }
+            )
+        }
     }
 
     private func makeStatelessPromptEnvelope(
