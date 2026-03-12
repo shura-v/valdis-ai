@@ -249,11 +249,18 @@ private extension ConversationTitleGenerator {
             sessionState: baseRequest.session,
             request: request
         )
-        let result = try await inferenceSessions.runInference(command)
-        guard case let .completed(message, _) = result else {
-            return nil
+        let events = try await inferenceSessions.runInferenceEvents(command)
+        for await event in events {
+            switch event {
+            case let .completed(message, _):
+                return normalizeTitle(message.text)
+            case .failed, .cancelled:
+                return nil
+            case .textDelta, .toolCall:
+                continue
+            }
         }
-        return normalizeTitle(message.text)
+        return nil
     }
 
     func isTitleMissing(_ raw: String?) -> Bool {

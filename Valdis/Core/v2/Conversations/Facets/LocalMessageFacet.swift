@@ -593,6 +593,8 @@ private extension LocalMessageFacet {
             switch runnerError {
             case .providerUnavailable:
                 return .sessionUnavailable
+            case .streamEndedEarly:
+                return nil
             }
         }
         return nil

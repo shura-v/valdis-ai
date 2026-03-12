@@ -1,3 +1,8 @@
+## 2026-03-12 19:57 – Event-stream top-level migration and realtime compat boundary
+- Migrated the remaining production inference consumers onto the `AsyncStream<InferenceEvent>` contract, including `InferenceSessionsClient`, server-backed inference observation, title generation, and overflow/summary paths, while keeping the old terminal bridge out of the active production flow.
+- Added a realtime compatibility boundary for unsupported inbound event types so mixed-version protocol mismatches now surface a structured `realtime.unsupportedEvent` guidance error instead of a generic decode failure.
+- Hardened the new event path around Apple overflow retries and server-backed observation lifecycle: overflow retries preserve streaming while failing cleanly on malformed early termination, and stale remote observers are now cancelled and cleaned up on disconnect/provider changes.
+
 ## 2026-03-12 15:30 – Tool loop runtime wired with first live tool and Ollama fallback patch
 - Added the first live runtime tool `current_date_time`, wired it through the host-side tool executor, and covered the end-to-end tool loop path with focused executor and inference tests.
 - Hardened `Ollama` tool-call handling by preserving native `tool_calls` and applying a narrow compatibility patch for exact tool-call JSON payloads emitted in assistant content, so those payloads no longer persist into conversation history as final assistant text.

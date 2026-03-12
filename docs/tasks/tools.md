@@ -202,12 +202,33 @@ Server-backed end-to-end contract:
 - [ ] Для `OpenAICompatible` отдельно проверить поведение провайдеров/endpoint'ов с `supportSnapshot.tools == .unknown`; rollout решения фиксировать по результатам ручной провайдерной проверки, а не предполагать заранее единое правило для всех.
 - [ ] Только после этого включать tool definitions в provider requests для конкретного провайдера.
 
+#### 5.7 Server-backed client tool round-trip and top-level event migration
+
+- [x] Перевести оставшиеся top-level production consumers с `LlmResponseResult` на event-stream contract:
+  `InferenceSessionsClient`, `ServerBackedMessageFacet`, summary/overflow helpers и остальные живые production call-sites, которые ещё держат terminal-only inference API.
+- [x] Добавить compat boundary для выпила legacy realtime/client paths:
+  host должен уметь явно отвечать `unsupported event` / protocol mismatch ошибкой с user-facing guidance уровня "update the Mac app / client app", вместо silent ignore или fallback.
+- [x] После compat boundary удалить legacy top-level realtime/client paths, которые больше не поддерживаются новым event-only contract, не оставляя параллельный execution flow для старого API.
+- [ ] Добавить realtime round-trip для client-side tool execution:
+  host отправляет `tool.execute.request`, client исполняет tool локально, client возвращает `tool.execute.result`, host продолжает provider loop с append-back.
+- [ ] Добавить host-side pending execution state, correlation, cancel/timeout semantics для `tool.execute.request/result` без отдельного legacy execution path.
+- [ ] После миграции верхнего слоя удалить terminal-only bridge API и adapters:
+  `createResponse()` / `sendTurn()` на capability/session слое, `LlmResponseResultCollector` и другие helper-ы, которые существуют только для сворачивания `AsyncStream<InferenceEvent>` обратно в `LlmResponseResult`.
+- [ ] После появления реального `server-backed` round-trip отдельно решить rollout policy для client-advertised tools (`current_date_time`, `location` и следующие tools), уже без host-side surrogate execution.
+
 Provider-specific investigation note:
 
 - `Ollama`
   tool loop активируется только когда provider возвращает native `message.tool_calls`.
   Если модель печатает JSON-вызов tool (`{"name":"...","arguments":{...}}`) в `message.content`, текущий runtime трактует это как обычный assistant text и сохраняет как terminal message.
   Это не persistence bug, а mismatch provider response contract; silently парсить произвольный JSON из assistant text как tool call не нужно без отдельного согласованного правила.
+
+Implementation note for 5.7:
+
+- compat boundary для unsupported realtime events идёт перед `tool.execute.request/result`, чтобы выпил legacy client/server paths не ломал mixed-version сценарий молча.
+- `server-backed` client-tool round-trip и cleanup верхнего terminal bridge нужно делать одним инкрементом.
+- Если сначала оставлять `LlmResponseResult`-based top-level callers живыми, а поверх них добавлять remote `tool.execute.request/result`, придётся дублировать orchestration и поддерживать два execution flow.
+- Поэтому cleanup здесь считается частью перехода на нормальный distributed tool-execution flow, а не отдельной косметической задачей.
 
 ## Что не входит в эту задачу
 

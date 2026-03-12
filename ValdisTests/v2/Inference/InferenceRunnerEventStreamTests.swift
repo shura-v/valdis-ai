@@ -929,8 +929,8 @@ private actor MultiRoundToolLoopInferenceSessions {
                 let state = await actor.sessionStateValue()
                 try await body(session, state)
             },
-            runInference: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
-            resumeInference: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
+            runInferenceEvents: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
+            resumeInferenceEvents: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
             cancelInference: { _ in }
         )
     }
@@ -973,8 +973,8 @@ private actor ToolLoopInferenceSessions {
                 let state = await actor.sessionStateValue()
                 try await body(session, state)
             },
-            runInference: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
-            resumeInference: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
+            runInferenceEvents: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
+            resumeInferenceEvents: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
             cancelInference: { _ in }
         )
     }
@@ -1041,10 +1041,14 @@ private actor EventStreamInferenceSessions {
             current: { _ in nil },
             observeStream: { _, _ in AsyncStream { $0.finish() } },
             withSession: { _, _ in },
-            runInference: { command in
-                try await actor.run(command.request)
+            runInferenceEvents: { command in
+                let result = try await actor.run(command.request)
+                return AsyncStream { continuation in
+                    continuation.yield(InferenceEvent(result: result))
+                    continuation.finish()
+                }
             },
-            resumeInference: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
+            resumeInferenceEvents: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
             cancelInference: { _ in }
         )
     }
@@ -1070,10 +1074,14 @@ private actor CancellableInferenceSessions {
             current: { _ in nil },
             observeStream: { _, _ in AsyncStream { $0.finish() } },
             withSession: { _, _ in },
-            runInference: { command in
-                try await actor.run(command.request)
+            runInferenceEvents: { command in
+                let result = try await actor.run(command.request)
+                return AsyncStream { continuation in
+                    continuation.yield(InferenceEvent(result: result))
+                    continuation.finish()
+                }
             },
-            resumeInference: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
+            resumeInferenceEvents: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
             cancelInference: { _ in }
         )
     }

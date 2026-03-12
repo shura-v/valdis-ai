@@ -45,7 +45,7 @@ extension InferenceRunner {
             throw CancellationError()
         }
 
-        if let proactiveResult = await handleProactiveSummary(
+        if let proactiveEvents = await handleProactiveSummary(
             statefulPrompt: statefulPrompt,
             request: request,
             requestId: requestId,
@@ -54,10 +54,7 @@ extension InferenceRunner {
             inferenceId: inferenceId,
             currentState: currentState
         ) {
-            return AsyncStream { continuation in
-                continuation.yield(InferenceEvent(result: proactiveResult))
-                continuation.finish()
-            }
+            return proactiveEvents
         }
 
         if let summary = statefulPrompt.summary {

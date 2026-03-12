@@ -126,6 +126,24 @@ final class RealtimeRoutes: @unchecked Sendable {
     }
 
     func handleInbound(text: String, ws: WebSocket, clientId: UUID) async {
+        let raw = Data(text.utf8)
+
+        if let unknownType = unknownInboundEventType(from: raw) {
+            logger.info(
+                "Unsupported inbound realtime event type",
+                metadata: [
+                    "clientId": .string(clientId.uuidString),
+                    "eventType": .string(unknownType)
+                ]
+            )
+            await handleUnknownInboundEventType(
+                unknownType,
+                ws: ws,
+                clientId: clientId
+            )
+            return
+        }
+
         do {
             logger.debug(
                 "realtime_inbound_text_received",
@@ -134,11 +152,9 @@ final class RealtimeRoutes: @unchecked Sendable {
                     "payloadBytes": .stringConvertible(text.utf8.count)
                 ]
             )
-            let data = Data(text.utf8)
-            let event = try RealtimeEventCodec.decode(data)
+            let event = try RealtimeEventCodec.decode(raw)
             try await handleInbound(event: event, ws: ws, clientId: clientId)
         } catch {
-            let raw = Data(text.utf8)
             var metadata: Logger.Metadata = [
                 "clientId": .string(clientId.uuidString),
                 "parseError": .string(String(describing: error)),
@@ -235,10 +251,17 @@ final class RealtimeRoutes: @unchecked Sendable {
             try await handleTagsRequest(req, ws: ws)
         default:
             logger.info(
-                "No handler for realtime event",
-                metadata: ["event": .string(type(of: event).eventType.rawValue)]
+                "Unsupported inbound realtime event",
+                metadata: [
+                    "event": .string(type(of: event).eventType.rawValue),
+                    "clientId": .string(clientId.uuidString)
+                ]
             )
-            break
+            await handleUnsupportedInboundEvent(
+                eventType: type(of: event).eventType,
+                ws: ws,
+                clientId: clientId
+            )
         }
     }
 

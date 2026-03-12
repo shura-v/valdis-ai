@@ -82,6 +82,14 @@ actor LlmSession {
         try await capability.resumeResponse(request)
     }
 
+    func resumeResponseEvents(_ request: LlmResponseResumeRequest) async throws -> AsyncStream<InferenceEvent> {
+        let result = try await capability.resumeResponse(request)
+        return AsyncStream { continuation in
+            continuation.yield(InferenceEvent(result: result))
+            continuation.finish()
+        }
+    }
+
     func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {
         try await capability.cancelResponse(cancellation)
     }

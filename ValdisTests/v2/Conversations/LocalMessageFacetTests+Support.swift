@@ -43,23 +43,33 @@ func makeInferenceSessionsStub(session: SessionState) -> InferenceSessionsClient
             guard capability == .llm else { return }
             try await body(makeTestLlmSession(for: session), session)
         },
-        runInference: { command in
-            .cancelled(
-                ConversationResponseCancelledEvent(
-                    conversationID: command.request.conversationID,
-                    responseID: command.request.responseID,
-                    updatedAt: Date()
+        runInferenceEvents: { command in
+            AsyncStream { continuation in
+                continuation.yield(
+                    .cancelled(
+                        ConversationResponseCancelledEvent(
+                            conversationID: command.request.conversationID,
+                            responseID: command.request.responseID,
+                            updatedAt: Date()
+                        )
+                    )
                 )
-            )
+                continuation.finish()
+            }
         },
-        resumeInference: { command in
-            .cancelled(
-                ConversationResponseCancelledEvent(
-                    conversationID: command.request.conversationID,
-                    responseID: command.request.responseID,
-                    updatedAt: Date()
+        resumeInferenceEvents: { command in
+            AsyncStream { continuation in
+                continuation.yield(
+                    .cancelled(
+                        ConversationResponseCancelledEvent(
+                            conversationID: command.request.conversationID,
+                            responseID: command.request.responseID,
+                            updatedAt: Date()
+                        )
+                    )
                 )
-            )
+                continuation.finish()
+            }
         },
         cancelInference: { _ in }
     )

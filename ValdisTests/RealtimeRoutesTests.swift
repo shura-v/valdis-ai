@@ -227,6 +227,42 @@ final class RealtimeRoutesTests: XCTestCase {
         XCTAssertEqual(started.first?.responseID, responseId)
     }
 
+    func testUnsupportedInboundEventEmitsUpdateGuidance() async throws {
+        let system = try await makeSystem()
+        let clientId = UUID()
+
+        await system.routes.handleUnsupportedInboundEvent(
+            eventType: ConversationResponseCreatedEvent.eventType,
+            ws: nil,
+            clientId: clientId
+        )
+
+        let errors = await system.eventEmitter.errors
+        XCTAssertEqual(errors.count, 1)
+        XCTAssertEqual(
+            errors.first,
+            "This realtime event is no longer supported. Update the Mac app and client app to the latest version, then try again."
+        )
+    }
+
+    func testUnknownInboundEventTypeEmitsUpdateGuidance() async throws {
+        let system = try await makeSystem()
+        let clientId = UUID()
+
+        await system.routes.handleUnknownInboundEventType(
+            "tool.execute.request",
+            ws: nil,
+            clientId: clientId
+        )
+
+        let errors = await system.eventEmitter.errors
+        XCTAssertEqual(errors.count, 1)
+        XCTAssertEqual(
+            errors.first,
+            "This realtime event is no longer supported. Update the Mac app and client app to the latest version, then try again."
+        )
+    }
+
     func testModelLifecycleEventsBroadcastToRealtimeClients() async throws {
         let registryHarness = CapabilityRegistryClientHarness()
         let system = try await makeSystem(registryClient: registryHarness.client)
