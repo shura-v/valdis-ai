@@ -38,6 +38,7 @@ actor ServerBackedFacetRecordingEventEmitter: RealtimeEventEmitting {
     }
 
     private var createdMessages: [MessageRecord] = []
+    private var stateChanges: [ConversationDTO] = []
 
     func sendMessageIgnored(id _: UUID) async {}
 
@@ -70,7 +71,7 @@ actor ServerBackedFacetRecordingEventEmitter: RealtimeEventEmitting {
     func sendConversationStateChanged(
         _ dto: ConversationDTO
     ) async {
-        _ = dto
+        stateChanges.append(dto)
     }
 
     func sendConversationDeleted(conversationId _: UUID) async {}
@@ -94,6 +95,10 @@ actor ServerBackedFacetRecordingEventEmitter: RealtimeEventEmitting {
 
     func createdMessageRecords() async -> [MessageRecord] {
         createdMessages
+    }
+
+    func stateChangeCount() async -> Int {
+        stateChanges.count
     }
 }
 
@@ -148,16 +153,16 @@ actor ServerBackedFacetInferenceSessionsRecorder {
             },
             observeStream: { _, _ in AsyncStream { $0.finish() } },
             withSession: { _, _ in },
-            runInference: { command in
+            runInferenceEvents: { command in
                 await recorder.record(command: command)
-                return recorder.makeCancelledResult(
+                return recorder.makeCancelledStream(
                     conversationID: command.request.conversationID,
                     responseID: command.request.responseID
                 )
             },
-            resumeInference: { command in
+            resumeInferenceEvents: { command in
                 await recorder.record(resume: command)
-                return recorder.makeCancelledResult(
+                return recorder.makeCancelledStream(
                     conversationID: command.request.conversationID,
                     responseID: command.request.responseID
                 )
@@ -181,14 +186,19 @@ actor ServerBackedFacetInferenceSessionsRecorder {
         recordedResumeCommands.append(command)
     }
 
-    nonisolated func makeCancelledResult(conversationID: UUID, responseID: UUID) -> LlmResponseResult {
-        .cancelled(
-            ConversationResponseCancelledEvent(
-                conversationID: conversationID,
-                responseID: responseID,
-                updatedAt: Date()
+    nonisolated func makeCancelledStream(conversationID: UUID, responseID: UUID) -> AsyncStream<InferenceEvent> {
+        AsyncStream { continuation in
+            continuation.yield(
+                .cancelled(
+                    ConversationResponseCancelledEvent(
+                        conversationID: conversationID,
+                        responseID: responseID,
+                        updatedAt: Date()
+                    )
+                )
             )
-        )
+            continuation.finish()
+        }
     }
 
     var commands: [InferenceCommand] {

@@ -54,6 +54,7 @@ struct InferenceRequest: Equatable, Sendable {
 
 enum InferenceRunnerError: Error, Equatable, Sendable {
     case providerUnavailable
+    case streamEndedEarly
 }
 
 struct StatefulPrompt: Sendable {
@@ -166,6 +167,45 @@ actor InferenceRunner: InferenceRunning {
 }
 
 extension InferenceRunner {
+    enum OverflowRetryHandlingResult {
+        case deliveredTerminal
+        case endedEarlyWithoutOutput
+        case endedEarlyAfterOutput
+        case abandoned
+    }
+
+    func replayOverflowRetryEvents(
+        _ events: AsyncStream<InferenceEvent>,
+        request: InferenceRequest,
+        context: ExecutionContext,
+        continuation: AsyncStream<InferenceEvent>.Continuation
+    ) async -> OverflowRetryHandlingResult {
+        var emittedNonTerminal = false
+
+        for await event in events {
+            guard await self.runtimeStore.matches(
+                conversationId: request.conversationId,
+                inferenceId: context.inferenceId
+            ) else {
+                return .abandoned
+            }
+
+            if event.isTerminal {
+                await self.runtimeStore.clear(
+                    conversationId: request.conversationId,
+                    inferenceId: context.inferenceId
+                )
+                continuation.yield(event)
+                return .deliveredTerminal
+            }
+
+            emittedNonTerminal = true
+            continuation.yield(event)
+        }
+
+        return emittedNonTerminal ? .endedEarlyAfterOutput : .endedEarlyWithoutOutput
+    }
+
     func runEvents(_ request: InferenceRequest) async throws -> AsyncStream<InferenceEvent> {
         let context = try await prepareExecutionContext(for: request)
         return await startEventStream(for: request, context: context)
@@ -237,23 +277,32 @@ extension InferenceRunner {
                             responseId: context.responseId,
                             inferenceId: context.inferenceId
                         ) {
-                            for await overflowEvent in overflowEvents {
-                                guard await self.runtimeStore.matches(
+                            switch await self.replayOverflowRetryEvents(
+                                overflowEvents,
+                                request: request,
+                                context: context,
+                                continuation: pair.continuation
+                            ) {
+                            case .deliveredTerminal, .abandoned:
+                                return
+                            case .endedEarlyAfterOutput:
+                                await self.runtimeStore.clear(
                                     conversationId: request.conversationId,
                                     inferenceId: context.inferenceId
-                                ) else {
-                                    return
-                                }
-
-                                if overflowEvent.isTerminal {
-                                    await self.runtimeStore.clear(
-                                        conversationId: request.conversationId,
-                                        inferenceId: context.inferenceId
+                                )
+                                pair.continuation.yield(
+                                    .failed(
+                                        failurePayload(
+                                            conversationId: request.conversationId,
+                                            responseId: context.responseId,
+                                            error: InferenceRunnerError.streamEndedEarly
+                                        )
                                     )
-                                }
-                                pair.continuation.yield(overflowEvent)
+                                )
+                                return
+                            case .endedEarlyWithoutOutput:
+                                break
                             }
-                            return
                         }
                     }
 
@@ -283,17 +332,37 @@ extension InferenceRunner {
                 }
 
                 if request.session.provider?.kind == .apple,
-                   let result = await self.handleAppleOverflow(
+                   let overflowEvents = await self.handleAppleOverflowEvents(
                        request: request,
                        responseId: context.responseId,
                        inferenceId: context.inferenceId
                    ) {
-                    await self.runtimeStore.clear(
-                        conversationId: request.conversationId,
-                        inferenceId: context.inferenceId
-                    )
-                    pair.continuation.yield(InferenceEvent(result: result))
-                    return
+                    switch await self.replayOverflowRetryEvents(
+                        overflowEvents,
+                        request: request,
+                        context: context,
+                        continuation: pair.continuation
+                    ) {
+                    case .deliveredTerminal, .abandoned:
+                        return
+                    case .endedEarlyAfterOutput:
+                        await self.runtimeStore.clear(
+                            conversationId: request.conversationId,
+                            inferenceId: context.inferenceId
+                        )
+                        pair.continuation.yield(
+                            .failed(
+                                failurePayload(
+                                    conversationId: request.conversationId,
+                                    responseId: context.responseId,
+                                    error: InferenceRunnerError.streamEndedEarly
+                                )
+                            )
+                        )
+                        return
+                    case .endedEarlyWithoutOutput:
+                        break
+                    }
                 }
 
                 _ = overflow
@@ -407,6 +476,15 @@ extension InferenceRunner {
     }
 
     func inferenceAppError(from error: Error) -> AppError {
+        if let runnerError = error as? InferenceRunnerError {
+            switch runnerError {
+            case .providerUnavailable:
+                break
+            case .streamEndedEarly:
+                return AppError(code: .inference(.streamEndedEarly))
+            }
+        }
+
         if let appError = LlmCapabilityAppErrorMapper.appError(from: error) {
             return appError
         }

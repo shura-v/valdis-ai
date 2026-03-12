@@ -61,21 +61,6 @@ extension InferenceRunner {
         }
     }
 
-    func handleAppleOverflow(
-        request: InferenceRequest,
-        responseId: UUID,
-        inferenceId: UUID
-    ) async -> LlmResponseResult? {
-        guard let events = await handleAppleOverflowEvents(
-            request: request,
-            responseId: responseId,
-            inferenceId: inferenceId
-        ) else {
-            return nil
-        }
-        return await collectTerminalResult(from: events)
-    }
-
     private func prepareAppleOverflowRetryPlan(
         request: InferenceRequest,
         responseId: UUID,
@@ -251,24 +236,6 @@ extension InferenceRunner {
             instructionsText: instructionsText,
             transcriptHistory: transcriptHistory
         )
-    }
-
-    private func collectTerminalResult(
-        from events: AsyncStream<InferenceEvent>
-    ) async -> LlmResponseResult? {
-        for await event in events {
-            switch event {
-            case let .completed(message, completion):
-                return .completed(message: message, completion: completion)
-            case let .failed(payload):
-                return .failed(payload)
-            case let .cancelled(payload):
-                return .cancelled(payload)
-            case .textDelta, .toolCall:
-                continue
-            }
-        }
-        return nil
     }
 
     private func makeStatefulTranscriptHistory(

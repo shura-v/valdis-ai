@@ -20,6 +20,7 @@ enum AppErrorCode: Equatable, Sendable {
         case socketNotConnected
         case handshakeBadResponse
         case connectionRefused
+        case unsupportedEvent
     }
 
     enum Auth: String, Sendable {
@@ -30,6 +31,7 @@ enum AppErrorCode: Equatable, Sendable {
         case toolLoopRequired = "tool_loop_required"
         case toolExecutionUnavailable = "tool_execution_unavailable"
         case toolExecutionInvalidInput = "tool_execution_invalid_input"
+        case streamEndedEarly = "stream_ended_early"
     }
 
     enum Provider: String, Sendable {
@@ -125,6 +127,8 @@ extension AppErrorCode {
             return "Received an invalid response."
         case .realtime(.connectionRefused):
             return "Server refused the connection."
+        case .realtime(.unsupportedEvent):
+            return "This realtime event is no longer supported."
         case .auth(.unauthorized):
             return "You're not authorized."
         case .inference(.toolLoopRequired):
@@ -133,6 +137,8 @@ extension AppErrorCode {
             return "Tool execution is unavailable."
         case .inference(.toolExecutionInvalidInput):
             return "Tool input is invalid."
+        case .inference(.streamEndedEarly):
+            return "Inference ended unexpectedly."
         case .provider(.misconfigured):
             return "Provider configuration is invalid."
         case .attachment(.maxCountExceeded):
@@ -165,7 +171,12 @@ extension AppErrorCode {
         case .network:
             return "Check your connection and try again."
         case .realtime:
-            return "Make sure your Mac is online, Valdis is running, and your server password matches, then retry."
+            switch self {
+            case .realtime(.unsupportedEvent):
+                return "Update the Mac app and client app to the latest version, then try again."
+            default:
+                return "Make sure your Mac is online, Valdis is running, and your server password matches, then retry."
+            }
         case .auth:
             return "Check your credentials and try again."
         case .inference(.toolLoopRequired):
@@ -174,6 +185,8 @@ extension AppErrorCode {
             return "Configure a tool executor or disable tools for this request and try again."
         case .inference(.toolExecutionInvalidInput):
             return "Review the tool arguments and try again."
+        case .inference(.streamEndedEarly):
+            return "Try the request again."
         case .provider:
             return "Review your provider settings and try again."
         case .attachment(.maxCountExceeded):

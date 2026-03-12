@@ -401,23 +401,33 @@ extension LocalMessageFacetTests {
                 let testSession = makeTestLlmSession(for: session)
                 try await body(testSession, session)
             },
-            runInference: { command in
-                .cancelled(
-                    ConversationResponseCancelledEvent(
-                        conversationID: command.request.conversationID,
-                        responseID: command.request.responseID,
-                        updatedAt: Date()
+            runInferenceEvents: { command in
+                AsyncStream { continuation in
+                    continuation.yield(
+                        .cancelled(
+                            ConversationResponseCancelledEvent(
+                                conversationID: command.request.conversationID,
+                                responseID: command.request.responseID,
+                                updatedAt: Date()
+                            )
+                        )
                     )
-                )
+                    continuation.finish()
+                }
             },
-            resumeInference: { command in
-                .cancelled(
-                    ConversationResponseCancelledEvent(
-                        conversationID: command.request.conversationID,
-                        responseID: command.request.responseID,
-                        updatedAt: Date()
+            resumeInferenceEvents: { command in
+                AsyncStream { continuation in
+                    continuation.yield(
+                        .cancelled(
+                            ConversationResponseCancelledEvent(
+                                conversationID: command.request.conversationID,
+                                responseID: command.request.responseID,
+                                updatedAt: Date()
+                            )
+                        )
                     )
-                )
+                    continuation.finish()
+                }
             },
             cancelInference: { _ in }
         )
@@ -486,23 +496,33 @@ extension LocalMessageFacetTests {
                 let (session, state) = try await leaseSource.nextSession()
                 try await body(session, state)
             },
-            runInference: { command in
-                .cancelled(
-                    ConversationResponseCancelledEvent(
-                        conversationID: command.request.conversationID,
-                        responseID: command.request.responseID,
-                        updatedAt: Date()
+            runInferenceEvents: { command in
+                AsyncStream { continuation in
+                    continuation.yield(
+                        .cancelled(
+                            ConversationResponseCancelledEvent(
+                                conversationID: command.request.conversationID,
+                                responseID: command.request.responseID,
+                                updatedAt: Date()
+                            )
+                        )
                     )
-                )
+                    continuation.finish()
+                }
             },
-            resumeInference: { command in
-                .cancelled(
-                    ConversationResponseCancelledEvent(
-                        conversationID: command.request.conversationID,
-                        responseID: command.request.responseID,
-                        updatedAt: Date()
+            resumeInferenceEvents: { command in
+                AsyncStream { continuation in
+                    continuation.yield(
+                        .cancelled(
+                            ConversationResponseCancelledEvent(
+                                conversationID: command.request.conversationID,
+                                responseID: command.request.responseID,
+                                updatedAt: Date()
+                            )
+                        )
                     )
-                )
+                    continuation.finish()
+                }
             },
             cancelInference: { _ in }
         )

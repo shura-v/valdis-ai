@@ -10,7 +10,7 @@ extension InferenceRunner {
         inferenceId: UUID,
         currentState: SessionState
     ) async throws -> AsyncStream<InferenceEvent> {
-        if let proactiveResult = await handleProactiveSummary(
+        if let proactiveEvents = await handleProactiveSummary(
             statefulPrompt: nil,
             request: request,
             requestId: requestId,
@@ -19,10 +19,7 @@ extension InferenceRunner {
             inferenceId: inferenceId,
             currentState: currentState
         ) {
-            return AsyncStream { continuation in
-                continuation.yield(InferenceEvent(result: proactiveResult))
-                continuation.finish()
-            }
+            return proactiveEvents
         }
 
         guard let promptEnvelope = await makeStatelessPromptEnvelope(
