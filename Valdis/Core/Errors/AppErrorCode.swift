@@ -38,6 +38,7 @@ enum AppErrorCode: Equatable, Sendable {
 
     enum Provider: String, Sendable {
         case misconfigured
+        case credentialUnavailable = "credential_unavailable"
     }
 
     enum Attachment: String, Sendable {
@@ -147,6 +148,8 @@ extension AppErrorCode {
             return "Inference ended unexpectedly."
         case .provider(.misconfigured):
             return "Provider configuration is invalid."
+        case .provider(.credentialUnavailable):
+            return "Saved credentials couldn't be read."
         case .attachment(.maxCountExceeded):
             return "We currently support only 10 attachments."
         case .attachment(.galleryItemsSkipped):
@@ -198,7 +201,12 @@ extension AppErrorCode {
         case .inference(.streamEndedEarly):
             return "Try the request again."
         case .provider:
-            return "Review your provider settings and try again."
+            switch self {
+            case .provider(.credentialUnavailable):
+                return "Re-enter your API key and try again."
+            default:
+                return "Review your provider settings and try again."
+            }
         case .attachment(.maxCountExceeded):
             return "Remove one or more attachments to add another."
         case .attachment(.galleryItemsSkipped), .attachment(.noValidGalleryItems):

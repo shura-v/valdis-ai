@@ -1,3 +1,8 @@
+## 2026-03-13 02:49 – Surface unreadable LLM credentials during preflight
+- LLM session preflight now turns unreadable stored credentials for providers that fail on credential-read errors into a structured `provider.credentialUnavailable` session failure instead of silently idling.
+- Moved the preflight policy to `ProviderSnapshot.failsPreflightOnCredentialReadError`, keeping `Anthropic`/required OpenAI-compatible providers strict while leaving optional-auth providers such as `Ollama` on their existing non-fatal path.
+- Added focused registry coverage for both paths: unreadable `Anthropic` credentials fail fast, while unreadable `Ollama` credentials still allow session startup.
+
 ## 2026-03-13 02:08 – Tool event-only cleanup and terminal failure guard
 - Removed the terminal-only LLM bridge API from capability/session layers, deleted the old response-result collector, and aligned production/test inference paths on the event-stream contract without restoring the legacy terminal surface.
 - Reworked server-backed event handling so early stream termination now cancels and clears pending remote response state correctly, while synthesized server-backed failures keep structured `AppError` metadata for UI classification and recovery messaging.

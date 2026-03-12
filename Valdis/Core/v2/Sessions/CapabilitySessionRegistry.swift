@@ -99,6 +99,7 @@ actor CapabilitySessionRegistry {
     let ttsFactory: TtsCapabilityFactory
     let policy: SessionPolicy
     let logger: Logger
+    let keychain: KeychainClient
     let providerInstances: StorageProviderInstancesClient
     let storageSelections: StorageSelectionClient
     let ttsVoiceCacheInvalidator: @Sendable () async -> Void
@@ -132,6 +133,7 @@ actor CapabilitySessionRegistry {
         sttFactory: SttCapabilityFactory,
         ttsFactory: TtsCapabilityFactory,
         policy: SessionPolicy,
+        keychain: KeychainClient = .live,
         providerInstances: StorageProviderInstancesClient = .noop,
         storageSelections: StorageSelectionClient = .noop,
         logger: Logger = Logger(label: "CapabilitySessions"),
@@ -146,6 +148,7 @@ actor CapabilitySessionRegistry {
         self.policy = policy
         self.sessionStateRegistry = sessionRegistry
         self.logger = logger
+        self.keychain = keychain
         self.storageSelections = storageSelections
         self.providerInstances = providerInstances
         self.toolExecuteRequestHandler = toolExecuteRequestHandler
