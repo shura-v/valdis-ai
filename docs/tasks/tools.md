@@ -196,7 +196,7 @@ Server-backed end-to-end contract:
   `provider.step(...) -> toolCall event -> execute tool -> append result -> repeat`, а terminal text/result завершает текущий response lifecycle.
 - [ ] Для `server-backed` реализовать отдельный end-to-end path для client tools:
   host orchestration + client-side execution + tool result round-trip + provider continuation.
-- [ ] После перевода всех локальных inference call-sites на event path удалить terminal-only bridge API и adapters: `createResponse()` / `sendTurn()` на capability/session слое, `LlmResponseResultCollector` и другие helper-ы, которые существуют только для сворачивания `AsyncStream<InferenceEvent>` обратно в `LlmResponseResult`.
+- [x] После перевода всех локальных inference call-sites на event path удалить terminal-only bridge API и adapters: `createResponse()` / `sendTurn()` на capability/session слое, `LlmResponseResultCollector` и другие helper-ы, которые существуют только для сворачивания `AsyncStream<InferenceEvent>` обратно в `LlmResponseResult`.
   Cleanup boundary:
   это можно делать только после миграции оставшихся production consumers off `LlmResponseResult` (`InferenceSessionsClient`, `ServerBackedMessageFacet`, `ConversationTitleGenerator`, summary/overflow helpers). Частичный выпил terminal bridge снизу без этой миграции создаст полуживой контракт и дублирующие adaptation paths.
 - [ ] Для `OpenAICompatible` отдельно проверить поведение провайдеров/endpoint'ов с `supportSnapshot.tools == .unknown`; rollout решения фиксировать по результатам ручной провайдерной проверки, а не предполагать заранее единое правило для всех.
@@ -214,7 +214,7 @@ Server-backed end-to-end contract:
 - [x] Добавить host-side pending execution state, correlation, cancel/timeout semantics для `tool.execute.request/result` без отдельного legacy execution path.
 - [x] Добавить end-to-end `tool.execute.cancel` для `server-backed` client tools:
   per-response cancellation на host должна останавливать pending broker request, отправлять client-side cancel сигнал и завершать удалённое tool execution без ожидания timeout/disconnect.
-- [ ] После миграции верхнего слоя удалить terminal-only bridge API и adapters:
+- [x] После миграции верхнего слоя удалить terminal-only bridge API и adapters:
   `createResponse()` / `sendTurn()` на capability/session слое, `LlmResponseResultCollector` и другие helper-ы, которые существуют только для сворачивания `AsyncStream<InferenceEvent>` обратно в `LlmResponseResult`.
 - [ ] После появления реального `server-backed` round-trip отдельно решить rollout policy для client-advertised tools (`current_date_time`, `location` и следующие tools), уже без host-side surrogate execution.
 

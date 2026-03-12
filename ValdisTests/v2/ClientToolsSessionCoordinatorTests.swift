@@ -846,7 +846,7 @@ private struct TestCoordinatorLlmCapability: LlmCapability {
     var conversationsFacet: LlmConversationsFacet? { nil }
 
     func listModels(_ request: LlmModelListRequest) async throws -> [LlmModel] { [] }
-    func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
+    func createResponseEvents(_ request: LlmInferenceRequest) async throws -> AsyncStream<InferenceEvent> {
         throw CancellationError()
     }
     func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {}

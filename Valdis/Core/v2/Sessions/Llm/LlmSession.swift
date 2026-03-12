@@ -55,10 +55,6 @@ actor LlmSession {
         try await capability.listModels(request)
     }
 
-    func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
-        try await capability.createResponse(request)
-    }
-
     func createResponseEvents(_ request: LlmInferenceRequest) async throws -> AsyncStream<InferenceEvent> {
         try await capability.createResponseEvents(request)
     }
@@ -78,16 +74,8 @@ actor LlmSession {
         )
     }
 
-    func resumeResponse(_ request: LlmResponseResumeRequest) async throws -> LlmResponseResult {
-        try await capability.resumeResponse(request)
-    }
-
     func resumeResponseEvents(_ request: LlmResponseResumeRequest) async throws -> AsyncStream<InferenceEvent> {
-        let result = try await capability.resumeResponse(request)
-        return AsyncStream { continuation in
-            continuation.yield(InferenceEvent(result: result))
-            continuation.finish()
-        }
+        try await capability.resumeResponseEvents(request)
     }
 
     func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {
@@ -129,23 +117,6 @@ actor LlmSession {
             instructions: instructions,
             history: history,
             tools: tools
-        )
-    }
-
-    func sendStatefulTurn(
-        conversationID: UUID,
-        responseID: UUID,
-        userText: String,
-        params: LLMParams?
-    ) async throws -> LlmResponseResult {
-        guard let stateful = capability as? any StatefulLlmCapability else {
-            throw ProviderError.operationFailed("Capability is not stateful")
-        }
-        return try await stateful.sendTurn(
-            conversationID: conversationID,
-            responseID: responseID,
-            userText: userText,
-            params: params
         )
     }
 

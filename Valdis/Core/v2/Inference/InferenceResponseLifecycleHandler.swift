@@ -13,12 +13,6 @@ protocol InferenceResponseLifecycleHandling: Sendable {
         request: InferenceRequest,
         responseId: UUID
     ) async
-
-    func handle(
-        result: LlmResponseResult,
-        request: InferenceRequest,
-        responseId: UUID
-    ) async
 }
 
 struct InferenceResponseLifecycleHandler: InferenceResponseLifecycleHandling, Sendable {
@@ -75,38 +69,6 @@ struct InferenceResponseLifecycleHandler: InferenceResponseLifecycleHandling, Se
             await ephemeralStateStore.applyToolCall(payload)
 
         case let .completed(message, completion):
-            await handle(
-                result: .completed(message: message, completion: completion),
-                request: request,
-                responseId: responseId
-            )
-            await ephemeralStateStore.clear(responseID: responseId)
-
-        case let .failed(payload):
-            await handle(
-                result: .failed(payload),
-                request: request,
-                responseId: responseId
-            )
-            await ephemeralStateStore.clear(responseID: responseId)
-
-        case let .cancelled(payload):
-            await handle(
-                result: .cancelled(payload),
-                request: request,
-                responseId: responseId
-            )
-            await ephemeralStateStore.clear(responseID: responseId)
-        }
-    }
-
-    func handle(
-        result: LlmResponseResult,
-        request: InferenceRequest,
-        responseId: UUID
-    ) async {
-        switch result {
-        case let .completed(message, completion):
             guard message.conversationID == request.conversationId,
                   completion.responseID == responseId
             else {
@@ -121,14 +83,17 @@ struct InferenceResponseLifecycleHandler: InferenceResponseLifecycleHandling, Se
             }
             await handleMessageCreated(message, request: request)
             await finalizeCompletion(payload: completion, request: request)
+            await ephemeralStateStore.clear(responseID: responseId)
 
         case let .failed(payload):
             guard payload.responseID == responseId else { return }
             await finalizeFailure(payload: payload)
+            await ephemeralStateStore.clear(responseID: responseId)
 
         case let .cancelled(payload):
             guard payload.responseID == responseId else { return }
             await finalizeCancellation(payload: payload)
+            await ephemeralStateStore.clear(responseID: responseId)
         }
     }
 }

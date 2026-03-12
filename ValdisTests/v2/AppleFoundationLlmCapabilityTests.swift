@@ -67,7 +67,13 @@ final class AppleFoundationLlmCapabilityTests: XCTestCase {
         )
 
         let responseID = UUID()
-        let result = try await capability.sendTurn(conversationID: conversationID, responseID: responseID, userText: "  ")
+        let events = try await capability.sendTurnEvents(
+            conversationID: conversationID,
+            responseID: responseID,
+            userText: "  "
+        )
+        let collected = await LlmResponseResult.collect(from: events)
+        let result = try XCTUnwrap(collected)
         guard case let .failed(payload) = result else {
             XCTFail("Expected failed result, got \(result)")
             return
@@ -112,7 +118,13 @@ final class AppleFoundationLlmCapabilityTests: XCTestCase {
         )
 
         let responseID = UUID()
-        let result = try await capability.sendTurn(conversationID: conversationID, responseID: responseID, userText: "Hi")
+        let events = try await capability.sendTurnEvents(
+            conversationID: conversationID,
+            responseID: responseID,
+            userText: "Hi"
+        )
+        let collected = await LlmResponseResult.collect(from: events)
+        let result = try XCTUnwrap(collected)
         guard case let .completed(_, completion) = result else {
             XCTFail("Expected completed result, got \(result)")
             return

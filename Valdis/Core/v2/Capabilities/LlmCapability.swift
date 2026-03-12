@@ -137,15 +137,6 @@ struct LlmResponseCancellation: Equatable, Sendable {
     }
 }
 
-enum LlmResponseResult: Equatable, Sendable {
-    case completed(
-        message: ConversationItemAddedEvent,
-        completion: ConversationResponseCompletedEvent
-    )
-    case failed(ConversationResponseFailedEvent)
-    case cancelled(ConversationResponseCancelledEvent)
-}
-
 /// Errors specific to LLM execution that the runner may want to branch on.
 enum LlmOverflowError: Error, Equatable, Sendable {
     case contextWindowExceeded
@@ -162,9 +153,8 @@ protocol LlmCapability: Sendable {
     var transportConnection: (any TransportConnection)? { get }
 
     func listModels(_ request: LlmModelListRequest) async throws -> [LlmModel]
-    func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult
     func createResponseEvents(_ request: LlmInferenceRequest) async throws -> AsyncStream<InferenceEvent>
-    func resumeResponse(_ request: LlmResponseResumeRequest) async throws -> LlmResponseResult
+    func resumeResponseEvents(_ request: LlmResponseResumeRequest) async throws -> AsyncStream<InferenceEvent>
     func cancelResponse(_ cancellation: LlmResponseCancellation) async throws
     func modelListError(for requestID: UUID) async -> String?
     func unloadModel(_ modelID: String) async throws
@@ -188,13 +178,6 @@ protocol StatefulLlmCapability: LlmCapability {
         history: [PromptChunk],
         tools: [ToolDefinitionDTO]
     ) async throws
-    /// Send a single user turn to the active stateful session.
-    func sendTurn(
-        conversationID: UUID,
-        responseID: UUID,
-        userText: String,
-        params: LLMParams?
-    ) async throws -> LlmResponseResult
     func sendTurnEvents(
         conversationID: UUID,
         responseID: UUID,
@@ -225,38 +208,12 @@ protocol StatefulToolLoopContinuingLlmCapability: StatefulLlmCapability {
 extension LlmCapability {
     var transportConnection: (any TransportConnection)? { nil }
     func modelListError(for requestID: UUID) async -> String? { nil }
-    func createResponseEvents(_ request: LlmInferenceRequest) async throws -> AsyncStream<InferenceEvent> {
-        let result = try await createResponse(request)
-        return AsyncStream { continuation in
-            continuation.yield(InferenceEvent(result: result))
-            continuation.finish()
-        }
-    }
-    func resumeResponse(_ request: LlmResponseResumeRequest) async throws -> LlmResponseResult {
+    func resumeResponseEvents(_ request: LlmResponseResumeRequest) async throws -> AsyncStream<InferenceEvent> {
+        _ = request
         throw ProviderError.operationFailed("Response resume not supported")
     }
     func unloadModel(_ modelID: String) async throws {
         _ = modelID
-    }
-}
-
-extension StatefulLlmCapability {
-    func sendTurnEvents(
-        conversationID: UUID,
-        responseID: UUID,
-        userText: String,
-        params: LLMParams?
-    ) async throws -> AsyncStream<InferenceEvent> {
-        let result = try await sendTurn(
-            conversationID: conversationID,
-            responseID: responseID,
-            userText: userText,
-            params: params
-        )
-        return AsyncStream { continuation in
-            continuation.yield(InferenceEvent(result: result))
-            continuation.finish()
-        }
     }
 }
 

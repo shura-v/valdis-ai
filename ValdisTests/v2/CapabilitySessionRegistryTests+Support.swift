@@ -184,14 +184,14 @@ final actor RecordingUnloadLlmCapability: LlmCapability, @unchecked Sendable {
         return []
     }
 
-    func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
-        .cancelled(
+    func createResponseEvents(_ request: LlmInferenceRequest) async throws -> AsyncStream<InferenceEvent> {
+        LlmResponseResult.cancelled(
             ConversationResponseCancelledEvent(
                 conversationID: request.conversationID,
                 responseID: request.responseID,
                 updatedAt: Date()
             )
-        )
+        ).stream()
     }
 
     func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {
@@ -257,14 +257,14 @@ final class CountingLlmCapability: LlmCapability, @unchecked Sendable {
         return []
     }
 
-    func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
-        .cancelled(
+    func createResponseEvents(_ request: LlmInferenceRequest) async throws -> AsyncStream<InferenceEvent> {
+        LlmResponseResult.cancelled(
             ConversationResponseCancelledEvent(
                 conversationID: request.conversationID,
                 responseID: request.responseID,
                 updatedAt: Date()
             )
-        )
+        ).stream()
     }
 
     func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {
@@ -287,14 +287,14 @@ struct StaticModelsLlmCapability: LlmCapability {
         return models.map { LlmModel(id: $0) }
     }
 
-    func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
-        .cancelled(
+    func createResponseEvents(_ request: LlmInferenceRequest) async throws -> AsyncStream<InferenceEvent> {
+        LlmResponseResult.cancelled(
             ConversationResponseCancelledEvent(
                 conversationID: request.conversationID,
                 responseID: request.responseID,
                 updatedAt: Date()
             )
-        )
+        ).stream()
     }
 
     func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {
@@ -313,14 +313,14 @@ struct FailingLlmCapability: LlmCapability {
         throw error
     }
 
-    func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
-        .cancelled(
+    func createResponseEvents(_ request: LlmInferenceRequest) async throws -> AsyncStream<InferenceEvent> {
+        LlmResponseResult.cancelled(
             ConversationResponseCancelledEvent(
                 conversationID: request.conversationID,
                 responseID: request.responseID,
                 updatedAt: Date()
             )
-        )
+        ).stream()
     }
 
     func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {
@@ -350,14 +350,14 @@ final actor WarningLlmCapability: LlmCapability, @unchecked Sendable {
         warnings.removeValue(forKey: requestID)
     }
 
-    func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
-        .cancelled(
+    func createResponseEvents(_ request: LlmInferenceRequest) async throws -> AsyncStream<InferenceEvent> {
+        LlmResponseResult.cancelled(
             ConversationResponseCancelledEvent(
                 conversationID: request.conversationID,
                 responseID: request.responseID,
                 updatedAt: Date()
             )
-        )
+        ).stream()
     }
 
     func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {
@@ -414,14 +414,14 @@ final class GatedFailingLlmCapability: LlmCapability, @unchecked Sendable {
         return models.map { LlmModel(id: $0) }
     }
 
-    func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
-        .cancelled(
+    func createResponseEvents(_ request: LlmInferenceRequest) async throws -> AsyncStream<InferenceEvent> {
+        LlmResponseResult.cancelled(
             ConversationResponseCancelledEvent(
                 conversationID: request.conversationID,
                 responseID: request.responseID,
                 updatedAt: Date()
             )
-        )
+        ).stream()
     }
 
     func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {
@@ -449,14 +449,14 @@ final class InventoryReportingLlmCapability: LlmCapability, @unchecked Sendable 
         return models
     }
 
-    func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
-        .cancelled(
+    func createResponseEvents(_ request: LlmInferenceRequest) async throws -> AsyncStream<InferenceEvent> {
+        LlmResponseResult.cancelled(
             ConversationResponseCancelledEvent(
                 conversationID: request.conversationID,
                 responseID: request.responseID,
                 updatedAt: Date()
             )
-        )
+        ).stream()
     }
 
     func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {
@@ -485,14 +485,14 @@ final actor FlakyLlmCapability: LlmCapability, @unchecked Sendable {
         return [LlmModel(id: "llama3")]
     }
 
-    func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
-        .cancelled(
+    func createResponseEvents(_ request: LlmInferenceRequest) async throws -> AsyncStream<InferenceEvent> {
+        LlmResponseResult.cancelled(
             ConversationResponseCancelledEvent(
                 conversationID: request.conversationID,
                 responseID: request.responseID,
                 updatedAt: Date()
             )
-        )
+        ).stream()
     }
 
     func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {
@@ -790,14 +790,14 @@ struct CapabilityRegistryTestLlmCapability: LlmCapability {
         return []
     }
 
-    func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
-        .cancelled(
+    func createResponseEvents(_ request: LlmInferenceRequest) async throws -> AsyncStream<InferenceEvent> {
+        LlmResponseResult.cancelled(
             ConversationResponseCancelledEvent(
                 conversationID: request.conversationID,
                 responseID: request.responseID,
                 updatedAt: Date()
             )
-        )
+        ).stream()
     }
 
     func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {

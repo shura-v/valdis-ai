@@ -1352,12 +1352,12 @@ private final class FakeOverflowCapability: StatefulToolLoopContinuingLlmCapabil
         return []
     }
 
-    func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
+    func createResponseEvents(_ request: LlmInferenceRequest) async throws -> AsyncStream<InferenceEvent> {
         _ = request
         throw ProviderError.operationFailed("unimplemented")
     }
 
-    func resumeResponse(_ request: LlmResponseResumeRequest) async throws -> LlmResponseResult {
+    func resumeResponseEvents(_ request: LlmResponseResumeRequest) async throws -> AsyncStream<InferenceEvent> {
         _ = request
         throw ProviderError.operationFailed("unimplemented")
     }
@@ -1387,14 +1387,21 @@ private final class FakeOverflowCapability: StatefulToolLoopContinuingLlmCapabil
         ensuredHistory = history
     }
 
-    func sendTurn(
+    func sendTurnEvents(
         conversationID: UUID,
         responseID: UUID,
         userText: String,
         params: LLMParams?
-    ) async throws -> LlmResponseResult {
+    ) async throws -> AsyncStream<InferenceEvent> {
         _ = userText
         _ = params
+        sendTurnEventsCallCount += 1
+        if throwOverflowOnFirstTurnEvents, sendTurnEventsCallCount == 1 {
+            throw LlmOverflowError.contextWindowExceeded
+        }
+        if let initialEvents {
+            return initialEvents(conversationID, responseID)
+        }
         let message = ConversationItemAddedEvent(
             conversation_id: conversationID,
             message: MessageDTO(
@@ -1412,37 +1419,7 @@ private final class FakeOverflowCapability: StatefulToolLoopContinuingLlmCapabil
             response_id: responseID,
             updated_at: Date()
         )
-        return .completed(
-            message: message,
-            completion: completion
-        )
-    }
-
-    func sendTurnEvents(
-        conversationID: UUID,
-        responseID: UUID,
-        userText: String,
-        params: LLMParams?
-    ) async throws -> AsyncStream<InferenceEvent> {
-        _ = userText
-        _ = params
-        sendTurnEventsCallCount += 1
-        if throwOverflowOnFirstTurnEvents, sendTurnEventsCallCount == 1 {
-            throw LlmOverflowError.contextWindowExceeded
-        }
-        if let initialEvents {
-            return initialEvents(conversationID, responseID)
-        }
-        let result = try await sendTurn(
-            conversationID: conversationID,
-            responseID: responseID,
-            userText: userText,
-            params: params
-        )
-        return AsyncStream { continuation in
-            continuation.yield(InferenceEvent(result: result))
-            continuation.finish()
-        }
+        return LlmResponseResult.completed(message: message, completion: completion).stream()
     }
 
     func continueTurnEventsAfterToolResults(

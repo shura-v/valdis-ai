@@ -455,7 +455,9 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             ]
         )
 
-        let result = try await capability.createResponse(request)
+        let events = try await capability.createResponseEvents(request)
+        let collected = await LlmResponseResult.collect(from: events)
+        let result = try XCTUnwrap(collected)
         guard case let .completed(message, completion) = result else {
             XCTFail("Expected completed result, got \(result)")
             return
@@ -562,7 +564,9 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             ]
         )
 
-        let result = try await capability.createResponse(request)
+        let events = try await capability.createResponseEvents(request)
+        let collected = await LlmResponseResult.collect(from: events)
+        let result = try XCTUnwrap(collected)
         guard case .completed = result else {
             XCTFail("Expected completed result, got \(result)")
             return
@@ -644,7 +648,9 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             promptEnvelope: envelope
         )
 
-        let result = try await capability.createResponse(request)
+        let events = try await capability.createResponseEvents(request)
+        let collected = await LlmResponseResult.collect(from: events)
+        let result = try XCTUnwrap(collected)
         guard case let .failed(payload) = result else {
             XCTFail("Expected failed result, got \(result)")
             return
@@ -745,7 +751,9 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             promptEnvelope: envelope
         )
 
-        let result = try await capability.createResponse(request)
+        let events = try await capability.createResponseEvents(request)
+        let collected = await LlmResponseResult.collect(from: events)
+        let result = try XCTUnwrap(collected)
         guard case let .completed(message, _) = result else {
             XCTFail("Expected completed result, got \(result)")
             return
@@ -839,7 +847,7 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             promptEnvelope: envelope
         )
 
-        async let result = capability.createResponse(request)
+        async let events = capability.createResponseEvents(request)
         try await Task.sleep(nanoseconds: 50_000_000)
         try await capability.cancelResponse(
             LlmResponseCancellation(
@@ -848,7 +856,8 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             )
         )
 
-        let outcome = try await result
+        let collected = await LlmResponseResult.collect(from: try await events)
+        let outcome = try XCTUnwrap(collected)
         guard case let .cancelled(cancelled) = outcome else {
             XCTFail("Expected cancelled result, got \(outcome)")
             return
@@ -936,7 +945,9 @@ final class OllamaLlmCapabilityTests: XCTestCase {
 
         let resultTask = Task {
             try await Task.sleep(nanoseconds: 20_000_000)
-            return try await capability.createResponse(request)
+            let events = try await capability.createResponseEvents(request)
+            let collected = await LlmResponseResult.collect(from: events)
+            return try XCTUnwrap(collected)
         }
 
         try await capability.cancelResponse(

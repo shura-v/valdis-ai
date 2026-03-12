@@ -1,3 +1,8 @@
+## 2026-03-13 02:08 – Tool event-only cleanup and terminal failure guard
+- Removed the terminal-only LLM bridge API from capability/session layers, deleted the old response-result collector, and aligned production/test inference paths on the event-stream contract without restoring the legacy terminal surface.
+- Reworked server-backed event handling so early stream termination now cancels and clears pending remote response state correctly, while synthesized server-backed failures keep structured `AppError` metadata for UI classification and recovery messaging.
+- Restored the terminal-event guarantee for truncated inference streams by synthesizing `streamEndedEarly` failures in the event-only runner path and updated the test target to build against the new event-stream APIs.
+
 ## 2026-03-13 00:20 – Server-backed client tool round-trip and cancellation plumbing
 - Added server-backed client tool execution round-trip with `tool.execute.request`, `tool.execute.result`, and `tool.execute.cancel`, so host-side tool loops can now delegate client-advertised tools back to the connected client and continue provider execution without host-side surrogate execution.
 - Hardened correlation and cancellation semantics across the new realtime tool path: pending executions are tracked by both `request_id` and `response_id`, duplicate request IDs are ignored, per-response cancel propagates to the client, timeout-driven cancels avoid spurious races, and transport/session teardown now cancels the actual in-flight client tool task.
