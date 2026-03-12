@@ -18,10 +18,34 @@ struct InferenceToolCallEvent: Equatable, Sendable {
     let conversationID: UUID
     let responseID: UUID
     let toolCallID: UUID
+    let providerToolCallID: String
     let toolName: String
+    let arguments: JSONValue
     let phase: InferenceToolCallPhase
     let detail: String?
     let updatedAt: Date
+
+    init(
+        conversationID: UUID,
+        responseID: UUID,
+        toolCallID: UUID,
+        providerToolCallID: String = "",
+        toolName: String,
+        arguments: JSONValue = .object([:]),
+        phase: InferenceToolCallPhase,
+        detail: String? = nil,
+        updatedAt: Date
+    ) {
+        self.conversationID = conversationID
+        self.responseID = responseID
+        self.toolCallID = toolCallID
+        self.providerToolCallID = providerToolCallID
+        self.toolName = toolName
+        self.arguments = arguments
+        self.phase = phase
+        self.detail = detail
+        self.updatedAt = updatedAt
+    }
 }
 
 enum InferenceEvent: Equatable, Sendable {

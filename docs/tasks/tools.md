@@ -175,24 +175,59 @@ Provider-specific integration points:
 - Анти-регрессионное правило для всех provider paths:
   если модель вернула tool call вместо обычного текста, execution path должен перейти в `toolCall` loop, а не падать в `Assistant returned empty content`.
 
+Server-backed end-to-end contract:
+
+- Для `server-backed` client tools source of truth остаётся клиент, а не host runtime.
+- `client.tools.updated` описывает только tool definitions и availability со стороны клиента; этого недостаточно для реального execution.
+- Настоящий end-to-end flow для `server-backed` client tool должен быть таким:
+  `provider.step(on host) -> toolCall -> host emits execute request to client -> client executes tool locally -> client returns tool result -> host append-back -> provider continuation -> terminal completion`.
+- Пока этот remote execution/result round-trip не реализован, tool, опубликованный через `client.tools.updated`, не считается по-настоящему готовым для `server-backed` execution.
+- Host-local execution допустим только для host-local/server-local tools; его нельзя silently приравнивать к client-side execution.
+
 #### 5.6 Tool loop runtime and provider enablement
 
 - [x] Ввести единый normalized result для provider step: `textDelta`, `toolCall`, terminal `completed` / `failed` / `cancelled`.
 - [x] Для каждого провайдера добавить parser входящего tool-call ответа:
   `OpenAICompatible`: `tool_calls`; `Anthropic`: `tool_use`; `Ollama`: `tool_calls`; `AppleFoundationModels`: transcript/tool output path.
 - [x] Добавить единый tool executor contract: `tool name + JSON args -> ToolExecutionResult | AppError`.
-- [ ] Добавить provider-specific append-back для результата tool execution:
+- [x] Добавить provider-specific append-back payload builders для результата tool execution:
   `OpenAICompatible`: `tool` message; `Anthropic`: `tool_result`; `Ollama`: tool result message; `AppleFoundationModels`: transcript tool output.
-- [ ] Собрать orchestration loop в runtime:
+- [x] Собрать orchestration loop в runtime:
   `provider.step(...) -> toolCall event -> execute tool -> append result -> repeat`, а terminal text/result завершает текущий response lifecycle.
+- [ ] Для `server-backed` реализовать отдельный end-to-end path для client tools:
+  host orchestration + client-side execution + tool result round-trip + provider continuation.
 - [ ] После перевода всех локальных inference call-sites на event path удалить terminal-only bridge API и adapters: `createResponse()` / `sendTurn()` на capability/session слое, `LlmResponseResultCollector` и другие helper-ы, которые существуют только для сворачивания `AsyncStream<InferenceEvent>` обратно в `LlmResponseResult`.
+  Cleanup boundary:
+  это можно делать только после миграции оставшихся production consumers off `LlmResponseResult` (`InferenceSessionsClient`, `ServerBackedMessageFacet`, `ConversationTitleGenerator`, summary/overflow helpers). Частичный выпил terminal bridge снизу без этой миграции создаст полуживой контракт и дублирующие adaptation paths.
 - [ ] Для `OpenAICompatible` отдельно проверить поведение провайдеров/endpoint'ов с `supportSnapshot.tools == .unknown`; rollout решения фиксировать по результатам ручной провайдерной проверки, а не предполагать заранее единое правило для всех.
 - [ ] Только после этого включать tool definitions в provider requests для конкретного провайдера.
+
+Provider-specific investigation note:
+
+- `Ollama`
+  tool loop активируется только когда provider возвращает native `message.tool_calls`.
+  Если модель печатает JSON-вызов tool (`{"name":"...","arguments":{...}}`) в `message.content`, текущий runtime трактует это как обычный assistant text и сохраняет как terminal message.
+  Это не persistence bug, а mismatch provider response contract; silently парсить произвольный JSON из assistant text как tool call не нужно без отдельного согласованного правила.
 
 ## Что не входит в эту задачу
 
 - MCP execution/discovery runtime.
 - Реальное выполнение конкретных tools/executors (включая `location`) и продуктовый tool set beyond architecture/runtime groundwork.
+  follow-up: [docs/tasks/location-tool.md](/Users/super/git/valdis-swift/docs/tasks/location-tool.md)
+- Более дешёвый технический live-tool для снятия stub-only wiring и проверки первого успешного end-to-end tool loop.
+  follow-up: [docs/tasks/current-date-time-tool.md](/Users/super/git/valdis-swift/docs/tasks/current-date-time-tool.md)
+- Полный distributed execution path для `server-backed` client tools.
+
+## Rollout Boundary
+
+- Текущая задача выполняется в dev-ветке и не считается production-ready сама по себе.
+- Реализация `current_date_time` также выполняется отдельно в dev-ветке как технический follow-up для live executor wiring.
+- Реализация конкретного tool-а (`location`) также выполняется отдельно в dev-ветке как follow-up задача.
+- Настоящий end-to-end для `server-backed` client tools остаётся отдельным follow-up и не считается закрытым текущим host-side tool loop.
+- В production tool execution / tool enablement не должны уходить, пока не будут завершены обе задачи:
+  [docs/tasks/tools.md](/Users/super/git/valdis-swift/docs/tasks/tools.md) и [docs/tasks/location-tool.md](/Users/super/git/valdis-swift/docs/tasks/location-tool.md).
+- Для снятия текущего dev-only `stub` wiring отдельно используется follow-up:
+  [docs/tasks/current-date-time-tool.md](/Users/super/git/valdis-swift/docs/tasks/current-date-time-tool.md)
 
 ## Acceptance
 
@@ -206,4 +241,8 @@ Provider-specific integration points:
 - Сервер умеет хранить snapshot client tools на уровне текущей realtime session.
 - Merge policy уже работает на уровне execution-path catalog assembly и не требует от клиента знания local tools текущего runtime.
 - Provider-facing tool execution считается завершённым только вместе с inbound tool-call handling, tool executor contract и provider-specific append-back loop.
+- Для `server-backed` client tools acceptance требует отдельного remote execution/result round-trip; host-only execution path не считается достаточным.
 - Реальное выполнение конкретных tools, включая `location`, остаётся вне текущего acceptance.
+  follow-up task: [docs/tasks/location-tool.md](/Users/super/git/valdis-swift/docs/tasks/location-tool.md)
+- Первый реальный live tool для снятия stub executor wiring вынесен в отдельную follow-up задачу.
+  follow-up task: [docs/tasks/current-date-time-tool.md](/Users/super/git/valdis-swift/docs/tasks/current-date-time-tool.md)

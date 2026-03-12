@@ -121,11 +121,27 @@ extension InferenceRunner {
                     "promptBytes": .stringConvertible(statefulPrompt.userText.utf8.count)
                 ]
             )
-            return try await session.sendStatefulTurnEvents(
-                conversationID: request.conversationId,
-                responseID: responseId,
-                userText: statefulPrompt.userText,
-                params: request.params
+            return InferenceRunner.makeToolLoopStream(
+                toolExecutor: self.toolExecutor,
+                now: self.dateProvider.now,
+                conversationId: request.conversationId,
+                responseId: responseId,
+                initialStep: {
+                    try await session.sendStatefulTurnEvents(
+                        conversationID: request.conversationId,
+                        responseID: responseId,
+                        userText: statefulPrompt.userText,
+                        params: request.params
+                    )
+                },
+                continueStep: { rounds in
+                    try await session.continueStatefulTurnEventsAfterToolResults(
+                        conversationID: request.conversationId,
+                        responseID: responseId,
+                        params: request.params,
+                        rounds: rounds
+                    )
+                }
             )
         }
     }

@@ -205,6 +205,23 @@ protocol StatefulLlmCapability: LlmCapability {
     func statefulContext(conversationID: UUID, dropLastUser: Bool) async throws -> StatefulTranscriptContext
 }
 
+protocol ToolLoopContinuingLlmCapability: LlmCapability {
+    func continueResponseEventsAfterToolResults(
+        request: LlmInferenceRequest,
+        promptEnvelope: PromptEnvelope,
+        rounds: [ToolExecutionRound]
+    ) async throws -> AsyncStream<InferenceEvent>
+}
+
+protocol StatefulToolLoopContinuingLlmCapability: StatefulLlmCapability {
+    func continueTurnEventsAfterToolResults(
+        conversationID: UUID,
+        responseID: UUID,
+        params: LLMParams?,
+        rounds: [ToolExecutionRound]
+    ) async throws -> AsyncStream<InferenceEvent>
+}
+
 extension LlmCapability {
     var transportConnection: (any TransportConnection)? { nil }
     func modelListError(for requestID: UUID) async -> String? { nil }
@@ -240,5 +257,33 @@ extension StatefulLlmCapability {
             continuation.yield(InferenceEvent(result: result))
             continuation.finish()
         }
+    }
+}
+
+extension ToolLoopContinuingLlmCapability {
+    func continueResponseEventsAfterToolResults(
+        request: LlmInferenceRequest,
+        promptEnvelope: PromptEnvelope,
+        rounds: [ToolExecutionRound]
+    ) async throws -> AsyncStream<InferenceEvent> {
+        _ = request
+        _ = promptEnvelope
+        _ = rounds
+        throw ProviderError.operationFailed("Tool loop continuation not supported")
+    }
+}
+
+extension StatefulToolLoopContinuingLlmCapability {
+    func continueTurnEventsAfterToolResults(
+        conversationID: UUID,
+        responseID: UUID,
+        params: LLMParams?,
+        rounds: [ToolExecutionRound]
+    ) async throws -> AsyncStream<InferenceEvent> {
+        _ = conversationID
+        _ = responseID
+        _ = params
+        _ = rounds
+        throw ProviderError.operationFailed("Tool loop continuation not supported")
     }
 }

@@ -259,7 +259,262 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
         XCTAssertEqual(emitted.first?.text, "bridge")
     }
 
-    private func makeRunner(inferenceSessions: InferenceSessionsClient) -> InferenceRunner {
+    func testRunEventsExecutesToolCallsAndContinuesProviderStep() async throws {
+        let conversationID = UUID()
+        let responseID = UUID()
+        let now = Date(timeIntervalSince1970: 10)
+        let toolCallID = UUID()
+        let capability = ToolLoopTestCapability(
+            conversationID: conversationID,
+            responseID: responseID,
+            toolCallID: toolCallID,
+            now: now
+        )
+        let runner = makeRunner(
+            inferenceSessions: ToolLoopInferenceSessions(capability: capability).client(),
+            toolExecutor: ToolExecutorClient(
+                execute: { request in
+                    XCTAssertEqual(request.toolCallID, toolCallID)
+                    XCTAssertEqual(request.toolName, "location")
+                    XCTAssertEqual(request.arguments, .object(["city": .string("Moscow")]))
+                    return .success(
+                        ToolExecutionResult(
+                            toolCallID: request.toolCallID,
+                            toolName: request.toolName,
+                            output: .object(["temperature": .number(7)])
+                        )
+                    )
+                }
+            )
+        )
+
+        let events = try await runner.runEvents(
+            makeRequest(conversationID: conversationID, responseID: responseID)
+        )
+
+        let collected = await collect(events)
+        XCTAssertEqual(
+            collected,
+            [
+                .textDelta(
+                    InferenceTextDeltaEvent(
+                        conversationID: conversationID,
+                        responseID: responseID,
+                        text: "Checking weather",
+                        updatedAt: now
+                    )
+                ),
+                .toolCall(
+                    InferenceToolCallEvent(
+                        conversationID: conversationID,
+                        responseID: responseID,
+                        toolCallID: toolCallID,
+                        providerToolCallID: "provider-call-1",
+                        toolName: "location",
+                        arguments: .object(["city": .string("Moscow")]),
+                        phase: .started,
+                        updatedAt: now
+                    )
+                ),
+                .toolCall(
+                    InferenceToolCallEvent(
+                        conversationID: conversationID,
+                        responseID: responseID,
+                        toolCallID: toolCallID,
+                        providerToolCallID: "provider-call-1",
+                        toolName: "location",
+                        arguments: .object(["city": .string("Moscow")]),
+                        phase: .completed,
+                        updatedAt: Date(timeIntervalSince1970: 1)
+                    )
+                ),
+                .completed(
+                    message: ConversationItemAddedEvent(
+                        conversationID: conversationID,
+                        messageID: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!,
+                        seq: 1,
+                        role: .assistant,
+                        text: "Checking weatherIt is 7C",
+                        createdAt: now,
+                        updatedAt: now
+                    ),
+                    completion: ConversationResponseCompletedEvent(
+                        conversationID: conversationID,
+                        responseID: responseID,
+                        updatedAt: now
+                    )
+                )
+            ]
+        )
+
+        let continuedRounds = await capability.continuedRounds
+        XCTAssertEqual(continuedRounds.count, 1)
+        XCTAssertEqual(continuedRounds.first?.leadingText, "Checking weather")
+        let continuedToolCalls = continuedRounds.first?.toolCalls
+        XCTAssertEqual(
+            continuedToolCalls,
+            [
+                ProviderToolCallPayload(
+                    id: "provider-call-1",
+                    toolName: "location",
+                    arguments: .object(["city": .string("Moscow")])
+                )
+            ]
+        )
+        let continuedToolResults = continuedRounds.first?.toolResults
+        XCTAssertEqual(
+            continuedToolResults,
+            [
+                ToolExecutionResult(
+                    toolCallID: toolCallID,
+                    toolName: "location",
+                    output: .object(["temperature": .number(7)])
+                )
+            ]
+        )
+    }
+
+    func testRunEventsPreservesEarlierToolRoundsAcrossMultipleContinuations() async throws {
+        let conversationID = UUID()
+        let responseID = UUID()
+        let now = Date(timeIntervalSince1970: 10)
+        let firstToolCallID = UUID()
+        let secondToolCallID = UUID()
+        let capability = MultiRoundToolLoopTestCapability(
+            conversationID: conversationID,
+            responseID: responseID,
+            firstToolCallID: firstToolCallID,
+            secondToolCallID: secondToolCallID,
+            now: now
+        )
+        let runner = makeRunner(
+            inferenceSessions: MultiRoundToolLoopInferenceSessions(capability: capability).client(),
+            toolExecutor: ToolExecutorClient(
+                execute: { request in
+                    switch request.toolCallID {
+                    case firstToolCallID:
+                        return .success(
+                            ToolExecutionResult(
+                                toolCallID: request.toolCallID,
+                                toolName: request.toolName,
+                                output: .object(["temperature": .number(7)])
+                            )
+                        )
+                    case secondToolCallID:
+                        return .success(
+                            ToolExecutionResult(
+                                toolCallID: request.toolCallID,
+                                toolName: request.toolName,
+                                output: .object(["humidity": .number(80)])
+                            )
+                        )
+                    default:
+                        XCTFail("Unexpected tool call id")
+                        return .failure(
+                            AppError(
+                                code: .inference(.toolExecutionUnavailable),
+                                context: nil,
+                                details: nil,
+                                underlying: nil
+                            )
+                        )
+                    }
+                }
+            )
+        )
+
+        let events = try await runner.runEvents(
+            makeRequest(conversationID: conversationID, responseID: responseID)
+        )
+        _ = await collect(events)
+
+        let continuedRounds = await capability.continuedRounds
+        XCTAssertEqual(continuedRounds.count, 2)
+        XCTAssertEqual(continuedRounds[0].leadingText, "Round1")
+        XCTAssertEqual(
+            continuedRounds[0].toolCalls,
+            [
+                ProviderToolCallPayload(
+                    id: "provider-call-1",
+                    toolName: "location",
+                    arguments: .object(["city": .string("Moscow")])
+                )
+            ]
+        )
+        XCTAssertEqual(
+            continuedRounds[1].toolCalls,
+            [
+                ProviderToolCallPayload(
+                    id: "provider-call-2",
+                    toolName: "weather",
+                    arguments: .object(["city": .string("Moscow")])
+                )
+            ]
+        )
+    }
+
+    func testRunEventsExecutesCurrentDateTimeToolEndToEnd() async throws {
+        let conversationID = UUID()
+        let responseID = UUID()
+        let now = Date(timeIntervalSince1970: 10)
+        let toolCallID = UUID()
+        let fixedTimeZone = TimeZone(secondsFromGMT: 0)!
+        let capability = ToolLoopTestCapability(
+            conversationID: conversationID,
+            responseID: responseID,
+            toolCallID: toolCallID,
+            now: now,
+            leadingText: "Checking date and time",
+            toolName: "current_date_time",
+            arguments: .object([:]),
+            finalText: "2026-03-12 12:10"
+        )
+        let runner = makeRunner(
+            inferenceSessions: ToolLoopInferenceSessions(capability: capability).client(),
+            toolExecutor: ToolExecutorClient.live(
+                now: { Date(timeIntervalSince1970: 1_773_317_400) },
+                timeZone: { fixedTimeZone }
+            )
+        )
+
+        let events = try await runner.runEvents(
+            makeRequest(conversationID: conversationID, responseID: responseID)
+        )
+
+        let collected = await collect(events)
+        XCTAssertEqual(
+            collected.last,
+            .completed(
+                message: ConversationItemAddedEvent(
+                    conversationID: conversationID,
+                    messageID: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!,
+                    seq: 1,
+                    role: .assistant,
+                    text: "Checking date and time2026-03-12 12:10",
+                    createdAt: now,
+                    updatedAt: now
+                ),
+                completion: ConversationResponseCompletedEvent(
+                    conversationID: conversationID,
+                    responseID: responseID,
+                    updatedAt: now
+                )
+            )
+        )
+
+        let continuedRounds = await capability.continuedRounds
+        XCTAssertEqual(continuedRounds.count, 1)
+        XCTAssertEqual(continuedRounds.first?.toolCalls.first?.toolName, "current_date_time")
+        XCTAssertEqual(
+            continuedRounds.first?.toolResults.first?.output,
+            .string("2026-03-12 12:10")
+        )
+    }
+
+    private func makeRunner(
+        inferenceSessions: InferenceSessionsClient,
+        toolExecutor: ToolExecutorClient = .noop
+    ) -> InferenceRunner {
         InferenceRunner(
             conversationRepo: makeConversationRepoForEventStreamTests(),
             messageRepo: makeMessageRepoForEventStreamTests(),
@@ -277,7 +532,8 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
                 )
             },
             languageResolver: { "en" },
-            statefulPromptAssembler: StatefulPromptAssemblerPassthrough()
+            statefulPromptAssembler: StatefulPromptAssemblerPassthrough(),
+            toolExecutor: toolExecutor
         )
     }
 
@@ -337,6 +593,394 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
         }
         return events
     }
+}
+
+private actor ToolLoopTestCapability: ToolLoopContinuingLlmCapability {
+    private let conversationID: UUID
+    private let responseID: UUID
+    private let toolCallID: UUID
+    private let now: Date
+    private let leadingText: String
+    private let providerToolCallID: String
+    private let toolName: String
+    private let arguments: JSONValue
+    private let finalText: String
+
+    private(set) var continuedRounds: [ToolExecutionRound] = []
+
+    init(
+        conversationID: UUID,
+        responseID: UUID,
+        toolCallID: UUID,
+        now: Date,
+        leadingText: String = "Checking weather",
+        providerToolCallID: String = "provider-call-1",
+        toolName: String = "location",
+        arguments: JSONValue = .object(["city": .string("Moscow")]),
+        finalText: String = "It is 7C"
+    ) {
+        self.conversationID = conversationID
+        self.responseID = responseID
+        self.toolCallID = toolCallID
+        self.now = now
+        self.leadingText = leadingText
+        self.providerToolCallID = providerToolCallID
+        self.toolName = toolName
+        self.arguments = arguments
+        self.finalText = finalText
+    }
+
+    nonisolated var modelProvisioning: ModelProvisioning? { nil }
+    nonisolated var conversationsFacet: LlmConversationsFacet? { nil }
+
+    func listModels(_ request: LlmModelListRequest) async throws -> [LlmModel] {
+        _ = request
+        return []
+    }
+
+    func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
+        _ = request
+        return .cancelled(
+            ConversationResponseCancelledEvent(
+                conversationID: conversationID,
+                responseID: responseID,
+                updatedAt: now
+            )
+        )
+    }
+
+    func createResponseEvents(_ request: LlmInferenceRequest) async throws -> AsyncStream<InferenceEvent> {
+        _ = request
+        return AsyncStream { continuation in
+            continuation.yield(
+                .textDelta(
+                    InferenceTextDeltaEvent(
+                        conversationID: conversationID,
+                        responseID: responseID,
+                        text: leadingText,
+                        updatedAt: now
+                    )
+                )
+            )
+            continuation.yield(
+                .toolCall(
+                    InferenceToolCallEvent(
+                        conversationID: conversationID,
+                        responseID: responseID,
+                        toolCallID: toolCallID,
+                        providerToolCallID: providerToolCallID,
+                        toolName: toolName,
+                        arguments: arguments,
+                        phase: .started,
+                        updatedAt: now
+                    )
+                )
+            )
+            let appError = AppError(
+                code: .inference(.toolLoopRequired),
+                context: nil,
+                details: AppErrorDetails([
+                    "app_error_code": AppErrorCode.inference(.toolLoopRequired).stableCode
+                ]),
+                underlying: nil
+            )
+            continuation.yield(
+                .failed(
+                    ConversationResponseFailedEvent(
+                        conversationID: conversationID,
+                        responseID: responseID,
+                        error: RealtimeErrorPayload(
+                            message: appError.userFacingMessage,
+                            details: [
+                                "error_type": ConversationErrorType.failed.rawValue,
+                                "app_error_code": AppErrorCode.inference(.toolLoopRequired).stableCode
+                            ]
+                        ),
+                        updatedAt: now
+                    )
+                )
+            )
+            continuation.finish()
+        }
+    }
+
+    func continueResponseEventsAfterToolResults(
+        request: LlmInferenceRequest,
+        promptEnvelope: PromptEnvelope,
+        rounds: [ToolExecutionRound]
+    ) async throws -> AsyncStream<InferenceEvent> {
+        _ = request
+        _ = promptEnvelope
+        continuedRounds = rounds
+
+        return AsyncStream { continuation in
+            continuation.yield(
+                .completed(
+                    message: ConversationItemAddedEvent(
+                        conversationID: conversationID,
+                        messageID: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!,
+                        seq: 1,
+                        role: .assistant,
+                        text: finalText,
+                        createdAt: now,
+                        updatedAt: now
+                    ),
+                    completion: ConversationResponseCompletedEvent(
+                        conversationID: conversationID,
+                        responseID: responseID,
+                        updatedAt: now
+                    )
+                )
+            )
+            continuation.finish()
+        }
+    }
+
+    func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {
+        _ = cancellation
+    }
+}
+
+private actor MultiRoundToolLoopTestCapability: ToolLoopContinuingLlmCapability {
+    private let conversationID: UUID
+    private let responseID: UUID
+    private let firstToolCallID: UUID
+    private let secondToolCallID: UUID
+    private let now: Date
+    private var continuationCount = 0
+
+    private(set) var continuedRounds: [ToolExecutionRound] = []
+
+    init(
+        conversationID: UUID,
+        responseID: UUID,
+        firstToolCallID: UUID,
+        secondToolCallID: UUID,
+        now: Date
+    ) {
+        self.conversationID = conversationID
+        self.responseID = responseID
+        self.firstToolCallID = firstToolCallID
+        self.secondToolCallID = secondToolCallID
+        self.now = now
+    }
+
+    nonisolated var modelProvisioning: ModelProvisioning? { nil }
+    nonisolated var conversationsFacet: LlmConversationsFacet? { nil }
+
+    func listModels(_ request: LlmModelListRequest) async throws -> [LlmModel] {
+        _ = request
+        return []
+    }
+
+    func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
+        _ = request
+        return .cancelled(
+            ConversationResponseCancelledEvent(
+                conversationID: conversationID,
+                responseID: responseID,
+                updatedAt: now
+            )
+        )
+    }
+
+    func createResponseEvents(_ request: LlmInferenceRequest) async throws -> AsyncStream<InferenceEvent> {
+        _ = request
+        return toolLoopRequiredStream(
+            leadingText: "Round1",
+            toolCallID: firstToolCallID,
+            providerToolCallID: "provider-call-1",
+            toolName: "location",
+            arguments: .object(["city": .string("Moscow")])
+        )
+    }
+
+    func continueResponseEventsAfterToolResults(
+        request: LlmInferenceRequest,
+        promptEnvelope: PromptEnvelope,
+        rounds: [ToolExecutionRound]
+    ) async throws -> AsyncStream<InferenceEvent> {
+        _ = request
+        _ = promptEnvelope
+        continuedRounds = rounds
+        continuationCount += 1
+
+        if continuationCount == 1 {
+            return toolLoopRequiredStream(
+                leadingText: "Round2",
+                toolCallID: secondToolCallID,
+                providerToolCallID: "provider-call-2",
+                toolName: "weather",
+                arguments: .object(["city": .string("Moscow")])
+            )
+        }
+
+        return AsyncStream { continuation in
+            continuation.yield(
+                .completed(
+                    message: ConversationItemAddedEvent(
+                        conversationID: conversationID,
+                        messageID: UUID(uuidString: "00000000-0000-0000-0000-000000000002")!,
+                        seq: 1,
+                        role: .assistant,
+                        text: "Done",
+                        createdAt: now,
+                        updatedAt: now
+                    ),
+                    completion: ConversationResponseCompletedEvent(
+                        conversationID: conversationID,
+                        responseID: responseID,
+                        updatedAt: now
+                    )
+                )
+            )
+            continuation.finish()
+        }
+    }
+
+    func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {
+        _ = cancellation
+    }
+
+    private func toolLoopRequiredStream(
+        leadingText: String,
+        toolCallID: UUID,
+        providerToolCallID: String,
+        toolName: String,
+        arguments: JSONValue
+    ) -> AsyncStream<InferenceEvent> {
+        AsyncStream { continuation in
+            continuation.yield(
+                .textDelta(
+                    InferenceTextDeltaEvent(
+                        conversationID: conversationID,
+                        responseID: responseID,
+                        text: leadingText,
+                        updatedAt: now
+                    )
+                )
+            )
+            continuation.yield(
+                .toolCall(
+                    InferenceToolCallEvent(
+                        conversationID: conversationID,
+                        responseID: responseID,
+                        toolCallID: toolCallID,
+                        providerToolCallID: providerToolCallID,
+                        toolName: toolName,
+                        arguments: arguments,
+                        phase: .started,
+                        updatedAt: now
+                    )
+                )
+            )
+            continuation.yield(
+                .failed(
+                    ConversationResponseFailedEvent(
+                        conversationID: conversationID,
+                        responseID: responseID,
+                        error: RealtimeErrorPayload(
+                            message: "tool loop required",
+                            details: [
+                                "error_type": ConversationErrorType.failed.rawValue,
+                                "app_error_code": AppErrorCode.inference(.toolLoopRequired).stableCode
+                            ]
+                        ),
+                        updatedAt: now
+                    )
+                )
+            )
+            continuation.finish()
+        }
+    }
+}
+
+private actor MultiRoundToolLoopInferenceSessions {
+    private let sessionState: SessionState
+    private let session: LlmSession
+
+    init(capability: MultiRoundToolLoopTestCapability) {
+        let provider = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .ollama,
+            label: "Ollama",
+            baseURL: ""
+        )
+        self.sessionState = SessionState(
+            capability: .llm,
+            provider: provider,
+            phase: .connected
+        )
+        self.session = LlmSession(
+            snapshot: provider,
+            capability: capability,
+            policy: SessionPolicy()
+        )
+    }
+
+    nonisolated func client() -> InferenceSessionsClient {
+        let actor = self
+        return InferenceSessionsClient(
+            current: { _ in await actor.sessionStateValue() },
+            observeStream: { _, _ in AsyncStream { $0.finish() } },
+            withSession: { _, body in
+                let session = await actor.sessionValue()
+                let state = await actor.sessionStateValue()
+                try await body(session, state)
+            },
+            runInference: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
+            resumeInference: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
+            cancelInference: { _ in }
+        )
+    }
+
+    private func sessionValue() -> LlmSession { session }
+    private func sessionStateValue() -> SessionState { sessionState }
+}
+
+private actor ToolLoopInferenceSessions {
+    private let sessionState: SessionState
+    private let session: LlmSession
+
+    init(capability: ToolLoopTestCapability) {
+        let provider = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .ollama,
+            label: "Ollama",
+            baseURL: ""
+        )
+        self.sessionState = SessionState(
+            capability: .llm,
+            provider: provider,
+            phase: .connected
+        )
+        self.session = LlmSession(
+            snapshot: provider,
+            capability: capability,
+            policy: SessionPolicy()
+        )
+    }
+
+    nonisolated func client() -> InferenceSessionsClient {
+        let actor = self
+        return InferenceSessionsClient(
+            current: { _ in await actor.sessionStateValue() },
+            observeStream: { _, _ in AsyncStream { $0.finish() } },
+            withSession: { _, body in
+                let session = await actor.sessionValue()
+                let state = await actor.sessionStateValue()
+                try await body(session, state)
+            },
+            runInference: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
+            resumeInference: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
+            cancelInference: { _ in }
+        )
+    }
+
+    private func sessionValue() -> LlmSession { session }
+    private func sessionStateValue() -> SessionState { sessionState }
 }
 
 private func makeConversationRepoForEventStreamTests() -> ConversationRepo {

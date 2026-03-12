@@ -92,6 +92,7 @@ actor InferenceRunner: InferenceRunning {
     let statefulPromptAssembler: any StatefulPromptAssembling
     let defaultSummarizer: (any LlmSummarizer)?
     let responseLifecycleHandler: any InferenceResponseLifecycleHandling
+    let toolExecutor: ToolExecutorClient
 
     enum PromptAssemblyMode {
         case stateful
@@ -126,7 +127,8 @@ actor InferenceRunner: InferenceRunning {
         titleGenerator: ConversationTitleGenerator? = nil,
         statefulPromptAssembler: any StatefulPromptAssembling = StatefulPromptAssemblerPassthrough(),
         defaultSummarizer: (any LlmSummarizer)? = nil,
-        responseLifecycleHandler: (any InferenceResponseLifecycleHandling)? = nil
+        responseLifecycleHandler: (any InferenceResponseLifecycleHandling)? = nil,
+        toolExecutor: ToolExecutorClient = .noop
     ) {
         self.conversationRepo = conversationRepo
         self.messageRepo = messageRepo
@@ -142,6 +144,7 @@ actor InferenceRunner: InferenceRunning {
         self.titleGenerator = titleGenerator
         self.statefulPromptAssembler = statefulPromptAssembler
         self.defaultSummarizer = defaultSummarizer
+        self.toolExecutor = toolExecutor
         self.responseLifecycleHandler = responseLifecycleHandler ?? InferenceResponseLifecycleHandler(
             conversationRepo: conversationRepo,
             messageRepo: messageRepo,
@@ -229,16 +232,27 @@ extension InferenceRunner {
                     if request.session.provider?.kind == .apple,
                        case let .failed(failed) = event,
                        failed.error.details["app_error_code"] == AppError.from(LlmOverflowError.contextWindowExceeded).code.stableCode {
-                        if let result = await self.handleAppleOverflow(
+                        if let overflowEvents = await self.handleAppleOverflowEvents(
                             request: request,
                             responseId: context.responseId,
                             inferenceId: context.inferenceId
                         ) {
-                            await self.runtimeStore.clear(
-                                conversationId: request.conversationId,
-                                inferenceId: context.inferenceId
-                            )
-                            pair.continuation.yield(InferenceEvent(result: result))
+                            for await overflowEvent in overflowEvents {
+                                guard await self.runtimeStore.matches(
+                                    conversationId: request.conversationId,
+                                    inferenceId: context.inferenceId
+                                ) else {
+                                    return
+                                }
+
+                                if overflowEvent.isTerminal {
+                                    await self.runtimeStore.clear(
+                                        conversationId: request.conversationId,
+                                        inferenceId: context.inferenceId
+                                    )
+                                }
+                                pair.continuation.yield(overflowEvent)
+                            }
                             return
                         }
                     }

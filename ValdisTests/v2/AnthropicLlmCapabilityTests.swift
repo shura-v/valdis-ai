@@ -4,6 +4,48 @@ import Logging
 @testable import Valdis
 
 final class AnthropicLlmCapabilityTests: XCTestCase {
+    func testToolResultMessageBuildsToolResultAppendBackPayload() async throws {
+        let capability = AnthropicLlmCapability(
+            snapshot: ProviderSnapshot(
+                id: UUID(),
+                capability: .llm,
+                kind: .anthropic,
+                label: "Anthropic",
+                baseURL: "https://api.anthropic.com"
+            )
+        )
+
+        let message = try await capability.makeToolResultMessage(
+            for: ProviderToolCallPayload(
+                id: "toolu_123",
+                toolName: "location",
+                arguments: .object([:])
+            ),
+            result: ToolExecutionResult(
+                toolCallID: UUID(),
+                toolName: "location",
+                output: .object(["city": .string("Moscow")])
+            )
+        )
+
+        let data = try JSONEncoder().encode(message)
+        let json = try JSONValue(data: data, decoder: JSONDecoder())
+
+        XCTAssertEqual(
+            json,
+            .object([
+                "role": .string("user"),
+                "content": .array([
+                    .object([
+                        "type": .string("tool_result"),
+                        "tool_use_id": .string("toolu_123"),
+                        "content": .string("{\"city\":\"Moscow\"}")
+                    ])
+                ])
+            ])
+        )
+    }
+
     func testToolCallsParsesToolUseBlocks() async throws {
         let capability = AnthropicLlmCapability(
             snapshot: ProviderSnapshot(

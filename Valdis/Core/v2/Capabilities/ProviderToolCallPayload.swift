@@ -63,7 +63,9 @@ enum ProviderToolCallEventBridge {
                     .toolCall(
                         .init(
                             toolCallID: uuidProvider(),
+                            providerToolCallID: toolCall.id,
                             toolName: toolCall.toolName,
+                            arguments: toolCall.arguments,
                             phase: .started
                         )
                     )

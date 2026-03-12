@@ -2,6 +2,57 @@ import XCTest
 @testable import Valdis
 
 final class OllamaLlmCapabilityTests: XCTestCase {
+    func testPromptMessageEncodesToolCallsUsingSnakeCaseKey() throws {
+        let message = OllamaPromptBuilder.Message(
+            role: .assistant,
+            content: "",
+            toolCalls: [
+                OllamaPromptBuilder.Message.ToolCall(
+                    function: .init(
+                        name: "location",
+                        arguments: .object(["city": .string("Moscow")])
+                    )
+                )
+            ]
+        )
+
+        let data = try JSONEncoder().encode(message)
+        let json = try XCTUnwrap(String(data: data, encoding: .utf8))
+
+        XCTAssertTrue(json.contains("\"tool_calls\""))
+        XCTAssertFalse(json.contains("\"toolCalls\""))
+    }
+
+    func testToolResultMessageBuildsToolRoleAppendBackPayload() async throws {
+        let capability = OllamaLlmCapability(
+            snapshot: ProviderSnapshot(
+                id: UUID(),
+                capability: .llm,
+                kind: .ollama,
+                label: "Test Ollama",
+                baseURL: "http://localhost"
+            )
+        )
+
+        let message = try await capability.makeToolResultMessage(
+            for: ProviderToolCallPayload(
+                id: "ollama-tool-call-0",
+                toolName: "location",
+                arguments: .object([:])
+            ),
+            result: ToolExecutionResult(
+                toolCallID: UUID(),
+                toolName: "location",
+                output: .object(["city": .string("Moscow")])
+            )
+        )
+
+        XCTAssertEqual(
+            message,
+            OllamaPromptBuilder.Message(role: .tool, content: "{\"city\":\"Moscow\"}")
+        )
+    }
+
     func testToolCallsParsesIncomingResponsePayload() async throws {
         let capability = OllamaLlmCapability(
             snapshot: ProviderSnapshot(
@@ -44,6 +95,167 @@ final class OllamaLlmCapabilityTests: XCTestCase {
                 ])
             )
         ])
+    }
+
+    func testToolCallsParsesExactJsonToolCallFromMessageContentForEnabledTool() async throws {
+        let capability = OllamaLlmCapability(
+            snapshot: ProviderSnapshot(
+                id: UUID(),
+                capability: .llm,
+                kind: .ollama,
+                label: "Test Ollama",
+                baseURL: "http://localhost"
+            )
+        )
+        let response = try JSONDecoder().decode(OllamaChatResponse.self, from: Data("""
+        {
+          "message": {
+            "content": "{\\"name\\":\\"current_date_time\\",\\"arguments\\":{}}"
+          },
+          "eval_count": 2
+        }
+        """.utf8))
+
+        let toolCalls = await capability.toolCalls(
+            from: response,
+            enabledTools: [
+                ToolDefinitionDTO(
+                    id: "current_date_time",
+                    name: "current_date_time",
+                    display_name: "Current date and time",
+                    description: "",
+                    input_schema: .object([
+                        "type": .string("object"),
+                        "properties": .object([:]),
+                        "additionalProperties": .bool(false)
+                    ]),
+                    enabled: true
+                )
+            ]
+        )
+
+        XCTAssertEqual(toolCalls, [
+            ProviderToolCallPayload(
+                id: "ollama-text-tool-call-0",
+                toolName: "current_date_time",
+                arguments: .object([:])
+            )
+        ])
+    }
+
+    func testCreateResponseEventsTreatsExactJsonToolCallContentAsToolCall() async throws {
+        let snapshot = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .ollama,
+            label: "Test Ollama",
+            baseURL: "http://localhost"
+        )
+        let responsePayload = """
+        {"message":{"content":"{\\"name\\":\\"current_date_time\\",\\"arguments\\":{}}"},"eval_count":2}
+        """.data(using: .utf8)!
+        let capability = OllamaLlmCapability(
+            snapshot: snapshot,
+            networkClient: .init(
+                data: { request in
+                    XCTAssertEqual(request.url?.path, "/api/chat")
+                    let response = HTTPURLResponse(
+                        url: request.url!,
+                        statusCode: 200,
+                        httpVersion: nil,
+                        headerFields: nil
+                    )!
+                    return (responsePayload, response)
+                },
+                stream: { _ in
+                    XCTFail("Stream should not be requested for chat completions")
+                    let response = HTTPURLResponse(
+                        url: URL(string: "http://localhost")!,
+                        statusCode: 500,
+                        httpVersion: nil,
+                        headerFields: nil
+                    )!
+                    let stream = AsyncThrowingStream<Data, Error> { continuation in
+                        continuation.finish()
+                    }
+                    return (stream, response)
+                }
+            ),
+            dateProvider: { Date(timeIntervalSince1970: 0) },
+            uuidProvider: { UUID(uuidString: "00000000-0000-0000-0000-000000000042")! }
+        )
+
+        let conversationID = UUID()
+        let messageID = UUID()
+        let request = LlmInferenceRequest(
+            conversationID: conversationID,
+            responseID: UUID(),
+            requestID: UUID(),
+            replyToMessageID: messageID,
+            modelID: "llama",
+            history: [
+                MessageSnapshot(
+                    id: messageID,
+                    conversationId: conversationID,
+                    seq: 0,
+                    isDeleted: false,
+                    role: .user,
+                    text: "What time is it?",
+                    createdAt: Date(),
+                    updatedAt: Date()
+                )
+            ],
+            promptEnvelope: PromptEnvelope(
+                mode: .text,
+                language: .appPreferred,
+                systemPrompts: [PromptChunk(role: .system, content: "GLOBAL_PROMPT")],
+                history: [PromptChunk(role: .user, content: "What time is it?")],
+                numKeepTokens: nil
+            ),
+            tools: [
+                ToolDefinitionDTO(
+                    id: "current_date_time",
+                    name: "current_date_time",
+                    display_name: "Current date and time",
+                    description: "",
+                    input_schema: .object([
+                        "type": .string("object"),
+                        "properties": .object([:]),
+                        "additionalProperties": .bool(false)
+                    ]),
+                    enabled: true
+                )
+            ]
+        )
+
+        let events = try await capability.createResponseEvents(request)
+        var collected: [InferenceEvent] = []
+        for await event in events {
+            collected.append(event)
+        }
+
+        guard case let .toolCall(payload)? = collected.first else {
+            XCTFail("Expected toolCall event, got \(collected)")
+            return
+        }
+        XCTAssertEqual(payload.toolName, "current_date_time")
+        XCTAssertEqual(payload.arguments, .object([:]))
+        XCTAssertFalse(
+            collected.contains {
+                if case let .textDelta(delta) = $0 {
+                    return delta.text == "{\"name\":\"current_date_time\",\"arguments\":{}}"
+                }
+                return false
+            }
+        )
+        XCTAssertFalse(
+            collected.contains {
+                if case let .completed(message, _) = $0 {
+                    return message.text == "{\"name\":\"current_date_time\",\"arguments\":{}}"
+                }
+                return false
+            }
+        )
     }
 
     func testListModelsReturnsSortedIDs() async throws {

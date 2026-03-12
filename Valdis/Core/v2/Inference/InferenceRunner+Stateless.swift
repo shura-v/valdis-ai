@@ -82,7 +82,22 @@ extension InferenceRunner {
         return try await inferenceSessions.withActiveLlmSession(
             capability: .llm
         ) { session in
-            try await session.createResponseEvents(inferenceRequest)
+            InferenceRunner.makeToolLoopStream(
+                toolExecutor: self.toolExecutor,
+                now: self.dateProvider.now,
+                conversationId: request.conversationId,
+                responseId: responseId,
+                initialStep: {
+                    try await session.createResponseEvents(inferenceRequest)
+                },
+                continueStep: { rounds in
+                    try await session.continueResponseEventsAfterToolResults(
+                        request: inferenceRequest,
+                        promptEnvelope: promptEnvelope,
+                        rounds: rounds
+                    )
+                }
+            )
         }
     }
 

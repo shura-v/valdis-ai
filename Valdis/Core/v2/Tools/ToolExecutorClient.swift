@@ -44,6 +44,23 @@ struct ToolExecutorClient: Sendable {
 }
 
 extension ToolExecutorClient {
+    static let stubLive = Self(
+        execute: { request in
+            .failure(
+                AppError(
+                    code: .inference(.toolExecutionUnavailable),
+                    context: nil,
+                    details: AppErrorDetails([
+                        "tool_call_id": request.toolCallID.uuidString,
+                        "tool_name": request.toolName,
+                        "executor": "stub_live"
+                    ]),
+                    underlying: nil
+                )
+            )
+        }
+    )
+
     static let noop = Self(
         execute: { request in
             .failure(
@@ -79,9 +96,9 @@ extension ToolExecutorClient {
 }
 
 private enum ToolExecutorClientKey: DependencyKey {
-    static let liveValue = ToolExecutorClient.noop
+    static let liveValue = ToolExecutorClient.live()
     static let testValue = ToolExecutorClient.unimplemented
-    static let previewValue = ToolExecutorClient.noop
+    static let previewValue = ToolExecutorClient.live()
 }
 
 extension DependencyValues {

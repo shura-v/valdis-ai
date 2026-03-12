@@ -1,3 +1,13 @@
+## 2026-03-12 15:30 – Tool loop runtime wired with first live tool and Ollama fallback patch
+- Added the first live runtime tool `current_date_time`, wired it through the host-side tool executor, and covered the end-to-end tool loop path with focused executor and inference tests.
+- Hardened `Ollama` tool-call handling by preserving native `tool_calls` and applying a narrow compatibility patch for exact tool-call JSON payloads emitted in assistant content, so those payloads no longer persist into conversation history as final assistant text.
+- Fixed tool-output and date-time follow-up regressions by preserving plain string append-back payloads and making current-date tests and time-zone lookup behavior deterministic under test while staying dynamic at runtime.
+
+## 2026-03-12 00:17 – Provider-facing tool execution wired across LLM capabilities
+- Enabled provider-facing tool payload wiring for OpenAI-compatible, Anthropic, Ollama, and Apple Foundation inference paths, so `LlmInferenceRequest.tools` now reaches provider requests/transcripts when the selected model supports tools.
+- Fixed Ollama model-support caching so models that do not advertise `tools` no longer receive tool payloads after `/api/show` capability probing.
+- Updated focused provider tests and task acceptance to reflect the completed rollout boundary: provider-facing tool execution is in place, while real tool execution/runtime remains a follow-up.
+
 ## 2026-03-11 23:40 – Prepared execution stream for tool and streaming events
 - Extended `InferenceEvent` beyond terminal results with response-scoped non-terminal event shapes for text deltas and tool calls, so upcoming tool loop and streaming work can stay on the same execution-event pipeline.
 - Added an in-memory `InferenceResponseEphemeralStateStore` and wired lifecycle consumption through raw `InferenceEvent`, giving response-scoped ephemeral state for future UI like `tool is being called` without persisting it into conversation history.

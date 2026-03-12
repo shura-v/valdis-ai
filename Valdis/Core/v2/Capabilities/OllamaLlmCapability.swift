@@ -7,7 +7,7 @@ private typealias MetadataValue = Logger.MetadataValue
 ///
 /// Translates provider-level requests into REST calls and returns completed
 /// response payloads without exposing streaming events upstream.
-final actor OllamaLlmCapability: LlmCapability {
+final actor OllamaLlmCapability: ToolLoopContinuingLlmCapability {
     private enum EventTaskRegistration {
         case started
         case cancelledBeforeStart
@@ -186,6 +186,83 @@ final actor OllamaLlmCapability: LlmCapability {
     nonisolated func unloadModel(_ modelID: String) async throws {
         try await performUnloadModel(modelID)
     }
+
+    func makeToolResultMessage(
+        for toolCall: ProviderToolCallPayload,
+        result: ToolExecutionResult
+    ) throws -> OllamaPromptBuilder.Message {
+        try toolResultMessage(for: toolCall, result: result)
+    }
+
+    func continueResponseEventsAfterToolResults(
+        request: LlmInferenceRequest,
+        promptEnvelope: PromptEnvelope,
+        rounds: [ToolExecutionRound]
+    ) async throws -> AsyncStream<InferenceEvent> {
+        let requestContext = LogMetadataContext(
+            snapshot: snapshot,
+            conversationID: request.conversationID,
+            responseID: request.responseID
+        )
+        let imageBase64ByAttachmentID = try await imageBase64ByAttachmentID(
+            for: promptEnvelope.history,
+            requestContext: requestContext
+        )
+        var messages = promptBuilder.makeMessages(
+            envelope: promptEnvelope,
+            imageBase64ByAttachmentID: imageBase64ByAttachmentID
+        )
+        for round in rounds {
+            messages.append(
+                .init(
+                    role: .assistant,
+                    content: round.leadingText ?? "",
+                    toolCalls: round.toolCalls.map { toolCall in
+                        .init(function: .init(name: toolCall.toolName, arguments: toolCall.arguments))
+                    }
+                )
+            )
+            for (toolCall, toolResult) in zip(round.toolCalls, round.toolResults) {
+                messages.append(try toolResultMessage(for: toolCall, result: toolResult))
+            }
+        }
+
+        let errorDetails = [
+            "providerKind": snapshot.kind.rawValue,
+            "connectionType": snapshot.connectionType.rawValue
+        ]
+        let decoded = try await fetchChatResponse(
+            request: request,
+            promptEnvelope: promptEnvelope,
+            messages: messages,
+            requestContext: requestContext,
+            runtimeTools: Self.ollamaTools(from: request.tools)
+        )
+        let outputAttachmentIDs = try await Self.persistOutputImages(
+            decoded.message.images,
+            conversationID: request.conversationID,
+            createdAt: dateProvider(),
+            idProvider: uuidProvider,
+            storageAttachments: storageAttachments
+        )
+        let providerEvents = await providerStepResults(
+            from: decoded,
+            outputAttachmentIDs: outputAttachmentIDs,
+            request: request,
+            errorDetails: errorDetails,
+            logger: logger
+        )
+        let builder = LlmResponseEventStreamBuilder(
+            dateProvider: dateProvider,
+            uuidProvider: uuidProvider,
+            nextSequence: nextSequence,
+            providerStepProvider: { _, _ in providerEvents },
+            errorPayloadProvider: { error in
+                LlmCapabilityAppErrorMapper.realtimePayload(for: error, fallbackDetails: errorDetails)
+            }
+        )
+        return builder.streamResponseEvents(request: request, promptEnvelope: promptEnvelope)
+    }
 }
 
 private extension OllamaLlmCapability {
@@ -267,6 +344,90 @@ private extension OllamaLlmCapability {
         let image: LlmModalitySupportState = normalized.contains("vision") ? .supported : .unsupported
         let tools: LlmModalitySupportState = normalized.contains("tools") ? .supported : .unsupported
         return LlmModelSupportSnapshot(text: text, image: image, tools: tools)
+    }
+
+    private func fetchChatResponse(
+        request: LlmInferenceRequest,
+        promptEnvelope: PromptEnvelope,
+        messages: [OllamaPromptBuilder.Message],
+        requestContext: LogMetadataContext,
+        runtimeTools: [ChatRequest.Tool]?
+    ) async throws -> OllamaChatResponse {
+        guard messages.isEmpty == false else {
+            throw ProviderError.operationFailed("Empty chat payload")
+        }
+
+        let maxOutputTokens = maxOutputTokens(from: request.params)
+        let temperature = temperature(from: request.params)
+        let chatOptions = Self.makeChatOptions(
+            numKeepTokens: promptEnvelope.numKeepTokens,
+            maxOutputTokens: maxOutputTokens,
+            temperature: temperature
+        )
+        let chatPayload = ChatRequest(
+            model: request.modelID,
+            messages: messages,
+            tools: runtimeTools,
+            stream: false,
+            options: chatOptions,
+            think: false,
+        )
+
+        let encoder = JSONEncoder()
+        let body = try encoder.encode(chatPayload)
+
+        if logger.logLevel <= .debug {
+            let summary = LogRedactor.summarize(
+                body,
+                includePreview: LogRedactor.unsafeLogsEnabled
+            )
+            logger.debug(
+                "Ollama request payload",
+                metadata: requestContext.metadata(summary.metadata)
+            )
+        }
+
+        guard let chatRequest = Self.makeRequest(
+            baseURL: snapshot.baseURL,
+            path: "/api/chat",
+            method: "POST",
+            body: body,
+            timeout: 600,
+            authKind: snapshot.authKind,
+            credentials: snapshot.authCredentials,
+            keychain: keychain
+        ) else {
+            throw URLError(.badURL)
+        }
+
+        try Task.checkCancellation()
+
+        let (data, response) = try await networkClient.data(chatRequest)
+        guard let http = response as? HTTPURLResponse else {
+            throw URLError(.badServerResponse)
+        }
+        guard (200..<300).contains(http.statusCode) else {
+            let bodyText = String(data: data, encoding: .utf8)?
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let message = bodyText?.isEmpty == false
+                ? bodyText!
+                : "HTTP \(http.statusCode)"
+            throw ProviderError.operationFailed(message)
+        }
+
+        if logger.logLevel <= .debug {
+            let summary = LogRedactor.summarize(
+                data,
+                includePreview: LogRedactor.unsafeLogsEnabled
+            )
+            logger.debug(
+                "Ollama response payload",
+                metadata: requestContext.metadata(summary.metadata)
+            )
+        }
+
+        try Task.checkCancellation()
+        return try JSONDecoder().decode(OllamaChatResponse.self, from: data)
     }
 
     private func displayName(for tag: TagsResponse.Tag) -> String? {
@@ -825,6 +986,17 @@ private extension OllamaLlmCapability {
             .joined(separator: ",")
     }
 
+    func toolResultMessage(
+        for toolCall: ProviderToolCallPayload,
+        result: ToolExecutionResult
+    ) throws -> OllamaPromptBuilder.Message {
+        _ = toolCall
+        return .init(
+            role: .tool,
+            content: try ToolExecutionOutputEncoder.string(from: result.output)
+        )
+    }
+
     func historyImageAttachmentIDs(_ historyChunks: [PromptChunk]) -> [UUID] {
         var tailUserChunks: [PromptChunk] = []
         tailUserChunks.reserveCapacity(historyChunks.count)
@@ -948,7 +1120,10 @@ extension OllamaLlmCapability {
         logger: Logger
     ) async -> AsyncStream<LlmResponseEventStreamBuilder.ProviderStepResult> {
         let content = response.message.content.trimmingCharacters(in: .whitespacesAndNewlines)
-        let parsedToolCalls = toolCalls(from: response)
+        let parsedToolCalls = toolCalls(from: response, enabledTools: request.tools)
+        let leadingText = parsedToolCalls.isEmpty == false && response.message.toolCalls.isEmpty
+            ? ""
+            : content
 
         logger.info(
             "Completion finished",
@@ -965,7 +1140,7 @@ extension OllamaLlmCapability {
 
         if parsedToolCalls.isEmpty == false {
             return ProviderToolCallEventBridge.stream(
-                leadingText: content,
+                leadingText: leadingText,
                 toolCalls: parsedToolCalls,
                 uuidProvider: uuidProvider,
                 failurePayload: ProviderToolCallEventBridge.unavailableFailurePayload(
@@ -1003,14 +1178,70 @@ extension OllamaLlmCapability {
         }
     }
 
-    func toolCalls(from response: OllamaChatResponse) -> [ProviderToolCallPayload] {
-        response.message.toolCalls.enumerated().map { index, toolCall in
-            ProviderToolCallPayload(
-                id: "ollama-tool-call-\(index)",
-                toolName: toolCall.function.name,
-                arguments: toolCall.function.arguments
-            )
+    func toolCalls(
+        from response: OllamaChatResponse,
+        enabledTools: [ToolDefinitionDTO] = []
+    ) -> [ProviderToolCallPayload] {
+        if response.message.toolCalls.isEmpty == false {
+            return response.message.toolCalls.enumerated().map { index, toolCall in
+                ProviderToolCallPayload(
+                    id: "ollama-tool-call-\(index)",
+                    toolName: toolCall.function.name,
+                    arguments: toolCall.function.arguments
+                )
+            }
         }
+
+        guard let fallback = textualToolCall(
+            from: response.message.content,
+            enabledTools: enabledTools
+        ) else {
+            return []
+        }
+
+        return [fallback]
+    }
+}
+
+private extension OllamaLlmCapability {
+    func textualToolCall(
+        from content: String,
+        enabledTools: [ToolDefinitionDTO]
+    ) -> ProviderToolCallPayload? {
+        let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.isEmpty == false, trimmed.first == "{", trimmed.last == "}" else {
+            return nil
+        }
+
+        let root: JSONValue
+        do {
+            root = try JSONValue(data: Data(trimmed.utf8), decoder: JSONDecoder())
+        } catch {
+            return nil
+        }
+
+        guard case let .object(object) = root,
+              case let .string(name)? = object["name"],
+              case let .object(arguments)? = object["arguments"] else {
+            return nil
+        }
+
+        let enabledNames = Set(enabledTools.lazy.filter(\.enabled).map(\.name))
+        guard enabledNames.contains(name) else {
+            return nil
+        }
+
+        return ProviderToolCallPayload(
+            id: "ollama-text-tool-call-0",
+            toolName: name,
+            arguments: .object(arguments)
+        )
+    }
+}
+
+private extension OllamaLlmCapability {
+    func toolCalls(from response: OllamaChatResponse) -> [ProviderToolCallPayload] {
+        toolCalls(from: response, enabledTools: [])
     }
 }
 
