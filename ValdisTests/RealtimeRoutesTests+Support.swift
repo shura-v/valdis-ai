@@ -6,6 +6,7 @@ struct TestSystem {
     let facet: LocalMessageFacetStub
     let eventEmitter: RealtimeRoutesTestEventEmitter
     let selection: SelectionHarness
+    let clientToolExecutionBroker: ClientToolExecutionBroker
 }
 
 @MainActor
@@ -19,6 +20,9 @@ func makeSystem(
     let socketStore = SocketStore()
     let clientHub = ClientHub()
     let eventEmitter = RealtimeRoutesTestEventEmitter()
+    let clientToolExecutionBroker = ClientToolExecutionBroker(
+        sendRequest: { _, _ in }
+    )
 
     let selectionHarness = SelectionHarness()
     let capabilitySessions = makeCapabilitySessions(selectionHarness: selectionHarness)
@@ -63,14 +67,16 @@ func makeSystem(
         storage: storage,
         realtimeDeps: realtimeDeps,
         localMessageFacet: client,
-        localConversationsFacet: conversationsClient
+        localConversationsFacet: conversationsClient,
+        clientToolExecutionBroker: clientToolExecutionBroker
     )
 
     return TestSystem(
         routes: routes,
         facet: facet,
         eventEmitter: eventEmitter,
-        selection: selectionHarness
+        selection: selectionHarness,
+        clientToolExecutionBroker: clientToolExecutionBroker
     )
 }
 
@@ -432,12 +438,16 @@ func makeIntegrationSystem() async throws -> RealtimeInferenceTestSystem {
         socketStore: socketStore,
         context: context
     )
+    let clientToolExecutionBroker = ClientToolExecutionBroker(
+        sendRequest: { _, _ in }
+    )
 
     let routes = RealtimeRoutes(
         storage: storage,
         realtimeDeps: realtimeDeps,
         localMessageFacet: .live(facet: localFacetActor),
-        localConversationsFacet: .live(facet: localConversationsFacetActor)
+        localConversationsFacet: .live(facet: localConversationsFacetActor),
+        clientToolExecutionBroker: clientToolExecutionBroker
     )
 
     return RealtimeInferenceTestSystem(

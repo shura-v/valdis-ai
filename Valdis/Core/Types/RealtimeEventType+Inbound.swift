@@ -2,6 +2,18 @@ import Foundation
 
 // MARK: - Inbound Events (client → server)
 
+struct ToolExecuteResultEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.toolExecuteResult
+
+    let request_id: UUID
+    let conversation_id: UUID
+    let response_id: UUID
+    let tool_call_id: UUID
+    let tool_name: String
+    let output: JSONValue?
+    let error: RealtimeErrorPayload?
+}
+
 struct ConversationInputItem: Codable, Equatable, Sendable {
     let text: String
     let id: UUID

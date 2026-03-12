@@ -21,6 +21,7 @@ enum AppErrorCode: Equatable, Sendable {
         case handshakeBadResponse
         case connectionRefused
         case unsupportedEvent
+        case protocolMismatch
     }
 
     enum Auth: String, Sendable {
@@ -31,6 +32,7 @@ enum AppErrorCode: Equatable, Sendable {
         case toolLoopRequired = "tool_loop_required"
         case toolExecutionUnavailable = "tool_execution_unavailable"
         case toolExecutionInvalidInput = "tool_execution_invalid_input"
+        case toolExecutionTimedOut = "tool_execution_timed_out"
         case streamEndedEarly = "stream_ended_early"
     }
 
@@ -129,6 +131,8 @@ extension AppErrorCode {
             return "Server refused the connection."
         case .realtime(.unsupportedEvent):
             return "This realtime event is no longer supported."
+        case .realtime(.protocolMismatch):
+            return "Client and server data did not match."
         case .auth(.unauthorized):
             return "You're not authorized."
         case .inference(.toolLoopRequired):
@@ -137,6 +141,8 @@ extension AppErrorCode {
             return "Tool execution is unavailable."
         case .inference(.toolExecutionInvalidInput):
             return "Tool input is invalid."
+        case .inference(.toolExecutionTimedOut):
+            return "Tool execution timed out."
         case .inference(.streamEndedEarly):
             return "Inference ended unexpectedly."
         case .provider(.misconfigured):
@@ -174,6 +180,8 @@ extension AppErrorCode {
             switch self {
             case .realtime(.unsupportedEvent):
                 return "Update the Mac app and client app to the latest version, then try again."
+            case .realtime(.protocolMismatch):
+                return "Update the Mac app and client app to the latest version, then try again."
             default:
                 return "Make sure your Mac is online, Valdis is running, and your server password matches, then retry."
             }
@@ -185,6 +193,8 @@ extension AppErrorCode {
             return "Configure a tool executor or disable tools for this request and try again."
         case .inference(.toolExecutionInvalidInput):
             return "Review the tool arguments and try again."
+        case .inference(.toolExecutionTimedOut):
+            return "Try again."
         case .inference(.streamEndedEarly):
             return "Try the request again."
         case .provider:

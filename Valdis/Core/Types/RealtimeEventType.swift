@@ -9,6 +9,7 @@ import Foundation
 enum RealtimeEventType: String, Codable {
     // inbound (client → server)
     case clientToolsUpdated = "client.tools.updated"
+    case toolExecuteResult = "tool.execute.result"
     case conversationItemUpdateRequest = "conversation.item.update.request"
     case conversationHistoryRequest = "conversation.history.request"
     case historySyncRequest = "history.sync.request"
@@ -25,6 +26,8 @@ enum RealtimeEventType: String, Codable {
 
     // outbound (server → client)
     case error = "error"
+    case toolExecuteRequest = "tool.execute.request"
+    case toolExecuteCancel = "tool.execute.cancel"
     case conversationTitleRegenerateFailed = "conversation.title.regenerate.failed"
 
     case conversationCreated = "conversation.created"

@@ -31,6 +31,7 @@ enum RealtimeEventCodec {
         switch type {
         case .error: return try ErrorEvent.fromJSON(payloadData)
         case .clientToolsUpdated: return try ClientToolsUpdatedEvent.fromJSON(payloadData)
+        case .toolExecuteResult: return try ToolExecuteResultEvent.fromJSON(payloadData)
         case .conversationItemUpdateRequest: return try ConversationItemUpdateRequestEvent.fromJSON(payloadData)
         case .conversationResponseCreate: return try ConversationResponseCreateEvent.fromJSON(payloadData)
         case .conversationResponseCancel: return try ConversationResponseCancelRequestEvent.fromJSON(payloadData)
@@ -63,6 +64,8 @@ enum RealtimeEventCodec {
         case .providerTagsResponse: return try ProviderTagsResponseEvent.fromJSON(payloadData)
         case .providerModelLifecycle: return try ProviderModelLifecycleEvent.fromJSON(payloadData)
         case .realtimeReady: return try RealtimeReadyEvent.fromJSON(payloadData)
+        case .toolExecuteRequest: return try ToolExecuteRequestEvent.fromJSON(payloadData)
+        case .toolExecuteCancel: return try ToolExecuteCancelEvent.fromJSON(payloadData)
         }
     }
 

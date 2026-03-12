@@ -20,6 +20,8 @@ struct InferenceRequest: Equatable, Sendable {
     var voiceGenderHint: TTSVoiceGender?
     var globalSystemPrompt: String?
     var tools: [ToolDefinitionDTO]
+    var realtimeClientID: UUID?
+    var clientTools: [ToolDefinitionDTO]
 
     init(
         session: SessionState,
@@ -34,7 +36,9 @@ struct InferenceRequest: Equatable, Sendable {
         languageCode: String? = nil,
         voiceGenderHint: TTSVoiceGender? = nil,
         globalSystemPrompt: String? = nil,
-        tools: [ToolDefinitionDTO] = []
+        tools: [ToolDefinitionDTO] = [],
+        realtimeClientID: UUID? = nil,
+        clientTools: [ToolDefinitionDTO] = []
     ) {
         self.session = session
         self.conversationId = conversationId
@@ -49,6 +53,8 @@ struct InferenceRequest: Equatable, Sendable {
         self.voiceGenderHint = voiceGenderHint
         self.globalSystemPrompt = globalSystemPrompt
         self.tools = tools
+        self.realtimeClientID = realtimeClientID
+        self.clientTools = clientTools
     }
 }
 
@@ -94,6 +100,7 @@ actor InferenceRunner: InferenceRunning {
     let defaultSummarizer: (any LlmSummarizer)?
     let responseLifecycleHandler: any InferenceResponseLifecycleHandling
     let toolExecutor: ToolExecutorClient
+    let clientToolExecutionBroker: ClientToolExecutionBroker?
 
     enum PromptAssemblyMode {
         case stateful
@@ -129,7 +136,8 @@ actor InferenceRunner: InferenceRunning {
         statefulPromptAssembler: any StatefulPromptAssembling = StatefulPromptAssemblerPassthrough(),
         defaultSummarizer: (any LlmSummarizer)? = nil,
         responseLifecycleHandler: (any InferenceResponseLifecycleHandling)? = nil,
-        toolExecutor: ToolExecutorClient = .noop
+        toolExecutor: ToolExecutorClient = .noop,
+        clientToolExecutionBroker: ClientToolExecutionBroker? = nil
     ) {
         self.conversationRepo = conversationRepo
         self.messageRepo = messageRepo
@@ -146,6 +154,7 @@ actor InferenceRunner: InferenceRunning {
         self.statefulPromptAssembler = statefulPromptAssembler
         self.defaultSummarizer = defaultSummarizer
         self.toolExecutor = toolExecutor
+        self.clientToolExecutionBroker = clientToolExecutionBroker
         self.responseLifecycleHandler = responseLifecycleHandler ?? InferenceResponseLifecycleHandler(
             conversationRepo: conversationRepo,
             messageRepo: messageRepo,

@@ -4,16 +4,19 @@ import Logging
 actor ClientToolsSessionCoordinator {
     private let capabilitySessions: CapabilitySessionsClient
     private let defaults: DefaultsClient
+    private let toolExecutor: ToolExecutorClient
     private let logger: Logger
     private var observationTasks: [Task<Void, Never>] = []
 
     init(
         capabilitySessions: CapabilitySessionsClient,
         defaults: DefaultsClient,
+        toolExecutor: ToolExecutorClient = .live(),
         logger: Logger = Logger(label: "ClientToolsSessionCoordinator")
     ) {
         self.capabilitySessions = capabilitySessions
         self.defaults = defaults
+        self.toolExecutor = toolExecutor
         self.logger = logger
     }
 
@@ -114,6 +117,106 @@ actor ClientToolsSessionCoordinator {
                     "error": .string(String(describing: error))
                 ]
             )
+        }
+    }
+
+    func handleToolExecuteRequest(
+        _ request: ToolExecuteRequestEvent,
+        transport: any TransportConnection
+    ) async {
+        guard Task.isCancelled == false else { return }
+
+        let outcome: ToolExecutionOutcome
+        if request.advertised_tool_names.contains(request.tool_name) {
+            outcome = await toolExecutor.execute(
+                ToolExecutionRequest(
+                    toolCallID: request.tool_call_id,
+                    toolName: request.tool_name,
+                    arguments: request.arguments
+                )
+            )
+        } else {
+            outcome = .failure(
+                AppError(
+                    code: .inference(.toolExecutionUnavailable),
+                    context: .realtimeWebSocket,
+                    details: AppErrorDetails([
+                        "tool_name": request.tool_name,
+                        "tool_call_id": request.tool_call_id.uuidString,
+                        "reason": "not_advertised"
+                    ]),
+                    underlying: nil
+                )
+            )
+        }
+
+        guard Task.isCancelled == false else { return }
+
+        let resultEvent: ToolExecuteResultEvent
+        switch outcome {
+        case let .success(result):
+            resultEvent = ToolExecuteResultEvent(
+                request_id: request.request_id,
+                conversation_id: request.conversation_id,
+                response_id: request.response_id,
+                tool_call_id: result.toolCallID,
+                tool_name: result.toolName,
+                output: result.output,
+                error: nil
+            )
+
+        case let .failure(appError):
+            var details = appError.details?.entries ?? [:]
+            details["app_error_code"] = appError.code.stableCode
+            if let context = appError.context {
+                details["app_error_context"] = context.rawValue
+            }
+            resultEvent = ToolExecuteResultEvent(
+                request_id: request.request_id,
+                conversation_id: request.conversation_id,
+                response_id: request.response_id,
+                tool_call_id: request.tool_call_id,
+                tool_name: request.tool_name,
+                output: nil,
+                error: RealtimeErrorPayload(
+                    message: appError.userFacingMessage,
+                    details: details
+                )
+            )
+        }
+
+        do {
+            let envelope = try RealtimeEventEnvelope(resultEvent)
+            try await transport.send(
+                TransportCommand(
+                    id: request.request_id,
+                    payload: .realtime(envelope)
+                )
+            )
+            logger.info(
+                "client_tool_execution_result_sent",
+                metadata: [
+                    "requestId": .string(request.request_id.uuidString),
+                    "toolCallId": .string(request.tool_call_id.uuidString),
+                    "toolName": .string(request.tool_name)
+                ]
+            )
+        } catch is CancellationError {
+            return
+        } catch {
+            if Task.isCancelled {
+                return
+            }
+            logger.warning(
+                "client_tool_execution_result_send_failed",
+                metadata: [
+                    "requestId": .string(request.request_id.uuidString),
+                    "toolCallId": .string(request.tool_call_id.uuidString),
+                    "toolName": .string(request.tool_name),
+                    "error": .string(String(describing: error))
+                ]
+            )
+            await transport.shutdown()
         }
     }
 }

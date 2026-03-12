@@ -110,6 +110,30 @@ actor SessionStateStreamProbe {
     }
 }
 
+actor InertTransportConnection: TransportConnection {
+    let policy = SessionPolicy()
+
+    nonisolated func events() -> AsyncStream<RealtimeSessionEvent> {
+        AsyncStream { continuation in
+            continuation.finish()
+        }
+    }
+
+    nonisolated func provisioningEvents() -> AsyncStream<ProvisionEvent> {
+        AsyncStream { continuation in
+            continuation.finish()
+        }
+    }
+
+    nonisolated func cancel(id: TransportCancellation) {}
+
+    func send(_ command: TransportCommand) async throws {
+        _ = command
+    }
+
+    func shutdown() async {}
+}
+
 
 
 func awaitState(
