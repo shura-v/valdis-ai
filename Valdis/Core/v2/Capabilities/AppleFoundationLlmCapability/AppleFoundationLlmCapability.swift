@@ -79,23 +79,6 @@ final actor AppleFoundationLlmCapability: StatefulToolLoopContinuingLlmCapabilit
         // Statefully streamed responses are cancelled by task cancellation upstream.
     }
 
-    func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
-        let events = try await createResponseEvents(request)
-        let collector = LlmResponseResultCollector(
-            dateProvider: dateProvider,
-            errorPayloadProvider: { message in
-                RealtimeErrorPayload(
-                    message: message,
-                    details: [
-                        "providerKind": self.snapshot.kind.rawValue,
-                        "connectionType": self.snapshot.connectionType.rawValue
-                    ]
-                )
-            }
-        )
-        return await collector.collectResponse(from: events, request: request)
-    }
-
     func createResponseEvents(_ request: LlmInferenceRequest) async throws -> AsyncStream<InferenceEvent> {
         guard request.promptMode == .title else {
             throw ProviderError.operationFailed("Use ensureSession/sendTurn for Apple stateful provider")
@@ -285,43 +268,6 @@ final actor AppleFoundationLlmCapability: StatefulToolLoopContinuingLlmCapabilit
         }
         let extracted = extractContext(from: session, dropLastUser: dropLastUser)
         return extracted
-    }
-
-    func sendTurn(
-        conversationID: UUID,
-        responseID: UUID,
-        userText: String,
-        params: LLMParams? = nil
-    ) async throws -> LlmResponseResult {
-        let events = try await sendTurnEvents(
-            conversationID: conversationID,
-            responseID: responseID,
-            userText: userText,
-            params: params
-        )
-        let collector = LlmResponseResultCollector(
-            dateProvider: dateProvider,
-            errorPayloadProvider: { message in
-                RealtimeErrorPayload(
-                    message: message,
-                    details: [
-                        "providerKind": self.snapshot.kind.rawValue,
-                        "connectionType": self.snapshot.connectionType.rawValue
-                    ]
-                )
-            }
-        )
-        return await collector.collectResponse(
-            from: events,
-            request: LlmInferenceRequest(
-                conversationID: conversationID,
-                responseID: responseID,
-                requestID: responseID,
-                replyToMessageID: nil,
-                modelID: ProviderDefaults.LLM.Apple.defaultModelID,
-                params: params
-            )
-        )
     }
 
     func sendTurnEvents(

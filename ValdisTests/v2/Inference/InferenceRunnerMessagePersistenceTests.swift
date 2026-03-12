@@ -48,7 +48,7 @@ final class InferenceRunnerMessagePersistenceTests: XCTestCase {
         )
 
         await handler.handle(
-            result: .completed(
+            event: .completed(
                 message: message,
                 completion: ConversationResponseCompletedEvent(
                     conversationID: conversationID,

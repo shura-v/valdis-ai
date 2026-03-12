@@ -174,6 +174,46 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
         )
     }
 
+    func testRunEventsSynthesizesFailureWhenStreamEndsWithoutTerminalEvent() async throws {
+        let conversationID = UUID()
+        let responseID = UUID()
+        let now = Date(timeIntervalSince1970: 10)
+        let sessions = EventStreamInferenceSessions(
+            mode: .events(
+                AsyncStream { continuation in
+                    continuation.yield(
+                        .textDelta(
+                            InferenceTextDeltaEvent(
+                                conversationID: conversationID,
+                                responseID: responseID,
+                                text: "partial",
+                                updatedAt: now
+                            )
+                        )
+                    )
+                    continuation.finish()
+                }
+            )
+        )
+        let runner = makeRunner(inferenceSessions: sessions.client())
+
+        let events = try await runner.runEvents(
+            makeRequest(conversationID: conversationID, responseID: responseID)
+        )
+
+        let collected = await collect(events)
+        XCTAssertEqual(collected.count, 2)
+        guard case let .failed(payload) = collected.last else {
+            return XCTFail("Expected synthesized failed terminal event, got \(collected)")
+        }
+        XCTAssertEqual(payload.conversationID, conversationID)
+        XCTAssertEqual(payload.responseID, responseID)
+        XCTAssertEqual(
+            payload.error.details["app_error_code"],
+            AppErrorCode.inference(.streamEndedEarly).stableCode
+        )
+    }
+
     func testRunEventsAttachesTaskBeforeReturningSoImmediateCancelCancelsUnderlyingInference() async throws {
         let conversationID = UUID()
         let responseID = UUID()
@@ -696,12 +736,7 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
     private func collectTerminalResult(
         from events: AsyncStream<InferenceEvent>
     ) async -> LlmResponseResult? {
-        for await event in events {
-            if let result = event.terminalResult {
-                return result
-            }
-        }
-        return nil
+        await LlmResponseResult.collect(from: events)
     }
 
     private func makeRequest(
@@ -827,17 +862,6 @@ private actor ToolLoopTestCapability: ToolLoopContinuingLlmCapability {
         return []
     }
 
-    func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
-        _ = request
-        return .cancelled(
-            ConversationResponseCancelledEvent(
-                conversationID: conversationID,
-                responseID: responseID,
-                updatedAt: now
-            )
-        )
-    }
-
     func createResponseEvents(_ request: LlmInferenceRequest) async throws -> AsyncStream<InferenceEvent> {
         _ = request
         return AsyncStream { continuation in
@@ -960,17 +984,6 @@ private actor MultiRoundToolLoopTestCapability: ToolLoopContinuingLlmCapability 
     func listModels(_ request: LlmModelListRequest) async throws -> [LlmModel] {
         _ = request
         return []
-    }
-
-    func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
-        _ = request
-        return .cancelled(
-            ConversationResponseCancelledEvent(
-                conversationID: conversationID,
-                responseID: responseID,
-                updatedAt: now
-            )
-        )
     }
 
     func createResponseEvents(_ request: LlmInferenceRequest) async throws -> AsyncStream<InferenceEvent> {
@@ -1215,6 +1228,7 @@ private actor CapturingEventEmitter: RealtimeEventEmitting {
 private actor EventStreamInferenceSessions {
     enum Mode: Sendable {
         case result(LlmResponseResult)
+        case events(AsyncStream<InferenceEvent>)
         case error(any Error & Sendable)
     }
 
@@ -1231,22 +1245,20 @@ private actor EventStreamInferenceSessions {
             observeStream: { _, _ in AsyncStream { $0.finish() } },
             withSession: { _, _ in },
             runInferenceEvents: { command in
-                let result = try await actor.run(command.request)
-                return AsyncStream { continuation in
-                    continuation.yield(InferenceEvent(result: result))
-                    continuation.finish()
-                }
+                try await actor.run(command.request)
             },
             resumeInferenceEvents: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
             cancelInference: { _ in }
         )
     }
 
-    private func run(_ request: LlmInferenceRequest) throws -> LlmResponseResult {
+    private func run(_ request: LlmInferenceRequest) throws -> AsyncStream<InferenceEvent> {
         _ = request
         switch mode {
         case let .result(result):
-            return result
+            return result.stream()
+        case let .events(events):
+            return events
         case let .error(error):
             throw error
         }
@@ -1265,10 +1277,7 @@ private actor CancellableInferenceSessions {
             withSession: { _, _ in },
             runInferenceEvents: { command in
                 let result = try await actor.run(command.request)
-                return AsyncStream { continuation in
-                    continuation.yield(InferenceEvent(result: result))
-                    continuation.finish()
-                }
+                return result.stream()
             },
             resumeInferenceEvents: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
             cancelInference: { _ in }

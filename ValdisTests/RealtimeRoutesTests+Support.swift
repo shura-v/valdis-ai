@@ -217,7 +217,7 @@ private struct TestLlmCapability: LlmCapability {
         models.map { LlmModel(id: $0) }
     }
 
-    func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
+    func createResponseEvents(_ request: LlmInferenceRequest) async throws -> AsyncStream<InferenceEvent> {
         throw CancellationError()
     }
 
@@ -555,7 +555,7 @@ private struct IntegrationTestLlmCapability: LlmCapability {
         [LlmModel(id: "integration-model")]
     }
 
-    func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
+    func createResponseEvents(_ request: LlmInferenceRequest) async throws -> AsyncStream<InferenceEvent> {
         await handler.record(request: request)
         let now = Date()
         let promptUser = request.promptEnvelope?
@@ -583,7 +583,7 @@ private struct IntegrationTestLlmCapability: LlmCapability {
             response_id: request.responseID,
             updated_at: now
         )
-        return .completed(message: added, completion: completion)
+        return LlmResponseResult.completed(message: added, completion: completion).stream()
     }
 
     func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {

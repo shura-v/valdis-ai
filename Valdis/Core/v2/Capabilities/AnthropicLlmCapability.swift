@@ -54,7 +54,6 @@ final actor AnthropicLlmCapability: ToolLoopContinuingLlmCapability {
     private let attachmentPayloadEncoders: AttachmentPayloadEncoders
 
     private var conversationSequences: [UUID: Int] = [:]
-    private var responseTasks: [UUID: Task<LlmResponseResult, Never>] = [:]
     private var responseEventTasks: [UUID: Task<Void, Never>] = [:]
     private var pendingCancellations: Set<UUID> = []
     private var modelSupportCache: [String: LlmModelSupportSnapshot] = [:]
@@ -82,15 +81,12 @@ final actor AnthropicLlmCapability: ToolLoopContinuingLlmCapability {
         try await performListModels(request)
     }
 
-    nonisolated func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
-        try await performCreateResponse(request)
-    }
-
     nonisolated func createResponseEvents(_ request: LlmInferenceRequest) async throws -> AsyncStream<InferenceEvent> {
         try await performCreateResponseEvents(request)
     }
 
-    nonisolated func resumeResponse(_ request: LlmResponseResumeRequest) async throws -> LlmResponseResult {
+    nonisolated func resumeResponseEvents(_ request: LlmResponseResumeRequest) async throws -> AsyncStream<InferenceEvent> {
+        _ = request
         throw ProviderError.operationFailed("Response resume not supported for Anthropic")
     }
 
@@ -223,142 +219,6 @@ private extension AnthropicLlmCapability {
             throw error
         }
     }
-    func performCreateResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
-        try Task.checkCancellation()
-        let promptEnvelope = request.promptEnvelope
-        let supportSnapshot = modelSupportCache[request.modelID] ?? .unknown
-        let imageAttachmentCount = request.history.reduce(0) { partialResult, message in
-            partialResult + message.attachmentIDs.count
-        }
-
-        var startMetadata: Logger.Metadata = [
-            "model": .string(request.modelID),
-            "historyCount": .stringConvertible(request.history.count),
-            "modelSupportImage": .string(supportSnapshot.image.rawValue)
-        ]
-        if imageAttachmentCount > 0 {
-            startMetadata["imageAttachmentCount"] = .stringConvertible(imageAttachmentCount)
-        }
-        if let promptEnvelope {
-            startMetadata["systemPromptCount"] = .stringConvertible(promptEnvelope.systemPrompts.count)
-            startMetadata["historyCount"] = .stringConvertible(promptEnvelope.history.count)
-            if let numKeep = promptEnvelope.numKeepTokens {
-                startMetadata["numKeepTokens"] = .stringConvertible(numKeep)
-            }
-        }
-        logger.info(
-            "Starting completion",
-            metadata: LogMetadataContext(
-                snapshot: snapshot,
-                conversationID: request.conversationID,
-                responseID: request.responseID
-            ).metadata(startMetadata)
-        )
-
-        let snapshot = snapshot
-        let dateProvider = dateProvider
-        let uuidProvider = uuidProvider
-        let promptBuilder = promptBuilder
-        let logger = logger
-        let errorDetails = [
-            "providerKind": snapshot.kind.rawValue,
-            "connectionType": snapshot.connectionType.rawValue
-        ]
-        let nextSequence: @Sendable (UUID) async -> Int = { [self] conversationID in
-            await self.nextSequence(for: conversationID)
-        }
-
-        let task = Task<LlmResponseResult, Never> { () async -> LlmResponseResult in
-            let errorPayloadProvider: LlmResponseResultCollector.ErrorPayloadProvider = { message in
-                RealtimeErrorPayload(message: message, details: errorDetails)
-            }
-
-            guard let promptEnvelope else {
-                let failure = ConversationResponseFailedEvent(
-                    conversationID: request.conversationID,
-                    responseID: request.responseID,
-                    error: errorPayloadProvider("Prompt envelope missing"),
-                    updatedAt: dateProvider()
-                )
-                return .failed(failure)
-            }
-
-            let providerStepProvider: LlmResponseEventStreamBuilder.ProviderStepProvider = { request, promptEnvelope in
-                let response = try await self.fetchMessageResponse(
-                    request: request,
-                    promptEnvelope: promptEnvelope,
-                    promptBuilder: promptBuilder,
-                    logger: logger
-                )
-                return await self.providerStepResults(
-                    from: response,
-                    request: request,
-                    errorDetails: errorDetails,
-                    logger: logger
-                )
-            }
-
-            let streamErrorPayloadProvider: LlmResponseEventStreamBuilder.ErrorPayloadProvider = { error in
-                LlmCapabilityAppErrorMapper.realtimePayload(for: error, fallbackDetails: errorDetails)
-            }
-
-            let builder = LlmResponseEventStreamBuilder(
-                dateProvider: dateProvider,
-                uuidProvider: uuidProvider,
-                nextSequence: nextSequence,
-                providerStepProvider: providerStepProvider,
-                errorPayloadProvider: streamErrorPayloadProvider
-            )
-            let events = builder.streamResponseEvents(
-                request: request,
-                promptEnvelope: promptEnvelope
-            )
-            let collector = LlmResponseResultCollector(
-                dateProvider: dateProvider,
-                errorPayloadProvider: errorPayloadProvider
-            )
-            return await collector.collectResponse(from: events, request: request)
-        }
-
-        responseTasks[request.responseID] = task
-        let result = await task.value
-        responseTasks.removeValue(forKey: request.responseID)
-
-        switch result {
-        case .completed:
-            return result
-
-        case .cancelled:
-            let cancelled = ConversationResponseCancelledEvent(
-                conversationID: request.conversationID,
-                responseID: request.responseID,
-                updatedAt: dateProvider()
-            )
-            logger.info(
-                "Completion cancelled",
-                metadata: LogMetadataContext(
-                    snapshot: snapshot,
-                    conversationID: request.conversationID,
-                    responseID: request.responseID
-                ).metadata()
-            )
-            return .cancelled(cancelled)
-
-        case let .failed(payload):
-            logger.error(
-                "Completion failed",
-                metadata: LogMetadataContext(
-                    snapshot: snapshot,
-                    conversationID: request.conversationID,
-                    responseID: request.responseID
-                ).metadata([
-                    "error": .string(payload.error.message)
-                ])
-            )
-            return .failed(payload)
-        }
-    }
-
     func performCreateResponseEvents(_ request: LlmInferenceRequest) async throws -> AsyncStream<InferenceEvent> {
         try Task.checkCancellation()
         guard let promptEnvelope = request.promptEnvelope else {
@@ -582,15 +442,10 @@ private extension AnthropicLlmCapability {
     }
 
     func cancel(taskFor responseID: UUID) async {
-        if let task = responseTasks[responseID] {
-            task.cancel()
-            responseEventTasks[responseID]?.cancel()
+        if let eventTask = responseEventTasks[responseID] {
+            eventTask.cancel()
         } else {
-            if let eventTask = responseEventTasks[responseID] {
-                eventTask.cancel()
-            } else {
-                pendingCancellations.insert(responseID)
-            }
+            pendingCancellations.insert(responseID)
         }
     }
 
@@ -598,7 +453,7 @@ private extension AnthropicLlmCapability {
         if pendingCancellations.remove(responseID) != nil {
             return .cancelledBeforeStart
         }
-        if responseTasks[responseID] != nil || responseEventTasks[responseID] != nil {
+        if responseEventTasks[responseID] != nil {
             return .duplicateInFlight
         }
         responseEventTasks[responseID] = task

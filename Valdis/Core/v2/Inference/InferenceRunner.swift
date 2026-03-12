@@ -332,6 +332,36 @@ extension InferenceRunner {
 
                     pair.continuation.yield(event)
                 }
+
+                guard didFinishTerminal == false,
+                      await self.runtimeStore.matches(
+                          conversationId: request.conversationId,
+                          inferenceId: context.inferenceId
+                      )
+                else {
+                    return
+                }
+
+                await self.runtimeStore.clear(
+                    conversationId: request.conversationId,
+                    inferenceId: context.inferenceId
+                )
+                self.logger.error(
+                    "Inference event stream ended without terminal event",
+                    metadata: [
+                        "conversationId": .string(request.conversationId.uuidString),
+                        "responseId": .string(context.responseId.uuidString)
+                    ]
+                )
+                pair.continuation.yield(
+                    .failed(
+                        failurePayload(
+                            conversationId: request.conversationId,
+                            responseId: context.responseId,
+                            error: InferenceRunnerError.streamEndedEarly
+                        )
+                    )
+                )
             } catch let overflow as LlmOverflowError {
                 guard await self.runtimeStore.matches(
                     conversationId: request.conversationId,

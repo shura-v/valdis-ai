@@ -83,16 +83,10 @@ final class LlmResponseEventStreamBuilderTests: XCTestCase {
         XCTAssertEqual(completion.responseID, responseID)
     }
 
-    func testResultCollectorTreatsToolCallAsTerminalProviderStepFailure() async {
+    func testCollectTerminalResultTreatsToolCallAsIncompleteStream() async {
         let conversationID = UUID()
         let responseID = UUID()
         let toolCallID = UUID()
-        let collector = LlmResponseResultCollector(
-            dateProvider: { Date(timeIntervalSince1970: 1_234) },
-            errorPayloadProvider: { message in
-                RealtimeErrorPayload(message: message)
-            }
-        )
 
         let events = AsyncStream<InferenceEvent> { continuation in
             continuation.yield(
@@ -111,22 +105,7 @@ final class LlmResponseEventStreamBuilderTests: XCTestCase {
             continuation.finish()
         }
 
-        let result = await collector.collectResponse(
-            from: events,
-            request: LlmInferenceRequest(
-                conversationID: conversationID,
-                responseID: responseID,
-                requestID: UUID(),
-                replyToMessageID: nil,
-                modelID: "test-model"
-            )
-        )
-
-        guard case let .failed(payload) = result else {
-            return XCTFail("Expected failed result")
-        }
-        XCTAssertEqual(payload.error.details["app_error_code"], AppErrorCode.inference(.toolLoopRequired).stableCode)
-        XCTAssertEqual(payload.error.details["tool_name"], "location")
-        XCTAssertEqual(payload.error.details["tool_call_id"], toolCallID.uuidString)
+        let result = await LlmResponseResult.collect(from: events)
+        XCTAssertNil(result)
     }
 }
