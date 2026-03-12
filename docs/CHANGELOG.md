@@ -1,3 +1,8 @@
+## 2026-03-13 00:20 – Server-backed client tool round-trip and cancellation plumbing
+- Added server-backed client tool execution round-trip with `tool.execute.request`, `tool.execute.result`, and `tool.execute.cancel`, so host-side tool loops can now delegate client-advertised tools back to the connected client and continue provider execution without host-side surrogate execution.
+- Hardened correlation and cancellation semantics across the new realtime tool path: pending executions are tracked by both `request_id` and `response_id`, duplicate request IDs are ignored, per-response cancel propagates to the client, timeout-driven cancels avoid spurious races, and transport/session teardown now cancels the actual in-flight client tool task.
+- Migrated the remaining top-level production inference consumers to the event-stream contract and added the unsupported-event compatibility boundary, while preserving Apple overflow handling, server-backed observer cleanup, and client-tool error context/message propagation through the realtime boundary.
+
 ## 2026-03-12 19:57 – Event-stream top-level migration and realtime compat boundary
 - Migrated the remaining production inference consumers onto the `AsyncStream<InferenceEvent>` contract, including `InferenceSessionsClient`, server-backed inference observation, title generation, and overflow/summary paths, while keeping the old terminal bridge out of the active production flow.
 - Added a realtime compatibility boundary for unsupported inbound event types so mixed-version protocol mismatches now surface a structured `realtime.unsupportedEvent` guidance error instead of a generic decode failure.

@@ -120,7 +120,9 @@ extension InferenceRunner {
             )
             return InferenceRunner.makeToolLoopStream(
                 toolExecutor: self.toolExecutor,
+                clientToolExecutionBroker: self.clientToolExecutionBroker,
                 now: self.dateProvider.now,
+                request: request,
                 conversationId: request.conversationId,
                 responseId: responseId,
                 initialStep: {

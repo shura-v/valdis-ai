@@ -170,6 +170,7 @@ struct RealValdisApp: App {
                 eventBufferLimit: sessionPolicy.eventBufferLimit
             )
             let capabilitySessionStateRegistry = CapabilitySessionStateRegistry()
+            let clientToolExecutionDispatchHost = ClientToolExecutionDispatchHost()
             let capabilitySessions = CapabilitySessionRegistry(
                 sessionRegistry: capabilitySessionStateRegistry,
                 llmFactory: llmCapabilityFactory,
@@ -177,11 +178,11 @@ struct RealValdisApp: App {
                 ttsFactory: ttsCapabilityFactory,
                 policy: sessionPolicy,
                 providerInstances: storageClient.providerInstances,
-                storageSelections: storageClient.selections
+                storageSelections: storageClient.selections,
+                toolExecuteRequestHandler: { request, transport in
+                    await clientToolExecutionDispatchHost.handle(request, transport: transport)
+                }
             )
-            Task {
-                await capabilitySessions.bootstrapObservers()
-            }
             self.capabilitySessions = capabilitySessions
             self.capabilitySessionStateRegistry = capabilitySessionStateRegistry
             let capabilitySessionRegistryClient = CapabilitySessionRegistryClient.live(registry: capabilitySessions)
@@ -196,6 +197,15 @@ struct RealValdisApp: App {
                 defaults: .live()
             )
             self.clientToolsSessionCoordinator = clientToolsSessionCoordinator
+            clientToolExecutionDispatchHost.setRequestHandler { request, transport in
+                await clientToolsSessionCoordinator.handleToolExecuteRequest(
+                    request,
+                    transport: transport
+                )
+            }
+            Task {
+                await capabilitySessions.bootstrapObservers()
+            }
             Task {
                 await clientToolsSessionCoordinator.start()
             }
@@ -213,6 +223,30 @@ struct RealValdisApp: App {
 
             let socketStore = SocketStore()
             let clientHub = ClientHub()
+            let clientToolExecutionBroker = ClientToolExecutionBroker(
+                sendRequest: { clientId, event in
+                    guard let socket = await socketStore.socket(for: clientId) else {
+                        throw NSError(domain: NSPOSIXErrorDomain, code: 57)
+                    }
+
+                    try await socket.emit(
+                        event,
+                        logger: Logger(label: "Realtime.ClientToolExecutionBroker"),
+                        metadata: ["clientId": .string(clientId.uuidString)]
+                    )
+                },
+                sendCancel: { clientId, event in
+                    guard let socket = await socketStore.socket(for: clientId) else {
+                        throw NSError(domain: NSPOSIXErrorDomain, code: 57)
+                    }
+
+                    try await socket.emit(
+                        event,
+                        logger: Logger(label: "Realtime.ClientToolExecutionBroker"),
+                        metadata: ["clientId": .string(clientId.uuidString)]
+                    )
+                }
+            )
             let eventEmitter = RealtimeEventEmitter(
                 socketStore: socketStore,
                 clientHub: clientHub,
@@ -285,7 +319,8 @@ struct RealValdisApp: App {
                 titleGenerator: conversationTitleGeneratorActor,
                 statefulPromptAssembler: statefulPromptAssembler,
                 defaultSummarizer: defaultSummarizer,
-                toolExecutor: .live()
+                toolExecutor: .live(),
+                clientToolExecutionBroker: clientToolExecutionBroker
             )
 
             let localMessageFacetActor = LocalMessageFacet(
@@ -370,7 +405,8 @@ struct RealValdisApp: App {
                 storage: storage,
                 realtimeDeps: realtimeDependencies,
                 localMessageFacet: .live(facet: localMessageFacetActor),
-                localConversationsFacet: localConversationsFacetClient
+                localConversationsFacet: localConversationsFacetClient,
+                clientToolExecutionBroker: clientToolExecutionBroker
             )
             let realtimeServerManager = RealtimeServerManager(routes: realtimeRoutes)
             let serverRunner = RealtimeServerRunner(

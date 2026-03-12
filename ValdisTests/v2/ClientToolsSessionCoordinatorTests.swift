@@ -170,6 +170,420 @@ final class ClientToolsSessionCoordinatorTests: XCTestCase {
 
         await coordinator.stop()
     }
+
+    func testToolExecuteRequestRunsClientExecutorAndSendsResult() async throws {
+        let transport = RecordingTransportConnection()
+        let defaultsStore = DefaultsHarness(
+            useTools: true,
+            enabledLocalTools: ["current_date_time"],
+            useServerTools: false
+        )
+        let sessions = CapabilitySessionsHarness(
+            transport: transport,
+            initialState: SessionState(
+                capability: .llm,
+                provider: ProviderSnapshot(
+                    id: UUID(),
+                    capability: .llm,
+                    kind: .serverBacked,
+                    label: "Server",
+                    baseURL: "wss://example.invalid"
+                ),
+                phase: .connected,
+                failure: nil
+            )
+        )
+        let coordinator = ClientToolsSessionCoordinator(
+            capabilitySessions: sessions.client,
+            defaults: defaultsStore.client,
+            toolExecutor: ToolExecutorClient(
+                execute: { request in
+                    XCTAssertEqual(request.toolName, "current_date_time")
+                    return .success(
+                        ToolExecutionResult(
+                            toolCallID: request.toolCallID,
+                            toolName: request.toolName,
+                            output: .string("2026-03-12 15:10")
+                        )
+                    )
+                }
+            )
+        )
+
+        await coordinator.start()
+        _ = try await waitForEnvelope(on: transport, matching: .clientToolsUpdated)
+
+        let requestEvent = ToolExecuteRequestEvent(
+            request_id: UUID(),
+            conversation_id: UUID(),
+            response_id: UUID(),
+            tool_call_id: UUID(),
+            tool_name: "current_date_time",
+            arguments: .object([:]),
+            advertised_tool_names: ["current_date_time"]
+        )
+        await coordinator.handleToolExecuteRequest(requestEvent, transport: transport)
+
+        let envelope = try await waitForEnvelope(on: transport, matching: .toolExecuteResult)
+        let event = try XCTUnwrap(envelope.decode(ToolExecuteResultEvent.self))
+        XCTAssertEqual(event.request_id, requestEvent.request_id)
+        XCTAssertEqual(event.tool_call_id, requestEvent.tool_call_id)
+        XCTAssertEqual(event.tool_name, requestEvent.tool_name)
+        XCTAssertEqual(event.output, .string("2026-03-12 15:10"))
+        XCTAssertNil(event.error)
+
+        await coordinator.stop()
+    }
+
+    func testToolExecuteRequestHonorsAdvertisedSnapshotForInflightRequest() async throws {
+        let transport = RecordingTransportConnection()
+        let defaultsStore = DefaultsHarness(
+            useTools: true,
+            enabledLocalTools: [],
+            useServerTools: false
+        )
+        let sessions = CapabilitySessionsHarness(
+            transport: transport,
+            initialState: SessionState(
+                capability: .llm,
+                provider: ProviderSnapshot(
+                    id: UUID(),
+                    capability: .llm,
+                    kind: .serverBacked,
+                    label: "Server",
+                    baseURL: "wss://example.invalid"
+                ),
+                phase: .connected,
+                failure: nil
+            )
+        )
+        let executorCalled = LockedFlag()
+        let coordinator = ClientToolsSessionCoordinator(
+            capabilitySessions: sessions.client,
+            defaults: defaultsStore.client,
+            toolExecutor: ToolExecutorClient(
+                execute: { request in
+                    await executorCalled.set()
+                    return .success(
+                        ToolExecutionResult(
+                            toolCallID: request.toolCallID,
+                            toolName: request.toolName,
+                            output: .string("unexpected")
+                        )
+                    )
+                }
+            )
+        )
+
+        await coordinator.start()
+        _ = try await waitForEnvelope(on: transport, matching: .clientToolsUpdated)
+
+        defaultsStore.setEnabledLocalTools([])
+
+        let requestEvent = ToolExecuteRequestEvent(
+            request_id: UUID(),
+            conversation_id: UUID(),
+            response_id: UUID(),
+            tool_call_id: UUID(),
+            tool_name: "current_date_time",
+            arguments: .object([:]),
+            advertised_tool_names: ["current_date_time"]
+        )
+        await coordinator.handleToolExecuteRequest(requestEvent, transport: transport)
+
+        let envelope = try await waitForEnvelope(on: transport, matching: .toolExecuteResult)
+        let event = try XCTUnwrap(envelope.decode(ToolExecuteResultEvent.self))
+        XCTAssertEqual(event.output, .string("unexpected"))
+        XCTAssertNil(event.error)
+        let didCallExecutor = await executorCalled.value
+        XCTAssertTrue(didCallExecutor)
+
+        await coordinator.stop()
+    }
+
+    func testToolExecuteRequestSendFailureShutsDownTransport() async throws {
+        let transport = RecordingTransportConnection(failSendOnceFor: .toolExecuteResult)
+        let defaultsStore = DefaultsHarness(
+            useTools: true,
+            enabledLocalTools: ["current_date_time"],
+            useServerTools: false
+        )
+        let sessions = CapabilitySessionsHarness(
+            transport: transport,
+            initialState: SessionState(
+                capability: .llm,
+                provider: ProviderSnapshot(
+                    id: UUID(),
+                    capability: .llm,
+                    kind: .serverBacked,
+                    label: "Server",
+                    baseURL: "wss://example.invalid"
+                ),
+                phase: .connected,
+                failure: nil
+            )
+        )
+        let coordinator = ClientToolsSessionCoordinator(
+            capabilitySessions: sessions.client,
+            defaults: defaultsStore.client,
+            toolExecutor: ToolExecutorClient(
+                execute: { request in
+                    .success(
+                        ToolExecutionResult(
+                            toolCallID: request.toolCallID,
+                            toolName: request.toolName,
+                            output: .string("2026-03-12 15:10")
+                        )
+                    )
+                }
+            )
+        )
+
+        await coordinator.start()
+        _ = try await waitForEnvelope(on: transport, matching: .clientToolsUpdated)
+
+        let requestEvent = ToolExecuteRequestEvent(
+            request_id: UUID(),
+            conversation_id: UUID(),
+            response_id: UUID(),
+            tool_call_id: UUID(),
+            tool_name: "current_date_time",
+            arguments: .object([:]),
+            advertised_tool_names: ["current_date_time"]
+        )
+        await coordinator.handleToolExecuteRequest(requestEvent, transport: transport)
+
+        try await waitForCondition(timeout: 2) {
+            await transport.shutdownCalls() == 1
+        }
+
+        await coordinator.stop()
+    }
+
+    func testToolExecuteCancelRaceDoesNotShutdownTransport() async throws {
+        let transport = RecordingTransportConnection()
+        let defaultsStore = DefaultsHarness(
+            useTools: true,
+            enabledLocalTools: ["current_date_time"],
+            useServerTools: false
+        )
+        let sessions = CapabilitySessionsHarness(
+            transport: transport,
+            initialState: SessionState(
+                capability: .llm,
+                provider: ProviderSnapshot(
+                    id: UUID(),
+                    capability: .llm,
+                    kind: .serverBacked,
+                    label: "Server",
+                    baseURL: "wss://example.invalid"
+                ),
+                phase: .connected,
+                failure: nil
+            )
+        )
+        let coordinator = ClientToolsSessionCoordinator(
+            capabilitySessions: sessions.client,
+            defaults: defaultsStore.client,
+            toolExecutor: ToolExecutorClient(
+                execute: { request in
+                    .success(
+                        ToolExecutionResult(
+                            toolCallID: request.toolCallID,
+                            toolName: request.toolName,
+                            output: .string("2026-03-12 15:10")
+                        )
+                    )
+                }
+            )
+        )
+
+        await coordinator.start()
+        _ = try await waitForEnvelope(on: transport, matching: .clientToolsUpdated)
+
+        let requestID = UUID()
+        let task = Task {
+            await coordinator.handleToolExecuteRequest(
+                ToolExecuteRequestEvent(
+                    request_id: requestID,
+                    conversation_id: UUID(),
+                    response_id: UUID(),
+                    tool_call_id: UUID(),
+                    tool_name: "current_date_time",
+                    arguments: .object([:]),
+                    advertised_tool_names: ["current_date_time"]
+                ),
+                transport: transport
+            )
+        }
+        task.cancel()
+        await task.value
+
+        let shutdownCalls = await transport.shutdownCalls()
+        XCTAssertEqual(shutdownCalls, 0)
+
+        await coordinator.stop()
+    }
+
+    func testToolExecuteRequestFailurePreservesAppErrorContext() async throws {
+        let transport = RecordingTransportConnection()
+        let defaultsStore = DefaultsHarness(
+            useTools: true,
+            enabledLocalTools: ["current_date_time"],
+            useServerTools: false
+        )
+        let sessions = CapabilitySessionsHarness(
+            transport: transport,
+            initialState: SessionState(
+                capability: .llm,
+                provider: ProviderSnapshot(
+                    id: UUID(),
+                    capability: .llm,
+                    kind: .serverBacked,
+                    label: "Server",
+                    baseURL: "wss://example.invalid"
+                ),
+                phase: .connected,
+                failure: nil
+            )
+        )
+        let coordinator = ClientToolsSessionCoordinator(
+            capabilitySessions: sessions.client,
+            defaults: defaultsStore.client,
+            toolExecutor: ToolExecutorClient(
+                execute: { request in
+                    .failure(
+                        AppError(
+                            code: .inference(.toolExecutionUnavailable),
+                            context: .realtimeWebSocket,
+                            details: AppErrorDetails([
+                                "tool_name": request.toolName
+                            ]),
+                            underlying: nil
+                        )
+                    )
+                }
+            )
+        )
+
+        await coordinator.start()
+        _ = try await waitForEnvelope(on: transport, matching: .clientToolsUpdated)
+
+        let requestEvent = ToolExecuteRequestEvent(
+            request_id: UUID(),
+            conversation_id: UUID(),
+            response_id: UUID(),
+            tool_call_id: UUID(),
+            tool_name: "current_date_time",
+            arguments: .object([:]),
+            advertised_tool_names: ["current_date_time"]
+        )
+        await coordinator.handleToolExecuteRequest(requestEvent, transport: transport)
+
+        let envelope = try await waitForEnvelope(on: transport, matching: .toolExecuteResult)
+        let event = try XCTUnwrap(envelope.decode(ToolExecuteResultEvent.self))
+        XCTAssertNil(event.output)
+        XCTAssertEqual(event.error?.details["app_error_code"], AppErrorCode.inference(.toolExecutionUnavailable).stableCode)
+        XCTAssertEqual(event.error?.details["app_error_context"], AppErrorContext.realtimeWebSocket.rawValue)
+
+        await coordinator.stop()
+    }
+
+    func testReconnectToSameProviderReattachesToolExecutionObserver() async throws {
+        let providerID = UUID()
+        let firstTransport = RecordingTransportConnection()
+        let secondTransport = RecordingTransportConnection()
+        let defaultsStore = DefaultsHarness(
+            useTools: true,
+            enabledLocalTools: ["current_date_time"],
+            useServerTools: false
+        )
+        let sessions = CapabilitySessionsHarness(
+            transport: firstTransport,
+            initialState: SessionState(
+                capability: .llm,
+                provider: ProviderSnapshot(
+                    id: providerID,
+                    capability: .llm,
+                    kind: .serverBacked,
+                    label: "Server",
+                    baseURL: "wss://example.invalid"
+                ),
+                phase: .connected,
+                failure: nil
+            )
+        )
+        let coordinator = ClientToolsSessionCoordinator(
+            capabilitySessions: sessions.client,
+            defaults: defaultsStore.client,
+            toolExecutor: ToolExecutorClient(
+                execute: { request in
+                    .success(
+                        ToolExecutionResult(
+                            toolCallID: request.toolCallID,
+                            toolName: request.toolName,
+                            output: .string("2026-03-12 15:10")
+                        )
+                    )
+                }
+            )
+        )
+
+        await coordinator.start()
+        _ = try await waitForEnvelope(on: firstTransport, matching: .clientToolsUpdated)
+
+        await firstTransport.finishEvents()
+        await sessions.setState(
+            SessionState(
+                capability: .llm,
+                provider: ProviderSnapshot(
+                    id: providerID,
+                    capability: .llm,
+                    kind: .serverBacked,
+                    label: "Server",
+                    baseURL: "wss://example.invalid"
+                ),
+                phase: .disconnecting,
+                failure: nil
+            )
+        )
+        await sessions.setTransport(secondTransport)
+        await sessions.setState(
+            SessionState(
+                capability: .llm,
+                provider: ProviderSnapshot(
+                    id: providerID,
+                    capability: .llm,
+                    kind: .serverBacked,
+                    label: "Server",
+                    baseURL: "wss://example.invalid"
+                ),
+                phase: .connected,
+                failure: nil
+            )
+        )
+
+        _ = try await waitForEnvelope(on: secondTransport, matching: .clientToolsUpdated)
+
+        let requestEvent = ToolExecuteRequestEvent(
+            request_id: UUID(),
+            conversation_id: UUID(),
+            response_id: UUID(),
+            tool_call_id: UUID(),
+            tool_name: "current_date_time",
+            arguments: .object([:]),
+            advertised_tool_names: ["current_date_time"]
+        )
+        await coordinator.handleToolExecuteRequest(requestEvent, transport: secondTransport)
+
+        let envelope = try await waitForEnvelope(on: secondTransport, matching: .toolExecuteResult)
+        let event = try XCTUnwrap(envelope.decode(ToolExecuteResultEvent.self))
+        XCTAssertEqual(event.request_id, requestEvent.request_id)
+        XCTAssertEqual(event.output, .string("2026-03-12 15:10"))
+
+        await coordinator.stop()
+    }
+
 }
 
 private final class DefaultsHarness: @unchecked Sendable {
@@ -333,8 +747,9 @@ private final class DefaultsHarness: @unchecked Sendable {
 }
 
 private actor CapabilitySessionsHarness {
-    nonisolated let state: SessionState
-    private let transport: RecordingTransportConnection
+    private var state: SessionState
+    private var transport: RecordingTransportConnection
+    private var stateContinuations: [UUID: AsyncStream<SessionState>.Continuation] = [:]
 
     init(transport: RecordingTransportConnection, initialState: SessionState) {
         self.transport = transport
@@ -345,18 +760,29 @@ private actor CapabilitySessionsHarness {
         CapabilitySessionsClient(
             current: { [weak self] capability in
                 guard let self, capability == .llm else { return nil }
-                return self.currentState()
+                return await self.currentState()
             },
             observeStream: { [weak self] capability, replayCurrent in
                 guard let self, capability == .llm else {
                     return AsyncStream { $0.finish() }
                 }
-                return self.observe(replayCurrent: replayCurrent)
+                return AsyncStream { continuation in
+                    Task {
+                        let id = await self.addStateContinuation(
+                            continuation,
+                            replayCurrent: replayCurrent
+                        )
+                        continuation.onTermination = { @Sendable _ in
+                            Task { await self.removeStateContinuation(id) }
+                        }
+                    }
+                }
             },
             observeHistory: { _ in AsyncStream { $0.finish() } },
             withLlmSession: { [weak self] body in
                 guard let self else { return }
-                let state = self.currentState()
+                let state = await self.currentState()
+                let transport = await self.currentTransport()
                 guard let provider = state.provider else {
                     throw NSError(domain: "CapabilitySessionsHarness", code: 1)
                 }
@@ -364,7 +790,7 @@ private actor CapabilitySessionsHarness {
                     snapshot: provider,
                     capability: TestCoordinatorLlmCapability(),
                     policy: SessionPolicy(),
-                    sharedTransport: self.transport
+                    sharedTransport: transport
                 )
                 try await body(session, state)
             },
@@ -378,17 +804,40 @@ private actor CapabilitySessionsHarness {
         )
     }
 
-    nonisolated private func currentState() -> SessionState {
+    private func currentState() -> SessionState {
         state
     }
 
-    nonisolated private func observe(replayCurrent: Bool) -> AsyncStream<SessionState> {
-        AsyncStream { continuation in
-            if replayCurrent {
-                continuation.yield(state)
-            }
-            continuation.finish()
+    func setState(_ newState: SessionState) {
+        state = newState
+        let continuations = stateContinuations.values
+        for continuation in continuations {
+            continuation.yield(newState)
         }
+    }
+
+    func setTransport(_ newTransport: RecordingTransportConnection) {
+        transport = newTransport
+    }
+
+    private func currentTransport() -> RecordingTransportConnection {
+        transport
+    }
+
+    private func addStateContinuation(
+        _ continuation: AsyncStream<SessionState>.Continuation,
+        replayCurrent: Bool
+    ) -> UUID {
+        let id = UUID()
+        stateContinuations[id] = continuation
+        if replayCurrent {
+            continuation.yield(state)
+        }
+        return id
+    }
+
+    private func removeStateContinuation(_ id: UUID) {
+        stateContinuations.removeValue(forKey: id)
     }
 }
 
@@ -406,13 +855,31 @@ private struct TestCoordinatorLlmCapability: LlmCapability {
 private actor RecordingTransportConnection: TransportConnection {
     let policy = SessionPolicy()
     private var recordedCommands: [TransportCommand] = []
+    private let failSendOnceFor: RealtimeEventType?
+    private var failedSendTypes: Set<RealtimeEventType> = []
+    private var shutdownCount = 0
+    nonisolated private let eventStream: AsyncStream<RealtimeSessionEvent>
+    private let eventContinuation: AsyncStream<RealtimeSessionEvent>.Continuation
+
+    init(failSendOnceFor: RealtimeEventType? = nil) {
+        self.failSendOnceFor = failSendOnceFor
+        let pair = AsyncStream.makeStream(of: RealtimeSessionEvent.self, bufferingPolicy: .unbounded)
+        eventStream = pair.stream
+        eventContinuation = pair.continuation
+    }
 
     func send(_ command: TransportCommand) async throws {
+        if let envelope = command.realtimeEnvelope,
+           envelope.type == failSendOnceFor,
+           failedSendTypes.contains(envelope.type) == false {
+            failedSendTypes.insert(envelope.type)
+            throw NSError(domain: "RecordingTransportConnection", code: 1)
+        }
         recordedCommands.append(command)
     }
 
     nonisolated func events() -> AsyncStream<RealtimeSessionEvent> {
-        AsyncStream { $0.finish() }
+        eventStream
     }
 
     nonisolated func provisioningEvents() -> AsyncStream<ProvisionEvent> {
@@ -421,10 +888,36 @@ private actor RecordingTransportConnection: TransportConnection {
 
     nonisolated func cancel(id: TransportCancellation) {}
 
-    func shutdown() async {}
+    func shutdown() async {
+        shutdownCount += 1
+    }
 
     func commands() -> [TransportCommand] {
         recordedCommands
+    }
+
+    func shutdownCalls() -> Int {
+        shutdownCount
+    }
+
+    func push(_ event: RealtimeSessionEvent) {
+        eventContinuation.yield(event)
+    }
+
+    func finishEvents() {
+        eventContinuation.finish()
+    }
+}
+
+private actor LockedFlag {
+    private var isSet = false
+
+    func set() {
+        isSet = true
+    }
+
+    var value: Bool {
+        isSet
     }
 }
 

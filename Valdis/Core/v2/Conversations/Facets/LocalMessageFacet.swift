@@ -479,7 +479,9 @@ private extension LocalMessageFacet {
                 languageCode: enrichedRequest.languageCode,
                 voiceGenderHint: enrichedRequest.voiceGenderHint,
                 globalSystemPrompt: enrichedRequest.globalSystemPrompt,
-                tools: runtimeTools
+                tools: runtimeTools,
+                realtimeClientID: enrichedRequest.realtimeClientID,
+                clientTools: enrichedRequest.clientTools
             )
             latestRequests[conversationId] = inferenceRequest
             let events = try await inferenceRunner.runEvents(inferenceRequest)

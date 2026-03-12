@@ -19,6 +19,8 @@ struct LocalMessageRequest: Sendable, Equatable {
     var toolsEnabled: Bool
     var tools: [ToolDefinitionDTO]
     var useServerTools: Bool
+    var realtimeClientID: UUID?
+    var clientTools: [ToolDefinitionDTO]
 
     init(
         session: SessionState? = nil,
@@ -36,7 +38,9 @@ struct LocalMessageRequest: Sendable, Equatable {
         globalSystemPrompt: String? = nil,
         toolsEnabled: Bool = false,
         tools: [ToolDefinitionDTO] = [],
-        useServerTools: Bool = false
+        useServerTools: Bool = false,
+        realtimeClientID: UUID? = nil,
+        clientTools: [ToolDefinitionDTO] = []
     ) {
         self.session = session
         self.conversationID = conversationID
@@ -54,6 +58,8 @@ struct LocalMessageRequest: Sendable, Equatable {
         self.toolsEnabled = toolsEnabled
         self.tools = tools
         self.useServerTools = useServerTools
+        self.realtimeClientID = realtimeClientID
+        self.clientTools = clientTools
     }
 }
 

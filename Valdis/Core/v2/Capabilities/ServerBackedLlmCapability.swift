@@ -141,6 +141,7 @@ final actor ServerBackedLlmCapability: LlmCapability {
     func modelListError(for requestID: UUID) async -> String? {
         modelErrors.removeValue(forKey: requestID) ?? nil
     }
+
 }
 
 private extension ServerBackedLlmCapability {

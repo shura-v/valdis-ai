@@ -3,7 +3,9 @@ import Foundation
 extension InferenceRunner {
     static func makeToolLoopStream(
         toolExecutor: ToolExecutorClient,
+        clientToolExecutionBroker: ClientToolExecutionBroker?,
         now: @escaping @Sendable () -> Date,
+        request: InferenceRequest,
         conversationId: UUID,
         responseId: UUID,
         initialStep: @escaping @Sendable () async throws -> AsyncStream<InferenceEvent>,
@@ -51,7 +53,9 @@ extension InferenceRunner {
                                     let execution = await executeToolCalls(
                                         pendingToolCalls,
                                         toolExecutor: toolExecutor,
+                                        clientToolExecutionBroker: clientToolExecutionBroker,
                                         now: now,
+                                        request: request,
                                         conversationId: conversationId,
                                         responseId: responseId,
                                         continuation: continuation
@@ -130,7 +134,9 @@ extension InferenceRunner {
     private static func executeToolCalls(
         _ pendingToolCalls: [InferenceToolCallEvent],
         toolExecutor: ToolExecutorClient,
+        clientToolExecutionBroker: ClientToolExecutionBroker?,
         now: @escaping @Sendable () -> Date,
+        request: InferenceRequest,
         conversationId: UUID,
         responseId: UUID,
         continuation: AsyncStream<InferenceEvent>.Continuation
@@ -148,13 +154,32 @@ extension InferenceRunner {
             )
             providerToolCalls.append(providerToolCall)
 
-            let outcome = await toolExecutor.execute(
-                ToolExecutionRequest(
-                    toolCallID: pendingToolCall.toolCallID,
-                    toolName: pendingToolCall.toolName,
-                    arguments: pendingToolCall.arguments
-                )
+            let executionRequest = ToolExecutionRequest(
+                toolCallID: pendingToolCall.toolCallID,
+                toolName: pendingToolCall.toolName,
+                arguments: pendingToolCall.arguments
             )
+            let outcome: ToolExecutionOutcome
+            if request.tools.isEmpty == false,
+               let clientId = request.realtimeClientID,
+               request.clientTools.contains(where: { $0.enabled && $0.name == pendingToolCall.toolName }),
+               let clientToolExecutionBroker {
+                outcome = await clientToolExecutionBroker.execute(
+                    clientId: clientId,
+                    conversationID: conversationId,
+                    responseID: responseId,
+                    request: executionRequest,
+                    advertisedToolNames: request.clientTools
+                        .filter(\.enabled)
+                        .map(\.name)
+                )
+            } else {
+                outcome = await toolExecutor.execute(executionRequest)
+            }
+
+            if Task.isCancelled {
+                return nil
+            }
 
             switch outcome {
             case let .success(result):

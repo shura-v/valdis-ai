@@ -511,9 +511,164 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
         )
     }
 
+    func testRunEventsExecutesClientAdvertisedToolViaRealtimeBroker() async throws {
+        let conversationID = UUID()
+        let responseID = UUID()
+        let clientID = UUID()
+        let now = Date(timeIntervalSince1970: 10)
+        let toolCallID = UUID()
+        let capability = ToolLoopTestCapability(
+            conversationID: conversationID,
+            responseID: responseID,
+            toolCallID: toolCallID,
+            now: now,
+            leadingText: "",
+            toolName: "current_date_time",
+            arguments: .object([:]),
+            finalText: "2026-03-12 15:10"
+        )
+        let requestRecorder = ToolExecuteRequestRecorder()
+        let brokerRelay = ClientToolExecutionBrokerRelay()
+        let broker = ClientToolExecutionBroker(
+            sendRequest: { clientId, event in
+                XCTAssertEqual(clientId, clientID)
+                await requestRecorder.record(event)
+                guard let broker = await brokerRelay.broker() else { return }
+                await broker.handleResult(
+                    clientId: clientId,
+                    event: ToolExecuteResultEvent(
+                        request_id: event.request_id,
+                        conversation_id: event.conversation_id,
+                        response_id: event.response_id,
+                        tool_call_id: event.tool_call_id,
+                        tool_name: event.tool_name,
+                        output: .string("2026-03-12 15:10"),
+                        error: nil
+                    )
+                )
+            }
+        )
+        await brokerRelay.setBroker(broker)
+        let runner = makeRunner(
+            inferenceSessions: ToolLoopInferenceSessions(capability: capability).client(),
+            toolExecutor: .unimplemented,
+            clientToolExecutionBroker: broker
+        )
+
+        let events = try await runner.runEvents(
+            makeRequest(
+                conversationID: conversationID,
+                responseID: responseID,
+                realtimeClientID: clientID,
+                clientTools: [ToolDefinitionCatalog.currentDateTime.definition(enabled: true)]
+            )
+        )
+
+        let collected = await collect(events)
+        XCTAssertEqual(
+            collected.last,
+            .completed(
+                message: ConversationItemAddedEvent(
+                    conversationID: conversationID,
+                    messageID: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!,
+                    seq: 1,
+                    role: .assistant,
+                    text: "2026-03-12 15:10",
+                    createdAt: now,
+                    updatedAt: now
+                ),
+                completion: ConversationResponseCompletedEvent(
+                    conversationID: conversationID,
+                    responseID: responseID,
+                    updatedAt: now
+                )
+            )
+        )
+
+        let sentRequest = await requestRecorder.firstRequest()
+        XCTAssertEqual(sentRequest?.tool_name, "current_date_time")
+        XCTAssertEqual(sentRequest?.tool_call_id, toolCallID)
+        XCTAssertEqual(sentRequest?.response_id, responseID)
+        XCTAssertEqual(sentRequest?.arguments, .object([:]))
+    }
+
+    func testRunEventsDoesNotUseClientToolExecutionBrokerWhenToolsDisabled() async throws {
+        let conversationID = UUID()
+        let responseID = UUID()
+        let toolCallID = UUID()
+        let clientID = UUID()
+        let now = Date(timeIntervalSince1970: 1)
+        let capability = ToolLoopTestCapability(
+            conversationID: conversationID,
+            responseID: responseID,
+            toolCallID: toolCallID,
+            now: now,
+            leadingText: "",
+            toolName: "current_date_time",
+            arguments: .object([:]),
+            finalText: "fallback"
+        )
+        let requestRecorder = ToolExecuteRequestRecorder()
+        let broker = ClientToolExecutionBroker(
+            sendRequest: { _, event in
+                await requestRecorder.record(event)
+            }
+        )
+        let runner = makeRunner(
+            inferenceSessions: ToolLoopInferenceSessions(capability: capability).client(),
+            toolExecutor: ToolExecutorClient(
+                execute: { request in
+                    .success(
+                        ToolExecutionResult(
+                            toolCallID: request.toolCallID,
+                            toolName: request.toolName,
+                            output: .string("fallback")
+                        )
+                    )
+                }
+            ),
+            clientToolExecutionBroker: broker
+        )
+
+        let events = try await runner.runEvents(
+            makeRequest(
+                conversationID: conversationID,
+                responseID: responseID,
+                tools: [],
+                realtimeClientID: clientID,
+                clientTools: [ToolDefinitionCatalog.currentDateTime.definition(enabled: true)]
+            )
+        )
+
+        let collected = await collect(events)
+        XCTAssertEqual(
+            collected.last,
+            .completed(
+                message: ConversationItemAddedEvent(
+                    conversationID: conversationID,
+                    messageID: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!,
+                    seq: 1,
+                    role: .assistant,
+                    text: "fallback",
+                    createdAt: now,
+                    updatedAt: now
+                ),
+                completion: ConversationResponseCompletedEvent(
+                    conversationID: conversationID,
+                    responseID: responseID,
+                    updatedAt: now
+                )
+            )
+        )
+
+        let sentRequest = await requestRecorder.firstRequest()
+        XCTAssertNil(sentRequest)
+    }
+
     private func makeRunner(
         inferenceSessions: InferenceSessionsClient,
-        toolExecutor: ToolExecutorClient = .noop
+        toolExecutor: ToolExecutorClient = .noop,
+        clientToolExecutionBroker: ClientToolExecutionBroker? = nil
     ) -> InferenceRunner {
         InferenceRunner(
             conversationRepo: makeConversationRepoForEventStreamTests(),
@@ -533,7 +688,8 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
             },
             languageResolver: { "en" },
             statefulPromptAssembler: StatefulPromptAssemblerPassthrough(),
-            toolExecutor: toolExecutor
+            toolExecutor: toolExecutor,
+            clientToolExecutionBroker: clientToolExecutionBroker
         )
     }
 
@@ -548,7 +704,13 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
         return nil
     }
 
-    private func makeRequest(conversationID: UUID, responseID: UUID) -> InferenceRequest {
+    private func makeRequest(
+        conversationID: UUID,
+        responseID: UUID,
+        tools: [ToolDefinitionDTO] = [ToolDefinitionCatalog.currentDateTime.definition(enabled: true)],
+        realtimeClientID: UUID? = nil,
+        clientTools: [ToolDefinitionDTO] = []
+    ) -> InferenceRequest {
         let provider = ProviderSnapshot(
             id: UUID(),
             capability: .llm,
@@ -582,7 +744,10 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
                     updatedAt: Date(timeIntervalSince1970: 0)
                 )
             ],
-            promptMode: .text
+            promptMode: .text,
+            tools: tools,
+            realtimeClientID: realtimeClientID,
+            clientTools: clientTools
         )
     }
 
@@ -592,6 +757,30 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
             events.append(event)
         }
         return events
+    }
+}
+
+private actor ToolExecuteRequestRecorder {
+    private var requests: [ToolExecuteRequestEvent] = []
+
+    func record(_ event: ToolExecuteRequestEvent) {
+        requests.append(event)
+    }
+
+    func firstRequest() -> ToolExecuteRequestEvent? {
+        requests.first
+    }
+}
+
+private actor ClientToolExecutionBrokerRelay {
+    private var value: ClientToolExecutionBroker?
+
+    func setBroker(_ broker: ClientToolExecutionBroker) {
+        value = broker
+    }
+
+    func broker() -> ClientToolExecutionBroker? {
+        value
     }
 }
 

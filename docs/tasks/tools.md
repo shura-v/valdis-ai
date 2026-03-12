@@ -209,9 +209,11 @@ Server-backed end-to-end contract:
 - [x] Добавить compat boundary для выпила legacy realtime/client paths:
   host должен уметь явно отвечать `unsupported event` / protocol mismatch ошибкой с user-facing guidance уровня "update the Mac app / client app", вместо silent ignore или fallback.
 - [x] После compat boundary удалить legacy top-level realtime/client paths, которые больше не поддерживаются новым event-only contract, не оставляя параллельный execution flow для старого API.
-- [ ] Добавить realtime round-trip для client-side tool execution:
+- [x] Добавить realtime round-trip для client-side tool execution:
   host отправляет `tool.execute.request`, client исполняет tool локально, client возвращает `tool.execute.result`, host продолжает provider loop с append-back.
-- [ ] Добавить host-side pending execution state, correlation, cancel/timeout semantics для `tool.execute.request/result` без отдельного legacy execution path.
+- [x] Добавить host-side pending execution state, correlation, cancel/timeout semantics для `tool.execute.request/result` без отдельного legacy execution path.
+- [x] Добавить end-to-end `tool.execute.cancel` для `server-backed` client tools:
+  per-response cancellation на host должна останавливать pending broker request, отправлять client-side cancel сигнал и завершать удалённое tool execution без ожидания timeout/disconnect.
 - [ ] После миграции верхнего слоя удалить terminal-only bridge API и adapters:
   `createResponse()` / `sendTurn()` на capability/session слое, `LlmResponseResultCollector` и другие helper-ы, которые существуют только для сворачивания `AsyncStream<InferenceEvent>` обратно в `LlmResponseResult`.
 - [ ] После появления реального `server-backed` round-trip отдельно решить rollout policy для client-advertised tools (`current_date_time`, `location` и следующие tools), уже без host-side surrogate execution.
