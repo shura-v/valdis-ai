@@ -136,6 +136,25 @@ struct AppleTranscriptUtils {
         }
     }
 
+    func toolOutputEntry(
+        for toolCall: ProviderToolCallPayload,
+        result: ToolExecutionResult
+    ) throws -> Transcript.Entry {
+        .toolOutput(
+            Transcript.ToolOutput(
+                id: toolCall.id,
+                toolName: toolCall.toolName,
+                segments: [
+                    .text(
+                        Transcript.TextSegment(
+                            content: try ToolExecutionOutputEncoder.string(from: result.output)
+                        )
+                    )
+                ]
+            )
+        )
+    }
+
     func transcript(
         systemPrompts: [PromptChunk],
         history: [PromptChunk],

@@ -284,7 +284,8 @@ struct RealValdisApp: App {
                 languageResolver: languageResolver,
                 titleGenerator: conversationTitleGeneratorActor,
                 statefulPromptAssembler: statefulPromptAssembler,
-                defaultSummarizer: defaultSummarizer
+                defaultSummarizer: defaultSummarizer,
+                toolExecutor: .live()
             )
 
             let localMessageFacetActor = LocalMessageFacet(

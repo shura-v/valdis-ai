@@ -32,8 +32,21 @@ enum ToolDefinitionCatalog {
         ])
     )
 
+    static let currentDateTime = Tool(
+        id: "current_date_time",
+        name: "current_date_time",
+        displayName: "Date and Time",
+        description: "Returns the current local date and time.",
+        inputSchema: .object([
+            "type": .string("object"),
+            "properties": .object([:]),
+            "additionalProperties": .bool(false)
+        ])
+    )
+
     static let supportedTools: [Tool] = [
-        location
+        location,
+        currentDateTime
     ]
 
     static func snapshot(enabledToolIDs: [String]) -> [ToolDefinitionDTO] {

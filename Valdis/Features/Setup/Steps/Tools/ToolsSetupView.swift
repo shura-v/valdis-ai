@@ -7,7 +7,7 @@ struct ToolsSetupView: View {
         let id: String
         let title: String
         let description: String
-        let permissionHint: String
+        let permissionHint: String?
     }
 
     @EnvironmentObject private var capabilityStore: StoreOf<CapabilityStore>
@@ -57,7 +57,9 @@ struct ToolsSetupView: View {
 
                 VStack(alignment: .leading, spacing: 6) {
                     Text(tool.description)
-                    Text(tool.permissionHint)
+                    if let permissionHint = tool.permissionHint {
+                        Text(permissionHint)
+                    }
                 }
                 .font(.footnote)
                 .foregroundStyle(.secondary)
@@ -152,11 +154,17 @@ struct ToolsSetupView: View {
     private var localTools: [LocalTool] {
         [
             LocalTool(
+                id: "current_date_time",
+                title: "Date and Time",
+                description: "Lets \(AppEnvironment.shared.appName) know what time it is right now.",
+                permissionHint: nil
+            ),
+            LocalTool(
                 id: "location",
                 title: "Location",
                 description: "Lets \(AppEnvironment.shared.appName) answer location-aware questions like “What’s interesting nearby?”",
-                permissionHint: "You’ll still need to confirm location permission in the system prompt."
-            )
+                permissionHint: "You’ll need to confirm location permission."
+            ),
         ]
     }
 

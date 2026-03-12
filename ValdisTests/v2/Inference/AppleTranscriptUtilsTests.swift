@@ -4,6 +4,30 @@ import FoundationModels
 
 @available(iOS 26, macOS 26, *)
 final class AppleTranscriptUtilsTests: XCTestCase {
+    func testToolOutputEntryBuildsAppendBackTranscriptEntry() throws {
+        let entry = try AppleTranscriptUtils().toolOutputEntry(
+            for: ProviderToolCallPayload(
+                id: "tool-call-1",
+                toolName: "location",
+                arguments: .object([:])
+            ),
+            result: ToolExecutionResult(
+                toolCallID: UUID(),
+                toolName: "location",
+                output: .object(["city": .string("Moscow")])
+            )
+        )
+
+        guard case let .toolOutput(payload) = entry else {
+            return XCTFail("Expected toolOutput transcript entry")
+        }
+        XCTAssertEqual(payload.id, "tool-call-1")
+        XCTAssertEqual(payload.toolName, "location")
+        XCTAssertEqual(payload.segments, [
+            .text(Transcript.TextSegment(content: "{\"city\":\"Moscow\"}"))
+        ])
+    }
+
     func testToolEntriesExposeToolCallsAndOutputs() throws {
         let transcript = Transcript(entries: [
             .toolCalls(

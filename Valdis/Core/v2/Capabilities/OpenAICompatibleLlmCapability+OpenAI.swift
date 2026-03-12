@@ -2,6 +2,18 @@ import Foundation
 import OpenAI
 
 extension OpenAICompatibleLlmCapability {
+    func toolResultMessage(
+        for toolCall: ProviderToolCallPayload,
+        result: ToolExecutionResult
+    ) throws -> ChatQuery.ChatCompletionMessageParam {
+        .tool(
+            .init(
+                content: .textContent(try ToolExecutionOutputEncoder.string(from: result.output)),
+                toolCallId: toolCall.id
+            )
+        )
+    }
+
     func makeChatQuery(
         kind: String,
         request: LlmInferenceRequest,

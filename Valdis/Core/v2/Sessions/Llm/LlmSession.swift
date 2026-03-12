@@ -63,6 +63,21 @@ actor LlmSession {
         try await capability.createResponseEvents(request)
     }
 
+    func continueResponseEventsAfterToolResults(
+        request: LlmInferenceRequest,
+        promptEnvelope: PromptEnvelope,
+        rounds: [ToolExecutionRound]
+    ) async throws -> AsyncStream<InferenceEvent> {
+        guard let continuing = capability as? any ToolLoopContinuingLlmCapability else {
+            throw ProviderError.operationFailed("Capability does not support tool loop continuation")
+        }
+        return try await continuing.continueResponseEventsAfterToolResults(
+            request: request,
+            promptEnvelope: promptEnvelope,
+            rounds: rounds
+        )
+    }
+
     func resumeResponse(_ request: LlmResponseResumeRequest) async throws -> LlmResponseResult {
         try await capability.resumeResponse(request)
     }
@@ -140,6 +155,23 @@ actor LlmSession {
             responseID: responseID,
             userText: userText,
             params: params
+        )
+    }
+
+    func continueStatefulTurnEventsAfterToolResults(
+        conversationID: UUID,
+        responseID: UUID,
+        params: LLMParams?,
+        rounds: [ToolExecutionRound]
+    ) async throws -> AsyncStream<InferenceEvent> {
+        guard let continuing = capability as? any StatefulToolLoopContinuingLlmCapability else {
+            throw ProviderError.operationFailed("Capability does not support tool loop continuation")
+        }
+        return try await continuing.continueTurnEventsAfterToolResults(
+            conversationID: conversationID,
+            responseID: responseID,
+            params: params,
+            rounds: rounds
         )
     }
 

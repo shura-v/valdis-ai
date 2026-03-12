@@ -35,7 +35,10 @@ final class ClientToolsSessionCoordinatorTests: XCTestCase {
         let event = try XCTUnwrap(envelope.decode(ClientToolsUpdatedEvent.self))
         XCTAssertTrue(event.tools_enabled)
         XCTAssertTrue(event.use_server_tools)
-        XCTAssertEqual(event.tools, [expectedLocationTool(enabled: true)])
+        XCTAssertEqual(
+            event.tools,
+            expectedKnownTools(locationEnabled: true, currentDateTimeEnabled: false)
+        )
 
         await coordinator.stop()
     }
@@ -81,7 +84,10 @@ final class ClientToolsSessionCoordinatorTests: XCTestCase {
         let lastEnvelope = try XCTUnwrap(recordedCommands.last?.realtimeEnvelope)
         let event = try XCTUnwrap(lastEnvelope.decode(ClientToolsUpdatedEvent.self))
         XCTAssertTrue(event.tools_enabled)
-        XCTAssertEqual(event.tools, [expectedLocationTool(enabled: true)])
+        XCTAssertEqual(
+            event.tools,
+            expectedKnownTools(locationEnabled: true, currentDateTimeEnabled: false)
+        )
         XCTAssertFalse(event.use_server_tools)
 
         await coordinator.stop()
@@ -119,7 +125,10 @@ final class ClientToolsSessionCoordinatorTests: XCTestCase {
         let envelope = try await waitForEnvelope(on: transport, matching: .clientToolsUpdated)
         let event = try XCTUnwrap(envelope.decode(ClientToolsUpdatedEvent.self))
         XCTAssertTrue(event.tools_enabled)
-        XCTAssertEqual(event.tools, [expectedLocationTool(enabled: false)])
+        XCTAssertEqual(
+            event.tools,
+            expectedKnownTools(locationEnabled: false, currentDateTimeEnabled: false)
+        )
 
         await coordinator.stop()
     }
@@ -459,6 +468,12 @@ private func waitForCondition(
     XCTFail("Condition was not satisfied before timeout")
 }
 
-private func expectedLocationTool(enabled: Bool) -> ToolDefinitionDTO {
-    ToolDefinitionCatalog.location.definition(enabled: enabled)
+private func expectedKnownTools(
+    locationEnabled: Bool,
+    currentDateTimeEnabled: Bool
+) -> [ToolDefinitionDTO] {
+    [
+        ToolDefinitionCatalog.location.definition(enabled: locationEnabled),
+        ToolDefinitionCatalog.currentDateTime.definition(enabled: currentDateTimeEnabled)
+    ]
 }

@@ -6,7 +6,7 @@ import OpenAI
 ///
 /// Uses Chat Completions (`/chat/completions`) with message history and supports relaxed parsing
 /// for non-OpenAI hosts.
-final actor OpenAICompatibleLlmCapability: LlmCapability {
+final actor OpenAICompatibleLlmCapability: ToolLoopContinuingLlmCapability {
     private enum EventTaskRegistration {
         case started
         case cancelledBeforeStart
@@ -97,6 +97,73 @@ final actor OpenAICompatibleLlmCapability: LlmCapability {
 }
 
 extension OpenAICompatibleLlmCapability {
+    func continueResponseEventsAfterToolResults(
+        request: LlmInferenceRequest,
+        promptEnvelope: PromptEnvelope,
+        rounds: [ToolExecutionRound]
+    ) async throws -> AsyncStream<InferenceEvent> {
+        let requestContext = LogMetadataContext(
+            snapshot: snapshot,
+            conversationID: request.conversationID,
+            responseID: request.responseID
+        )
+        let imageDataURLsByAttachmentID = try await self.imageDataURLsByAttachmentID(
+            for: promptEnvelope.history,
+            requestContext: requestContext
+        )
+        var messages = promptBuilder.makeMessages(
+            envelope: promptEnvelope,
+            imageDataURLsByAttachmentID: imageDataURLsByAttachmentID
+        )
+        for round in rounds {
+            messages.append(
+                .assistant(
+                    .init(
+                        content: round.leadingText?.isEmpty == false ? .textContent(round.leadingText!) : nil,
+                        toolCalls: try round.toolCalls.map { toolCall in
+                            .init(
+                                id: toolCall.id,
+                                function: .init(
+                                    arguments: try ToolExecutionOutputEncoder.string(from: toolCall.arguments),
+                                    name: toolCall.toolName
+                                )
+                            )
+                        }
+                    )
+                )
+            )
+            for (toolCall, toolResult) in zip(round.toolCalls, round.toolResults) {
+                messages.append(try toolResultMessage(for: toolCall, result: toolResult))
+            }
+        }
+
+        let errorDetails = [
+            "providerKind": snapshot.kind.rawValue,
+            "connectionType": snapshot.connectionType.rawValue
+        ]
+        let result = try await fetchChatResult(
+            request: request,
+            messages: messages,
+            logger: logger
+        )
+        let providerEvents = try await providerStepResults(
+            from: result,
+            request: request,
+            errorDetails: errorDetails,
+            logger: logger
+        )
+        let builder = LlmResponseEventStreamBuilder(
+            dateProvider: dateProvider,
+            uuidProvider: uuidProvider,
+            nextSequence: nextSequence,
+            providerStepProvider: { _, _ in providerEvents },
+            errorPayloadProvider: { error in
+                LlmCapabilityAppErrorMapper.realtimePayload(for: error, fallbackDetails: errorDetails)
+            }
+        )
+        return builder.streamResponseEvents(request: request, promptEnvelope: promptEnvelope)
+    }
+
     func performListModels(_ request: LlmModelListRequest) async throws -> [LlmModel] {
         try Task.checkCancellation()
 
@@ -410,6 +477,19 @@ extension OpenAICompatibleLlmCapability {
             envelope: promptEnvelope,
             imageDataURLsByAttachmentID: imageDataURLsByAttachmentID
         )
+        return try await fetchChatResult(
+            request: request,
+            messages: messages,
+            logger: logger
+        )
+    }
+
+    func fetchChatResult(
+        request: LlmInferenceRequest,
+        messages: [ChatQuery.ChatCompletionMessageParam],
+        logger: Logger
+    ) async throws -> ChatResult {
+        try Task.checkCancellation()
         guard messages.isEmpty == false else {
             throw ProviderError.operationFailed("Empty chat payload")
         }

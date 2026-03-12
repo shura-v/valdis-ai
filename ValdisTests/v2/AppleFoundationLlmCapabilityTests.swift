@@ -284,6 +284,51 @@ final class AppleFoundationLlmCapabilityTests: XCTestCase {
         XCTAssertEqual(payload.details["app_error_code"], AppError.from(LlmOverflowError.contextWindowExceeded).code.stableCode)
     }
 
+    func testYieldPreservesAppleToolCallMetadata() async throws {
+        let capability = AppleFoundationLlmCapability(
+            snapshot: ProviderSnapshot(
+                id: UUID(),
+                capability: .llm,
+                kind: .apple,
+                label: "Apple Foundation",
+                baseURL: ""
+            ),
+            languageResolver: { "en" },
+            dateProvider: { Date(timeIntervalSince1970: 0) },
+            runtimeStore: ConversationRuntimeStore()
+        )
+
+        let request = LlmInferenceRequest(
+            conversationID: UUID(),
+            responseID: UUID(),
+            requestID: UUID(),
+            replyToMessageID: nil,
+            modelID: ProviderDefaults.LLM.Apple.defaultModelID
+        )
+        let pair = AsyncStream<InferenceEvent>.makeStream()
+        await capability.yield(
+            continuation: pair.continuation,
+            request: request,
+            event: .toolCall(
+                .init(
+                    toolCallID: UUID(),
+                    providerToolCallID: "apple-tool-1",
+                    toolName: "location",
+                    arguments: .object(["city": .string("Moscow")]),
+                    phase: .started
+                )
+            )
+        )
+        pair.continuation.finish()
+
+        let events = await collect(pair.stream)
+        guard case let .toolCall(payload) = try XCTUnwrap(events.first) else {
+            return XCTFail("Expected toolCall event")
+        }
+        XCTAssertEqual(payload.providerToolCallID, "apple-tool-1")
+        XCTAssertEqual(payload.arguments, .object(["city": .string("Moscow")]))
+    }
+
     func testEnsureSessionStoresInstructionsAndHistory() async throws {
         try requireAppleIntelligence()
 
@@ -401,4 +446,13 @@ final class AppleFoundationLlmCapabilityTests: XCTestCase {
             throw XCTSkip("Apple Intelligence unavailable: \(reason)", file: file, line: line)
         }
     }
+}
+
+@available(iOS 26, macOS 26, *)
+private func collect(_ stream: AsyncStream<InferenceEvent>) async -> [InferenceEvent] {
+    var events: [InferenceEvent] = []
+    for await event in stream {
+        events.append(event)
+    }
+    return events
 }

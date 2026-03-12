@@ -5,7 +5,7 @@ import Logging
 private typealias MetadataValue = Logger.MetadataValue
 
 /// Stateless LLM capability for Anthropic Claude via SwiftAnthropic SDK.
-final actor AnthropicLlmCapability: LlmCapability {
+final actor AnthropicLlmCapability: ToolLoopContinuingLlmCapability {
     private enum EventTaskRegistration {
         case started
         case cancelledBeforeStart
@@ -99,7 +99,97 @@ final actor AnthropicLlmCapability: LlmCapability {
     }
 }
 
+extension AnthropicLlmCapability {
+    func continueResponseEventsAfterToolResults(
+        request: LlmInferenceRequest,
+        promptEnvelope: PromptEnvelope,
+        rounds: [ToolExecutionRound]
+    ) async throws -> AsyncStream<InferenceEvent> {
+        try await continueResponseEventsAfterToolResultsImpl(
+            request: request,
+            promptEnvelope: promptEnvelope,
+            rounds: rounds
+        )
+    }
+}
+
 private extension AnthropicLlmCapability {
+    func continueResponseEventsAfterToolResultsImpl(
+        request: LlmInferenceRequest,
+        promptEnvelope: PromptEnvelope,
+        rounds: [ToolExecutionRound]
+    ) async throws -> AsyncStream<InferenceEvent> {
+        let requestContext = LogMetadataContext(
+            snapshot: snapshot,
+            conversationID: request.conversationID,
+            responseID: request.responseID
+        )
+        let imageSourcesByAttachmentID = try await anthropicImageSourcesByAttachmentID(
+            for: promptEnvelope.history,
+            requestContext: requestContext
+        )
+        let maxTokens = sanitizedMaxTokens(from: request.params)
+        let temperature = sanitizedTemperature(from: request.params)
+        let baseParameter = makeMessageParameter(
+            request: request,
+            promptEnvelope: promptEnvelope,
+            maxTokens: maxTokens,
+            temperature: temperature,
+            imageSourcesByAttachmentID: imageSourcesByAttachmentID
+        )
+        var messages = baseParameter.messages
+        for round in rounds {
+            messages.append(
+                MessageParameter.Message(
+                    role: .assistant,
+                    content: .list(
+                        assistantToolUseContentObjects(
+                            leadingText: round.leadingText,
+                            toolCalls: round.toolCalls
+                        )
+                    )
+                )
+            )
+            for (toolCall, toolResult) in zip(round.toolCalls, round.toolResults) {
+                messages.append(try toolResultMessage(for: toolCall, result: toolResult))
+            }
+        }
+
+        let parameter = MessageParameter(
+            model: .other(request.modelID),
+            messages: messages,
+            maxTokens: maxTokens,
+            system: baseParameter.system,
+            temperature: temperature,
+            tools: anthropicTools(from: request.tools)
+        )
+        let errorDetails = [
+            "providerKind": snapshot.kind.rawValue,
+            "connectionType": snapshot.connectionType.rawValue
+        ]
+        let response = try await fetchMessageResponse(
+            request: request,
+            parameter: parameter,
+            logger: logger
+        )
+        let providerEvents = await providerStepResults(
+            from: response,
+            request: request,
+            errorDetails: errorDetails,
+            logger: logger
+        )
+        let builder = LlmResponseEventStreamBuilder(
+            dateProvider: dateProvider,
+            uuidProvider: uuidProvider,
+            nextSequence: nextSequence,
+            providerStepProvider: { _, _ in providerEvents },
+            errorPayloadProvider: { error in
+                LlmCapabilityAppErrorMapper.realtimePayload(for: error, fallbackDetails: errorDetails)
+            }
+        )
+        return builder.streamResponseEvents(request: request, promptEnvelope: promptEnvelope)
+    }
+
     func performListModels(_ request: LlmModelListRequest) async throws -> [LlmModel] {
         try Task.checkCancellation()
 
@@ -419,6 +509,19 @@ private extension AnthropicLlmCapability {
             temperature: temperature,
             imageSourcesByAttachmentID: imageSourcesByAttachmentID
         )
+        return try await fetchMessageResponse(
+            request: request,
+            parameter: parameter,
+            logger: logger
+        )
+    }
+
+    func fetchMessageResponse(
+        request: LlmInferenceRequest,
+        parameter: MessageParameter,
+        logger: Logger
+    ) async throws -> MessageResponse {
+        try Task.checkCancellation()
         guard parameter.messages.isEmpty == false else {
             throw ProviderError.operationFailed("Empty chat payload")
         }
@@ -443,6 +546,29 @@ private extension AnthropicLlmCapability {
         }
 
         return response
+    }
+
+    func assistantToolUseContentObjects(
+        leadingText: String?,
+        toolCalls: [ProviderToolCallPayload]
+    ) -> [MessageParameter.Message.Content.ContentObject] {
+        var objects: [MessageParameter.Message.Content.ContentObject] = []
+        if let leadingText {
+            let trimmed = leadingText.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.isEmpty == false {
+                objects.append(.text(trimmed))
+            }
+        }
+        objects.append(
+            contentsOf: toolCalls.map { toolCall in
+                .toolUse(
+                    toolCall.id,
+                    toolCall.toolName,
+                    Self.dynamicContentInput(from: toolCall.arguments)
+                )
+            }
+        )
+        return objects
     }
 
     func extractText(from response: MessageResponse) -> String {
@@ -581,6 +707,51 @@ private extension AnthropicLlmCapability {
         case .null:
             return .null
         }
+    }
+
+    static func dynamicContent(from value: JSONValue) -> MessageResponse.Content.DynamicContent {
+        switch value {
+        case let .string(string):
+            return .string(string)
+        case let .number(number):
+            if number.rounded(.towardZero) == number {
+                let min = Double(Int.min)
+                let max = Double(Int.max)
+                if number >= min, number <= max {
+                    return .integer(Int(number))
+                }
+            }
+            return .double(number)
+        case let .bool(bool):
+            return .bool(bool)
+        case let .array(array):
+            return .array(array.map(dynamicContent(from:)))
+        case let .object(object):
+            return .dictionary(object.mapValues(dynamicContent(from:)))
+        case .null:
+            return .null
+        }
+    }
+
+    static func dynamicContentInput(from value: JSONValue) -> MessageResponse.Content.Input {
+        switch value {
+        case let .object(object):
+            return object.mapValues(dynamicContent(from:))
+        default:
+            return ["value": dynamicContent(from: value)]
+        }
+    }
+
+    func toolResultMessage(
+        for toolCall: ProviderToolCallPayload,
+        result: ToolExecutionResult
+    ) throws -> MessageParameter.Message {
+        MessageParameter.Message(
+            role: .user,
+            content: .list([
+                .toolResult(toolCall.id, try ToolExecutionOutputEncoder.string(from: result.output))
+            ])
+        )
     }
 
     func makeService() throws -> AnthropicService {
@@ -924,6 +1095,13 @@ private extension AnthropicLlmCapability {
 }
 
 extension AnthropicLlmCapability {
+    func makeToolResultMessage(
+        for toolCall: ProviderToolCallPayload,
+        result: ToolExecutionResult
+    ) throws -> MessageParameter.Message {
+        try toolResultMessage(for: toolCall, result: result)
+    }
+
     func makeMessageParameterPayload(
         request: LlmInferenceRequest,
         promptEnvelope: PromptEnvelope,

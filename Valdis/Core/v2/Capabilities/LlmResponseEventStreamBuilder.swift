@@ -13,18 +13,24 @@ struct LlmResponseEventStreamBuilder: Sendable {
 
     struct ToolCallPayload: Sendable {
         let toolCallID: UUID
+        let providerToolCallID: String
         let toolName: String
+        let arguments: JSONValue
         let phase: InferenceToolCallPhase
         let detail: String?
 
         init(
             toolCallID: UUID,
+            providerToolCallID: String = "",
             toolName: String,
+            arguments: JSONValue = .object([:]),
             phase: InferenceToolCallPhase,
             detail: String? = nil
         ) {
             self.toolCallID = toolCallID
+            self.providerToolCallID = providerToolCallID
             self.toolName = toolName
+            self.arguments = arguments
             self.phase = phase
             self.detail = detail
         }
@@ -94,7 +100,9 @@ struct LlmResponseEventStreamBuilder: Sendable {
                                         conversationID: request.conversationID,
                                         responseID: request.responseID,
                                         toolCallID: payload.toolCallID,
+                                        providerToolCallID: payload.providerToolCallID,
                                         toolName: payload.toolName,
+                                        arguments: payload.arguments,
                                         phase: payload.phase,
                                         detail: payload.detail,
                                         updatedAt: now

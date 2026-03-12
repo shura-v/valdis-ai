@@ -4,6 +4,40 @@ import Logging
 @testable import Valdis
 
 final class OpenAICompatibleLlmCapabilityImageContextTests: XCTestCase {
+    func testToolResultMessageBuildsToolAppendBackPayload() async throws {
+        let capability = OpenAICompatibleLlmCapability(
+            snapshot: ProviderSnapshot(
+                id: UUID(),
+                capability: .llm,
+                kind: .openAICompatible,
+                label: "OpenAI-compatible",
+                baseURL: "http://localhost"
+            )
+        )
+
+        let message = try await capability.toolResultMessage(
+            for: ProviderToolCallPayload(
+                id: "call_123",
+                toolName: "location",
+                arguments: .object([:])
+            ),
+            result: ToolExecutionResult(
+                toolCallID: UUID(),
+                toolName: "location",
+                output: .object(["city": .string("Moscow")])
+            )
+        )
+
+        guard case let .tool(payload) = message else {
+            return XCTFail("Expected tool append-back message")
+        }
+        XCTAssertEqual(payload.toolCallId, "call_123")
+        guard case let .textContent(content) = payload.content else {
+            return XCTFail("Expected text tool payload")
+        }
+        XCTAssertEqual(content, "{\"city\":\"Moscow\"}")
+    }
+
     func testToolCallsParsesIncomingResponsePayload() async throws {
         let capability = OpenAICompatibleLlmCapability(
             snapshot: ProviderSnapshot(
