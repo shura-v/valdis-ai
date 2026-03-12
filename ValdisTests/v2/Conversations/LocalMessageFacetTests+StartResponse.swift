@@ -240,6 +240,89 @@ extension LocalMessageFacetTests {
         XCTAssertEqual(Set(recorded[0].tools.map(\.name)), Set(["weather", "location"]))
     }
 
+    func testStartResponseSuppressesServerCurrentDateTimeWhenClientAdvertisesItDisabled() async throws {
+        let storage = try Valdis.Storage.makeInMemoryTestStorage()
+        let conversationRepo = storage.conversations
+        let messageRepo = storage.messages
+        let eventEmitter = TestEventEmitter()
+        let runner = InferenceRunnerStub()
+        let runtimeStore = ConversationRuntimeStore()
+        let provider = makeProviderSnapshot()
+        let session = makeSessionState(provider: provider)
+        let defaults = UserDefaultsService(suiteName: "LocalMessageFacetTests.disabledClientDateTime.\(UUID().uuidString)")
+        defaults.set(true, forKey: .useTools)
+        defaults.set(["location", "current_date_time"], forKey: .enabledLocalTools)
+
+        let facet = LocalMessageFacet(
+            conversationRepo: conversationRepo,
+            messageRepo: messageRepo,
+            inferenceRunner: runner,
+            eventEmitter: eventEmitter,
+            runtimeStore: runtimeStore,
+            dateProvider: DateProvider(now: { localFacetFixedDate }),
+            inferenceSessions: makeInferenceSessionsStub(session: session),
+            defaults: defaults
+        )
+
+        let conversationID = UUID()
+        let messageID = UUID()
+        let ingestRequest = LocalMessageRequest(
+            session: session,
+            conversationID: conversationID,
+            items: [.init(text: "Hello", id: messageID)],
+            model: nil,
+            params: nil,
+            source: .realtime
+        )
+        try await facet.ingest(ingestRequest)
+
+        let disabledDateTimeTool = ToolDefinitionDTO(
+            id: "current_date_time",
+            name: "current_date_time",
+            display_name: "Date and Time",
+            description: "Returns the current local date and time.",
+            input_schema: .object([
+                "type": .string("object"),
+                "properties": .object([:]),
+                "additionalProperties": .bool(false)
+            ]),
+            enabled: false
+        )
+        let clientTool = ToolDefinitionDTO(
+            id: "weather",
+            name: "weather",
+            display_name: "Weather",
+            description: "Returns the current weather.",
+            input_schema: .object([
+                "type": .string("object"),
+                "properties": .object([:]),
+                "additionalProperties": .bool(false)
+            ]),
+            enabled: true
+        )
+        let startRequest = LocalMessageRequest(
+            session: session,
+            conversationID: conversationID,
+            items: [],
+            model: "llama",
+            params: nil,
+            source: .realtime,
+            replyTo: messageID,
+            requestID: UUID(),
+            responseID: UUID(),
+            toolsEnabled: true,
+            tools: [disabledDateTimeTool, clientTool],
+            useServerTools: true
+        )
+
+        try await facet.startResponse(startRequest)
+
+        let recorded = await runner.recordedRequests()
+        XCTAssertEqual(recorded.count, 1)
+        XCTAssertEqual(Set(recorded[0].tools.map(\.name)), Set(["weather", "location"]))
+        XCTAssertFalse(recorded[0].tools.contains(where: { $0.name == "current_date_time" }))
+    }
+
     func testStartResponseSuppressesOnlyServerToolsWhenHostToolsDisabled() async throws {
         let storage = try Valdis.Storage.makeInMemoryTestStorage()
         let conversationRepo = storage.conversations

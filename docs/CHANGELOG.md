@@ -1,3 +1,7 @@
+## 2026-03-13 02:58 – Guard server-tool merge against disabled client date-time
+- Added regression coverage for the server-backed tool merge path so a client-advertised disabled `current_date_time` suppresses the host-local tool with the same runtime name even when `Use server tools` is enabled.
+- Verified the runtime catalog still keeps unrelated tools available in that scenario instead of disabling the whole tool set.
+
 ## 2026-03-13 02:49 – Surface unreadable LLM credentials during preflight
 - LLM session preflight now turns unreadable stored credentials for providers that fail on credential-read errors into a structured `provider.credentialUnavailable` session failure instead of silently idling.
 - Moved the preflight policy to `ProviderSnapshot.failsPreflightOnCredentialReadError`, keeping `Anthropic`/required OpenAI-compatible providers strict while leaving optional-auth providers such as `Ollama` on their existing non-fatal path.
