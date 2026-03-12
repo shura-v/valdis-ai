@@ -180,7 +180,7 @@ Provider-specific integration points:
 - [x] Ввести единый normalized result для provider step: `textDelta`, `toolCall`, terminal `completed` / `failed` / `cancelled`.
 - [x] Для каждого провайдера добавить parser входящего tool-call ответа:
   `OpenAICompatible`: `tool_calls`; `Anthropic`: `tool_use`; `Ollama`: `tool_calls`; `AppleFoundationModels`: transcript/tool output path.
-- [ ] Добавить единый tool executor contract: `tool name + JSON args -> ToolExecutionResult | AppError`.
+- [x] Добавить единый tool executor contract: `tool name + JSON args -> ToolExecutionResult | AppError`.
 - [ ] Добавить provider-specific append-back для результата tool execution:
   `OpenAICompatible`: `tool` message; `Anthropic`: `tool_result`; `Ollama`: tool result message; `AppleFoundationModels`: transcript tool output.
 - [ ] Собрать orchestration loop в runtime:
