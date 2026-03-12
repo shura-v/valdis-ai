@@ -148,17 +148,51 @@
 - [x] Когда появятся tool events, они должны быть response-scoped и проходить через тот же execution stream / общий event pipeline.
 - [x] Пользовательский индикатор `tool is being called` должен строиться как ephemeral response-scoped UI state, а не как `ConversationItem` и не как persisted history.
 
-#### 5.5 Provider-facing tool execution
+#### 5.5 Tool loop preparation
 
-- [ ] Включить provider-facing tool execution для `OpenAICompatible`.
-- [ ] Включить provider-facing tool execution для `Anthropic`.
-- [ ] Включить provider-facing tool execution для `Ollama`.
-- [ ] Включить provider-facing tool execution для `AppleFoundationModels`.
+- [x] Зафиксировать единый contract между provider step и runtime tool loop: normalized provider result, `toolCall` path, append-back semantics и правило, что tool-enabled provider path не считается включённым без полного loop.
+- [x] Зафиксировать provider-specific integration points для `OpenAICompatible`, `Anthropic`, `Ollama` и `AppleFoundationModels`, включая анти-регрессионное правило: tool-enabled запрос не должен деградировать в `Assistant returned empty content`, если модель вернула tool call вместо обычного текста.
+
+Tool loop contract:
+
+- `provider step` возвращает только normalized execution events: `textDelta`, `toolCall`, terminal `completed` / `failed` / `cancelled`.
+- `toolCall` является non-terminal response-scoped событием: оно не завершает response lifecycle и не должно конвертироваться в assistant message или `Assistant returned empty content`.
+- После `toolCall` runtime обязан выполнить tool executor и добавить результат обратно в provider conversation в provider-native формате, прежде чем запускать следующий model step.
+- `append-back` означает именно возврат результата tool execution в тот же provider conversation context, а не локальное сохранение отдельно от model loop.
+- Terminal completion наступает только когда provider возвращает финальный assistant result без необходимости следующего tool step.
+- Tool definitions в provider request считаются безопасно включёнными только вместе с inbound tool-call handling, tool executor contract и provider-specific append-back loop.
+
+Provider-specific integration points:
+
+- `OpenAICompatible`
+  inbound tool-call parsing: `tool_calls` / `finish_reason == "tool_calls"`; append-back: `tool` message с `tool_call_id` и serialized result.
+- `Anthropic`
+  inbound tool-call parsing: `tool_use` content blocks; append-back: `tool_result` block в следующем message payload.
+- `Ollama`
+  inbound tool-call parsing: `tool_calls`; append-back: tool result message в Ollama chat payload format.
+- `AppleFoundationModels`
+  inbound tool-call parsing: transcript/tool output path; append-back: transcript tool output в stateful conversation context.
+- Анти-регрессионное правило для всех provider paths:
+  если модель вернула tool call вместо обычного текста, execution path должен перейти в `toolCall` loop, а не падать в `Assistant returned empty content`.
+
+#### 5.6 Tool loop runtime and provider enablement
+
+- [x] Ввести единый normalized result для provider step: `textDelta`, `toolCall`, terminal `completed` / `failed` / `cancelled`.
+- [x] Для каждого провайдера добавить parser входящего tool-call ответа:
+  `OpenAICompatible`: `tool_calls`; `Anthropic`: `tool_use`; `Ollama`: `tool_calls`; `AppleFoundationModels`: transcript/tool output path.
+- [ ] Добавить единый tool executor contract: `tool name + JSON args -> ToolExecutionResult | AppError`.
+- [ ] Добавить provider-specific append-back для результата tool execution:
+  `OpenAICompatible`: `tool` message; `Anthropic`: `tool_result`; `Ollama`: tool result message; `AppleFoundationModels`: transcript tool output.
+- [ ] Собрать orchestration loop в runtime:
+  `provider.step(...) -> toolCall event -> execute tool -> append result -> repeat`, а terminal text/result завершает текущий response lifecycle.
+- [ ] После перевода всех локальных inference call-sites на event path удалить terminal-only bridge API и adapters: `createResponse()` / `sendTurn()` на capability/session слое, `LlmResponseResultCollector` и другие helper-ы, которые существуют только для сворачивания `AsyncStream<InferenceEvent>` обратно в `LlmResponseResult`.
+- [ ] Для `OpenAICompatible` отдельно проверить поведение провайдеров/endpoint'ов с `supportSnapshot.tools == .unknown`; rollout решения фиксировать по результатам ручной провайдерной проверки, а не предполагать заранее единое правило для всех.
+- [ ] Только после этого включать tool definitions в provider requests для конкретного провайдера.
 
 ## Что не входит в эту задачу
 
-- [ ] MCP execution/discovery runtime.
-- [ ] Реальное выполнение конкретных tools/executors (включая `location`) и продуктовый tool set beyond architecture/runtime groundwork.
+- MCP execution/discovery runtime.
+- Реальное выполнение конкретных tools/executors (включая `location`) и продуктовый tool set beyond architecture/runtime groundwork.
 
 ## Acceptance
 
@@ -171,5 +205,5 @@
 - Изменение tools settings во время активной session приводит к повторной отправке `client.tools.updated` с обновлённым полным snapshot.
 - Сервер умеет хранить snapshot client tools на уровне текущей realtime session.
 - Merge policy уже работает на уровне execution-path catalog assembly и не требует от клиента знания local tools текущего runtime.
+- Provider-facing tool execution считается завершённым только вместе с inbound tool-call handling, tool executor contract и provider-specific append-back loop.
 - Реальное выполнение конкретных tools, включая `location`, остаётся вне текущего acceptance.
-- Provider-facing tool execution остаётся follow-up scope и не считается частью текущего acceptance.

@@ -123,6 +123,167 @@ final class AppleFoundationLlmCapabilityTests: XCTestCase {
         XCTAssertEqual(completion.updatedAt, fixedDate)
     }
 
+    func testCreateResponseEventsFinishesAfterCompletedEvent() async throws {
+        try requireAppleIntelligence()
+
+        let fixedDate = Date(timeIntervalSince1970: 0)
+        let capability = AppleFoundationLlmCapability(
+            snapshot: ProviderSnapshot(
+                id: UUID(),
+                capability: .llm,
+                kind: .apple,
+                label: "Apple Foundation",
+                baseURL: ""
+            ),
+            languageResolver: { "en" },
+            dateProvider: { fixedDate },
+            runtimeStore: ConversationRuntimeStore()
+        )
+
+        let request = LlmInferenceRequest(
+            conversationID: UUID(),
+            responseID: UUID(),
+            requestID: UUID(),
+            replyToMessageID: nil,
+            modelID: ProviderDefaults.LLM.Apple.defaultModelID,
+            promptEnvelope: PromptEnvelope(
+                mode: .title,
+                language: .appPreferred,
+                history: [PromptChunk(role: .user, content: "Name this chat")]
+            ),
+            promptMode: .title
+        )
+
+        let events = try await capability.createResponseEvents(request)
+        let finished = expectation(description: "title response stream finished")
+        let collectionTask = Task<[InferenceEvent], Never> {
+            var collected: [InferenceEvent] = []
+            for await event in events {
+                collected.append(event)
+            }
+            finished.fulfill()
+            return collected
+        }
+
+        await fulfillment(of: [finished], timeout: 2.0)
+        let collected = await collectionTask.value
+
+        guard case .completed = collected.first(where: { $0.isTerminal }) else {
+            XCTFail("Expected terminal completed event, got \(collected)")
+            return
+        }
+    }
+
+    func testSendTurnEventsFinishesAfterCompletedEvent() async throws {
+        try requireAppleIntelligence()
+
+        let fixedDate = Date(timeIntervalSince1970: 0)
+        let capability = AppleFoundationLlmCapability(
+            snapshot: ProviderSnapshot(
+                id: UUID(),
+                capability: .llm,
+                kind: .apple,
+                label: "Apple Foundation",
+                baseURL: ""
+            ),
+            languageResolver: { "en" },
+            dateProvider: { fixedDate },
+            runtimeStore: ConversationRuntimeStore()
+        )
+
+        let conversationID = UUID()
+        try await capability.ensureSession(
+            conversationID: conversationID,
+            instructions: ["instr"],
+            history: [],
+            tools: []
+        )
+
+        let events = try await capability.sendTurnEvents(
+            conversationID: conversationID,
+            responseID: UUID(),
+            userText: "Hi"
+        )
+        let finished = expectation(description: "stateful response stream finished")
+        let collectionTask = Task<[InferenceEvent], Never> {
+            var collected: [InferenceEvent] = []
+            for await event in events {
+                collected.append(event)
+            }
+            finished.fulfill()
+            return collected
+        }
+
+        await fulfillment(of: [finished], timeout: 2.0)
+        let collected = await collectionTask.value
+
+        guard case .completed = collected.first(where: { $0.isTerminal }) else {
+            XCTFail("Expected terminal completed event, got \(collected)")
+            return
+        }
+    }
+
+    func testAppleInferenceErrorPayloadPreservesGenerationErrorMetadata() async throws {
+        let capability = AppleFoundationLlmCapability(
+            snapshot: ProviderSnapshot(
+                id: UUID(),
+                capability: .llm,
+                kind: .apple,
+                label: "Apple Foundation",
+                baseURL: ""
+            ),
+            languageResolver: { "en" },
+            dateProvider: { Date(timeIntervalSince1970: 0) },
+            runtimeStore: ConversationRuntimeStore()
+        )
+
+        let error = LanguageModelSession.GenerationError.unsupportedLanguageOrLocale(
+            .init(debugDescription: "Unsupported locale")
+        )
+
+        let payload = capability.makeAppleInferenceErrorPayload(
+            for: error,
+            fallbackDetails: [
+                "providerKind": "apple",
+                "connectionType": "local"
+            ]
+        )
+
+        XCTAssertEqual(payload.message, "Unsupported locale")
+        XCTAssertEqual(payload.details["error_type"], ConversationErrorType.unsupportedLanguage.rawValue)
+        XCTAssertEqual(payload.details["app_error_code"], AppError.from(GenerationError.unsupportedLanguage).code.stableCode)
+    }
+
+    func testAppleInferenceErrorPayloadMarksOverflowDetails() async throws {
+        let capability = AppleFoundationLlmCapability(
+            snapshot: ProviderSnapshot(
+                id: UUID(),
+                capability: .llm,
+                kind: .apple,
+                label: "Apple Foundation",
+                baseURL: ""
+            ),
+            languageResolver: { "en" },
+            dateProvider: { Date(timeIntervalSince1970: 0) },
+            runtimeStore: ConversationRuntimeStore()
+        )
+
+        let error = LanguageModelSession.GenerationError.exceededContextWindowSize(
+            .init(debugDescription: "Too much context")
+        )
+
+        let payload = capability.makeAppleInferenceErrorPayload(
+            for: error,
+            fallbackDetails: [
+                "providerKind": "apple",
+                "connectionType": "local"
+            ]
+        )
+
+        XCTAssertEqual(payload.details["error_type"], ConversationErrorType(from: LlmOverflowError.contextWindowExceeded).rawValue)
+        XCTAssertEqual(payload.details["app_error_code"], AppError.from(LlmOverflowError.contextWindowExceeded).code.stableCode)
+    }
+
     func testEnsureSessionStoresInstructionsAndHistory() async throws {
         try requireAppleIntelligence()
 

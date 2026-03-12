@@ -163,6 +163,7 @@ protocol LlmCapability: Sendable {
 
     func listModels(_ request: LlmModelListRequest) async throws -> [LlmModel]
     func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult
+    func createResponseEvents(_ request: LlmInferenceRequest) async throws -> AsyncStream<InferenceEvent>
     func resumeResponse(_ request: LlmResponseResumeRequest) async throws -> LlmResponseResult
     func cancelResponse(_ cancellation: LlmResponseCancellation) async throws
     func modelListError(for requestID: UUID) async -> String?
@@ -194,6 +195,12 @@ protocol StatefulLlmCapability: LlmCapability {
         userText: String,
         params: LLMParams?
     ) async throws -> LlmResponseResult
+    func sendTurnEvents(
+        conversationID: UUID,
+        responseID: UUID,
+        userText: String,
+        params: LLMParams?
+    ) async throws -> AsyncStream<InferenceEvent>
     /// Returns current instructions and transcript history for a stateful session.
     func statefulContext(conversationID: UUID, dropLastUser: Bool) async throws -> StatefulTranscriptContext
 }
@@ -201,10 +208,37 @@ protocol StatefulLlmCapability: LlmCapability {
 extension LlmCapability {
     var transportConnection: (any TransportConnection)? { nil }
     func modelListError(for requestID: UUID) async -> String? { nil }
+    func createResponseEvents(_ request: LlmInferenceRequest) async throws -> AsyncStream<InferenceEvent> {
+        let result = try await createResponse(request)
+        return AsyncStream { continuation in
+            continuation.yield(InferenceEvent(result: result))
+            continuation.finish()
+        }
+    }
     func resumeResponse(_ request: LlmResponseResumeRequest) async throws -> LlmResponseResult {
         throw ProviderError.operationFailed("Response resume not supported")
     }
     func unloadModel(_ modelID: String) async throws {
         _ = modelID
+    }
+}
+
+extension StatefulLlmCapability {
+    func sendTurnEvents(
+        conversationID: UUID,
+        responseID: UUID,
+        userText: String,
+        params: LLMParams?
+    ) async throws -> AsyncStream<InferenceEvent> {
+        let result = try await sendTurn(
+            conversationID: conversationID,
+            responseID: responseID,
+            userText: userText,
+            params: params
+        )
+        return AsyncStream { continuation in
+            continuation.yield(InferenceEvent(result: result))
+            continuation.finish()
+        }
     }
 }

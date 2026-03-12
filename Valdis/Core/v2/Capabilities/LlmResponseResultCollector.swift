@@ -15,11 +15,9 @@ struct LlmResponseResultCollector: Sendable {
     }
 
     func collectResponse(
-        from events: AsyncStream<LlmSessionEvent>,
+        from events: AsyncStream<InferenceEvent>,
         request: LlmInferenceRequest
     ) async -> LlmResponseResult {
-        var message: ConversationItemAddedEvent?
-
         for await event in events {
             if Task.isCancelled {
                 return .cancelled(
@@ -32,44 +30,27 @@ struct LlmResponseResultCollector: Sendable {
             }
 
             switch event {
-            case let .conversationItemAdded(payload):
-                message = payload
+            case let .completed(message, completion):
+                return .completed(message: message, completion: completion)
 
-            case let .conversationItemUpdated(payload):
-                message = ConversationItemAddedEvent(
-                    conversation_id: payload.conversation_id,
-                    message: payload.message
-                )
-
-            case let .responseCompleted(payload):
-                guard let message else {
-                    let failure = ConversationResponseFailedEvent(
-                        conversationID: payload.conversationID,
-                        responseID: payload.responseID,
-                        error: errorPayloadProvider("Assistant response missing"),
-                        updatedAt: dateProvider()
-                    )
-                    return .failed(failure)
-                }
-                return .completed(message: message, completion: payload)
-
-            case let .responseFailed(payload):
+            case let .failed(payload):
                 return .failed(payload)
 
-            case let .responseCancelled(payload):
+            case let .cancelled(payload):
                 return .cancelled(payload)
 
-            case .connected,
-                 .disconnected,
-                 .error,
-                 .conversationCreated,
-                 .conversationUpdated,
-                 .conversationDeleted,
-                 .conversationListResponse,
-                 .providerTagsResponse,
-                 .responseCreated,
-                 .unknown:
+            case .textDelta:
                 break
+
+            case let .toolCall(payload):
+                return .failed(
+                    ConversationResponseFailedEvent(
+                        conversationID: request.conversationID,
+                        responseID: request.responseID,
+                        error: toolLoopRequiredPayload(from: payload),
+                        updatedAt: dateProvider()
+                    )
+                )
             }
         }
 
@@ -90,5 +71,23 @@ struct LlmResponseResultCollector: Sendable {
             updatedAt: dateProvider()
         )
         return .failed(failure)
+    }
+
+    private func toolLoopRequiredPayload(
+        from payload: InferenceToolCallEvent
+    ) -> RealtimeErrorPayload {
+        let details = [
+            "error_type": ConversationErrorType.failed.rawValue,
+            "app_error_code": AppErrorCode.inference(.toolLoopRequired).stableCode,
+            "tool_name": payload.toolName,
+            "tool_call_id": payload.toolCallID.uuidString
+        ]
+        let appError = AppError(
+            code: .inference(.toolLoopRequired),
+            context: nil,
+            details: AppErrorDetails(details),
+            underlying: nil
+        )
+        return RealtimeErrorPayload(message: appError.userFacingMessage, details: details)
     }
 }

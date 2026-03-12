@@ -9,7 +9,7 @@ extension InferenceRunner {
         responseId: UUID,
         inferenceId: UUID,
         currentState: SessionState
-    ) async throws -> LlmResponseResult {
+    ) async throws -> AsyncStream<InferenceEvent> {
         if let proactiveResult = await handleProactiveSummary(
             statefulPrompt: nil,
             request: request,
@@ -19,7 +19,10 @@ extension InferenceRunner {
             inferenceId: inferenceId,
             currentState: currentState
         ) {
-            return proactiveResult
+            return AsyncStream { continuation in
+                continuation.yield(InferenceEvent(result: proactiveResult))
+                continuation.finish()
+            }
         }
 
         guard let promptEnvelope = await makeStatelessPromptEnvelope(
@@ -76,9 +79,11 @@ extension InferenceRunner {
             voiceGenderHint: request.voiceGenderHint,
             tools: request.tools
         )
-        return try await inferenceSessions.runInference(
-            InferenceCommand(sessionState: currentState, request: inferenceRequest)
-        )
+        return try await inferenceSessions.withActiveLlmSession(
+            capability: .llm
+        ) { session in
+            try await session.createResponseEvents(inferenceRequest)
+        }
     }
 
     private func makeStatelessPromptEnvelope(
