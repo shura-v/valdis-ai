@@ -28,6 +28,7 @@ enum AppErrorCode: Equatable, Sendable {
 
     enum Inference: String, Sendable {
         case toolLoopRequired = "tool_loop_required"
+        case toolExecutionUnavailable = "tool_execution_unavailable"
     }
 
     enum Provider: String, Sendable {
@@ -127,6 +128,8 @@ extension AppErrorCode {
             return "You're not authorized."
         case .inference(.toolLoopRequired):
             return "This response requires a tool loop."
+        case .inference(.toolExecutionUnavailable):
+            return "Tool execution is unavailable."
         case .provider(.misconfigured):
             return "Provider configuration is invalid."
         case .attachment(.maxCountExceeded):
@@ -164,6 +167,8 @@ extension AppErrorCode {
             return "Check your credentials and try again."
         case .inference(.toolLoopRequired):
             return "Disable tools for this request or finish the tool loop implementation and try again."
+        case .inference(.toolExecutionUnavailable):
+            return "Configure a tool executor or disable tools for this request and try again."
         case .provider:
             return "Review your provider settings and try again."
         case .attachment(.maxCountExceeded):
