@@ -71,7 +71,9 @@ extension RealtimeRoutes {
             globalSystemPrompt: resolvedGlobalSystemPrompt(event.global_system_prompt),
             toolsEnabled: clientToolsSnapshot.toolsEnabled,
             tools: clientToolsSnapshot.tools,
-            useServerTools: clientToolsSnapshot.useServerTools
+            useServerTools: clientToolsSnapshot.useServerTools,
+            realtimeClientID: clientId,
+            clientTools: clientToolsSnapshot.tools
         )
 
         do {
@@ -240,7 +242,9 @@ extension RealtimeRoutes {
             globalSystemPrompt: resolvedGlobalSystemPrompt(envelope.global_system_prompt),
             toolsEnabled: clientToolsSnapshot.toolsEnabled,
             tools: clientToolsSnapshot.tools,
-            useServerTools: clientToolsSnapshot.useServerTools
+            useServerTools: clientToolsSnapshot.useServerTools,
+            realtimeClientID: clientId,
+            clientTools: clientToolsSnapshot.tools
         )
 
         do {

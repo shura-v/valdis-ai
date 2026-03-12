@@ -135,6 +135,8 @@ final class RealtimeRoutesTests: XCTestCase {
         let started = await system.facet.recordedStartRequests()
         XCTAssertEqual(started.count, 1)
         XCTAssertEqual(started.first?.tools, [expectedLocationTool(enabled: true)])
+        XCTAssertEqual(started.first?.realtimeClientID, clientId)
+        XCTAssertEqual(started.first?.clientTools, [expectedLocationTool(enabled: true)])
     }
 
     func testHandleConversationResponseCreateEmitsErrorOnFacetFailure() async throws {
@@ -226,6 +228,58 @@ final class RealtimeRoutesTests: XCTestCase {
         XCTAssertEqual(started.first?.conversationID, conversationId)
         XCTAssertEqual(started.first?.responseID, responseId)
     }
+
+    func testUnsupportedInboundEventEmitsUpdateGuidance() async throws {
+        let system = try await makeSystem()
+        let clientId = UUID()
+
+        await system.routes.handleUnsupportedInboundEvent(
+            eventType: ConversationResponseCreatedEvent.eventType,
+            ws: nil,
+            clientId: clientId
+        )
+
+        let errors = await system.eventEmitter.errors
+        XCTAssertEqual(errors.count, 1)
+        XCTAssertEqual(
+            errors.first,
+            "This realtime event is no longer supported. Update the Mac app and client app to the latest version, then try again."
+        )
+    }
+
+    func testUnknownInboundEventTypeEmitsUpdateGuidance() async throws {
+        let system = try await makeSystem()
+        let clientId = UUID()
+
+        await system.routes.handleUnknownInboundEventType(
+            "tool.execute.request",
+            ws: nil,
+            clientId: clientId
+        )
+
+        let errors = await system.eventEmitter.errors
+        XCTAssertEqual(errors.count, 1)
+        XCTAssertEqual(
+            errors.first,
+            "This realtime event is no longer supported. Update the Mac app and client app to the latest version, then try again."
+        )
+    }
+
+    func testRealtimeCodecDecodesToolExecuteCancel() throws {
+        let event = ToolExecuteCancelEvent(
+            request_id: UUID(),
+            conversation_id: UUID(),
+            response_id: UUID(),
+            tool_call_id: UUID(),
+            tool_name: "current_date_time"
+        )
+
+        let data = try RealtimeEventCodec.encode(event)
+        let decoded = try RealtimeEventCodec.decode(data)
+        let typed = try XCTUnwrap(decoded as? ToolExecuteCancelEvent)
+        XCTAssertEqual(typed, event)
+    }
+
 
     func testModelLifecycleEventsBroadcastToRealtimeClients() async throws {
         let registryHarness = CapabilityRegistryClientHarness()

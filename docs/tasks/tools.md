@@ -127,38 +127,130 @@
 
 #### 5.1 Introduce execution event model
 
-- [ ] Ввести `InferenceEvent` / более rich `LlmInferenceResult` как execution stream model рядом с текущим terminal `LlmResponseResult`.
-- [ ] На первом шаге покрыть только уже существующие terminal состояния: `completed`, `failed`, `cancelled`, без tool loop и без text streaming.
-- [ ] `InferenceRunner` должен уметь выдавать `AsyncStream<InferenceEvent>` без знания про UI, transport и side-effect consumers.
+- [x] Ввести `InferenceEvent` / более rich `LlmInferenceResult` как execution stream model рядом с текущим terminal `LlmResponseResult`.
+- [x] На первом шаге покрыть только уже существующие terminal состояния: `completed`, `failed`, `cancelled`, без tool loop и без text streaming.
+- [x] `InferenceRunner` должен уметь выдавать `AsyncStream<InferenceEvent>` без знания про UI, transport и side-effect consumers.
 
 #### 5.2 Bridge to current response lifecycle
 
-- [ ] Добавить adapter/collector, который собирает `AsyncStream<InferenceEvent>` обратно в текущий `LlmResponseResult`, чтобы не ломать существующие call-sites одним большим diff.
-- [ ] Текущие stateless/stateful/summary/overflow paths должны продолжать работать через этот adapter без изменения бизнес-поведения.
+- [x] Добавить adapter/collector, который собирает `AsyncStream<InferenceEvent>` обратно в текущий `LlmResponseResult`, чтобы не ломать существующие call-sites одним большим diff.
+- [x] Текущие stateless/stateful/summary/overflow paths должны продолжать работать через этот adapter без изменения бизнес-поведения.
 
 #### 5.3 Move orchestration to event consumption
 
-- [ ] `LocalMessageFacet` должен остаться orchestration layer: слушать execution stream и применять текущий conversation response lifecycle поверх событий.
-- [ ] Не раздувать `LocalMessageFacet` большим `switch` по всем event types; нужен `InferenceEventHandler` layer или набор специализированных handlers.
-- [ ] Side effects должны жить вне `InferenceRunner`: conversation/history application, tool execution, streaming UI state и realtime emission должны обрабатываться отдельными consumers/dependencies.
+- [x] `LocalMessageFacet` должен остаться orchestration layer: слушать execution stream и применять текущий conversation response lifecycle поверх событий.
+- [x] Не раздувать `LocalMessageFacet` большим `switch` по всем event types; нужен `InferenceEventHandler` layer или набор специализированных handlers.
+- [x] Side effects должны жить вне `InferenceRunner`: conversation/history application, tool execution, streaming UI state и realtime emission должны обрабатываться отдельными consumers/dependencies.
 
 #### 5.4 Prepare tool and streaming integration
 
-- [ ] Tool loop и streaming нужно строить поверх этого execution stream, а не через отдельные параллельные event models.
-- [ ] Когда появятся tool events, они должны быть response-scoped и проходить через тот же execution stream / общий event pipeline.
-- [ ] Пользовательский индикатор `tool is being called` должен строиться как ephemeral response-scoped UI state, а не как `ConversationItem` и не как persisted history.
+- [x] Tool loop и streaming нужно строить поверх этого execution stream, а не через отдельные параллельные event models.
+- [x] Когда появятся tool events, они должны быть response-scoped и проходить через тот же execution stream / общий event pipeline.
+- [x] Пользовательский индикатор `tool is being called` должен строиться как ephemeral response-scoped UI state, а не как `ConversationItem` и не как persisted history.
 
-#### 5.5 Provider-facing tool execution
+#### 5.5 Tool loop preparation
 
-- [ ] Включить provider-facing tool execution для `OpenAICompatible`.
-- [ ] Включить provider-facing tool execution для `Anthropic`.
-- [ ] Включить provider-facing tool execution для `Ollama`.
-- [ ] Включить provider-facing tool execution для `AppleFoundationModels`.
+- [x] Зафиксировать единый contract между provider step и runtime tool loop: normalized provider result, `toolCall` path, append-back semantics и правило, что tool-enabled provider path не считается включённым без полного loop.
+- [x] Зафиксировать provider-specific integration points для `OpenAICompatible`, `Anthropic`, `Ollama` и `AppleFoundationModels`, включая анти-регрессионное правило: tool-enabled запрос не должен деградировать в `Assistant returned empty content`, если модель вернула tool call вместо обычного текста.
+
+Tool loop contract:
+
+- `provider step` возвращает только normalized execution events: `textDelta`, `toolCall`, terminal `completed` / `failed` / `cancelled`.
+- `toolCall` является non-terminal response-scoped событием: оно не завершает response lifecycle и не должно конвертироваться в assistant message или `Assistant returned empty content`.
+- После `toolCall` runtime обязан выполнить tool executor и добавить результат обратно в provider conversation в provider-native формате, прежде чем запускать следующий model step.
+- `append-back` означает именно возврат результата tool execution в тот же provider conversation context, а не локальное сохранение отдельно от model loop.
+- Terminal completion наступает только когда provider возвращает финальный assistant result без необходимости следующего tool step.
+- Tool definitions в provider request считаются безопасно включёнными только вместе с inbound tool-call handling, tool executor contract и provider-specific append-back loop.
+
+Provider-specific integration points:
+
+- `OpenAICompatible`
+  inbound tool-call parsing: `tool_calls` / `finish_reason == "tool_calls"`; append-back: `tool` message с `tool_call_id` и serialized result.
+- `Anthropic`
+  inbound tool-call parsing: `tool_use` content blocks; append-back: `tool_result` block в следующем message payload.
+- `Ollama`
+  inbound tool-call parsing: `tool_calls`; append-back: tool result message в Ollama chat payload format.
+- `AppleFoundationModels`
+  inbound tool-call parsing: transcript/tool output path; append-back: transcript tool output в stateful conversation context.
+- Анти-регрессионное правило для всех provider paths:
+  если модель вернула tool call вместо обычного текста, execution path должен перейти в `toolCall` loop, а не падать в `Assistant returned empty content`.
+
+Server-backed end-to-end contract:
+
+- Для `server-backed` client tools source of truth остаётся клиент, а не host runtime.
+- `client.tools.updated` описывает только tool definitions и availability со стороны клиента; этого недостаточно для реального execution.
+- Настоящий end-to-end flow для `server-backed` client tool должен быть таким:
+  `provider.step(on host) -> toolCall -> host emits execute request to client -> client executes tool locally -> client returns tool result -> host append-back -> provider continuation -> terminal completion`.
+- Пока этот remote execution/result round-trip не реализован, tool, опубликованный через `client.tools.updated`, не считается по-настоящему готовым для `server-backed` execution.
+- Host-local execution допустим только для host-local/server-local tools; его нельзя silently приравнивать к client-side execution.
+
+#### 5.6 Tool loop runtime and provider enablement
+
+- [x] Ввести единый normalized result для provider step: `textDelta`, `toolCall`, terminal `completed` / `failed` / `cancelled`.
+- [x] Для каждого провайдера добавить parser входящего tool-call ответа:
+  `OpenAICompatible`: `tool_calls`; `Anthropic`: `tool_use`; `Ollama`: `tool_calls`; `AppleFoundationModels`: transcript/tool output path.
+- [x] Добавить единый tool executor contract: `tool name + JSON args -> ToolExecutionResult | AppError`.
+- [x] Добавить provider-specific append-back payload builders для результата tool execution:
+  `OpenAICompatible`: `tool` message; `Anthropic`: `tool_result`; `Ollama`: tool result message; `AppleFoundationModels`: transcript tool output.
+- [x] Собрать orchestration loop в runtime:
+  `provider.step(...) -> toolCall event -> execute tool -> append result -> repeat`, а terminal text/result завершает текущий response lifecycle.
+- [ ] Для `server-backed` реализовать отдельный end-to-end path для client tools:
+  host orchestration + client-side execution + tool result round-trip + provider continuation.
+- [x] После перевода всех локальных inference call-sites на event path удалить terminal-only bridge API и adapters: `createResponse()` / `sendTurn()` на capability/session слое, `LlmResponseResultCollector` и другие helper-ы, которые существуют только для сворачивания `AsyncStream<InferenceEvent>` обратно в `LlmResponseResult`.
+  Cleanup boundary:
+  это можно делать только после миграции оставшихся production consumers off `LlmResponseResult` (`InferenceSessionsClient`, `ServerBackedMessageFacet`, `ConversationTitleGenerator`, summary/overflow helpers). Частичный выпил terminal bridge снизу без этой миграции создаст полуживой контракт и дублирующие adaptation paths.
+- [ ] Для `OpenAICompatible` отдельно проверить поведение провайдеров/endpoint'ов с `supportSnapshot.tools == .unknown`; rollout решения фиксировать по результатам ручной провайдерной проверки, а не предполагать заранее единое правило для всех.
+- [ ] Только после этого включать tool definitions в provider requests для конкретного провайдера.
+
+#### 5.7 Server-backed client tool round-trip and top-level event migration
+
+- [x] Перевести оставшиеся top-level production consumers с `LlmResponseResult` на event-stream contract:
+  `InferenceSessionsClient`, `ServerBackedMessageFacet`, summary/overflow helpers и остальные живые production call-sites, которые ещё держат terminal-only inference API.
+- [x] Добавить compat boundary для выпила legacy realtime/client paths:
+  host должен уметь явно отвечать `unsupported event` / protocol mismatch ошибкой с user-facing guidance уровня "update the Mac app / client app", вместо silent ignore или fallback.
+- [x] После compat boundary удалить legacy top-level realtime/client paths, которые больше не поддерживаются новым event-only contract, не оставляя параллельный execution flow для старого API.
+- [x] Добавить realtime round-trip для client-side tool execution:
+  host отправляет `tool.execute.request`, client исполняет tool локально, client возвращает `tool.execute.result`, host продолжает provider loop с append-back.
+- [x] Добавить host-side pending execution state, correlation, cancel/timeout semantics для `tool.execute.request/result` без отдельного legacy execution path.
+- [x] Добавить end-to-end `tool.execute.cancel` для `server-backed` client tools:
+  per-response cancellation на host должна останавливать pending broker request, отправлять client-side cancel сигнал и завершать удалённое tool execution без ожидания timeout/disconnect.
+- [x] После миграции верхнего слоя удалить terminal-only bridge API и adapters:
+  `createResponse()` / `sendTurn()` на capability/session слое, `LlmResponseResultCollector` и другие helper-ы, которые существуют только для сворачивания `AsyncStream<InferenceEvent>` обратно в `LlmResponseResult`.
+- [ ] После появления реального `server-backed` round-trip отдельно решить rollout policy для client-advertised tools (`current_date_time`, `location` и следующие tools), уже без host-side surrogate execution.
+
+Provider-specific investigation note:
+
+- `Ollama`
+  tool loop активируется только когда provider возвращает native `message.tool_calls`.
+  Если модель печатает JSON-вызов tool (`{"name":"...","arguments":{...}}`) в `message.content`, текущий runtime трактует это как обычный assistant text и сохраняет как terminal message.
+  Это не persistence bug, а mismatch provider response contract; silently парсить произвольный JSON из assistant text как tool call не нужно без отдельного согласованного правила.
+
+Implementation note for 5.7:
+
+- compat boundary для unsupported realtime events идёт перед `tool.execute.request/result`, чтобы выпил legacy client/server paths не ломал mixed-version сценарий молча.
+- `server-backed` client-tool round-trip и cleanup верхнего terminal bridge нужно делать одним инкрементом.
+- Если сначала оставлять `LlmResponseResult`-based top-level callers живыми, а поверх них добавлять remote `tool.execute.request/result`, придётся дублировать orchestration и поддерживать два execution flow.
+- Поэтому cleanup здесь считается частью перехода на нормальный distributed tool-execution flow, а не отдельной косметической задачей.
 
 ## Что не входит в эту задачу
 
-- [ ] MCP execution/discovery runtime.
-- [ ] Реальное выполнение конкретных tools/executors (включая `location`) и продуктовый tool set beyond architecture/runtime groundwork.
+- MCP execution/discovery runtime.
+- Реальное выполнение конкретных tools/executors (включая `location`) и продуктовый tool set beyond architecture/runtime groundwork.
+  follow-up: [docs/tasks/location-tool.md](/Users/super/git/valdis-swift/docs/tasks/location-tool.md)
+- Более дешёвый технический live-tool для снятия stub-only wiring и проверки первого успешного end-to-end tool loop.
+  follow-up: [docs/tasks/current-date-time-tool.md](/Users/super/git/valdis-swift/docs/tasks/current-date-time-tool.md)
+- Полный distributed execution path для `server-backed` client tools.
+
+## Rollout Boundary
+
+- Текущая задача выполняется в dev-ветке и не считается production-ready сама по себе.
+- Реализация `current_date_time` также выполняется отдельно в dev-ветке как технический follow-up для live executor wiring.
+- Реализация конкретного tool-а (`location`) также выполняется отдельно в dev-ветке как follow-up задача.
+- Настоящий end-to-end для `server-backed` client tools остаётся отдельным follow-up и не считается закрытым текущим host-side tool loop.
+- В production tool execution / tool enablement не должны уходить, пока не будут завершены обе задачи:
+  [docs/tasks/tools.md](/Users/super/git/valdis-swift/docs/tasks/tools.md) и [docs/tasks/location-tool.md](/Users/super/git/valdis-swift/docs/tasks/location-tool.md).
+- Для снятия текущего dev-only `stub` wiring отдельно используется follow-up:
+  [docs/tasks/current-date-time-tool.md](/Users/super/git/valdis-swift/docs/tasks/current-date-time-tool.md)
 
 ## Acceptance
 
@@ -171,5 +263,9 @@
 - Изменение tools settings во время активной session приводит к повторной отправке `client.tools.updated` с обновлённым полным snapshot.
 - Сервер умеет хранить snapshot client tools на уровне текущей realtime session.
 - Merge policy уже работает на уровне execution-path catalog assembly и не требует от клиента знания local tools текущего runtime.
+- Provider-facing tool execution считается завершённым только вместе с inbound tool-call handling, tool executor contract и provider-specific append-back loop.
+- Для `server-backed` client tools acceptance требует отдельного remote execution/result round-trip; host-only execution path не считается достаточным.
 - Реальное выполнение конкретных tools, включая `location`, остаётся вне текущего acceptance.
-- Provider-facing tool execution остаётся follow-up scope и не считается частью текущего acceptance.
+  follow-up task: [docs/tasks/location-tool.md](/Users/super/git/valdis-swift/docs/tasks/location-tool.md)
+- Первый реальный live tool для снятия stub executor wiring вынесен в отдельную follow-up задачу.
+  follow-up task: [docs/tasks/current-date-time-tool.md](/Users/super/git/valdis-swift/docs/tasks/current-date-time-tool.md)

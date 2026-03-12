@@ -2,6 +2,262 @@ import XCTest
 @testable import Valdis
 
 final class OllamaLlmCapabilityTests: XCTestCase {
+    func testPromptMessageEncodesToolCallsUsingSnakeCaseKey() throws {
+        let message = OllamaPromptBuilder.Message(
+            role: .assistant,
+            content: "",
+            toolCalls: [
+                OllamaPromptBuilder.Message.ToolCall(
+                    function: .init(
+                        name: "location",
+                        arguments: .object(["city": .string("Moscow")])
+                    )
+                )
+            ]
+        )
+
+        let data = try JSONEncoder().encode(message)
+        let json = try XCTUnwrap(String(data: data, encoding: .utf8))
+
+        XCTAssertTrue(json.contains("\"tool_calls\""))
+        XCTAssertFalse(json.contains("\"toolCalls\""))
+    }
+
+    func testToolResultMessageBuildsToolRoleAppendBackPayload() async throws {
+        let capability = OllamaLlmCapability(
+            snapshot: ProviderSnapshot(
+                id: UUID(),
+                capability: .llm,
+                kind: .ollama,
+                label: "Test Ollama",
+                baseURL: "http://localhost"
+            )
+        )
+
+        let message = try await capability.makeToolResultMessage(
+            for: ProviderToolCallPayload(
+                id: "ollama-tool-call-0",
+                toolName: "location",
+                arguments: .object([:])
+            ),
+            result: ToolExecutionResult(
+                toolCallID: UUID(),
+                toolName: "location",
+                output: .object(["city": .string("Moscow")])
+            )
+        )
+
+        XCTAssertEqual(
+            message,
+            OllamaPromptBuilder.Message(role: .tool, content: "{\"city\":\"Moscow\"}")
+        )
+    }
+
+    func testToolCallsParsesIncomingResponsePayload() async throws {
+        let capability = OllamaLlmCapability(
+            snapshot: ProviderSnapshot(
+                id: UUID(),
+                capability: .llm,
+                kind: .ollama,
+                label: "Test Ollama",
+                baseURL: "http://localhost"
+            )
+        )
+        let response = try JSONDecoder().decode(OllamaChatResponse.self, from: Data("""
+        {
+          "message": {
+            "content": "",
+            "tool_calls": [
+              {
+                "function": {
+                  "name": "location",
+                  "arguments": {
+                    "city": "Moscow",
+                    "radius": 5
+                  }
+                }
+              }
+            ]
+          },
+          "eval_count": 2
+        }
+        """.utf8))
+
+        let toolCalls = await capability.toolCalls(from: response)
+
+        XCTAssertEqual(toolCalls, [
+            ProviderToolCallPayload(
+                id: "ollama-tool-call-0",
+                toolName: "location",
+                arguments: .object([
+                    "city": .string("Moscow"),
+                    "radius": .number(5)
+                ])
+            )
+        ])
+    }
+
+    func testToolCallsParsesExactJsonToolCallFromMessageContentForEnabledTool() async throws {
+        let capability = OllamaLlmCapability(
+            snapshot: ProviderSnapshot(
+                id: UUID(),
+                capability: .llm,
+                kind: .ollama,
+                label: "Test Ollama",
+                baseURL: "http://localhost"
+            )
+        )
+        let response = try JSONDecoder().decode(OllamaChatResponse.self, from: Data("""
+        {
+          "message": {
+            "content": "{\\"name\\":\\"current_date_time\\",\\"arguments\\":{}}"
+          },
+          "eval_count": 2
+        }
+        """.utf8))
+
+        let toolCalls = await capability.toolCalls(
+            from: response,
+            enabledTools: [
+                ToolDefinitionDTO(
+                    id: "current_date_time",
+                    name: "current_date_time",
+                    display_name: "Current date and time",
+                    description: "",
+                    input_schema: .object([
+                        "type": .string("object"),
+                        "properties": .object([:]),
+                        "additionalProperties": .bool(false)
+                    ]),
+                    enabled: true
+                )
+            ]
+        )
+
+        XCTAssertEqual(toolCalls, [
+            ProviderToolCallPayload(
+                id: "ollama-text-tool-call-0",
+                toolName: "current_date_time",
+                arguments: .object([:])
+            )
+        ])
+    }
+
+    func testCreateResponseEventsTreatsExactJsonToolCallContentAsToolCall() async throws {
+        let snapshot = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .ollama,
+            label: "Test Ollama",
+            baseURL: "http://localhost"
+        )
+        let responsePayload = """
+        {"message":{"content":"{\\"name\\":\\"current_date_time\\",\\"arguments\\":{}}"},"eval_count":2}
+        """.data(using: .utf8)!
+        let capability = OllamaLlmCapability(
+            snapshot: snapshot,
+            networkClient: .init(
+                data: { request in
+                    XCTAssertEqual(request.url?.path, "/api/chat")
+                    let response = HTTPURLResponse(
+                        url: request.url!,
+                        statusCode: 200,
+                        httpVersion: nil,
+                        headerFields: nil
+                    )!
+                    return (responsePayload, response)
+                },
+                stream: { _ in
+                    XCTFail("Stream should not be requested for chat completions")
+                    let response = HTTPURLResponse(
+                        url: URL(string: "http://localhost")!,
+                        statusCode: 500,
+                        httpVersion: nil,
+                        headerFields: nil
+                    )!
+                    let stream = AsyncThrowingStream<Data, Error> { continuation in
+                        continuation.finish()
+                    }
+                    return (stream, response)
+                }
+            ),
+            dateProvider: { Date(timeIntervalSince1970: 0) },
+            uuidProvider: { UUID(uuidString: "00000000-0000-0000-0000-000000000042")! }
+        )
+
+        let conversationID = UUID()
+        let messageID = UUID()
+        let request = LlmInferenceRequest(
+            conversationID: conversationID,
+            responseID: UUID(),
+            requestID: UUID(),
+            replyToMessageID: messageID,
+            modelID: "llama",
+            history: [
+                MessageSnapshot(
+                    id: messageID,
+                    conversationId: conversationID,
+                    seq: 0,
+                    isDeleted: false,
+                    role: .user,
+                    text: "What time is it?",
+                    createdAt: Date(),
+                    updatedAt: Date()
+                )
+            ],
+            promptEnvelope: PromptEnvelope(
+                mode: .text,
+                language: .appPreferred,
+                systemPrompts: [PromptChunk(role: .system, content: "GLOBAL_PROMPT")],
+                history: [PromptChunk(role: .user, content: "What time is it?")],
+                numKeepTokens: nil
+            ),
+            tools: [
+                ToolDefinitionDTO(
+                    id: "current_date_time",
+                    name: "current_date_time",
+                    display_name: "Current date and time",
+                    description: "",
+                    input_schema: .object([
+                        "type": .string("object"),
+                        "properties": .object([:]),
+                        "additionalProperties": .bool(false)
+                    ]),
+                    enabled: true
+                )
+            ]
+        )
+
+        let events = try await capability.createResponseEvents(request)
+        var collected: [InferenceEvent] = []
+        for await event in events {
+            collected.append(event)
+        }
+
+        guard case let .toolCall(payload)? = collected.first else {
+            XCTFail("Expected toolCall event, got \(collected)")
+            return
+        }
+        XCTAssertEqual(payload.toolName, "current_date_time")
+        XCTAssertEqual(payload.arguments, .object([:]))
+        XCTAssertFalse(
+            collected.contains {
+                if case let .textDelta(delta) = $0 {
+                    return delta.text == "{\"name\":\"current_date_time\",\"arguments\":{}}"
+                }
+                return false
+            }
+        )
+        XCTAssertFalse(
+            collected.contains {
+                if case let .completed(message, _) = $0 {
+                    return message.text == "{\"name\":\"current_date_time\",\"arguments\":{}}"
+                }
+                return false
+            }
+        )
+    }
+
     func testListModelsReturnsSortedIDs() async throws {
         let modelsPayload = """
         {"models":[{"name":"mistral"},{"name":"llama"}]}
@@ -131,7 +387,8 @@ final class OllamaLlmCapabilityTests: XCTestCase {
                         XCTAssertEqual(payload.messages.count, envelope.systemPrompts.count + envelope.history.count)
                         XCTAssertEqual(payload.messages.first?.role, "system")
                         XCTAssertEqual(payload.messages.first?.content, "GLOBAL_PROMPT")
-                        XCTAssertNil(payload.tools)
+                        XCTAssertEqual(payload.tools?.count, 1)
+                        XCTAssertEqual(payload.tools?.first?.function.name, "location")
                         XCTAssertFalse(payload.stream)
                         XCTAssertEqual(payload.options?.num_keep, 128)
                         XCTAssertEqual(payload.options?.num_predict, 1_000)
@@ -198,7 +455,9 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             ]
         )
 
-        let result = try await capability.createResponse(request)
+        let events = try await capability.createResponseEvents(request)
+        let collected = await LlmResponseResult.collect(from: events)
+        let result = try XCTUnwrap(collected)
         guard case let .completed(message, completion) = result else {
             XCTFail("Expected completed result, got \(result)")
             return
@@ -305,7 +564,9 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             ]
         )
 
-        let result = try await capability.createResponse(request)
+        let events = try await capability.createResponseEvents(request)
+        let collected = await LlmResponseResult.collect(from: events)
+        let result = try XCTUnwrap(collected)
         guard case .completed = result else {
             XCTFail("Expected completed result, got \(result)")
             return
@@ -387,14 +648,16 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             promptEnvelope: envelope
         )
 
-        let result = try await capability.createResponse(request)
+        let events = try await capability.createResponseEvents(request)
+        let collected = await LlmResponseResult.collect(from: events)
+        let result = try XCTUnwrap(collected)
         guard case let .failed(payload) = result else {
             XCTFail("Expected failed result, got \(result)")
             return
         }
 
         XCTAssertTrue(
-            payload.error.message.contains("Assistant returned empty content"),
+            payload.error.details["app_error_code"] == AppErrorCode.inference(.toolLoopRequired).stableCode,
             "Unexpected error message: \(payload.error.message)"
         )
     }
@@ -488,7 +751,9 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             promptEnvelope: envelope
         )
 
-        let result = try await capability.createResponse(request)
+        let events = try await capability.createResponseEvents(request)
+        let collected = await LlmResponseResult.collect(from: events)
+        let result = try XCTUnwrap(collected)
         guard case let .completed(message, _) = result else {
             XCTFail("Expected completed result, got \(result)")
             return
@@ -582,7 +847,7 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             promptEnvelope: envelope
         )
 
-        async let result = capability.createResponse(request)
+        async let events = capability.createResponseEvents(request)
         try await Task.sleep(nanoseconds: 50_000_000)
         try await capability.cancelResponse(
             LlmResponseCancellation(
@@ -591,7 +856,8 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             )
         )
 
-        let outcome = try await result
+        let collected = await LlmResponseResult.collect(from: try await events)
+        let outcome = try XCTUnwrap(collected)
         guard case let .cancelled(cancelled) = outcome else {
             XCTFail("Expected cancelled result, got \(outcome)")
             return
@@ -679,7 +945,9 @@ final class OllamaLlmCapabilityTests: XCTestCase {
 
         let resultTask = Task {
             try await Task.sleep(nanoseconds: 20_000_000)
-            return try await capability.createResponse(request)
+            let events = try await capability.createResponseEvents(request)
+            let collected = await LlmResponseResult.collect(from: events)
+            return try XCTUnwrap(collected)
         }
 
         try await capability.cancelResponse(
@@ -698,6 +966,399 @@ final class OllamaLlmCapabilityTests: XCTestCase {
         XCTAssertFalse(didRequestData.get())
         XCTAssertEqual(cancelled.conversationID, conversationID)
         XCTAssertEqual(cancelled.responseID, responseID)
+    }
+
+    func testCreateResponseEventsCancellationCancelsUnderlyingProviderTask() async throws {
+        let snapshot = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .ollama,
+            label: "Test Ollama",
+            baseURL: "http://localhost"
+        )
+        let didAttemptChat = LockedValue(false)
+
+        let capability = OllamaLlmCapability(
+            snapshot: snapshot,
+            networkClient: .init(
+                data: { request in
+                    didAttemptChat.set(true)
+                    XCTAssertEqual(request.url?.path, "/api/chat")
+                    try await Task.sleep(nanoseconds: 50_000_000)
+                    if Task.isCancelled {
+                        throw CancellationError()
+                    }
+                    let response = HTTPURLResponse(
+                        url: request.url!,
+                        statusCode: 200,
+                        httpVersion: nil,
+                        headerFields: nil
+                    )!
+                    return (Data(), response)
+                },
+                stream: { request in
+                    XCTFail("Stream should not be requested for chat completions \(String(describing: request.url))")
+                    let response = HTTPURLResponse(
+                        url: request.url ?? URL(string: "http://localhost")!,
+                        statusCode: 500,
+                        httpVersion: nil,
+                        headerFields: nil
+                    )!
+                    let stream = AsyncThrowingStream<Data, Error> { continuation in
+                        continuation.finish()
+                    }
+                    return (stream, response)
+                }
+            )
+        )
+
+        let envelope = PromptEnvelope(
+            mode: .text,
+            language: .appPreferred,
+            systemPrompts: [
+                PromptChunk(role: .system, content: "GLOBAL_PROMPT")
+            ],
+            history: [
+                PromptChunk(role: .user, content: "Cancel")
+            ],
+            numKeepTokens: 64
+        )
+        let conversationID = UUID()
+        let responseID = UUID()
+        let messageID = UUID()
+        let request = LlmInferenceRequest(
+            conversationID: conversationID,
+            responseID: responseID,
+            requestID: UUID(),
+            replyToMessageID: messageID,
+            modelID: "llama",
+            history: [
+                MessageSnapshot(
+                    id: messageID,
+                    conversationId: conversationID,
+                    seq: 0,
+                    isDeleted: false,
+                    role: .user,
+                    text: "Cancel",
+                    createdAt: Date(),
+                    updatedAt: Date()
+                )
+            ],
+            promptEnvelope: envelope
+        )
+
+        let events = try await capability.createResponseEvents(request)
+
+        let resultTask = Task<[InferenceEvent], Never> {
+            var collected: [InferenceEvent] = []
+            for await event in events {
+                collected.append(event)
+            }
+            return collected
+        }
+
+        try await Task.sleep(nanoseconds: 50_000_000)
+        try await capability.cancelResponse(
+            LlmResponseCancellation(
+                conversationID: conversationID,
+                responseID: responseID
+            )
+        )
+
+        let collected = await resultTask.value
+        guard case let .cancelled(cancelled)? = collected.first(where: \.isTerminal) else {
+            XCTFail("Expected cancelled terminal event, got \(collected)")
+            return
+        }
+
+        XCTAssertTrue(didAttemptChat.get())
+        XCTAssertEqual(cancelled.conversationID, conversationID)
+        XCTAssertEqual(cancelled.responseID, responseID)
+    }
+
+    func testCreateResponseEventsCancellationBeforeTaskStartsReturnsCancelledTerminalEvent() async throws {
+        let snapshot = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .ollama,
+            label: "Test Ollama",
+            baseURL: "http://localhost"
+        )
+        let didRequestData = LockedValue(false)
+
+        let capability = OllamaLlmCapability(
+            snapshot: snapshot,
+            networkClient: .init(
+                data: { request in
+                    didRequestData.set(true)
+                    XCTFail("Chat request should not start when cancellation precedes event stream startup")
+                    let response = HTTPURLResponse(
+                        url: request.url ?? URL(string: "http://localhost")!,
+                        statusCode: 500,
+                        httpVersion: nil,
+                        headerFields: nil
+                    )!
+                    return (Data(), response)
+                },
+                stream: { _ in
+                    XCTFail("Stream should not start when cancellation precedes event stream startup")
+                    let response = HTTPURLResponse(
+                        url: URL(string: "http://localhost")!,
+                        statusCode: 200,
+                        httpVersion: nil,
+                        headerFields: nil
+                    )!
+                    let stream = AsyncThrowingStream<Data, Error> { continuation in
+                        continuation.finish()
+                    }
+                    return (stream, response)
+                }
+            )
+        )
+
+        let envelope = PromptEnvelope(
+            mode: .text,
+            language: .appPreferred,
+            systemPrompts: [
+                PromptChunk(role: .system, content: "GLOBAL_PROMPT")
+            ],
+            history: [
+                PromptChunk(role: .user, content: "Cancel")
+            ],
+            numKeepTokens: 64
+        )
+        let conversationID = UUID()
+        let responseID = UUID()
+        let messageID = UUID()
+        let request = LlmInferenceRequest(
+            conversationID: conversationID,
+            responseID: responseID,
+            requestID: UUID(),
+            replyToMessageID: messageID,
+            modelID: "llama",
+            history: [
+                MessageSnapshot(
+                    id: messageID,
+                    conversationId: conversationID,
+                    seq: 0,
+                    isDeleted: false,
+                    role: .user,
+                    text: "Cancel",
+                    createdAt: Date(),
+                    updatedAt: Date()
+                )
+            ],
+            promptEnvelope: envelope
+        )
+
+        let streamTask = Task {
+            try await Task.sleep(nanoseconds: 20_000_000)
+            return try await capability.createResponseEvents(request)
+        }
+
+        try await capability.cancelResponse(
+            LlmResponseCancellation(
+                conversationID: conversationID,
+                responseID: responseID
+            )
+        )
+
+        let events = try await streamTask.value
+        var terminal: InferenceEvent?
+        for await event in events {
+            if event.isTerminal {
+                terminal = event
+                break
+            }
+        }
+
+        guard case let .cancelled(cancelled)? = terminal else {
+            XCTFail("Expected cancelled terminal event, got \(String(describing: terminal))")
+            return
+        }
+
+        XCTAssertFalse(didRequestData.get())
+        XCTAssertEqual(cancelled.conversationID, conversationID)
+        XCTAssertEqual(cancelled.responseID, responseID)
+    }
+
+    func testCreateResponseEventsRejectsDuplicateInFlightResponseID() async throws {
+        let snapshot = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .ollama,
+            label: "Test Ollama",
+            baseURL: "http://localhost"
+        )
+        let capability = OllamaLlmCapability(
+            snapshot: snapshot,
+            networkClient: .init(
+                data: { request in
+                    XCTAssertEqual(request.url?.path, "/api/chat")
+                    try await Task.sleep(nanoseconds: 200_000_000)
+                    if Task.isCancelled {
+                        throw CancellationError()
+                    }
+                    let response = HTTPURLResponse(
+                        url: request.url!,
+                        statusCode: 200,
+                        httpVersion: nil,
+                        headerFields: nil
+                    )!
+                    return (Data(), response)
+                },
+                stream: { _ in
+                    XCTFail("Stream should not be requested for chat completions")
+                    let response = HTTPURLResponse(
+                        url: URL(string: "http://localhost")!,
+                        statusCode: 500,
+                        httpVersion: nil,
+                        headerFields: nil
+                    )!
+                    let stream = AsyncThrowingStream<Data, Error> { continuation in
+                        continuation.finish()
+                    }
+                    return (stream, response)
+                }
+            )
+        )
+
+        let conversationID = UUID()
+        let responseID = UUID()
+        let messageID = UUID()
+        let request = LlmInferenceRequest(
+            conversationID: conversationID,
+            responseID: responseID,
+            requestID: UUID(),
+            replyToMessageID: messageID,
+            modelID: "llama",
+            history: [
+                MessageSnapshot(
+                    id: messageID,
+                    conversationId: conversationID,
+                    seq: 0,
+                    isDeleted: false,
+                    role: .user,
+                    text: "Hi",
+                    createdAt: Date(),
+                    updatedAt: Date()
+                )
+            ],
+            promptEnvelope: PromptEnvelope(
+                mode: .text,
+                language: .appPreferred,
+                history: [PromptChunk(role: .user, content: "Hi")]
+            )
+        )
+
+        let firstEvents = try await capability.createResponseEvents(request)
+        let firstConsumer = Task<Void, Never> {
+            for await _ in firstEvents {}
+        }
+
+        try await Task.sleep(nanoseconds: 50_000_000)
+
+        let duplicateEvents = try await capability.createResponseEvents(request)
+        var duplicateTerminal: InferenceEvent?
+        for await event in duplicateEvents {
+            if event.isTerminal {
+                duplicateTerminal = event
+                break
+            }
+        }
+
+        guard case let .failed(failed)? = duplicateTerminal else {
+            XCTFail("Expected duplicate request to fail terminally, got \(String(describing: duplicateTerminal))")
+            return
+        }
+        XCTAssertEqual(failed.conversationID, conversationID)
+        XCTAssertEqual(failed.responseID, responseID)
+
+        firstConsumer.cancel()
+    }
+
+    func testCreateResponseEventsTerminationClearsTrackedEventTask() async throws {
+        let snapshot = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .ollama,
+            label: "Test Ollama",
+            baseURL: "http://localhost"
+        )
+        let capability = OllamaLlmCapability(
+            snapshot: snapshot,
+            networkClient: .init(
+                data: { request in
+                    XCTAssertEqual(request.url?.path, "/api/chat")
+                    try await Task.sleep(nanoseconds: 200_000_000)
+                    if Task.isCancelled {
+                        throw CancellationError()
+                    }
+                    let response = HTTPURLResponse(
+                        url: request.url!,
+                        statusCode: 200,
+                        httpVersion: nil,
+                        headerFields: nil
+                    )!
+                    return (Data(), response)
+                },
+                stream: { _ in
+                    XCTFail("Stream should not be requested for chat completions")
+                    let response = HTTPURLResponse(
+                        url: URL(string: "http://localhost")!,
+                        statusCode: 500,
+                        httpVersion: nil,
+                        headerFields: nil
+                    )!
+                    let stream = AsyncThrowingStream<Data, Error> { continuation in
+                        continuation.finish()
+                    }
+                    return (stream, response)
+                }
+            )
+        )
+
+        let conversationID = UUID()
+        let responseID = UUID()
+        let messageID = UUID()
+        let request = LlmInferenceRequest(
+            conversationID: conversationID,
+            responseID: responseID,
+            requestID: UUID(),
+            replyToMessageID: messageID,
+            modelID: "llama",
+            history: [
+                MessageSnapshot(
+                    id: messageID,
+                    conversationId: conversationID,
+                    seq: 0,
+                    isDeleted: false,
+                    role: .user,
+                    text: "Hi",
+                    createdAt: Date(),
+                    updatedAt: Date()
+                )
+            ],
+            promptEnvelope: PromptEnvelope(
+                mode: .text,
+                language: .appPreferred,
+                history: [PromptChunk(role: .user, content: "Hi")]
+            )
+        )
+
+        let firstEvents = try await capability.createResponseEvents(request)
+        let firstConsumer = Task<Void, Never> {
+            for await _ in firstEvents {}
+        }
+        firstConsumer.cancel()
+
+        try await Task.sleep(nanoseconds: 50_000_000)
+
+        let secondEvents = try await capability.createResponseEvents(request)
+        let secondConsumer = Task<Void, Never> {
+            for await _ in secondEvents {}
+        }
+        secondConsumer.cancel()
     }
 
     func testLiveFactoryReturnsOllamaCapabilityForHTTPDescriptor() async throws {

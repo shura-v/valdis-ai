@@ -93,6 +93,83 @@ extension LocalMessageFacetTests {
         XCTAssertTrue(states.contains { $0.state == .streaming })
     }
 
+    func testStartResponseConsumesExecutionStreamThroughLifecycleHandler() async throws {
+        let storage = try Valdis.Storage.makeInMemoryTestStorage()
+        let conversationRepo = storage.conversations
+        let messageRepo = storage.messages
+        let eventEmitter = TestEventEmitter()
+        let runtimeStore = ConversationRuntimeStore()
+        let provider = makeProviderSnapshot()
+        let session = makeSessionState(provider: provider)
+        let conversationID = UUID()
+        let messageID = UUID()
+        let responseID = UUID()
+        let now = localFacetFixedDate
+        let runner = InferenceRunnerStub(
+            events: [
+                .completed(
+                    message: ConversationItemAddedEvent(
+                        conversationID: conversationID,
+                        messageID: UUID(),
+                        seq: 1,
+                        role: .assistant,
+                        text: "answer",
+                        createdAt: now,
+                        updatedAt: now
+                    ),
+                    completion: ConversationResponseCompletedEvent(
+                        conversationID: conversationID,
+                        responseID: responseID,
+                        updatedAt: now
+                    )
+                )
+            ]
+        )
+        let facet = LocalMessageFacet(
+            conversationRepo: conversationRepo,
+            messageRepo: messageRepo,
+            inferenceRunner: runner,
+            eventEmitter: eventEmitter,
+            runtimeStore: runtimeStore,
+            dateProvider: DateProvider(now: { localFacetFixedDate }),
+            inferenceSessions: makeInferenceSessionsStub(session: session)
+        )
+
+        let ingestRequest = LocalMessageRequest(
+            session: session,
+            conversationID: conversationID,
+            items: [.init(text: "Hello", id: messageID)],
+            model: nil,
+            params: nil,
+            source: .ui
+        )
+        try await facet.ingest(ingestRequest)
+
+        let startRequest = LocalMessageRequest(
+            session: session,
+            conversationID: conversationID,
+            items: [],
+            model: "llama",
+            params: nil,
+            source: .ui,
+            replyTo: messageID,
+            requestID: responseID,
+            responseID: responseID
+        )
+
+        try await facet.startResponse(startRequest)
+
+        let messages = try await messageRepo.orderedMessages(
+            conversationId: conversationID,
+            tailLimit: 20,
+            includeLatestSummary: true
+        )
+        XCTAssertTrue(messages.contains { $0.role == .assistant && $0.text == "answer" })
+
+        let snapshot = try await conversationRepo.snapshot(conversationID)
+        XCTAssertEqual(snapshot?.state, .idle)
+    }
+
     func testStartResponseMergesRealtimeClientAndLocalToolsInFacet() async throws {
         let storage = try Valdis.Storage.makeInMemoryTestStorage()
         let conversationRepo = storage.conversations
@@ -324,23 +401,33 @@ extension LocalMessageFacetTests {
                 let testSession = makeTestLlmSession(for: session)
                 try await body(testSession, session)
             },
-            runInference: { command in
-                .cancelled(
-                    ConversationResponseCancelledEvent(
-                        conversationID: command.request.conversationID,
-                        responseID: command.request.responseID,
-                        updatedAt: Date()
+            runInferenceEvents: { command in
+                AsyncStream { continuation in
+                    continuation.yield(
+                        .cancelled(
+                            ConversationResponseCancelledEvent(
+                                conversationID: command.request.conversationID,
+                                responseID: command.request.responseID,
+                                updatedAt: Date()
+                            )
+                        )
                     )
-                )
+                    continuation.finish()
+                }
             },
-            resumeInference: { command in
-                .cancelled(
-                    ConversationResponseCancelledEvent(
-                        conversationID: command.request.conversationID,
-                        responseID: command.request.responseID,
-                        updatedAt: Date()
+            resumeInferenceEvents: { command in
+                AsyncStream { continuation in
+                    continuation.yield(
+                        .cancelled(
+                            ConversationResponseCancelledEvent(
+                                conversationID: command.request.conversationID,
+                                responseID: command.request.responseID,
+                                updatedAt: Date()
+                            )
+                        )
                     )
-                )
+                    continuation.finish()
+                }
             },
             cancelInference: { _ in }
         )
@@ -409,23 +496,33 @@ extension LocalMessageFacetTests {
                 let (session, state) = try await leaseSource.nextSession()
                 try await body(session, state)
             },
-            runInference: { command in
-                .cancelled(
-                    ConversationResponseCancelledEvent(
-                        conversationID: command.request.conversationID,
-                        responseID: command.request.responseID,
-                        updatedAt: Date()
+            runInferenceEvents: { command in
+                AsyncStream { continuation in
+                    continuation.yield(
+                        .cancelled(
+                            ConversationResponseCancelledEvent(
+                                conversationID: command.request.conversationID,
+                                responseID: command.request.responseID,
+                                updatedAt: Date()
+                            )
+                        )
                     )
-                )
+                    continuation.finish()
+                }
             },
-            resumeInference: { command in
-                .cancelled(
-                    ConversationResponseCancelledEvent(
-                        conversationID: command.request.conversationID,
-                        responseID: command.request.responseID,
-                        updatedAt: Date()
+            resumeInferenceEvents: { command in
+                AsyncStream { continuation in
+                    continuation.yield(
+                        .cancelled(
+                            ConversationResponseCancelledEvent(
+                                conversationID: command.request.conversationID,
+                                responseID: command.request.responseID,
+                                updatedAt: Date()
+                            )
+                        )
                     )
-                )
+                    continuation.finish()
+                }
             },
             cancelInference: { _ in }
         )

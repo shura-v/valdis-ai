@@ -3,20 +3,20 @@ import XCTest
 import Vapor
 
 final class InferenceRunnerMessagePersistenceTests: XCTestCase {
-    func testHandleMessageCreatedPersistsAssistantAttachmentIDs() async throws {
+    func testLifecycleHandlerPersistsAssistantAttachmentIDs() async throws {
         let storage = try Storage.makeInMemoryTestStorage()
         let eventEmitter = CapturingEventEmitter()
-        let runner = InferenceRunner(
+        let handler = InferenceResponseLifecycleHandler(
             conversationRepo: storage.conversations,
             messageRepo: storage.messages,
-            runtimeStore: ConversationRuntimeStore(),
             eventEmitter: eventEmitter,
-            idGenerator: .deterministic,
-            promptOrchestrator: PromptOrchestrator(promptTemplates: .testValue)
+            logger: .init(label: "InferenceRunnerMessagePersistenceTests"),
+            titleGenerator: nil
         )
 
         let conversationID = UUID()
         let messageID = UUID()
+        let responseID = UUID()
         let now = Date()
         let attachmentIDs = [UUID(), UUID()]
         try await storage.conversations.upsert(
@@ -29,7 +29,7 @@ final class InferenceRunnerMessagePersistenceTests: XCTestCase {
             )
         )
 
-        let event = ConversationItemAddedEvent(
+        let message = ConversationItemAddedEvent(
             conversationID: conversationID,
             messageID: messageID,
             seq: 1,
@@ -47,13 +47,212 @@ final class InferenceRunnerMessagePersistenceTests: XCTestCase {
             params: nil
         )
 
-        await runner.handleMessageCreated(event, request: request)
+        await handler.handle(
+            event: .completed(
+                message: message,
+                completion: ConversationResponseCompletedEvent(
+                    conversationID: conversationID,
+                    responseID: responseID,
+                    updatedAt: now
+                )
+            ),
+            request: request,
+            responseId: responseID
+        )
 
         let stored = try await storage.messages.getSnapshot(messageID)
         XCTAssertEqual(stored?.attachmentIDs, attachmentIDs)
 
         let emitted = await eventEmitter.createdMessages()
         XCTAssertEqual(emitted.first?.attachment_ids, attachmentIDs)
+    }
+
+    func testLifecycleHandlerTracksEphemeralResponseStateAndClearsItOnTerminalEvent() async throws {
+        let storage = try Storage.makeInMemoryTestStorage()
+        let eventEmitter = CapturingEventEmitter()
+        let ephemeralStateStore = InferenceResponseEphemeralStateStore()
+        let handler = InferenceResponseLifecycleHandler(
+            conversationRepo: storage.conversations,
+            messageRepo: storage.messages,
+            eventEmitter: eventEmitter,
+            logger: .init(label: "InferenceRunnerMessagePersistenceTests"),
+            titleGenerator: nil,
+            ephemeralStateStore: ephemeralStateStore
+        )
+
+        let conversationID = UUID()
+        let responseID = UUID()
+        let toolCallID = UUID()
+        let now = Date()
+        try await storage.conversations.upsert(
+            ConversationSnapshot(
+                id: conversationID,
+                title: "Test",
+                createdAt: now,
+                lastActivityAt: now,
+                state: .streaming
+            )
+        )
+
+        let request = InferenceRequest(
+            session: SessionState(capability: .llm, provider: nil, phase: .idle),
+            conversationId: conversationID,
+            model: "test-model",
+            params: nil,
+            responseID: responseID
+        )
+
+        await handler.handle(
+            event: .textDelta(
+                InferenceTextDeltaEvent(
+                    conversationID: conversationID,
+                    responseID: responseID,
+                    text: "part",
+                    updatedAt: now
+                )
+            ),
+            request: request,
+            responseId: responseID
+        )
+        await handler.handle(
+            event: .toolCall(
+                InferenceToolCallEvent(
+                    conversationID: conversationID,
+                    responseID: responseID,
+                    toolCallID: toolCallID,
+                    toolName: "location",
+                    phase: .started,
+                    detail: "Resolving",
+                    updatedAt: now
+                )
+            ),
+            request: request,
+            responseId: responseID
+        )
+
+        let activeState = await ephemeralStateStore.snapshot(responseID: responseID)
+        XCTAssertEqual(activeState?.conversationID, conversationID)
+        XCTAssertEqual(activeState?.accumulatedText, "part")
+        XCTAssertEqual(activeState?.activeToolCall?.toolCallID, toolCallID)
+        XCTAssertEqual(activeState?.activeToolCall?.toolName, "location")
+
+        await handler.handle(
+            event: .cancelled(
+                ConversationResponseCancelledEvent(
+                    conversationID: conversationID,
+                    responseID: responseID,
+                    updatedAt: now
+                )
+            ),
+            request: request,
+            responseId: responseID
+        )
+
+        let clearedState = await ephemeralStateStore.snapshot(responseID: responseID)
+        XCTAssertNil(clearedState)
+    }
+
+    func testLifecycleHandlerConsumesIntermediateEventsInOrderBeforeTerminalCompletion() async throws {
+        let storage = try Storage.makeInMemoryTestStorage()
+        let eventEmitter = CapturingEventEmitter()
+        let ephemeralStateStore = InferenceResponseEphemeralStateStore()
+        let handler = InferenceResponseLifecycleHandler(
+            conversationRepo: storage.conversations,
+            messageRepo: storage.messages,
+            eventEmitter: eventEmitter,
+            logger: .init(label: "InferenceRunnerMessagePersistenceTests"),
+            titleGenerator: nil,
+            ephemeralStateStore: ephemeralStateStore
+        )
+
+        let conversationID = UUID()
+        let responseID = UUID()
+        let toolCallID = UUID()
+        let messageID = UUID()
+        let now = Date()
+        try await storage.conversations.upsert(
+            ConversationSnapshot(
+                id: conversationID,
+                title: "Test",
+                createdAt: now,
+                lastActivityAt: now,
+                state: .streaming
+            )
+        )
+
+        let request = InferenceRequest(
+            session: SessionState(capability: .llm, provider: nil, phase: .idle),
+            conversationId: conversationID,
+            model: "test-model",
+            params: nil,
+            responseID: responseID
+        )
+        let stream = AsyncStream<InferenceEvent> { continuation in
+            continuation.yield(
+                .textDelta(
+                    InferenceTextDeltaEvent(
+                        conversationID: conversationID,
+                        responseID: responseID,
+                        text: "Hel",
+                        updatedAt: now
+                    )
+                )
+            )
+            continuation.yield(
+                .textDelta(
+                    InferenceTextDeltaEvent(
+                        conversationID: conversationID,
+                        responseID: responseID,
+                        text: "lo",
+                        updatedAt: now
+                    )
+                )
+            )
+            continuation.yield(
+                .toolCall(
+                    InferenceToolCallEvent(
+                        conversationID: conversationID,
+                        responseID: responseID,
+                        toolCallID: toolCallID,
+                        toolName: "location",
+                        phase: .started,
+                        detail: "Resolving",
+                        updatedAt: now
+                    )
+                )
+            )
+            continuation.yield(
+                .completed(
+                    message: ConversationItemAddedEvent(
+                        conversationID: conversationID,
+                        messageID: messageID,
+                        seq: 1,
+                        role: .assistant,
+                        text: "Hello",
+                        createdAt: now,
+                        updatedAt: now
+                    ),
+                    completion: ConversationResponseCompletedEvent(
+                        conversationID: conversationID,
+                        responseID: responseID,
+                        updatedAt: now
+                    )
+                )
+            )
+            continuation.finish()
+        }
+
+        await handler.consume(
+            events: stream,
+            request: request,
+            responseId: responseID
+        )
+
+        let state = await ephemeralStateStore.snapshot(responseID: responseID)
+        XCTAssertNil(state)
+
+        let stored = try await storage.messages.getSnapshot(messageID)
+        XCTAssertEqual(stored?.text, "Hello")
     }
 }
 

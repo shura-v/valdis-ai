@@ -1,9 +1,168 @@
 import XCTest
 import OpenAI
+import Logging
 @testable import Valdis
 
 final class OpenAICompatibleLlmCapabilityImageContextTests: XCTestCase {
-    func testMakeChatQueryOmitsToolsUntilToolCallsAreHandled() async {
+    func testToolResultMessageBuildsToolAppendBackPayload() async throws {
+        let capability = OpenAICompatibleLlmCapability(
+            snapshot: ProviderSnapshot(
+                id: UUID(),
+                capability: .llm,
+                kind: .openAICompatible,
+                label: "OpenAI-compatible",
+                baseURL: "http://localhost"
+            )
+        )
+
+        let message = try await capability.toolResultMessage(
+            for: ProviderToolCallPayload(
+                id: "call_123",
+                toolName: "location",
+                arguments: .object([:])
+            ),
+            result: ToolExecutionResult(
+                toolCallID: UUID(),
+                toolName: "location",
+                output: .object(["city": .string("Moscow")])
+            )
+        )
+
+        guard case let .tool(payload) = message else {
+            return XCTFail("Expected tool append-back message")
+        }
+        XCTAssertEqual(payload.toolCallId, "call_123")
+        guard case let .textContent(content) = payload.content else {
+            return XCTFail("Expected text tool payload")
+        }
+        XCTAssertEqual(content, "{\"city\":\"Moscow\"}")
+    }
+
+    func testToolCallsParsesIncomingResponsePayload() async throws {
+        let capability = OpenAICompatibleLlmCapability(
+            snapshot: ProviderSnapshot(
+                id: UUID(),
+                capability: .llm,
+                kind: .openAICompatible,
+                label: "OpenAI-compatible",
+                baseURL: "http://localhost"
+            )
+        )
+        let result = try JSONDecoder().decode(ChatResult.self, from: Data("""
+        {
+          "id": "chatcmpl-1",
+          "object": "chat.completion",
+          "created": 1730000000,
+          "model": "gpt-4o-mini",
+          "choices": [
+            {
+              "index": 0,
+              "finish_reason": "tool_calls",
+              "message": {
+                "role": "assistant",
+                "content": null,
+                "tool_calls": [
+                  {
+                    "id": "call_123",
+                    "type": "function",
+                    "function": {
+                      "name": "location",
+                      "arguments": "{\\\"city\\\":\\\"Moscow\\\",\\\"radius\\\":5}"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+        """.utf8))
+
+        let toolCalls = try await capability.toolCalls(from: result)
+
+        XCTAssertEqual(toolCalls, [
+            ProviderToolCallPayload(
+                id: "call_123",
+                toolName: "location",
+                arguments: .object([
+                    "city": .string("Moscow"),
+                    "radius": .number(5)
+                ])
+            )
+        ])
+    }
+
+    func testProviderStepResultsMapToolCallsToToolLoopFailureInsteadOfEmptyContent() async throws {
+        let capability = OpenAICompatibleLlmCapability(
+            snapshot: ProviderSnapshot(
+                id: UUID(),
+                capability: .llm,
+                kind: .openAICompatible,
+                label: "OpenAI-compatible",
+                baseURL: "http://localhost"
+            ),
+            uuidProvider: { UUID(uuidString: "00000000-0000-0000-0000-000000000042")! }
+        )
+        let result = try JSONDecoder().decode(ChatResult.self, from: Data("""
+        {
+          "id": "chatcmpl-1",
+          "object": "chat.completion",
+          "created": 1730000000,
+          "model": "gpt-4o-mini",
+          "choices": [
+            {
+              "index": 0,
+              "finish_reason": "tool_calls",
+              "message": {
+                "role": "assistant",
+                "content": null,
+                "tool_calls": [
+                  {
+                    "id": "call_123",
+                    "type": "function",
+                    "function": {
+                      "name": "location",
+                      "arguments": "{\\\"city\\\":\\\"Moscow\\\"}"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+        """.utf8))
+
+        let events = try await capability.providerStepResults(
+            from: result,
+            request: LlmInferenceRequest(
+                conversationID: UUID(),
+                responseID: UUID(),
+                requestID: UUID(),
+                replyToMessageID: nil,
+                modelID: "gpt-4o-mini"
+            ),
+            errorDetails: ["providerKind": "open_ai_compatible"],
+            logger: Logger(label: "Tests.OpenAICompatible")
+        )
+
+        var collected: [LlmResponseEventStreamBuilder.ProviderStepResult] = []
+        for await event in events {
+            collected.append(event)
+        }
+
+        XCTAssertEqual(collected.count, 2)
+        guard case let .toolCall(payload) = collected[0] else {
+            return XCTFail("Expected toolCall event")
+        }
+        XCTAssertEqual(payload.toolCallID, UUID(uuidString: "00000000-0000-0000-0000-000000000042"))
+        XCTAssertEqual(payload.toolName, "location")
+
+        guard case let .failed(payload) = collected[1] else {
+            return XCTFail("Expected failed event")
+        }
+        XCTAssertEqual(payload.details["app_error_code"], AppErrorCode.inference(.toolLoopRequired).stableCode)
+    }
+
+    func testMakeChatQueryIncludesEnabledToolsWhenModelSupportsThem() async {
         let capability = OpenAICompatibleLlmCapability(
             snapshot: ProviderSnapshot(
                 id: UUID(),
@@ -57,7 +216,8 @@ final class OpenAICompatibleLlmCapabilityImageContextTests: XCTestCase {
             temperature: 0.2
         )
 
-        XCTAssertNil(query.tools)
+        XCTAssertEqual(query.tools?.count, 1)
+        XCTAssertEqual(query.tools?.first?.function.name, "location")
     }
 
     func testMakeChatQueryOmitsToolsWhenNoEnabledToolsRemain() async {
@@ -473,6 +633,65 @@ final class OpenAICompatibleLlmCapabilityImageContextTests: XCTestCase {
         let request = try await capability.makeLMStudioModelsRequest()
 
         XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer token-123")
+    }
+
+    func testCreateResponseEventsRejectsDuplicateInFlightResponseID() async throws {
+        let capability = OpenAICompatibleLlmCapability(
+            snapshot: ProviderSnapshot(
+                id: UUID(),
+                capability: .llm,
+                kind: .openAICompatible,
+                label: "OpenAI Compatible",
+                baseURL: "https://example.com",
+                authKind: .bearer,
+                keychainRef: "openai-token",
+                params: .init(openAICompatibleKind: "openai")
+            ),
+            keychain: KeychainClient(readToken: { _ in
+                Thread.sleep(forTimeInterval: 0.5)
+                return "token"
+            })
+        )
+
+        let conversationID = UUID()
+        let responseID = UUID()
+        let request = LlmInferenceRequest(
+            conversationID: conversationID,
+            responseID: responseID,
+            requestID: UUID(),
+            replyToMessageID: nil,
+            modelID: "gpt-4.1-mini",
+            promptEnvelope: PromptEnvelope(
+                mode: .text,
+                language: .appPreferred,
+                history: [PromptChunk(role: .user, content: "Hi")]
+            )
+        )
+
+        let firstEvents = try await capability.createResponseEvents(request)
+        let firstConsumer = Task<Void, Never> {
+            for await _ in firstEvents {}
+        }
+
+        try await Task.sleep(nanoseconds: 50_000_000)
+
+        let duplicateEvents = try await capability.createResponseEvents(request)
+        var duplicateTerminal: InferenceEvent?
+        for await event in duplicateEvents {
+            if event.isTerminal {
+                duplicateTerminal = event
+                break
+            }
+        }
+
+        guard case let .failed(failed)? = duplicateTerminal else {
+            XCTFail("Expected duplicate request to fail terminally, got \(String(describing: duplicateTerminal))")
+            return
+        }
+        XCTAssertEqual(failed.conversationID, conversationID)
+        XCTAssertEqual(failed.responseID, responseID)
+
+        firstConsumer.cancel()
     }
 }
 

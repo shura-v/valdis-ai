@@ -6,6 +6,7 @@ struct TestSystem {
     let facet: LocalMessageFacetStub
     let eventEmitter: RealtimeRoutesTestEventEmitter
     let selection: SelectionHarness
+    let clientToolExecutionBroker: ClientToolExecutionBroker
 }
 
 @MainActor
@@ -19,6 +20,9 @@ func makeSystem(
     let socketStore = SocketStore()
     let clientHub = ClientHub()
     let eventEmitter = RealtimeRoutesTestEventEmitter()
+    let clientToolExecutionBroker = ClientToolExecutionBroker(
+        sendRequest: { _, _ in }
+    )
 
     let selectionHarness = SelectionHarness()
     let capabilitySessions = makeCapabilitySessions(selectionHarness: selectionHarness)
@@ -63,14 +67,16 @@ func makeSystem(
         storage: storage,
         realtimeDeps: realtimeDeps,
         localMessageFacet: client,
-        localConversationsFacet: conversationsClient
+        localConversationsFacet: conversationsClient,
+        clientToolExecutionBroker: clientToolExecutionBroker
     )
 
     return TestSystem(
         routes: routes,
         facet: facet,
         eventEmitter: eventEmitter,
-        selection: selectionHarness
+        selection: selectionHarness,
+        clientToolExecutionBroker: clientToolExecutionBroker
     )
 }
 
@@ -211,7 +217,7 @@ private struct TestLlmCapability: LlmCapability {
         models.map { LlmModel(id: $0) }
     }
 
-    func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
+    func createResponseEvents(_ request: LlmInferenceRequest) async throws -> AsyncStream<InferenceEvent> {
         throw CancellationError()
     }
 
@@ -432,12 +438,16 @@ func makeIntegrationSystem() async throws -> RealtimeInferenceTestSystem {
         socketStore: socketStore,
         context: context
     )
+    let clientToolExecutionBroker = ClientToolExecutionBroker(
+        sendRequest: { _, _ in }
+    )
 
     let routes = RealtimeRoutes(
         storage: storage,
         realtimeDeps: realtimeDeps,
         localMessageFacet: .live(facet: localFacetActor),
-        localConversationsFacet: .live(facet: localConversationsFacetActor)
+        localConversationsFacet: .live(facet: localConversationsFacetActor),
+        clientToolExecutionBroker: clientToolExecutionBroker
     )
 
     return RealtimeInferenceTestSystem(
@@ -545,7 +555,7 @@ private struct IntegrationTestLlmCapability: LlmCapability {
         [LlmModel(id: "integration-model")]
     }
 
-    func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
+    func createResponseEvents(_ request: LlmInferenceRequest) async throws -> AsyncStream<InferenceEvent> {
         await handler.record(request: request)
         let now = Date()
         let promptUser = request.promptEnvelope?
@@ -573,7 +583,7 @@ private struct IntegrationTestLlmCapability: LlmCapability {
             response_id: request.responseID,
             updated_at: now
         )
-        return .completed(message: added, completion: completion)
+        return LlmResponseResult.completed(message: added, completion: completion).stream()
     }
 
     func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {

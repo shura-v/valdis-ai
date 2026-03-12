@@ -1,3 +1,48 @@
+## 2026-03-13 02:08 – Tool event-only cleanup and terminal failure guard
+- Removed the terminal-only LLM bridge API from capability/session layers, deleted the old response-result collector, and aligned production/test inference paths on the event-stream contract without restoring the legacy terminal surface.
+- Reworked server-backed event handling so early stream termination now cancels and clears pending remote response state correctly, while synthesized server-backed failures keep structured `AppError` metadata for UI classification and recovery messaging.
+- Restored the terminal-event guarantee for truncated inference streams by synthesizing `streamEndedEarly` failures in the event-only runner path and updated the test target to build against the new event-stream APIs.
+
+## 2026-03-13 00:20 – Server-backed client tool round-trip and cancellation plumbing
+- Added server-backed client tool execution round-trip with `tool.execute.request`, `tool.execute.result`, and `tool.execute.cancel`, so host-side tool loops can now delegate client-advertised tools back to the connected client and continue provider execution without host-side surrogate execution.
+- Hardened correlation and cancellation semantics across the new realtime tool path: pending executions are tracked by both `request_id` and `response_id`, duplicate request IDs are ignored, per-response cancel propagates to the client, timeout-driven cancels avoid spurious races, and transport/session teardown now cancels the actual in-flight client tool task.
+- Migrated the remaining top-level production inference consumers to the event-stream contract and added the unsupported-event compatibility boundary, while preserving Apple overflow handling, server-backed observer cleanup, and client-tool error context/message propagation through the realtime boundary.
+
+## 2026-03-12 19:57 – Event-stream top-level migration and realtime compat boundary
+- Migrated the remaining production inference consumers onto the `AsyncStream<InferenceEvent>` contract, including `InferenceSessionsClient`, server-backed inference observation, title generation, and overflow/summary paths, while keeping the old terminal bridge out of the active production flow.
+- Added a realtime compatibility boundary for unsupported inbound event types so mixed-version protocol mismatches now surface a structured `realtime.unsupportedEvent` guidance error instead of a generic decode failure.
+- Hardened the new event path around Apple overflow retries and server-backed observation lifecycle: overflow retries preserve streaming while failing cleanly on malformed early termination, and stale remote observers are now cancelled and cleaned up on disconnect/provider changes.
+
+## 2026-03-12 15:30 – Tool loop runtime wired with first live tool and Ollama fallback patch
+- Added the first live runtime tool `current_date_time`, wired it through the host-side tool executor, and covered the end-to-end tool loop path with focused executor and inference tests.
+- Hardened `Ollama` tool-call handling by preserving native `tool_calls` and applying a narrow compatibility patch for exact tool-call JSON payloads emitted in assistant content, so those payloads no longer persist into conversation history as final assistant text.
+- Fixed tool-output and date-time follow-up regressions by preserving plain string append-back payloads and making current-date tests and time-zone lookup behavior deterministic under test while staying dynamic at runtime.
+
+## 2026-03-12 00:17 – Provider-facing tool execution wired across LLM capabilities
+- Enabled provider-facing tool payload wiring for OpenAI-compatible, Anthropic, Ollama, and Apple Foundation inference paths, so `LlmInferenceRequest.tools` now reaches provider requests/transcripts when the selected model supports tools.
+- Fixed Ollama model-support caching so models that do not advertise `tools` no longer receive tool payloads after `/api/show` capability probing.
+- Updated focused provider tests and task acceptance to reflect the completed rollout boundary: provider-facing tool execution is in place, while real tool execution/runtime remains a follow-up.
+
+## 2026-03-11 23:40 – Prepared execution stream for tool and streaming events
+- Extended `InferenceEvent` beyond terminal results with response-scoped non-terminal event shapes for text deltas and tool calls, so upcoming tool loop and streaming work can stay on the same execution-event pipeline.
+- Added an in-memory `InferenceResponseEphemeralStateStore` and wired lifecycle consumption through raw `InferenceEvent`, giving response-scoped ephemeral state for future UI like `tool is being called` without persisting it into conversation history.
+- Simplified `InferenceRunner.run` to consume the execution stream directly, removed the now-unused terminal-result collector, and added focused tests for non-terminal event bridging and ephemeral-state cleanup on terminal events.
+
+## 2026-03-11 23:05 – Response lifecycle moved to event consumers
+- Moved terminal response side effects out of `InferenceRunner` into a dedicated `InferenceResponseLifecycleHandler`, so persistence, state updates, and realtime emission now live in an event-consumption layer instead of inside the runner.
+- Switched `LocalMessageFacet` to consume `AsyncStream<InferenceEvent>` directly and apply the current conversation lifecycle through the handler while keeping the facet as the orchestration entry point.
+- Updated focused local-message and inference tests to cover the new consumption path and preserve the existing completed/cancelled behavior.
+
+## 2026-03-11 22:45 – Inference result bridge for execution events
+- Added an explicit `InferenceEventResultCollector` bridge so `InferenceRunner.run` now collects the terminal `AsyncStream<InferenceEvent>` back into `LlmResponseResult` and reuses the existing response lifecycle with a small diff.
+- Added focused bridge coverage to confirm the current persistence/finalization path still works when driven through the new execution-event stream.
+- Added a local `tmp/` workspace folder to `.gitignore` for test logs and other throwaway artifacts created during local agent runs.
+
+## 2026-03-11 22:10 – Inference execution events baseline
+- Added a terminal `InferenceEvent` stream model to `InferenceRunner` so inference execution now emits `completed`, `failed`, and `cancelled` events before the later tool-loop and streaming work lands.
+- Moved the runner onto event consumption internally while preserving the existing response side effects, and fixed the new path so immediate cancellation still cancels the underlying inference task.
+- Switched thrown inference failures on the event path to structured `AppError`-backed payloads with preserved `error_type` details, then added focused tests for completed events, typed failures, and fast cancellation.
+
 ## 2026-03-11 02:42 – Apple tools wiring deferred until tool loop
 - Disabled Apple Foundation tool-definition injection in runtime transcripts and stateful sessions so Apple no longer advertises tools before tool-call responses are handled.
 - Updated Apple Foundation tests to reflect the current rollout boundary: runtime tool propagation exists, but provider-facing tool execution remains deferred with the other providers until the shared execution-event/tool-loop work lands.

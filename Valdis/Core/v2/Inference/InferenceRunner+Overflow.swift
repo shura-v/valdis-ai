@@ -2,65 +2,72 @@ import Foundation
 import Logging
 
 extension InferenceRunner {
-    func handleOverflow(
-        _ overflow: LlmOverflowError,
-        request: InferenceRequest,
-        responseId: UUID,
-        inferenceId: UUID
-    ) async {
-        guard await runtimeStore.matches(
-            conversationId: request.conversationId,
-            inferenceId: inferenceId
-        ) else {
-            return
-        }
-        _ = overflow
-        if request.session.provider?.kind == .apple,
-            let result = await handleAppleOverflow(
-                request: request,
-                responseId: responseId,
-                inferenceId: inferenceId
-            )
-        {
-            await handleResult(
-                result,
-                request: request,
-                responseId: responseId,
-                inferenceId: inferenceId
-            )
-            return
-        }
-
-        await runtimeStore.clear(
-            conversationId: request.conversationId,
-            inferenceId: inferenceId
-        )
-        await applyConversationState(
-            request.conversationId,
-            state: .error(.failed)
-        )
-        await eventEmitter.sendError(
-            msg: "Prompt token limit exceeded",
-            ws: nil,
-            conversationId: request.conversationId,
-            details: [
-                "conversation_id": request.conversationId.uuidString
-            ]
-        )
-        logger.error(
-            "Inference overflow",
-            metadata: [
-                "conversationId": .string(request.conversationId.uuidString),
-                "responseId": .string(responseId.uuidString)
-            ]
-        )
+    struct AppleOverflowRetryPlan: Sendable {
+        let latestUser: PromptChunk
+        let instructionsText: [String]
+        let transcriptHistory: [PromptChunk]
     }
 
-    func handleAppleOverflow(
+    func handleAppleOverflowEvents(
         request: InferenceRequest,
         responseId: UUID,
         inferenceId: UUID
-    ) async -> LlmResponseResult? {
+    ) async -> AsyncStream<InferenceEvent>? {
+        guard let plan = await prepareAppleOverflowRetryPlan(
+            request: request,
+            responseId: responseId,
+            inferenceId: inferenceId
+        ) else {
+            return nil
+        }
+
+        await runtimeStore.clearRuntime(conversationId: request.conversationId)
+        await runtimeStore.setActive(
+            conversationId: request.conversationId,
+            inferenceId: inferenceId
+        )
+
+        return try? await inferenceSessions.withActiveLlmSession(
+            capability: .llm
+        ) { session in
+            try await session.ensureStatefulSession(
+                conversationID: request.conversationId,
+                instructions: plan.instructionsText,
+                history: plan.transcriptHistory,
+                tools: request.tools
+            )
+            return InferenceRunner.makeToolLoopStream(
+                toolExecutor: self.toolExecutor,
+                clientToolExecutionBroker: self.clientToolExecutionBroker,
+                now: self.dateProvider.now,
+                request: request,
+                conversationId: request.conversationId,
+                responseId: responseId,
+                initialStep: {
+                    try await session.sendStatefulTurnEvents(
+                        conversationID: request.conversationId,
+                        responseID: responseId,
+                        userText: plan.latestUser.content,
+                        params: request.params
+                    )
+                },
+                continueStep: { rounds in
+                    try await session.continueStatefulTurnEventsAfterToolResults(
+                        conversationID: request.conversationId,
+                        responseID: responseId,
+                        params: request.params,
+                        rounds: rounds
+                    )
+                }
+            )
+        }
+    }
+
+    private func prepareAppleOverflowRetryPlan(
+        request: InferenceRequest,
+        responseId: UUID,
+        inferenceId: UUID
+    ) async -> AppleOverflowRetryPlan? {
         guard let provider = request.session.provider else { return nil }
         guard await runtimeStore.matches(
             conversationId: request.conversationId,
@@ -226,28 +233,11 @@ extension InferenceRunner {
             request: request
         )
 
-        await runtimeStore.clearRuntime(conversationId: request.conversationId)
-        await runtimeStore.setActive(
-            conversationId: request.conversationId,
-            inferenceId: inferenceId
+        return AppleOverflowRetryPlan(
+            latestUser: latestUser,
+            instructionsText: instructionsText,
+            transcriptHistory: transcriptHistory
         )
-
-        return try? await inferenceSessions.withActiveLlmSession(
-            capability: .llm
-        ) { session in
-            try await session.ensureStatefulSession(
-                conversationID: request.conversationId,
-                instructions: instructionsText,
-                history: transcriptHistory,
-                tools: request.tools
-            )
-            return try await session.sendStatefulTurn(
-                conversationID: request.conversationId,
-                responseID: responseId,
-                userText: latestUser.content,
-                params: request.params
-            )
-        }
     }
 
     private func makeStatefulTranscriptHistory(
