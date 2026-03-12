@@ -4,6 +4,7 @@ enum AppErrorCode: Equatable, Sendable {
     case network(Network)
     case realtime(Realtime)
     case auth(Auth)
+    case inference(Inference)
     case provider(Provider)
     case attachment(Attachment)
     case unknown
@@ -23,6 +24,10 @@ enum AppErrorCode: Equatable, Sendable {
 
     enum Auth: String, Sendable {
         case unauthorized
+    }
+
+    enum Inference: String, Sendable {
+        case toolLoopRequired = "tool_loop_required"
     }
 
     enum Provider: String, Sendable {
@@ -69,6 +74,9 @@ extension AppErrorCode {
         case "auth":
             guard let code = Auth(rawValue: rawCode) else { return nil }
             self = .auth(code)
+        case "inference":
+            guard let code = Inference(rawValue: rawCode) else { return nil }
+            self = .inference(code)
         case "provider":
             guard let code = Provider(rawValue: rawCode) else { return nil }
             self = .provider(code)
@@ -88,6 +96,8 @@ extension AppErrorCode {
             return "realtime.\(code.rawValue)"
         case .auth(let code):
             return "auth.\(code.rawValue)"
+        case .inference(let code):
+            return "inference.\(code.rawValue)"
         case .provider(let code):
             return "provider.\(code.rawValue)"
         case .attachment(let code):
@@ -115,6 +125,8 @@ extension AppErrorCode {
             return "Server refused the connection."
         case .auth(.unauthorized):
             return "You're not authorized."
+        case .inference(.toolLoopRequired):
+            return "This response requires a tool loop."
         case .provider(.misconfigured):
             return "Provider configuration is invalid."
         case .attachment(.maxCountExceeded):
@@ -150,6 +162,8 @@ extension AppErrorCode {
             return "Make sure your Mac is online, Valdis is running, and your server password matches, then retry."
         case .auth:
             return "Check your credentials and try again."
+        case .inference(.toolLoopRequired):
+            return "Disable tools for this request or finish the tool loop implementation and try again."
         case .provider:
             return "Review your provider settings and try again."
         case .attachment(.maxCountExceeded):

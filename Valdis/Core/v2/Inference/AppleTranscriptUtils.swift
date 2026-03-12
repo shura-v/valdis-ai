@@ -55,6 +55,87 @@ struct AppleTranscriptUtils {
         return pieces.joined(separator: "\n")
     }
 
+    func toolCalls(from transcript: Transcript) throws -> [ProviderToolCallPayload] {
+        var parsed: [ProviderToolCallPayload] = []
+
+        for entry in transcript {
+            guard case let .toolCalls(toolCalls) = entry else {
+                continue
+            }
+
+            for toolCall in toolCalls {
+                parsed.append(
+                    ProviderToolCallPayload(
+                        id: toolCall.id,
+                        toolName: toolCall.toolName,
+                        arguments: try ProviderToolCallParser.decodeArguments(
+                            toolCall.arguments.jsonString,
+                            provider: "apple_foundation_models",
+                            toolName: toolCall.toolName,
+                            toolCallID: toolCall.id
+                        )
+                    )
+                )
+            }
+        }
+
+        return parsed
+    }
+
+    func latestUnresolvedToolCalls(from transcript: Transcript) throws -> [ProviderToolCallPayload] {
+        var trailingOutputs: Set<String> = []
+
+        for entry in transcript.reversed() {
+            switch entry {
+            case let .toolOutput(toolOutput):
+                trailingOutputs.insert(toolOutput.id)
+
+            case let .toolCalls(toolCalls):
+                let unresolved = try toolCalls.compactMap { toolCall -> ProviderToolCallPayload? in
+                    guard trailingOutputs.contains(toolCall.id) == false else {
+                        return nil
+                    }
+                    return ProviderToolCallPayload(
+                        id: toolCall.id,
+                        toolName: toolCall.toolName,
+                        arguments: try ProviderToolCallParser.decodeArguments(
+                            toolCall.arguments.jsonString,
+                            provider: "apple_foundation_models",
+                            toolName: toolCall.toolName,
+                            toolCallID: toolCall.id
+                        )
+                    )
+                }
+                return unresolved
+
+            case .instructions, .prompt, .response:
+                if trailingOutputs.isEmpty == false {
+                    continue
+                }
+                return []
+
+            @unknown default:
+                return []
+            }
+        }
+
+        return []
+    }
+
+    func toolOutputs(from transcript: Transcript) -> [ProviderToolOutputPayload] {
+        transcript.compactMap { entry in
+            guard case let .toolOutput(toolOutput) = entry else {
+                return nil
+            }
+
+            return ProviderToolOutputPayload(
+                id: toolOutput.id,
+                toolName: toolOutput.toolName,
+                content: segmentsText(toolOutput.segments)
+            )
+        }
+    }
+
     func transcript(
         systemPrompts: [PromptChunk],
         history: [PromptChunk],

@@ -208,7 +208,7 @@ extension InferenceRunner {
             defer { pair.continuation.finish() }
 
             do {
-                let result = try await self.runMode(
+                let events = try await self.runMode(
                     mode: context.promptAssemblyMode,
                     request: request,
                     requestId: context.requestId,
@@ -217,26 +217,49 @@ extension InferenceRunner {
                     inferenceId: context.inferenceId,
                     currentState: context.currentState
                 )
+                var didFinishTerminal = false
+                for await event in events {
+                    guard await self.runtimeStore.matches(
+                        conversationId: request.conversationId,
+                        inferenceId: context.inferenceId
+                    ) else {
+                        return
+                    }
 
-                guard await self.runtimeStore.matches(
-                    conversationId: request.conversationId,
-                    inferenceId: context.inferenceId
-                ) else {
-                    return
+                    if request.session.provider?.kind == .apple,
+                       case let .failed(failed) = event,
+                       failed.error.details["app_error_code"] == AppError.from(LlmOverflowError.contextWindowExceeded).code.stableCode {
+                        if let result = await self.handleAppleOverflow(
+                            request: request,
+                            responseId: context.responseId,
+                            inferenceId: context.inferenceId
+                        ) {
+                            await self.runtimeStore.clear(
+                                conversationId: request.conversationId,
+                                inferenceId: context.inferenceId
+                            )
+                            pair.continuation.yield(InferenceEvent(result: result))
+                            return
+                        }
+                    }
+
+                    if event.isTerminal && didFinishTerminal == false {
+                        didFinishTerminal = true
+                        await self.runtimeStore.clear(
+                            conversationId: request.conversationId,
+                            inferenceId: context.inferenceId
+                        )
+                        self.logger.debug(
+                            "Inference run finished",
+                            metadata: [
+                                "conversationId": .string(request.conversationId.uuidString),
+                                "responseId": .string(context.responseId.uuidString),
+                            ]
+                        )
+                    }
+
+                    pair.continuation.yield(event)
                 }
-
-                await self.runtimeStore.clear(
-                    conversationId: request.conversationId,
-                    inferenceId: context.inferenceId
-                )
-                self.logger.debug(
-                    "Inference run finished",
-                    metadata: [
-                        "conversationId": .string(request.conversationId.uuidString),
-                        "responseId": .string(context.responseId.uuidString),
-                    ]
-                )
-                pair.continuation.yield(InferenceEvent(result: result))
             } catch let overflow as LlmOverflowError {
                 guard await self.runtimeStore.matches(
                     conversationId: request.conversationId,
@@ -370,7 +393,7 @@ extension InferenceRunner {
     }
 
     func inferenceAppError(from error: Error) -> AppError {
-        if let appError = LlmImageInputAppErrorMapper.appError(from: error) {
+        if let appError = LlmCapabilityAppErrorMapper.appError(from: error) {
             return appError
         }
 
@@ -489,7 +512,7 @@ extension InferenceRunner {
         responseId: UUID,
         inferenceId: UUID,
         currentState: SessionState
-        ) async throws -> LlmResponseResult {
+        ) async throws -> AsyncStream<InferenceEvent> {
         switch mode {
         case .stateless:
             return try await runStateless(

@@ -8,6 +8,12 @@ private typealias MetadataValue = Logger.MetadataValue
 /// Translates provider-level requests into REST calls and returns completed
 /// response payloads without exposing streaming events upstream.
 final actor OllamaLlmCapability: LlmCapability {
+    private enum EventTaskRegistration {
+        case started
+        case cancelledBeforeStart
+        case duplicateInFlight
+    }
+
     struct NetworkClient: Sendable {
         var data: @Sendable (_ request: URLRequest) async throws -> (Data, URLResponse)
         var stream: @Sendable (_ request: URLRequest) async throws -> (AsyncThrowingStream<Data, Error>, URLResponse)
@@ -132,6 +138,7 @@ final actor OllamaLlmCapability: LlmCapability {
 
     private var conversationSequences: [UUID: Int] = [:]
     private var responseTasks: [UUID: Task<LlmResponseResult, Never>] = [:]
+    private var responseEventTasks: [UUID: Task<Void, Never>] = [:]
     private var pendingCancellations: Set<UUID> = []
     private var modelSupportCache: [String: LlmModelSupportSnapshot] = [:]
 
@@ -166,6 +173,10 @@ final actor OllamaLlmCapability: LlmCapability {
 
     nonisolated func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
         try await performCreateResponse(request)
+    }
+
+    nonisolated func createResponseEvents(_ request: LlmInferenceRequest) async throws -> AsyncStream<InferenceEvent> {
+        try await performCreateResponseEvents(request)
     }
 
     nonisolated func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {
@@ -396,7 +407,7 @@ private extension OllamaLlmCapability {
                 return .failed(failure)
             }
 
-            let responseTextProvider: LlmResponseEventStreamBuilder.ResponseTextProvider = { request, promptEnvelope in
+            let providerStepProvider: LlmResponseEventStreamBuilder.ProviderStepProvider = { request, promptEnvelope in
                 do {
                     let imageBase64ByAttachmentID = try await self.imageBase64ByAttachmentID(
                         for: promptEnvelope.history,
@@ -489,23 +500,12 @@ private extension OllamaLlmCapability {
                         idProvider: uuidProvider,
                         storageAttachments: storageAttachments
                     )
-                    let content = decoded.message.content.trimmingCharacters(in: .whitespacesAndNewlines)
-                    guard content.isEmpty == false || outputAttachmentIDs.isEmpty == false else {
-                        throw ProviderError.operationFailed(
-                            "Assistant returned empty content. Try increasing Max Response Tokens in Settings."
-                        )
-                    }
-                    let tokenCount = decoded.evalCount ?? 0
-                    logger.info(
-                        "Completion finished",
-                        metadata: requestContext.metadata([
-                            "tokenCount": MetadataValue.stringConvertible(tokenCount),
-                            "outputImageCount": MetadataValue.stringConvertible(outputAttachmentIDs.count)
-                        ])
-                    )
-                    return LlmResponseEventStreamBuilder.ResponsePayload(
-                        text: content,
-                        attachmentIDs: outputAttachmentIDs
+                    return await self.providerStepResults(
+                        from: decoded,
+                        outputAttachmentIDs: outputAttachmentIDs,
+                        request: request,
+                        errorDetails: errorDetails,
+                        logger: logger
                     )
                 } catch {
                     if error is CancellationError {
@@ -516,14 +516,14 @@ private extension OllamaLlmCapability {
             }
 
             let streamErrorPayloadProvider: LlmResponseEventStreamBuilder.ErrorPayloadProvider = { error in
-                LlmImageInputAppErrorMapper.realtimePayload(for: error, fallbackDetails: errorDetails)
+                LlmCapabilityAppErrorMapper.realtimePayload(for: error, fallbackDetails: errorDetails)
             }
 
             let builder = LlmResponseEventStreamBuilder(
                 dateProvider: dateProvider,
                 uuidProvider: uuidProvider,
                 nextSequence: nextSequence,
-                responseTextProvider: responseTextProvider,
+                providerStepProvider: providerStepProvider,
                 errorPayloadProvider: streamErrorPayloadProvider
             )
             let events = builder.streamResponseEvents(
@@ -565,6 +565,204 @@ private extension OllamaLlmCapability {
             )
             return .failed(payload)
         }
+    }
+
+    func performCreateResponseEvents(_ request: LlmInferenceRequest) async throws -> AsyncStream<InferenceEvent> {
+        try Task.checkCancellation()
+
+        guard let promptEnvelope = request.promptEnvelope else {
+            throw ProviderError.operationFailed("Prompt envelope missing")
+        }
+        let supportSnapshot = modelSupportCache[request.modelID] ?? .unknown
+        let requestContext = LogMetadataContext(
+            snapshot: snapshot,
+            conversationID: request.conversationID,
+            responseID: request.responseID
+        )
+        var startMetadata: Logger.Metadata = [
+            "model": MetadataValue.string(request.modelID),
+            "historyCount": MetadataValue.stringConvertible(request.history.count),
+            "modelSupportImage": MetadataValue.string(supportSnapshot.image.rawValue),
+            "modelSupportTools": MetadataValue.string(supportSnapshot.tools.rawValue)
+        ]
+        startMetadata["systemPromptCount"] = MetadataValue.stringConvertible(promptEnvelope.systemPrompts.count)
+        startMetadata["historyCount"] = MetadataValue.stringConvertible(promptEnvelope.history.count)
+        if let numKeep = promptEnvelope.numKeepTokens {
+            startMetadata["numKeepTokens"] = MetadataValue.stringConvertible(numKeep)
+        }
+        logger.info("Starting completion", metadata: requestContext.metadata(startMetadata))
+
+        let runtimeTools: [ChatRequest.Tool]? = supportSnapshot.tools == .unsupported
+            ? nil
+            : Self.ollamaTools(from: request.tools)
+        let nextSequence: @Sendable (UUID) async -> Int = { [self] conversationID in
+            await self.nextSequence(for: conversationID)
+        }
+        let errorDetails = [
+            "providerKind": snapshot.kind.rawValue,
+            "connectionType": snapshot.connectionType.rawValue
+        ]
+
+        let providerStepProvider: LlmResponseEventStreamBuilder.ProviderStepProvider = { request, promptEnvelope in
+            do {
+                let imageBase64ByAttachmentID = try await self.imageBase64ByAttachmentID(
+                    for: promptEnvelope.history,
+                    requestContext: requestContext
+                )
+                let messages = self.promptBuilder.makeMessages(
+                    envelope: promptEnvelope,
+                    imageBase64ByAttachmentID: imageBase64ByAttachmentID
+                )
+                guard messages.isEmpty == false else {
+                    throw ProviderError.operationFailed("Empty chat payload")
+                }
+
+                let maxOutputTokens = self.maxOutputTokens(from: request.params)
+                let temperature = self.temperature(from: request.params)
+                let chatOptions = Self.makeChatOptions(
+                    numKeepTokens: promptEnvelope.numKeepTokens,
+                    maxOutputTokens: maxOutputTokens,
+                    temperature: temperature
+                )
+                let chatPayload = ChatRequest(
+                    model: request.modelID,
+                    messages: messages,
+                    tools: runtimeTools,
+                    stream: false,
+                    options: chatOptions,
+                    think: false
+                )
+
+                let encoder = JSONEncoder()
+                let body = try encoder.encode(chatPayload)
+
+                guard let chatRequest = Self.makeRequest(
+                    baseURL: self.snapshot.baseURL,
+                    path: "/api/chat",
+                    method: "POST",
+                    body: body,
+                    timeout: 600,
+                    authKind: self.snapshot.authKind,
+                    credentials: self.snapshot.authCredentials,
+                    keychain: self.keychain
+                ) else {
+                    throw URLError(.badURL)
+                }
+
+                let (data, response) = try await self.networkClient.data(chatRequest)
+                guard let http = response as? HTTPURLResponse else {
+                    throw URLError(.badServerResponse)
+                }
+                guard (200..<300).contains(http.statusCode) else {
+                    let bodyText = String(data: data, encoding: .utf8)?
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                    let message = bodyText?.isEmpty == false ? bodyText! : "HTTP \(http.statusCode)"
+                    throw ProviderError.operationFailed(message)
+                }
+
+                let decoded = try JSONDecoder().decode(OllamaChatResponse.self, from: data)
+                let outputAttachmentIDs = try await Self.persistOutputImages(
+                    decoded.message.images,
+                    conversationID: request.conversationID,
+                    createdAt: self.dateProvider(),
+                    idProvider: self.uuidProvider,
+                    storageAttachments: self.storageAttachments
+                )
+                return await self.providerStepResults(
+                    from: decoded,
+                    outputAttachmentIDs: outputAttachmentIDs,
+                    request: request,
+                    errorDetails: errorDetails,
+                    logger: self.logger
+                )
+            } catch {
+                if error is CancellationError {
+                    throw error
+                }
+                throw error
+            }
+        }
+        let streamErrorPayloadProvider: LlmResponseEventStreamBuilder.ErrorPayloadProvider = { error in
+            LlmCapabilityAppErrorMapper.realtimePayload(for: error, fallbackDetails: errorDetails)
+        }
+        let stream = AsyncStream<InferenceEvent> { continuation in
+            let startSignal = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
+            let task = Task<Void, Never> {
+                var iterator = startSignal.stream.makeAsyncIterator()
+                guard await iterator.next() != nil else {
+                    return
+                }
+                try? Task.checkCancellation()
+
+                let builder = LlmResponseEventStreamBuilder(
+                    dateProvider: self.dateProvider,
+                    uuidProvider: self.uuidProvider,
+                    nextSequence: nextSequence,
+                    providerStepProvider: providerStepProvider,
+                    errorPayloadProvider: streamErrorPayloadProvider
+                )
+                let built = builder.streamResponseEvents(request: request, promptEnvelope: promptEnvelope)
+                for await event in built {
+                    continuation.yield(event)
+                }
+                continuation.finish()
+                self.clearEventTask(for: request.responseID)
+            }
+
+            continuation.onTermination = { _ in
+                startSignal.continuation.finish()
+                task.cancel()
+                Task<Void, Never> {
+                    await self.clearEventTask(for: request.responseID)
+                }
+            }
+
+            Task<Void, Never> {
+                let registration = await self.registerEventTask(task, for: request.responseID)
+                switch registration {
+                case .started:
+                    startSignal.continuation.yield(())
+                    startSignal.continuation.finish()
+                case .cancelledBeforeStart:
+                    startSignal.continuation.finish()
+                    task.cancel()
+                    continuation.yield(
+                        .cancelled(
+                            ConversationResponseCancelledEvent(
+                                conversationID: request.conversationID,
+                                responseID: request.responseID,
+                                updatedAt: self.dateProvider()
+                            )
+                        )
+                    )
+                    continuation.finish()
+                case .duplicateInFlight:
+                    startSignal.continuation.finish()
+                    task.cancel()
+                    let payload = RealtimeErrorPayload(
+                        message: AppError.from(
+                            ProviderError.operationFailed("Response already in flight for \(request.responseID)")
+                        ).userFacingMessage,
+                        details: [
+                            "providerKind": self.snapshot.kind.rawValue,
+                            "connectionType": self.snapshot.connectionType.rawValue
+                        ]
+                    )
+                    continuation.yield(
+                        .failed(
+                            ConversationResponseFailedEvent(
+                                conversationID: request.conversationID,
+                                responseID: request.responseID,
+                                error: payload,
+                                updatedAt: self.dateProvider()
+                            )
+                        )
+                    )
+                    continuation.finish()
+                }
+            }
+        }
+        return stream
     }
 
     private func imageBase64ByAttachmentID(
@@ -741,13 +939,108 @@ extension OllamaLlmCapability: SummarizingLlmCapability {
     }
 }
 
+extension OllamaLlmCapability {
+    func providerStepResults(
+        from response: OllamaChatResponse,
+        outputAttachmentIDs: [UUID],
+        request: LlmInferenceRequest,
+        errorDetails: [String: String],
+        logger: Logger
+    ) async -> AsyncStream<LlmResponseEventStreamBuilder.ProviderStepResult> {
+        let content = response.message.content.trimmingCharacters(in: .whitespacesAndNewlines)
+        let parsedToolCalls = toolCalls(from: response)
+
+        logger.info(
+            "Completion finished",
+            metadata: LogMetadataContext(
+                snapshot: snapshot,
+                conversationID: request.conversationID,
+                responseID: request.responseID
+            ).metadata([
+                "tokenCount": MetadataValue.stringConvertible(response.evalCount ?? 0),
+                "outputImageCount": MetadataValue.stringConvertible(outputAttachmentIDs.count),
+                "toolCallCount": MetadataValue.stringConvertible(parsedToolCalls.count)
+            ])
+        )
+
+        if parsedToolCalls.isEmpty == false {
+            return ProviderToolCallEventBridge.stream(
+                leadingText: content,
+                toolCalls: parsedToolCalls,
+                uuidProvider: uuidProvider,
+                failurePayload: ProviderToolCallEventBridge.unavailableFailurePayload(
+                    provider: "ollama",
+                    toolCalls: parsedToolCalls,
+                    fallbackDetails: errorDetails
+                )
+            )
+        }
+
+        guard content.isEmpty == false || outputAttachmentIDs.isEmpty == false else {
+            return AsyncStream { continuation in
+                continuation.yield(
+                    .failed(
+                        RealtimeErrorPayload(
+                            message: "Assistant returned empty content. Try increasing Max Response Tokens in Settings.",
+                            details: errorDetails
+                        )
+                    )
+                )
+                continuation.finish()
+            }
+        }
+
+        return AsyncStream { continuation in
+            continuation.yield(
+                .completed(
+                    .init(
+                        text: content,
+                        attachmentIDs: outputAttachmentIDs
+                    )
+                )
+            )
+            continuation.finish()
+        }
+    }
+
+    func toolCalls(from response: OllamaChatResponse) -> [ProviderToolCallPayload] {
+        response.message.toolCalls.enumerated().map { index, toolCall in
+            ProviderToolCallPayload(
+                id: "ollama-tool-call-\(index)",
+                toolName: toolCall.function.name,
+                arguments: toolCall.function.arguments
+            )
+        }
+    }
+}
+
 private extension OllamaLlmCapability {
     func cancel(taskFor responseID: UUID) async {
         if let task = responseTasks[responseID] {
             task.cancel()
+            responseEventTasks[responseID]?.cancel()
         } else {
-            pendingCancellations.insert(responseID)
+            if let eventTask = responseEventTasks[responseID] {
+                eventTask.cancel()
+            } else {
+                pendingCancellations.insert(responseID)
+            }
         }
+    }
+
+    private func registerEventTask(_ task: Task<Void, Never>, for responseID: UUID) async -> EventTaskRegistration {
+        if pendingCancellations.remove(responseID) != nil {
+            return .cancelledBeforeStart
+        }
+        if responseTasks[responseID] != nil || responseEventTasks[responseID] != nil {
+            return .duplicateInFlight
+        }
+        responseEventTasks[responseID] = task
+        return .started
+    }
+
+    func clearEventTask(for responseID: UUID) {
+        responseEventTasks.removeValue(forKey: responseID)
     }
 
     func nextSequence(for conversationID: UUID) -> Int {

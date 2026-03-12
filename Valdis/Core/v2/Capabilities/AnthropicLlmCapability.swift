@@ -6,6 +6,12 @@ private typealias MetadataValue = Logger.MetadataValue
 
 /// Stateless LLM capability for Anthropic Claude via SwiftAnthropic SDK.
 final actor AnthropicLlmCapability: LlmCapability {
+    private enum EventTaskRegistration {
+        case started
+        case cancelledBeforeStart
+        case duplicateInFlight
+    }
+
     private struct LogMetadataContext: Sendable {
         let snapshot: ProviderSnapshot
         let conversationID: UUID?
@@ -49,6 +55,7 @@ final actor AnthropicLlmCapability: LlmCapability {
 
     private var conversationSequences: [UUID: Int] = [:]
     private var responseTasks: [UUID: Task<LlmResponseResult, Never>] = [:]
+    private var responseEventTasks: [UUID: Task<Void, Never>] = [:]
     private var pendingCancellations: Set<UUID> = []
     private var modelSupportCache: [String: LlmModelSupportSnapshot] = [:]
 
@@ -77,6 +84,10 @@ final actor AnthropicLlmCapability: LlmCapability {
 
     nonisolated func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
         try await performCreateResponse(request)
+    }
+
+    nonisolated func createResponseEvents(_ request: LlmInferenceRequest) async throws -> AsyncStream<InferenceEvent> {
+        try await performCreateResponseEvents(request)
     }
 
     nonisolated func resumeResponse(_ request: LlmResponseResumeRequest) async throws -> LlmResponseResult {
@@ -182,25 +193,30 @@ private extension AnthropicLlmCapability {
                 return .failed(failure)
             }
 
-            let responseTextProvider: LlmResponseEventStreamBuilder.ResponseTextProvider = { request, promptEnvelope in
-                let text = try await self.makeCompletionText(
+            let providerStepProvider: LlmResponseEventStreamBuilder.ProviderStepProvider = { request, promptEnvelope in
+                let response = try await self.fetchMessageResponse(
                     request: request,
                     promptEnvelope: promptEnvelope,
                     promptBuilder: promptBuilder,
                     logger: logger
                 )
-                return LlmResponseEventStreamBuilder.ResponsePayload(text: text)
+                return await self.providerStepResults(
+                    from: response,
+                    request: request,
+                    errorDetails: errorDetails,
+                    logger: logger
+                )
             }
 
             let streamErrorPayloadProvider: LlmResponseEventStreamBuilder.ErrorPayloadProvider = { error in
-                LlmImageInputAppErrorMapper.realtimePayload(for: error, fallbackDetails: errorDetails)
+                LlmCapabilityAppErrorMapper.realtimePayload(for: error, fallbackDetails: errorDetails)
             }
 
             let builder = LlmResponseEventStreamBuilder(
                 dateProvider: dateProvider,
                 uuidProvider: uuidProvider,
                 nextSequence: nextSequence,
-                responseTextProvider: responseTextProvider,
+                providerStepProvider: providerStepProvider,
                 errorPayloadProvider: streamErrorPayloadProvider
             )
             let events = builder.streamResponseEvents(
@@ -253,12 +269,125 @@ private extension AnthropicLlmCapability {
         }
     }
 
-    func makeCompletionText(
+    func performCreateResponseEvents(_ request: LlmInferenceRequest) async throws -> AsyncStream<InferenceEvent> {
+        try Task.checkCancellation()
+        guard let promptEnvelope = request.promptEnvelope else {
+            throw ProviderError.operationFailed("Prompt envelope missing")
+        }
+
+        let errorDetails = [
+            "providerKind": snapshot.kind.rawValue,
+            "connectionType": snapshot.connectionType.rawValue
+        ]
+        let nextSequence: @Sendable (UUID) async -> Int = { [self] conversationID in
+            await self.nextSequence(for: conversationID)
+        }
+        let providerStepProvider: LlmResponseEventStreamBuilder.ProviderStepProvider = { request, promptEnvelope in
+            let response = try await self.fetchMessageResponse(
+                request: request,
+                promptEnvelope: promptEnvelope,
+                promptBuilder: self.promptBuilder,
+                logger: self.logger
+            )
+            return await self.providerStepResults(
+                from: response,
+                request: request,
+                errorDetails: errorDetails,
+                logger: self.logger
+            )
+        }
+        let streamErrorPayloadProvider: LlmResponseEventStreamBuilder.ErrorPayloadProvider = { error in
+            LlmCapabilityAppErrorMapper.realtimePayload(for: error, fallbackDetails: errorDetails)
+        }
+        let stream = AsyncStream<InferenceEvent> { continuation in
+            let startSignal = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
+            let task = Task<Void, Never> {
+                var iterator = startSignal.stream.makeAsyncIterator()
+                guard await iterator.next() != nil else {
+                    return
+                }
+                try? Task.checkCancellation()
+
+                let builder = LlmResponseEventStreamBuilder(
+                    dateProvider: self.dateProvider,
+                    uuidProvider: self.uuidProvider,
+                    nextSequence: nextSequence,
+                    providerStepProvider: providerStepProvider,
+                    errorPayloadProvider: streamErrorPayloadProvider
+                )
+                let built = builder.streamResponseEvents(
+                    request: request,
+                    promptEnvelope: promptEnvelope
+                )
+                for await event in built {
+                    continuation.yield(event)
+                }
+                continuation.finish()
+                self.clearEventTask(for: request.responseID)
+            }
+
+            continuation.onTermination = { _ in
+                startSignal.continuation.finish()
+                task.cancel()
+                Task<Void, Never> {
+                    await self.clearEventTask(for: request.responseID)
+                }
+            }
+
+            Task<Void, Never> {
+                let registration = await self.registerEventTask(task, for: request.responseID)
+                switch registration {
+                case .started:
+                    startSignal.continuation.yield(())
+                    startSignal.continuation.finish()
+                case .cancelledBeforeStart:
+                    startSignal.continuation.finish()
+                    task.cancel()
+                    continuation.yield(
+                        .cancelled(
+                            ConversationResponseCancelledEvent(
+                                conversationID: request.conversationID,
+                                responseID: request.responseID,
+                                updatedAt: self.dateProvider()
+                            )
+                        )
+                    )
+                    continuation.finish()
+                case .duplicateInFlight:
+                    startSignal.continuation.finish()
+                    task.cancel()
+                    let payload = RealtimeErrorPayload(
+                        message: AppError.from(
+                            ProviderError.operationFailed("Response already in flight for \(request.responseID)")
+                        ).userFacingMessage,
+                        details: [
+                            "providerKind": self.snapshot.kind.rawValue,
+                            "connectionType": self.snapshot.connectionType.rawValue
+                        ]
+                    )
+                    continuation.yield(
+                        .failed(
+                            ConversationResponseFailedEvent(
+                                conversationID: request.conversationID,
+                                responseID: request.responseID,
+                                error: payload,
+                                updatedAt: self.dateProvider()
+                            )
+                        )
+                    )
+                    continuation.finish()
+                }
+            }
+        }
+        return stream
+    }
+
+    func fetchMessageResponse(
         request: LlmInferenceRequest,
         promptEnvelope: PromptEnvelope,
         promptBuilder: AnthropicPromptBuilder,
         logger: Logger
-    ) async throws -> String {
+    ) async throws -> MessageResponse {
         try Task.checkCancellation()
 
         let maxTokens = sanitizedMaxTokens(from: request.params)
@@ -313,23 +442,7 @@ private extension AnthropicLlmCapability {
             throw ProviderError.operationFailed(message)
         }
 
-        let answer = extractText(from: response).trimmingCharacters(in: .whitespacesAndNewlines)
-        logger.info(
-            "Completion finished",
-            metadata: LogMetadataContext(
-                snapshot: snapshot,
-                conversationID: request.conversationID,
-                responseID: request.responseID
-            ).metadata([
-                "outputTokens": MetadataValue.stringConvertible(response.usage.outputTokens),
-                "inputTokens": MetadataValue.stringConvertible(response.usage.inputTokens ?? 0)
-            ])
-        )
-
-        guard answer.isEmpty == false else {
-            throw ProviderError.operationFailed("Assistant returned empty content. Try increasing Max Response Tokens in Settings.")
-        }
-        return answer
+        return response
     }
 
     func extractText(from response: MessageResponse) -> String {
@@ -345,9 +458,29 @@ private extension AnthropicLlmCapability {
     func cancel(taskFor responseID: UUID) async {
         if let task = responseTasks[responseID] {
             task.cancel()
+            responseEventTasks[responseID]?.cancel()
         } else {
-            pendingCancellations.insert(responseID)
+            if let eventTask = responseEventTasks[responseID] {
+                eventTask.cancel()
+            } else {
+                pendingCancellations.insert(responseID)
+            }
         }
+    }
+
+    private func registerEventTask(_ task: Task<Void, Never>, for responseID: UUID) async -> EventTaskRegistration {
+        if pendingCancellations.remove(responseID) != nil {
+            return .cancelledBeforeStart
+        }
+        if responseTasks[responseID] != nil || responseEventTasks[responseID] != nil {
+            return .duplicateInFlight
+        }
+        responseEventTasks[responseID] = task
+        return .started
+    }
+
+    func clearEventTask(for responseID: UUID) {
+        responseEventTasks.removeValue(forKey: responseID)
     }
 
     func nextSequence(for conversationID: UUID) -> Int {
@@ -357,7 +490,99 @@ private extension AnthropicLlmCapability {
     }
 }
 
+extension AnthropicLlmCapability {
+    func providerStepResults(
+        from response: MessageResponse,
+        request: LlmInferenceRequest,
+        errorDetails: [String: String],
+        logger: Logger
+    ) async -> AsyncStream<LlmResponseEventStreamBuilder.ProviderStepResult> {
+        let answer = extractText(from: response).trimmingCharacters(in: .whitespacesAndNewlines)
+        let parsedToolCalls = toolCalls(from: response)
+
+        logger.info(
+            "Completion finished",
+            metadata: LogMetadataContext(
+                snapshot: snapshot,
+                conversationID: request.conversationID,
+                responseID: request.responseID
+            ).metadata([
+                "outputTokens": MetadataValue.stringConvertible(response.usage.outputTokens),
+                "inputTokens": MetadataValue.stringConvertible(response.usage.inputTokens ?? 0),
+                "toolCallCount": MetadataValue.stringConvertible(parsedToolCalls.count)
+            ])
+        )
+
+        if parsedToolCalls.isEmpty == false {
+            return ProviderToolCallEventBridge.stream(
+                leadingText: answer,
+                toolCalls: parsedToolCalls,
+                uuidProvider: uuidProvider,
+                failurePayload: ProviderToolCallEventBridge.unavailableFailurePayload(
+                    provider: "anthropic",
+                    toolCalls: parsedToolCalls,
+                    fallbackDetails: errorDetails
+                )
+            )
+        }
+
+        if answer.isEmpty {
+            return AsyncStream { continuation in
+                continuation.yield(
+                    .failed(
+                        RealtimeErrorPayload(
+                            message: "Assistant returned empty content. Try increasing Max Response Tokens in Settings.",
+                            details: errorDetails
+                        )
+                    )
+                )
+                continuation.finish()
+            }
+        }
+
+        return AsyncStream { continuation in
+            continuation.yield(.completed(.init(text: answer)))
+            continuation.finish()
+        }
+    }
+
+    func toolCalls(from response: MessageResponse) -> [ProviderToolCallPayload] {
+        response.content.compactMap { content in
+            guard case let .toolUse(toolUse) = content else {
+                return nil
+            }
+
+            return ProviderToolCallPayload(
+                id: toolUse.id,
+                toolName: toolUse.name,
+                arguments: .object(
+                    toolUse.input.mapValues(Self.jsonValue(from:))
+                )
+            )
+        }
+    }
+}
+
 private extension AnthropicLlmCapability {
+    static func jsonValue(from value: MessageResponse.Content.DynamicContent) -> JSONValue {
+        switch value {
+        case let .string(string):
+            return .string(string)
+        case let .integer(integer):
+            return .number(Double(integer))
+        case let .double(double):
+            return .number(double)
+        case let .dictionary(dictionary):
+            return .object(dictionary.mapValues(jsonValue(from:)))
+        case let .array(array):
+            return .array(array.map(jsonValue(from:)))
+        case let .bool(bool):
+            return .bool(bool)
+        case .null:
+            return .null
+        }
+    }
+
     func makeService() throws -> AnthropicService {
         let resolvedAuth = try snapshot.authCredentials.resolved(using: keychain)
         guard case let .bearer(token) = resolvedAuth else {

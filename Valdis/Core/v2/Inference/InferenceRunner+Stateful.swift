@@ -19,7 +19,7 @@ extension InferenceRunner {
         responseId: UUID,
         inferenceId: UUID,
         currentState: SessionState
-    ) async throws -> LlmResponseResult {
+    ) async throws -> AsyncStream<InferenceEvent> {
         let statefulPrompt = await statefulPromptAssembler.assembleStatefulPrompt(
             for: request,
             mode: request.promptMode,
@@ -54,7 +54,10 @@ extension InferenceRunner {
             inferenceId: inferenceId,
             currentState: currentState
         ) {
-            return proactiveResult
+            return AsyncStream { continuation in
+                continuation.yield(InferenceEvent(result: proactiveResult))
+                continuation.finish()
+            }
         }
 
         if let summary = statefulPrompt.summary {
@@ -118,7 +121,7 @@ extension InferenceRunner {
                     "promptBytes": .stringConvertible(statefulPrompt.userText.utf8.count)
                 ]
             )
-            return try await session.sendStatefulTurn(
+            return try await session.sendStatefulTurnEvents(
                 conversationID: request.conversationId,
                 responseID: responseId,
                 userText: statefulPrompt.userText,
