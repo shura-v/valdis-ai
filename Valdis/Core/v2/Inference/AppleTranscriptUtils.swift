@@ -48,6 +48,8 @@ struct AppleTranscriptUtils {
             switch segment {
             case .text(let textSegment):
                 return textSegment.content
+            case .structure(let structuredSegment):
+                return structuredSegment.content.jsonString
             default:
                 return nil
             }
@@ -145,9 +147,10 @@ struct AppleTranscriptUtils {
                 id: toolCall.id,
                 toolName: toolCall.toolName,
                 segments: [
-                    .text(
-                        Transcript.TextSegment(
-                            content: try ToolExecutionOutputEncoder.string(from: result.output)
+                    .structure(
+                        Transcript.StructuredSegment(
+                            source: toolCall.toolName,
+                            content: try ToolExecutionOutputEncoder.generatedContent(from: result.output)
                         )
                     )
                 ]

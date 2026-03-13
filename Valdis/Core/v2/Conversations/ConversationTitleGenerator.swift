@@ -242,7 +242,8 @@ private extension ConversationTitleGenerator {
             params: baseRequest.params,
             history: history,
             promptEnvelope: envelope,
-            promptMode: .title
+            promptMode: .title,
+            clientTools: baseRequest.clientTools
         )
 
         let command = InferenceCommand(

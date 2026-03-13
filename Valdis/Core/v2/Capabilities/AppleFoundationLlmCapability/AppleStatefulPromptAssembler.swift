@@ -112,9 +112,11 @@ struct AppleStatefulPromptAssembler: StatefulPromptAssembling {
 @available(iOS 26, macOS 26, *)
 final class AppleStatefulSessionBox: StatefulSession, @unchecked Sendable {
     let session: LanguageModelSession
+    let tools: [any Tool]
 
-    init(_ session: LanguageModelSession) {
+    init(_ session: LanguageModelSession, tools: [any Tool] = []) {
         self.session = session
+        self.tools = tools
     }
 }
 

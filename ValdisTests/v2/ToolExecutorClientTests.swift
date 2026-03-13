@@ -70,6 +70,48 @@ final class ToolExecutorClientTests: XCTestCase {
         )
     }
 
+    func testLiveExecutesLocationTool() async {
+        let request = ToolExecutionRequest(
+            toolCallID: UUID(uuidString: "00000000-0000-0000-0000-000000000046")!,
+            toolName: "location",
+            arguments: .object([:])
+        )
+
+        let result = await ToolExecutorClient.live().execute(request)
+
+        guard case let .success(output) = result else {
+            return XCTFail("Expected location to succeed")
+        }
+
+        XCTAssertEqual(
+            output,
+            ToolExecutionResult(
+                toolCallID: request.toolCallID,
+                toolName: request.toolName,
+                output: .string("New York, Central Park")
+            )
+        )
+    }
+
+    func testLiveFailsOnUnexpectedLocationArguments() async {
+        let request = ToolExecutionRequest(
+            toolCallID: UUID(uuidString: "00000000-0000-0000-0000-000000000047")!,
+            toolName: "location",
+            arguments: .object(["city": .string("Moscow")])
+        )
+
+        let result = await ToolExecutorClient.live().execute(request)
+
+        guard case let .failure(error) = result else {
+            return XCTFail("Expected unexpected arguments to fail")
+        }
+
+        XCTAssertEqual(error.code, .inference(.toolExecutionInvalidInput))
+        XCTAssertEqual(error.details?.entries["tool_call_id"], request.toolCallID.uuidString)
+        XCTAssertEqual(error.details?.entries["tool_name"], request.toolName)
+        XCTAssertEqual(error.details?.entries["reason"], "This tool does not accept arguments.")
+    }
+
     func testLiveFailsOnUnexpectedCurrentDateTimeArguments() async {
         let request = ToolExecutionRequest(
             toolCallID: UUID(uuidString: "00000000-0000-0000-0000-000000000045")!,
