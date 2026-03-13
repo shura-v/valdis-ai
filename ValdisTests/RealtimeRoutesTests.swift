@@ -125,7 +125,7 @@ final class RealtimeRoutesTests: XCTestCase {
         let toolsEvent = ClientToolsUpdatedEvent(
             tools_enabled: true,
             use_server_tools: false,
-            tools: [expectedLocationTool(enabled: true)]
+            tools: [expectedNearbyPlacesTool(enabled: true)]
         )
 
         await system.routes.handleClientToolsUpdated(toolsEvent, clientId: clientId)
@@ -134,9 +134,9 @@ final class RealtimeRoutesTests: XCTestCase {
 
         let started = await system.facet.recordedStartRequests()
         XCTAssertEqual(started.count, 1)
-        XCTAssertEqual(started.first?.tools, [expectedLocationTool(enabled: true)])
+        XCTAssertEqual(started.first?.tools, [expectedNearbyPlacesTool(enabled: true)])
         XCTAssertEqual(started.first?.realtimeClientID, clientId)
-        XCTAssertEqual(started.first?.clientTools, [expectedLocationTool(enabled: true)])
+        XCTAssertEqual(started.first?.clientTools, [expectedNearbyPlacesTool(enabled: true)])
     }
 
     func testHandleConversationResponseCreateEmitsErrorOnFacetFailure() async throws {
@@ -377,14 +377,14 @@ final class RealtimeRoutesTests: XCTestCase {
         let event = ClientToolsUpdatedEvent(
             tools_enabled: true,
             use_server_tools: true,
-            tools: [expectedLocationTool(enabled: true)]
+            tools: [expectedNearbyPlacesTool(enabled: true)]
         )
 
         await system.routes.handleClientToolsUpdated(event, clientId: clientId)
 
         let snapshot = await system.routes.clientHub.clientToolsSnapshot(for: clientId)
         XCTAssertEqual(snapshot?.toolsEnabled, true)
-        XCTAssertEqual(snapshot?.tools, [expectedLocationTool(enabled: true)])
+        XCTAssertEqual(snapshot?.tools, [expectedNearbyPlacesTool(enabled: true)])
         XCTAssertEqual(snapshot?.useServerTools, true)
     }
 
@@ -394,7 +394,7 @@ final class RealtimeRoutesTests: XCTestCase {
         let event = ClientToolsUpdatedEvent(
             tools_enabled: false,
             use_server_tools: false,
-            tools: [expectedLocationTool(enabled: false)]
+            tools: [expectedNearbyPlacesTool(enabled: false)]
         )
 
         await system.routes.handleClientToolsUpdated(event, clientId: clientId)
@@ -406,6 +406,6 @@ final class RealtimeRoutesTests: XCTestCase {
 
 }
 
-private func expectedLocationTool(enabled: Bool) -> ToolDefinitionDTO {
-    ToolDefinitionCatalog.location.definition(enabled: enabled)
+private func expectedNearbyPlacesTool(enabled: Bool) -> ToolDefinitionDTO {
+    ToolDefinitionCatalog.nearbyPlaces.definition(enabled: enabled)
 }

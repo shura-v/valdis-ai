@@ -9,7 +9,7 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             toolCalls: [
                 OllamaPromptBuilder.Message.ToolCall(
                     function: .init(
-                        name: "location",
+                        name: "nearby_places",
                         arguments: .object(["city": .string("Moscow")])
                     )
                 )
@@ -37,12 +37,12 @@ final class OllamaLlmCapabilityTests: XCTestCase {
         let message = try await capability.makeToolResultMessage(
             for: ProviderToolCallPayload(
                 id: "ollama-tool-call-0",
-                toolName: "location",
+                toolName: "nearby_places",
                 arguments: .object([:])
             ),
             result: ToolExecutionResult(
                 toolCallID: UUID(),
-                toolName: "location",
+                toolName: "nearby_places",
                 output: .object(["city": .string("Moscow")])
             )
         )
@@ -70,7 +70,7 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             "tool_calls": [
               {
                 "function": {
-                  "name": "location",
+                  "name": "nearby_places",
                   "arguments": {
                     "city": "Moscow",
                     "radius": 5
@@ -88,7 +88,7 @@ final class OllamaLlmCapabilityTests: XCTestCase {
         XCTAssertEqual(toolCalls, [
             ProviderToolCallPayload(
                 id: "ollama-tool-call-0",
-                toolName: "location",
+                toolName: "nearby_places",
                 arguments: .object([
                     "city": .string("Moscow"),
                     "radius": .number(5)
@@ -388,7 +388,7 @@ final class OllamaLlmCapabilityTests: XCTestCase {
                         XCTAssertEqual(payload.messages.first?.role, "system")
                         XCTAssertEqual(payload.messages.first?.content, "GLOBAL_PROMPT")
                         XCTAssertEqual(payload.tools?.count, 1)
-                        XCTAssertEqual(payload.tools?.first?.function.name, "location")
+                        XCTAssertEqual(payload.tools?.first?.function.name, "nearby_places")
                         XCTAssertFalse(payload.stream)
                         XCTAssertEqual(payload.options?.num_keep, 128)
                         XCTAssertEqual(payload.options?.num_predict, 1_000)
@@ -431,10 +431,10 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             promptEnvelope: envelope,
             tools: [
                 ToolDefinitionDTO(
-                    id: "location",
-                    name: "location",
-                    display_name: "Location",
-                    description: "Returns the user's current location.",
+                    id: "nearby_places",
+                    name: "nearby_places",
+                    display_name: "Nearby Places",
+                    description: "Finds nearby places using the user's current location.",
                     input_schema: .object([
                         "type": .string("object"),
                         "properties": .object([:]),
@@ -550,10 +550,10 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             ),
             tools: [
                 ToolDefinitionDTO(
-                    id: "location",
-                    name: "location",
-                    display_name: "Location",
-                    description: "Returns the user's current location.",
+                    id: "nearby_places",
+                    name: "nearby_places",
+                    display_name: "Nearby Places",
+                    description: "Finds nearby places using the user's current location.",
                     input_schema: .object([
                         "type": .string("object"),
                         "properties": .object([:]),

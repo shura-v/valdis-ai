@@ -8,7 +8,7 @@ final class ToolExecutorClientTests: XCTestCase {
     func testNoopReturnsToolExecutionUnavailableAppError() async {
         let request = ToolExecutionRequest(
             toolCallID: UUID(uuidString: "00000000-0000-0000-0000-000000000042")!,
-            toolName: "location",
+            toolName: "nearby_places",
             arguments: .object([:])
         )
 
@@ -20,13 +20,13 @@ final class ToolExecutorClientTests: XCTestCase {
 
         XCTAssertEqual(error.code, .inference(.toolExecutionUnavailable))
         XCTAssertEqual(error.details?.entries["tool_call_id"], request.toolCallID.uuidString)
-        XCTAssertEqual(error.details?.entries["tool_name"], "location")
+        XCTAssertEqual(error.details?.entries["tool_name"], "nearby_places")
     }
 
     func testStubLiveReturnsTypedUnavailableError() async {
         let request = ToolExecutionRequest(
             toolCallID: UUID(uuidString: "00000000-0000-0000-0000-000000000043")!,
-            toolName: "location",
+            toolName: "nearby_places",
             arguments: .object(["city": .string("Moscow")])
         )
 
@@ -70,10 +70,10 @@ final class ToolExecutorClientTests: XCTestCase {
         )
     }
 
-    func testLiveExecutesLocationTool() async {
+    func testLiveExecutesNearbyPlacesTool() async {
         let request = ToolExecutionRequest(
             toolCallID: UUID(uuidString: "00000000-0000-0000-0000-000000000046")!,
-            toolName: "location",
+            toolName: "nearby_places",
             arguments: .object([:])
         )
 
@@ -96,7 +96,7 @@ final class ToolExecutorClientTests: XCTestCase {
     func testLiveFailsOnUnexpectedLocationArguments() async {
         let request = ToolExecutionRequest(
             toolCallID: UUID(uuidString: "00000000-0000-0000-0000-000000000047")!,
-            toolName: "location",
+            toolName: "nearby_places",
             arguments: .object(["city": .string("Moscow")])
         )
 
@@ -134,7 +134,7 @@ final class ToolExecutorClientTests: XCTestCase {
     func testDependencyValueExecutesInjectedToolExecutor() async {
         let request = ToolExecutionRequest(
             toolCallID: UUID(uuidString: "00000000-0000-0000-0000-000000000099")!,
-            toolName: "location",
+            toolName: "nearby_places",
             arguments: .object(["city": .string("Moscow")])
         )
         let expected = ToolExecutionResult(

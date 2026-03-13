@@ -20,11 +20,11 @@ enum ToolDefinitionCatalog {
         }
     }
 
-    static let location = Tool(
-        id: "location",
-        name: "location",
-        displayName: "Location",
-        description: "Returns the user's current location for location-aware requests.",
+    static let nearbyPlaces = Tool(
+        id: "nearby_places",
+        name: "nearby_places",
+        displayName: "Nearby Places",
+        description: "Finds nearby places using the user's current location.",
         inputSchema: .object([
             "type": .string("object"),
             "properties": .object([:]),
@@ -45,7 +45,7 @@ enum ToolDefinitionCatalog {
     )
 
     static let supportedTools: [Tool] = [
-        location,
+        nearbyPlaces,
         currentDateTime
     ]
 
@@ -69,7 +69,7 @@ enum ToolDefinitionCatalog {
         locationAuthorizationStatus: LocationAuthorizationStatus
     ) -> Bool {
         switch toolID {
-        case location.id:
+        case nearbyPlaces.id:
             return locationAuthorizationStatus.allowsLocationToolExecution
         default:
             return true

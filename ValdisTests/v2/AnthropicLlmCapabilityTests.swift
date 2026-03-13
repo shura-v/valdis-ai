@@ -18,12 +18,12 @@ final class AnthropicLlmCapabilityTests: XCTestCase {
         let message = try await capability.makeToolResultMessage(
             for: ProviderToolCallPayload(
                 id: "toolu_123",
-                toolName: "location",
+                toolName: "nearby_places",
                 arguments: .object([:])
             ),
             result: ToolExecutionResult(
                 toolCallID: UUID(),
-                toolName: "location",
+                toolName: "nearby_places",
                 output: .object(["city": .string("Moscow")])
             )
         )
@@ -66,7 +66,7 @@ final class AnthropicLlmCapabilityTests: XCTestCase {
             {
               "type": "tool_use",
               "id": "toolu_123",
-              "name": "location",
+              "name": "nearby_places",
               "input": {
                 "city": "Moscow",
                 "radius": 5,
@@ -90,7 +90,7 @@ final class AnthropicLlmCapabilityTests: XCTestCase {
         XCTAssertEqual(toolCalls, [
             ProviderToolCallPayload(
                 id: "toolu_123",
-                toolName: "location",
+                toolName: "nearby_places",
                 arguments: .object([
                     "city": .string("Moscow"),
                     "radius": .number(5),
@@ -121,7 +121,7 @@ final class AnthropicLlmCapabilityTests: XCTestCase {
             {
               "type": "tool_use",
               "id": "toolu_123",
-              "name": "location",
+              "name": "nearby_places",
               "input": {
                 "city": "Moscow"
               }
@@ -159,7 +159,7 @@ final class AnthropicLlmCapabilityTests: XCTestCase {
             return XCTFail("Expected toolCall event")
         }
         XCTAssertEqual(payload.toolCallID, UUID(uuidString: "00000000-0000-0000-0000-000000000042"))
-        XCTAssertEqual(payload.toolName, "location")
+        XCTAssertEqual(payload.toolName, "nearby_places")
 
         guard case let .failed(payload) = collected[1] else {
             return XCTFail("Expected failed event")
@@ -193,10 +193,10 @@ final class AnthropicLlmCapabilityTests: XCTestCase {
             ),
             tools: [
                 ToolDefinitionDTO(
-                    id: "location",
-                    name: "location",
-                    display_name: "Location",
-                    description: "Returns the user's current location.",
+                    id: "nearby_places",
+                    name: "nearby_places",
+                    display_name: "Nearby Places",
+                    description: "Finds nearby places using the user's current location.",
                     input_schema: .object([
                         "type": .string("object"),
                         "properties": .object([:]),
@@ -227,7 +227,7 @@ final class AnthropicLlmCapabilityTests: XCTestCase {
         )
         let tools = payload.objectValue?["tools"]?.arrayValue
         XCTAssertEqual(tools?.count, 1)
-        XCTAssertEqual(tools?.first?.objectValue?["name"]?.stringValue, "location")
+        XCTAssertEqual(tools?.first?.objectValue?["name"]?.stringValue, "nearby_places")
     }
 
     func testCreateResponseEventsRejectsDuplicateInFlightResponseID() async throws {

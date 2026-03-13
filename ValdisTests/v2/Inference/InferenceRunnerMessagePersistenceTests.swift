@@ -120,7 +120,7 @@ final class InferenceRunnerMessagePersistenceTests: XCTestCase {
                     conversationID: conversationID,
                     responseID: responseID,
                     toolCallID: toolCallID,
-                    toolName: "location",
+                    toolName: "nearby_places",
                     phase: .started,
                     detail: "Resolving",
                     updatedAt: now
@@ -134,7 +134,7 @@ final class InferenceRunnerMessagePersistenceTests: XCTestCase {
         XCTAssertEqual(activeState?.conversationID, conversationID)
         XCTAssertEqual(activeState?.accumulatedText, "part")
         XCTAssertEqual(activeState?.activeToolCall?.toolCallID, toolCallID)
-        XCTAssertEqual(activeState?.activeToolCall?.toolName, "location")
+        XCTAssertEqual(activeState?.activeToolCall?.toolName, "nearby_places")
 
         await handler.handle(
             event: .cancelled(
@@ -214,7 +214,7 @@ final class InferenceRunnerMessagePersistenceTests: XCTestCase {
                         conversationID: conversationID,
                         responseID: responseID,
                         toolCallID: toolCallID,
-                        toolName: "location",
+                        toolName: "nearby_places",
                         phase: .started,
                         detail: "Resolving",
                         updatedAt: now

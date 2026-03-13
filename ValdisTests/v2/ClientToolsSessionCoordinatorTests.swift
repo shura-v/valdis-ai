@@ -6,7 +6,7 @@ final class ClientToolsSessionCoordinatorTests: XCTestCase {
         let transport = RecordingTransportConnection()
         let defaultsStore = DefaultsHarness(
             useTools: true,
-            enabledLocalTools: ["location"],
+            enabledLocalTools: ["nearby_places"],
             useServerTools: true
         )
         let sessions = CapabilitySessionsHarness(
@@ -76,7 +76,7 @@ final class ClientToolsSessionCoordinatorTests: XCTestCase {
         _ = try await waitForEnvelope(on: transport, matching: .clientToolsUpdated)
         let initialCount = await transport.commands().count
 
-        defaultsStore.setEnabledLocalTools(["location"])
+        defaultsStore.setEnabledLocalTools(["nearby_places"])
 
         try await waitForCondition(timeout: 2) {
             await transport.commands().count > initialCount
@@ -140,7 +140,7 @@ final class ClientToolsSessionCoordinatorTests: XCTestCase {
         let transport = RecordingTransportConnection()
         let defaultsStore = DefaultsHarness(
             useTools: true,
-            enabledLocalTools: ["location"],
+            enabledLocalTools: ["nearby_places"],
             useServerTools: false
         )
         let sessions = CapabilitySessionsHarness(
@@ -189,7 +189,7 @@ final class ClientToolsSessionCoordinatorTests: XCTestCase {
         let transport = RecordingTransportConnection()
         let defaultsStore = DefaultsHarness(
             useTools: false,
-            enabledLocalTools: ["location"],
+            enabledLocalTools: ["nearby_places"],
             useServerTools: true
         )
         let sessions = CapabilitySessionsHarness(
@@ -1025,7 +1025,7 @@ private func expectedKnownTools(
     currentDateTimeEnabled: Bool
 ) -> [ToolDefinitionDTO] {
     [
-        ToolDefinitionCatalog.location.definition(enabled: locationEnabled),
+        ToolDefinitionCatalog.nearbyPlaces.definition(enabled: locationEnabled),
         ToolDefinitionCatalog.currentDateTime.definition(enabled: currentDateTimeEnabled)
     ]
 }

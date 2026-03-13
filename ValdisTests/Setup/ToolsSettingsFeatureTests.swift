@@ -30,8 +30,8 @@ final class ToolsSettingsFeatureTests: XCTestCase {
             $0.locationAuthorizationStatus = .denied
         }
 
-        await store.send(.setLocalToolEnabled("location", true)) {
-            $0.enabledLocalToolIDs = ["location"]
+        await store.send(.setLocalToolEnabled("nearby_places", true)) {
+            $0.enabledLocalToolIDs = ["nearby_places"]
         }
 
         XCTAssertTrue(didRequestAuthorization.value)
@@ -49,14 +49,14 @@ final class ToolsSettingsFeatureTests: XCTestCase {
             $0.locationAuthorizationStatus = .denied
         }
 
-        await store.send(.setLocalToolEnabled("location", true)) {
-            $0.enabledLocalToolIDs = ["location"]
+        await store.send(.setLocalToolEnabled("nearby_places", true)) {
+            $0.enabledLocalToolIDs = ["nearby_places"]
         }
 
         XCTAssertEqual(
             store.state.locationPermissionWarning,
             "Location access is denied. Allow it in System Settings to use this tool."
         )
-        XCTAssertTrue(store.state.enabledLocalToolIDs.contains("location"))
+        XCTAssertTrue(store.state.enabledLocalToolIDs.contains("nearby_places"))
     }
 }

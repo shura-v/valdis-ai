@@ -50,7 +50,7 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
                         conversationID: conversationID,
                         responseID: responseID,
                         toolCallID: UUID(),
-                        toolName: "location",
+                        toolName: "nearby_places",
                         phase: .started,
                         detail: "Resolving coordinates",
                         updatedAt: now
@@ -315,7 +315,7 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
             toolExecutor: ToolExecutorClient(
                 execute: { request in
                     XCTAssertEqual(request.toolCallID, toolCallID)
-                    XCTAssertEqual(request.toolName, "location")
+                    XCTAssertEqual(request.toolName, "nearby_places")
                     XCTAssertEqual(request.arguments, .object(["city": .string("Moscow")]))
                     return .success(
                         ToolExecutionResult(
@@ -350,7 +350,7 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
                         responseID: responseID,
                         toolCallID: toolCallID,
                         providerToolCallID: "provider-call-1",
-                        toolName: "location",
+                        toolName: "nearby_places",
                         arguments: .object(["city": .string("Moscow")]),
                         phase: .started,
                         updatedAt: now
@@ -362,7 +362,7 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
                         responseID: responseID,
                         toolCallID: toolCallID,
                         providerToolCallID: "provider-call-1",
-                        toolName: "location",
+                        toolName: "nearby_places",
                         arguments: .object(["city": .string("Moscow")]),
                         phase: .completed,
                         updatedAt: Date(timeIntervalSince1970: 1)
@@ -396,7 +396,7 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
             [
                 ProviderToolCallPayload(
                     id: "provider-call-1",
-                    toolName: "location",
+                    toolName: "nearby_places",
                     arguments: .object(["city": .string("Moscow")])
                 )
             ]
@@ -407,7 +407,7 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
             [
                 ToolExecutionResult(
                     toolCallID: toolCallID,
-                    toolName: "location",
+                    toolName: "nearby_places",
                     output: .object(["temperature": .number(7)])
                 )
             ]
@@ -476,7 +476,7 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
             [
                 ProviderToolCallPayload(
                     id: "provider-call-1",
-                    toolName: "location",
+                    toolName: "nearby_places",
                     arguments: .object(["city": .string("Moscow")])
                 )
             ]
@@ -839,7 +839,7 @@ private actor ToolLoopTestCapability: ToolLoopContinuingLlmCapability {
         now: Date,
         leadingText: String = "Checking weather",
         providerToolCallID: String = "provider-call-1",
-        toolName: String = "location",
+        toolName: String = "nearby_places",
         arguments: JSONValue = .object(["city": .string("Moscow")]),
         finalText: String = "It is 7C"
     ) {
@@ -992,7 +992,7 @@ private actor MultiRoundToolLoopTestCapability: ToolLoopContinuingLlmCapability 
             leadingText: "Round1",
             toolCallID: firstToolCallID,
             providerToolCallID: "provider-call-1",
-            toolName: "location",
+            toolName: "nearby_places",
             arguments: .object(["city": .string("Moscow")])
         )
     }
