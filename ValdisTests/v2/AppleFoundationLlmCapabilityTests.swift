@@ -186,6 +186,88 @@ final class AppleFoundationLlmCapabilityTests: XCTestCase {
         }
     }
 
+    func testMakeTranscriptIncludesOnlyConfiguredNativeToolDefinitions() async throws {
+        let capability = AppleFoundationLlmCapability(
+            snapshot: ProviderSnapshot(
+                id: UUID(),
+                capability: .llm,
+                kind: .apple,
+                label: "Apple Foundation",
+                baseURL: ""
+            ),
+            languageResolver: { "en" },
+            dateProvider: { Date(timeIntervalSince1970: 0) },
+            runtimeStore: ConversationRuntimeStore()
+        )
+
+        let transcript = await capability.makeTranscript(
+            instructions: [],
+            history: [PromptChunk(role: .user, content: "Hi")],
+            tools: [ToolDefinitionCatalog.location.definition(enabled: true)]
+        )
+
+        guard let transcript else {
+            return XCTFail("Expected transcript")
+        }
+        guard case let .instructions(entry) = transcript[0] else {
+            return XCTFail("Expected synthesized instructions entry")
+        }
+        XCTAssertEqual(entry.toolDefinitions.map(\.name), ["location"])
+    }
+
+    func testMakeNativeToolsReuseExecutorBackedEnabledTools() async throws {
+        let capability = AppleFoundationLlmCapability(
+            snapshot: ProviderSnapshot(
+                id: UUID(),
+                capability: .llm,
+                kind: .apple,
+                label: "Apple Foundation",
+                baseURL: ""
+            ),
+            languageResolver: { "en" },
+            dateProvider: { Date(timeIntervalSince1970: 0) },
+            runtimeStore: ConversationRuntimeStore(),
+            toolExecutor: .noop
+        )
+
+        let tools = try await capability.makeNativeTools(
+            from: [
+                ToolDefinitionCatalog.currentDateTime.definition(enabled: true),
+                ToolDefinitionCatalog.location.definition(enabled: true)
+            ]
+        )
+
+        XCTAssertEqual(tools.map(\.name).sorted(), ["current_date_time", "location"])
+    }
+
+    func testMakeNativeToolsExcludesClientOwnedTools() async throws {
+        let capability = AppleFoundationLlmCapability(
+            snapshot: ProviderSnapshot(
+                id: UUID(),
+                capability: .llm,
+                kind: .apple,
+                label: "Apple Foundation",
+                baseURL: ""
+            ),
+            languageResolver: { "en" },
+            dateProvider: { Date(timeIntervalSince1970: 0) },
+            runtimeStore: ConversationRuntimeStore(),
+            toolExecutor: .noop
+        )
+
+        let tools = try await capability.makeNativeTools(
+            from: [
+                ToolDefinitionCatalog.currentDateTime.definition(enabled: true),
+                ToolDefinitionCatalog.location.definition(enabled: true)
+            ],
+            excludingClientTools: [
+                ToolDefinitionCatalog.location.definition(enabled: true)
+            ]
+        )
+
+        XCTAssertEqual(tools.map(\.name), ["current_date_time"])
+    }
+
     func testSendTurnEventsFinishesAfterCompletedEvent() async throws {
         try requireAppleIntelligence()
 

@@ -518,7 +518,8 @@ extension InferenceRunner {
             promptMode: request.promptMode,
             languageCode: request.languageCode,
             voiceGenderHint: request.voiceGenderHint,
-            tools: []
+            tools: [],
+            clientTools: request.clientTools
         )
 
         let metadata: Logger.Metadata = [

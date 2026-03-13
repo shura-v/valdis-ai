@@ -14,6 +14,8 @@ extension ToolExecutorClient {
                         now: now,
                         timeZone: timeZone()
                     )
+                case LocationTool.name:
+                    return await LocationTool.execute(request: request)
                 default:
                     return await Self.stubLive.execute(request)
                 }

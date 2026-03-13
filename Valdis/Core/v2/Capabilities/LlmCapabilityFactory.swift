@@ -59,6 +59,7 @@ extension LlmCapabilityFactory {
         policy: SessionPolicy = SessionPolicy(),
         dateProvider: @escaping @Sendable () -> Date = Date.init,
         uuidProvider: @escaping @Sendable () -> UUID = UUID.init,
+        toolExecutor: ToolExecutorClient = .live(),
         appleLanguageResolver: @escaping @Sendable () async -> String = { "en" },
         runtimeStore: ConversationRuntimeStore = ConversationRuntimeStore(),
         attachmentBinaryResolver: AttachmentBinaryResolver = .noop,
@@ -136,6 +137,7 @@ extension LlmCapabilityFactory {
                             dateProvider: dateProvider,
                             uuidProvider: uuidProvider,
                             runtimeStore: runtimeStore,
+                            toolExecutor: toolExecutor,
                             attachmentBinaryResolver: attachmentBinaryResolver,
                             attachmentPayloadEncoders: attachmentPayloadEncoders
                         )

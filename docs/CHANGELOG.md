@@ -1,3 +1,8 @@
+## 2026-03-14 22:22 – Apple Foundation native tool wiring and transcript fixes
+- Added Apple Foundation native tool adapters backed by the existing tool executor, preserved structured tool outputs in Apple transcripts, and kept stateful Apple sessions carrying their registered native tools across tool-loop continuation.
+- Threaded client-owned tool context through LLM inference requests so Apple stateful, title, and summary sessions exclude realtime client tools from host-native registration instead of bypassing the client execution contract.
+- Added focused coverage for Apple transcript encoding, native tool registration/filtering, overflow session wiring, and the first executor-backed `location`/`current_date_time` tool path.
+
 ## 2026-03-13 06:14 – Location permission gating and settings recovery
 - Added the first `location` permission-gating flow in `Tools`: enabling the tool now requests system authorization, setup/health surfaces keep the tool unavailable until access is granted, and denied access is reflected consistently in the client tool snapshot instead of advertising a broken tool as available.
 - Routed setup health recovery to the first failing settings tab, added a `Tools` tab failure badge for denied location access, and surfaced a direct `Open System Settings` action next to the location warning so permission recovery stays on the relevant screen.
