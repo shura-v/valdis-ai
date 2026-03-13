@@ -1,0 +1,68 @@
+import Foundation
+import FoundationModels
+
+@available(iOS 26, macOS 26, *)
+struct AppleFoundationToolAdapterFactory: Sendable {
+    private struct ExecutorBackedTool: Tool {
+        let definition: ToolDefinitionDTO
+        let executor: ToolExecutorClient
+        let uuidProvider: @Sendable () -> UUID
+        let parameters: GenerationSchema
+
+        var name: String { definition.name }
+        var description: String { definition.description }
+
+        func call(arguments: GeneratedContent) async throws -> String {
+            let payload = try JSONValue(data: Data(arguments.jsonString.utf8))
+            let request = ToolExecutionRequest(
+                toolCallID: uuidProvider(),
+                toolName: definition.name,
+                arguments: payload
+            )
+
+            switch await executor.execute(request) {
+            case let .success(result):
+                return try ToolExecutionOutputEncoder.string(from: result.output)
+            case let .failure(appError):
+                throw ExecutorBackedToolError(appError: appError)
+            }
+        }
+    }
+
+    private struct ExecutorBackedToolError: Error, Sendable {
+        let appError: AppError
+    }
+
+    private let toolExecutor: ToolExecutorClient
+    private let uuidProvider: @Sendable () -> UUID
+    init(
+        toolExecutor: ToolExecutorClient,
+        uuidProvider: @escaping @Sendable () -> UUID = UUID.init
+    ) {
+        self.toolExecutor = toolExecutor
+        self.uuidProvider = uuidProvider
+    }
+
+    func makeTools(from definitions: [ToolDefinitionDTO]) throws -> [any Tool] {
+        try definitions
+            .filter(\.enabled)
+            .map(executorBackedTool(from:))
+    }
+
+    private func executorBackedTool(from definition: ToolDefinitionDTO) throws -> ExecutorBackedTool {
+        let schema = try GenerationSchema(
+            root: AppleTranscriptUtils().dynamicSchema(
+                from: definition.input_schema,
+                name: definition.name,
+                fallbackDescription: definition.description
+            ),
+            dependencies: []
+        )
+        return ExecutorBackedTool(
+            definition: definition,
+            executor: toolExecutor,
+            uuidProvider: uuidProvider,
+            parameters: schema
+        )
+    }
+}

@@ -58,6 +58,7 @@ struct LlmInferenceRequest: Equatable, Sendable {
     var voiceGenderHint: TTSVoiceGender?
     var globalSystemPrompt: String?
     var tools: [ToolDefinitionDTO]
+    var clientTools: [ToolDefinitionDTO]
 
     init(
         conversationID: UUID,
@@ -72,7 +73,8 @@ struct LlmInferenceRequest: Equatable, Sendable {
         languageCode: String? = nil,
         voiceGenderHint: TTSVoiceGender? = nil,
         globalSystemPrompt: String? = nil,
-        tools: [ToolDefinitionDTO] = []
+        tools: [ToolDefinitionDTO] = [],
+        clientTools: [ToolDefinitionDTO] = []
     ) {
         self.conversationID = conversationID
         self.responseID = responseID
@@ -87,6 +89,7 @@ struct LlmInferenceRequest: Equatable, Sendable {
         self.voiceGenderHint = voiceGenderHint
         self.globalSystemPrompt = globalSystemPrompt
         self.tools = tools
+        self.clientTools = clientTools
     }
 }
 
@@ -176,7 +179,8 @@ protocol StatefulLlmCapability: LlmCapability {
         conversationID: UUID,
         instructions: [String],
         history: [PromptChunk],
-        tools: [ToolDefinitionDTO]
+        tools: [ToolDefinitionDTO],
+        clientTools: [ToolDefinitionDTO]
     ) async throws
     func sendTurnEvents(
         conversationID: UUID,

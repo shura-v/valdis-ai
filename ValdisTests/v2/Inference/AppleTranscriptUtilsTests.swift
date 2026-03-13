@@ -24,7 +24,12 @@ final class AppleTranscriptUtilsTests: XCTestCase {
         XCTAssertEqual(payload.id, "tool-call-1")
         XCTAssertEqual(payload.toolName, "location")
         XCTAssertEqual(payload.segments, [
-            .text(Transcript.TextSegment(content: "{\"city\":\"Moscow\"}"))
+            .structure(
+                Transcript.StructuredSegment(
+                    source: "location",
+                    content: try GeneratedContent(json: "{\"city\":\"Moscow\"}")
+                )
+            )
         ])
     }
 
@@ -44,7 +49,12 @@ final class AppleTranscriptUtilsTests: XCTestCase {
                     id: "tool-call-1",
                     toolName: "location",
                     segments: [
-                        .text(Transcript.TextSegment(content: "Moscow"))
+                        .structure(
+                            Transcript.StructuredSegment(
+                                source: "location",
+                                content: try GeneratedContent(json: "{\"city\":\"Moscow\"}")
+                            )
+                        )
                     ]
                 )
             )
@@ -68,7 +78,7 @@ final class AppleTranscriptUtilsTests: XCTestCase {
             ProviderToolOutputPayload(
                 id: "tool-call-1",
                 toolName: "location",
-                content: "Moscow"
+                content: "{\"city\":\"Moscow\"}"
             )
         ])
     }
