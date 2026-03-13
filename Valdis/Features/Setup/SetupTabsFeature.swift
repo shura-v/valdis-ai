@@ -13,7 +13,7 @@ struct SetupTabsFeature {
 
         var toolsHasIssue: Bool {
             guard useTools else { return false }
-            guard enabledLocalToolIDs.contains(ToolDefinitionCatalog.location.id) else { return false }
+            guard enabledLocalToolIDs.contains(ToolDefinitionCatalog.nearbyPlaces.id) else { return false }
             return locationAuthorizationStatus != .authorized
         }
     }

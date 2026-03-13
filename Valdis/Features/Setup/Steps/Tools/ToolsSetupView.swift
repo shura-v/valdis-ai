@@ -64,7 +64,7 @@ struct ToolsSetupView: View {
                     if let permissionHint = tool.permissionHint {
                         Text(permissionHint)
                     }
-                    if tool.id == ToolDefinitionCatalog.location.id,
+                    if tool.id == ToolDefinitionCatalog.nearbyPlaces.id,
                         let warning = store.locationPermissionWarning
                     {
                         VStack(alignment: .leading, spacing: 8) {
@@ -181,10 +181,10 @@ struct ToolsSetupView: View {
                 permissionHint: nil
             ),
             LocalTool(
-                id: "location",
-                title: "Location",
+                id: "nearby_places",
+                title: "Nearby Places",
                 description:
-                    "Lets \(AppEnvironment.shared.appName) answer location-aware questions like “What’s interesting nearby?”",
+                    "Lets \(AppEnvironment.shared.appName) find places near you when a request needs local context.",
                 permissionHint: "You’ll need to confirm location permission."
             ),
         ]

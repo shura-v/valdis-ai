@@ -18,7 +18,7 @@ final class LlmResponseEventStreamBuilderTests: XCTestCase {
                         .toolCall(
                             .init(
                                 toolCallID: toolCallID,
-                                toolName: "location",
+                                toolName: "nearby_places",
                                 phase: .started,
                                 detail: "Resolving"
                             )
@@ -70,7 +70,7 @@ final class LlmResponseEventStreamBuilderTests: XCTestCase {
             return XCTFail("Expected toolCall event")
         }
         XCTAssertEqual(payload.toolCallID, toolCallID)
-        XCTAssertEqual(payload.toolName, "location")
+        XCTAssertEqual(payload.toolName, "nearby_places")
         XCTAssertEqual(payload.phase, .started)
         XCTAssertEqual(payload.detail, "Resolving")
 
@@ -95,7 +95,7 @@ final class LlmResponseEventStreamBuilderTests: XCTestCase {
                         conversationID: conversationID,
                         responseID: responseID,
                         toolCallID: toolCallID,
-                        toolName: "location",
+                        toolName: "nearby_places",
                         phase: .started,
                         detail: nil,
                         updatedAt: Date(timeIntervalSince1970: 1_234)

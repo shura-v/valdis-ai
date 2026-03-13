@@ -203,7 +203,7 @@ final class AppleFoundationLlmCapabilityTests: XCTestCase {
         let transcript = await capability.makeTranscript(
             instructions: [],
             history: [PromptChunk(role: .user, content: "Hi")],
-            tools: [ToolDefinitionCatalog.location.definition(enabled: true)]
+            tools: [ToolDefinitionCatalog.nearbyPlaces.definition(enabled: true)]
         )
 
         guard let transcript else {
@@ -212,7 +212,7 @@ final class AppleFoundationLlmCapabilityTests: XCTestCase {
         guard case let .instructions(entry) = transcript[0] else {
             return XCTFail("Expected synthesized instructions entry")
         }
-        XCTAssertEqual(entry.toolDefinitions.map(\.name), ["location"])
+        XCTAssertEqual(entry.toolDefinitions.map(\.name), ["nearby_places"])
     }
 
     func testMakeNativeToolsReuseExecutorBackedEnabledTools() async throws {
@@ -233,11 +233,11 @@ final class AppleFoundationLlmCapabilityTests: XCTestCase {
         let tools = try await capability.makeNativeTools(
             from: [
                 ToolDefinitionCatalog.currentDateTime.definition(enabled: true),
-                ToolDefinitionCatalog.location.definition(enabled: true)
+                ToolDefinitionCatalog.nearbyPlaces.definition(enabled: true)
             ]
         )
 
-        XCTAssertEqual(tools.map(\.name).sorted(), ["current_date_time", "location"])
+        XCTAssertEqual(tools.map(\.name).sorted(), ["current_date_time", "nearby_places"])
     }
 
     func testMakeNativeToolsExcludesClientOwnedTools() async throws {
@@ -258,10 +258,10 @@ final class AppleFoundationLlmCapabilityTests: XCTestCase {
         let tools = try await capability.makeNativeTools(
             from: [
                 ToolDefinitionCatalog.currentDateTime.definition(enabled: true),
-                ToolDefinitionCatalog.location.definition(enabled: true)
+                ToolDefinitionCatalog.nearbyPlaces.definition(enabled: true)
             ],
             excludingClientTools: [
-                ToolDefinitionCatalog.location.definition(enabled: true)
+                ToolDefinitionCatalog.nearbyPlaces.definition(enabled: true)
             ]
         )
 
@@ -407,7 +407,7 @@ final class AppleFoundationLlmCapabilityTests: XCTestCase {
                 .init(
                     toolCallID: UUID(),
                     providerToolCallID: "apple-tool-1",
-                    toolName: "location",
+                    toolName: "nearby_places",
                     arguments: .object(["city": .string("Moscow")]),
                     phase: .started
                 )
@@ -450,7 +450,7 @@ final class AppleFoundationLlmCapabilityTests: XCTestCase {
             conversationID: conversationID,
             instructions: instructions,
             history: history,
-            tools: [ToolDefinitionCatalog.location.definition(enabled: true)]
+            tools: [ToolDefinitionCatalog.nearbyPlaces.definition(enabled: true)]
         )
 
         let stored = await runtimeStore.existingConversationSession(
@@ -495,7 +495,7 @@ final class AppleFoundationLlmCapabilityTests: XCTestCase {
             conversationID: conversationID,
             instructions: [],
             history: [PromptChunk(role: .user, content: "Hi")],
-            tools: [ToolDefinitionCatalog.location.definition(enabled: true)]
+            tools: [ToolDefinitionCatalog.nearbyPlaces.definition(enabled: true)]
         )
 
         let stored = await runtimeStore.existingConversationSession(

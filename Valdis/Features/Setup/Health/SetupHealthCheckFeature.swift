@@ -237,7 +237,7 @@ private extension SetupHealthCheckFeature {
         if state.useTools == false {
             state.toolsItem = nil
             return
-        } else if state.enabledLocalToolIDs.contains(ToolDefinitionCatalog.location.id) == false {
+        } else if state.enabledLocalToolIDs.contains(ToolDefinitionCatalog.nearbyPlaces.id) == false {
             detail = "Tools ready"
             status = .ok
         } else {

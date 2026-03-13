@@ -184,7 +184,7 @@ extension LocalMessageFacetTests {
         let session = makeSessionState(provider: provider)
         let defaults = UserDefaultsService(suiteName: "LocalMessageFacetTests.tools.\(UUID().uuidString)")
         defaults.set(true, forKey: .useTools)
-        defaults.set(["location"], forKey: .enabledLocalTools)
+        defaults.set(["nearby_places"], forKey: .enabledLocalTools)
 
         let facet = LocalMessageFacet(
             conversationRepo: conversationRepo,
@@ -241,7 +241,7 @@ extension LocalMessageFacetTests {
 
         let recorded = await runner.recordedRequests()
         XCTAssertEqual(recorded.count, 1)
-        XCTAssertEqual(Set(recorded[0].tools.map(\.name)), Set(["weather", "location"]))
+        XCTAssertEqual(Set(recorded[0].tools.map(\.name)), Set(["weather", "nearby_places"]))
     }
 
     func testStartResponseSuppressesServerCurrentDateTimeWhenClientAdvertisesItDisabled() async throws {
@@ -255,7 +255,7 @@ extension LocalMessageFacetTests {
         let session = makeSessionState(provider: provider)
         let defaults = UserDefaultsService(suiteName: "LocalMessageFacetTests.disabledClientDateTime.\(UUID().uuidString)")
         defaults.set(true, forKey: .useTools)
-        defaults.set(["location", "current_date_time"], forKey: .enabledLocalTools)
+        defaults.set(["nearby_places", "current_date_time"], forKey: .enabledLocalTools)
 
         let facet = LocalMessageFacet(
             conversationRepo: conversationRepo,
@@ -324,7 +324,7 @@ extension LocalMessageFacetTests {
 
         let recorded = await runner.recordedRequests()
         XCTAssertEqual(recorded.count, 1)
-        XCTAssertEqual(Set(recorded[0].tools.map(\.name)), Set(["weather", "location"]))
+        XCTAssertEqual(Set(recorded[0].tools.map(\.name)), Set(["weather", "nearby_places"]))
         XCTAssertFalse(recorded[0].tools.contains(where: { $0.name == "current_date_time" }))
     }
 
@@ -339,7 +339,7 @@ extension LocalMessageFacetTests {
         let session = makeSessionState(provider: provider)
         let defaults = UserDefaultsService(suiteName: "LocalMessageFacetTests.locationDenied.\(UUID().uuidString)")
         defaults.set(true, forKey: .useTools)
-        defaults.set(["location"], forKey: .enabledLocalTools)
+        defaults.set(["nearby_places"], forKey: .enabledLocalTools)
 
         let facet = LocalMessageFacet(
             conversationRepo: conversationRepo,
@@ -390,7 +390,7 @@ extension LocalMessageFacetTests {
 
         let recorded = await runner.recordedRequests()
         XCTAssertEqual(recorded.count, 1)
-        XCTAssertFalse(recorded[0].tools.contains(where: { $0.name == "location" }))
+        XCTAssertFalse(recorded[0].tools.contains(where: { $0.name == "nearby_places" }))
     }
 
     func testStartResponseSuppressesOnlyServerToolsWhenHostToolsDisabled() async throws {
@@ -404,7 +404,7 @@ extension LocalMessageFacetTests {
         let session = makeSessionState(provider: provider)
         let defaults = UserDefaultsService(suiteName: "LocalMessageFacetTests.hostToolsDisabled.\(UUID().uuidString)")
         defaults.set(false, forKey: .useTools)
-        defaults.set(["location"], forKey: .enabledLocalTools)
+        defaults.set(["nearby_places"], forKey: .enabledLocalTools)
 
         let facet = LocalMessageFacet(
             conversationRepo: conversationRepo,
@@ -477,7 +477,7 @@ extension LocalMessageFacetTests {
         let session = makeSessionState(provider: provider)
         let defaults = UserDefaultsService(suiteName: "LocalMessageFacetTests.toolRefresh.\(UUID().uuidString)")
         defaults.set(true, forKey: .useTools)
-        defaults.set(["location"], forKey: .enabledLocalTools)
+        defaults.set(["nearby_places"], forKey: .enabledLocalTools)
 
         let facet = LocalMessageFacet(
             conversationRepo: conversationRepo,

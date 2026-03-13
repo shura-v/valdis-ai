@@ -204,14 +204,14 @@ final class SetupHealthCheckFeatureTests: XCTestCase {
         await store.finish()
     }
 
-    func testHealthCheckShowsLocationPermissionErrorWhenLocationToolEnabled() async {
+    func testHealthCheckShowsLocationPermissionErrorWhenNearbyPlacesToolEnabled() async {
         let store = makeStore()
 
         await store.send(.useToolsChanged(true)) {
             $0.useTools = true
         }
-        await store.send(.enabledLocalToolsChanged(["location"])) {
-            $0.enabledLocalToolIDs = ["location"]
+        await store.send(.enabledLocalToolsChanged(["nearby_places"])) {
+            $0.enabledLocalToolIDs = ["nearby_places"]
             $0.toolsItem = .init(
                 id: .tools,
                 title: "Tools",
@@ -230,8 +230,8 @@ final class SetupHealthCheckFeatureTests: XCTestCase {
     func testHealthCheckHidesToolsItemWhenToolsDisabled() async {
         let store = makeStore()
 
-        await store.send(.enabledLocalToolsChanged(["location"])) {
-            $0.enabledLocalToolIDs = ["location"]
+        await store.send(.enabledLocalToolsChanged(["nearby_places"])) {
+            $0.enabledLocalToolIDs = ["nearby_places"]
             $0.toolsItem = .init(
                 id: .tools,
                 title: "Tools",
@@ -279,8 +279,8 @@ final class SetupHealthCheckFeatureTests: XCTestCase {
             .tts: makeChannel(.tts, session: makeSession(capability: .tts, provider: makeProvider(.tts, .apple, "Voice")), resource: .ok, params: .ok)
         ])
 
-        await store.send(.enabledLocalToolsChanged(["location"])) {
-            $0.enabledLocalToolIDs = ["location"]
+        await store.send(.enabledLocalToolsChanged(["nearby_places"])) {
+            $0.enabledLocalToolIDs = ["nearby_places"]
             $0.toolsItem = .init(
                 id: .tools,
                 title: "Tools",
@@ -313,8 +313,8 @@ final class SetupHealthCheckFeatureTests: XCTestCase {
             .llm: makeChannel(.llm, session: session, resource: .missing("Model not selected"))
         ])
 
-        await store.send(.enabledLocalToolsChanged(["location"])) {
-            $0.enabledLocalToolIDs = ["location"]
+        await store.send(.enabledLocalToolsChanged(["nearby_places"])) {
+            $0.enabledLocalToolIDs = ["nearby_places"]
             $0.toolsItem = .init(
                 id: .tools,
                 title: "Tools",
@@ -334,8 +334,8 @@ final class SetupHealthCheckFeatureTests: XCTestCase {
     func testFirstFailedStepFallsBackToTools() async {
         let store = makeStore()
 
-        await store.send(.enabledLocalToolsChanged(["location"])) {
-            $0.enabledLocalToolIDs = ["location"]
+        await store.send(.enabledLocalToolsChanged(["nearby_places"])) {
+            $0.enabledLocalToolIDs = ["nearby_places"]
             $0.toolsItem = .init(
                 id: .tools,
                 title: "Tools",

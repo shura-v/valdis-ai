@@ -39,7 +39,7 @@ final class SetupTabsViewTests: XCTestCase {
         let store = TestStore(
             initialState: SetupTabsFeature.State(
                 useTools: true,
-                enabledLocalToolIDs: [ToolDefinitionCatalog.location.id],
+                enabledLocalToolIDs: [ToolDefinitionCatalog.nearbyPlaces.id],
                 locationAuthorizationStatus: .denied
             )
         ) {
@@ -60,8 +60,8 @@ final class SetupTabsViewTests: XCTestCase {
             SetupTabsFeature()
         }
 
-        await store.send(.enabledLocalToolsChanged([ToolDefinitionCatalog.location.id])) {
-            $0.enabledLocalToolIDs = [ToolDefinitionCatalog.location.id]
+        await store.send(.enabledLocalToolsChanged([ToolDefinitionCatalog.nearbyPlaces.id])) {
+            $0.enabledLocalToolIDs = [ToolDefinitionCatalog.nearbyPlaces.id]
         }
         await store.send(.locationAuthorizationChanged(.denied)) {
             $0.locationAuthorizationStatus = .denied

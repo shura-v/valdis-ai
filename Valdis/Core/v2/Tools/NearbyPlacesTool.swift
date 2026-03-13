@@ -1,7 +1,7 @@
 import Foundation
 
-enum LocationTool {
-    static let name = "location"
+enum NearbyPlacesTool {
+    static let name = "nearby_places"
 
     private enum ExecutionError: Error {
         case appError(AppError)

@@ -18,12 +18,12 @@ final class OpenAICompatibleLlmCapabilityImageContextTests: XCTestCase {
         let message = try await capability.toolResultMessage(
             for: ProviderToolCallPayload(
                 id: "call_123",
-                toolName: "location",
+                toolName: "nearby_places",
                 arguments: .object([:])
             ),
             result: ToolExecutionResult(
                 toolCallID: UUID(),
-                toolName: "location",
+                toolName: "nearby_places",
                 output: .object(["city": .string("Moscow")])
             )
         )
@@ -66,7 +66,7 @@ final class OpenAICompatibleLlmCapabilityImageContextTests: XCTestCase {
                     "id": "call_123",
                     "type": "function",
                     "function": {
-                      "name": "location",
+                      "name": "nearby_places",
                       "arguments": "{\\\"city\\\":\\\"Moscow\\\",\\\"radius\\\":5}"
                     }
                   }
@@ -82,7 +82,7 @@ final class OpenAICompatibleLlmCapabilityImageContextTests: XCTestCase {
         XCTAssertEqual(toolCalls, [
             ProviderToolCallPayload(
                 id: "call_123",
-                toolName: "location",
+                toolName: "nearby_places",
                 arguments: .object([
                     "city": .string("Moscow"),
                     "radius": .number(5)
@@ -120,7 +120,7 @@ final class OpenAICompatibleLlmCapabilityImageContextTests: XCTestCase {
                     "id": "call_123",
                     "type": "function",
                     "function": {
-                      "name": "location",
+                      "name": "nearby_places",
                       "arguments": "{\\\"city\\\":\\\"Moscow\\\"}"
                     }
                   }
@@ -154,7 +154,7 @@ final class OpenAICompatibleLlmCapabilityImageContextTests: XCTestCase {
             return XCTFail("Expected toolCall event")
         }
         XCTAssertEqual(payload.toolCallID, UUID(uuidString: "00000000-0000-0000-0000-000000000042"))
-        XCTAssertEqual(payload.toolName, "location")
+        XCTAssertEqual(payload.toolName, "nearby_places")
 
         guard case let .failed(payload) = collected[1] else {
             return XCTFail("Expected failed event")
@@ -180,10 +180,10 @@ final class OpenAICompatibleLlmCapabilityImageContextTests: XCTestCase {
             modelID: "gpt-4o-mini",
             tools: [
                 ToolDefinitionDTO(
-                    id: "location",
-                    name: "location",
-                    display_name: "Location",
-                    description: "Returns the user's current location.",
+                    id: "nearby_places",
+                    name: "nearby_places",
+                    display_name: "Nearby Places",
+                    description: "Finds nearby places using the user's current location.",
                     input_schema: .object([
                         "type": .string("object"),
                         "properties": .object([:]),
@@ -217,7 +217,7 @@ final class OpenAICompatibleLlmCapabilityImageContextTests: XCTestCase {
         )
 
         XCTAssertEqual(query.tools?.count, 1)
-        XCTAssertEqual(query.tools?.first?.function.name, "location")
+        XCTAssertEqual(query.tools?.first?.function.name, "nearby_places")
     }
 
     func testMakeChatQueryOmitsToolsWhenNoEnabledToolsRemain() async {
@@ -238,10 +238,10 @@ final class OpenAICompatibleLlmCapabilityImageContextTests: XCTestCase {
             modelID: "gpt-4o-mini",
             tools: [
                 ToolDefinitionDTO(
-                    id: "location",
-                    name: "location",
-                    display_name: "Location",
-                    description: "Returns the user's current location.",
+                    id: "nearby_places",
+                    name: "nearby_places",
+                    display_name: "Nearby Places",
+                    description: "Finds nearby places using the user's current location.",
                     input_schema: .object([
                         "type": .string("object")
                     ]),
@@ -283,10 +283,10 @@ final class OpenAICompatibleLlmCapabilityImageContextTests: XCTestCase {
             modelID: "gpt-4o-mini",
             tools: [
                 ToolDefinitionDTO(
-                    id: "location",
-                    name: "location",
-                    display_name: "Location",
-                    description: "Returns the user's current location.",
+                    id: "nearby_places",
+                    name: "nearby_places",
+                    display_name: "Nearby Places",
+                    description: "Finds nearby places using the user's current location.",
                     input_schema: .object([
                         "type": .string("object")
                     ]),

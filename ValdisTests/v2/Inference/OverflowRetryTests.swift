@@ -323,10 +323,10 @@ final class OverflowRetryTests: XCTestCase {
             promptMode: .text,
             tools: [
                 ToolDefinitionDTO(
-                    id: "location",
-                    name: "location",
-                    display_name: "Location",
-                    description: "Returns the user's current location.",
+                    id: "nearby_places",
+                    name: "nearby_places",
+                    display_name: "Nearby Places",
+                    description: "Finds nearby places using the user's current location.",
                     input_schema: .object([
                         "type": .string("object"),
                         "properties": .object([:]),
@@ -520,7 +520,7 @@ final class OverflowRetryTests: XCTestCase {
                             responseID: responseID,
                             toolCallID: toolCallID,
                             providerToolCallID: "apple-tool-1",
-                            toolName: "location",
+                            toolName: "nearby_places",
                             arguments: .object(["city": .string("Moscow")]),
                             phase: .started,
                             updatedAt: now
@@ -668,10 +668,10 @@ final class OverflowRetryTests: XCTestCase {
             promptMode: .text,
             tools: [
                 ToolDefinitionDTO(
-                    id: "location",
-                    name: "location",
-                    display_name: "Location",
-                    description: "Returns the user's current location.",
+                    id: "nearby_places",
+                    name: "nearby_places",
+                    display_name: "Nearby Places",
+                    description: "Finds nearby places using the user's current location.",
                     input_schema: .object([:]),
                     enabled: true
                 )
@@ -727,7 +727,7 @@ final class OverflowRetryTests: XCTestCase {
                             responseID: responseID,
                             toolCallID: toolCallID,
                             providerToolCallID: "apple-tool-2",
-                            toolName: "location",
+                            toolName: "nearby_places",
                             arguments: .object(["city": .string("Moscow")]),
                             phase: .started,
                             updatedAt: now
@@ -875,10 +875,10 @@ final class OverflowRetryTests: XCTestCase {
             promptMode: .text,
             tools: [
                 ToolDefinitionDTO(
-                    id: "location",
-                    name: "location",
-                    display_name: "Location",
-                    description: "Returns the user's current location.",
+                    id: "nearby_places",
+                    name: "nearby_places",
+                    display_name: "Nearby Places",
+                    description: "Finds nearby places using the user's current location.",
                     input_schema: .object([:]),
                     enabled: true
                 )

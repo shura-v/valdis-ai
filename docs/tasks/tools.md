@@ -22,14 +22,14 @@
 
 - `Tools` это отдельная вкладка в `Settings`, а не вторичный экран внутри provider setup.
 - Глобальный `Use tools` включает/выключает весь tools runtime целиком и является верхнеуровневым gate для local, server и позже MCP tools.
-- Фаза 1 поддерживает multi-select для локальных client tools, но первая реально реализованная tool в этом наборе — `location`.
+- Фаза 1 поддерживает multi-select для локальных client tools, но первая реально реализованная tool в этом наборе — `nearby_places`.
 - Клиент не знает и не показывает список server-local tools.
 - `Use server tools` только разрешает серверу добавлять свои local tools в inference catalog.
 - При конфликте имени tool приоритет у client tool.
 - MCP settings уже редактируются и валидируются в phase 1, но сам MCP JSON пока не участвует в runtime execution.
 - MCP settings сохраняются независимо, но не используются, если включен `Use server tools`.
 - Session-level tool catalog клиента отправляется отдельным event после успешного handshake, а не через `conversation.response.create`.
-- Для `location` первый follow-up инкремент после UI surface — системный permission request при включении toggle; runtime execution и tool loop остаются отдельным следующим шагом.
+- Для `nearby_places` первый follow-up инкремент после UI surface — системный permission request при включении toggle; runtime execution и tool loop остаются отдельным следующим шагом.
 - Для permission-gated tools persisted toggle выражает user intent и не откатывается автоматически при denial; effective availability пересчитывается отдельно и должна быть видна в diagnostics/health check.
 
 ## Инкременты phase 1
@@ -47,10 +47,10 @@
 - [x] Добавить глобальный чекбокс `Use tools`.
 - [x] Если `Use tools` выключен, скрывать остальные tools settings (`local tools`, `Use server tools`, `MCP servers`).
 - [x] В фазе 1 секция local tools поддерживает multi-select для локальных client tools.
-- [x] Первая реально доступная local tool в phase 1 — `location`.
+- [x] Первая реально доступная local tool в phase 1 — `nearby_places`.
 - [x] Под каждым local tool показывать краткий explanatory text.
 - [x] Для tools, зависящих от системных permissions, под toggle показывать пояснение, что доступ нужно отдельно подтвердить в permission prompt системы.
-- [x] Для `location` phase 1 фиксирует UI-точку входа для отдельного follow-up: при включении toggle дальше должен запрашиваться системный location permission prompt, без расширения этого инкремента на live runtime execution.
+- [x] Для `nearby_places` phase 1 фиксирует UI-точку входа для отдельного follow-up: при включении toggle дальше должен запрашиваться системный location permission prompt, без расширения этого инкремента на live runtime execution.
 - [x] Для permission-gated local tools UI не должен silently rollback toggle после denial; warning state и дальнейший health reporting решаются отдельным follow-up поверх сохранённого user intent.
 - [x] Добавить чекбокс `Use server tools`.
 - [x] Если активен server provider, чекбокс доступен; иначе остаётся видимым, но disabled.
@@ -220,7 +220,7 @@ Server-backed end-to-end contract:
   per-response cancellation на host должна останавливать pending broker request, отправлять client-side cancel сигнал и завершать удалённое tool execution без ожидания timeout/disconnect.
 - [x] После миграции верхнего слоя удалить terminal-only bridge API и adapters:
   `createResponse()` / `sendTurn()` на capability/session слое, `LlmResponseResultCollector` и другие helper-ы, которые существуют только для сворачивания `AsyncStream<InferenceEvent>` обратно в `LlmResponseResult`.
-- [ ] После появления реального `server-backed` round-trip отдельно решить rollout policy для client-advertised tools (`current_date_time`, `location` и следующие tools), уже без host-side surrogate execution.
+- [ ] После появления реального `server-backed` round-trip отдельно решить rollout policy для client-advertised tools (`current_date_time`, `nearby_places` и следующие tools), уже без host-side surrogate execution.
 
 Provider-specific investigation note:
 
@@ -239,8 +239,8 @@ Implementation note for 5.7:
 ## Что не входит в эту задачу
 
 - MCP execution/discovery runtime.
-- Реальное выполнение конкретных tools/executors (включая `location`) и продуктовый tool set beyond architecture/runtime groundwork.
-  follow-up: [docs/tasks/location-tool.md](/Users/super/git/valdis-swift/docs/tasks/location-tool.md)
+- Реальное выполнение конкретных tools/executors (включая `nearby_places`) и продуктовый tool set beyond architecture/runtime groundwork.
+  follow-up: [docs/tasks/nearby-places-tool.md](/Users/super/git/valdis-swift/docs/tasks/nearby-places-tool.md)
 - Более дешёвый технический live-tool для снятия stub-only wiring и проверки первого успешного end-to-end tool loop.
   follow-up: [docs/tasks/current-date-time-tool.md](/Users/super/git/valdis-swift/docs/tasks/current-date-time-tool.md)
 - Полный distributed execution path для `server-backed` client tools.
@@ -249,10 +249,10 @@ Implementation note for 5.7:
 
 - Текущая задача выполняется в dev-ветке и не считается production-ready сама по себе.
 - Реализация `current_date_time` также выполняется отдельно в dev-ветке как технический follow-up для live executor wiring.
-- Реализация конкретного tool-а (`location`) также выполняется отдельно в dev-ветке как follow-up задача.
+- Реализация конкретного tool-а (`nearby_places`) также выполняется отдельно в dev-ветке как follow-up задача.
 - Настоящий end-to-end для `server-backed` client tools остаётся отдельным follow-up и не считается закрытым текущим host-side tool loop.
 - В production tool execution / tool enablement не должны уходить, пока не будут завершены обе задачи:
-  [docs/tasks/tools.md](/Users/super/git/valdis-swift/docs/tasks/tools.md) и [docs/tasks/location-tool.md](/Users/super/git/valdis-swift/docs/tasks/location-tool.md).
+  [docs/tasks/tools.md](/Users/super/git/valdis-swift/docs/tasks/tools.md) и [docs/tasks/nearby-places-tool.md](/Users/super/git/valdis-swift/docs/tasks/nearby-places-tool.md).
 - Для снятия текущего dev-only `stub` wiring отдельно используется follow-up:
   [docs/tasks/current-date-time-tool.md](/Users/super/git/valdis-swift/docs/tasks/current-date-time-tool.md)
 
@@ -260,7 +260,7 @@ Implementation note for 5.7:
 
 - Есть отдельная вкладка `Settings > Tools` с нужными секциями и правилами доступности.
 - Есть глобальный `Use tools`; если он выключен, остальные tools settings скрыты и runtime tools не используются.
-- В phase 1 клиентская секция local tools поддерживает multi-select, а первой зарегистрированной tool в UI/policy/catalog является `location`.
+- В phase 1 клиентская секция local tools поддерживает multi-select, а первой зарегистрированной tool в UI/policy/catalog является `nearby_places`.
 - Есть persisted settings model для `Use tools`, local tools, `Use server tools` и raw MCP JSON.
 - MCP JSON editor валидирует конфиг, но этот JSON пока не участвует в runtime.
 - После успешного handshake клиент умеет отправлять `client.tools.updated` с `toolsEnabled` и effective snapshot.
@@ -269,7 +269,7 @@ Implementation note for 5.7:
 - Merge policy уже работает на уровне execution-path catalog assembly и не требует от клиента знания local tools текущего runtime.
 - Provider-facing tool execution считается завершённым только вместе с inbound tool-call handling, tool executor contract и provider-specific append-back loop.
 - Для `server-backed` client tools acceptance требует отдельного remote execution/result round-trip; host-only execution path не считается достаточным.
-- Реальное выполнение конкретных tools, включая `location`, остаётся вне текущего acceptance.
-  follow-up task: [docs/tasks/location-tool.md](/Users/super/git/valdis-swift/docs/tasks/location-tool.md)
+- Реальное выполнение конкретных tools, включая `nearby_places`, остаётся вне текущего acceptance.
+  follow-up task: [docs/tasks/nearby-places-tool.md](/Users/super/git/valdis-swift/docs/tasks/nearby-places-tool.md)
 - Первый реальный live tool для снятия stub executor wiring вынесен в отдельную follow-up задачу.
   follow-up task: [docs/tasks/current-date-time-tool.md](/Users/super/git/valdis-swift/docs/tasks/current-date-time-tool.md)

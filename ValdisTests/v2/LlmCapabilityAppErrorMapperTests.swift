@@ -64,7 +64,7 @@ final class LlmCapabilityAppErrorMapperTests: XCTestCase {
                 context: nil,
                 details: AppErrorDetails([
                     "provider": "openai_compatible",
-                    "tool_name": "location",
+                    "tool_name": "nearby_places",
                     "tool_call_id": "call_123"
                 ]),
                 underlying: AppErrorUnderlying(
@@ -84,7 +84,7 @@ final class LlmCapabilityAppErrorMapperTests: XCTestCase {
 
         XCTAssertEqual(payload.details["app_error_code"], AppErrorCode.unknown.stableCode)
         XCTAssertEqual(payload.details["provider"], "openai_compatible")
-        XCTAssertEqual(payload.details["tool_name"], "location")
+        XCTAssertEqual(payload.details["tool_name"], "nearby_places")
         XCTAssertEqual(payload.details["tool_call_id"], "call_123")
     }
 }

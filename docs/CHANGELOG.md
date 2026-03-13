@@ -1,3 +1,7 @@
+## 2026-03-14 23:10 – Rename location tool to nearby places
+- Renamed the user-facing local tool surface from `location` to `nearby_places` across runtime dispatch, provider payload wiring, setup UI, and task documentation while keeping the existing location-permission flow unchanged.
+- Updated focused tool-loop, provider, setup, and realtime tests to use the new tool name and nearby-places copy consistently.
+
 ## 2026-03-14 22:22 – Apple Foundation native tool wiring and transcript fixes
 - Added Apple Foundation native tool adapters backed by the existing tool executor, preserved structured tool outputs in Apple transcripts, and kept stateful Apple sessions carrying their registered native tools across tool-loop continuation.
 - Threaded client-owned tool context through LLM inference requests so Apple stateful, title, and summary sessions exclude realtime client tools from host-native registration instead of bypassing the client execution contract.

@@ -6,7 +6,7 @@
 
 - Tool-loop runtime уже собран, но в приложении всё ещё используется stub executor.
 - Для проверки live execution path нужен максимально дешёвый реальный tool без внешних библиотек, permissions и тяжёлой domain-логики.
-- `location` остаётся отдельной более сложной задачей и не подходит как самый быстрый способ снять технический блокер вокруг stub executor.
+- `nearby_places` остаётся отдельной более сложной задачей и не подходит как самый быстрый способ снять технический блокер вокруг stub executor.
 
 ## Цель
 
@@ -48,7 +48,7 @@
 
 ## Что не входит в эту задачу
 
-- `location` и nearby places.
+- `nearby_places`.
 - Любые network-backed tools.
 - Общий каталог сложных product tools beyond `current_date_time`.
 
