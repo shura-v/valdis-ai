@@ -42,6 +42,7 @@ final actor AppleFoundationLlmCapability: StatefulToolLoopContinuingLlmCapabilit
     private let uuidProvider: @Sendable () -> UUID
     private let logger: Logger
     private let runtimeStore: ConversationRuntimeStore
+    private let appleToolAdapterFactory: AppleFoundationToolAdapterFactory
     private let attachmentBinaryResolver: AttachmentBinaryResolver
     private let attachmentPayloadEncoders: AttachmentPayloadEncoders
     private var modelSupportCache: [String: LlmModelSupportSnapshot] = [:]
@@ -54,6 +55,7 @@ final actor AppleFoundationLlmCapability: StatefulToolLoopContinuingLlmCapabilit
         uuidProvider: @escaping @Sendable () -> UUID = UUID.init,
         logger: Logger = Logger(label: "Capabilities.AppleFoundationLlmCapability"),
         runtimeStore: ConversationRuntimeStore,
+        toolExecutor: ToolExecutorClient = .live(),
         attachmentBinaryResolver: AttachmentBinaryResolver = .noop,
         attachmentPayloadEncoders: AttachmentPayloadEncoders = .localLlmDefaults
     ) {
@@ -63,6 +65,10 @@ final actor AppleFoundationLlmCapability: StatefulToolLoopContinuingLlmCapabilit
         self.uuidProvider = uuidProvider
         self.logger = logger
         self.runtimeStore = runtimeStore
+        self.appleToolAdapterFactory = AppleFoundationToolAdapterFactory(
+            toolExecutor: toolExecutor,
+            uuidProvider: uuidProvider
+        )
         self.attachmentBinaryResolver = attachmentBinaryResolver
         self.attachmentPayloadEncoders = attachmentPayloadEncoders
     }
@@ -118,6 +124,10 @@ final actor AppleFoundationLlmCapability: StatefulToolLoopContinuingLlmCapabilit
 
         let session = LanguageModelSession(
             model: SystemLanguageModel.default,
+            tools: try makeNativeTools(
+                from: request.tools,
+                excludingClientTools: request.clientTools
+            ),
             transcript: transcript
         )
 
@@ -230,7 +240,8 @@ final actor AppleFoundationLlmCapability: StatefulToolLoopContinuingLlmCapabilit
         conversationID: UUID,
         instructions: [String],
         history: [PromptChunk],
-        tools: [ToolDefinitionDTO]
+        tools: [ToolDefinitionDTO],
+        clientTools: [ToolDefinitionDTO] = []
     ) async throws {
         try validateAvailability()
         guard let transcript = makeTranscript(
@@ -249,12 +260,17 @@ final actor AppleFoundationLlmCapability: StatefulToolLoopContinuingLlmCapabilit
                 "transcript": .string("redacted")
             ]
         )
+        let nativeTools = try makeNativeTools(
+            from: tools,
+            excludingClientTools: clientTools
+        )
         let session = LanguageModelSession(
             model: SystemLanguageModel.default,
+            tools: nativeTools,
             transcript: transcript
         )
         await runtimeStore.setConversationSession(
-            AppleStatefulSessionBox(session),
+            AppleStatefulSessionBox(session, tools: nativeTools),
             for: conversationID
         )
     }
@@ -330,12 +346,13 @@ final actor AppleFoundationLlmCapability: StatefulToolLoopContinuingLlmCapabilit
             throw ProviderError.operationFailed("Missing tool execution round")
         }
 
-        guard let session = await Self.getConversationSession(
+        guard let sessionBox = await Self.getConversationSessionBox(
             runtimeStore: runtimeStore,
             conversationID: conversationID
         ) else {
             throw ProviderError.operationFailed("Missing stateful session")
         }
+        let session = sessionBox.session
 
         var transcriptEntries = Array(session.transcript)
         for (toolCall, toolResult) in zip(latestRound.toolCalls, latestRound.toolResults) {
@@ -349,10 +366,11 @@ final actor AppleFoundationLlmCapability: StatefulToolLoopContinuingLlmCapabilit
 
         let continuedSession = LanguageModelSession(
             model: SystemLanguageModel.default,
+            tools: sessionBox.tools,
             transcript: Transcript(entries: transcriptEntries)
         )
         await runtimeStore.setConversationSession(
-            AppleStatefulSessionBox(continuedSession),
+            AppleStatefulSessionBox(continuedSession, tools: sessionBox.tools),
             for: conversationID
         )
 
@@ -388,6 +406,10 @@ final actor AppleFoundationLlmCapability: StatefulToolLoopContinuingLlmCapabilit
 
         let session = LanguageModelSession(
             model: SystemLanguageModel.default,
+            tools: try makeNativeTools(
+                from: request.tools,
+                excludingClientTools: request.clientTools
+            ),
             transcript: transcript
         )
         let context = LogMetadataContext(
@@ -693,10 +715,17 @@ extension AppleFoundationLlmCapability {
         runtimeStore: ConversationRuntimeStore,
         conversationID: UUID
     ) async -> LanguageModelSession? {
-        if let cached = await runtimeStore.conversationSession(for: conversationID) as? AppleStatefulSessionBox {
-            return cached.session
-        }
-        return nil
+        await getConversationSessionBox(
+            runtimeStore: runtimeStore,
+            conversationID: conversationID
+        )?.session
+    }
+
+    static func getConversationSessionBox(
+        runtimeStore: ConversationRuntimeStore,
+        conversationID: UUID
+    ) async -> AppleStatefulSessionBox? {
+        await runtimeStore.conversationSession(for: conversationID) as? AppleStatefulSessionBox
     }
 
 }
@@ -866,6 +895,17 @@ extension AppleFoundationLlmCapability {
             dropLastHistoryEntry: false,
             tools: tools
         )
+    }
+
+    func makeNativeTools(
+        from tools: [ToolDefinitionDTO],
+        excludingClientTools clientTools: [ToolDefinitionDTO] = []
+    ) throws -> [any Tool] {
+        let excludedNames = Set(clientTools.filter(\.enabled).map(\.name))
+        let hostLocalTools = excludedNames.isEmpty
+            ? tools
+            : tools.filter { excludedNames.contains($0.name) == false }
+        return try appleToolAdapterFactory.makeTools(from: hostLocalTools)
     }
 
     func nextSequence(for conversationID: UUID) -> Int {

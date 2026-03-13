@@ -108,7 +108,8 @@ extension InferenceRunner {
                     conversationID: request.conversationId,
                     instructions: instructions,
                     history: statefulPrompt.transcriptHistory,
-                    tools: request.tools
+                    tools: request.tools,
+                    clientTools: request.clientTools
                 )
             }
             self.logger.debug(

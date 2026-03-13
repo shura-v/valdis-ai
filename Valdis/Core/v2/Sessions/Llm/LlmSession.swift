@@ -107,7 +107,8 @@ actor LlmSession {
         conversationID: UUID,
         instructions: [String],
         history: [PromptChunk],
-        tools: [ToolDefinitionDTO]
+        tools: [ToolDefinitionDTO],
+        clientTools: [ToolDefinitionDTO]
     ) async throws {
         guard let stateful = capability as? any StatefulLlmCapability else {
             throw ProviderError.operationFailed("Capability is not stateful")
@@ -116,7 +117,8 @@ actor LlmSession {
             conversationID: conversationID,
             instructions: instructions,
             history: history,
-            tools: tools
+            tools: tools,
+            clientTools: clientTools
         )
     }
 

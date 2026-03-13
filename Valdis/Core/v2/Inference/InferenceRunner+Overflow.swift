@@ -34,7 +34,8 @@ extension InferenceRunner {
                 conversationID: request.conversationId,
                 instructions: plan.instructionsText,
                 history: plan.transcriptHistory,
-                tools: request.tools
+                tools: request.tools,
+                clientTools: request.clientTools
             )
             return InferenceRunner.makeToolLoopStream(
                 toolExecutor: self.toolExecutor,

@@ -1379,10 +1379,12 @@ private final class FakeOverflowCapability: StatefulToolLoopContinuingLlmCapabil
         conversationID: UUID,
         instructions: [String],
         history: [PromptChunk],
-        tools: [ToolDefinitionDTO]
+        tools: [ToolDefinitionDTO],
+        clientTools: [ToolDefinitionDTO]
     ) async throws {
         _ = conversationID
         _ = tools
+        _ = clientTools
         ensuredInstructions = instructions
         ensuredHistory = history
     }
