@@ -262,6 +262,33 @@ final class ChatAudioFeatureTests: XCTestCase {
         XCTAssertEqual(calls.startIDs.last, newTranscriptionID)
         XCTAssertEqual(calls.startIDs.count, 2)
     }
+
+    func testMicrophonePermissionDeniedPresentsOpenSettingsAlert() async {
+        let presentedDescriptor = LockIsolated<AlertDescriptor?>(nil)
+        let store = TestStore(initialState: ChatAudioFeature.State()) {
+            ChatAudioFeature()
+        } withDependencies: { dependencies in
+            dependencies.alertClient = AlertClient(
+                present: { descriptor in
+                    presentedDescriptor.setValue(descriptor)
+                },
+                dismiss: {}
+            )
+        }
+
+        await store.send(.transcriptionEvent(.error(CapabilityError(code: .microphonePermissionDenied)))) {
+            $0.lifecycle = .failed(message: "Microphone access is required for transcription.")
+            $0.activeTranscriptionID = nil
+            $0.pendingStartID = nil
+            $0.pendingMicReconnect = false
+        }
+
+        let descriptor = presentedDescriptor.value
+        XCTAssertEqual(descriptor?.title, "Microphone Access Needed")
+        XCTAssertEqual(descriptor?.dismissTitle, "Cancel")
+        XCTAssertEqual(descriptor?.primaryAction?.title, "Open Settings")
+        XCTAssertEqual(descriptor?.primaryAction?.intent, .openMicrophoneSettings)
+    }
 }
 
 private extension ChatAudioFeatureTests {

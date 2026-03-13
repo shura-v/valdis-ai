@@ -426,6 +426,8 @@
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Valdis uses the camera so you can snap what you see and ask questions about it.";
 				INFOPLIST_KEY_NSLocationAlwaysAndWhenInUseUsageDescription = "Valdis needs location access so you can ask questions like \"What’s interesting nearby?\" Your location is used to answer those requests.";
+				INFOPLIST_KEY_NSLocationUsageDescription = "Valdis needs location access so you can ask questions like \"What’s interesting nearby?\" Your location is used to answer those requests.";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Valdis needs location access so you can ask questions like \"What’s interesting nearby?\" Your location is used to answer those requests.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Valdis needs microphone access for voice chat. Speech is transcribed on your device. If you choose a cloud LLM provider, text is sent to that provider.";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
@@ -500,6 +502,8 @@
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Valdis uses the camera so you can snap what you see and ask questions about it.";
 				INFOPLIST_KEY_NSLocationAlwaysAndWhenInUseUsageDescription = "Valdis needs location access so you can ask questions like \"What’s interesting nearby?\" Your location is used to answer those requests.";
+				INFOPLIST_KEY_NSLocationUsageDescription = "Valdis needs location access so you can ask questions like \"What’s interesting nearby?\" Your location is used to answer those requests.";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Valdis needs location access so you can ask questions like \"What’s interesting nearby?\" Your location is used to answer those requests.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Valdis needs microphone access for voice chat. Speech is transcribed on your device. If you choose a cloud LLM provider, text is sent to that provider.";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;

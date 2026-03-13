@@ -29,6 +29,8 @@
 - MCP settings уже редактируются и валидируются в phase 1, но сам MCP JSON пока не участвует в runtime execution.
 - MCP settings сохраняются независимо, но не используются, если включен `Use server tools`.
 - Session-level tool catalog клиента отправляется отдельным event после успешного handshake, а не через `conversation.response.create`.
+- Для `location` первый follow-up инкремент после UI surface — системный permission request при включении toggle; runtime execution и tool loop остаются отдельным следующим шагом.
+- Для permission-gated tools persisted toggle выражает user intent и не откатывается автоматически при denial; effective availability пересчитывается отдельно и должна быть видна в diagnostics/health check.
 
 ## Инкременты phase 1
 
@@ -48,6 +50,8 @@
 - [x] Первая реально доступная local tool в phase 1 — `location`.
 - [x] Под каждым local tool показывать краткий explanatory text.
 - [x] Для tools, зависящих от системных permissions, под toggle показывать пояснение, что доступ нужно отдельно подтвердить в permission prompt системы.
+- [x] Для `location` phase 1 фиксирует UI-точку входа для отдельного follow-up: при включении toggle дальше должен запрашиваться системный location permission prompt, без расширения этого инкремента на live runtime execution.
+- [x] Для permission-gated local tools UI не должен silently rollback toggle после denial; warning state и дальнейший health reporting решаются отдельным follow-up поверх сохранённого user intent.
 - [x] Добавить чекбокс `Use server tools`.
 - [x] Если активен server provider, чекбокс доступен; иначе остаётся видимым, но disabled.
 - [x] Добавить секцию `MCP servers` с валидным JSON-конфигом для MCP servers.

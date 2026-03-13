@@ -1,0 +1,62 @@
+import ComposableArchitecture
+import XCTest
+
+@testable import Valdis
+
+@MainActor
+final class ToolsSettingsFeatureTests: XCTestCase {
+    func testEnablingLocationRequestsAuthorization() async {
+        let didRequestAuthorization = LockIsolated(false)
+        let store = TestStore(initialState: ToolsSettingsFeature.State()) {
+            ToolsSettingsFeature()
+        } withDependencies: {
+            $0.appSettingsClient = .testValue
+            $0.locationAuthorization = LocationAuthorizationClient(
+                current: { .denied },
+                observe: {
+                    AsyncStream { continuation in
+                        continuation.yield(.denied)
+                        continuation.finish()
+                    }
+                },
+                requestAuthorization: {
+                    didRequestAuthorization.setValue(true)
+                }
+            )
+        }
+
+        await store.send(.task)
+        await store.receive(.locationAuthorizationStatusChanged(.denied)) {
+            $0.locationAuthorizationStatus = .denied
+        }
+
+        await store.send(.setLocalToolEnabled("location", true)) {
+            $0.enabledLocalToolIDs = ["location"]
+        }
+
+        XCTAssertTrue(didRequestAuthorization.value)
+    }
+
+    func testDeniedLocationKeepsToggleEnabledAndShowsWarning() async {
+        let store = TestStore(initialState: ToolsSettingsFeature.State()) {
+            ToolsSettingsFeature()
+        } withDependencies: {
+            $0.appSettingsClient = .testValue
+            $0.locationAuthorization = .testValue
+        }
+
+        await store.send(.locationAuthorizationStatusChanged(.denied)) {
+            $0.locationAuthorizationStatus = .denied
+        }
+
+        await store.send(.setLocalToolEnabled("location", true)) {
+            $0.enabledLocalToolIDs = ["location"]
+        }
+
+        XCTAssertEqual(
+            store.state.locationPermissionWarning,
+            "Location access is denied. Allow it in System Settings to use this tool."
+        )
+        XCTAssertTrue(store.state.enabledLocalToolIDs.contains("location"))
+    }
+}

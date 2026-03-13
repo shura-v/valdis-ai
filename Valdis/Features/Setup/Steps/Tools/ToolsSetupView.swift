@@ -13,6 +13,7 @@ struct ToolsSetupView: View {
     @EnvironmentObject private var capabilityStore: StoreOf<CapabilityStore>
     @ObservedObject private var appSettingsStore: StoreOf<AppSettingsFeature>
     @ObservedObject private var store: StoreOf<ToolsSettingsFeature>
+    @Dependency(\.systemSettingsClient) private var systemSettingsClient
 
     init(
         appSettingsStore: StoreOf<AppSettingsFeature>,
@@ -37,6 +38,9 @@ struct ToolsSetupView: View {
         .task(id: appSettingsSnapshot) {
             await store.send(.appSettingsChanged(appSettingsSnapshot)).finish()
         }
+        .task {
+            await store.send(.task).finish()
+        }
     }
 
     private var useToolsSection: some View {
@@ -60,6 +64,23 @@ struct ToolsSetupView: View {
                     if let permissionHint = tool.permissionHint {
                         Text(permissionHint)
                     }
+                    if tool.id == ToolDefinitionCatalog.location.id,
+                        let warning = store.locationPermissionWarning
+                    {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Label(warning, systemImage: "exclamationmark.triangle.fill")
+                                .foregroundStyle(.red)
+
+                            if store.shouldShowLocationSystemSettingsButton {
+                                Button("Open System Settings") {
+                                    Task {
+                                        await systemSettingsClient.open(.locationPrivacy)
+                                    }
+                                }
+                                .buttonStyle(.link)
+                            }
+                        }
+                    }
                 }
                 .font(.footnote)
                 .foregroundStyle(.secondary)
@@ -74,7 +95,7 @@ struct ToolsSetupView: View {
                 .disabled(isServerToolsToggleEnabled == false)
 
             if isServerToolsToggleEnabled {
-                Text("Allows the connected server to contribute its own local tools.")
+                Text("Allows the connected server to contribute its own tools.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -162,7 +183,8 @@ struct ToolsSetupView: View {
             LocalTool(
                 id: "location",
                 title: "Location",
-                description: "Lets \(AppEnvironment.shared.appName) answer location-aware questions like “What’s interesting nearby?”",
+                description:
+                    "Lets \(AppEnvironment.shared.appName) answer location-aware questions like “What’s interesting nearby?”",
                 permissionHint: "You’ll need to confirm location permission."
             ),
         ]

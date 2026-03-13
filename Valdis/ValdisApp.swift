@@ -464,7 +464,7 @@ struct RealValdisApp: App {
                 whisperTranscriber: whisperTranscriberClient,
                 audioInputAvailability: .live,
                 setupAggregator: .unimplemented,
-                appSettingsOpener: .live,
+                systemSettingsClient: .live,
                 chatSelection: chatSelectionClient,
                 alertClient: alertClient,
                 llmSettingsNavigator: llmSettingsNavigator

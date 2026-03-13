@@ -203,6 +203,155 @@ final class SetupHealthCheckFeatureTests: XCTestCase {
         await store.send(.cancel)
         await store.finish()
     }
+
+    func testHealthCheckShowsLocationPermissionErrorWhenLocationToolEnabled() async {
+        let store = makeStore()
+
+        await store.send(.useToolsChanged(true)) {
+            $0.useTools = true
+        }
+        await store.send(.enabledLocalToolsChanged(["location"])) {
+            $0.enabledLocalToolIDs = ["location"]
+            $0.toolsItem = .init(
+                id: .tools,
+                title: "Tools",
+                symbolSystemName: "location.fill",
+                status: .error("Location access denied. Allow it in Settings."),
+                detail: "Location access denied. Allow it in Settings."
+            )
+        }
+        await store.send(.locationAuthorizationChanged(.denied)) {
+            $0.locationAuthorizationStatus = .denied
+            $0.toolsItem?.status = .error("Location access denied. Allow it in Settings.")
+            $0.toolsItem?.detail = "Location access denied. Allow it in Settings."
+        }
+    }
+
+    func testHealthCheckHidesToolsItemWhenToolsDisabled() async {
+        let store = makeStore()
+
+        await store.send(.enabledLocalToolsChanged(["location"])) {
+            $0.enabledLocalToolIDs = ["location"]
+            $0.toolsItem = .init(
+                id: .tools,
+                title: "Tools",
+                symbolSystemName: "location.fill",
+                status: .error("Location access denied. Allow it in Settings."),
+                detail: "Location access denied. Allow it in Settings."
+            )
+        }
+        await store.send(.useToolsChanged(false)) {
+            $0.useTools = false
+            $0.toolsItem = nil
+        }
+    }
+
+    func testHealthCheckShowsToolsReadyWhenNoLocationPermissionIsNeeded() async {
+        let store = makeStore()
+
+        await store.send(.useToolsChanged(true)) {
+            $0.useTools = true
+            $0.toolsItem = .init(
+                id: .tools,
+                title: "Tools",
+                symbolSystemName: "location.fill",
+                status: .ok,
+                detail: "Tools ready"
+            )
+        }
+        await store.send(.enabledLocalToolsChanged(["current_date_time"])) {
+            $0.enabledLocalToolIDs = ["current_date_time"]
+            $0.toolsItem = .init(
+                id: .tools,
+                title: "Tools",
+                symbolSystemName: "location.fill",
+                status: .ok,
+                detail: "Tools ready"
+            )
+        }
+    }
+
+    func testHealthCheckDeniedBlocksSuccess() async {
+        let (store, clock) = makeStoreWithClock()
+        let snapshot = makeSnapshot([
+            .llm: makeChannel(.llm, session: makeSession(capability: .llm, provider: makeProvider(.llm, .ollama, "Ollama")), resource: .ok),
+            .stt: makeChannel(.stt, session: makeSession(capability: .stt, provider: makeProvider(.stt, .whisper, "Whisper")), resource: .ok),
+            .tts: makeChannel(.tts, session: makeSession(capability: .tts, provider: makeProvider(.tts, .apple, "Voice")), resource: .ok, params: .ok)
+        ])
+
+        await store.send(.enabledLocalToolsChanged(["location"])) {
+            $0.enabledLocalToolIDs = ["location"]
+            $0.toolsItem = .init(
+                id: .tools,
+                title: "Tools",
+                symbolSystemName: "location.fill",
+                status: .error("Location access denied. Allow it in Settings."),
+                detail: "Location access denied. Allow it in Settings."
+            )
+        }
+        await store.send(.locationAuthorizationChanged(.denied)) {
+            $0.locationAuthorizationStatus = .denied
+        }
+        await store.send(.snapshotUpdated(snapshot)) {
+            $0.items[id: .llm]?.status = .ok
+            $0.items[id: .llm]?.detail = "Ollama"
+            $0.items[id: .stt]?.status = .ok
+            $0.items[id: .stt]?.detail = "Whisper"
+            $0.items[id: .tts]?.status = .ok
+            $0.items[id: .tts]?.detail = "Voice"
+        }
+
+        await clock.advance(by: .milliseconds(303))
+        XCTAssertFalse(store.state.didAnnounceSuccess)
+        XCTAssertEqual(store.state.toolsItem?.status, .error("Location access denied. Allow it in Settings."))
+    }
+
+    func testFirstFailedStepPrefersCapabilityBeforeTools() async {
+        let store = makeStore()
+        let session = makeSession(capability: .llm, provider: makeProvider(.llm, .ollama, "Local"))
+        let snapshot = makeSnapshot([
+            .llm: makeChannel(.llm, session: session, resource: .missing("Model not selected"))
+        ])
+
+        await store.send(.enabledLocalToolsChanged(["location"])) {
+            $0.enabledLocalToolIDs = ["location"]
+            $0.toolsItem = .init(
+                id: .tools,
+                title: "Tools",
+                symbolSystemName: "location.fill",
+                status: .error("Location access denied. Allow it in Settings."),
+                detail: "Location access denied. Allow it in Settings."
+            )
+        }
+        await store.send(.snapshotUpdated(snapshot)) {
+            $0.items[id: .llm]?.status = .error("Model not selected")
+            $0.items[id: .llm]?.detail = "Model not selected"
+        }
+
+        XCTAssertEqual(store.state.firstFailedStep, .llm)
+    }
+
+    func testFirstFailedStepFallsBackToTools() async {
+        let store = makeStore()
+
+        await store.send(.enabledLocalToolsChanged(["location"])) {
+            $0.enabledLocalToolIDs = ["location"]
+            $0.toolsItem = .init(
+                id: .tools,
+                title: "Tools",
+                symbolSystemName: "location.fill",
+                status: .error("Location access denied. Allow it in Settings."),
+                detail: "Location access denied. Allow it in Settings."
+            )
+        }
+        await store.send(.locationAuthorizationChanged(.denied)) {
+            $0.locationAuthorizationStatus = .denied
+            $0.toolsItem?.status = .error("Location access denied. Allow it in Settings.")
+            $0.toolsItem?.detail = "Location access denied. Allow it in Settings."
+        }
+
+        XCTAssertEqual(store.state.firstFailedStep, .tools)
+    }
 }
 
 @MainActor

@@ -14,6 +14,7 @@ struct AppleTTSSetupView: View {
     @EnvironmentObject private var capabilityStore: StoreOf<CapabilityStore>
     @EnvironmentObject private var sessionStateStore: StoreOf<SessionStateFeature>
     @EnvironmentObject private var appSettingsStore: StoreOf<AppSettingsFeature>
+    @Dependency(\.systemSettingsClient) private var systemSettingsClient
 
     init(store: StoreOf<TTSSelectionFeature>) {
         self.store = store
@@ -110,12 +111,7 @@ struct AppleTTSSetupView: View {
 
             #if os(macOS)
                 Button("Open System Settings") {
-                    if let url = URL(
-                        string:
-                            "x-apple.systempreferences:com.apple.preference.universalaccess?SpokenContent"
-                    ) {
-                        NSWorkspace.shared.open(url)
-                    }
+                    Task { await systemSettingsClient.open(.spokenContent) }
                 }
             #endif
         }

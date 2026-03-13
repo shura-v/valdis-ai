@@ -22,6 +22,7 @@ actor LocalMessageFacet {
     private let idGenerator: IdGenerator
     private let titleGenerator: ConversationTitleGenerator?
     private let defaults: any DefaultsService
+    private let locationAuthorization: LocationAuthorizationClient
     private var activeInferences: [UUID: ActiveInference] = [:]
     private var latestSessionState: SessionState?
     private var sessionObservationTask: Task<Void, Never>?
@@ -44,7 +45,8 @@ actor LocalMessageFacet {
         inferenceSessions: InferenceSessionsClient = .noop,
         idGenerator: IdGenerator = .live,
         titleGenerator: ConversationTitleGenerator? = nil,
-        defaults: any DefaultsService = UserDefaultsService()
+        defaults: any DefaultsService = UserDefaultsService(),
+        locationAuthorization: LocationAuthorizationClient = .live
     ) {
         self.conversationRepo = conversationRepo
         self.messageRepo = messageRepo
@@ -58,6 +60,7 @@ actor LocalMessageFacet {
         self.idGenerator = idGenerator
         self.titleGenerator = titleGenerator
         self.defaults = defaults
+        self.locationAuthorization = locationAuthorization
         self.inferenceEventHandler = InferenceResponseLifecycleHandler(
             conversationRepo: conversationRepo,
             messageRepo: messageRepo,
@@ -461,7 +464,7 @@ private extension LocalMessageFacet {
 
         do {
             let historyWithImageContext = historyApplyingImageContextPolicy(history)
-            let runtimeTools = runtimeToolCatalog(for: enrichedRequest)
+            let runtimeTools = await runtimeToolCatalog(for: enrichedRequest)
             await refreshStatefulSessionIfNeeded(
                 conversationId: conversationId,
                 runtimeTools: runtimeTools
@@ -534,10 +537,14 @@ private extension LocalMessageFacet {
 
     }
 
-    func runtimeToolCatalog(for request: LocalMessageRequest) -> [ToolDefinitionDTO] {
+    func runtimeToolCatalog(for request: LocalMessageRequest) async -> [ToolDefinitionDTO] {
         let hostUseTools = defaults.get(Bool.self, forKey: .useTools) ?? true
         let enabledLocalTools = defaults.get([String].self, forKey: .enabledLocalTools) ?? []
-        let localTools = ToolDefinitionCatalog.snapshot(enabledToolIDs: enabledLocalTools)
+        let locationAuthorizationStatus = await locationAuthorization.current()
+        let localTools = ToolDefinitionCatalog.snapshot(
+            enabledToolIDs: enabledLocalTools,
+            locationAuthorizationStatus: locationAuthorizationStatus
+        )
 
         switch request.source {
         case .ui:

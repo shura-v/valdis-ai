@@ -4,6 +4,7 @@
 
 Реализовать первый реальный tool `location` поверх уже готового tool-loop runtime:
 
+- первым инкрементом включить системный permission request при активации `location` toggle
 - подключить live executor для `location`
 - определить стабильный input/output contract
 - реализовать текущую локацию и nearby places без внешних библиотек
@@ -27,26 +28,36 @@
 - `location` tool нужно проектировать как два подрежима:
   - `current`
   - `nearby`
+- Для permission model текущий product scope сознательно требует `always` authorization, а не только foreground `when in use`:
+  в background voice mode пользователь должен иметь возможность спросить что-то вроде `What is nearby?`, и `location` tool должна оставаться доступной для такого сценария.
 - Silent fallback недопустим:
   denied permissions, missing location, network failure и empty results должны возвращаться как явные controlled errors/result states.
 
 ## Scope
 
-### 1. Tool wiring
+### 1. Permission gating from settings
+
+- [x] При включении `location` toggle запускать системный запрос location permissions.
+- [x] Для app-level settings/health flow все неуспешные permission states (`notDetermined`, `restricted`, `denied`) считать denied-like failure: не делать rollback toggle в `off`, а показывать явное warning/error состояние о недостающем доступе.
+- [x] На старте приложения и при возврате из системных Settings заново проверять permission status и пересчитывать availability `location`.
+- [x] Health check должен отражать, что `location` недоступна из-за missing permissions, а не считать её silently enabled/healthy.
+- [x] Не расширять этот инкремент до live executor, schema и `InferenceRunner` wiring.
+
+### 2. Tool wiring
 
 - [ ] Подключить live executor для `location` вместо stub path.
 - [ ] Зарегистрировать `location` в tool registry/dispatch по `ToolDefinitionDTO.name`.
 - [ ] Зафиксировать stable input/output schema для `location`.
 - [ ] Добавить targeted tests на executor wiring и schema validation.
 
-### 2. Current location
+### 3. Current location
 
 - [ ] Реализовать получение текущих координат через `CoreLocation`.
 - [ ] Добавить optional reverse-geocoded summary для user-friendly output.
 - [ ] Зафиксировать поведение для denied/restricted/not-determined/no-fix states.
 - [ ] Добавить targeted tests на mapping permission/error states в `AppError` или controlled tool result.
 
-### 3. Nearby places
+### 4. Nearby places
 
 - [ ] Реализовать nearby places search через `MapKit` / `MKLocalSearch` без внешних библиотек.
 - [ ] Зафиксировать input contract для nearby search:
@@ -56,7 +67,7 @@
 - [ ] Зафиксировать поведение для no-network / no-results / invalid radius / missing location.
 - [ ] Добавить targeted tests на query building и mapping `MKMapItem` -> tool result payload.
 
-### 4. End-to-end loop
+### 5. End-to-end loop
 
 - [ ] Протянуть `location` tool через `InferenceRunner` tool loop до успешного append-back и финального assistant completion хотя бы для одного local provider.
 - [ ] Добавить regression test на полный `toolCall -> execute(location) -> append-back -> completed`.
