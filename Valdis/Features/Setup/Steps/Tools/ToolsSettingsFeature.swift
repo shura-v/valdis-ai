@@ -11,6 +11,7 @@ struct ToolsSettingsFeature {
         var mcpServersJSONDraft: String = ""
         var savedMcpServersJSON: String = ""
         var hasLoadedSettings = false
+        var locationAuthorizationStatus: LocationAuthorizationStatus = .denied
 
         var mcpValidationMessage: String? {
             let trimmed = mcpServersJSONDraft.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -31,6 +32,27 @@ struct ToolsSettingsFeature {
         var canSaveMcpServersJSON: Bool {
             mcpValidationMessage == nil && mcpServersJSONDraft != savedMcpServersJSON
         }
+
+        var locationPermissionWarning: String? {
+            guard enabledLocalToolIDs.contains(ToolDefinitionCatalog.location.id) else { return nil }
+
+            switch locationAuthorizationStatus {
+            case .authorized:
+                return nil
+            case .denied:
+                return "Location access is denied. Allow it in System Settings to use this tool."
+            }
+        }
+
+        var shouldShowLocationSystemSettingsButton: Bool {
+            guard enabledLocalToolIDs.contains(ToolDefinitionCatalog.location.id) else { return false }
+            switch locationAuthorizationStatus {
+            case .denied:
+                return true
+            case .authorized:
+                return false
+            }
+        }
     }
 
     struct AppSettingsSnapshot: Equatable, Sendable {
@@ -42,20 +64,36 @@ struct ToolsSettingsFeature {
 
     @CasePathable
     enum Action: Equatable {
+        case task
         case appSettingsChanged(AppSettingsSnapshot)
         case setUseTools(Bool)
         case setLocalToolEnabled(String, Bool)
         case setUseServerTools(Bool)
         case setMcpServersJSONDraft(String)
         case saveMcpServersJSON
+        case locationAuthorizationStatusChanged(LocationAuthorizationStatus)
     }
 
     @Dependency(\.appSettingsClient)
     private var appSettingsClient
+    @Dependency(\.locationAuthorization)
+    private var locationAuthorization
+
+    private enum CancelID: Hashable {
+        case locationAuthorizationObservation
+    }
 
     var body: some ReducerOf<Self> {
         Reduce { state, action in
             switch action {
+            case .task:
+                return .run { [locationAuthorization] send in
+                    for await status in locationAuthorization.observe() {
+                        await send(.locationAuthorizationStatusChanged(status))
+                    }
+                }
+                .cancellable(id: CancelID.locationAuthorizationObservation, cancelInFlight: true)
+
             case let .appSettingsChanged(snapshot):
                 state.useTools = snapshot.useTools
                 state.enabledLocalToolIDs = Set(snapshot.enabledLocalTools)
@@ -77,6 +115,11 @@ struct ToolsSettingsFeature {
                 }
 
             case let .setLocalToolEnabled(id, isEnabled):
+                let shouldRequestLocationAuthorization = (
+                    id == ToolDefinitionCatalog.location.id &&
+                    isEnabled
+                )
+
                 if isEnabled {
                     state.enabledLocalToolIDs.insert(id)
                 } else {
@@ -84,9 +127,22 @@ struct ToolsSettingsFeature {
                 }
 
                 let sorted = state.enabledLocalToolIDs.sorted()
-                return .run { [appSettingsClient] _ in
-                    await appSettingsClient.setEnabledLocalTools(sorted)
+                return .merge(
+                    .run { [appSettingsClient] _ in
+                        await appSettingsClient.setEnabledLocalTools(sorted)
+                    },
+                    .run { [locationAuthorization] _ in
+                        guard shouldRequestLocationAuthorization else { return }
+                        await locationAuthorization.requestAuthorization()
+                    }
+                )
+
+            case let .locationAuthorizationStatusChanged(status):
+                guard state.locationAuthorizationStatus != status else {
+                    return .none
                 }
+                state.locationAuthorizationStatus = status
+                return .none
 
             case let .setUseServerTools(value):
                 guard state.useServerTools != value else { return .none }

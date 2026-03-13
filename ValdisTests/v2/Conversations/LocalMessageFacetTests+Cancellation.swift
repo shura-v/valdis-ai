@@ -64,7 +64,8 @@ extension LocalMessageFacetTests {
             runtimeStore: runtimeStore,
             dateProvider: DateProvider(now: { localFacetFixedDate }),
             inferenceSessions: inferenceSessions,
-            idGenerator: .deterministic
+            idGenerator: .deterministic,
+            locationAuthorization: .testValue
         )
 
         let conversationID = UUID()

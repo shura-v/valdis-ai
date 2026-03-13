@@ -49,9 +49,30 @@ enum ToolDefinitionCatalog {
         currentDateTime
     ]
 
-    static func snapshot(enabledToolIDs: [String]) -> [ToolDefinitionDTO] {
+    static func snapshot(
+        enabledToolIDs: [String],
+        locationAuthorizationStatus: LocationAuthorizationStatus = .authorized
+    ) -> [ToolDefinitionDTO] {
         let enabledIDs = Set(enabledToolIDs)
         return supportedTools
-            .map { $0.definition(enabled: enabledIDs.contains($0.id)) }
+            .map { tool in
+                let isEnabled = enabledIDs.contains(tool.id) && isToolAvailable(
+                    toolID: tool.id,
+                    locationAuthorizationStatus: locationAuthorizationStatus
+                )
+                return tool.definition(enabled: isEnabled)
+            }
+    }
+
+    private static func isToolAvailable(
+        toolID: String,
+        locationAuthorizationStatus: LocationAuthorizationStatus
+    ) -> Bool {
+        switch toolID {
+        case location.id:
+            return locationAuthorizationStatus.allowsLocationToolExecution
+        default:
+            return true
+        }
     }
 }

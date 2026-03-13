@@ -4,6 +4,7 @@ import Logging
 actor ClientToolsSessionCoordinator {
     private let capabilitySessions: CapabilitySessionsClient
     private let defaults: DefaultsClient
+    private let locationAuthorization: LocationAuthorizationClient
     private let toolExecutor: ToolExecutorClient
     private let logger: Logger
     private var observationTasks: [Task<Void, Never>] = []
@@ -11,11 +12,13 @@ actor ClientToolsSessionCoordinator {
     init(
         capabilitySessions: CapabilitySessionsClient,
         defaults: DefaultsClient,
+        locationAuthorization: LocationAuthorizationClient = .live,
         toolExecutor: ToolExecutorClient = .live(),
         logger: Logger = Logger(label: "ClientToolsSessionCoordinator")
     ) {
         self.capabilitySessions = capabilitySessions
         self.defaults = defaults
+        self.locationAuthorization = locationAuthorization
         self.toolExecutor = toolExecutor
         self.logger = logger
     }
@@ -26,7 +29,8 @@ actor ClientToolsSessionCoordinator {
             Task { await observeSessionState() },
             Task { await observeUseTools() },
             Task { await observeEnabledLocalTools() },
-            Task { await observeUseServerTools() }
+            Task { await observeUseServerTools() },
+            Task { await observeLocationAuthorization() }
         ]
     }
 
@@ -69,6 +73,14 @@ actor ClientToolsSessionCoordinator {
         }
     }
 
+    private func observeLocationAuthorization() async {
+        let values = locationAuthorization.observe()
+        for await _ in values {
+            guard Task.isCancelled == false else { break }
+            await sendCurrentSnapshot(reason: "location_authorization_changed")
+        }
+    }
+
     private func sendCurrentSnapshot(reason: String) async {
         guard let sessionState = await capabilitySessions.current(.llm),
               sessionState.provider?.kind == .serverBacked,
@@ -81,7 +93,13 @@ actor ClientToolsSessionCoordinator {
             let useTools = defaults.getBool(.useTools) ?? true
             let enabledLocalTools = defaults.getStringArray(.enabledLocalTools) ?? []
             let useServerTools = defaults.getBool(.useServerTools) ?? false
-            let tools = useTools ? ToolDefinitionCatalog.snapshot(enabledToolIDs: enabledLocalTools) : []
+            let locationAuthorizationStatus = await locationAuthorization.current()
+            let tools = useTools
+                ? ToolDefinitionCatalog.snapshot(
+                    enabledToolIDs: enabledLocalTools,
+                    locationAuthorizationStatus: locationAuthorizationStatus
+                )
+                : []
 
             try await capabilitySessions.withLlmSession { session, state in
                 guard state.provider?.kind == .serverBacked, state.phase == .connected else { return }

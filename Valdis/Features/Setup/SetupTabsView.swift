@@ -142,6 +142,9 @@ extension SetupTabsView {
     }
 
     private func hasIssue(for step: SetupStep) -> Bool {
+        if step == .tools {
+            return store.toolsHasIssue
+        }
         guard let capability = step.capability else { return false }
         guard let status = store.channelStatuses[capability] else { return false }
         return status.hasIssue
@@ -153,6 +156,10 @@ extension SetupTabsView {
     }
 
     private func accessibilityLabel(for step: SetupStep, title: String) -> String {
+        if step == .tools {
+            guard store.toolsHasIssue else { return title }
+            return "\(title) – Location access denied. Allow it in Settings."
+        }
         guard let capability = step.capability else { return title }
         guard let status = store.channelStatuses[capability] else {
             return "\(title) – checking"

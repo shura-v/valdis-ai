@@ -20,6 +20,7 @@ struct ProviderSettingsSetupView: View {
     @EnvironmentObject private var capabilityStore: StoreOf<CapabilityStore>
     @EnvironmentObject private var sessionStateStore: StoreOf<SessionStateFeature>
     @Dependency(\.tokenCounter) private var tokenCounter
+    @Dependency(\.systemSettingsClient) private var systemSettingsClient
 
     @State private var globalSystemPromptDraft: String = ""
     @State private var globalPromptAlertMessage: String = ""
@@ -155,7 +156,7 @@ struct ProviderSettingsSetupView: View {
             #if os(macOS)
                 if showsAppleIntelligenceHelp {
                     Button("Open System Settings") {
-                        Task { await SystemSettingsOpener.openAppleIntelligenceSettings() }
+                        Task { await systemSettingsClient.open(.appleIntelligence) }
                     }
                 }
             #endif

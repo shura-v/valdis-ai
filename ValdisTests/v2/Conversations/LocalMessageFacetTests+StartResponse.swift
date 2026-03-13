@@ -11,7 +11,8 @@ extension LocalMessageFacetTests {
             inferenceRunner: InferenceRunnerStub(),
             eventEmitter: TestEventEmitter(),
             runtimeStore: ConversationRuntimeStore(),
-            dateProvider: DateProvider(now: { localFacetFixedDate })
+            dateProvider: DateProvider(now: { localFacetFixedDate }),
+            locationAuthorization: .testValue
         )
 
         let request = LocalMessageRequest(
@@ -47,7 +48,8 @@ extension LocalMessageFacetTests {
             eventEmitter: eventEmitter,
             runtimeStore: runtimeStore,
             dateProvider: DateProvider(now: { localFacetFixedDate }),
-            inferenceSessions: makeInferenceSessionsStub(session: session)
+            inferenceSessions: makeInferenceSessionsStub(session: session),
+            locationAuthorization: .testValue
         )
 
         let conversationID = UUID()
@@ -132,7 +134,8 @@ extension LocalMessageFacetTests {
             eventEmitter: eventEmitter,
             runtimeStore: runtimeStore,
             dateProvider: DateProvider(now: { localFacetFixedDate }),
-            inferenceSessions: makeInferenceSessionsStub(session: session)
+            inferenceSessions: makeInferenceSessionsStub(session: session),
+            locationAuthorization: .testValue
         )
 
         let ingestRequest = LocalMessageRequest(
@@ -191,7 +194,8 @@ extension LocalMessageFacetTests {
             runtimeStore: runtimeStore,
             dateProvider: DateProvider(now: { localFacetFixedDate }),
             inferenceSessions: makeInferenceSessionsStub(session: session),
-            defaults: defaults
+            defaults: defaults,
+            locationAuthorization: .testValue
         )
 
         let conversationID = UUID()
@@ -261,7 +265,8 @@ extension LocalMessageFacetTests {
             runtimeStore: runtimeStore,
             dateProvider: DateProvider(now: { localFacetFixedDate }),
             inferenceSessions: makeInferenceSessionsStub(session: session),
-            defaults: defaults
+            defaults: defaults,
+            locationAuthorization: .testValue
         )
 
         let conversationID = UUID()
@@ -323,6 +328,71 @@ extension LocalMessageFacetTests {
         XCTAssertFalse(recorded[0].tools.contains(where: { $0.name == "current_date_time" }))
     }
 
+    func testStartResponseSuppressesLocationWhenPermissionDenied() async throws {
+        let storage = try Valdis.Storage.makeInMemoryTestStorage()
+        let conversationRepo = storage.conversations
+        let messageRepo = storage.messages
+        let eventEmitter = TestEventEmitter()
+        let runner = InferenceRunnerStub()
+        let runtimeStore = ConversationRuntimeStore()
+        let provider = makeProviderSnapshot()
+        let session = makeSessionState(provider: provider)
+        let defaults = UserDefaultsService(suiteName: "LocalMessageFacetTests.locationDenied.\(UUID().uuidString)")
+        defaults.set(true, forKey: .useTools)
+        defaults.set(["location"], forKey: .enabledLocalTools)
+
+        let facet = LocalMessageFacet(
+            conversationRepo: conversationRepo,
+            messageRepo: messageRepo,
+            inferenceRunner: runner,
+            eventEmitter: eventEmitter,
+            runtimeStore: runtimeStore,
+            dateProvider: DateProvider(now: { localFacetFixedDate }),
+            inferenceSessions: makeInferenceSessionsStub(session: session),
+            defaults: defaults,
+            locationAuthorization: LocationAuthorizationClient(
+                current: { .denied },
+                observe: {
+                    AsyncStream { continuation in
+                        continuation.yield(.denied)
+                        continuation.finish()
+                    }
+                },
+                requestAuthorization: {}
+            )
+        )
+
+        let conversationID = UUID()
+        let messageID = UUID()
+        let ingestRequest = LocalMessageRequest(
+            session: session,
+            conversationID: conversationID,
+            items: [.init(text: "Hello", id: messageID)],
+            model: nil,
+            params: nil,
+            source: .ui
+        )
+        try await facet.ingest(ingestRequest)
+
+        let startRequest = LocalMessageRequest(
+            session: session,
+            conversationID: conversationID,
+            items: [],
+            model: "llama",
+            params: nil,
+            source: .ui,
+            replyTo: messageID,
+            requestID: UUID(),
+            responseID: UUID()
+        )
+
+        try await facet.startResponse(startRequest)
+
+        let recorded = await runner.recordedRequests()
+        XCTAssertEqual(recorded.count, 1)
+        XCTAssertFalse(recorded[0].tools.contains(where: { $0.name == "location" }))
+    }
+
     func testStartResponseSuppressesOnlyServerToolsWhenHostToolsDisabled() async throws {
         let storage = try Valdis.Storage.makeInMemoryTestStorage()
         let conversationRepo = storage.conversations
@@ -344,7 +414,8 @@ extension LocalMessageFacetTests {
             runtimeStore: runtimeStore,
             dateProvider: DateProvider(now: { localFacetFixedDate }),
             inferenceSessions: makeInferenceSessionsStub(session: session),
-            defaults: defaults
+            defaults: defaults,
+            locationAuthorization: .testValue
         )
 
         let conversationID = UUID()
@@ -416,7 +487,8 @@ extension LocalMessageFacetTests {
             runtimeStore: runtimeStore,
             dateProvider: DateProvider(now: { localFacetFixedDate }),
             inferenceSessions: makeInferenceSessionsStub(session: session),
-            defaults: defaults
+            defaults: defaults,
+            locationAuthorization: .testValue
         )
 
         let conversationID = UUID()
@@ -522,7 +594,8 @@ extension LocalMessageFacetTests {
             eventEmitter: eventEmitter,
             runtimeStore: runtimeStore,
             dateProvider: DateProvider(now: { localFacetFixedDate }),
-            inferenceSessions: inferenceSessions
+            inferenceSessions: inferenceSessions,
+            locationAuthorization: .testValue
         )
 
         let conversationID = UUID()
@@ -617,7 +690,8 @@ extension LocalMessageFacetTests {
             eventEmitter: eventEmitter,
             runtimeStore: runtimeStore,
             dateProvider: DateProvider(now: { localFacetFixedDate }),
-            inferenceSessions: inferenceSessions
+            inferenceSessions: inferenceSessions,
+            locationAuthorization: .testValue
         )
 
         let conversationID = UUID()

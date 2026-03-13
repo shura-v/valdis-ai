@@ -26,7 +26,8 @@ final class ClientToolsSessionCoordinatorTests: XCTestCase {
         )
         let coordinator = ClientToolsSessionCoordinator(
             capabilitySessions: sessions.client,
-            defaults: defaultsStore.client
+            defaults: defaultsStore.client,
+            locationAuthorization: .testValue
         )
 
         await coordinator.start()
@@ -67,7 +68,8 @@ final class ClientToolsSessionCoordinatorTests: XCTestCase {
         )
         let coordinator = ClientToolsSessionCoordinator(
             capabilitySessions: sessions.client,
-            defaults: defaultsStore.client
+            defaults: defaultsStore.client,
+            locationAuthorization: .testValue
         )
 
         await coordinator.start()
@@ -117,7 +119,8 @@ final class ClientToolsSessionCoordinatorTests: XCTestCase {
         )
         let coordinator = ClientToolsSessionCoordinator(
             capabilitySessions: sessions.client,
-            defaults: defaultsStore.client
+            defaults: defaultsStore.client,
+            locationAuthorization: .testValue
         )
 
         await coordinator.start()
@@ -125,6 +128,55 @@ final class ClientToolsSessionCoordinatorTests: XCTestCase {
         let envelope = try await waitForEnvelope(on: transport, matching: .clientToolsUpdated)
         let event = try XCTUnwrap(envelope.decode(ClientToolsUpdatedEvent.self))
         XCTAssertTrue(event.tools_enabled)
+        XCTAssertEqual(
+            event.tools,
+            expectedKnownTools(locationEnabled: false, currentDateTimeEnabled: false)
+        )
+
+        await coordinator.stop()
+    }
+
+    func testLocationPermissionDeniedPublishesLocationAsDisabled() async throws {
+        let transport = RecordingTransportConnection()
+        let defaultsStore = DefaultsHarness(
+            useTools: true,
+            enabledLocalTools: ["location"],
+            useServerTools: false
+        )
+        let sessions = CapabilitySessionsHarness(
+            transport: transport,
+            initialState: SessionState(
+                capability: .llm,
+                provider: ProviderSnapshot(
+                    id: UUID(),
+                    capability: .llm,
+                    kind: .serverBacked,
+                    label: "Server",
+                    baseURL: "wss://example.invalid"
+                ),
+                phase: .connected,
+                failure: nil
+            )
+        )
+        let coordinator = ClientToolsSessionCoordinator(
+            capabilitySessions: sessions.client,
+            defaults: defaultsStore.client,
+            locationAuthorization: LocationAuthorizationClient(
+                current: { .denied },
+                observe: {
+                    AsyncStream { continuation in
+                        continuation.yield(.denied)
+                        continuation.finish()
+                    }
+                },
+                requestAuthorization: {}
+            )
+        )
+
+        await coordinator.start()
+
+        let envelope = try await waitForEnvelope(on: transport, matching: .clientToolsUpdated)
+        let event = try XCTUnwrap(envelope.decode(ClientToolsUpdatedEvent.self))
         XCTAssertEqual(
             event.tools,
             expectedKnownTools(locationEnabled: false, currentDateTimeEnabled: false)
@@ -157,7 +209,8 @@ final class ClientToolsSessionCoordinatorTests: XCTestCase {
         )
         let coordinator = ClientToolsSessionCoordinator(
             capabilitySessions: sessions.client,
-            defaults: defaultsStore.client
+            defaults: defaultsStore.client,
+            locationAuthorization: .testValue
         )
 
         await coordinator.start()
@@ -196,6 +249,7 @@ final class ClientToolsSessionCoordinatorTests: XCTestCase {
         let coordinator = ClientToolsSessionCoordinator(
             capabilitySessions: sessions.client,
             defaults: defaultsStore.client,
+            locationAuthorization: .testValue,
             toolExecutor: ToolExecutorClient(
                 execute: { request in
                     XCTAssertEqual(request.toolName, "current_date_time")
@@ -261,6 +315,7 @@ final class ClientToolsSessionCoordinatorTests: XCTestCase {
         let coordinator = ClientToolsSessionCoordinator(
             capabilitySessions: sessions.client,
             defaults: defaultsStore.client,
+            locationAuthorization: .testValue,
             toolExecutor: ToolExecutorClient(
                 execute: { request in
                     await executorCalled.set()
@@ -326,6 +381,7 @@ final class ClientToolsSessionCoordinatorTests: XCTestCase {
         let coordinator = ClientToolsSessionCoordinator(
             capabilitySessions: sessions.client,
             defaults: defaultsStore.client,
+            locationAuthorization: .testValue,
             toolExecutor: ToolExecutorClient(
                 execute: { request in
                     .success(
@@ -385,6 +441,7 @@ final class ClientToolsSessionCoordinatorTests: XCTestCase {
         let coordinator = ClientToolsSessionCoordinator(
             capabilitySessions: sessions.client,
             defaults: defaultsStore.client,
+            locationAuthorization: .testValue,
             toolExecutor: ToolExecutorClient(
                 execute: { request in
                     .success(
@@ -450,6 +507,7 @@ final class ClientToolsSessionCoordinatorTests: XCTestCase {
         let coordinator = ClientToolsSessionCoordinator(
             capabilitySessions: sessions.client,
             defaults: defaultsStore.client,
+            locationAuthorization: .testValue,
             toolExecutor: ToolExecutorClient(
                 execute: { request in
                     .failure(
@@ -516,6 +574,7 @@ final class ClientToolsSessionCoordinatorTests: XCTestCase {
         let coordinator = ClientToolsSessionCoordinator(
             capabilitySessions: sessions.client,
             defaults: defaultsStore.client,
+            locationAuthorization: .testValue,
             toolExecutor: ToolExecutorClient(
                 execute: { request in
                     .success(
