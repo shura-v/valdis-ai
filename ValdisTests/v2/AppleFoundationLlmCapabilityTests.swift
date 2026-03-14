@@ -378,6 +378,47 @@ final class AppleFoundationLlmCapabilityTests: XCTestCase {
         XCTAssertEqual(payload.details["app_error_code"], AppError.from(LlmOverflowError.contextWindowExceeded).code.stableCode)
     }
 
+    func testAppleInferenceErrorPayloadPreservesRawAppErrorMetadata() async throws {
+        let capability = AppleFoundationLlmCapability(
+            snapshot: ProviderSnapshot(
+                id: UUID(),
+                capability: .llm,
+                kind: .apple,
+                label: "Apple Foundation",
+                baseURL: ""
+            ),
+            languageResolver: { "en" },
+            dateProvider: { Date(timeIntervalSince1970: 0) },
+            runtimeStore: ConversationRuntimeStore()
+        )
+
+        let error = AppError(
+            code: .inference(.toolExecutionInvalidInput),
+            context: .realtimeWebSocket,
+            details: AppErrorDetails([
+                "tool_name": "nearby_places",
+                "tool_call_id": "call_123",
+                "reason": "Missing required argument 'query'."
+            ]),
+            underlying: nil
+        )
+
+        let payload = capability.makeAppleInferenceErrorPayload(
+            for: error,
+            fallbackDetails: [
+                "providerKind": "apple",
+                "connectionType": "local"
+            ]
+        )
+
+        XCTAssertEqual(payload.message, error.userFacingMessage)
+        XCTAssertEqual(payload.details["app_error_code"], AppErrorCode.inference(.toolExecutionInvalidInput).stableCode)
+        XCTAssertEqual(payload.details["app_error_context"], AppErrorContext.realtimeWebSocket.rawValue)
+        XCTAssertEqual(payload.details["tool_name"], "nearby_places")
+        XCTAssertEqual(payload.details["tool_call_id"], "call_123")
+        XCTAssertEqual(payload.details["reason"], "Missing required argument 'query'.")
+    }
+
     func testYieldPreservesAppleToolCallMetadata() async throws {
         let capability = AppleFoundationLlmCapability(
             snapshot: ProviderSnapshot(

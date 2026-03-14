@@ -36,13 +36,9 @@ struct AppleFoundationToolAdapterFactory: Sendable {
             case let .recoverable(result, _):
                 return try ToolExecutionOutputEncoder.string(from: result.output)
             case let .failure(appError):
-                throw ExecutorBackedToolError(appError: appError)
+                throw appError
             }
         }
-    }
-
-    private struct ExecutorBackedToolError: Error, Sendable {
-        let appError: AppError
     }
 
     private let toolExecutor: ToolExecutorClient

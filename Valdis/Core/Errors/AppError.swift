@@ -1,6 +1,6 @@
 import Foundation
 
-struct AppError: Equatable, Sendable {
+struct AppError: Error, LocalizedError, Equatable, Sendable {
     var code: AppErrorCode
     var context: AppErrorContext?
     var details: AppErrorDetails?
@@ -19,6 +19,10 @@ struct AppError: Equatable, Sendable {
             return "\(summary) \(recovery)"
         }
         return summary
+    }
+
+    var errorDescription: String? {
+        userFacingMessage
     }
 
     var debugDetails: String? {

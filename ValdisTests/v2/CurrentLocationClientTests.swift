@@ -22,7 +22,8 @@ final class CurrentLocationClientTests: XCTestCase {
 
         manager.emitFailure(CLError(.locationUnknown))
         try await Task.sleep(for: .milliseconds(50))
-        XCTAssertNil(await recorder.snapshot())
+        let intermediateResult = await recorder.snapshot()
+        XCTAssertNil(intermediateResult)
 
         manager.emitLocation(
             CLLocation(
@@ -37,7 +38,8 @@ final class CurrentLocationClientTests: XCTestCase {
         )
 
         await task.value
-        let result = try XCTUnwrap(await recorder.snapshot())
+        let recordedResult = await recorder.snapshot()
+        let result = try XCTUnwrap(recordedResult)
         guard case let .success(fix) = result else {
             return XCTFail("Expected successful location fix, got \(result)")
         }

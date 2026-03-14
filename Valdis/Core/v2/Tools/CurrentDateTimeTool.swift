@@ -3,10 +3,6 @@ import Foundation
 enum CurrentDateTimeTool {
     static let name = "current_date_time"
 
-    private enum ExecutionError: Error {
-        case appError(AppError)
-    }
-
     static func execute(
         request: ToolExecutionRequest,
         now: @escaping @Sendable () -> Date,
@@ -22,7 +18,7 @@ enum CurrentDateTimeTool {
                     output: output
                 )
             )
-        } catch let ExecutionError.appError(appError) {
+        } catch let appError as AppError {
             return .failure(appError)
         } catch {
             return .failure(AppError.from(error))
@@ -41,20 +37,16 @@ enum CurrentDateTimeTool {
         toolCallID: UUID
     ) throws {
         guard case let .object(object) = arguments else {
-            throw ExecutionError.appError(
-                invalidInput(
-                    toolCallID: toolCallID,
-                    reason: "Arguments must be a JSON object."
-                )
+            throw invalidInput(
+                toolCallID: toolCallID,
+                reason: "Arguments must be a JSON object."
             )
         }
 
         guard object.isEmpty else {
-            throw ExecutionError.appError(
-                invalidInput(
-                    toolCallID: toolCallID,
-                    reason: "This tool does not accept arguments."
-                )
+            throw invalidInput(
+                toolCallID: toolCallID,
+                reason: "This tool does not accept arguments."
             )
         }
     }

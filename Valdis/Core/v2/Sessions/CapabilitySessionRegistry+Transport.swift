@@ -176,7 +176,7 @@ extension CapabilitySessionRegistry {
                     reason: .networkLost,
                     message: failure.error.message,
                     occurredAt: .now,
-                    appError: nil
+                    appError: failure.appError ?? failure.error.appError
                 )
             case .message:
                 break
@@ -207,7 +207,7 @@ extension CapabilitySessionRegistry {
         details: [String: String] = [:]
     ) async {
         let payload = RealtimeErrorPayload(message: message, details: details)
-        let failure = RealtimeSessionFailure(error: payload)
+        let failure = RealtimeSessionFailure(error: payload, appError: payload.appError)
         await handleTransportEvent(
             capability: capability,
             transport: NullTransportConnection.shared,

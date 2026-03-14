@@ -3,6 +3,9 @@ import Foundation
 enum LlmCapabilityAppErrorMapper {
     static func appError(from error: Error) -> AppError? {
         switch error {
+        case let appError as AppError:
+            return appError
+
         case let providerToolCallError as ProviderToolCallParseError:
             return providerToolCallError.appError
 

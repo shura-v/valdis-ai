@@ -408,9 +408,9 @@ V2 должен выровнять это в одну модель.
 
 ### 1. Error cleanup
 
-- [ ] Убрать synthetic `NSError` из tools/runtime/realtime path.
-- [ ] Убрать parallel error-semantics там, где она заменяет `AppError`.
-- [ ] Для недостающих случаев добавить scoped `AppErrorCode` cases.
+- [x] Убрать synthetic `NSError` из tools/runtime/realtime path.
+- [x] Убрать parallel error-semantics там, где она заменяет `AppError`.
+- [x] Для недостающих случаев добавить scoped `AppErrorCode` cases.
 
 ### 2. Availability cleanup
 
