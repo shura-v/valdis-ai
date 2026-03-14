@@ -26,9 +26,7 @@ final class ToolsSettingsFeatureTests: XCTestCase {
         }
 
         await store.send(.task)
-        await store.receive(.locationAuthorizationStatusChanged(.denied)) {
-            $0.locationAuthorizationStatus = .denied
-        }
+        await store.receive(.locationAuthorizationStatusChanged(.denied))
 
         await store.send(.setLocalToolEnabled("nearby_places", true)) {
             $0.enabledLocalToolIDs = ["nearby_places"]
@@ -43,10 +41,6 @@ final class ToolsSettingsFeatureTests: XCTestCase {
         } withDependencies: {
             $0.appSettingsClient = .testValue
             $0.locationAuthorization = .testValue
-        }
-
-        await store.send(.locationAuthorizationStatusChanged(.denied)) {
-            $0.locationAuthorizationStatus = .denied
         }
 
         await store.send(.setLocalToolEnabled("nearby_places", true)) {
