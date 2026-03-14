@@ -134,11 +134,11 @@ V1 shape:
 
 - [x] Подключить live executor для `nearby_places` вместо stub-only dispatch path.
 - [x] Зарегистрировать `nearby_places` в tool registry/dispatch по `ToolDefinitionDTO.name`.
-- [ ] Зафиксировать stable input schema для `nearby_places` как object с обязательным `query` и optional `category`.
-- [ ] Зафиксировать stable output schema для `nearby_places` как structured nearby places payload.
-- [ ] Обновить executor validation под contract `query + optional category` вместо empty-object stub.
+- [x] Зафиксировать stable input schema для `nearby_places` как object с обязательным `query` и optional `category`.
+- [x] Зафиксировать stable output schema для `nearby_places` как structured nearby places payload.
+- [x] Обновить executor validation под contract `query + optional category` вместо empty-object stub.
 - [x] Держать focused tests на rename/live wiring для provider payloads и tool dispatch.
-- [ ] Добавить targeted tests именно на новую schema validation и structured output contract.
+- [x] Добавить targeted tests именно на новую schema validation и structured output contract.
 
 ### 3. Nearby places runtime
 

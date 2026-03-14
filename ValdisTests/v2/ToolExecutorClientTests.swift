@@ -74,7 +74,10 @@ final class ToolExecutorClientTests: XCTestCase {
         let request = ToolExecutionRequest(
             toolCallID: UUID(uuidString: "00000000-0000-0000-0000-000000000046")!,
             toolName: "nearby_places",
-            arguments: .object([:])
+            arguments: .object([
+                "query": .string("coffee"),
+                "category": .string("cafe")
+            ])
         )
 
         let result = await ToolExecutorClient.live().execute(request)
@@ -88,7 +91,18 @@ final class ToolExecutorClientTests: XCTestCase {
             ToolExecutionResult(
                 toolCallID: request.toolCallID,
                 toolName: request.toolName,
-                output: .string("New York, Central Park")
+                output: .object([
+                    "status": .string("ok"),
+                    "query": .string("coffee"),
+                    "places": .array([
+                        .object([
+                            "name": .string("Central Park"),
+                            "address": .string("New York, NY"),
+                            "distance_meters": .number(180),
+                            "category": .string("cafe")
+                        ])
+                    ])
+                ])
             )
         )
     }
@@ -109,7 +123,26 @@ final class ToolExecutorClientTests: XCTestCase {
         XCTAssertEqual(error.code, .inference(.toolExecutionInvalidInput))
         XCTAssertEqual(error.details?.entries["tool_call_id"], request.toolCallID.uuidString)
         XCTAssertEqual(error.details?.entries["tool_name"], request.toolName)
-        XCTAssertEqual(error.details?.entries["reason"], "This tool does not accept arguments.")
+        XCTAssertEqual(error.details?.entries["reason"], "Unexpected argument 'city'. Allowed arguments: query, category.")
+    }
+
+    func testLiveFailsWhenNearbyPlacesQueryMissing() async {
+        let request = ToolExecutionRequest(
+            toolCallID: UUID(uuidString: "00000000-0000-0000-0000-000000000048")!,
+            toolName: "nearby_places",
+            arguments: .object([:])
+        )
+
+        let result = await ToolExecutorClient.live().execute(request)
+
+        guard case let .failure(error) = result else {
+            return XCTFail("Expected missing query arguments to fail")
+        }
+
+        XCTAssertEqual(error.code, .inference(.toolExecutionInvalidInput))
+        XCTAssertEqual(error.details?.entries["tool_call_id"], request.toolCallID.uuidString)
+        XCTAssertEqual(error.details?.entries["tool_name"], request.toolName)
+        XCTAssertEqual(error.details?.entries["reason"], "Missing required argument 'query'.")
     }
 
     func testLiveFailsOnUnexpectedCurrentDateTimeArguments() async {

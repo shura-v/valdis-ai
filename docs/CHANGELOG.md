@@ -1,3 +1,8 @@
+## 2026-03-14 07:42 – Stabilize nearby_places schema contract
+- Fixed `nearby_places` tool input schema to a stable object contract with required `query`, optional `category`, and `additionalProperties: false`.
+- Replaced the old string stub output with a stable structured nearby-places payload (`status`, `query`, `places`) and aligned live executor validation with the new input contract.
+- Added targeted executor tests for structured nearby output and invalid/missing input handling, and marked the corresponding nearby-places task checkboxes complete.
+
 ## 2026-03-14 07:15 – Apple setup language checks and tool-driven prompt rebuild
 - Moved Apple LLM setup language validation to local model-metadata checks (`supportedLanguages`) so mismatch is derived from selected inventory/app language and shown directly in setup UI.
 - Unified setup language UX around `AppLanguage`: app language picker now keeps generic `zh`, mismatch copy uses readable English language names, and TTS voice labels disambiguate duplicate names with locale-aware suffixes.

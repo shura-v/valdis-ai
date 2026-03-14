@@ -29,7 +29,21 @@ enum ToolDefinitionCatalog {
         description: "Finds nearby places using the user's current location.",
         inputSchema: .object([
             "type": .string("object"),
-            "properties": .object([:]),
+            "properties": .object([
+                "query": .object([
+                    "type": .string("string"),
+                    "description": .string(
+                        "What to look for nearby, for example coffee, pharmacy, grocery store, museum, park."
+                    )
+                ]),
+                "category": .object([
+                    "type": .string("string"),
+                    "description": .string(
+                        "Optional place category hint that narrows the search, for example cafe, pharmacy, grocery, museum, park."
+                    )
+                ])
+            ]),
+            "required": .array([.string("query")]),
             "additionalProperties": .bool(false)
         ]),
         systemInstruction: """
