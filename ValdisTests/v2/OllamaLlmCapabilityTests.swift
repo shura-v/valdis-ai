@@ -656,10 +656,11 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             return
         }
 
-        XCTAssertTrue(
-            payload.error.details["app_error_code"] == AppErrorCode.inference(.toolLoopRequired).stableCode,
-            "Unexpected error message: \(payload.error.message)"
+        XCTAssertEqual(
+            payload.error.message,
+            "Assistant returned empty content. Try increasing Max Response Tokens in Settings."
         )
+        XCTAssertNil(payload.error.details["app_error_code"])
     }
 
     func testCreateResponsePersistsOutputImagesAndPropagatesAttachmentIDs() async throws {
@@ -784,7 +785,7 @@ final class OllamaLlmCapabilityTests: XCTestCase {
                 data: { request in
                     didAttemptChat.set(true)
                     XCTAssertEqual(request.url?.path, "/api/chat")
-                    try await Task.sleep(nanoseconds: 50_000_000)
+                    try await Task.sleep(nanoseconds: 200_000_000)
                     if Task.isCancelled {
                         throw CancellationError()
                     }
@@ -847,8 +848,14 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             promptEnvelope: envelope
         )
 
-        async let events = capability.createResponseEvents(request)
-        try await Task.sleep(nanoseconds: 50_000_000)
+        let events = try await capability.createResponseEvents(request)
+        let resultTask = Task<LlmResponseResult?, Never> {
+            await LlmResponseResult.collect(from: events)
+        }
+        let didStartRequest = await waitUntil(timeout: 1) {
+            didAttemptChat.get()
+        }
+        XCTAssertTrue(didStartRequest, "Expected provider request to start before cancellation")
         try await capability.cancelResponse(
             LlmResponseCancellation(
                 conversationID: conversationID,
@@ -856,7 +863,7 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             )
         )
 
-        let collected = await LlmResponseResult.collect(from: try await events)
+        let collected = await resultTask.value
         let outcome = try XCTUnwrap(collected)
         guard case let .cancelled(cancelled) = outcome else {
             XCTFail("Expected cancelled result, got \(outcome)")
@@ -984,7 +991,7 @@ final class OllamaLlmCapabilityTests: XCTestCase {
                 data: { request in
                     didAttemptChat.set(true)
                     XCTAssertEqual(request.url?.path, "/api/chat")
-                    try await Task.sleep(nanoseconds: 50_000_000)
+                    try await Task.sleep(nanoseconds: 200_000_000)
                     if Task.isCancelled {
                         throw CancellationError()
                     }
@@ -1057,7 +1064,10 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             return collected
         }
 
-        try await Task.sleep(nanoseconds: 50_000_000)
+        let didStartRequest = await waitUntil(timeout: 1) {
+            didAttemptChat.get()
+        }
+        XCTAssertTrue(didStartRequest, "Expected provider request to start before cancellation")
         try await capability.cancelResponse(
             LlmResponseCancellation(
                 conversationID: conversationID,

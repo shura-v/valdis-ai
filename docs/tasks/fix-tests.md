@@ -2,14 +2,14 @@
 
 Источник списка: последний `make test` (`/tmp/valdis-make-test.log`).
 
-- [ ] `CapabilitySessionRegistryTests.testOllamaStillConnectsWhenStoredCredentialsCannotBeRead()`
+- [x] `CapabilitySessionRegistryTests.testOllamaStillConnectsWhenStoredCredentialsCannotBeRead()`
 - [x] `AppleStatefulPromptAssemblerTests.testNearbyPlacesInstructionIncludedForInitialAppleStatefulPrompt()`
 - [x] `AppleTranscriptUtilsTests.testToolEntriesExposeToolCallsAndOutputs()`
 - [x] `AppleTranscriptUtilsTests.testToolOutputEntryBuildsAppendBackTranscriptEntry()`
 - [x] `LLMSelectionFeatureTests.testAppleSessionFailureStillSurfacesErrorWhenLanguageMismatchIsLocal()`
-- [ ] `OllamaLlmCapabilityTests.testCreateResponseCancellationReturnsCancelledResult()`
-- [ ] `OllamaLlmCapabilityTests.testCreateResponseEventsCancellationCancelsUnderlyingProviderTask()`
-- [ ] `OllamaLlmCapabilityTests.testCreateResponseFailsForEmptyAssistantContentWithoutImages()`
+- [x] `OllamaLlmCapabilityTests.testCreateResponseCancellationReturnsCancelledResult()`
+- [x] `OllamaLlmCapabilityTests.testCreateResponseEventsCancellationCancelsUnderlyingProviderTask()`
+- [x] `OllamaLlmCapabilityTests.testCreateResponseFailsForEmptyAssistantContentWithoutImages()`
 - [ ] `OverflowRetryTests.testRunEventsStreamsPartialRetryEventsAndFailsControlledWhenRetryEndsEarly()`
 - [ ] `ServerBackedMessageFacetTests.testSessionStateChangeCancelsStaleObserverWithoutFailureStateChange()`
 - [ ] `SetupHealthCheckFeatureTests.testFirstFailedStepFallsBackToTools()`

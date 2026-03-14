@@ -608,8 +608,22 @@ private extension OllamaLlmCapability {
                     errorPayloadProvider: streamErrorPayloadProvider
                 )
                 let built = builder.streamResponseEvents(request: request, promptEnvelope: promptEnvelope)
+                var didEmitTerminal = false
                 for await event in built {
+                    if event.isTerminal {
+                        didEmitTerminal = true
+                    }
                     continuation.yield(event)
+                }
+                if Task.isCancelled, didEmitTerminal == false {
+                    continuation.yield(
+                        .cancelled(
+                            self.makeCancelledEvent(
+                                conversationID: request.conversationID,
+                                responseID: request.responseID
+                            )
+                        )
+                    )
                 }
                 continuation.finish()
                 self.clearEventTask(for: request.responseID)
