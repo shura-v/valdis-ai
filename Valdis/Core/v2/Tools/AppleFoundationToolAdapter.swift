@@ -3,7 +3,7 @@ import FoundationModels
 
 @available(iOS 26, macOS 26, *)
 struct AppleFoundationToolAdapterFactory: Sendable {
-    private struct ExecutorBackedTool: Tool {
+    struct ExecutorBackedTool: Tool {
         let definition: ToolDefinitionDTO
         let executor: ToolExecutorClient
         let uuidProvider: @Sendable () -> UUID
@@ -17,11 +17,23 @@ struct AppleFoundationToolAdapterFactory: Sendable {
             let request = ToolExecutionRequest(
                 toolCallID: uuidProvider(),
                 toolName: definition.name,
-                arguments: payload
+                arguments: payload,
+                executionPolicy: definition.execution_policy
             )
 
-            switch await executor.execute(request) {
+            let outcome = try await ToolExecutionRuntimeSupport.executeWithTimeout(
+                request: request
+            ) {
+                try await executor.execute(request)
+            }
+
+            switch ToolFailureBoundaryClassifier.normalize(
+                outcome: outcome,
+                request: request
+            ) {
             case let .success(result):
+                return try ToolExecutionOutputEncoder.string(from: result.output)
+            case let .recoverable(result, _):
                 return try ToolExecutionOutputEncoder.string(from: result.output)
             case let .failure(appError):
                 throw ExecutorBackedToolError(appError: appError)
@@ -49,7 +61,7 @@ struct AppleFoundationToolAdapterFactory: Sendable {
             .map(executorBackedTool(from:))
     }
 
-    private func executorBackedTool(from definition: ToolDefinitionDTO) throws -> ExecutorBackedTool {
+    func executorBackedTool(from definition: ToolDefinitionDTO) throws -> ExecutorBackedTool {
         let schema = try GenerationSchema(
             root: AppleTranscriptUtils().dynamicSchema(
                 from: definition.input_schema,

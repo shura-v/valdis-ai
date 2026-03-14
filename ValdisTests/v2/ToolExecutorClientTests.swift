@@ -1,3 +1,4 @@
+import CoreLocation
 import Dependencies
 import XCTest
 @testable import Valdis
@@ -5,14 +6,45 @@ import XCTest
 final class ToolExecutorClientTests: XCTestCase {
     private let fixedTimeZone = TimeZone(secondsFromGMT: 0)!
 
-    func testNoopReturnsToolExecutionUnavailableAppError() async {
+    func testNearbyPlacesOutputSchemaIncludesExplicitErrorVariant() {
+        guard
+            case let .object(root) = NearbyPlacesTool.outputSchema,
+            case let .array(variants)? = root["oneOf"]
+        else {
+            return XCTFail("Expected nearby_places output schema to use oneOf variants")
+        }
+
+        let hasErrorVariant = variants.contains { variant in
+            guard
+                case let .object(schema) = variant,
+                case let .object(properties)? = schema["properties"],
+                case let .object(status)? = properties["status"],
+                case let .array(enumValues)? = status["enum"]
+            else {
+                return false
+            }
+
+            return enumValues == [.string("error")]
+        }
+
+        XCTAssertTrue(hasErrorVariant)
+    }
+
+    func testNearbyPlacesDefinitionUsesFifteenSecondTimeout() {
+        XCTAssertEqual(
+            ToolDefinitionCatalog.nearbyPlaces.executionPolicy.timeout_seconds,
+            15
+        )
+    }
+
+    func testNoopReturnsToolExecutionUnavailableAppError() async throws {
         let request = ToolExecutionRequest(
             toolCallID: UUID(uuidString: "00000000-0000-0000-0000-000000000042")!,
             toolName: "nearby_places",
             arguments: .object([:])
         )
 
-        let result = await ToolExecutorClient.noop.execute(request)
+        let result = try await ToolExecutorClient.noop.execute(request)
 
         guard case let .failure(error) = result else {
             return XCTFail("Expected noop executor to fail")
@@ -23,14 +55,14 @@ final class ToolExecutorClientTests: XCTestCase {
         XCTAssertEqual(error.details?.entries["tool_name"], "nearby_places")
     }
 
-    func testStubLiveReturnsTypedUnavailableError() async {
+    func testStubLiveReturnsTypedUnavailableError() async throws {
         let request = ToolExecutionRequest(
             toolCallID: UUID(uuidString: "00000000-0000-0000-0000-000000000043")!,
             toolName: "nearby_places",
             arguments: .object(["city": .string("Moscow")])
         )
 
-        let result = await ToolExecutorClient.stubLive.execute(request)
+        let result = try await ToolExecutorClient.stubLive.execute(request)
 
         guard case let .failure(error) = result else {
             return XCTFail("Expected stub live executor to fail")
@@ -42,7 +74,7 @@ final class ToolExecutorClientTests: XCTestCase {
         XCTAssertEqual(error.details?.entries["executor"], "stub_live")
     }
 
-    func testLiveExecutesCurrentDateTimeTool() async {
+    func testLiveExecutesCurrentDateTimeTool() async throws {
         let fixedNow = Date(timeIntervalSince1970: 1_773_317_400)
         let fixedTimeZone = fixedTimeZone
         let request = ToolExecutionRequest(
@@ -51,7 +83,7 @@ final class ToolExecutorClientTests: XCTestCase {
             arguments: .object([:])
         )
 
-        let result = await ToolExecutorClient.live(
+        let result = try await ToolExecutorClient.live(
             now: { fixedNow },
             timeZone: { fixedTimeZone }
         ).execute(request)
@@ -70,7 +102,7 @@ final class ToolExecutorClientTests: XCTestCase {
         )
     }
 
-    func testLiveExecutesNearbyPlacesTool() async {
+    func testLiveNearbyPlacesReturnsRecoverableErrorUntilSearchIsImplemented() async throws {
         let request = ToolExecutionRequest(
             toolCallID: UUID(uuidString: "00000000-0000-0000-0000-000000000046")!,
             toolName: "nearby_places",
@@ -80,41 +112,105 @@ final class ToolExecutorClientTests: XCTestCase {
             ])
         )
 
-        let result = await ToolExecutorClient.live().execute(request)
+        let result = try await withDependencies {
+            $0.currentLocation = CurrentLocationClient(
+                requestOneShotFix: {
+                    CurrentLocationFix(
+                        latitude: 55.7558,
+                        longitude: 37.6176,
+                        horizontalAccuracy: 25
+                    )
+                }
+            )
+        } operation: {
+            try await ToolExecutorClient.live().execute(request)
+        }
 
-        guard case let .success(output) = result else {
-            return XCTFail("Expected location to succeed")
+        guard case let .recoverable(output, error) = result else {
+            return XCTFail("Expected nearby_places to return a recoverable not-ready error")
         }
 
         XCTAssertEqual(
-            output,
-            ToolExecutionResult(
-                toolCallID: request.toolCallID,
-                toolName: request.toolName,
-                output: .object([
-                    "status": .string("ok"),
-                    "query": .string("coffee"),
-                    "places": .array([
-                        .object([
-                            "name": .string("Central Park"),
-                            "address": .string("New York, NY"),
-                            "distance_meters": .number(180),
-                            "category": .string("cafe")
-                        ])
-                    ])
+            error.code,
+            .inference(.toolExecutionNotReady)
+        )
+        XCTAssertEqual(error.details?.entries["reason"], "nearby_search_unimplemented")
+        XCTAssertEqual(
+            output.output,
+            .object([
+                "status": .string("error"),
+                "error": .object([
+                    "code": .string(AppErrorCode.inference(.toolExecutionNotReady).stableCode),
+                    "message": .string("This tool isn't available yet. Try again without this tool for now.")
                 ])
-            )
+            ])
         )
     }
 
-    func testLiveFailsOnUnexpectedLocationArguments() async {
+    func testLiveNearbyPlacesRequestsCurrentLocationFix() async throws {
+        let request = ToolExecutionRequest(
+            toolCallID: UUID(uuidString: "00000000-0000-0000-0000-000000000142")!,
+            toolName: "nearby_places",
+            arguments: .object([
+                "query": .string("coffee")
+            ])
+        )
+        let didRequestFix = LockIsolated(false)
+
+        let result = try await withDependencies {
+            $0.currentLocation = CurrentLocationClient(
+                requestOneShotFix: {
+                    didRequestFix.setValue(true)
+                    return CurrentLocationFix(
+                        latitude: 55.7558,
+                        longitude: 37.6176,
+                        horizontalAccuracy: 15
+                    )
+                }
+            )
+        } operation: {
+            try await ToolExecutorClient.live().execute(request)
+        }
+
+        guard case let .recoverable(output, error) = result else {
+            return XCTFail("Expected nearby_places to remain recoverable after requesting location")
+        }
+
+        XCTAssertEqual(error.code, .inference(.toolExecutionNotReady))
+        XCTAssertEqual(error.details?.entries["reason"], "nearby_search_unimplemented")
+        XCTAssertTrue(didRequestFix.value)
+        XCTAssertEqual(
+            output.output,
+            .object([
+                "status": .string("error"),
+                "error": .object([
+                    "code": .string(AppErrorCode.inference(.toolExecutionNotReady).stableCode),
+                    "message": .string("This tool isn't available yet. Try again without this tool for now.")
+                ])
+            ])
+        )
+    }
+
+    func testLiveFailsOnUnexpectedLocationArguments() async throws {
         let request = ToolExecutionRequest(
             toolCallID: UUID(uuidString: "00000000-0000-0000-0000-000000000047")!,
             toolName: "nearby_places",
             arguments: .object(["city": .string("Moscow")])
         )
 
-        let result = await ToolExecutorClient.live().execute(request)
+        let result = try await withDependencies {
+            $0.currentLocation = CurrentLocationClient(
+                requestOneShotFix: {
+                    CurrentLocationFix(
+                        latitude: 55.7558,
+                        longitude: 37.6176,
+                        horizontalAccuracy: 25
+                    )
+                }
+            )
+        } operation: {
+            try await ToolExecutorClient.live().execute(request)
+        }
 
         guard case let .failure(error) = result else {
             return XCTFail("Expected unexpected arguments to fail")
@@ -126,14 +222,26 @@ final class ToolExecutorClientTests: XCTestCase {
         XCTAssertEqual(error.details?.entries["reason"], "Unexpected argument 'city'. Allowed arguments: query, category.")
     }
 
-    func testLiveFailsWhenNearbyPlacesQueryMissing() async {
+    func testLiveFailsWhenNearbyPlacesQueryMissing() async throws {
         let request = ToolExecutionRequest(
             toolCallID: UUID(uuidString: "00000000-0000-0000-0000-000000000048")!,
             toolName: "nearby_places",
             arguments: .object([:])
         )
 
-        let result = await ToolExecutorClient.live().execute(request)
+        let result = try await withDependencies {
+            $0.currentLocation = CurrentLocationClient(
+                requestOneShotFix: {
+                    CurrentLocationFix(
+                        latitude: 55.7558,
+                        longitude: 37.6176,
+                        horizontalAccuracy: 25
+                    )
+                }
+            )
+        } operation: {
+            try await ToolExecutorClient.live().execute(request)
+        }
 
         guard case let .failure(error) = result else {
             return XCTFail("Expected missing query arguments to fail")
@@ -145,14 +253,131 @@ final class ToolExecutorClientTests: XCTestCase {
         XCTAssertEqual(error.details?.entries["reason"], "Missing required argument 'query'.")
     }
 
-    func testLiveFailsOnUnexpectedCurrentDateTimeArguments() async {
+    func testLiveFailsWhenCurrentLocationPermissionDenied() async throws {
+        let request = ToolExecutionRequest(
+            toolCallID: UUID(uuidString: "00000000-0000-0000-0000-000000000150")!,
+            toolName: "nearby_places",
+            arguments: .object([
+                "query": .string("coffee")
+            ])
+        )
+
+        let result = try await withDependencies {
+            $0.currentLocation = CurrentLocationClient(
+                requestOneShotFix: {
+                    throw CLError(.denied)
+                }
+            )
+        } operation: {
+            try await ToolExecutorClient.live().execute(request)
+        }
+
+        guard case let .recoverable(output, error) = result else {
+            return XCTFail("Expected current location permission denied to stay recoverable")
+        }
+
+        XCTAssertEqual(error.code, .location(.permissionDenied))
+        XCTAssertEqual(error.details?.entries["tool_call_id"], request.toolCallID.uuidString)
+        XCTAssertEqual(error.details?.entries["tool_name"], request.toolName)
+        XCTAssertEqual(error.details?.entries["reason"], "location_permission_denied")
+        XCTAssertEqual(
+            output.output,
+            .object([
+                "status": .string("error"),
+                "error": .object([
+                    "code": .string(AppErrorCode.location(.permissionDenied).stableCode),
+                    "message": .string("Location access is denied. Allow location access and try again.")
+                ])
+            ])
+        )
+    }
+
+    func testLiveFailsWhenCurrentLocationUnavailable() async throws {
+        let request = ToolExecutionRequest(
+            toolCallID: UUID(uuidString: "00000000-0000-0000-0000-000000000151")!,
+            toolName: "nearby_places",
+            arguments: .object([
+                "query": .string("coffee")
+            ])
+        )
+
+        let result = try await withDependencies {
+            $0.currentLocation = CurrentLocationClient(
+                requestOneShotFix: {
+                    throw CLError(.locationUnknown)
+                }
+            )
+        } operation: {
+            try await ToolExecutorClient.live().execute(request)
+        }
+
+        guard case let .recoverable(output, error) = result else {
+            return XCTFail("Expected missing current location fix to stay recoverable")
+        }
+
+        XCTAssertEqual(error.code, .location(.unavailable))
+        XCTAssertEqual(error.details?.entries["tool_call_id"], request.toolCallID.uuidString)
+        XCTAssertEqual(error.details?.entries["tool_name"], request.toolName)
+        XCTAssertEqual(error.details?.entries["reason"], "location_unavailable")
+        XCTAssertEqual(
+            output.output,
+            .object([
+                "status": .string("error"),
+                "error": .object([
+                    "code": .string(AppErrorCode.location(.unavailable).stableCode),
+                    "message": .string("Current location is unavailable. Check location services and try again.")
+                ])
+            ])
+        )
+    }
+
+    func testLiveFailsWhenCurrentLocationNetworkUnavailable() async throws {
+        let request = ToolExecutionRequest(
+            toolCallID: UUID(uuidString: "00000000-0000-0000-0000-000000000152")!,
+            toolName: "nearby_places",
+            arguments: .object([
+                "query": .string("coffee")
+            ])
+        )
+
+        let result = try await withDependencies {
+            $0.currentLocation = CurrentLocationClient(
+                requestOneShotFix: {
+                    throw CLError(.network)
+                }
+            )
+        } operation: {
+            try await ToolExecutorClient.live().execute(request)
+        }
+
+        guard case let .recoverable(output, error) = result else {
+            return XCTFail("Expected current location network failure to stay recoverable")
+        }
+
+        XCTAssertEqual(error.code, .location(.networkUnavailable))
+        XCTAssertEqual(error.details?.entries["tool_call_id"], request.toolCallID.uuidString)
+        XCTAssertEqual(error.details?.entries["tool_name"], request.toolName)
+        XCTAssertEqual(error.details?.entries["reason"], "location_network_unreachable")
+        XCTAssertEqual(
+            output.output,
+            .object([
+                "status": .string("error"),
+                "error": .object([
+                    "code": .string(AppErrorCode.location(.networkUnavailable).stableCode),
+                    "message": .string("Location services couldn't reach the network. Check your connection and try again.")
+                ])
+            ])
+        )
+    }
+
+    func testLiveFailsOnUnexpectedCurrentDateTimeArguments() async throws {
         let request = ToolExecutionRequest(
             toolCallID: UUID(uuidString: "00000000-0000-0000-0000-000000000045")!,
             toolName: "current_date_time",
             arguments: .object(["timeZone": .string("UTC")])
         )
 
-        let result = await ToolExecutorClient.live().execute(request)
+        let result = try await ToolExecutorClient.live().execute(request)
 
         guard case let .failure(error) = result else {
             return XCTFail("Expected unexpected arguments to fail")
@@ -164,7 +389,7 @@ final class ToolExecutorClientTests: XCTestCase {
         XCTAssertEqual(error.details?.entries["reason"], "This tool does not accept arguments.")
     }
 
-    func testDependencyValueExecutesInjectedToolExecutor() async {
+    func testDependencyValueExecutesInjectedToolExecutor() async throws {
         let request = ToolExecutionRequest(
             toolCallID: UUID(uuidString: "00000000-0000-0000-0000-000000000099")!,
             toolName: "nearby_places",
@@ -176,7 +401,7 @@ final class ToolExecutorClientTests: XCTestCase {
             output: .object(["city": .string("Moscow"), "country": .string("RU")])
         )
 
-        let result = await withDependencies {
+        let result = try await withDependencies {
             $0.toolExecutor = ToolExecutorClient(
                 execute: { incoming in
                     XCTAssertEqual(incoming, request)
@@ -185,17 +410,43 @@ final class ToolExecutorClientTests: XCTestCase {
             )
         } operation: {
             let probe = ToolExecutorProbe()
-            return await probe.run(request)
+            return try await probe.run(request)
         }
 
         XCTAssertEqual(result, .success(expected))
+    }
+
+    func testLiveNearbyPlacesPropagatesCancellationFromCurrentLocation() async {
+        let request = ToolExecutionRequest(
+            toolCallID: UUID(uuidString: "00000000-0000-0000-0000-000000000153")!,
+            toolName: "nearby_places",
+            arguments: .object([
+                "query": .string("coffee")
+            ])
+        )
+
+        do {
+            _ = try await withDependencies {
+                $0.currentLocation = CurrentLocationClient(
+                    requestOneShotFix: {
+                        throw CancellationError()
+                    }
+                )
+            } operation: {
+                try await ToolExecutorClient.live().execute(request)
+            }
+            XCTFail("Expected nearby_places cancellation to propagate")
+        } catch is CancellationError {
+        } catch {
+            XCTFail("Expected CancellationError, got \(error)")
+        }
     }
 }
 
 private struct ToolExecutorProbe {
     @Dependency(\.toolExecutor) private var toolExecutor
 
-    func run(_ request: ToolExecutionRequest) async -> ToolExecutionOutcome {
-        await toolExecutor.execute(request)
+    func run(_ request: ToolExecutionRequest) async throws -> ToolExecutionOutcome {
+        try await toolExecutor.execute(request)
     }
 }

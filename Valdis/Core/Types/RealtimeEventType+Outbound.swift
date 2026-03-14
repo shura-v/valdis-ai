@@ -11,7 +11,7 @@ struct ToolExecuteRequestEvent: RealtimeEvent {
     let tool_call_id: UUID
     let tool_name: String
     let arguments: JSONValue
-    let advertised_tool_names: [String]
+    let execution_policy: ToolExecutionPolicyDTO
 
     init(
         request_id: UUID,
@@ -20,7 +20,7 @@ struct ToolExecuteRequestEvent: RealtimeEvent {
         tool_call_id: UUID,
         tool_name: String,
         arguments: JSONValue,
-        advertised_tool_names: [String] = []
+        execution_policy: ToolExecutionPolicyDTO = .init()
     ) {
         self.request_id = request_id
         self.conversation_id = conversation_id
@@ -28,7 +28,7 @@ struct ToolExecuteRequestEvent: RealtimeEvent {
         self.tool_call_id = tool_call_id
         self.tool_name = tool_name
         self.arguments = arguments
-        self.advertised_tool_names = advertised_tool_names
+        self.execution_policy = execution_policy
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -38,7 +38,7 @@ struct ToolExecuteRequestEvent: RealtimeEvent {
         case tool_call_id
         case tool_name
         case arguments
-        case advertised_tool_names
+        case execution_policy
     }
 
     init(from decoder: Decoder) throws {
@@ -49,7 +49,7 @@ struct ToolExecuteRequestEvent: RealtimeEvent {
         self.tool_call_id = try container.decode(UUID.self, forKey: .tool_call_id)
         self.tool_name = try container.decode(String.self, forKey: .tool_name)
         self.arguments = try container.decode(JSONValue.self, forKey: .arguments)
-        self.advertised_tool_names = try container.decodeIfPresent([String].self, forKey: .advertised_tool_names) ?? []
+        self.execution_policy = try container.decodeIfPresent(ToolExecutionPolicyDTO.self, forKey: .execution_policy) ?? .init()
     }
 
     func encode(to encoder: Encoder) throws {
@@ -60,9 +60,7 @@ struct ToolExecuteRequestEvent: RealtimeEvent {
         try container.encode(tool_call_id, forKey: .tool_call_id)
         try container.encode(tool_name, forKey: .tool_name)
         try container.encode(arguments, forKey: .arguments)
-        if advertised_tool_names.isEmpty == false {
-            try container.encode(advertised_tool_names, forKey: .advertised_tool_names)
-        }
+        try container.encode(execution_policy, forKey: .execution_policy)
     }
 }
 

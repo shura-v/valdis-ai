@@ -1,56 +1,14 @@
+import CoreLocation
+import Dependencies
 import Foundation
 
 enum NearbyPlacesTool {
     static let name = "nearby_places"
     static let outputSchema: JSONValue = .object([
-        "type": .string("object"),
-        "properties": .object([
-            "status": .object([
-                "type": .string("string"),
-                "enum": .array([.string("ok"), .string("no_results")]),
-                "description": .string("Nearby places lookup result status.")
-            ]),
-            "query": .object([
-                "type": .string("string"),
-                "description": .string("Normalized query used for nearby search.")
-            ]),
-            "places": .object([
-                "type": .string("array"),
-                "items": .object([
-                    "type": .string("object"),
-                    "properties": .object([
-                        "name": .object([
-                            "type": .string("string"),
-                            "description": .string("Place display name.")
-                        ]),
-                        "address": .object([
-                            "type": .string("string"),
-                            "description": .string("Human-readable place address.")
-                        ]),
-                        "distance_meters": .object([
-                            "type": .string("number"),
-                            "description": .string("Approximate distance from current location in meters.")
-                        ]),
-                        "category": .object([
-                            "type": .string("string"),
-                            "description": .string("Optional place category hint.")
-                        ])
-                    ]),
-                    "required": .array([
-                        .string("name"),
-                        .string("address"),
-                        .string("distance_meters")
-                    ]),
-                    "additionalProperties": .bool(false)
-                ])
-            ])
-        ]),
-        "required": .array([
-            .string("status"),
-            .string("query"),
-            .string("places")
-        ]),
-        "additionalProperties": .bool(false)
+        "oneOf": .array([
+            successOutputSchema(statusValues: [.string("ok"), .string("no_results")]),
+            errorOutputSchema
+        ])
     ])
 
     private enum ExecutionError: Error {
@@ -64,23 +22,47 @@ enum NearbyPlacesTool {
 
     static func execute(
         request: ToolExecutionRequest
-    ) async -> ToolExecutionOutcome {
-        do {
-            let arguments = try validateArguments(request.arguments, toolCallID: request.toolCallID)
-            return .success(
-                ToolExecutionResult(
-                    toolCallID: request.toolCallID,
-                    toolName: request.toolName,
-                    output: makeStructuredStubOutput(
-                        query: arguments.query,
-                        category: arguments.category
+    ) async throws -> ToolExecutionOutcome {
+        try await NearbyPlacesExecutor().execute(request: request)
+    }
+
+    private struct NearbyPlacesExecutor {
+        @Dependency(\.currentLocation) private var currentLocation
+
+        func execute(request: ToolExecutionRequest) async throws -> ToolExecutionOutcome {
+            do {
+                _ = try NearbyPlacesTool.validateArguments(
+                    request.arguments,
+                    toolCallID: request.toolCallID
+                )
+                _ = try await currentLocation.requestOneShotFix()
+                return NearbyPlacesTool.classifyFailure(
+                    request: request,
+                    appError: NearbyPlacesTool.unimplemented(
+                        toolCallID: request.toolCallID
                     )
                 )
-            )
-        } catch let ExecutionError.appError(appError) {
-            return .failure(appError)
-        } catch {
-            return .failure(AppError.from(error))
+            } catch let error as CLError {
+                return NearbyPlacesTool.classifyFailure(
+                    request: request,
+                    appError: NearbyPlacesTool.locationError(
+                        error,
+                        toolCallID: request.toolCallID
+                    )
+                )
+            } catch let ExecutionError.appError(appError) {
+                return NearbyPlacesTool.classifyFailure(
+                    request: request,
+                    appError: appError
+                )
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                return NearbyPlacesTool.classifyFailure(
+                    request: request,
+                    appError: AppError.from(error)
+                )
+            }
         }
     }
 
@@ -161,24 +143,56 @@ enum NearbyPlacesTool {
         return Arguments(query: query, category: category)
     }
 
-    private static func makeStructuredStubOutput(
-        query: String,
-        category: String?
-    ) -> JSONValue {
-        var place: [String: JSONValue] = [
-            "name": .string("Central Park"),
-            "address": .string("New York, NY"),
-            "distance_meters": .number(180)
-        ]
-        if let category {
-            place["category"] = .string(category)
-        }
+    static func recoverableFailureResult(
+        request: ToolExecutionRequest,
+        appError: AppError
+    ) -> ToolExecutionResult {
+        ToolExecutionResult(
+            toolCallID: request.toolCallID,
+            toolName: request.toolName,
+            output: .object([
+                "status": .string("error"),
+                "error": .object([
+                    "code": .string(appError.code.stableCode),
+                    "message": .string(appError.userFacingMessage)
+                ])
+            ])
+        )
+    }
 
-        return .object([
-            "status": .string("ok"),
-            "query": .string(query),
-            "places": .array([.object(place)])
-        ])
+    static func classifyFailure(
+        request: ToolExecutionRequest,
+        appError: AppError
+    ) -> ToolExecutionOutcome {
+        switch appError.code {
+        case .location(.permissionDenied),
+             .location(.unavailable),
+             .location(.networkUnavailable),
+             .inference(.toolExecutionNotReady),
+             .inference(.toolExecutionTimedOut):
+            .recoverable(
+                result: recoverableFailureResult(
+                    request: request,
+                    appError: appError
+                ),
+                appError: appError
+            )
+        default:
+            .failure(appError)
+        }
+    }
+
+    private static func unimplemented(toolCallID: UUID) -> AppError {
+        AppError(
+            code: .inference(.toolExecutionNotReady),
+            context: nil,
+            details: AppErrorDetails([
+                "tool_call_id": toolCallID.uuidString,
+                "tool_name": name,
+                "reason": "nearby_search_unimplemented"
+            ]),
+            underlying: nil
+        )
     }
 
     private static func invalidInput(
@@ -196,4 +210,125 @@ enum NearbyPlacesTool {
             underlying: nil
         )
     }
+
+    private static func locationError(
+        _ error: CLError,
+        toolCallID: UUID
+    ) -> AppError {
+        let code: AppErrorCode
+        let reason: String
+        switch error.code {
+        case .denied:
+            code = .location(.permissionDenied)
+            reason = "location_permission_denied"
+        case .network:
+            code = .location(.networkUnavailable)
+            reason = "location_network_unreachable"
+        default:
+            code = .location(.unavailable)
+            reason = "location_unavailable"
+        }
+
+        return AppError(
+            code: code,
+            context: nil,
+            details: AppErrorDetails([
+                "tool_call_id": toolCallID.uuidString,
+                "tool_name": name,
+                "reason": reason
+            ]),
+            underlying: AppErrorUnderlying(
+                domain: String(describing: CLError.self),
+                code: error.errorCode,
+                description: error.localizedDescription
+            )
+        )
+    }
+
+    private static func successOutputSchema(statusValues: [JSONValue]) -> JSONValue {
+        .object([
+            "type": .string("object"),
+            "properties": .object([
+                "status": .object([
+                    "type": .string("string"),
+                    "enum": .array(statusValues),
+                    "description": .string("Nearby places lookup result status.")
+                ]),
+                "query": .object([
+                    "type": .string("string"),
+                    "description": .string("Normalized query used for nearby search.")
+                ]),
+                "places": .object([
+                    "type": .string("array"),
+                    "items": .object([
+                        "type": .string("object"),
+                        "properties": .object([
+                            "name": .object([
+                                "type": .string("string"),
+                                "description": .string("Place display name.")
+                            ]),
+                            "address": .object([
+                                "type": .string("string"),
+                                "description": .string("Human-readable place address.")
+                            ]),
+                            "distance_meters": .object([
+                                "type": .string("number"),
+                                "description": .string("Approximate distance from current location in meters.")
+                            ]),
+                            "category": .object([
+                                "type": .string("string"),
+                                "description": .string("Optional place category hint.")
+                            ])
+                        ]),
+                        "required": .array([
+                            .string("name"),
+                            .string("address"),
+                            .string("distance_meters")
+                        ]),
+                        "additionalProperties": .bool(false)
+                    ])
+                ])
+            ]),
+            "required": .array([
+                .string("status"),
+                .string("query"),
+                .string("places")
+            ]),
+            "additionalProperties": .bool(false)
+        ])
+    }
+
+    private static let errorOutputSchema: JSONValue = .object([
+        "type": .string("object"),
+        "properties": .object([
+            "status": .object([
+                "type": .string("string"),
+                "enum": .array([.string("error")]),
+                "description": .string("Nearby places lookup recoverable failure status.")
+            ]),
+            "error": .object([
+                "type": .string("object"),
+                "properties": .object([
+                    "code": .object([
+                        "type": .string("string"),
+                        "description": .string("Stable scoped error code.")
+                    ]),
+                    "message": .object([
+                        "type": .string("string"),
+                        "description": .string("User-facing error message.")
+                    ])
+                ]),
+                "required": .array([
+                    .string("code"),
+                    .string("message")
+                ]),
+                "additionalProperties": .bool(false)
+            ])
+        ]),
+        "required": .array([
+            .string("status"),
+            .string("error")
+        ]),
+        "additionalProperties": .bool(false)
+    ])
 }

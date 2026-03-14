@@ -7,6 +7,7 @@ enum ToolDefinitionCatalog {
         let displayName: String
         let description: String
         let inputSchema: JSONValue
+        let executionPolicy: ToolExecutionPolicyDTO
         let systemInstruction: String?
 
         func definition(enabled: Bool) -> ToolDefinitionDTO {
@@ -17,6 +18,7 @@ enum ToolDefinitionCatalog {
                 description: description,
                 input_schema: inputSchema,
                 enabled: enabled,
+                execution_policy: executionPolicy,
                 system_instruction: systemInstruction
             )
         }
@@ -46,6 +48,9 @@ enum ToolDefinitionCatalog {
             "required": .array([.string("query")]),
             "additionalProperties": .bool(false)
         ]),
+        executionPolicy: ToolExecutionPolicyDTO(
+            timeout_seconds: 15
+        ),
         systemInstruction: """
         For nearby place results, answer in the configured language, keep place names recognizable, adapt address wording when helpful, and do not invent details not present in the tool result.
         """
@@ -61,6 +66,9 @@ enum ToolDefinitionCatalog {
             "properties": .object([:]),
             "additionalProperties": .bool(false)
         ]),
+        executionPolicy: ToolExecutionPolicyDTO(
+            timeout_seconds: 5
+        ),
         systemInstruction: nil
     )
 

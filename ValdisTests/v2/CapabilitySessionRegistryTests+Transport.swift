@@ -191,8 +191,7 @@ extension CapabilitySessionRegistryTests {
             response_id: UUID(),
             tool_call_id: UUID(),
             tool_name: "current_date_time",
-            arguments: .object([:]),
-            advertised_tool_names: ["current_date_time"]
+            arguments: .object([:])
         )
 
         await registry.handleTransportEvent(
@@ -234,8 +233,7 @@ extension CapabilitySessionRegistryTests {
             response_id: UUID(),
             tool_call_id: UUID(),
             tool_name: "current_date_time",
-            arguments: .object([:]),
-            advertised_tool_names: ["current_date_time"]
+            arguments: .object([:])
         )
 
         await registry.handleTransportEvent(
@@ -301,8 +299,7 @@ extension CapabilitySessionRegistryTests {
             response_id: UUID(),
             tool_call_id: UUID(),
             tool_name: "current_date_time",
-            arguments: .object([:]),
-            advertised_tool_names: ["current_date_time"]
+            arguments: .object([:])
         )
 
         await registry.handleTransportEvent(
@@ -363,8 +360,7 @@ extension CapabilitySessionRegistryTests {
             response_id: UUID(),
             tool_call_id: UUID(),
             tool_name: "current_date_time",
-            arguments: .object([:]),
-            advertised_tool_names: ["current_date_time"]
+            arguments: .object([:])
         )
 
         await registry.handleTransportEvent(
@@ -415,8 +411,7 @@ extension CapabilitySessionRegistryTests {
             response_id: UUID(),
             tool_call_id: UUID(),
             tool_name: "current_date_time",
-            arguments: .object([:]),
-            advertised_tool_names: ["current_date_time"]
+            arguments: .object([:])
         )
 
         await registry.handleTransportEvent(

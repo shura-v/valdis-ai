@@ -9,7 +9,7 @@ final class ClientToolExecutionBrokerTests: XCTestCase {
             sendCancel: { _, event in
                 await cancelRecorder.record(event)
             },
-            resultTimeout: .milliseconds(20)
+            transportTimeoutGrace: .zero
         )
 
         let responseID = UUID()
@@ -20,7 +20,10 @@ final class ClientToolExecutionBrokerTests: XCTestCase {
             request: ToolExecutionRequest(
                 toolCallID: UUID(),
                 toolName: "current_date_time",
-                arguments: .object([:])
+                arguments: .object([:]),
+                executionPolicy: ToolExecutionPolicyDTO(
+                    timeout_seconds: 0.02
+                )
             )
         )
 
@@ -28,6 +31,46 @@ final class ClientToolExecutionBrokerTests: XCTestCase {
             return XCTFail("Expected failure outcome")
         }
         XCTAssertEqual(error.code, .inference(.toolExecutionTimedOut))
+
+        let cancelEvent = try? await waitForCancel(on: cancelRecorder)
+        XCTAssertEqual(cancelEvent?.response_id, responseID)
+    }
+
+    func testExecuteTimesOutWhileRequestDispatchIsStillSuspended() async {
+        let cancelRecorder = ToolExecuteCancelRecorder()
+        let sendStarted = ExecutionFlag()
+        let broker = ClientToolExecutionBroker(
+            sendRequest: { _, _ in
+                await sendStarted.set()
+                try await Task.sleep(for: .seconds(10))
+            },
+            sendCancel: { _, event in
+                await cancelRecorder.record(event)
+            },
+            transportTimeoutGrace: .zero
+        )
+
+        let responseID = UUID()
+        let outcome = await broker.execute(
+            clientId: UUID(),
+            conversationID: UUID(),
+            responseID: responseID,
+            request: ToolExecutionRequest(
+                toolCallID: UUID(),
+                toolName: "current_date_time",
+                arguments: .object([:]),
+                executionPolicy: ToolExecutionPolicyDTO(
+                    timeout_seconds: 0.02
+                )
+            )
+        )
+
+        guard case let .failure(error) = outcome else {
+            return XCTFail("Expected timeout while request dispatch is suspended")
+        }
+        XCTAssertEqual(error.code, .inference(.toolExecutionTimedOut))
+        let didStartSend = await sendStarted.value()
+        XCTAssertTrue(didStartSend)
 
         let cancelEvent = try? await waitForCancel(on: cancelRecorder)
         XCTAssertEqual(cancelEvent?.response_id, responseID)
@@ -48,12 +91,13 @@ final class ClientToolExecutionBrokerTests: XCTestCase {
                         response_id: event.response_id,
                         tool_call_id: UUID(),
                         tool_name: "wrong_tool",
+                        result_kind: .success,
                         output: .string("2026-03-12 15:10"),
                         error: nil
                     )
                 )
             },
-            resultTimeout: .seconds(1)
+            transportTimeoutGrace: .seconds(1)
         )
         await relay.setBroker(broker)
 
@@ -90,6 +134,7 @@ final class ClientToolExecutionBrokerTests: XCTestCase {
                         response_id: event.response_id,
                         tool_call_id: event.tool_call_id,
                         tool_name: event.tool_name,
+                        result_kind: .failure,
                         output: nil,
                         error: RealtimeErrorPayload(
                             message: "Client tool failed meaningfully",
@@ -98,7 +143,7 @@ final class ClientToolExecutionBrokerTests: XCTestCase {
                     )
                 )
             },
-            resultTimeout: .seconds(1)
+            transportTimeoutGrace: .seconds(1)
         )
         await relay.setBroker(broker)
 
@@ -132,7 +177,7 @@ final class ClientToolExecutionBrokerTests: XCTestCase {
             sendCancel: { _, event in
                 await cancelRecorder.record(event)
             },
-            resultTimeout: .seconds(1)
+            transportTimeoutGrace: .seconds(1)
         )
         let clientId = UUID()
         let task = Task {
@@ -150,7 +195,11 @@ final class ClientToolExecutionBrokerTests: XCTestCase {
 
         let request = try await waitForRequest(on: recorder)
         task.cancel()
-        _ = await task.value
+        let outcome = await task.value
+
+        if case let .failure(error) = outcome {
+            XCTAssertNotEqual(error.code, .inference(.toolExecutionTimedOut))
+        }
 
         let cancelEvent = try await waitForCancel(on: cancelRecorder)
         XCTAssertEqual(cancelEvent.request_id, request.request_id)
@@ -164,10 +213,62 @@ final class ClientToolExecutionBrokerTests: XCTestCase {
                 response_id: request.response_id,
                 tool_call_id: request.tool_call_id,
                 tool_name: request.tool_name,
+                result_kind: .success,
                 output: .string("late result"),
                 error: nil
             )
         )
+    }
+
+    func testHandleResultPreservesRecoverableOutcome() async {
+        let relay = ClientToolExecutionBrokerRelay()
+        let clientId = UUID()
+        let broker = ClientToolExecutionBroker(
+            sendRequest: { clientId, event in
+                guard let broker = await relay.broker() else { return }
+                await broker.handleResult(
+                    clientId: clientId,
+                    event: ToolExecuteResultEvent(
+                        request_id: event.request_id,
+                        conversation_id: event.conversation_id,
+                        response_id: event.response_id,
+                        tool_call_id: event.tool_call_id,
+                        tool_name: event.tool_name,
+                        result_kind: .recoverable,
+                        output: .object([
+                            "status": .string("error"),
+                            "error": .object([
+                                "code": .string(AppErrorCode.location(.permissionDenied).stableCode),
+                                "message": .string("Location access is denied. Allow location access and try again.")
+                            ])
+                        ]),
+                        error: RealtimeErrorPayload(
+                            message: "Location access is denied. Allow location access and try again.",
+                            details: ["app_error_code": AppErrorCode.location(.permissionDenied).stableCode]
+                        )
+                    )
+                )
+            },
+            transportTimeoutGrace: .seconds(1)
+        )
+        await relay.setBroker(broker)
+
+        let outcome = await broker.execute(
+            clientId: clientId,
+            conversationID: UUID(),
+            responseID: UUID(),
+            request: ToolExecutionRequest(
+                toolCallID: UUID(),
+                toolName: "nearby_places",
+                arguments: .object(["query": .string("coffee")])
+            )
+        )
+
+        guard case let .recoverable(result, appError) = outcome else {
+            return XCTFail("Expected recoverable outcome")
+        }
+        XCTAssertEqual(appError.code, .location(.permissionDenied))
+        XCTAssertEqual(result.toolName, "nearby_places")
     }
 }
 
@@ -204,6 +305,18 @@ private actor ToolExecuteCancelRecorder {
 
     func firstEvent() -> ToolExecuteCancelEvent? {
         events.first
+    }
+}
+
+private actor ExecutionFlag {
+    private var started = false
+
+    func set() {
+        started = true
+    }
+
+    func value() -> Bool {
+        started
     }
 }
 

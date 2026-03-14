@@ -152,30 +152,46 @@ extension InferenceRunner {
                 toolName: pendingToolCall.toolName,
                 arguments: pendingToolCall.arguments
             )
-            providerToolCalls.append(providerToolCall)
+            let executionPolicy = toolExecutionPolicy(
+                for: pendingToolCall.toolName,
+                request: request
+            )
 
             let executionRequest = ToolExecutionRequest(
                 toolCallID: pendingToolCall.toolCallID,
                 toolName: pendingToolCall.toolName,
-                arguments: pendingToolCall.arguments
+                arguments: pendingToolCall.arguments,
+                executionPolicy: executionPolicy
             )
-            let outcome: ToolExecutionOutcome
+            let rawOutcome: ToolExecutionOutcome
             if request.tools.isEmpty == false,
                let clientId = request.realtimeClientID,
                request.clientTools.contains(where: { $0.enabled && $0.name == pendingToolCall.toolName }),
                let clientToolExecutionBroker {
-                outcome = await clientToolExecutionBroker.execute(
+                rawOutcome = await clientToolExecutionBroker.execute(
                     clientId: clientId,
                     conversationID: conversationId,
                     responseID: responseId,
-                    request: executionRequest,
-                    advertisedToolNames: request.clientTools
-                        .filter(\.enabled)
-                        .map(\.name)
+                    request: executionRequest
                 )
             } else {
-                outcome = await toolExecutor.execute(executionRequest)
+                do {
+                    rawOutcome = try await ToolExecutionRuntimeSupport.executeWithTimeout(
+                        request: executionRequest
+                    ) {
+                        try await toolExecutor.execute(executionRequest)
+                    }
+                } catch is CancellationError {
+                    return nil
+                } catch {
+                    rawOutcome = .failure(AppError.from(error))
+                }
             }
+
+            let outcome = ToolFailureBoundaryClassifier.normalize(
+                outcome: rawOutcome,
+                request: executionRequest
+            )
 
             if Task.isCancelled {
                 return nil
@@ -183,6 +199,7 @@ extension InferenceRunner {
 
             switch outcome {
             case let .success(result):
+                providerToolCalls.append(providerToolCall)
                 results.append(result)
                 continuation.yield(
                     .toolCall(
@@ -199,7 +216,28 @@ extension InferenceRunner {
                     )
                 )
 
+            case let .recoverable(result, appError):
+                providerToolCalls.append(providerToolCall)
+                results.append(result)
+                continuation.yield(
+                    .toolCall(
+                        InferenceToolCallEvent(
+                            conversationID: pendingToolCall.conversationID,
+                            responseID: pendingToolCall.responseID,
+                            toolCallID: pendingToolCall.toolCallID,
+                            providerToolCallID: pendingToolCall.providerToolCallID,
+                            toolName: pendingToolCall.toolName,
+                            arguments: pendingToolCall.arguments,
+                            phase: .failed,
+                            detail: appError.userFacingMessage,
+                            updatedAt: now()
+                        )
+                    )
+                )
+                continue
+
             case let .failure(appError):
+                providerToolCalls.append(providerToolCall)
                 continuation.yield(
                     .toolCall(
                         InferenceToolCallEvent(
@@ -230,6 +268,19 @@ extension InferenceRunner {
         }
 
         return (providerToolCalls, results)
+    }
+
+    private static func toolExecutionPolicy(
+        for toolName: String,
+        request: InferenceRequest
+    ) -> ToolExecutionPolicyDTO {
+        request.tools
+            .first(where: { $0.enabled && $0.name == toolName })?
+            .execution_policy
+        ?? request.clientTools
+            .first(where: { $0.enabled && $0.name == toolName })?
+            .execution_policy
+        ?? .init()
     }
 
     private static func mergedCompletedMessage(

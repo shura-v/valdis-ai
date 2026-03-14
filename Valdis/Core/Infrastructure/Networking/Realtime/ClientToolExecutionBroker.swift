@@ -16,7 +16,7 @@ actor ClientToolExecutionBroker {
 
     private let sendRequest: SendRequest
     private let sendCancel: SendCancel
-    private let resultTimeout: Duration
+    private let transportTimeoutGrace: Duration
     private let logger: Logger
     private var pendingByRequestID: [UUID: PendingExecution] = [:]
     private var requestIDsByResponseID: [UUID: Set<UUID>] = [:]
@@ -24,12 +24,12 @@ actor ClientToolExecutionBroker {
     init(
         sendRequest: @escaping SendRequest,
         sendCancel: @escaping SendCancel = { _, _ in },
-        resultTimeout: Duration = .seconds(60),
+        transportTimeoutGrace: Duration = .seconds(1),
         logger: Logger = Logger(label: "Realtime.ClientToolExecutionBroker")
     ) {
         self.sendRequest = sendRequest
         self.sendCancel = sendCancel
-        self.resultTimeout = resultTimeout
+        self.transportTimeoutGrace = transportTimeoutGrace
         self.logger = logger
     }
 
@@ -37,8 +37,7 @@ actor ClientToolExecutionBroker {
         clientId: UUID,
         conversationID: UUID,
         responseID: UUID,
-        request: ToolExecutionRequest,
-        advertisedToolNames: [String] = []
+        request: ToolExecutionRequest
     ) async -> ToolExecutionOutcome {
         let requestID = UUID()
         let streamPair = AsyncStream.makeStream(
@@ -62,24 +61,20 @@ actor ClientToolExecutionBroker {
             tool_call_id: request.toolCallID,
             tool_name: request.toolName,
             arguments: request.arguments,
-            advertised_tool_names: advertisedToolNames
+            execution_policy: request.executionPolicy
         )
+        let sendRequest = self.sendRequest
 
         return await withTaskCancellationHandler {
-            do {
-                try await sendRequest(clientId, event)
-            } catch {
-                let appError = appError(
-                    for: error,
-                    request: request,
-                    clientId: clientId
-                )
-                finishPending(requestID: requestID, with: .failure(appError))
-            }
-
             let timeoutTask = Task<Void, Never> { [weak self] in
                 guard let self else { return }
-                try? await Task.sleep(for: resultTimeout)
+                do {
+                    try await Task.sleep(for: self.transportTimeout(for: request))
+                } catch is CancellationError {
+                    return
+                } catch {
+                    return
+                }
                 let didFinish = await self.finishPending(
                     requestID: requestID,
                     with: .failure(
@@ -108,7 +103,25 @@ actor ClientToolExecutionBroker {
                     )
                 }
             }
-            defer { timeoutTask.cancel() }
+            let sendTask = Task<Void, Never> { [weak self] in
+                do {
+                    try await sendRequest(clientId, event)
+                } catch is CancellationError {
+                    return
+                } catch {
+                    guard let self else { return }
+                    let appError = await self.appError(
+                        for: error,
+                        request: request,
+                        clientId: clientId
+                    )
+                    await self.finishPending(requestID: requestID, with: .failure(appError))
+                }
+            }
+            defer {
+                sendTask.cancel()
+                timeoutTask.cancel()
+            }
 
             for await outcome in streamPair.stream {
                 return outcome
@@ -132,6 +145,10 @@ actor ClientToolExecutionBroker {
                 await self?.cancelPending(responseID: responseID)
             }
         }
+    }
+
+    private func transportTimeout(for request: ToolExecutionRequest) -> Duration {
+        .seconds(max(request.executionPolicy.timeout_seconds, 0)) + transportTimeoutGrace
     }
 
     func handleResult(clientId: UUID, event: ToolExecuteResultEvent) {
@@ -200,47 +217,11 @@ actor ClientToolExecutionBroker {
             return
         }
 
-        let outcome: ToolExecutionOutcome
-        if let output = event.output {
-            outcome = .success(
-                ToolExecutionResult(
-                    toolCallID: pending.expectedToolCallID,
-                    toolName: pending.expectedToolName,
-                    output: output
-                )
-            )
-        } else if let payload = event.error {
-            let fallbackError = AppError.from(
-                NSError(
-                    domain: "RealtimeToolExecution",
-                    code: 0,
-                    userInfo: [NSLocalizedDescriptionKey: payload.message]
-                ),
-                context: .realtimeWebSocket
-            )
-            outcome = .failure(
-                payload.appError
-                    ?? AppError(
-                        code: fallbackError.code,
-                        context: fallbackError.context,
-                        details: AppErrorDetails(payload.details),
-                        underlying: fallbackError.underlying
-                    )
-            )
-        } else {
-            outcome = .failure(
-                AppError(
-                    code: .inference(.streamEndedEarly),
-                    context: .realtimeWebSocket,
-                    details: AppErrorDetails([
-                        "request_id": event.request_id.uuidString,
-                        "tool_call_id": pending.expectedToolCallID.uuidString,
-                        "tool_name": pending.expectedToolName
-                    ]),
-                    underlying: nil
-                )
-            )
-        }
+        let outcome = outcome(
+            from: event,
+            expectedToolCallID: pending.expectedToolCallID,
+            expectedToolName: pending.expectedToolName
+        )
 
         finishPending(requestID: event.request_id, with: outcome)
     }
@@ -313,6 +294,92 @@ actor ClientToolExecutionBroker {
             )
         }
         pending.continuation.finish()
+    }
+
+    private func outcome(
+        from event: ToolExecuteResultEvent,
+        expectedToolCallID: UUID,
+        expectedToolName: String
+    ) -> ToolExecutionOutcome {
+        let result = event.output.map {
+            ToolExecutionResult(
+                toolCallID: expectedToolCallID,
+                toolName: expectedToolName,
+                output: $0
+            )
+        }
+
+        switch event.result_kind {
+        case .success:
+            guard let result else {
+                return malformedOutcome(
+                    requestID: event.request_id,
+                    toolCallID: expectedToolCallID,
+                    toolName: expectedToolName
+                )
+            }
+            return .success(result)
+
+        case .recoverable:
+            guard let result, let payload = event.error else {
+                return malformedOutcome(
+                    requestID: event.request_id,
+                    toolCallID: expectedToolCallID,
+                    toolName: expectedToolName
+                )
+            }
+            return .recoverable(
+                result: result,
+                appError: appError(from: payload)
+            )
+
+        case .failure:
+            guard let payload = event.error else {
+                return malformedOutcome(
+                    requestID: event.request_id,
+                    toolCallID: expectedToolCallID,
+                    toolName: expectedToolName
+                )
+            }
+            return .failure(appError(from: payload))
+        }
+    }
+
+    private func malformedOutcome(
+        requestID: UUID,
+        toolCallID: UUID,
+        toolName: String
+    ) -> ToolExecutionOutcome {
+        .failure(
+            AppError(
+                code: .inference(.streamEndedEarly),
+                context: .realtimeWebSocket,
+                details: AppErrorDetails([
+                    "request_id": requestID.uuidString,
+                    "tool_call_id": toolCallID.uuidString,
+                    "tool_name": toolName
+                ]),
+                underlying: nil
+            )
+        )
+    }
+
+    private func appError(from payload: RealtimeErrorPayload) -> AppError {
+        let fallbackError = AppError.from(
+            NSError(
+                domain: "RealtimeToolExecution",
+                code: 0,
+                userInfo: [NSLocalizedDescriptionKey: payload.message]
+            ),
+            context: .realtimeWebSocket
+        )
+        return payload.appError
+            ?? AppError(
+                code: fallbackError.code,
+                context: fallbackError.context,
+                details: AppErrorDetails(payload.details),
+                underlying: fallbackError.underlying
+            )
     }
 
     private func sendRemoteCancel(

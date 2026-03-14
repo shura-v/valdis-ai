@@ -15,9 +15,9 @@ extension ToolExecutorClient {
                         timeZone: timeZone()
                     )
                 case NearbyPlacesTool.name:
-                    return await NearbyPlacesTool.execute(request: request)
+                    return try await NearbyPlacesTool.execute(request: request)
                 default:
-                    return await Self.stubLive.execute(request)
+                    return try await Self.stubLive.execute(request)
                 }
             }
         )
