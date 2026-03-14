@@ -33,6 +33,7 @@ struct ProviderSettingsSetupView: View {
     var body: some View {
         let capabilityEntry = capabilityStore.withState { $0.entry(for: .llm) }
         let sessionState = sessionStateStore.withState { $0.sessionState(for: .llm) }
+        let sharedLanguage = appSettingsStore.withState(\.languageCode)
         let sessionTaskID = SessionTaskKey(
             providerID: sessionState?.provider?.id,
             phase: sessionState?.phase ?? .idle,
@@ -53,6 +54,9 @@ struct ProviderSettingsSetupView: View {
             .task(id: sessionTaskID) {
                 guard let sessionState else { return }
                 await store.send(.sessionStateUpdated(sessionState)).finish()
+            }
+            .task(id: sharedLanguage) {
+                await store.send(.sharedLanguageUpdated(sharedLanguage)).finish()
             }
             .alert("Can't save prompt", isPresented: $isShowingGlobalPromptAlert) {
                 Button("OK", role: .cancel) {}
@@ -207,6 +211,12 @@ struct ProviderSettingsSetupView: View {
                         )
                         .font(.footnote)
                         .foregroundStyle(.secondary)
+                    }
+
+                    if let message = store.languageMismatchMessage {
+                        Label(message, systemImage: "exclamationmark.triangle.fill")
+                            .font(.footnote)
+                            .foregroundStyle(.red)
                     }
                 }
 

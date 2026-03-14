@@ -57,7 +57,10 @@ struct AppSettingsFeature {
         }
 
         static func defaultsSnapshot(from defaults: any DefaultsService) -> Self {
-            Self(
+            let storedLanguage = defaults.get(String.self, forKey: .languageCode)
+            let resolvedLanguage = storedLanguage.flatMap(AppSettingsFeature.normalizedLanguageIdentifier)
+                ?? AppSettingsFeature.defaultLanguageCode()
+            return Self(
                 isFirstLaunch: defaults.get(Bool.self, forKey: .isFirstLaunch) ?? true,
                 isInitialSetupComplete: defaults.get(Bool.self, forKey: .isInitialSetupComplete) ?? false,
                 isLocalRealtimeServerEnabled: defaults.get(Bool.self, forKey: .isLocalRealtimeServerEnabled) ?? false,
@@ -71,7 +74,7 @@ struct AppSettingsFeature {
                 realtimeLocalServerPort: defaults.get(Int.self, forKey: .realtimeLocalServerPort)
                     ?? ProviderDefaults.LLM.ServerBacked.defaultPort,
                 activeConversationId: defaults.get(UUID.self, forKey: .activeConversationId),
-                languageCode: defaults.get(String.self, forKey: .languageCode) ?? AppSettingsFeature.defaultLanguageCode(),
+                languageCode: resolvedLanguage,
                 globalSystemPrompt: defaults.get(String.self, forKey: .globalSystemPrompt) ?? "",
                 useTools: defaults.get(Bool.self, forKey: .useTools) ?? true,
                 enabledLocalTools: defaults.get([String].self, forKey: .enabledLocalTools) ?? [],
@@ -129,8 +132,9 @@ struct AppSettingsFeature {
                     .run { [defaults, logger] send in
                         logger.debug("Loading settings from defaults")
                         let storedLanguage = defaults.getString(.languageCode)
-                        let resolvedLanguage = storedLanguage ?? AppSettingsFeature.defaultLanguageCode()
-                        if storedLanguage == nil {
+                        let resolvedLanguage = storedLanguage.flatMap(AppSettingsFeature.normalizedLanguageIdentifier)
+                            ?? AppSettingsFeature.defaultLanguageCode()
+                        if storedLanguage != resolvedLanguage {
                             defaults.setString(resolvedLanguage, .languageCode)
                         }
                         let snapshot = State(
@@ -221,10 +225,12 @@ struct AppSettingsFeature {
                 }
 
             case let .setLanguageCode(code):
-                guard state.languageCode != code else { return .none }
-                state.languageCode = code
-                return .run { [defaults] _ in
-                    defaults.setString(code, .languageCode)
+                let normalized = AppSettingsFeature.normalizedLanguageIdentifier(code)
+                    ?? AppSettingsFeature.defaultLanguageCode()
+                guard state.languageCode != normalized else { return .none }
+                state.languageCode = normalized
+                return .run { [defaults, normalized] _ in
+                    defaults.setString(normalized, .languageCode)
                 }
 
             case let .setGlobalSystemPrompt(value):
@@ -319,10 +325,10 @@ struct AppSettingsFeature {
                 return .none
 
             case let .defaultsLanguageChanged(value):
-                let resolved = value ?? AppSettingsFeature.defaultLanguageCode()
-                if state.languageCode != resolved {
-                    state.languageCode = resolved
-                }
+                let resolved = value.flatMap(AppSettingsFeature.normalizedLanguageIdentifier)
+                    ?? AppSettingsFeature.defaultLanguageCode()
+                guard state.languageCode != resolved else { return .none }
+                state.languageCode = resolved
                 return .none
 
             case let .defaultsGlobalSystemPromptChanged(value):
@@ -393,13 +399,7 @@ extension AppSettingsFeature {
     }
 
     static func normalizedLanguageIdentifier(_ identifier: String) -> String? {
-        let lowered = identifier.lowercased()
-        if lowered.isEmpty { return nil }
-        let separators: CharacterSet = ["-", "_"]
-        if let range = lowered.rangeOfCharacter(from: separators) {
-            return String(lowered[..<range.lowerBound])
-        }
-        return lowered
+        AppLanguage.normalizedSettingsLanguageIdentifier(identifier)
     }
 }
 

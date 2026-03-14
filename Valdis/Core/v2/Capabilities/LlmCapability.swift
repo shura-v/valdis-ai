@@ -10,17 +10,20 @@ struct LlmModelListRequest: Equatable, Sendable {
 
 struct LlmModel: Equatable, Sendable {
     var supportedInputs: LlmModelSupportedInputs
+    var supportedLanguages: [String]?
     var id: String
     var displayName: String?
 
     init(
         id: String,
         displayName: String? = nil,
-        supportedInputs: LlmModelSupportedInputs = .unknown
+        supportedInputs: LlmModelSupportedInputs = .unknown,
+        supportedLanguages: [String]? = nil
     ) {
         self.id = id
         self.displayName = displayName
         self.supportedInputs = supportedInputs
+        self.supportedLanguages = supportedLanguages
     }
 }
 

@@ -6,7 +6,6 @@ private typealias MetadataValue = Logger.MetadataValue
 
 @available(iOS 26, macOS 26, *)
 final actor AppleFoundationLlmCapability: StatefulToolLoopContinuingLlmCapability, SummarizingLlmCapability {
-    private static let isLanguageValidationEnabled = false
     private struct LogMetadataContext: Sendable {
         let snapshot: ProviderSnapshot
         let conversationID: UUID?
@@ -270,7 +269,11 @@ final actor AppleFoundationLlmCapability: StatefulToolLoopContinuingLlmCapabilit
             transcript: transcript
         )
         await runtimeStore.setConversationSession(
-            AppleStatefulSessionBox(session, tools: nativeTools),
+            AppleStatefulSessionBox(
+                session,
+                tools: nativeTools,
+                enabledToolNames: tools.filter(\.enabled).map(\.name).sorted()
+            ),
             for: conversationID
         )
     }
@@ -370,7 +373,11 @@ final actor AppleFoundationLlmCapability: StatefulToolLoopContinuingLlmCapabilit
             transcript: Transcript(entries: transcriptEntries)
         )
         await runtimeStore.setConversationSession(
-            AppleStatefulSessionBox(continuedSession, tools: sessionBox.tools),
+            AppleStatefulSessionBox(
+                continuedSession,
+                tools: sessionBox.tools,
+                enabledToolNames: sessionBox.enabledToolNames
+            ),
             for: conversationID
         )
 
@@ -483,14 +490,13 @@ extension AppleFoundationLlmCapability {
         let model = SystemLanguageModel.default
         switch model.availability {
         case .available:
-            if Self.isLanguageValidationEnabled {
-                try await validateLanguageSupport(using: model, context: context)
-            }
+            let supportedLanguages = Self.supportedLanguageIdentifiers(from: model.supportedLanguages)
             let models = [
                 LlmModel(
                     id: ProviderDefaults.LLM.Apple.defaultModelID,
                     displayName: ProviderDefaults.LLM.Apple.defaultModelDisplayName,
-                    supportedInputs: .init(text: .supported, image: .unsupported)
+                    supportedInputs: .init(text: .supported, image: .unsupported),
+                    supportedLanguages: supportedLanguages
                 )
             ]
             modelSupportCache = makeUnknownModelSupportCache(models: models)
@@ -507,66 +513,20 @@ extension AppleFoundationLlmCapability {
         }
     }
 
-    private func validateLanguageSupport(
-        using model: SystemLanguageModel,
-        context: LogMetadataContext
-    ) async throws {
-        let languageCode = await languageResolver()
-        let normalized = Self.baseLanguageCode(languageCode)
-        guard normalized.isEmpty == false else { return }
-
-        let supportedLanguages = model.supportedLanguages
-        guard supportedLanguages.isEmpty == false else { return }
-
-        let supportedCodes = supportedLanguages.compactMap {
-            $0.languageCode?.identifier.lowercased()
-        }
-        guard supportedCodes.contains(normalized) else {
-            let supportedList = supportedLanguages
-                .map(Self.languageIdentifier(for:))
-                .sorted()
-                .joined(separator: ", ")
-            logger.error(
-                "Foundation model language unsupported",
-                metadata: context.metadata([
-                    "appLanguage": .string(languageCode),
-                    "normalizedLanguage": .string(normalized),
-                    "supportedLanguages": .string(supportedList),
-                    "locale": .string(Locale.current.identifier)
-                ])
-            )
-            throw ProviderError.capabilityUnavailable(
-                "Apple Foundation doesn't support \(languageCode) yet. Choose a supported language in Settings."
-            )
-        }
-    }
-
-    static func baseLanguageCode(_ code: String) -> String {
-        let trimmed = code.trimmingCharacters(in: .whitespacesAndNewlines)
-        let lowercased = trimmed.lowercased()
-        if let splitIndex = lowercased.firstIndex(where: { $0 == "-" || $0 == "_" }) {
-            return String(lowercased[..<splitIndex])
-        }
-        return lowercased
-    }
-
     static func languageIdentifier(for language: Locale.Language) -> String {
-        let code = language.languageCode?.identifier
-        let script = language.script?.identifier
-        let region = language.region?.identifier
+        AppLanguage.appleFoundationLanguageIdentifier(for: language)
+    }
 
-        var parts: [String] = []
-        if let code {
-            parts.append(code)
-        }
-        if let script {
-            parts.append(script)
-        }
-        if let region {
-            parts.append(region)
-        }
-
-        return parts.isEmpty ? String(describing: language) : parts.joined(separator: "-")
+    static func supportedLanguageIdentifiers(from languages: Set<Locale.Language>) -> [String]? {
+        let normalized = Set(
+            languages.compactMap { language in
+                AppLanguage.normalizedSettingsLanguageIdentifier(
+                    Self.languageIdentifier(for: language)
+                )
+            }
+        )
+        guard normalized.isEmpty == false else { return nil }
+        return normalized.sorted()
     }
 
     static func appleParams(from params: LLMParams?) -> LLMParams {

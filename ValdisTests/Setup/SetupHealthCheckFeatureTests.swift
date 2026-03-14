@@ -181,6 +181,24 @@ final class SetupHealthCheckFeatureTests: XCTestCase {
         }
     }
 
+    func testAppleLLMUnsupportedLanguageShowsHealthError() async {
+        let store = makeStore()
+        let provider = makeProvider(.llm, .apple, "Apple Foundation")
+        let session = makeSession(capability: .llm, provider: provider)
+        let snapshot = makeSnapshot([
+            .llm: makeChannel(
+                .llm,
+                session: session,
+                resource: .languageMismatch("ZH-HANT is not supported for Apple Foundation")
+            )
+        ])
+
+        await store.send(.snapshotUpdated(snapshot)) {
+            $0.items[id: .llm]?.status = .error("ZH-HANT is not supported for Apple Foundation")
+            $0.items[id: .llm]?.detail = "ZH-HANT is not supported for Apple Foundation"
+        }
+    }
+
     func testStartSubscribesToAggregatorStream() async {
         let harness = SetupAggregatorHarness()
         let store = makeStore(harness: harness)
@@ -352,6 +370,141 @@ final class SetupHealthCheckFeatureTests: XCTestCase {
 
         XCTAssertEqual(store.state.firstFailedStep, .tools)
     }
+
+    func testSetupAggregatorRefreshesLLMWhenLanguageChanges() async {
+        let llmCurrentCalls = CapabilityCurrentCallRecorder()
+        let languageUpdates = AsyncStream<String?>.makeStream(bufferingPolicy: .unbounded)
+        let provider = makeProvider(.llm, .apple, "Apple Foundation")
+        let session = makeSession(capability: .llm, provider: provider)
+        let capabilityStore = Store(
+            initialState: CapabilityStore.State(
+                entries: [
+                    .llm: .init(
+                        selection: RoleSelectionRecord(
+                            capability: .llm,
+                            instanceId: provider.id,
+                            resourceID: "apple-foundation",
+                            paramsJSON: Data(),
+                            updatedAt: Date()
+                        ),
+                        provider: provider
+                    )
+                ]
+            )
+        ) {
+            Reduce<CapabilityStore.State, CapabilityStore.Action> { _, _ in .none }
+        }
+        let aggregator = SetupAggregator(
+            capabilitySessions: .init(
+                current: { capability in
+                    if capability == .llm {
+                        await llmCurrentCalls.increment()
+                        return session
+                    }
+                    return nil
+                },
+                observeStream: { _, _ in AsyncStream { $0.finish() } },
+                observeHistory: { _ in AsyncStream { $0.finish() } },
+                withLlmSession: { _ in },
+                withSttSession: { _ in },
+                withTtsSession: { _ in },
+                withHistorySession: { _ in },
+                historySessionSnapshot: { nil },
+                updateInventory: { _, _ in },
+                refreshInventory: { _ in },
+                ensurePersistentConnections: {}
+            ),
+            capabilityStore: capabilityStore,
+            capabilityEvents: .noop,
+            installables: .noop,
+            languageSource: .init(
+                current: { "en" },
+                updates: { languageUpdates.stream }
+            ),
+            serverInferenceSettingsSource: .init(
+                current: { true },
+                updates: { AsyncStream { $0.finish() } }
+            )
+        )
+
+        await aggregator.start()
+        await waitForCurrentCalls(llmCurrentCalls, minimum: 1)
+
+        languageUpdates.continuation.yield("fr")
+        await waitForCurrentCalls(llmCurrentCalls, minimum: 2)
+        languageUpdates.continuation.finish()
+    }
+
+    func testSetupAggregatorDerivesLlmLanguageMismatchFromModelMetadata() async {
+        let provider = makeProvider(.llm, .apple, "Apple Foundation")
+        let session = makeSession(
+            capability: .llm,
+            provider: provider,
+            inventory: [
+                .llmModel(
+                    id: ProviderDefaults.LLM.Apple.defaultModelID,
+                    metadata: .init(
+                        supportedInputs: .init(text: .supported, image: .unsupported),
+                        supportedLanguages: ["en"]
+                    )
+                )
+            ]
+        )
+        let capabilityStore = Store(
+            initialState: CapabilityStore.State(
+                entries: [
+                    .llm: .init(
+                        selection: RoleSelectionRecord(
+                            capability: .llm,
+                            instanceId: provider.id,
+                            resourceID: ProviderDefaults.LLM.Apple.defaultModelID,
+                            paramsJSON: Data(),
+                            updatedAt: Date()
+                        ),
+                        provider: provider
+                    )
+                ]
+            )
+        ) {
+            Reduce<CapabilityStore.State, CapabilityStore.Action> { _, _ in .none }
+        }
+        let aggregator = SetupAggregator(
+            capabilitySessions: .init(
+                current: { capability in
+                    capability == .llm ? session : nil
+                },
+                observeStream: { _, _ in AsyncStream { $0.finish() } },
+                observeHistory: { _ in AsyncStream { $0.finish() } },
+                withLlmSession: { _ in },
+                withSttSession: { _ in },
+                withTtsSession: { _ in },
+                withHistorySession: { _ in },
+                historySessionSnapshot: { nil },
+                updateInventory: { _, _ in },
+                refreshInventory: { _ in },
+                ensurePersistentConnections: {}
+            ),
+            capabilityStore: capabilityStore,
+            capabilityEvents: .noop,
+            installables: .noop,
+            languageSource: .init(
+                current: { "fr" },
+                updates: { AsyncStream { $0.finish() } }
+            ),
+            serverInferenceSettingsSource: .init(
+                current: { true },
+                updates: { AsyncStream { $0.finish() } }
+            )
+        )
+
+        await aggregator.start()
+        let snapshot = await aggregator.currentSnapshot()
+
+        XCTAssertEqual(
+            snapshot.channels[.llm]?.resource,
+            .languageMismatch("FR is not supported for this model")
+        )
+    }
 }
 
 @MainActor
@@ -454,5 +607,33 @@ private final class SetupAggregatorHarness {
 
     func yield(_ snapshot: SetupAggregator.Snapshot) {
         continuation.yield(snapshot)
+    }
+}
+
+private actor CapabilityCurrentCallRecorder {
+    private var count = 0
+
+    func increment() {
+        count += 1
+    }
+
+    func value() -> Int {
+        count
+    }
+}
+
+private func waitForCurrentCalls(
+    _ recorder: CapabilityCurrentCallRecorder,
+    minimum: Int,
+    timeoutNanoseconds: UInt64 = 1_000_000_000
+) async {
+    let clock = ContinuousClock()
+    let deadline = clock.now + .nanoseconds(Int64(timeoutNanoseconds))
+    while await recorder.value() < minimum {
+        if clock.now >= deadline {
+            XCTFail("Timed out waiting for capability current() calls")
+            return
+        }
+        await Task.yield()
     }
 }

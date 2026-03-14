@@ -7,6 +7,7 @@ enum ToolDefinitionCatalog {
         let displayName: String
         let description: String
         let inputSchema: JSONValue
+        let systemInstruction: String?
 
         func definition(enabled: Bool) -> ToolDefinitionDTO {
             ToolDefinitionDTO(
@@ -15,7 +16,8 @@ enum ToolDefinitionCatalog {
                 display_name: displayName,
                 description: description,
                 input_schema: inputSchema,
-                enabled: enabled
+                enabled: enabled,
+                system_instruction: systemInstruction
             )
         }
     }
@@ -29,7 +31,10 @@ enum ToolDefinitionCatalog {
             "type": .string("object"),
             "properties": .object([:]),
             "additionalProperties": .bool(false)
-        ])
+        ]),
+        systemInstruction: """
+        For nearby place results, answer in the configured language, keep place names recognizable, adapt address wording when helpful, and do not invent details not present in the tool result.
+        """
     )
 
     static let currentDateTime = Tool(
@@ -41,7 +46,8 @@ enum ToolDefinitionCatalog {
             "type": .string("object"),
             "properties": .object([:]),
             "additionalProperties": .bool(false)
-        ])
+        ]),
+        systemInstruction: nil
     )
 
     static let supportedTools: [Tool] = [

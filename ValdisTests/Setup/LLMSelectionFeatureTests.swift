@@ -213,6 +213,116 @@ final class LLMSelectionFeatureTests: XCTestCase {
         XCTAssertFalse(store.state.showsPromptControls)
     }
 
+    func testAppleLanguageMismatchMessageUsesSelectedModelMetadata() {
+        let provider = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .apple,
+            label: "Apple",
+            baseURL: ""
+        )
+
+        let state = LLMSelectionFeature.State(
+            provider: provider,
+            models: [
+                .llmModel(
+                    id: "apple-foundation",
+                    metadata: .init(
+                        supportedInputs: .unknown,
+                        supportedLanguages: ["en"]
+                    )
+                )
+            ],
+            languageCode: "zh",
+            selectedModel: "apple-foundation"
+        )
+
+        XCTAssertEqual(state.languageMismatchMessage, "Chinese is not supported for this model.")
+    }
+
+    func testAppleLanguageMismatchMessageIgnoresModelsWithoutLanguageMetadata() {
+        let provider = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .apple,
+            label: "Apple",
+            baseURL: ""
+        )
+
+        let state = LLMSelectionFeature.State(
+            provider: provider,
+            models: [
+                .llmModel(id: "apple-foundation", metadata: .unknown)
+            ],
+            languageCode: "zh",
+            selectedModel: "apple-foundation"
+        )
+
+        XCTAssertNil(state.languageMismatchMessage)
+    }
+
+    func testAppleSessionFailureStillSurfacesErrorWhenLanguageMismatchIsLocal() async {
+        let instanceId = UUID()
+        let provider = ProviderSnapshot(
+            id: instanceId,
+            capability: .llm,
+            kind: .apple,
+            label: "Apple",
+            baseURL: ""
+        )
+        let inventory = [
+            CapabilityInventoryItem.llmModel(
+                id: "apple-foundation",
+                metadata: .init(
+                    supportedInputs: .unknown,
+                    supportedLanguages: ["en"]
+                )
+            )
+        ]
+
+        let store = TestStore(
+            initialState: LLMSelectionFeature.State(
+                instanceId: instanceId,
+                provider: provider,
+                models: inventory,
+                languageCode: "zh",
+                selectedModel: "apple-foundation",
+                isLoading: true
+            )
+        ) {
+            LLMSelectionFeature()
+        }
+        store.dependencies.storageClient = .testNoop
+        store.dependencies.capabilitySessions = .noop
+
+        let sessionState = SessionState(
+            capability: .llm,
+            provider: provider,
+            phase: .failed,
+            failure: .init(reason: .networkLost, message: "Should be ignored", occurredAt: Date()),
+            inventory: inventory
+        )
+
+        await store.send(.sessionStateUpdated(sessionState)) { state in
+            state.sessionState = sessionState
+        }
+
+        await store.receive(
+            .response(
+                .failed(
+                    instanceId,
+                    .init(message: "Should be ignored")
+                )
+            )
+        ) { state in
+            state.errorMessage = "Should be ignored"
+            state.isLoading = false
+        }
+
+        XCTAssertEqual(store.state.languageMismatchMessage, "Chinese is not supported for this model.")
+        XCTAssertEqual(store.state.errorMessage, "Should be ignored")
+    }
+
     func testAppleSelectModelPersistsDefaultPromptTokens() async throws {
         let instanceId = UUID()
         let provider = ProviderSnapshot(

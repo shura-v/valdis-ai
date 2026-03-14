@@ -334,6 +334,172 @@ final class StatelessPromptAssemblyTests: XCTestCase {
         })
     }
 
+    func testStatelessPromptAddsNearbyPlacesInstructionWhenToolEnabled() async throws {
+        let promptOrchestrator = PromptOrchestrator(promptTemplates: .testValue)
+        let configResolver: @Sendable (ProviderSnapshot?, LLMParams?) -> PromptOrchestratorConfig? = { provider, _ in
+            guard provider != nil else { return nil }
+            return PromptOrchestratorConfig(
+                maxPromptTokens: 64,
+                tokenizer: .init { _ in 1 }
+            )
+        }
+
+        let capture = CapturingInferenceSessions()
+        let runner = InferenceRunner(
+            conversationRepo: makeConversationRepo(),
+            messageRepo: makeMessageRepo(),
+            runtimeStore: ConversationRuntimeStore(),
+            eventEmitter: NoopEventEmitter(),
+            idGenerator: .deterministic,
+            inferenceSessions: capture.client(),
+            promptOrchestrator: promptOrchestrator,
+            promptConfigResolver: configResolver,
+            languageResolver: { "en" },
+            statefulPromptAssembler: StatefulPromptAssemblerPassthrough()
+        )
+
+        let conversationId = UUID()
+        let responseId = UUID()
+        let inferenceId = UUID()
+        let provider = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .ollama,
+            label: "Ollama",
+            baseURL: ""
+        )
+        let sessionState = SessionState(
+            capability: .llm,
+            provider: provider,
+            phase: .connected
+        )
+
+        await runner.runtimeStore.setActive(
+            conversationId: conversationId,
+            inferenceId: inferenceId
+        )
+
+        let request = InferenceRequest(
+            session: sessionState,
+            conversationId: conversationId,
+            model: "model",
+            params: nil,
+            requestID: responseId,
+            responseID: responseId,
+            replyToMessageID: responseId,
+            history: [
+                MessageSnapshot(
+                    id: UUID(),
+                    conversationId: conversationId,
+                    seq: 1,
+                    isDeleted: false,
+                    role: .user,
+                    text: "Find coffee nearby",
+                    createdAt: Date(),
+                    updatedAt: Date()
+                )
+            ],
+            tools: [ToolDefinitionCatalog.nearbyPlaces.definition(enabled: true)]
+        )
+
+        _ = try await runner.runStateless(
+            request: request,
+            requestId: responseId,
+            replyToMessageID: responseId,
+            responseId: responseId,
+            inferenceId: inferenceId,
+            currentState: sessionState
+        )
+
+        let systemPrompts = await capture.lastRequest?.promptEnvelope?.systemPrompts.map(\.content) ?? []
+        XCTAssertTrue(systemPrompts.contains {
+            $0.contains("For nearby place results")
+        })
+    }
+
+    func testStatelessPromptOmitsNearbyPlacesInstructionWhenToolUnavailable() async throws {
+        let promptOrchestrator = PromptOrchestrator(promptTemplates: .testValue)
+        let configResolver: @Sendable (ProviderSnapshot?, LLMParams?) -> PromptOrchestratorConfig? = { provider, _ in
+            guard provider != nil else { return nil }
+            return PromptOrchestratorConfig(
+                maxPromptTokens: 64,
+                tokenizer: .init { _ in 1 }
+            )
+        }
+
+        let capture = CapturingInferenceSessions()
+        let runner = InferenceRunner(
+            conversationRepo: makeConversationRepo(),
+            messageRepo: makeMessageRepo(),
+            runtimeStore: ConversationRuntimeStore(),
+            eventEmitter: NoopEventEmitter(),
+            idGenerator: .deterministic,
+            inferenceSessions: capture.client(),
+            promptOrchestrator: promptOrchestrator,
+            promptConfigResolver: configResolver,
+            languageResolver: { "en" },
+            statefulPromptAssembler: StatefulPromptAssemblerPassthrough()
+        )
+
+        let conversationId = UUID()
+        let responseId = UUID()
+        let inferenceId = UUID()
+        let provider = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .ollama,
+            label: "Ollama",
+            baseURL: ""
+        )
+        let sessionState = SessionState(
+            capability: .llm,
+            provider: provider,
+            phase: .connected
+        )
+
+        await runner.runtimeStore.setActive(
+            conversationId: conversationId,
+            inferenceId: inferenceId
+        )
+
+        let request = InferenceRequest(
+            session: sessionState,
+            conversationId: conversationId,
+            model: "model",
+            params: nil,
+            requestID: responseId,
+            responseID: responseId,
+            replyToMessageID: responseId,
+            history: [
+                MessageSnapshot(
+                    id: UUID(),
+                    conversationId: conversationId,
+                    seq: 1,
+                    isDeleted: false,
+                    role: .user,
+                    text: "Find coffee nearby",
+                    createdAt: Date(),
+                    updatedAt: Date()
+                )
+            ],
+            tools: []
+        )
+
+        _ = try await runner.runStateless(
+            request: request,
+            requestId: responseId,
+            replyToMessageID: responseId,
+            responseId: responseId,
+            inferenceId: inferenceId,
+            currentState: sessionState
+        )
+
+        let systemPrompts = await capture.lastRequest?.promptEnvelope?.systemPrompts.map(\.content) ?? []
+        XCTAssertFalse(systemPrompts.contains {
+            $0.contains("For nearby place results")
+        })
+    }
+
     func testStatelessPromptPreservesAttachmentOnlyLatestUserTurn() async throws {
         let promptOrchestrator = PromptOrchestrator(promptTemplates: .testValue)
         let configResolver: @Sendable (ProviderSnapshot?, LLMParams?) -> PromptOrchestratorConfig? = { provider, _ in
