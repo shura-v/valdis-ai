@@ -17,12 +17,12 @@
 - [ ] `SetupHealthCheckFeatureTests.testHealthCheckShowsLocationPermissionErrorWhenNearbyPlacesToolEnabled()`
 - [ ] `SetupHealthCheckFeatureTests.testHealthCheckShowsToolsReadyWhenNoLocationPermissionIsNeeded()`
 - [ ] `SetupTabsViewTests.testLocationDeniedMarksToolsIssue()`
-- [ ] `StatelessPromptAssemblyTests.testStatelessPromptAddsNearbyPlacesInstructionWhenToolEnabled()`
-- [ ] `StatelessPromptAssemblyTests.testStatelessPromptIncludesSummaryAndAnchoredTail()`
-- [ ] `StatelessPromptAssemblyTests.testStatelessPromptMapsUnknownVoiceHintToMasculineInstruction()`
-- [ ] `StatelessPromptAssemblyTests.testStatelessPromptOmitsNearbyPlacesInstructionWhenToolUnavailable()`
-- [ ] `StatelessPromptAssemblyTests.testStatelessPromptPreservesAttachmentOnlyLatestUserTurn()`
-- [ ] `StatelessPromptAssemblyTests.testStatelessPromptSkipsVoiceGenderInstructionForAppleProvider()`
+- [x] `StatelessPromptAssemblyTests.testStatelessPromptAddsNearbyPlacesInstructionWhenToolEnabled()`
+- [x] `StatelessPromptAssemblyTests.testStatelessPromptIncludesSummaryAndAnchoredTail()`
+- [x] `StatelessPromptAssemblyTests.testStatelessPromptMapsUnknownVoiceHintToMasculineInstruction()`
+- [x] `StatelessPromptAssemblyTests.testStatelessPromptOmitsNearbyPlacesInstructionWhenToolUnavailable()`
+- [x] `StatelessPromptAssemblyTests.testStatelessPromptPreservesAttachmentOnlyLatestUserTurn()`
+- [x] `StatelessPromptAssemblyTests.testStatelessPromptSkipsVoiceGenderInstructionForAppleProvider()`
 - [x] `ToolExecutionOutputEncoderTests.testObjectOutputRemainsJSONString()`
 - [ ] `ToolsSettingsFeatureTests.testDeniedLocationKeepsToggleEnabledAndShowsWarning()`
 - [ ] `ToolsSettingsFeatureTests.testEnablingLocationRequestsAuthorization()`
