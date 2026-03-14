@@ -90,8 +90,11 @@ UI, persisted settings, session snapshot, tool loop, server-backed round-trip.
 Важно:
 
 - `id` это persistence identity;
-- `name` это runtime/protocol identity;
+- `name` это canonical runtime/protocol identity;
+- `name` обязан быть namespaced, чтобы runtime merge/admission/revoke не зависели от локальных совпадений имён;
+- примеры: `valdis.nearby_places`, `mcp.server1.search`, `mcp.server2.search`;
 - merge/admission работают по `name`;
+- `display_name` и прочий user-facing naming не участвуют в policy/admission/revoke;
 - UI и persistence не должны зависеть от transport semantics.
 
 #### B. Advertised snapshot
