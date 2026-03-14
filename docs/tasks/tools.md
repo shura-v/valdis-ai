@@ -185,7 +185,8 @@ Server-backed end-to-end contract:
 - `client.tools.updated` описывает только tool definitions и availability со стороны клиента; этого недостаточно для реального execution.
 - Настоящий end-to-end flow для `server-backed` client tool должен быть таким:
   `provider.step(on host) -> toolCall -> host emits execute request to client -> client executes tool locally -> client returns tool result -> host append-back -> provider continuation -> terminal completion`.
-- Пока этот remote execution/result round-trip не реализован, tool, опубликованный через `client.tools.updated`, не считается по-настоящему готовым для `server-backed` execution.
+- Remote execution/result round-trip для `server-backed` client tools реализован через `tool.execute.request` / `tool.execute.result` / `tool.execute.cancel`.
+- Готовность конкретной client-advertised tool для `server-backed` execution определяется отдельно через rollout policy и readiness её live executor/contract.
 - Host-local execution допустим только для host-local/server-local tools; его нельзя silently приравнивать к client-side execution.
 
 #### 5.6 Tool loop runtime and provider enablement
@@ -198,13 +199,13 @@ Server-backed end-to-end contract:
   `OpenAICompatible`: `tool` message; `Anthropic`: `tool_result`; `Ollama`: tool result message; `AppleFoundationModels`: transcript tool output.
 - [x] Собрать orchestration loop в runtime:
   `provider.step(...) -> toolCall event -> execute tool -> append result -> repeat`, а terminal text/result завершает текущий response lifecycle.
-- [ ] Для `server-backed` реализовать отдельный end-to-end path для client tools:
+- [x] Для `server-backed` реализован отдельный end-to-end path для client tools:
   host orchestration + client-side execution + tool result round-trip + provider continuation.
 - [x] После перевода всех локальных inference call-sites на event path удалить terminal-only bridge API и adapters: `createResponse()` / `sendTurn()` на capability/session слое, `LlmResponseResultCollector` и другие helper-ы, которые существуют только для сворачивания `AsyncStream<InferenceEvent>` обратно в `LlmResponseResult`.
   Cleanup boundary:
   это можно делать только после миграции оставшихся production consumers off `LlmResponseResult` (`InferenceSessionsClient`, `ServerBackedMessageFacet`, `ConversationTitleGenerator`, summary/overflow helpers). Частичный выпил terminal bridge снизу без этой миграции создаст полуживой контракт и дублирующие adaptation paths.
-- [ ] Для `OpenAICompatible` отдельно проверить поведение провайдеров/endpoint'ов с `supportSnapshot.tools == .unknown`; rollout решения фиксировать по результатам ручной провайдерной проверки, а не предполагать заранее единое правило для всех.
-- [ ] Только после этого включать tool definitions в provider requests для конкретного провайдера.
+- [x] Для `OpenAICompatible` отдельно проверить поведение провайдеров/endpoint'ов с `supportSnapshot.tools == .unknown`; rollout решения фиксировать по результатам ручной провайдерной проверки, а не предполагать заранее единое правило для всех.
+- [x] Только после этого включать tool definitions в provider requests для конкретного провайдера.
 
 #### 5.7 Server-backed client tool round-trip and top-level event migration
 
@@ -220,7 +221,7 @@ Server-backed end-to-end contract:
   per-response cancellation на host должна останавливать pending broker request, отправлять client-side cancel сигнал и завершать удалённое tool execution без ожидания timeout/disconnect.
 - [x] После миграции верхнего слоя удалить terminal-only bridge API и adapters:
   `createResponse()` / `sendTurn()` на capability/session слое, `LlmResponseResultCollector` и другие helper-ы, которые существуют только для сворачивания `AsyncStream<InferenceEvent>` обратно в `LlmResponseResult`.
-- [ ] После появления реального `server-backed` round-trip отдельно решить rollout policy для client-advertised tools (`current_date_time`, `nearby_places` и следующие tools), уже без host-side surrogate execution.
+- [ ] Зафиксировать rollout policy для client-advertised tools (`current_date_time`, `nearby_places` и следующие tools) поверх уже реализованного `server-backed` round-trip, без host-side surrogate execution.
 
 Provider-specific investigation note:
 
@@ -241,19 +242,17 @@ Implementation note for 5.7:
 - MCP execution/discovery runtime.
 - Реальное выполнение конкретных tools/executors (включая `nearby_places`) и продуктовый tool set beyond architecture/runtime groundwork.
   follow-up: [docs/tasks/nearby-places-tool.md](/Users/super/git/valdis-swift/docs/tasks/nearby-places-tool.md)
-- Более дешёвый технический live-tool для снятия stub-only wiring и проверки первого успешного end-to-end tool loop.
-  follow-up: [docs/tasks/current-date-time-tool.md](/Users/super/git/valdis-swift/docs/tasks/current-date-time-tool.md)
-- Полный distributed execution path для `server-backed` client tools.
+- Массовый product rollout client-advertised tools beyond отдельно согласованной rollout policy.
 
 ## Rollout Boundary
 
 - Текущая задача выполняется в dev-ветке и не считается production-ready сама по себе.
-- Реализация `current_date_time` также выполняется отдельно в dev-ветке как технический follow-up для live executor wiring.
+- Реализация `current_date_time` уже выполнена отдельной follow-up задачей и закрыла baseline для live executor wiring.
 - Реализация конкретного tool-а (`nearby_places`) также выполняется отдельно в dev-ветке как follow-up задача.
-- Настоящий end-to-end для `server-backed` client tools остаётся отдельным follow-up и не считается закрытым текущим host-side tool loop.
+- Базовый `server-backed` distributed execution path для client tools реализован; отдельно остаётся policy-level rollout конкретных client-advertised tools.
 - В production tool execution / tool enablement не должны уходить, пока не будут завершены обе задачи:
   [docs/tasks/tools.md](/Users/super/git/valdis-swift/docs/tasks/tools.md) и [docs/tasks/nearby-places-tool.md](/Users/super/git/valdis-swift/docs/tasks/nearby-places-tool.md).
-- Для снятия текущего dev-only `stub` wiring отдельно используется follow-up:
+- Базовый live-tool follow-up:
   [docs/tasks/current-date-time-tool.md](/Users/super/git/valdis-swift/docs/tasks/current-date-time-tool.md)
 
 ## Acceptance
@@ -271,5 +270,5 @@ Implementation note for 5.7:
 - Для `server-backed` client tools acceptance требует отдельного remote execution/result round-trip; host-only execution path не считается достаточным.
 - Реальное выполнение конкретных tools, включая `nearby_places`, остаётся вне текущего acceptance.
   follow-up task: [docs/tasks/nearby-places-tool.md](/Users/super/git/valdis-swift/docs/tasks/nearby-places-tool.md)
-- Первый реальный live tool для снятия stub executor wiring вынесен в отдельную follow-up задачу.
+- Первый реальный live tool `current_date_time` уже реализован отдельной follow-up задачей.
   follow-up task: [docs/tasks/current-date-time-tool.md](/Users/super/git/valdis-swift/docs/tasks/current-date-time-tool.md)
