@@ -29,6 +29,8 @@ enum AppErrorCode: Equatable, Sendable {
         case connectionRefused
         case unsupportedEvent
         case protocolMismatch
+        case invalidEnvelope
+        case invalidPayload
     }
 
     enum Auth: String, Sendable {
@@ -45,6 +47,7 @@ enum AppErrorCode: Equatable, Sendable {
     }
 
     enum Provider: String, Sendable {
+        case unavailable
         case misconfigured
         case credentialUnavailable = "credential_unavailable"
     }
@@ -153,6 +156,12 @@ extension AppErrorCode {
             return "This realtime event is no longer supported."
         case .realtime(.protocolMismatch):
             return "Client and server data did not match."
+        case .realtime(.invalidEnvelope):
+            return "Received an invalid realtime message."
+        case .realtime(.invalidPayload):
+            return "Failed to encode a realtime message."
+        case .provider(.unavailable):
+            return "No provider is selected."
         case .auth(.unauthorized):
             return "You're not authorized."
         case .inference(.toolLoopRequired):
@@ -212,6 +221,8 @@ extension AppErrorCode {
                 return "Update the Mac app and client app to the latest version, then try again."
             case .realtime(.protocolMismatch):
                 return "Update the Mac app and client app to the latest version, then try again."
+            case .realtime(.invalidEnvelope), .realtime(.invalidPayload):
+                return "Update the Mac app and client app to the latest version, then try again."
             default:
                 return "Make sure your Mac is online, Valdis is running, and your server password matches, then retry."
             }
@@ -231,6 +242,8 @@ extension AppErrorCode {
             return "Try the request again."
         case .provider:
             switch self {
+            case .provider(.unavailable):
+                return "Choose a provider and try again."
             case .provider(.credentialUnavailable):
                 return "Re-enter your API key and try again."
             default:

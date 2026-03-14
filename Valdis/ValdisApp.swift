@@ -226,7 +226,15 @@ struct RealValdisApp: App {
             let clientToolExecutionBroker = ClientToolExecutionBroker(
                 sendRequest: { clientId, event in
                     guard let socket = await socketStore.socket(for: clientId) else {
-                        throw NSError(domain: NSPOSIXErrorDomain, code: 57)
+                        throw AppError(
+                            code: .realtime(.socketNotConnected),
+                            context: .realtimeWebSocket,
+                            details: AppErrorDetails([
+                                "client_id": clientId.uuidString,
+                                "operation": "tool_execute_request"
+                            ]),
+                            underlying: nil
+                        )
                     }
 
                     try await socket.emit(
@@ -237,7 +245,15 @@ struct RealValdisApp: App {
                 },
                 sendCancel: { clientId, event in
                     guard let socket = await socketStore.socket(for: clientId) else {
-                        throw NSError(domain: NSPOSIXErrorDomain, code: 57)
+                        throw AppError(
+                            code: .realtime(.socketNotConnected),
+                            context: .realtimeWebSocket,
+                            details: AppErrorDetails([
+                                "client_id": clientId.uuidString,
+                                "operation": "tool_execute_cancel"
+                            ]),
+                            underlying: nil
+                        )
                     }
 
                     try await socket.emit(

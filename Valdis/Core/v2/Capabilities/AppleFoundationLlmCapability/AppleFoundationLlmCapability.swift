@@ -793,6 +793,24 @@ extension AppleFoundationLlmCapability {
         for error: Error,
         fallbackDetails: [String: String]
     ) -> RealtimeErrorPayload {
+        if let appError = error as? AppError {
+            var details = fallbackDetails
+            details["app_error_code"] = appError.code.stableCode
+            if let context = appError.context {
+                details["app_error_context"] = context.rawValue
+            }
+            if let appErrorDetails = appError.details {
+                for entry in appErrorDetails.entries {
+                    details[entry.key] = entry.value
+                }
+            }
+
+            return RealtimeErrorPayload(
+                message: appError.userFacingMessage,
+                details: details
+            )
+        }
+
         if isContextWindowExceeded(error) {
             let appError = AppError.from(LlmOverflowError.contextWindowExceeded)
             return RealtimeErrorPayload(

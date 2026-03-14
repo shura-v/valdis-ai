@@ -87,4 +87,32 @@ final class LlmCapabilityAppErrorMapperTests: XCTestCase {
         XCTAssertEqual(payload.details["tool_name"], "nearby_places")
         XCTAssertEqual(payload.details["tool_call_id"], "call_123")
     }
+
+    func testRawAppErrorPreservesStableCodeAndToolMetadata() {
+        let error = AppError(
+            code: .inference(.toolExecutionInvalidInput),
+            context: .realtimeWebSocket,
+            details: AppErrorDetails([
+                "tool_name": "nearby_places",
+                "tool_call_id": "call_987",
+                "reason": "missing_query"
+            ]),
+            underlying: nil
+        )
+
+        let payload = LlmCapabilityAppErrorMapper.realtimePayload(
+            for: error,
+            fallbackDetails: [
+                "providerKind": ProviderKind.apple.rawValue
+            ]
+        )
+
+        XCTAssertEqual(payload.message, error.userFacingMessage)
+        XCTAssertEqual(payload.details["app_error_code"], AppErrorCode.inference(.toolExecutionInvalidInput).stableCode)
+        XCTAssertEqual(payload.details["app_error_context"], AppErrorContext.realtimeWebSocket.rawValue)
+        XCTAssertEqual(payload.details["tool_name"], "nearby_places")
+        XCTAssertEqual(payload.details["tool_call_id"], "call_987")
+        XCTAssertEqual(payload.details["reason"], "missing_query")
+        XCTAssertEqual(payload.details["providerKind"], ProviderKind.apple.rawValue)
+    }
 }

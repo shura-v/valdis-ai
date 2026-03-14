@@ -62,6 +62,37 @@ extension CapabilitySessionRegistryTests {
         current = await sessionRegistry.currentState(for: .llm)
         XCTAssertEqual(current.phase, .failed)
         XCTAssertEqual(current.failure?.displayMessage, "codec failure")
+
+        let appError = AppError(
+            code: .realtime(.unsupportedEvent),
+            context: .realtimeWebSocket,
+            details: AppErrorDetails(["event_type": "some.future.event"]),
+            underlying: nil
+        )
+        await registry.handleTransportEvent(
+            capability: .llm,
+            transport: transport,
+            event: .failure(
+                RealtimeSessionFailure(
+                    error: RealtimeErrorPayload(
+                        message: appError.userFacingMessage,
+                        details: [
+                            "app_error_code": appError.code.stableCode,
+                            "event_type": "some.future.event"
+                        ]
+                    ),
+                    appError: appError
+                )
+            )
+        )
+
+        current = await sessionRegistry.currentState(for: .llm)
+        XCTAssertEqual(current.phase, .failed)
+        XCTAssertEqual(current.failure?.appError?.code, .realtime(.unsupportedEvent))
+        XCTAssertEqual(
+            current.failure?.displayMessage,
+            "This realtime event is no longer supported."
+        )
     }
 
     func testRedundantConnectedEventKeepsStateConnected() async {

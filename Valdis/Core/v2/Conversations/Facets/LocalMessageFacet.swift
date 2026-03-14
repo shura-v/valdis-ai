@@ -598,12 +598,14 @@ private extension LocalMessageFacet {
                 return .sessionUnavailable
             }
         }
-        if let runnerError = error as? InferenceRunnerError {
-            switch runnerError {
-            case .providerUnavailable:
+        if let appError = error as? AppError {
+            switch appError.code {
+            case .provider(.unavailable):
                 return .sessionUnavailable
-            case .streamEndedEarly:
+            case .inference(.streamEndedEarly):
                 return nil
+            default:
+                break
             }
         }
         return nil

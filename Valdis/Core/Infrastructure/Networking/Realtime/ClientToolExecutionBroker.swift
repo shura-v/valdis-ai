@@ -365,20 +365,16 @@ actor ClientToolExecutionBroker {
     }
 
     private func appError(from payload: RealtimeErrorPayload) -> AppError {
-        let fallbackError = AppError.from(
-            NSError(
-                domain: "RealtimeToolExecution",
-                code: 0,
-                userInfo: [NSLocalizedDescriptionKey: payload.message]
-            ),
-            context: .realtimeWebSocket
-        )
         return payload.appError
             ?? AppError(
-                code: fallbackError.code,
-                context: fallbackError.context,
+                code: .unknown,
+                context: .realtimeWebSocket,
                 details: AppErrorDetails(payload.details),
-                underlying: fallbackError.underlying
+                underlying: AppErrorUnderlying(
+                    domain: "RealtimeToolExecution",
+                    code: 0,
+                    description: payload.message
+                )
             )
     }
 
@@ -422,14 +418,14 @@ actor ClientToolExecutionBroker {
         clientId: UUID
     ) -> AppError {
         let mapped = AppError.from(error, context: .realtimeWebSocket)
+        var details = mapped.details?.entries ?? [:]
+        details["client_id"] = clientId.uuidString
+        details["tool_call_id"] = request.toolCallID.uuidString
+        details["tool_name"] = request.toolName
         return AppError(
             code: mapped.code,
             context: mapped.context,
-            details: AppErrorDetails([
-                "client_id": clientId.uuidString,
-                "tool_call_id": request.toolCallID.uuidString,
-                "tool_name": request.toolName
-            ]),
+            details: AppErrorDetails(details),
             underlying: mapped.underlying
         )
     }

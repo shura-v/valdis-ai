@@ -11,10 +11,6 @@ enum NearbyPlacesTool {
         ])
     ])
 
-    private enum ExecutionError: Error {
-        case appError(AppError)
-    }
-
     private struct Arguments {
         let query: String
         let category: String?
@@ -50,7 +46,7 @@ enum NearbyPlacesTool {
                         toolCallID: request.toolCallID
                     )
                 )
-            } catch let ExecutionError.appError(appError) {
+            } catch let appError as AppError {
                 return NearbyPlacesTool.classifyFailure(
                     request: request,
                     appError: appError
@@ -71,70 +67,56 @@ enum NearbyPlacesTool {
         toolCallID: UUID
     ) throws -> Arguments {
         guard case let .object(object) = arguments else {
-            throw ExecutionError.appError(
-                invalidInput(
-                    toolCallID: toolCallID,
-                    reason: "Arguments must be a JSON object."
-                )
+            throw invalidInput(
+                toolCallID: toolCallID,
+                reason: "Arguments must be a JSON object."
             )
         }
 
         let allowedKeys: Set<String> = ["query", "category"]
         if let unexpectedKey = object.keys.first(where: { allowedKeys.contains($0) == false }) {
-            throw ExecutionError.appError(
-                invalidInput(
-                    toolCallID: toolCallID,
-                    reason: "Unexpected argument '\(unexpectedKey)'. Allowed arguments: query, category."
-                )
+            throw invalidInput(
+                toolCallID: toolCallID,
+                reason: "Unexpected argument '\(unexpectedKey)'. Allowed arguments: query, category."
             )
         }
 
         guard let queryValue = object["query"] else {
-            throw ExecutionError.appError(
-                invalidInput(
-                    toolCallID: toolCallID,
-                    reason: "Missing required argument 'query'."
-                )
+            throw invalidInput(
+                toolCallID: toolCallID,
+                reason: "Missing required argument 'query'."
             )
         }
 
         guard case let .string(rawQuery) = queryValue else {
-            throw ExecutionError.appError(
-                invalidInput(
-                    toolCallID: toolCallID,
-                    reason: "Argument 'query' must be a string."
-                )
+            throw invalidInput(
+                toolCallID: toolCallID,
+                reason: "Argument 'query' must be a string."
             )
         }
 
         let query = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         guard query.isEmpty == false else {
-            throw ExecutionError.appError(
-                invalidInput(
-                    toolCallID: toolCallID,
-                    reason: "Argument 'query' must not be empty."
-                )
+            throw invalidInput(
+                toolCallID: toolCallID,
+                reason: "Argument 'query' must not be empty."
             )
         }
 
         var category: String?
         if let categoryValue = object["category"] {
             guard case let .string(rawCategory) = categoryValue else {
-                throw ExecutionError.appError(
-                    invalidInput(
-                        toolCallID: toolCallID,
-                        reason: "Argument 'category' must be a string when provided."
-                    )
+                throw invalidInput(
+                    toolCallID: toolCallID,
+                    reason: "Argument 'category' must be a string when provided."
                 )
             }
 
             let normalizedCategory = rawCategory.trimmingCharacters(in: .whitespacesAndNewlines)
             guard normalizedCategory.isEmpty == false else {
-                throw ExecutionError.appError(
-                    invalidInput(
-                        toolCallID: toolCallID,
-                        reason: "Argument 'category' must not be empty when provided."
-                    )
+                throw invalidInput(
+                    toolCallID: toolCallID,
+                    reason: "Argument 'category' must not be empty when provided."
                 )
             }
             category = normalizedCategory

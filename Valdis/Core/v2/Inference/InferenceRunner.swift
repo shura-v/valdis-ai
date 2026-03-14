@@ -58,11 +58,6 @@ struct InferenceRequest: Equatable, Sendable {
     }
 }
 
-enum InferenceRunnerError: Error, Equatable, Sendable {
-    case providerUnavailable
-    case streamEndedEarly
-}
-
 struct StatefulPrompt: Sendable {
     /// Instructions to use when creating/resetting a session. Nil means reuse existing session.
     var instructions: [String]?
@@ -227,7 +222,12 @@ extension InferenceRunner {
                 "Missing provider on session",
                 metadata: ["conversationId": .string(request.conversationId.uuidString)]
             )
-            throw InferenceRunnerError.providerUnavailable
+            throw AppError(
+                code: .provider(.unavailable),
+                details: AppErrorDetails([
+                    "conversation_id": request.conversationId.uuidString
+                ])
+            )
         }
 
         let inferenceId = idGenerator.next()
@@ -304,7 +304,7 @@ extension InferenceRunner {
                                         failurePayload(
                                             conversationId: request.conversationId,
                                             responseId: context.responseId,
-                                            error: InferenceRunnerError.streamEndedEarly
+                                            error: AppError(code: .inference(.streamEndedEarly))
                                         )
                                     )
                                 )
@@ -358,7 +358,7 @@ extension InferenceRunner {
                         failurePayload(
                             conversationId: request.conversationId,
                             responseId: context.responseId,
-                            error: InferenceRunnerError.streamEndedEarly
+                            error: AppError(code: .inference(.streamEndedEarly))
                         )
                     )
                 )
@@ -394,7 +394,7 @@ extension InferenceRunner {
                                 failurePayload(
                                     conversationId: request.conversationId,
                                     responseId: context.responseId,
-                                    error: InferenceRunnerError.streamEndedEarly
+                                    error: AppError(code: .inference(.streamEndedEarly))
                                 )
                             )
                         )
@@ -515,15 +515,6 @@ extension InferenceRunner {
     }
 
     func inferenceAppError(from error: Error) -> AppError {
-        if let runnerError = error as? InferenceRunnerError {
-            switch runnerError {
-            case .providerUnavailable:
-                break
-            case .streamEndedEarly:
-                return AppError(code: .inference(.streamEndedEarly))
-            }
-        }
-
         if let appError = LlmCapabilityAppErrorMapper.appError(from: error) {
             return appError
         }

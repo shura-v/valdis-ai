@@ -13,16 +13,59 @@ enum RealtimeEventCodec {
     private static let encoder = JSONEncoder()
 
     static func decode(_ data: Data) throws -> any RealtimeEvent {
-        guard
-            let object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-            let typeRaw = object["type"] as? String,
-            let type = RealtimeEventType(rawValue: typeRaw),
-            let payloadObject = object["payload"]
-        else {
-            throw NSError(
-                domain: "RealtimeEventCodec",
-                code: 1,
-                userInfo: [NSLocalizedDescriptionKey: "Invalid envelope"]
+        let object: [String: Any]
+        do {
+            guard let decoded = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                throw AppError(
+                    code: .realtime(.invalidEnvelope),
+                    context: .realtimeWebSocket,
+                    details: AppErrorDetails(["reason": "root_object_expected"]),
+                    underlying: nil
+                )
+            }
+            object = decoded
+        } catch let appError as AppError {
+            throw appError
+        } catch {
+            throw AppError(
+                code: .realtime(.invalidEnvelope),
+                context: .realtimeWebSocket,
+                details: AppErrorDetails(["reason": "invalid_json"]),
+                underlying: AppErrorUnderlying(
+                    domain: (error as NSError).domain,
+                    code: (error as NSError).code,
+                    description: error.localizedDescription
+                )
+            )
+        }
+
+        guard let typeRaw = object["type"] as? String else {
+            throw AppError(
+                code: .realtime(.invalidEnvelope),
+                context: .realtimeWebSocket,
+                details: AppErrorDetails(["reason": "missing_type"]),
+                underlying: nil
+            )
+        }
+
+        guard let type = RealtimeEventType(rawValue: typeRaw) else {
+            throw AppError(
+                code: .realtime(.unsupportedEvent),
+                context: .realtimeWebSocket,
+                details: AppErrorDetails(["event_type": typeRaw]),
+                underlying: nil
+            )
+        }
+
+        guard let payloadObject = object["payload"] else {
+            throw AppError(
+                code: .realtime(.invalidEnvelope),
+                context: .realtimeWebSocket,
+                details: AppErrorDetails([
+                    "reason": "missing_payload",
+                    "event_type": type.rawValue
+                ]),
+                underlying: nil
             )
         }
 
@@ -72,10 +115,13 @@ enum RealtimeEventCodec {
     static func encode(_ event: any RealtimeEvent) throws -> Data {
         let payload = try event.toJSON()
         guard let payloadObject = try JSONSerialization.jsonObject(with: payload) as? [String: Any] else {
-            throw NSError(
-                domain: "RealtimeEventCodec",
-                code: 2,
-                userInfo: [NSLocalizedDescriptionKey: "Invalid payload"]
+            throw AppError(
+                code: .realtime(.invalidPayload),
+                context: .realtimeWebSocket,
+                details: AppErrorDetails([
+                    "event_type": type(of: event).eventType.rawValue
+                ]),
+                underlying: nil
             )
         }
         let envelope: [String: Any] = [
