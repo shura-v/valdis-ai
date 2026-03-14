@@ -144,7 +144,7 @@ extension CapabilitySetupView {
     }
 
     private func localizedLanguageName(for code: String) -> String {
-        Locale.current.localizedString(forLanguageCode: code) ?? code
+        AppLanguage.displayName(for: code)
     }
 }
 

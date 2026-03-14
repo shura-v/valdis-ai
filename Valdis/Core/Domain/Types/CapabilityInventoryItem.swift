@@ -94,12 +94,17 @@ struct STTModelMetadata: Equatable, Sendable {
 
 struct LLMModelMetadata: Equatable, Sendable {
     var supportedInputs: LlmModelSupportedInputs
+    var supportedLanguages: [String]?
 
-    init(supportedInputs: LlmModelSupportedInputs = .unknown) {
+    init(
+        supportedInputs: LlmModelSupportedInputs = .unknown,
+        supportedLanguages: [String]? = nil
+    ) {
         self.supportedInputs = supportedInputs
+        self.supportedLanguages = supportedLanguages
     }
 }
 
 extension LLMModelMetadata {
-    static let unknown = Self(supportedInputs: .unknown)
+    static let unknown = Self(supportedInputs: .unknown, supportedLanguages: nil)
 }

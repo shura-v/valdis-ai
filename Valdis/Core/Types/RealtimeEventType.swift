@@ -139,6 +139,25 @@ struct ToolDefinitionDTO: Codable, Equatable, Sendable {
     let description: String
     let input_schema: JSONValue
     let enabled: Bool
+    let system_instruction: String?
+
+    init(
+        id: String,
+        name: String,
+        display_name: String,
+        description: String,
+        input_schema: JSONValue,
+        enabled: Bool,
+        system_instruction: String? = nil
+    ) {
+        self.id = id
+        self.name = name
+        self.display_name = display_name
+        self.description = description
+        self.input_schema = input_schema
+        self.enabled = enabled
+        self.system_instruction = system_instruction
+    }
 }
 
 struct ClientToolsUpdatedEvent: RealtimeEvent {

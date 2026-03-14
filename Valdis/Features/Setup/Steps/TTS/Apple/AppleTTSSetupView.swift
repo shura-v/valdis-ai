@@ -120,14 +120,28 @@ struct AppleTTSSetupView: View {
 
 private struct ApplePickerVoice: Identifiable {
     let voice: TTSVoice
+    let disambiguationLabel: String?
 
     var id: String { voice.id }
 
-    var displayName: String { voice.name }
+    var displayName: String {
+        guard let disambiguationLabel, disambiguationLabel.isEmpty == false else {
+            return voice.name
+        }
+        return "\(voice.name) (\(disambiguationLabel))"
+    }
 }
 
 extension AppleTTSSetupView {
     private func makePickerVoices(from voices: [TTSVoice]) -> [ApplePickerVoice] {
-        voices.map { voice in ApplePickerVoice(voice: voice) }
+        let duplicateNames = Dictionary(grouping: voices, by: \.name)
+            .filter { $0.value.count > 1 }
+            .map(\.key)
+        return voices.map { voice in
+            let label = duplicateNames.contains(voice.name)
+                ? AppLanguage.appleTTSDisambiguationLabel(for: voice.language)
+                : nil
+            return ApplePickerVoice(voice: voice, disambiguationLabel: label)
+        }
     }
 }

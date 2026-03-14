@@ -1,3 +1,9 @@
+## 2026-03-14 07:15 – Apple setup language checks and tool-driven prompt rebuild
+- Moved Apple LLM setup language validation to local model-metadata checks (`supportedLanguages`) so mismatch is derived from selected inventory/app language and shown directly in setup UI.
+- Unified setup language UX around `AppLanguage`: app language picker now keeps generic `zh`, mismatch copy uses readable English language names, and TTS voice labels disambiguate duplicate names with locale-aware suffixes.
+- Reworked Apple stateful prompt/session rebuild flow so tool enable/disable and tool instruction changes force rebuilding prompt instructions/history through the orchestrator path instead of carrying stale tool-specific guidance.
+- Added/updated focused setup and Apple stateful prompt tests for LLM/TTS language matching, readable copy, and tool-instruction rebuild behavior.
+
 ## 2026-03-14 23:10 – Rename location tool to nearby places
 - Renamed the user-facing local tool surface from `location` to `nearby_places` across runtime dispatch, provider payload wiring, setup UI, and task documentation while keeping the existing location-permission flow unchanged.
 - Updated focused tool-loop, provider, setup, and realtime tests to use the new tool name and nearby-places copy consistently.

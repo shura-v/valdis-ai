@@ -204,7 +204,10 @@ extension CapabilitySessionRegistry {
                         model.id,
                         provider: snapshot
                     ),
-                    metadata: .init(supportedInputs: model.supportedInputs)
+                    metadata: .init(
+                        supportedInputs: model.supportedInputs,
+                        supportedLanguages: model.supportedLanguages
+                    )
                 )
             }
             await sessionStateRegistry.updateState(for: .llm) { state in
