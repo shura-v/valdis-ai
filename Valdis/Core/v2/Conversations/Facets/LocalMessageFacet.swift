@@ -21,8 +21,8 @@ actor LocalMessageFacet {
     private let inferenceSessions: InferenceSessionsClient
     private let idGenerator: IdGenerator
     private let titleGenerator: ConversationTitleGenerator?
+    private let toolCatalog: ClientToolCatalogClient
     private let defaults: any DefaultsService
-    private let locationAuthorization: LocationAuthorizationClient
     private var activeInferences: [UUID: ActiveInference] = [:]
     private var latestSessionState: SessionState?
     private var sessionObservationTask: Task<Void, Never>?
@@ -45,8 +45,8 @@ actor LocalMessageFacet {
         inferenceSessions: InferenceSessionsClient = .noop,
         idGenerator: IdGenerator = .live,
         titleGenerator: ConversationTitleGenerator? = nil,
-        defaults: any DefaultsService = UserDefaultsService(),
-        locationAuthorization: LocationAuthorizationClient = .live
+        toolCatalog: ClientToolCatalogClient = .live(),
+        defaults: any DefaultsService = UserDefaultsService()
     ) {
         self.conversationRepo = conversationRepo
         self.messageRepo = messageRepo
@@ -59,8 +59,8 @@ actor LocalMessageFacet {
         self.inferenceSessions = inferenceSessions
         self.idGenerator = idGenerator
         self.titleGenerator = titleGenerator
+        self.toolCatalog = toolCatalog
         self.defaults = defaults
-        self.locationAuthorization = locationAuthorization
         self.inferenceEventHandler = InferenceResponseLifecycleHandler(
             conversationRepo: conversationRepo,
             messageRepo: messageRepo,
@@ -71,6 +71,38 @@ actor LocalMessageFacet {
         Task { [weak self] in
             await self?.startSessionObservation()
         }
+    }
+
+    init(
+        conversationRepo: ConversationRepo,
+        messageRepo: MessageRepo,
+        inferenceRunner: InferenceRunning,
+        eventEmitter: any RealtimeEventEmitting,
+        runtimeStore: ConversationRuntimeStore,
+        dateProvider: DateProvider,
+        logger: Logger = Logger(label: "Conversations.LocalMessageFacet"),
+        capabilitySessions: CapabilitySessionsClient = .noop,
+        inferenceSessions: InferenceSessionsClient = .noop,
+        idGenerator: IdGenerator = .live,
+        titleGenerator: ConversationTitleGenerator? = nil,
+        defaults: any DefaultsService = UserDefaultsService(),
+        locationAuthorization: LocationAuthorizationClient
+    ) {
+        self.init(
+            conversationRepo: conversationRepo,
+            messageRepo: messageRepo,
+            inferenceRunner: inferenceRunner,
+            eventEmitter: eventEmitter,
+            runtimeStore: runtimeStore,
+            dateProvider: dateProvider,
+            logger: logger,
+            capabilitySessions: capabilitySessions,
+            inferenceSessions: inferenceSessions,
+            idGenerator: idGenerator,
+            titleGenerator: titleGenerator,
+            toolCatalog: .live(locationAuthorization: locationAuthorization),
+            defaults: defaults
+        )
     }
 
     func submit(_ request: LocalMessageRequest) async throws {
@@ -540,11 +572,7 @@ private extension LocalMessageFacet {
     func runtimeToolCatalog(for request: LocalMessageRequest) async -> [ToolDefinitionDTO] {
         let hostUseTools = defaults.get(Bool.self, forKey: .useTools) ?? true
         let enabledLocalTools = defaults.get([String].self, forKey: .enabledLocalTools) ?? []
-        let locationAuthorizationStatus = await locationAuthorization.current()
-        let localTools = ToolDefinitionCatalog.snapshot(
-            enabledToolIDs: enabledLocalTools,
-            locationAuthorizationStatus: locationAuthorizationStatus
-        )
+        let localTools = await toolCatalog.snapshot(enabledLocalTools)
 
         switch request.source {
         case .ui:

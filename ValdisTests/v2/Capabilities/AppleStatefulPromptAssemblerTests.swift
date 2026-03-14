@@ -435,7 +435,7 @@ final class AppleStatefulPromptAssemblerTests: XCTestCase {
             params: nil,
             history: history,
             promptMode: .text,
-            tools: [ToolDefinitionCatalog.nearbyPlaces.definition(enabled: true)]
+            tools: [ClientToolRegistry.nearbyPlaces.definition(enabled: true)]
         )
 
         let prompt = await assembler.assembleStatefulPrompt(
@@ -509,7 +509,7 @@ final class AppleStatefulPromptAssemblerTests: XCTestCase {
             params: nil,
             history: history,
             promptMode: .text,
-            tools: [ToolDefinitionCatalog.nearbyPlaces.definition(enabled: true)]
+            tools: [ClientToolRegistry.nearbyPlaces.definition(enabled: true)]
         )
 
         let prompt = await assembler.assembleStatefulPrompt(
@@ -558,7 +558,7 @@ final class AppleStatefulPromptAssemblerTests: XCTestCase {
         await runtimeStore.setConversationSession(
             AppleStatefulSessionBox(
                 session,
-                enabledToolNames: [ToolDefinitionCatalog.currentDateTime.name]
+                enabledToolNames: [ClientToolRegistry.currentDateTime.name]
             ),
             for: conversationId
         )
@@ -636,7 +636,7 @@ final class AppleStatefulPromptAssemblerTests: XCTestCase {
         await runtimeStore.setConversationSession(
             AppleStatefulSessionBox(
                 session,
-                enabledToolNames: [ToolDefinitionCatalog.currentDateTime.name]
+                enabledToolNames: [ClientToolRegistry.currentDateTime.name]
             ),
             for: conversationId
         )
@@ -722,7 +722,7 @@ final class AppleStatefulPromptAssemblerTests: XCTestCase {
         await runtimeStore.setConversationSession(
             AppleStatefulSessionBox(
                 session,
-                enabledToolNames: [ToolDefinitionCatalog.nearbyPlaces.name]
+                enabledToolNames: [ClientToolRegistry.nearbyPlaces.name]
             ),
             for: conversationId
         )

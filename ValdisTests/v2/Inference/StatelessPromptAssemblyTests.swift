@@ -416,7 +416,7 @@ final class StatelessPromptAssemblyTests: XCTestCase {
                     updatedAt: Date()
                 )
             ],
-            tools: [ToolDefinitionCatalog.nearbyPlaces.definition(enabled: true)]
+            tools: [ClientToolRegistry.nearbyPlaces.definition(enabled: true)]
         )
 
         let events = try await runner.runStateless(

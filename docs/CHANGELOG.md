@@ -1,3 +1,8 @@
+## 2026-03-15 02:40 – Split tool registry/catalog and narrow client-tools lifecycle ownership
+- Split the old mixed client-tools catalog into a runtime `ClientToolRegistry` and a DTO-focused `ClientToolDefinitionCatalog`, moved concrete availability checks onto each tool, and threaded a shared execution context through the registry-driven runtime path without tool-specific executor branches.
+- Narrowed the client-owned tools lifecycle on the client by moving realtime transport/event shaping behind `ClientToolsTransportClient`, moving advertised-snapshot refresh into `ClientToolsAdvertisedSnapshotDriver`, and removing leftover helper layers such as `ClientToolExecutionDispatchHost` and `ToolFailureBoundaryClassifier`.
+- Restored init-time tool request handler wiring in app bootstrap so server-backed sessions no longer have a startup race where inbound client-tool execution requests can arrive before the handler is installed.
+
 ## 2026-03-15 00:04 – Tighten client-owned tool lifecycle and document Tools V2
 - Reworked client-owned tool execution around an advertised-snapshot admission contract, centralized revoke-driven cancellation, and a transport/runtime path that preserves cancellation and tool-failure boundaries instead of revalidating availability ad hoc mid-flight.
 - Hardened the first live `nearby_places` runtime path around structured failure semantics, cancellation propagation, realtime request/result/cancel plumbing, and the associated targeted regression coverage.

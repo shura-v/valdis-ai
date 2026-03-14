@@ -203,7 +203,7 @@ final class AppleFoundationLlmCapabilityTests: XCTestCase {
         let transcript = await capability.makeTranscript(
             instructions: [],
             history: [PromptChunk(role: .user, content: "Hi")],
-            tools: [ToolDefinitionCatalog.nearbyPlaces.definition(enabled: true)]
+            tools: [ClientToolRegistry.nearbyPlaces.definition(enabled: true)]
         )
 
         guard let transcript else {
@@ -232,8 +232,8 @@ final class AppleFoundationLlmCapabilityTests: XCTestCase {
 
         let tools = try await capability.makeNativeTools(
             from: [
-                ToolDefinitionCatalog.currentDateTime.definition(enabled: true),
-                ToolDefinitionCatalog.nearbyPlaces.definition(enabled: true)
+                ClientToolRegistry.currentDateTime.definition(enabled: true),
+                ClientToolRegistry.nearbyPlaces.definition(enabled: true)
             ]
         )
 
@@ -257,11 +257,11 @@ final class AppleFoundationLlmCapabilityTests: XCTestCase {
 
         let tools = try await capability.makeNativeTools(
             from: [
-                ToolDefinitionCatalog.currentDateTime.definition(enabled: true),
-                ToolDefinitionCatalog.nearbyPlaces.definition(enabled: true)
+                ClientToolRegistry.currentDateTime.definition(enabled: true),
+                ClientToolRegistry.nearbyPlaces.definition(enabled: true)
             ],
             excludingClientTools: [
-                ToolDefinitionCatalog.nearbyPlaces.definition(enabled: true)
+                ClientToolRegistry.nearbyPlaces.definition(enabled: true)
             ]
         )
 
@@ -491,7 +491,7 @@ final class AppleFoundationLlmCapabilityTests: XCTestCase {
             conversationID: conversationID,
             instructions: instructions,
             history: history,
-            tools: [ToolDefinitionCatalog.nearbyPlaces.definition(enabled: true)]
+            tools: [ClientToolRegistry.nearbyPlaces.definition(enabled: true)]
         )
 
         let stored = await runtimeStore.existingConversationSession(
@@ -536,7 +536,7 @@ final class AppleFoundationLlmCapabilityTests: XCTestCase {
             conversationID: conversationID,
             instructions: [],
             history: [PromptChunk(role: .user, content: "Hi")],
-            tools: [ToolDefinitionCatalog.nearbyPlaces.definition(enabled: true)]
+            tools: [ClientToolRegistry.nearbyPlaces.definition(enabled: true)]
         )
 
         let stored = await runtimeStore.existingConversationSession(

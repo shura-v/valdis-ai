@@ -2,8 +2,34 @@ import CoreLocation
 import Dependencies
 import Foundation
 
-enum NearbyPlacesTool {
+enum NearbyPlacesTool: ClientTool {
+    static let id = "nearby_places"
     static let name = "nearby_places"
+    static let displayName = "Nearby Places"
+    static let description = "Finds nearby places using the user's current location."
+    static let inputSchema: JSONValue = .object([
+        "type": .string("object"),
+        "properties": .object([
+            "query": .object([
+                "type": .string("string"),
+                "description": .string(
+                    "What to look for nearby, for example coffee, pharmacy, grocery store, museum, park."
+                )
+            ]),
+            "category": .object([
+                "type": .string("string"),
+                "description": .string(
+                    "Optional place category hint that narrows the search, for example cafe, pharmacy, grocery, museum, park."
+                )
+            ])
+        ]),
+        "required": .array([.string("query")]),
+        "additionalProperties": .bool(false)
+    ])
+    static let executionPolicy = ToolExecutionPolicyDTO(timeout_seconds: 15)
+    static let systemInstruction: String? = """
+    For nearby place results, answer in the configured language, keep place names recognizable, adapt address wording when helpful, and do not invent details not present in the tool result.
+    """
     static let outputSchema: JSONValue = .object([
         "oneOf": .array([
             successOutputSchema(statusValues: [.string("ok"), .string("no_results")]),
@@ -17,9 +43,16 @@ enum NearbyPlacesTool {
     }
 
     static func execute(
-        request: ToolExecutionRequest
+        request: ToolExecutionRequest,
+        context _: ToolExecutionContext
     ) async throws -> ToolExecutionOutcome {
         try await NearbyPlacesExecutor().execute(request: request)
+    }
+
+    static func isAvailable(
+        in context: ToolAvailabilityContext
+    ) -> Bool {
+        context.locationAuthorizationStatus.allowsLocationToolExecution
     }
 
     private struct NearbyPlacesExecutor {

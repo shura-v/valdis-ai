@@ -32,7 +32,7 @@ final class ToolExecutorClientTests: XCTestCase {
 
     func testNearbyPlacesDefinitionUsesFifteenSecondTimeout() {
         XCTAssertEqual(
-            ToolDefinitionCatalog.nearbyPlaces.executionPolicy.timeout_seconds,
+            ClientToolRegistry.nearbyPlaces.executionPolicy.timeout_seconds,
             15
         )
     }

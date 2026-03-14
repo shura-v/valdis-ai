@@ -446,7 +446,7 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
             makeRequest(
                 conversationID: conversationID,
                 responseID: responseID,
-                tools: [ToolDefinitionCatalog.nearbyPlaces.definition(enabled: true)]
+                tools: [ClientToolRegistry.nearbyPlaces.definition(enabled: true)]
             )
         )
 
@@ -573,7 +573,7 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
             makeRequest(
                 conversationID: conversationID,
                 responseID: responseID,
-                tools: [ToolDefinitionCatalog.nearbyPlaces.definition(enabled: true)]
+                tools: [ClientToolRegistry.nearbyPlaces.definition(enabled: true)]
             )
         )
 
@@ -777,7 +777,7 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
                 conversationID: conversationID,
                 responseID: responseID,
                 realtimeClientID: clientID,
-                clientTools: [ToolDefinitionCatalog.currentDateTime.definition(enabled: true)]
+                clientTools: [ClientToolRegistry.currentDateTime.definition(enabled: true)]
             )
         )
 
@@ -826,16 +826,16 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
             finalText: "2026-03-12 15:10"
         )
         let timedDefinition = ToolDefinitionDTO(
-            id: ToolDefinitionCatalog.currentDateTime.id,
-            name: ToolDefinitionCatalog.currentDateTime.name,
-            display_name: ToolDefinitionCatalog.currentDateTime.displayName,
-            description: ToolDefinitionCatalog.currentDateTime.description,
-            input_schema: ToolDefinitionCatalog.currentDateTime.inputSchema,
+            id: ClientToolRegistry.currentDateTime.id,
+            name: ClientToolRegistry.currentDateTime.name,
+            display_name: ClientToolRegistry.currentDateTime.displayName,
+            description: ClientToolRegistry.currentDateTime.description,
+            input_schema: ClientToolRegistry.currentDateTime.inputSchema,
             enabled: true,
             execution_policy: ToolExecutionPolicyDTO(
                 timeout_seconds: 0.01
             ),
-            system_instruction: ToolDefinitionCatalog.currentDateTime.systemInstruction
+            system_instruction: ClientToolRegistry.currentDateTime.systemInstruction
         )
         let requestRecorder = ToolExecuteRequestRecorder()
         let brokerRelay = ClientToolExecutionBrokerRelay()
@@ -948,7 +948,7 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
                 responseID: responseID,
                 tools: [],
                 realtimeClientID: clientID,
-                clientTools: [ToolDefinitionCatalog.currentDateTime.definition(enabled: true)]
+                clientTools: [ClientToolRegistry.currentDateTime.definition(enabled: true)]
             )
         )
 
@@ -1014,7 +1014,7 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
     private func makeRequest(
         conversationID: UUID,
         responseID: UUID,
-        tools: [ToolDefinitionDTO] = [ToolDefinitionCatalog.currentDateTime.definition(enabled: true)],
+        tools: [ToolDefinitionDTO] = [ClientToolRegistry.currentDateTime.definition(enabled: true)],
         realtimeClientID: UUID? = nil,
         clientTools: [ToolDefinitionDTO] = []
     ) -> InferenceRequest {

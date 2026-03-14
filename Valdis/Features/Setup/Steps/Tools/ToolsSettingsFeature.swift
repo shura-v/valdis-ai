@@ -34,7 +34,7 @@ struct ToolsSettingsFeature {
         }
 
         var locationPermissionWarning: String? {
-            guard enabledLocalToolIDs.contains(ToolDefinitionCatalog.nearbyPlaces.id) else { return nil }
+            guard enabledLocalToolIDs.contains(ClientToolRegistry.nearbyPlaces.id) else { return nil }
 
             switch locationAuthorizationStatus {
             case .authorized:
@@ -45,7 +45,7 @@ struct ToolsSettingsFeature {
         }
 
         var shouldShowLocationSystemSettingsButton: Bool {
-            guard enabledLocalToolIDs.contains(ToolDefinitionCatalog.nearbyPlaces.id) else { return false }
+            guard enabledLocalToolIDs.contains(ClientToolRegistry.nearbyPlaces.id) else { return false }
             switch locationAuthorizationStatus {
             case .denied:
                 return true
@@ -116,7 +116,7 @@ struct ToolsSettingsFeature {
 
             case let .setLocalToolEnabled(id, isEnabled):
                 let shouldRequestLocationAuthorization = (
-                    id == ToolDefinitionCatalog.nearbyPlaces.id &&
+                    id == ClientToolRegistry.nearbyPlaces.id &&
                     isEnabled
                 )
 
