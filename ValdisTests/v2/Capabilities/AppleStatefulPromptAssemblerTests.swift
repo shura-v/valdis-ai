@@ -444,13 +444,12 @@ final class AppleStatefulPromptAssemblerTests: XCTestCase {
             inferenceId: inferenceId
         )
 
-        XCTAssertEqual(prompt?.instructions?.count, 2)
-        XCTAssertEqual(prompt?.instructions?.last, "APPLE_TEXT_PROMPT")
-        XCTAssertTrue(
-            prompt?.instructions?.first?.contains("GLOBAL_PROMPT") == true
-        )
-        XCTAssertTrue(
-            prompt?.instructions?.first?.contains("For nearby place results") == true
+        XCTAssertEqual(prompt?.instructions?.count, 3)
+        XCTAssertEqual(prompt?.instructions?.first, "GLOBAL_PROMPT")
+        XCTAssertEqual(prompt?.instructions?[1], "APPLE_TEXT_PROMPT")
+        XCTAssertEqual(
+            prompt?.instructions?.last,
+            "For nearby place results, answer in the configured language, keep place names recognizable, adapt address wording when helpful, and do not invent details not present in the tool result."
         )
     }
 

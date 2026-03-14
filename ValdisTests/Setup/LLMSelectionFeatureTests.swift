@@ -319,6 +319,10 @@ final class LLMSelectionFeatureTests: XCTestCase {
             state.isLoading = false
         }
 
+        await store.receive(.validateSelection) { state in
+            state.isSelectionValid = true
+        }
+
         XCTAssertEqual(store.state.languageMismatchMessage, "Chinese is not supported for this model.")
         XCTAssertEqual(store.state.errorMessage, "Should be ignored")
     }

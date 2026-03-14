@@ -49,7 +49,9 @@ struct AppleTranscriptUtils {
             case .text(let textSegment):
                 return textSegment.content
             case .structure(let structuredSegment):
-                return structuredSegment.content.jsonString
+                return ToolExecutionOutputEncoder.canonicalize(
+                    jsonString: structuredSegment.content.jsonString
+                )
             default:
                 return nil
             }

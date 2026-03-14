@@ -23,14 +23,15 @@ final class AppleTranscriptUtilsTests: XCTestCase {
         }
         XCTAssertEqual(payload.id, "tool-call-1")
         XCTAssertEqual(payload.toolName, "nearby_places")
-        XCTAssertEqual(payload.segments, [
-            .structure(
-                Transcript.StructuredSegment(
-                    source: "nearby_places",
-                    content: try GeneratedContent(json: "{\"city\":\"Moscow\"}")
-                )
-            )
-        ])
+        XCTAssertEqual(payload.segments.count, 1)
+        guard case let .structure(segment) = payload.segments[0] else {
+            return XCTFail("Expected structured tool output segment")
+        }
+        XCTAssertEqual(segment.source, "nearby_places")
+        XCTAssertEqual(
+            ToolExecutionOutputEncoder.canonicalize(jsonString: segment.content.jsonString),
+            "{\"city\":\"Moscow\"}"
+        )
     }
 
     func testToolEntriesExposeToolCallsAndOutputs() throws {
