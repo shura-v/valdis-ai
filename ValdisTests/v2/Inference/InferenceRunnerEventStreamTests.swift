@@ -1232,53 +1232,89 @@ private actor EventStreamInferenceSessions {
         case error(any Error & Sendable)
     }
 
-    private let mode: Mode
+    private let sessionState: SessionState
+    private let session: LlmSession
 
     init(mode: Mode) {
-        self.mode = mode
+        let provider = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .ollama,
+            label: "Ollama",
+            baseURL: ""
+        )
+        self.sessionState = SessionState(
+            capability: .llm,
+            provider: provider,
+            phase: .connected
+        )
+        self.session = LlmSession(
+            snapshot: provider,
+            capability: EventStreamTestCapability(mode: mode),
+            policy: SessionPolicy()
+        )
     }
 
     nonisolated func client() -> InferenceSessionsClient {
         let actor = self
         return InferenceSessionsClient(
-            current: { _ in nil },
+            current: { _ in await actor.sessionStateValue() },
             observeStream: { _, _ in AsyncStream { $0.finish() } },
-            withSession: { _, _ in },
-            runInferenceEvents: { command in
-                try await actor.run(command.request)
+            withSession: { _, body in
+                let session = await actor.sessionValue()
+                let state = await actor.sessionStateValue()
+                try await body(session, state)
             },
+            runInferenceEvents: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
             resumeInferenceEvents: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
             cancelInference: { _ in }
         )
     }
 
-    private func run(_ request: LlmInferenceRequest) throws -> AsyncStream<InferenceEvent> {
-        _ = request
-        switch mode {
-        case let .result(result):
-            return result.stream()
-        case let .events(events):
-            return events
-        case let .error(error):
-            throw error
-        }
-    }
+    private func sessionValue() -> LlmSession { session }
+    private func sessionStateValue() -> SessionState { sessionState }
 }
 
 private actor CancellableInferenceSessions {
     private let startedPair = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
     private let cancelledPair = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
+    private let sessionState: SessionState
+    private let session: LlmSession
+
+    init() {
+        let provider = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .ollama,
+            label: "Ollama",
+            baseURL: ""
+        )
+        self.sessionState = SessionState(
+            capability: .llm,
+            provider: provider,
+            phase: .connected
+        )
+        self.session = LlmSession(
+            snapshot: provider,
+            capability: CancellableTestCapability(
+                startedContinuation: startedPair.continuation,
+                cancelledContinuation: cancelledPair.continuation
+            ),
+            policy: SessionPolicy()
+        )
+    }
 
     nonisolated func client() -> InferenceSessionsClient {
         let actor = self
         return InferenceSessionsClient(
-            current: { _ in nil },
+            current: { _ in await actor.sessionStateValue() },
             observeStream: { _, _ in AsyncStream { $0.finish() } },
-            withSession: { _, _ in },
-            runInferenceEvents: { command in
-                let result = try await actor.run(command.request)
-                return result.stream()
+            withSession: { _, body in
+                let session = await actor.sessionValue()
+                let state = await actor.sessionStateValue()
+                try await body(session, state)
             },
+            runInferenceEvents: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
             resumeInferenceEvents: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
             cancelInference: { _ in }
         )
@@ -1294,22 +1330,72 @@ private actor CancellableInferenceSessions {
         _ = await iterator.next()
     }
 
-    private func run(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
-        _ = request
-        startedPair.continuation.yield(())
+    private func sessionValue() -> LlmSession { session }
+    private func sessionStateValue() -> SessionState { sessionState }
+}
 
-        do {
-            try await Task.sleep(for: .seconds(60))
-            return .cancelled(
-                ConversationResponseCancelledEvent(
-                    conversationID: request.conversationID,
-                    responseID: request.responseID,
-                    updatedAt: Date()
-                )
-            )
-        } catch is CancellationError {
-            cancelledPair.continuation.yield(())
-            throw CancellationError()
+private struct EventStreamTestCapability: LlmCapability {
+    let mode: EventStreamInferenceSessions.Mode
+
+    var modelProvisioning: ModelProvisioning? { nil }
+    var conversationsFacet: LlmConversationsFacet? { nil }
+
+    func listModels(_ request: LlmModelListRequest) async throws -> [LlmModel] {
+        _ = request
+        return []
+    }
+
+    func createResponseEvents(_ request: LlmInferenceRequest) async throws -> AsyncStream<InferenceEvent> {
+        _ = request
+        switch mode {
+        case let .result(result):
+            return result.stream()
+        case let .events(events):
+            return events
+        case let .error(error):
+            throw error
         }
+    }
+
+    func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {
+        _ = cancellation
+    }
+}
+
+private struct CancellableTestCapability: LlmCapability {
+    let startedContinuation: AsyncStream<Void>.Continuation
+    let cancelledContinuation: AsyncStream<Void>.Continuation
+
+    var modelProvisioning: ModelProvisioning? { nil }
+    var conversationsFacet: LlmConversationsFacet? { nil }
+
+    func listModels(_ request: LlmModelListRequest) async throws -> [LlmModel] {
+        _ = request
+        return []
+    }
+
+    func createResponseEvents(_ request: LlmInferenceRequest) async throws -> AsyncStream<InferenceEvent> {
+        _ = request
+        return AsyncStream { continuation in
+            startedContinuation.yield(())
+            let task = Task<Void, Never> {
+                do {
+                    try await Task.sleep(for: .seconds(60))
+                    continuation.finish()
+                } catch is CancellationError {
+                    cancelledContinuation.yield(())
+                    continuation.finish()
+                } catch {
+                    continuation.finish()
+                }
+            }
+            continuation.onTermination = { _ in
+                task.cancel()
+            }
+        }
+    }
+
+    func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {
+        _ = cancellation
     }
 }
