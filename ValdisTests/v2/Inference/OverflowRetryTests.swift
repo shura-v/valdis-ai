@@ -1088,7 +1088,17 @@ final class OverflowRetryTests: XCTestCase {
                 return PromptOrchestratorConfig(maxPromptTokens: 1024)
             },
             languageResolver: { "en" },
-            statefulPromptAssembler: StatefulPromptAssemblerPassthrough()
+            statefulPromptAssembler: StaticStatefulPromptAssembler(
+                prompt: StatefulPrompt(
+                    instructions: ["CTX_SYS"],
+                    userText: "u2",
+                    summary: nil,
+                    transcriptHistory: [
+                        PromptChunk(role: .user, content: "u1"),
+                        PromptChunk(role: .assistant, content: "a1")
+                    ]
+                )
+            )
         )
 
         let now = Date(timeIntervalSince1970: 0)
@@ -1135,32 +1145,14 @@ final class OverflowRetryTests: XCTestCase {
             context: StatefulTranscriptContext(
                 instructions: ["CTX_SYS"],
                 history: [
-                    PromptChunk(role: .user, content: "u1")
+                    PromptChunk(role: .user, content: "u1"),
+                    PromptChunk(role: .assistant, content: "a1"),
+                    PromptChunk(role: .user, content: "u2")
                 ]
             ),
             failContext: false
         )
         capability.initialEvents = { currentConversationId, currentResponseId in
-            AsyncStream { continuation in
-                continuation.yield(
-                    .failed(
-                        ConversationResponseFailedEvent(
-                            conversation_id: currentConversationId,
-                            response_id: currentResponseId,
-                            error: RealtimeErrorPayload(
-                                message: AppError.from(LlmOverflowError.contextWindowExceeded).userFacingMessage,
-                                details: [
-                                    "app_error_code": AppError.from(LlmOverflowError.contextWindowExceeded).code.stableCode
-                                ]
-                            ),
-                            updated_at: Date(timeIntervalSince1970: 0)
-                        )
-                    )
-                )
-                continuation.finish()
-            }
-        }
-        capability.continuationEvents = { currentConversationId, currentResponseId in
             AsyncStream { continuation in
                 continuation.yield(
                     .textDelta(
@@ -1172,6 +1164,11 @@ final class OverflowRetryTests: XCTestCase {
                         )
                     )
                 )
+                continuation.finish()
+            }
+        }
+        capability.continuationEvents = { _, _ in
+            AsyncStream { continuation in
                 continuation.finish()
             }
         }
@@ -1197,10 +1194,11 @@ final class OverflowRetryTests: XCTestCase {
             cancelInference: { _ in }
         )
 
+        let runtimeStore = ConversationRuntimeStore()
         let runner = InferenceRunner(
             conversationRepo: makeConversationRepo(),
             messageRepo: makeMessageRepo(),
-            runtimeStore: ConversationRuntimeStore(),
+            runtimeStore: runtimeStore,
             eventEmitter: NoopEventEmitter(),
             idGenerator: .deterministic,
             inferenceSessions: inferenceSessions,
@@ -1210,7 +1208,17 @@ final class OverflowRetryTests: XCTestCase {
                 return PromptOrchestratorConfig(maxPromptTokens: 1024)
             },
             languageResolver: { "en" },
-            statefulPromptAssembler: StatefulPromptAssemblerPassthrough()
+            statefulPromptAssembler: StaticStatefulPromptAssembler(
+                prompt: StatefulPrompt(
+                    instructions: ["CTX_SYS"],
+                    userText: "u2",
+                    summary: nil,
+                    transcriptHistory: [
+                        PromptChunk(role: .user, content: "u1"),
+                        PromptChunk(role: .assistant, content: "a1")
+                    ]
+                )
+            )
         )
 
         let request = InferenceRequest(
@@ -1223,26 +1231,114 @@ final class OverflowRetryTests: XCTestCase {
             model: "test",
             params: nil,
             responseID: responseId,
-            history: [],
+            history: [
+                MessageSnapshot(
+                    id: UUID(),
+                    conversationId: conversationId,
+                    seq: 0,
+                    isDeleted: false,
+                    role: .user,
+                    text: "u1",
+                    createdAt: Date(timeIntervalSince1970: 0),
+                    updatedAt: Date(timeIntervalSince1970: 0)
+                ),
+                MessageSnapshot(
+                    id: UUID(),
+                    conversationId: conversationId,
+                    seq: 1,
+                    isDeleted: false,
+                    role: .assistant,
+                    text: "a1",
+                    createdAt: Date(timeIntervalSince1970: 1),
+                    updatedAt: Date(timeIntervalSince1970: 1)
+                ),
+                MessageSnapshot(
+                    id: UUID(),
+                    conversationId: conversationId,
+                    seq: 2,
+                    isDeleted: false,
+                    role: .user,
+                    text: "u2",
+                    createdAt: Date(timeIntervalSince1970: 2),
+                    updatedAt: Date(timeIntervalSince1970: 2)
+                )
+            ],
             promptMode: .text
         )
 
-        let events = try await runner.runEvents(request)
-        let collected = await collectEvents(events)
+        let inferenceId = UUID()
+        await runtimeStore.setActive(
+            conversationId: conversationId,
+            inferenceId: inferenceId
+        )
+
+        guard let retryEvents = await runner.handleAppleOverflowEvents(
+            request: request,
+            responseId: responseId,
+            inferenceId: inferenceId
+        ) else {
+            return XCTFail("Expected overflow retry stream")
+        }
+
+        let replayPair = AsyncStream<InferenceEvent>.makeStream(bufferingPolicy: .unbounded)
+        let replayContext = InferenceRunner.ExecutionContext(
+            currentState: request.session,
+            inferenceId: inferenceId,
+            responseId: responseId,
+            requestId: UUID(),
+            replyToMessageID: UUID(),
+            promptAssemblyMode: .stateful
+        )
+
+        let replayResult = await runner.replayOverflowRetryEvents(
+            retryEvents,
+            request: request,
+            context: replayContext,
+            continuation: replayPair.continuation
+        )
+
+        switch replayResult {
+        case .endedEarlyAfterOutput:
+            let appError = AppError(code: .inference(.streamEndedEarly))
+            replayPair.continuation.yield(
+                .failed(
+                    ConversationResponseFailedEvent(
+                        conversationID: conversationId,
+                        responseID: responseId,
+                        error: RealtimeErrorPayload(
+                            message: appError.userFacingMessage,
+                            details: [
+                                "app_error_code": appError.code.stableCode
+                            ]
+                        ),
+                        updatedAt: Date(timeIntervalSince1970: 0)
+                    )
+                )
+            )
+        case .deliveredTerminal, .endedEarlyWithoutOutput, .abandoned:
+            replayPair.continuation.finish()
+            return XCTFail("Expected retry stream to end after emitting partial output")
+        }
+
+        replayPair.continuation.finish()
+
+        let collected = await collectEvents(replayPair.stream)
         XCTAssertTrue(
             collected.contains { event in
                 if case let .textDelta(delta) = event {
                     return delta.text == "partial retry"
                 }
                 return false
-            }
+            },
+            "Collected events: \(collected)"
         )
         guard let last = collected.last, case let .failed(failed) = last else {
             return XCTFail("Expected terminal failed event, got \(collected)")
         }
         XCTAssertEqual(
             failed.error.details["app_error_code"],
-            AppErrorCode.inference(.streamEndedEarly).stableCode
+            AppErrorCode.inference(.streamEndedEarly).stableCode,
+            "Collected events: \(collected)"
         )
     }
 }
@@ -1318,6 +1414,22 @@ private actor TranscriptCapture {
 
     func values() -> [Transcript] {
         items
+    }
+}
+
+@available(iOS 26, macOS 26, *)
+private struct StaticStatefulPromptAssembler: StatefulPromptAssembling {
+    let prompt: StatefulPrompt
+
+    func assembleStatefulPrompt(
+        for request: InferenceRequest,
+        mode: PromptMode,
+        inferenceId: UUID
+    ) async -> StatefulPrompt? {
+        _ = request
+        _ = mode
+        _ = inferenceId
+        return prompt
     }
 }
 

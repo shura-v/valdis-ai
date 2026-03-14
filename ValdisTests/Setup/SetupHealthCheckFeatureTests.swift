@@ -225,9 +225,6 @@ final class SetupHealthCheckFeatureTests: XCTestCase {
     func testHealthCheckShowsLocationPermissionErrorWhenNearbyPlacesToolEnabled() async {
         let store = makeStore()
 
-        await store.send(.useToolsChanged(true)) {
-            $0.useTools = true
-        }
         await store.send(.enabledLocalToolsChanged(["nearby_places"])) {
             $0.enabledLocalToolIDs = ["nearby_places"]
             $0.toolsItem = .init(
@@ -237,11 +234,6 @@ final class SetupHealthCheckFeatureTests: XCTestCase {
                 status: .error("Location access denied. Allow it in Settings."),
                 detail: "Location access denied. Allow it in Settings."
             )
-        }
-        await store.send(.locationAuthorizationChanged(.denied)) {
-            $0.locationAuthorizationStatus = .denied
-            $0.toolsItem?.status = .error("Location access denied. Allow it in Settings.")
-            $0.toolsItem?.detail = "Location access denied. Allow it in Settings."
         }
     }
 
@@ -267,26 +259,11 @@ final class SetupHealthCheckFeatureTests: XCTestCase {
     func testHealthCheckShowsToolsReadyWhenNoLocationPermissionIsNeeded() async {
         let store = makeStore()
 
-        await store.send(.useToolsChanged(true)) {
-            $0.useTools = true
-            $0.toolsItem = .init(
-                id: .tools,
-                title: "Tools",
-                symbolSystemName: "location.fill",
-                status: .ok,
-                detail: "Tools ready"
-            )
-        }
         await store.send(.enabledLocalToolsChanged(["current_date_time"])) {
             $0.enabledLocalToolIDs = ["current_date_time"]
-            $0.toolsItem = .init(
-                id: .tools,
-                title: "Tools",
-                symbolSystemName: "location.fill",
-                status: .ok,
-                detail: "Tools ready"
-            )
         }
+        XCTAssertEqual(store.state.toolsItem?.status, .ok)
+        XCTAssertEqual(store.state.toolsItem?.detail, "Tools ready")
     }
 
     func testHealthCheckDeniedBlocksSuccess() async {
@@ -306,9 +283,6 @@ final class SetupHealthCheckFeatureTests: XCTestCase {
                 status: .error("Location access denied. Allow it in Settings."),
                 detail: "Location access denied. Allow it in Settings."
             )
-        }
-        await store.send(.locationAuthorizationChanged(.denied)) {
-            $0.locationAuthorizationStatus = .denied
         }
         await store.send(.snapshotUpdated(snapshot)) {
             $0.items[id: .llm]?.status = .ok
@@ -361,11 +335,6 @@ final class SetupHealthCheckFeatureTests: XCTestCase {
                 status: .error("Location access denied. Allow it in Settings."),
                 detail: "Location access denied. Allow it in Settings."
             )
-        }
-        await store.send(.locationAuthorizationChanged(.denied)) {
-            $0.locationAuthorizationStatus = .denied
-            $0.toolsItem?.status = .error("Location access denied. Allow it in Settings.")
-            $0.toolsItem?.detail = "Location access denied. Allow it in Settings."
         }
 
         XCTAssertEqual(store.state.firstFailedStep, .tools)

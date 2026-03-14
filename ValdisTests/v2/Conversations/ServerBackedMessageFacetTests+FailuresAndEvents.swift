@@ -336,6 +336,14 @@ extension ServerBackedMessageFacetTests {
             SessionState(
                 capability: .llm,
                 provider: provider,
+                phase: .connected,
+                failure: nil
+            )
+        )
+        await facet.handleSessionStateChanged(
+            SessionState(
+                capability: .llm,
+                provider: provider,
                 phase: .failed,
                 failure: nil
             )

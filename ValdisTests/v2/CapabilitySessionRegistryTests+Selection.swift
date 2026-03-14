@@ -277,8 +277,7 @@ extension CapabilitySessionRegistryTests {
 
         let state = await sessionRegistry.currentState(for: .llm)
         XCTAssertNotEqual(state.failure?.appError?.code, .provider(.credentialUnavailable))
-        let invocations = await llmRecorder.recordedValues
-        XCTAssertEqual(invocations.count, 1)
+        await assertRecorderCount(llmRecorder, equals: 1)
     }
 
     func testClearingSelectionResetsCapability() async throws {

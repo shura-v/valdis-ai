@@ -63,9 +63,6 @@ final class SetupTabsViewTests: XCTestCase {
         await store.send(.enabledLocalToolsChanged([ToolDefinitionCatalog.nearbyPlaces.id])) {
             $0.enabledLocalToolIDs = [ToolDefinitionCatalog.nearbyPlaces.id]
         }
-        await store.send(.locationAuthorizationChanged(.denied)) {
-            $0.locationAuthorizationStatus = .denied
-        }
 
         XCTAssertTrue(store.state.toolsHasIssue)
     }
