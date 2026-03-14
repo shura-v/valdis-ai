@@ -16,6 +16,25 @@ import FoundationModels
 import SwiftData
 import SwiftUI
 
+private actor ClientToolsSessionCoordinatorRelay {
+    private var coordinator: ClientToolsSessionCoordinator?
+
+    func install(_ coordinator: ClientToolsSessionCoordinator) {
+        self.coordinator = coordinator
+    }
+
+    func handle(_ request: ToolExecuteRequestEvent, transport: any TransportConnection) async {
+        guard let coordinator else {
+            return
+        }
+
+        await coordinator.handleToolExecuteRequest(
+            request,
+            context: ClientToolsTransportClient.live.executionContext(transport)
+        )
+    }
+}
+
 struct RealValdisApp: App {
     internal let modelContainer: ModelContainer
     internal let appName: String
@@ -170,7 +189,7 @@ struct RealValdisApp: App {
                 eventBufferLimit: sessionPolicy.eventBufferLimit
             )
             let capabilitySessionStateRegistry = CapabilitySessionStateRegistry()
-            let clientToolExecutionDispatchHost = ClientToolExecutionDispatchHost()
+            let clientToolsCoordinatorRelay = ClientToolsSessionCoordinatorRelay()
             let capabilitySessions = CapabilitySessionRegistry(
                 sessionRegistry: capabilitySessionStateRegistry,
                 llmFactory: llmCapabilityFactory,
@@ -180,7 +199,7 @@ struct RealValdisApp: App {
                 providerInstances: storageClient.providerInstances,
                 storageSelections: storageClient.selections,
                 toolExecuteRequestHandler: { request, transport in
-                    await clientToolExecutionDispatchHost.handle(request, transport: transport)
+                    await clientToolsCoordinatorRelay.handle(request, transport: transport)
                 }
             )
             self.capabilitySessions = capabilitySessions
@@ -197,13 +216,8 @@ struct RealValdisApp: App {
                 defaults: .live()
             )
             self.clientToolsSessionCoordinator = clientToolsSessionCoordinator
-            clientToolExecutionDispatchHost.setRequestHandler { request, transport in
-                await clientToolsSessionCoordinator.handleToolExecuteRequest(
-                    request,
-                    transport: transport
-                )
-            }
             Task {
+                await clientToolsCoordinatorRelay.install(clientToolsSessionCoordinator)
                 await capabilitySessions.bootstrapObservers()
             }
             Task {

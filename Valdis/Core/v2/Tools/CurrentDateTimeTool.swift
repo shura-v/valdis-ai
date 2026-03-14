@@ -1,7 +1,34 @@
 import Foundation
 
-enum CurrentDateTimeTool {
+enum CurrentDateTimeTool: ClientTool {
+    static let id = "current_date_time"
     static let name = "current_date_time"
+    static let displayName = "Date and Time"
+    static let description = "Returns the current local date and time."
+    static let inputSchema: JSONValue = .object([
+        "type": .string("object"),
+        "properties": .object([:]),
+        "additionalProperties": .bool(false)
+    ])
+    static let executionPolicy = ToolExecutionPolicyDTO(timeout_seconds: 5)
+    static let systemInstruction: String? = nil
+
+    static func isAvailable(
+        in _: ToolAvailabilityContext
+    ) -> Bool {
+        true
+    }
+
+    static func execute(
+        request: ToolExecutionRequest,
+        context: ToolExecutionContext
+    ) async throws -> ToolExecutionOutcome {
+        await execute(
+            request: request,
+            now: context.now,
+            timeZone: context.timeZone()
+        )
+    }
 
     static func execute(
         request: ToolExecutionRequest,

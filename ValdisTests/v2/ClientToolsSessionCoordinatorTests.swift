@@ -275,7 +275,7 @@ final class ClientToolsSessionCoordinatorTests: XCTestCase {
             tool_name: "current_date_time",
             arguments: .object([:])
         )
-        await coordinator.handleToolExecuteRequest(requestEvent, transport: transport)
+        await coordinator.handleToolExecuteRequest(requestEvent, context: ClientToolsTransportClient.live.executionContext(transport))
 
         let envelope = try await waitForEnvelope(on: transport, matching: .toolExecuteResult)
         let event = try XCTUnwrap(envelope.decode(ToolExecuteResultEvent.self))
@@ -346,7 +346,7 @@ final class ClientToolsSessionCoordinatorTests: XCTestCase {
             tool_name: "current_date_time",
             arguments: .object([:])
         )
-        await coordinator.handleToolExecuteRequest(requestEvent, transport: transport)
+        await coordinator.handleToolExecuteRequest(requestEvent, context: ClientToolsTransportClient.live.executionContext(transport))
 
         let envelope = try await waitForEnvelope(on: transport, matching: .conversationResponseCancel)
         let event = try XCTUnwrap(envelope.decode(ConversationResponseCancelRequestEvent.self))
@@ -419,7 +419,7 @@ final class ClientToolsSessionCoordinatorTests: XCTestCase {
             arguments: .object([:])
         )
         let task = Task {
-            await coordinator.handleToolExecuteRequest(requestEvent, transport: transport)
+            await coordinator.handleToolExecuteRequest(requestEvent, context: ClientToolsTransportClient.live.executionContext(transport))
         }
 
         try await waitForCondition(timeout: 2) {
@@ -493,7 +493,7 @@ final class ClientToolsSessionCoordinatorTests: XCTestCase {
             tool_name: "current_date_time",
             arguments: .object([:])
         )
-        await coordinator.handleToolExecuteRequest(requestEvent, transport: transport)
+        await coordinator.handleToolExecuteRequest(requestEvent, context: ClientToolsTransportClient.live.executionContext(transport))
 
         try await waitForCondition(timeout: 2) {
             await transport.shutdownCalls() == 1
@@ -555,7 +555,7 @@ final class ClientToolsSessionCoordinatorTests: XCTestCase {
                     tool_name: "current_date_time",
                     arguments: .object([:])
                 ),
-                transport: transport
+                context: ClientToolsTransportClient.live.executionContext(transport)
             )
         }
         task.cancel()
@@ -620,7 +620,7 @@ final class ClientToolsSessionCoordinatorTests: XCTestCase {
             tool_name: "current_date_time",
             arguments: .object([:])
         )
-        await coordinator.handleToolExecuteRequest(requestEvent, transport: transport)
+        await coordinator.handleToolExecuteRequest(requestEvent, context: ClientToolsTransportClient.live.executionContext(transport))
 
         let envelope = try await waitForEnvelope(on: transport, matching: .toolExecuteResult)
         let event = try XCTUnwrap(envelope.decode(ToolExecuteResultEvent.self))
@@ -716,7 +716,7 @@ final class ClientToolsSessionCoordinatorTests: XCTestCase {
             tool_name: "current_date_time",
             arguments: .object([:])
         )
-        await coordinator.handleToolExecuteRequest(requestEvent, transport: secondTransport)
+        await coordinator.handleToolExecuteRequest(requestEvent, context: ClientToolsTransportClient.live.executionContext(secondTransport))
 
         let envelope = try await waitForEnvelope(on: secondTransport, matching: .toolExecuteResult)
         let event = try XCTUnwrap(envelope.decode(ToolExecuteResultEvent.self))
@@ -1108,7 +1108,7 @@ private func expectedKnownTools(
     currentDateTimeEnabled: Bool
 ) -> [ToolDefinitionDTO] {
     [
-        ToolDefinitionCatalog.nearbyPlaces.definition(enabled: locationEnabled),
-        ToolDefinitionCatalog.currentDateTime.definition(enabled: currentDateTimeEnabled)
+        ClientToolRegistry.nearbyPlaces.definition(enabled: locationEnabled),
+        ClientToolRegistry.currentDateTime.definition(enabled: currentDateTimeEnabled)
     ]
 }

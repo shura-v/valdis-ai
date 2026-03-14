@@ -27,10 +27,16 @@ struct AppleFoundationToolAdapterFactory: Sendable {
                 try await executor.execute(request)
             }
 
-            switch ToolFailureBoundaryClassifier.normalize(
-                outcome: outcome,
-                request: request
-            ) {
+            let normalizedOutcome = if let tool = ClientToolRegistry.tool(named: request.toolName) {
+                tool.normalize(
+                    outcome: outcome,
+                    request: request
+                )
+            } else {
+                outcome
+            }
+
+            switch normalizedOutcome {
             case let .success(result):
                 return try ToolExecutionOutputEncoder.string(from: result.output)
             case let .recoverable(result, _):

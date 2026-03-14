@@ -27,7 +27,7 @@ final class AppleFoundationToolAdapterTests: XCTestCase {
         )
 
         let tool = try factory.executorBackedTool(
-            from: ToolDefinitionCatalog.nearbyPlaces.definition(enabled: true)
+            from: ClientToolRegistry.nearbyPlaces.definition(enabled: true)
         )
 
         let output = try await tool.call(
@@ -48,16 +48,16 @@ final class AppleFoundationToolAdapterTests: XCTestCase {
 
     func testRecoverableToolTimeoutReturnsStructuredErrorPayload() async throws {
         let definition = ToolDefinitionDTO(
-            id: ToolDefinitionCatalog.nearbyPlaces.id,
-            name: ToolDefinitionCatalog.nearbyPlaces.name,
-            display_name: ToolDefinitionCatalog.nearbyPlaces.displayName,
-            description: ToolDefinitionCatalog.nearbyPlaces.description,
-            input_schema: ToolDefinitionCatalog.nearbyPlaces.inputSchema,
+            id: ClientToolRegistry.nearbyPlaces.id,
+            name: ClientToolRegistry.nearbyPlaces.name,
+            display_name: ClientToolRegistry.nearbyPlaces.displayName,
+            description: ClientToolRegistry.nearbyPlaces.description,
+            input_schema: ClientToolRegistry.nearbyPlaces.inputSchema,
             enabled: true,
             execution_policy: ToolExecutionPolicyDTO(
                 timeout_seconds: 0.01
             ),
-            system_instruction: ToolDefinitionCatalog.nearbyPlaces.systemInstruction
+            system_instruction: ClientToolRegistry.nearbyPlaces.systemInstruction
         )
         let factory = AppleFoundationToolAdapterFactory(
             toolExecutor: ToolExecutorClient(
@@ -113,7 +113,7 @@ final class AppleFoundationToolAdapterTests: XCTestCase {
         )
 
         let tool = try factory.executorBackedTool(
-            from: ToolDefinitionCatalog.nearbyPlaces.definition(enabled: true)
+            from: ClientToolRegistry.nearbyPlaces.definition(enabled: true)
         )
 
         do {

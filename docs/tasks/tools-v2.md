@@ -43,6 +43,7 @@ UI, persisted settings, session snapshot, tool loop, server-backed round-trip.
 - Tool lifecycle и tool business logic разделены.
 - Один owner lifecycle для client-owned tools лучше, чем размазанная ответственность.
 - Tool-specific availability не должна жить в lifecycle owner.
+- Advertised snapshot refresh orchestration не должна жить в lifecycle owner.
 - Persisted settings выражают user intent; runtime admission опирается на advertised snapshot.
 - Revoke/cancel policy централизована и не размазывается по тулзам.
 - Tool implementation не знает про transport, session ownership и revoke policy.
@@ -75,7 +76,7 @@ UI, persisted settings, session snapshot, tool loop, server-backed round-trip.
 - каждая tool обязана участвовать в availability/permission calculation;
 - если permissions/capabilities для этой tool не релевантны, её implementation возвращает тривиальное `true`;
 - coordinator не знает, какие именно permissions нужны конкретной tool;
-- coordinator работает только с унифицированным интерфейсом effective availability / advertised snapshot.
+- `ClientToolDefinitionCatalog` собирает advertised snapshot, используя `ClientToolRegistry` и concrete availability check у самой tool.
 
 Примеры данных этого слоя:
 
@@ -185,8 +186,10 @@ Host-side broker нужен только для distributed execution semantics:
 
 ### Оставляем как owners
 
-- `ToolDefinitionCatalog`
-  источник tool definitions и effective availability.
+- `ClientToolRegistry`
+  runtime registry client-owned tools.
+- `ClientToolDefinitionCatalog`
+  собирает advertised snapshot и `ToolDefinitionDTO`; concrete availability check остаётся в самой tool.
 - `ClientToolsSessionCoordinator`
   единый lifecycle owner client-owned tools.
 - `ClientToolExecutionBroker`
@@ -414,9 +417,9 @@ V2 должен выровнять это в одну модель.
 
 ### 2. Availability cleanup
 
-- [ ] Вынести effective availability calculation из lifecycle owner.
-- [ ] Ввести единый tool availability interface, который покрывает все tools, включая tools без permission requirements.
-- [ ] Оставить coordinator только advertised snapshot + admission + revoke + result/cancel orchestration.
+- [x] Вынести effective availability calculation из lifecycle owner.
+- [x] Оставить concrete availability/permission check в самой tool; tools без permission requirements возвращают тривиальное `true`.
+- [x] Оставить coordinator только advertised snapshot + admission + revoke + result/cancel orchestration.
 
 ### 3. Revoke/cancel unification
 

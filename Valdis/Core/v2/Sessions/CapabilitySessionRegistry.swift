@@ -103,7 +103,7 @@ actor CapabilitySessionRegistry {
     let providerInstances: StorageProviderInstancesClient
     let storageSelections: StorageSelectionClient
     let ttsVoiceCacheInvalidator: @Sendable () async -> Void
-    let toolExecuteRequestHandler: (@Sendable (ToolExecuteRequestEvent, any TransportConnection) async -> Void)?
+    var toolExecuteRequestHandler: (@Sendable (ToolExecuteRequestEvent, any TransportConnection) async -> Void)?
 
     var selectedLlmProvider: ProviderSnapshot?
     var selectedSttProvider: ProviderSnapshot?

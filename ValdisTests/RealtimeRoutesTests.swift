@@ -407,5 +407,5 @@ final class RealtimeRoutesTests: XCTestCase {
 }
 
 private func expectedNearbyPlacesTool(enabled: Bool) -> ToolDefinitionDTO {
-    ToolDefinitionCatalog.nearbyPlaces.definition(enabled: enabled)
+    ClientToolRegistry.nearbyPlaces.definition(enabled: enabled)
 }

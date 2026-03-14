@@ -188,10 +188,14 @@ extension InferenceRunner {
                 }
             }
 
-            let outcome = ToolFailureBoundaryClassifier.normalize(
-                outcome: rawOutcome,
-                request: executionRequest
-            )
+            let outcome = if let tool = ClientToolRegistry.tool(named: executionRequest.toolName) {
+                tool.normalize(
+                    outcome: rawOutcome,
+                    request: executionRequest
+                )
+            } else {
+                rawOutcome
+            }
 
             if Task.isCancelled {
                 return nil

@@ -64,7 +64,7 @@ struct ToolsSetupView: View {
                     if let permissionHint = tool.permissionHint {
                         Text(permissionHint)
                     }
-                    if tool.id == ToolDefinitionCatalog.nearbyPlaces.id,
+                    if tool.id == ClientToolRegistry.nearbyPlaces.id,
                         let warning = store.locationPermissionWarning
                     {
                         VStack(alignment: .leading, spacing: 8) {
