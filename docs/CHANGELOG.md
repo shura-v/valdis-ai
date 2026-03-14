@@ -1,3 +1,8 @@
+## 2026-03-15 00:04 – Tighten client-owned tool lifecycle and document Tools V2
+- Reworked client-owned tool execution around an advertised-snapshot admission contract, centralized revoke-driven cancellation, and a transport/runtime path that preserves cancellation and tool-failure boundaries instead of revalidating availability ad hoc mid-flight.
+- Hardened the first live `nearby_places` runtime path around structured failure semantics, cancellation propagation, realtime request/result/cancel plumbing, and the associated targeted regression coverage.
+- Added the `docs/tasks/tools-v2.md` architecture task and tightened repository rules around `AppError` as the only app/runtime error contract with no synthetic `NSError`.
+
 ## 2026-03-14 07:42 – Stabilize nearby_places schema contract
 - Fixed `nearby_places` tool input schema to a stable object contract with required `query`, optional `category`, and `additionalProperties: false`.
 - Replaced the old string stub output with a stable structured nearby-places payload (`status`, `query`, `places`) and aligned live executor validation with the new input contract.

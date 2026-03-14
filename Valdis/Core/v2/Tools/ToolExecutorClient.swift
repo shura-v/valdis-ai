@@ -6,15 +6,18 @@ struct ToolExecutionRequest: Equatable, Sendable {
     let toolCallID: UUID
     let toolName: String
     let arguments: JSONValue
+    let executionPolicy: ToolExecutionPolicyDTO
 
     init(
         toolCallID: UUID,
         toolName: String,
-        arguments: JSONValue
+        arguments: JSONValue,
+        executionPolicy: ToolExecutionPolicyDTO = .init()
     ) {
         self.toolCallID = toolCallID
         self.toolName = toolName
         self.arguments = arguments
+        self.executionPolicy = executionPolicy
     }
 }
 
@@ -36,11 +39,12 @@ struct ToolExecutionResult: Equatable, Sendable {
 
 enum ToolExecutionOutcome: Equatable, Sendable {
     case success(ToolExecutionResult)
+    case recoverable(result: ToolExecutionResult, appError: AppError)
     case failure(AppError)
 }
 
 struct ToolExecutorClient: Sendable {
-    var execute: @Sendable (_ request: ToolExecutionRequest) async -> ToolExecutionOutcome
+    var execute: @Sendable (_ request: ToolExecutionRequest) async throws -> ToolExecutionOutcome
 }
 
 extension ToolExecutorClient {

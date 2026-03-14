@@ -29,6 +29,13 @@ enum CurrentDateTimeTool {
         }
     }
 
+    static func classifyFailure(
+        request _: ToolExecutionRequest,
+        appError: AppError
+    ) -> ToolExecutionOutcome {
+        .failure(appError)
+    }
+
     private static func validateArguments(
         _ arguments: JSONValue,
         toolCallID: UUID
@@ -36,8 +43,8 @@ enum CurrentDateTimeTool {
         guard case let .object(object) = arguments else {
             throw ExecutionError.appError(
                 invalidInput(
-                toolCallID: toolCallID,
-                reason: "Arguments must be a JSON object."
+                    toolCallID: toolCallID,
+                    reason: "Arguments must be a JSON object."
                 )
             )
         }

@@ -414,6 +414,182 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
         )
     }
 
+    func testRunEventsIgnoresRecoverableToolFailureAndContinuesProviderStep() async throws {
+        let conversationID = UUID()
+        let responseID = UUID()
+        let now = Date(timeIntervalSince1970: 10)
+        let toolCallID = UUID()
+        let capability = ToolLoopTestCapability(
+            conversationID: conversationID,
+            responseID: responseID,
+            toolCallID: toolCallID,
+            now: now
+        )
+        let runner = makeRunner(
+            inferenceSessions: ToolLoopInferenceSessions(capability: capability).client(),
+            toolExecutor: ToolExecutorClient(
+                execute: { request in
+                    XCTAssertEqual(request.toolCallID, toolCallID)
+                    return .failure(
+                        AppError(
+                            code: .location(.networkUnavailable),
+                            context: nil,
+                            details: nil,
+                            underlying: nil
+                        )
+                    )
+                }
+            )
+        )
+
+        let events = try await runner.runEvents(
+            makeRequest(
+                conversationID: conversationID,
+                responseID: responseID,
+                tools: [ToolDefinitionCatalog.nearbyPlaces.definition(enabled: true)]
+            )
+        )
+
+        let collected = await collect(events)
+        XCTAssertEqual(
+            collected,
+            [
+                .textDelta(
+                    InferenceTextDeltaEvent(
+                        conversationID: conversationID,
+                        responseID: responseID,
+                        text: "Checking weather",
+                        updatedAt: now
+                    )
+                ),
+                .toolCall(
+                    InferenceToolCallEvent(
+                        conversationID: conversationID,
+                        responseID: responseID,
+                        toolCallID: toolCallID,
+                        providerToolCallID: "provider-call-1",
+                        toolName: "nearby_places",
+                        arguments: .object(["city": .string("Moscow")]),
+                        phase: .started,
+                        updatedAt: now
+                    )
+                ),
+                .toolCall(
+                    InferenceToolCallEvent(
+                        conversationID: conversationID,
+                        responseID: responseID,
+                        toolCallID: toolCallID,
+                        providerToolCallID: "provider-call-1",
+                        toolName: "nearby_places",
+                        arguments: .object(["city": .string("Moscow")]),
+                        phase: .failed,
+                        detail: "Location services couldn't reach the network. Check your connection and try again.",
+                        updatedAt: Date(timeIntervalSince1970: 1)
+                    )
+                ),
+                .completed(
+                    message: ConversationItemAddedEvent(
+                        conversationID: conversationID,
+                        messageID: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!,
+                        seq: 1,
+                        role: .assistant,
+                        text: "Checking weatherIt is 7C",
+                        createdAt: now,
+                        updatedAt: now
+                    ),
+                    completion: ConversationResponseCompletedEvent(
+                        conversationID: conversationID,
+                        responseID: responseID,
+                        updatedAt: now
+                    )
+                )
+            ]
+        )
+
+        let continuedRounds = await capability.continuedRounds
+        XCTAssertEqual(continuedRounds.count, 1)
+        XCTAssertEqual(continuedRounds.first?.leadingText, "Checking weather")
+        XCTAssertEqual(
+            continuedRounds.first?.toolCalls,
+            [
+                ProviderToolCallPayload(
+                    id: "provider-call-1",
+                    toolName: "nearby_places",
+                    arguments: .object(["city": .string("Moscow")])
+                )
+            ]
+        )
+        XCTAssertEqual(
+            continuedRounds.first?.toolResults,
+            [
+                ToolExecutionResult(
+                    toolCallID: toolCallID,
+                    toolName: "nearby_places",
+                    output: .object([
+                        "status": .string("error"),
+                        "error": .object([
+                            "code": .string(AppErrorCode.location(.networkUnavailable).stableCode),
+                            "message": .string("Location services couldn't reach the network. Check your connection and try again.")
+                        ])
+                    ])
+                )
+            ]
+        )
+    }
+
+    func testRunEventsKeepsRecoverableInvalidInputFailureFatal() async throws {
+        let conversationID = UUID()
+        let responseID = UUID()
+        let now = Date(timeIntervalSince1970: 10)
+        let toolCallID = UUID()
+        let capability = ToolLoopTestCapability(
+            conversationID: conversationID,
+            responseID: responseID,
+            toolCallID: toolCallID,
+            now: now
+        )
+        let runner = makeRunner(
+            inferenceSessions: ToolLoopInferenceSessions(capability: capability).client(),
+            toolExecutor: ToolExecutorClient(
+                execute: { request in
+                    XCTAssertEqual(request.toolCallID, toolCallID)
+                    return .failure(
+                        AppError(
+                            code: .inference(.toolExecutionInvalidInput),
+                            context: nil,
+                            details: AppErrorDetails([
+                                "tool_call_id": request.toolCallID.uuidString,
+                                "tool_name": request.toolName,
+                                "reason": "Missing required argument 'query'."
+                            ]),
+                            underlying: nil
+                        )
+                    )
+                }
+            )
+        )
+
+        let events = try await runner.runEvents(
+            makeRequest(
+                conversationID: conversationID,
+                responseID: responseID,
+                tools: [ToolDefinitionCatalog.nearbyPlaces.definition(enabled: true)]
+            )
+        )
+
+        let collected = await collect(events)
+        guard case let .failed(payload) = try XCTUnwrap(collected.last) else {
+            return XCTFail("Expected failed response")
+        }
+        XCTAssertEqual(
+            payload.error.details["app_error_code"],
+            AppErrorCode.inference(.toolExecutionInvalidInput).stableCode
+        )
+
+        let continuedRounds = await capability.continuedRounds
+        XCTAssertTrue(continuedRounds.isEmpty)
+    }
+
     func testRunEventsPreservesEarlierToolRoundsAcrossMultipleContinuations() async throws {
         let conversationID = UUID()
         let responseID = UUID()
@@ -582,6 +758,7 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
                         response_id: event.response_id,
                         tool_call_id: event.tool_call_id,
                         tool_name: event.tool_name,
+                        result_kind: .success,
                         output: .string("2026-03-12 15:10"),
                         error: nil
                     )
@@ -630,6 +807,101 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
         XCTAssertEqual(sentRequest?.tool_call_id, toolCallID)
         XCTAssertEqual(sentRequest?.response_id, responseID)
         XCTAssertEqual(sentRequest?.arguments, .object([:]))
+    }
+
+    func testRunEventsPreservesBrokerGraceWindowForClientOwnedTool() async throws {
+        let conversationID = UUID()
+        let responseID = UUID()
+        let clientID = UUID()
+        let now = Date(timeIntervalSince1970: 10)
+        let toolCallID = UUID()
+        let capability = ToolLoopTestCapability(
+            conversationID: conversationID,
+            responseID: responseID,
+            toolCallID: toolCallID,
+            now: now,
+            leadingText: "",
+            toolName: "current_date_time",
+            arguments: .object([:]),
+            finalText: "2026-03-12 15:10"
+        )
+        let timedDefinition = ToolDefinitionDTO(
+            id: ToolDefinitionCatalog.currentDateTime.id,
+            name: ToolDefinitionCatalog.currentDateTime.name,
+            display_name: ToolDefinitionCatalog.currentDateTime.displayName,
+            description: ToolDefinitionCatalog.currentDateTime.description,
+            input_schema: ToolDefinitionCatalog.currentDateTime.inputSchema,
+            enabled: true,
+            execution_policy: ToolExecutionPolicyDTO(
+                timeout_seconds: 0.01
+            ),
+            system_instruction: ToolDefinitionCatalog.currentDateTime.systemInstruction
+        )
+        let requestRecorder = ToolExecuteRequestRecorder()
+        let brokerRelay = ClientToolExecutionBrokerRelay()
+        let broker = ClientToolExecutionBroker(
+            sendRequest: { clientId, event in
+                XCTAssertEqual(clientId, clientID)
+                await requestRecorder.record(event)
+                Task {
+                    try? await Task.sleep(for: .milliseconds(30))
+                    guard let broker = await brokerRelay.broker() else { return }
+                    await broker.handleResult(
+                        clientId: clientId,
+                        event: ToolExecuteResultEvent(
+                            request_id: event.request_id,
+                            conversation_id: event.conversation_id,
+                            response_id: event.response_id,
+                            tool_call_id: event.tool_call_id,
+                            tool_name: event.tool_name,
+                            result_kind: .success,
+                            output: .string("2026-03-12 15:10"),
+                            error: nil
+                        )
+                    )
+                }
+            },
+            transportTimeoutGrace: .milliseconds(50)
+        )
+        await brokerRelay.setBroker(broker)
+        let runner = makeRunner(
+            inferenceSessions: ToolLoopInferenceSessions(capability: capability).client(),
+            toolExecutor: .unimplemented,
+            clientToolExecutionBroker: broker
+        )
+
+        let events = try await runner.runEvents(
+            makeRequest(
+                conversationID: conversationID,
+                responseID: responseID,
+                realtimeClientID: clientID,
+                clientTools: [timedDefinition]
+            )
+        )
+
+        let collected = await collect(events)
+        XCTAssertEqual(
+            collected.last,
+            .completed(
+                message: ConversationItemAddedEvent(
+                    conversationID: conversationID,
+                    messageID: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!,
+                    seq: 1,
+                    role: .assistant,
+                    text: "2026-03-12 15:10",
+                    createdAt: now,
+                    updatedAt: now
+                ),
+                completion: ConversationResponseCompletedEvent(
+                    conversationID: conversationID,
+                    responseID: responseID,
+                    updatedAt: now
+                )
+            )
+        )
+
+        let sentRequest = await requestRecorder.firstRequest()
+        XCTAssertEqual(sentRequest?.execution_policy.timeout_seconds, 0.01)
     }
 
     func testRunEventsDoesNotUseClientToolExecutionBrokerWhenToolsDisabled() async throws {

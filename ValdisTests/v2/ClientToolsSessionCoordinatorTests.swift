@@ -273,8 +273,7 @@ final class ClientToolsSessionCoordinatorTests: XCTestCase {
             response_id: UUID(),
             tool_call_id: UUID(),
             tool_name: "current_date_time",
-            arguments: .object([:]),
-            advertised_tool_names: ["current_date_time"]
+            arguments: .object([:])
         )
         await coordinator.handleToolExecuteRequest(requestEvent, transport: transport)
 
@@ -289,11 +288,11 @@ final class ClientToolsSessionCoordinatorTests: XCTestCase {
         await coordinator.stop()
     }
 
-    func testToolExecuteRequestHonorsAdvertisedSnapshotForInflightRequest() async throws {
+    func testToolExecuteRequestCancelsResponseWhenToolIsNoLongerAdvertised() async throws {
         let transport = RecordingTransportConnection()
         let defaultsStore = DefaultsHarness(
             useTools: true,
-            enabledLocalTools: [],
+            enabledLocalTools: ["current_date_time"],
             useServerTools: false
         )
         let sessions = CapabilitySessionsHarness(
@@ -323,7 +322,7 @@ final class ClientToolsSessionCoordinatorTests: XCTestCase {
                         ToolExecutionResult(
                             toolCallID: request.toolCallID,
                             toolName: request.toolName,
-                            output: .string("unexpected")
+                            output: .string("should_not_run")
                         )
                     )
                 }
@@ -332,8 +331,12 @@ final class ClientToolsSessionCoordinatorTests: XCTestCase {
 
         await coordinator.start()
         _ = try await waitForEnvelope(on: transport, matching: .clientToolsUpdated)
+        let initialCommandCount = await transport.commands().count
 
         defaultsStore.setEnabledLocalTools([])
+        try await waitForCondition(timeout: 2) {
+            await transport.commands().count > initialCommandCount
+        }
 
         let requestEvent = ToolExecuteRequestEvent(
             request_id: UUID(),
@@ -341,17 +344,101 @@ final class ClientToolsSessionCoordinatorTests: XCTestCase {
             response_id: UUID(),
             tool_call_id: UUID(),
             tool_name: "current_date_time",
-            arguments: .object([:]),
-            advertised_tool_names: ["current_date_time"]
+            arguments: .object([:])
         )
         await coordinator.handleToolExecuteRequest(requestEvent, transport: transport)
 
-        let envelope = try await waitForEnvelope(on: transport, matching: .toolExecuteResult)
-        let event = try XCTUnwrap(envelope.decode(ToolExecuteResultEvent.self))
-        XCTAssertEqual(event.output, .string("unexpected"))
-        XCTAssertNil(event.error)
+        let envelope = try await waitForEnvelope(on: transport, matching: .conversationResponseCancel)
+        let event = try XCTUnwrap(envelope.decode(ConversationResponseCancelRequestEvent.self))
+        XCTAssertEqual(event.conversation_id, requestEvent.conversation_id)
         let didCallExecutor = await executorCalled.value
-        XCTAssertTrue(didCallExecutor)
+        let sentResult = await transport.commands().contains(where: { $0.realtimeEnvelope?.type == .toolExecuteResult })
+        XCTAssertFalse(didCallExecutor)
+        XCTAssertFalse(sentResult)
+
+        await coordinator.stop()
+    }
+
+    func testSettingsRevocationCancelsActiveExecutionAndResponseCascade() async throws {
+        let transport = RecordingTransportConnection()
+        let defaultsStore = DefaultsHarness(
+            useTools: true,
+            enabledLocalTools: ["current_date_time"],
+            useServerTools: false
+        )
+        let sessions = CapabilitySessionsHarness(
+            transport: transport,
+            initialState: SessionState(
+                capability: .llm,
+                provider: ProviderSnapshot(
+                    id: UUID(),
+                    capability: .llm,
+                    kind: .serverBacked,
+                    label: "Server",
+                    baseURL: "wss://example.invalid"
+                ),
+                phase: .connected,
+                failure: nil
+            )
+        )
+        let started = LockedFlag()
+        let cancelled = LockedFlag()
+        let coordinator = ClientToolsSessionCoordinator(
+            capabilitySessions: sessions.client,
+            defaults: defaultsStore.client,
+            locationAuthorization: .testValue,
+            toolExecutor: ToolExecutorClient(
+                execute: { _ in
+                    await started.set()
+                    do {
+                        try await Task.sleep(for: .seconds(10))
+                        return .success(
+                            ToolExecutionResult(
+                                toolCallID: UUID(),
+                                toolName: "current_date_time",
+                                output: .string("late")
+                            )
+                        )
+                    } catch is CancellationError {
+                        await cancelled.set()
+                        throw CancellationError()
+                    }
+                }
+            )
+        )
+
+        await coordinator.start()
+        _ = try await waitForEnvelope(on: transport, matching: .clientToolsUpdated)
+
+        let requestEvent = ToolExecuteRequestEvent(
+            request_id: UUID(),
+            conversation_id: UUID(),
+            response_id: UUID(),
+            tool_call_id: UUID(),
+            tool_name: "current_date_time",
+            arguments: .object([:])
+        )
+        let task = Task {
+            await coordinator.handleToolExecuteRequest(requestEvent, transport: transport)
+        }
+
+        try await waitForCondition(timeout: 2) {
+            await started.value
+        }
+
+        defaultsStore.setEnabledLocalTools([])
+
+        let cancelEnvelope = try await waitForEnvelope(on: transport, matching: .conversationResponseCancel)
+        let cancelEvent = try XCTUnwrap(cancelEnvelope.decode(ConversationResponseCancelRequestEvent.self))
+        XCTAssertEqual(cancelEvent.conversation_id, requestEvent.conversation_id)
+
+        try await waitForCondition(timeout: 2) {
+            await cancelled.value
+        }
+        await task.value
+
+        let sentResult = await transport.commands().contains(where: { $0.realtimeEnvelope?.type == .toolExecuteResult })
+        XCTAssertFalse(sentResult)
 
         await coordinator.stop()
     }
@@ -404,8 +491,7 @@ final class ClientToolsSessionCoordinatorTests: XCTestCase {
             response_id: UUID(),
             tool_call_id: UUID(),
             tool_name: "current_date_time",
-            arguments: .object([:]),
-            advertised_tool_names: ["current_date_time"]
+            arguments: .object([:])
         )
         await coordinator.handleToolExecuteRequest(requestEvent, transport: transport)
 
@@ -467,8 +553,7 @@ final class ClientToolsSessionCoordinatorTests: XCTestCase {
                     response_id: UUID(),
                     tool_call_id: UUID(),
                     tool_name: "current_date_time",
-                    arguments: .object([:]),
-                    advertised_tool_names: ["current_date_time"]
+                    arguments: .object([:])
                 ),
                 transport: transport
             )
@@ -533,8 +618,7 @@ final class ClientToolsSessionCoordinatorTests: XCTestCase {
             response_id: UUID(),
             tool_call_id: UUID(),
             tool_name: "current_date_time",
-            arguments: .object([:]),
-            advertised_tool_names: ["current_date_time"]
+            arguments: .object([:])
         )
         await coordinator.handleToolExecuteRequest(requestEvent, transport: transport)
 
@@ -630,8 +714,7 @@ final class ClientToolsSessionCoordinatorTests: XCTestCase {
             response_id: UUID(),
             tool_call_id: UUID(),
             tool_name: "current_date_time",
-            arguments: .object([:]),
-            advertised_tool_names: ["current_date_time"]
+            arguments: .object([:])
         )
         await coordinator.handleToolExecuteRequest(requestEvent, transport: secondTransport)
 

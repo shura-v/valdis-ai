@@ -2,6 +2,7 @@ import Foundation
 
 enum AppErrorCode: Equatable, Sendable {
     case network(Network)
+    case location(Location)
     case realtime(Realtime)
     case auth(Auth)
     case inference(Inference)
@@ -14,6 +15,12 @@ enum AppErrorCode: Equatable, Sendable {
         case timedOut
         case connectionLost
         case tlsFailure
+    }
+
+    enum Location: String, Sendable {
+        case permissionDenied = "permission_denied"
+        case unavailable
+        case networkUnavailable = "network_unavailable"
     }
 
     enum Realtime: String, Sendable {
@@ -31,6 +38,7 @@ enum AppErrorCode: Equatable, Sendable {
     enum Inference: String, Sendable {
         case toolLoopRequired = "tool_loop_required"
         case toolExecutionUnavailable = "tool_execution_unavailable"
+        case toolExecutionNotReady = "tool_execution_not_ready"
         case toolExecutionInvalidInput = "tool_execution_invalid_input"
         case toolExecutionTimedOut = "tool_execution_timed_out"
         case streamEndedEarly = "stream_ended_early"
@@ -75,6 +83,9 @@ extension AppErrorCode {
         case "network":
             guard let code = Network(rawValue: rawCode) else { return nil }
             self = .network(code)
+        case "location":
+            guard let code = Location(rawValue: rawCode) else { return nil }
+            self = .location(code)
         case "realtime":
             guard let code = Realtime(rawValue: rawCode) else { return nil }
             self = .realtime(code)
@@ -99,6 +110,8 @@ extension AppErrorCode {
         switch self {
         case .network(let code):
             return "network.\(code.rawValue)"
+        case .location(let code):
+            return "location.\(code.rawValue)"
         case .realtime(let code):
             return "realtime.\(code.rawValue)"
         case .auth(let code):
@@ -124,6 +137,12 @@ extension AppErrorCode {
             return "Connection was lost."
         case .network(.tlsFailure):
             return "Secure connection failed."
+        case .location(.permissionDenied):
+            return "Location access is denied."
+        case .location(.unavailable):
+            return "Current location is unavailable."
+        case .location(.networkUnavailable):
+            return "Location services couldn't reach the network."
         case .realtime(.socketNotConnected):
             return "Can't connect to the server."
         case .realtime(.handshakeBadResponse):
@@ -140,6 +159,8 @@ extension AppErrorCode {
             return "This response requires a tool loop."
         case .inference(.toolExecutionUnavailable):
             return "Tool execution is unavailable."
+        case .inference(.toolExecutionNotReady):
+            return "This tool isn't available yet."
         case .inference(.toolExecutionInvalidInput):
             return "Tool input is invalid."
         case .inference(.toolExecutionTimedOut):
@@ -179,6 +200,12 @@ extension AppErrorCode {
         switch self {
         case .network:
             return "Check your connection and try again."
+        case .location(.permissionDenied):
+            return "Allow location access and try again."
+        case .location(.unavailable):
+            return "Check location services and try again."
+        case .location(.networkUnavailable):
+            return "Check your connection and try again."
         case .realtime:
             switch self {
             case .realtime(.unsupportedEvent):
@@ -194,6 +221,8 @@ extension AppErrorCode {
             return "Disable tools for this request or finish the tool loop implementation and try again."
         case .inference(.toolExecutionUnavailable):
             return "Configure a tool executor or disable tools for this request and try again."
+        case .inference(.toolExecutionNotReady):
+            return "Try again without this tool for now."
         case .inference(.toolExecutionInvalidInput):
             return "Review the tool arguments and try again."
         case .inference(.toolExecutionTimedOut):
