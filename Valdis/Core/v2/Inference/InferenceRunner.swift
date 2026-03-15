@@ -333,6 +333,8 @@ extension InferenceRunner {
                     pair.continuation.yield(event)
                 }
 
+                try Task.checkCancellation()
+
                 guard didFinishTerminal == false,
                       await self.runtimeStore.matches(
                           conversationId: request.conversationId,

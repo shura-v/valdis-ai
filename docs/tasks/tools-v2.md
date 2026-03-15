@@ -423,9 +423,9 @@ V2 должен выровнять это в одну модель.
 
 ### 3. Revoke/cancel unification
 
-- [ ] Зафиксировать один cancellation intent для distributed tool execution.
-- [ ] Перестать считать conversation-level cancel целевой моделью для tool revoke.
-- [ ] Довести symmetric client/server cancel semantics.
+- [x] Зафиксировать один cancellation intent для distributed tool execution.
+- [x] Перестать считать conversation-level cancel целевой моделью для tool revoke.
+- [x] Довести symmetric client/server cancel semantics.
 
 ### 4. Tool rollout completion
 

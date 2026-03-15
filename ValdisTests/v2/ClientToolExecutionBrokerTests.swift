@@ -13,19 +13,24 @@ final class ClientToolExecutionBrokerTests: XCTestCase {
         )
 
         let responseID = UUID()
-        let outcome = await broker.execute(
-            clientId: UUID(),
-            conversationID: UUID(),
-            responseID: responseID,
-            request: ToolExecutionRequest(
-                toolCallID: UUID(),
-                toolName: "current_date_time",
-                arguments: .object([:]),
-                executionPolicy: ToolExecutionPolicyDTO(
-                    timeout_seconds: 0.02
+        let outcome: ToolExecutionOutcome
+        do {
+            outcome = try await broker.execute(
+                clientId: UUID(),
+                conversationID: UUID(),
+                responseID: responseID,
+                request: ToolExecutionRequest(
+                    toolCallID: UUID(),
+                    toolName: "current_date_time",
+                    arguments: .object([:]),
+                    executionPolicy: ToolExecutionPolicyDTO(
+                        timeout_seconds: 0.02
+                    )
                 )
             )
-        )
+        } catch {
+            return XCTFail("Expected timeout failure outcome, got \(error)")
+        }
 
         guard case let .failure(error) = outcome else {
             return XCTFail("Expected failure outcome")
@@ -51,19 +56,24 @@ final class ClientToolExecutionBrokerTests: XCTestCase {
         )
 
         let responseID = UUID()
-        let outcome = await broker.execute(
-            clientId: UUID(),
-            conversationID: UUID(),
-            responseID: responseID,
-            request: ToolExecutionRequest(
-                toolCallID: UUID(),
-                toolName: "current_date_time",
-                arguments: .object([:]),
-                executionPolicy: ToolExecutionPolicyDTO(
-                    timeout_seconds: 0.02
+        let outcome: ToolExecutionOutcome
+        do {
+            outcome = try await broker.execute(
+                clientId: UUID(),
+                conversationID: UUID(),
+                responseID: responseID,
+                request: ToolExecutionRequest(
+                    toolCallID: UUID(),
+                    toolName: "current_date_time",
+                    arguments: .object([:]),
+                    executionPolicy: ToolExecutionPolicyDTO(
+                        timeout_seconds: 0.02
+                    )
                 )
             )
-        )
+        } catch {
+            return XCTFail("Expected timeout failure outcome, got \(error)")
+        }
 
         guard case let .failure(error) = outcome else {
             return XCTFail("Expected timeout while request dispatch is suspended")
@@ -101,16 +111,21 @@ final class ClientToolExecutionBrokerTests: XCTestCase {
         )
         await relay.setBroker(broker)
 
-        let outcome = await broker.execute(
-            clientId: clientId,
-            conversationID: UUID(),
-            responseID: UUID(),
-            request: ToolExecutionRequest(
-                toolCallID: expectedToolCallID,
-                toolName: "current_date_time",
-                arguments: .object([:])
+        let outcome: ToolExecutionOutcome
+        do {
+            outcome = try await broker.execute(
+                clientId: clientId,
+                conversationID: UUID(),
+                responseID: UUID(),
+                request: ToolExecutionRequest(
+                    toolCallID: expectedToolCallID,
+                    toolName: "current_date_time",
+                    arguments: .object([:])
+                )
             )
-        )
+        } catch {
+            return XCTFail("Expected protocol mismatch failure outcome, got \(error)")
+        }
 
         guard case let .failure(error) = outcome else {
             return XCTFail("Expected failure outcome")
@@ -147,16 +162,21 @@ final class ClientToolExecutionBrokerTests: XCTestCase {
         )
         await relay.setBroker(broker)
 
-        let outcome = await broker.execute(
-            clientId: clientId,
-            conversationID: UUID(),
-            responseID: UUID(),
-            request: ToolExecutionRequest(
-                toolCallID: UUID(),
-                toolName: "current_date_time",
-                arguments: .object([:])
+        let outcome: ToolExecutionOutcome
+        do {
+            outcome = try await broker.execute(
+                clientId: clientId,
+                conversationID: UUID(),
+                responseID: UUID(),
+                request: ToolExecutionRequest(
+                    toolCallID: UUID(),
+                    toolName: "current_date_time",
+                    arguments: .object([:])
+                )
             )
-        )
+        } catch {
+            return XCTFail("Expected failure outcome, got \(error)")
+        }
 
         guard case let .failure(error) = outcome else {
             return XCTFail("Expected failure outcome")
@@ -181,7 +201,7 @@ final class ClientToolExecutionBrokerTests: XCTestCase {
         )
         let clientId = UUID()
         let task = Task {
-            await broker.execute(
+            try await broker.execute(
                 clientId: clientId,
                 conversationID: UUID(),
                 responseID: UUID(),
@@ -195,10 +215,12 @@ final class ClientToolExecutionBrokerTests: XCTestCase {
 
         let request = try await waitForRequest(on: recorder)
         task.cancel()
-        let outcome = await task.value
-
-        if case let .failure(error) = outcome {
-            XCTAssertNotEqual(error.code, .inference(.toolExecutionTimedOut))
+        do {
+            _ = try await task.value
+            XCTFail("Expected cancellation")
+        } catch is CancellationError {
+        } catch {
+            XCTFail("Expected CancellationError, got \(error)")
         }
 
         let cancelEvent = try await waitForCancel(on: cancelRecorder)
@@ -253,22 +275,60 @@ final class ClientToolExecutionBrokerTests: XCTestCase {
         )
         await relay.setBroker(broker)
 
-        let outcome = await broker.execute(
-            clientId: clientId,
-            conversationID: UUID(),
-            responseID: UUID(),
-            request: ToolExecutionRequest(
-                toolCallID: UUID(),
-                toolName: "nearby_places",
-                arguments: .object(["query": .string("coffee")])
+        let outcome: ToolExecutionOutcome
+        do {
+            outcome = try await broker.execute(
+                clientId: clientId,
+                conversationID: UUID(),
+                responseID: UUID(),
+                request: ToolExecutionRequest(
+                    toolCallID: UUID(),
+                    toolName: "nearby_places",
+                    arguments: .object(["query": .string("coffee")])
+                )
             )
-        )
+        } catch {
+            return XCTFail("Expected recoverable outcome, got \(error)")
+        }
 
         guard case let .recoverable(result, appError) = outcome else {
             return XCTFail("Expected recoverable outcome")
         }
         XCTAssertEqual(appError.code, .location(.permissionDenied))
         XCTAssertEqual(result.toolName, "nearby_places")
+    }
+
+    func testRemoteToolExecuteCancelCancelsPendingExecution() async throws {
+        let recorder = ToolExecuteRequestRecorder()
+        let broker = ClientToolExecutionBroker(
+            sendRequest: { _, event in
+                await recorder.record(event)
+            }
+        )
+
+        let task = Task {
+            try await broker.execute(
+                clientId: UUID(),
+                conversationID: UUID(),
+                responseID: UUID(),
+                request: ToolExecutionRequest(
+                    toolCallID: UUID(),
+                    toolName: "current_date_time",
+                    arguments: .object([:])
+                )
+            )
+        }
+
+        let request = try await waitForRequest(on: recorder)
+        await broker.cancelPending(requestID: request.request_id)
+
+        do {
+            _ = try await task.value
+            XCTFail("Expected cancellation")
+        } catch is CancellationError {
+        } catch {
+            XCTFail("Expected CancellationError, got \(error)")
+        }
     }
 }
 

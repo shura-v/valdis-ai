@@ -7,11 +7,16 @@ actor ClientToolExecutionBroker {
 
     private struct PendingExecution: Sendable {
         let clientId: UUID
-        let continuation: AsyncStream<ToolExecutionOutcome>.Continuation
+        let continuation: AsyncStream<PendingSignal>.Continuation
         let conversationID: UUID
         let responseID: UUID
         let expectedToolCallID: UUID
         let expectedToolName: String
+    }
+
+    private enum PendingSignal: Sendable {
+        case outcome(ToolExecutionOutcome)
+        case cancelled
     }
 
     private let sendRequest: SendRequest
@@ -38,10 +43,10 @@ actor ClientToolExecutionBroker {
         conversationID: UUID,
         responseID: UUID,
         request: ToolExecutionRequest
-    ) async -> ToolExecutionOutcome {
+    ) async throws -> ToolExecutionOutcome {
         let requestID = UUID()
         let streamPair = AsyncStream.makeStream(
-            of: ToolExecutionOutcome.self,
+            of: PendingSignal.self,
             bufferingPolicy: .bufferingNewest(1)
         )
         pendingByRequestID[requestID] = PendingExecution(
@@ -65,7 +70,7 @@ actor ClientToolExecutionBroker {
         )
         let sendRequest = self.sendRequest
 
-        return await withTaskCancellationHandler {
+        return try await withTaskCancellationHandler {
             let timeoutTask = Task<Void, Never> { [weak self] in
                 guard let self else { return }
                 do {
@@ -77,10 +82,11 @@ actor ClientToolExecutionBroker {
                 }
                 let didFinish = await self.finishPending(
                     requestID: requestID,
-                    with: .failure(
-                        AppError(
-                            code: .inference(.toolExecutionTimedOut),
-                            context: .realtimeWebSocket,
+                    with: .outcome(
+                        .failure(
+                            AppError(
+                                code: .inference(.toolExecutionTimedOut),
+                                context: .realtimeWebSocket,
                             details: AppErrorDetails([
                                 "client_id": clientId.uuidString,
                                 "request_id": requestID.uuidString,
@@ -89,6 +95,7 @@ actor ClientToolExecutionBroker {
                                 "response_id": responseID.uuidString
                             ]),
                             underlying: nil
+                        )
                         )
                     )
                 )
@@ -115,7 +122,7 @@ actor ClientToolExecutionBroker {
                         request: request,
                         clientId: clientId
                     )
-                    await self.finishPending(requestID: requestID, with: .failure(appError))
+                    await self.finishPending(requestID: requestID, with: .outcome(.failure(appError)))
                 }
             }
             defer {
@@ -123,9 +130,16 @@ actor ClientToolExecutionBroker {
                 timeoutTask.cancel()
             }
 
-            for await outcome in streamPair.stream {
-                return outcome
+            for await signal in streamPair.stream {
+                switch signal {
+                case let .outcome(outcome):
+                    return outcome
+                case .cancelled:
+                    throw CancellationError()
+                }
             }
+
+            try Task.checkCancellation()
 
             return .failure(
                 AppError(
@@ -168,7 +182,8 @@ actor ClientToolExecutionBroker {
         guard pending.clientId == clientId else {
             finishPending(
                 requestID: event.request_id,
-                with: .failure(
+                with: .outcome(
+                    .failure(
                     AppError(
                         code: .realtime(.socketNotConnected),
                         context: .realtimeWebSocket,
@@ -179,6 +194,7 @@ actor ClientToolExecutionBroker {
                         ]),
                         underlying: nil
                     )
+                    )
                 )
             )
             return
@@ -188,7 +204,8 @@ actor ClientToolExecutionBroker {
               pending.expectedToolName == event.tool_name else {
             finishPending(
                 requestID: event.request_id,
-                with: .failure(
+                with: .outcome(
+                    .failure(
                     AppError(
                         code: .realtime(.protocolMismatch),
                         context: .realtimeWebSocket,
@@ -200,6 +217,7 @@ actor ClientToolExecutionBroker {
                             "actual_tool_name": event.tool_name
                         ]),
                         underlying: nil
+                    )
                     )
                 )
             )
@@ -223,7 +241,7 @@ actor ClientToolExecutionBroker {
             expectedToolName: pending.expectedToolName
         )
 
-        finishPending(requestID: event.request_id, with: outcome)
+        finishPending(requestID: event.request_id, with: .outcome(outcome))
     }
 
     func cancelPending(for clientId: UUID) {
@@ -233,7 +251,8 @@ actor ClientToolExecutionBroker {
         for requestID in pendingIDs {
             finishPending(
                 requestID: requestID,
-                with: .failure(
+                with: .outcome(
+                    .failure(
                     AppError(
                         code: .realtime(.socketNotConnected),
                         context: .realtimeWebSocket,
@@ -243,6 +262,7 @@ actor ClientToolExecutionBroker {
                         ]),
                         underlying: nil
                     )
+                    )
                 )
             )
         }
@@ -251,14 +271,42 @@ actor ClientToolExecutionBroker {
     func cancelPending(responseID: UUID) async {
         let requestIDs = Array(requestIDsByResponseID[responseID] ?? [])
         for requestID in requestIDs {
-            await cancelPendingRequest(requestID: requestID, propagateRemoteCancel: true)
+            await cancelPendingRequest(
+                requestID: requestID,
+                propagateRemoteCancel: true,
+                signalCancelled: true
+            )
         }
+    }
+
+    func cancelPending(requestID: UUID) {
+        finishPending(requestID: requestID, with: .cancelled)
+    }
+
+    func cancelPending(clientId: UUID, requestID: UUID) {
+        guard let pending = pendingByRequestID[requestID] else {
+            return
+        }
+
+        guard pending.clientId == clientId else {
+            logger.warning(
+                "Ignoring tool execution cancel for mismatched client",
+                metadata: [
+                    "requestId": .string(requestID.uuidString),
+                    "expectedClientId": .string(pending.clientId.uuidString),
+                    "actualClientId": .string(clientId.uuidString)
+                ]
+            )
+            return
+        }
+
+        finishPending(requestID: requestID, with: .cancelled)
     }
 
     @discardableResult
     private func finishPending(
         requestID: UUID,
-        with outcome: ToolExecutionOutcome
+        with signal: PendingSignal
     ) -> Bool {
         guard let pending = pendingByRequestID.removeValue(forKey: requestID) else {
             return false
@@ -267,14 +315,15 @@ actor ClientToolExecutionBroker {
         if requestIDsByResponseID[pending.responseID]?.isEmpty == true {
             requestIDsByResponseID[pending.responseID] = nil
         }
-        pending.continuation.yield(outcome)
+        pending.continuation.yield(signal)
         pending.continuation.finish()
         return true
     }
 
     private func cancelPendingRequest(
         requestID: UUID,
-        propagateRemoteCancel: Bool
+        propagateRemoteCancel: Bool,
+        signalCancelled: Bool
     ) async {
         guard let pending = pendingByRequestID.removeValue(forKey: requestID) else {
             return
@@ -292,6 +341,9 @@ actor ClientToolExecutionBroker {
                 toolCallID: pending.expectedToolCallID,
                 toolName: pending.expectedToolName
             )
+        }
+        if signalCancelled {
+            pending.continuation.yield(.cancelled)
         }
         pending.continuation.finish()
     }
