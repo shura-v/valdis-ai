@@ -19,6 +19,7 @@ struct ChatConversationTCARenderer: View {
     let isEditEnabled: Bool
     let onEdit: (MessageSnapshot) -> Void
     let historyPhase: ChatConversationFeature.State.HistoryPhase
+    let activeToolDisplayNames: [String]
 
     @Environment(\.modelContext) private var modelContext
     @Query private var conversation: [Conversation]
@@ -38,7 +39,8 @@ struct ChatConversationTCARenderer: View {
         editingMessageId: UUID?,
         isEditEnabled: Bool,
         onEdit: @escaping (MessageSnapshot) -> Void,
-        historyPhase: ChatConversationFeature.State.HistoryPhase
+        historyPhase: ChatConversationFeature.State.HistoryPhase,
+        activeToolDisplayNames: [String]
     ) {
         self.conversationId = conversationId
         self.errorMessage = errorMessage
@@ -54,6 +56,7 @@ struct ChatConversationTCARenderer: View {
         self.isEditEnabled = isEditEnabled
         self.onEdit = onEdit
         self.historyPhase = historyPhase
+        self.activeToolDisplayNames = activeToolDisplayNames
         _conversation = Query(filter: #Predicate { $0.id == conversationId && $0.isSoftDeleted == false })
         _messages = Query(
             filter: #Predicate { $0.conversationId == conversationId },
@@ -161,7 +164,8 @@ struct ChatConversationTCARenderer: View {
             isAssistantSpeaking: isAssistantSpeaking,
             onDismissAudioError: audioError == nil ? nil : {
                 audioStore.send(.dismissError)
-            }
+            },
+            activeToolDisplayNames: activeToolDisplayNames
         )
     }
 

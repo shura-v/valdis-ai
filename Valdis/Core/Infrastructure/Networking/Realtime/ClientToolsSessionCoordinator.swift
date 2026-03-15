@@ -11,6 +11,7 @@ actor ClientToolsSessionCoordinator {
     private let advertisedSnapshotDriver: ClientToolsAdvertisedSnapshotDriver
     private let transportClient: ClientToolsTransportClient
     private let toolExecutor: ToolExecutorClient
+    private let executionStatusTracker: ToolExecutionStatusTracker?
     private var observationTask: Task<Void, Never>?
     private var advertisedSnapshot: ClientToolsAdvertisedSnapshot?
     private var activeExecutionsByRequestID: [UUID: ActiveExecution] = [:]
@@ -19,12 +20,14 @@ actor ClientToolsSessionCoordinator {
         capabilitySessions: CapabilitySessionsClient,
         advertisedSnapshotDriver: ClientToolsAdvertisedSnapshotDriver,
         transportClient: ClientToolsTransportClient = .live,
-        toolExecutor: ToolExecutorClient = .live()
+        toolExecutor: ToolExecutorClient = .live(),
+        executionStatusTracker: ToolExecutionStatusTracker? = nil
     ) {
         self.capabilitySessions = capabilitySessions
         self.advertisedSnapshotDriver = advertisedSnapshotDriver
         self.transportClient = transportClient
         self.toolExecutor = toolExecutor
+        self.executionStatusTracker = executionStatusTracker
     }
 
     init(
@@ -32,7 +35,8 @@ actor ClientToolsSessionCoordinator {
         defaults: DefaultsClient,
         locationAuthorization: LocationAuthorizationClient,
         transportClient: ClientToolsTransportClient = .live,
-        toolExecutor: ToolExecutorClient = .live()
+        toolExecutor: ToolExecutorClient = .live(),
+        executionStatusTracker: ToolExecutionStatusTracker? = nil
     ) {
         let toolCatalog = ClientToolCatalogClient.live(
             locationAuthorization: locationAuthorization
@@ -45,7 +49,8 @@ actor ClientToolsSessionCoordinator {
                 toolCatalog: toolCatalog
             ),
             transportClient: transportClient,
-            toolExecutor: toolExecutor
+            toolExecutor: toolExecutor,
+            executionStatusTracker: executionStatusTracker
         )
     }
 
@@ -55,7 +60,8 @@ actor ClientToolsSessionCoordinator {
         advertisedSnapshotDriver: ClientToolsAdvertisedSnapshotDriver? = nil,
         toolCatalog: ClientToolCatalogClient = .live(),
         transportClient: ClientToolsTransportClient = .live,
-        toolExecutor: ToolExecutorClient = .live()
+        toolExecutor: ToolExecutorClient = .live(),
+        executionStatusTracker: ToolExecutionStatusTracker? = nil
     ) {
         self.init(
             capabilitySessions: capabilitySessions,
@@ -66,7 +72,8 @@ actor ClientToolsSessionCoordinator {
                     toolCatalog: toolCatalog
                 ),
             transportClient: transportClient,
-            toolExecutor: toolExecutor
+            toolExecutor: toolExecutor,
+            executionStatusTracker: executionStatusTracker
         )
     }
 
@@ -81,8 +88,16 @@ actor ClientToolsSessionCoordinator {
         task?.cancel()
         advertisedSnapshot = nil
         let activeExecutions = Array(activeExecutionsByRequestID.values)
+        let requestIDs = Array(activeExecutionsByRequestID.keys)
         activeExecutionsByRequestID.removeAll()
         activeExecutions.forEach { $0.task.cancel() }
+        if let executionStatusTracker, requestIDs.isEmpty == false {
+            Task {
+                for requestID in requestIDs {
+                    await executionStatusTracker.finish(requestID: requestID)
+                }
+            }
+        }
     }
 
     private func observeAdvertisedSnapshots() async {
@@ -142,6 +157,14 @@ actor ClientToolsSessionCoordinator {
             context: context,
             task: executionTask
         )
+        if let executionStatusTracker {
+            await executionStatusTracker.start(
+                requestID: request.request_id,
+                conversationID: request.conversation_id,
+                toolName: request.tool_name,
+                displayName: displayName(for: request.tool_name)
+            )
+        }
 
         let outcome: ToolExecutionOutcome
         do {
@@ -159,7 +182,10 @@ actor ClientToolsSessionCoordinator {
                 executionTask.cancel()
             }
         } catch is CancellationError {
-            _ = activeExecutionsByRequestID.removeValue(forKey: request.request_id)
+            let removedExecution = activeExecutionsByRequestID.removeValue(forKey: request.request_id)
+            if removedExecution != nil, let executionStatusTracker {
+                await executionStatusTracker.finish(requestID: request.request_id)
+            }
             return
         } catch {
             outcome = .failure(
@@ -169,6 +195,9 @@ actor ClientToolsSessionCoordinator {
 
         let removedExecution = activeExecutionsByRequestID.removeValue(forKey: request.request_id)
         guard removedExecution != nil else { return }
+        if let executionStatusTracker {
+            await executionStatusTracker.finish(requestID: request.request_id)
+        }
 
         guard Task.isCancelled == false else { return }
 
@@ -209,11 +238,24 @@ actor ClientToolsSessionCoordinator {
                 continue
             }
             execution.task.cancel()
+            if let executionStatusTracker {
+                Task { await executionStatusTracker.finish(requestID: requestID) }
+            }
         }
     }
 
     private func isAdvertised(toolName: String) -> Bool {
         advertisedSnapshot?.enabledToolNames.contains(toolName) == true
+    }
+
+    private func displayName(for toolName: String) -> String {
+        advertisedSnapshot?
+            .tools
+            .first(where: { $0.name == toolName })?
+            .display_name
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .nonEmpty
+            ?? toolName
     }
     private func cancelExecution(
         for request: ToolExecuteRequestEvent,

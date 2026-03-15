@@ -93,4 +93,15 @@ extension ChatConversationFeature {
         }
         .cancellable(id: CancelID.sessionStream, cancelInFlight: true)
     }
+
+    func toolExecutionStatusEffect(conversationId: UUID) -> Effect<Action> {
+        .run { [toolExecutionStatus] send in
+            let stream = await toolExecutionStatus.observe(conversationId)
+            for await statuses in stream {
+                guard Task.isCancelled == false else { break }
+                await send(._toolExecutionStatusUpdated(statuses))
+            }
+        }
+        .cancellable(id: CancelID.toolExecutionStatus(conversationId), cancelInFlight: true)
+    }
 }
