@@ -24,7 +24,7 @@ struct AppDependencies {
     let whisperTranscriber: WhisperTranscriberClient
     let audioInputAvailability: AudioInputAvailabilityClient
     var setupAggregator: SetupAggregatorClient
-    let systemSettingsClient: SystemSettingsClient
+    let appSettingsOpener: AppSettingsOpener
     let chatSelection: ChatSelectionClient
     let alertClient: AlertClient
     let llmSettingsNavigator: LlmSettingsNavigator
@@ -53,7 +53,7 @@ struct AppDependencies {
         values.capabilityEvents = capabilityEvents
         values.whisperTranscriber = whisperTranscriber
         values.audioInputAvailability = audioInputAvailability
-        values.systemSettingsClient = systemSettingsClient
+        values.appSettingsOpener = appSettingsOpener
         values.setupAggregator = setupAggregator
         values.chatSelection = chatSelection
         values.alertClient = alertClient

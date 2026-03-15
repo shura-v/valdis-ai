@@ -17,10 +17,6 @@ struct AppSettingsFeature {
         var activeConversationId: UUID?
         var languageCode: String
         var globalSystemPrompt: String
-        var useTools: Bool
-        var enabledLocalTools: [String]
-        var useServerTools: Bool
-        var mcpServersJSON: String
 
         init(
             isFirstLaunch: Bool = true,
@@ -33,11 +29,7 @@ struct AppSettingsFeature {
             realtimeLocalServerPort: Int = ProviderDefaults.LLM.ServerBacked.defaultPort,
             activeConversationId: UUID? = nil,
             languageCode: String = AppSettingsFeature.defaultLanguageCode(),
-            globalSystemPrompt: String = "",
-            useTools: Bool = true,
-            enabledLocalTools: [String] = [],
-            useServerTools: Bool = false,
-            mcpServersJSON: String = ""
+            globalSystemPrompt: String = ""
         ) {
             self.isFirstLaunch = isFirstLaunch
             self.isInitialSetupComplete = isInitialSetupComplete
@@ -50,17 +42,10 @@ struct AppSettingsFeature {
             self.activeConversationId = activeConversationId
             self.languageCode = languageCode
             self.globalSystemPrompt = globalSystemPrompt
-            self.useTools = useTools
-            self.enabledLocalTools = enabledLocalTools
-            self.useServerTools = useServerTools
-            self.mcpServersJSON = mcpServersJSON
         }
 
         static func defaultsSnapshot(from defaults: any DefaultsService) -> Self {
-            let storedLanguage = defaults.get(String.self, forKey: .languageCode)
-            let resolvedLanguage = storedLanguage.flatMap(AppSettingsFeature.normalizedLanguageIdentifier)
-                ?? AppSettingsFeature.defaultLanguageCode()
-            return Self(
+            Self(
                 isFirstLaunch: defaults.get(Bool.self, forKey: .isFirstLaunch) ?? true,
                 isInitialSetupComplete: defaults.get(Bool.self, forKey: .isInitialSetupComplete) ?? false,
                 isLocalRealtimeServerEnabled: defaults.get(Bool.self, forKey: .isLocalRealtimeServerEnabled) ?? false,
@@ -74,12 +59,8 @@ struct AppSettingsFeature {
                 realtimeLocalServerPort: defaults.get(Int.self, forKey: .realtimeLocalServerPort)
                     ?? ProviderDefaults.LLM.ServerBacked.defaultPort,
                 activeConversationId: defaults.get(UUID.self, forKey: .activeConversationId),
-                languageCode: resolvedLanguage,
-                globalSystemPrompt: defaults.get(String.self, forKey: .globalSystemPrompt) ?? "",
-                useTools: defaults.get(Bool.self, forKey: .useTools) ?? true,
-                enabledLocalTools: defaults.get([String].self, forKey: .enabledLocalTools) ?? [],
-                useServerTools: defaults.get(Bool.self, forKey: .useServerTools) ?? false,
-                mcpServersJSON: defaults.get(String.self, forKey: .mcpServersJSON) ?? ""
+                languageCode: defaults.get(String.self, forKey: .languageCode) ?? AppSettingsFeature.defaultLanguageCode(),
+                globalSystemPrompt: defaults.get(String.self, forKey: .globalSystemPrompt) ?? ""
             )
         }
     }
@@ -98,10 +79,6 @@ struct AppSettingsFeature {
         case setActiveConversationId(UUID?)
         case setLanguageCode(String)
         case setGlobalSystemPrompt(String)
-        case setUseTools(Bool)
-        case setEnabledLocalTools([String])
-        case setUseServerTools(Bool)
-        case setMcpServersJSON(String)
         case defaultsFirstLaunchChanged(Bool?)
         case defaultsInitialSetupChanged(Bool?)
         case defaultsLocalRealtimeServerEnabledChanged(Bool?)
@@ -112,10 +89,6 @@ struct AppSettingsFeature {
         case defaultsActiveConversationChanged(UUID?)
         case defaultsLanguageChanged(String?)
         case defaultsGlobalSystemPromptChanged(String?)
-        case defaultsUseToolsChanged(Bool?)
-        case defaultsEnabledLocalToolsChanged([String]?)
-        case defaultsUseServerToolsChanged(Bool?)
-        case defaultsMcpServersJSONChanged(String?)
     }
 
     private let logger = Logger(label: "Valdis.AppSettingsFeature")
@@ -132,9 +105,8 @@ struct AppSettingsFeature {
                     .run { [defaults, logger] send in
                         logger.debug("Loading settings from defaults")
                         let storedLanguage = defaults.getString(.languageCode)
-                        let resolvedLanguage = storedLanguage.flatMap(AppSettingsFeature.normalizedLanguageIdentifier)
-                            ?? AppSettingsFeature.defaultLanguageCode()
-                        if storedLanguage != resolvedLanguage {
+                        let resolvedLanguage = storedLanguage ?? AppSettingsFeature.defaultLanguageCode()
+                        if storedLanguage == nil {
                             defaults.setString(resolvedLanguage, .languageCode)
                         }
                         let snapshot = State(
@@ -153,11 +125,7 @@ struct AppSettingsFeature {
                                 ?? ProviderDefaults.LLM.ServerBacked.defaultPort,
                             activeConversationId: defaults.getUUID(.activeConversationId),
                             languageCode: resolvedLanguage,
-                            globalSystemPrompt: defaults.getString(.globalSystemPrompt) ?? "",
-                            useTools: defaults.getBool(.useTools) ?? true,
-                            enabledLocalTools: defaults.getStringArray(.enabledLocalTools) ?? [],
-                            useServerTools: defaults.getBool(.useServerTools) ?? false,
-                            mcpServersJSON: defaults.getString(.mcpServersJSON) ?? ""
+                            globalSystemPrompt: defaults.getString(.globalSystemPrompt) ?? ""
                         )
                         await send(.didLoad(snapshot))
                     },
@@ -225,12 +193,10 @@ struct AppSettingsFeature {
                 }
 
             case let .setLanguageCode(code):
-                let normalized = AppSettingsFeature.normalizedLanguageIdentifier(code)
-                    ?? AppSettingsFeature.defaultLanguageCode()
-                guard state.languageCode != normalized else { return .none }
-                state.languageCode = normalized
-                return .run { [defaults, normalized] _ in
-                    defaults.setString(normalized, .languageCode)
+                guard state.languageCode != code else { return .none }
+                state.languageCode = code
+                return .run { [defaults] _ in
+                    defaults.setString(code, .languageCode)
                 }
 
             case let .setGlobalSystemPrompt(value):
@@ -238,35 +204,6 @@ struct AppSettingsFeature {
                 state.globalSystemPrompt = value
                 return .run { [defaults] _ in
                     defaults.setString(value, .globalSystemPrompt)
-                }
-
-            case let .setUseTools(value):
-                guard state.useTools != value else { return .none }
-                state.useTools = value
-                return .run { [defaults] _ in
-                    defaults.setBool(value, .useTools)
-                }
-
-            case let .setEnabledLocalTools(ids):
-                let sorted = ids.sorted()
-                guard state.enabledLocalTools != sorted else { return .none }
-                state.enabledLocalTools = sorted
-                return .run { [defaults] _ in
-                    defaults.setStringArray(sorted, .enabledLocalTools)
-                }
-
-            case let .setUseServerTools(value):
-                guard state.useServerTools != value else { return .none }
-                state.useServerTools = value
-                return .run { [defaults] _ in
-                    defaults.setBool(value, .useServerTools)
-                }
-
-            case let .setMcpServersJSON(value):
-                guard state.mcpServersJSON != value else { return .none }
-                state.mcpServersJSON = value
-                return .run { [defaults] _ in
-                    defaults.setString(value, .mcpServersJSON)
                 }
 
             case let .defaultsFirstLaunchChanged(value):
@@ -325,44 +262,16 @@ struct AppSettingsFeature {
                 return .none
 
             case let .defaultsLanguageChanged(value):
-                let resolved = value.flatMap(AppSettingsFeature.normalizedLanguageIdentifier)
-                    ?? AppSettingsFeature.defaultLanguageCode()
-                guard state.languageCode != resolved else { return .none }
-                state.languageCode = resolved
+                let resolved = value ?? AppSettingsFeature.defaultLanguageCode()
+                if state.languageCode != resolved {
+                    state.languageCode = resolved
+                }
                 return .none
 
             case let .defaultsGlobalSystemPromptChanged(value):
                 let resolved = value ?? ""
                 if state.globalSystemPrompt != resolved {
                     state.globalSystemPrompt = resolved
-                }
-                return .none
-
-            case let .defaultsUseToolsChanged(value):
-                let resolved = value ?? true
-                if state.useTools != resolved {
-                    state.useTools = resolved
-                }
-                return .none
-
-            case let .defaultsEnabledLocalToolsChanged(value):
-                let resolved = value ?? []
-                if state.enabledLocalTools != resolved {
-                    state.enabledLocalTools = resolved
-                }
-                return .none
-
-            case let .defaultsUseServerToolsChanged(value):
-                let resolved = value ?? false
-                if state.useServerTools != resolved {
-                    state.useServerTools = resolved
-                }
-                return .none
-
-            case let .defaultsMcpServersJSONChanged(value):
-                let resolved = value ?? ""
-                if state.mcpServersJSON != resolved {
-                    state.mcpServersJSON = resolved
                 }
                 return .none
             }
@@ -382,10 +291,6 @@ extension AppSettingsFeature {
         defaults.remove(.activeConversationId)
         defaults.remove(.languageCode)
         defaults.remove(.globalSystemPrompt)
-        defaults.remove(.useTools)
-        defaults.remove(.enabledLocalTools)
-        defaults.remove(.useServerTools)
-        defaults.remove(.mcpServersJSON)
     }
 
     static func defaultLanguageCode() -> String {
@@ -399,7 +304,13 @@ extension AppSettingsFeature {
     }
 
     static func normalizedLanguageIdentifier(_ identifier: String) -> String? {
-        AppLanguage.normalizedSettingsLanguageIdentifier(identifier)
+        let lowered = identifier.lowercased()
+        if lowered.isEmpty { return nil }
+        let separators: CharacterSet = ["-", "_"]
+        if let range = lowered.rangeOfCharacter(from: separators) {
+            return String(lowered[..<range.lowerBound])
+        }
+        return lowered
     }
 }
 
@@ -454,26 +365,6 @@ private extension AppSettingsFeature {
             .run { [defaults] send in
                 for await value in defaults.observeString(.globalSystemPrompt) {
                     await send(.defaultsGlobalSystemPromptChanged(value))
-                }
-            },
-            .run { [defaults] send in
-                for await value in defaults.observeBool(.useTools) {
-                    await send(.defaultsUseToolsChanged(value))
-                }
-            },
-            .run { [defaults] send in
-                for await value in defaults.observeStringArray(.enabledLocalTools) {
-                    await send(.defaultsEnabledLocalToolsChanged(value))
-                }
-            },
-            .run { [defaults] send in
-                for await value in defaults.observeBool(.useServerTools) {
-                    await send(.defaultsUseServerToolsChanged(value))
-                }
-            },
-            .run { [defaults] send in
-                for await value in defaults.observeString(.mcpServersJSON) {
-                    await send(.defaultsMcpServersJSONChanged(value))
                 }
             }
         )

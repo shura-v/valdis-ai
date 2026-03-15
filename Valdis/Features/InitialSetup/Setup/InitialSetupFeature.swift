@@ -95,7 +95,7 @@ struct InitialSetupFeature {
                         validity[step] = true
                     case .llm:
                         validity[step] = existingValidity[step] ?? false
-                    case .stt, .tts, .tools, .about:
+                    case .stt, .tts, .about:
                         validity[step] = true
                     }
                 }
@@ -143,7 +143,7 @@ private extension InitialSetupFeature {
     func updateStepValidity(state: inout State, snapshot: SetupAggregator.Snapshot) {
         for step in state.steps {
             switch step {
-            case .stt, .tts, .tools, .about:
+            case .stt, .tts, .about:
                 state.stepValidity[step] = true
                 continue
             case .server, .llm:

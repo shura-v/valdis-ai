@@ -9,8 +9,8 @@ extension InferenceRunner {
         responseId: UUID,
         inferenceId: UUID,
         currentState: SessionState
-    ) async throws -> AsyncStream<InferenceEvent> {
-        if let proactiveEvents = await handleProactiveSummary(
+    ) async throws -> LlmResponseResult {
+        if let proactiveResult = await handleProactiveSummary(
             statefulPrompt: nil,
             request: request,
             requestId: requestId,
@@ -19,7 +19,7 @@ extension InferenceRunner {
             inferenceId: inferenceId,
             currentState: currentState
         ) {
-            return proactiveEvents
+            return proactiveResult
         }
 
         guard let promptEnvelope = await makeStatelessPromptEnvelope(
@@ -73,31 +73,11 @@ extension InferenceRunner {
             promptEnvelope: promptEnvelope,
             promptMode: request.promptMode,
             languageCode: request.languageCode,
-            voiceGenderHint: request.voiceGenderHint,
-            tools: request.tools
+            voiceGenderHint: request.voiceGenderHint
         )
-        return try await inferenceSessions.withActiveLlmSession(
-            capability: .llm
-        ) { session in
-            InferenceRunner.makeToolLoopStream(
-                toolExecutor: self.toolExecutor,
-                clientToolExecutionBroker: self.clientToolExecutionBroker,
-                now: self.dateProvider.now,
-                request: request,
-                conversationId: request.conversationId,
-                responseId: responseId,
-                initialStep: {
-                    try await session.createResponseEvents(inferenceRequest)
-                },
-                continueStep: { rounds in
-                    try await session.continueResponseEventsAfterToolResults(
-                        request: inferenceRequest,
-                        promptEnvelope: promptEnvelope,
-                        rounds: rounds
-                    )
-                }
-            )
-        }
+        return try await inferenceSessions.runInference(
+            InferenceCommand(sessionState: currentState, request: inferenceRequest)
+        )
     }
 
     private func makeStatelessPromptEnvelope(

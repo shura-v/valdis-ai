@@ -2,13 +2,6 @@ import Foundation
 
 extension AppError {
     static func from(_ error: Error, context: AppErrorContext? = nil) -> AppError {
-        if var appError = error as? AppError {
-            if appError.context == nil {
-                appError.context = context
-            }
-            return appError
-        }
-
         let nsError = error as NSError
         let code = mapCode(from: nsError, context: context)
         return AppError(

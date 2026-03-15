@@ -46,41 +46,12 @@ extension SetupAggregatorClient {
                 }
             }
         )
-        let serverInferenceSettingsSource = SetupAggregator.ServerInferenceSettingsSource(
-            current: {
-                await MainActor.run {
-                    let store = appSettings()
-                    return store.withState { $0.useMacInferenceSettingsForServerBacked }
-                }
-            },
-            updates: {
-                AsyncStream { continuation in
-                    let task = Task { @MainActor in
-                        let store = appSettings()
-                        var previous = store.withState { $0.useMacInferenceSettingsForServerBacked }
-                        for await state in AsyncPublisher(store.publisher) {
-                            guard Task.isCancelled == false else { break }
-                            let next = state.useMacInferenceSettingsForServerBacked
-                            if next != previous {
-                                previous = next
-                                continuation.yield(next)
-                            }
-                        }
-                        continuation.finish()
-                    }
-                    continuation.onTermination = { _ in
-                        task.cancel()
-                    }
-                }
-            }
-        )
         let aggregator = SetupAggregator(
             capabilitySessions: capabilitySessions,
             capabilityStore: capabilityStore,
             capabilityEvents: capabilityEvents,
             installables: installables,
-            languageSource: languageSource,
-            serverInferenceSettingsSource: serverInferenceSettingsSource
+            languageSource: languageSource
         )
         return Self(
             start: {

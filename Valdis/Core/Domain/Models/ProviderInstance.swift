@@ -148,16 +148,6 @@ struct ProviderSnapshot: Identifiable, Equatable, Sendable {
 
     var requiresConnection: Bool { connectionType != .onDevice }
     var requiresPersistentConnection: Bool { kind == .serverBacked }
-    var failsPreflightOnCredentialReadError: Bool {
-        switch kind {
-        case .openAICompatible:
-            return params.openAICompatibleKind?.lowercased() != "lmstudio"
-        case .anthropic:
-            return true
-        case .ollama, .serverBacked, .apple, .whisper:
-            return false
-        }
-    }
 
     var providerKind: ProviderKind { kind }
 

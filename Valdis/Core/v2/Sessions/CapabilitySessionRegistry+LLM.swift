@@ -2,11 +2,6 @@ import Foundation
 import Logging
 
 extension CapabilitySessionRegistry {
-    private enum LlmPreflightIssue {
-        case skip(String)
-        case failure(SessionFailure)
-    }
-
     func sessionForLlm() async -> LlmSession? {
         guard let entry = llmConnection else { return nil }
         return await resolveSession(from: entry)
@@ -18,13 +13,8 @@ extension CapabilitySessionRegistry {
             return
         }
         
-        if let issue = getPreflightIssue(provider: provider) {
-            switch issue {
-            case .skip(let reason):
-                await skipLlmConnection(provider: provider, reason: reason)
-            case .failure(let failure):
-                await failLlmConnectionPreflight(provider: provider, failure: failure)
-            }
+        if let skipReason = getSkipReason(provider: provider) {
+            await skipLlmConnection(provider: provider, reason: skipReason)
             return
         }
 
@@ -106,59 +96,20 @@ extension CapabilitySessionRegistry {
         periodicProbeTasks.removeValue(forKey: .llm)
     }
 
-    private func failLlmConnectionPreflight(
-        provider: ProviderSnapshot,
-        failure: SessionFailure
-    ) async {
-        logger.warning(
-            "Failing LLM connection preflight",
-            metadata: [
-                "providerID": .string(provider.id.uuidString),
-                "message": .string(failure.displayMessage)
-            ]
-        )
-        await teardownLlmConnection(reason: .selectionChanged, transitioningToNewProvider: true)
-        emitEvent(.activeProviderChanged(capability: .llm, provider: provider))
-        await sessionStateRegistry.updateState(for: .llm) { state in
-            state.provider = provider
-            state.phase = .failed
-            state.failure = failure
-        }
-        periodicProbeTasks[.llm]?.cancel()
-        periodicProbeTasks.removeValue(forKey: .llm)
-    }
-
-    private func getPreflightIssue(provider: ProviderSnapshot) -> LlmPreflightIssue? {
+    private func getSkipReason(provider: ProviderSnapshot) -> String? {
         if provider.connectionType == .serverBacked, provider.hasConfiguredEndpoint == false {
-            return .skip("server-backed provider has no endpoint")
+            return "server-backed provider has no endpoint"
         }
         if provider.kind == .ollama, provider.baseURL.nonEmpty == nil {
-            return .skip("ollama provider has no endpoint")
+            return "ollama provider has no endpoint"
         }
-        if provider.failsPreflightOnCredentialReadError == false {
+        let openAICompatibleKind = provider.params.openAICompatibleKind?.lowercased()
+        if provider.kind == .openAICompatible, openAICompatibleKind == "lmstudio" {
             return nil
         }
-        let resolvedAuth: ResolvedAuth
-        do {
-            resolvedAuth = try provider.authCredentials.resolved(using: keychain)
-        } catch {
-            let mappedError = AppError.from(error)
-            return .failure(
-                SessionFailure(
-                    reason: nil,
-                    message: nil,
-                    occurredAt: .now,
-                    appError: AppError(
-                        code: .provider(.credentialUnavailable),
-                        context: mappedError.context,
-                        details: mappedError.details,
-                        underlying: mappedError.underlying
-                    )
-                )
-            )
-        }
-        if provider.failsPreflightOnCredentialReadError, resolvedAuth == .none {
-            return .skip("HTTP provider has no credentials")
+        let resolvedAuth = (try? provider.authCredentials.resolved(using: .live)) ?? .none
+        if (provider.kind == .openAICompatible || provider.kind == .anthropic), resolvedAuth == .none {
+            return "HTTP provider has no credentials"
         }
         return nil
     }
@@ -204,10 +155,7 @@ extension CapabilitySessionRegistry {
                         model.id,
                         provider: snapshot
                     ),
-                    metadata: .init(
-                        supportedInputs: model.supportedInputs,
-                        supportedLanguages: model.supportedLanguages
-                    )
+                    metadata: .init(supportedInputs: model.supportedInputs)
                 )
             }
             await sessionStateRegistry.updateState(for: .llm) { state in

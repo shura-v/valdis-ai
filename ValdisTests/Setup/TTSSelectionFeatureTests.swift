@@ -341,44 +341,6 @@ final class TTSSelectionFeatureTests: XCTestCase {
         await store.receive(.validateSelection)
     }
 
-    func testGenericChineseIncludesBothChineseVoiceVariants() {
-        var state = TTSSelectionFeature.State()
-        state.languageCode = "zh"
-        state.voices = [
-            TTSVoice(id: "cn", name: "Tingting", language: "zh-CN"),
-            TTSVoice(id: "tw", name: "Mei-Jia", language: "zh-TW")
-        ]
-
-        XCTAssertEqual(state.voicesForSelectedLanguage.map(\.id), ["cn", "tw"])
-        XCTAssertNil(state.unsupportedLanguageError)
-    }
-
-    func testGenericChineseDoesNotMarkChineseVoiceAsMismatch() {
-        var state = TTSSelectionFeature.State()
-        state.languageCode = "zh"
-        state.selectedVoiceID = "cn"
-        state.voices = [
-            TTSVoice(id: "cn", name: "Tingting", language: "zh-CN"),
-            TTSVoice(id: "tw", name: "Mei-Jia", language: "zh-TW")
-        ]
-
-        XCTAssertNil(state.languageMismatchMessage)
-    }
-
-    func testMismatchMessageUsesReadableLanguageLabels() {
-        var state = TTSSelectionFeature.State()
-        state.languageCode = "en"
-        state.selectedVoiceID = "fr"
-        state.voices = [
-            TTSVoice(id: "fr", name: "Thomas", language: "fr-FR")
-        ]
-
-        XCTAssertEqual(
-            state.languageMismatchMessage,
-            "Voice language French does not match English"
-        )
-    }
-
     func testSessionFailureSurfacesVoiceError() async {
         let instanceId = UUID()
         let provider = ProviderSnapshot(

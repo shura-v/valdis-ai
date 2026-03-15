@@ -6,13 +6,7 @@ import OpenAI
 ///
 /// Uses Chat Completions (`/chat/completions`) with message history and supports relaxed parsing
 /// for non-OpenAI hosts.
-final actor OpenAICompatibleLlmCapability: ToolLoopContinuingLlmCapability {
-    private enum EventTaskRegistration {
-        case started
-        case cancelledBeforeStart
-        case duplicateInFlight
-    }
-
+final actor OpenAICompatibleLlmCapability: LlmCapability {
     struct LogMetadataContext: Sendable {
         let snapshot: ProviderSnapshot
         let conversationID: UUID?
@@ -55,7 +49,7 @@ final actor OpenAICompatibleLlmCapability: ToolLoopContinuingLlmCapability {
     let attachmentPayloadEncoders: AttachmentPayloadEncoders
 
     var conversationSequences: [UUID: Int] = [:]
-    var responseEventTasks: [UUID: Task<Void, Never>] = [:]
+    var responseTasks: [UUID: Task<LlmResponseResult, Never>] = [:]
     var pendingCancellations: Set<UUID> = []
     var modelSupportCache: [String: LlmModelSupportSnapshot] = [:]
 
@@ -82,8 +76,8 @@ final actor OpenAICompatibleLlmCapability: ToolLoopContinuingLlmCapability {
         try await performListModels(request)
     }
 
-    nonisolated func createResponseEvents(_ request: LlmInferenceRequest) async throws -> AsyncStream<InferenceEvent> {
-        try await performCreateResponseEvents(request)
+    nonisolated func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
+        try await performCreateResponse(request)
     }
 
     nonisolated func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {
@@ -92,73 +86,6 @@ final actor OpenAICompatibleLlmCapability: ToolLoopContinuingLlmCapability {
 }
 
 extension OpenAICompatibleLlmCapability {
-    func continueResponseEventsAfterToolResults(
-        request: LlmInferenceRequest,
-        promptEnvelope: PromptEnvelope,
-        rounds: [ToolExecutionRound]
-    ) async throws -> AsyncStream<InferenceEvent> {
-        let requestContext = LogMetadataContext(
-            snapshot: snapshot,
-            conversationID: request.conversationID,
-            responseID: request.responseID
-        )
-        let imageDataURLsByAttachmentID = try await self.imageDataURLsByAttachmentID(
-            for: promptEnvelope.history,
-            requestContext: requestContext
-        )
-        var messages = promptBuilder.makeMessages(
-            envelope: promptEnvelope,
-            imageDataURLsByAttachmentID: imageDataURLsByAttachmentID
-        )
-        for round in rounds {
-            messages.append(
-                .assistant(
-                    .init(
-                        content: round.leadingText?.isEmpty == false ? .textContent(round.leadingText!) : nil,
-                        toolCalls: try round.toolCalls.map { toolCall in
-                            .init(
-                                id: toolCall.id,
-                                function: .init(
-                                    arguments: try ToolExecutionOutputEncoder.string(from: toolCall.arguments),
-                                    name: toolCall.toolName
-                                )
-                            )
-                        }
-                    )
-                )
-            )
-            for (toolCall, toolResult) in zip(round.toolCalls, round.toolResults) {
-                messages.append(try toolResultMessage(for: toolCall, result: toolResult))
-            }
-        }
-
-        let errorDetails = [
-            "providerKind": snapshot.kind.rawValue,
-            "connectionType": snapshot.connectionType.rawValue
-        ]
-        let result = try await fetchChatResult(
-            request: request,
-            messages: messages,
-            logger: logger
-        )
-        let providerEvents = try await providerStepResults(
-            from: result,
-            request: request,
-            errorDetails: errorDetails,
-            logger: logger
-        )
-        let builder = LlmResponseEventStreamBuilder(
-            dateProvider: dateProvider,
-            uuidProvider: uuidProvider,
-            nextSequence: nextSequence,
-            providerStepProvider: { _, _ in providerEvents },
-            errorPayloadProvider: { error in
-                LlmCapabilityAppErrorMapper.realtimePayload(for: error, fallbackDetails: errorDetails)
-            }
-        )
-        return builder.streamResponseEvents(request: request, promptEnvelope: promptEnvelope)
-    }
-
     func performListModels(_ request: LlmModelListRequest) async throws -> [LlmModel] {
         try Task.checkCancellation()
 
@@ -166,11 +93,9 @@ extension OpenAICompatibleLlmCapability {
         return try await listModels(for: kind)
     }
 
-    func performCreateResponseEvents(_ request: LlmInferenceRequest) async throws -> AsyncStream<InferenceEvent> {
+    func performCreateResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
         try Task.checkCancellation()
-        guard let promptEnvelope = request.promptEnvelope else {
-            throw ProviderError.operationFailed("Prompt envelope missing")
-        }
+        let promptEnvelope = request.promptEnvelope
         let supportSnapshot = modelSupportCache[request.modelID] ?? .unknown
         let imageAttachmentCount = request.history.reduce(0) { partialResult, message in
             partialResult + message.attachmentIDs.count
@@ -184,10 +109,12 @@ extension OpenAICompatibleLlmCapability {
         if imageAttachmentCount > 0 {
             startMetadata["imageAttachmentCount"] = Logger.MetadataValue.stringConvertible(imageAttachmentCount)
         }
-        startMetadata["systemPromptCount"] = Logger.MetadataValue.stringConvertible(promptEnvelope.systemPrompts.count)
-        startMetadata["historyCount"] = Logger.MetadataValue.stringConvertible(promptEnvelope.history.count)
-        if let numKeep = promptEnvelope.numKeepTokens {
-            startMetadata["numKeepTokens"] = Logger.MetadataValue.stringConvertible(numKeep)
+        if let promptEnvelope {
+            startMetadata["systemPromptCount"] = Logger.MetadataValue.stringConvertible(promptEnvelope.systemPrompts.count)
+            startMetadata["historyCount"] = Logger.MetadataValue.stringConvertible(promptEnvelope.history.count)
+            if let numKeep = promptEnvelope.numKeepTokens {
+                startMetadata["numKeepTokens"] = Logger.MetadataValue.stringConvertible(numKeep)
+            }
         }
         logger.info(
             "Starting completion",
@@ -198,6 +125,11 @@ extension OpenAICompatibleLlmCapability {
             ).metadata(startMetadata)
         )
 
+        let snapshot = snapshot
+        let dateProvider = dateProvider
+        let uuidProvider = uuidProvider
+        let promptBuilder = promptBuilder
+        let logger = logger
         let errorDetails = [
             "providerKind": snapshot.kind.rawValue,
             "connectionType": snapshot.connectionType.rawValue
@@ -205,112 +137,99 @@ extension OpenAICompatibleLlmCapability {
         let nextSequence: @Sendable (UUID) async -> Int = { [self] conversationID in
             await self.nextSequence(for: conversationID)
         }
-        let providerStepProvider: LlmResponseEventStreamBuilder.ProviderStepProvider = { request, promptEnvelope in
-            let result = try await self.fetchChatResult(
-                request: request,
-                promptEnvelope: promptEnvelope,
-                promptBuilder: self.promptBuilder,
-                logger: self.logger
-            )
-            return try await self.providerStepResults(
-                from: result,
-                request: request,
-                errorDetails: errorDetails,
-                logger: self.logger
-            )
-        }
-        let streamErrorPayloadProvider: LlmResponseEventStreamBuilder.ErrorPayloadProvider = { error in
-            LlmCapabilityAppErrorMapper.realtimePayload(for: error, fallbackDetails: errorDetails)
-        }
-        let stream = AsyncStream<InferenceEvent> { continuation in
-            let startSignal = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
-            let task = Task<Void, Never> {
-                var iterator = startSignal.stream.makeAsyncIterator()
-                guard await iterator.next() != nil else {
-                    return
-                }
-                try? Task.checkCancellation()
 
-                let builder = LlmResponseEventStreamBuilder(
-                    dateProvider: self.dateProvider,
-                    uuidProvider: self.uuidProvider,
-                    nextSequence: nextSequence,
-                    providerStepProvider: providerStepProvider,
-                    errorPayloadProvider: streamErrorPayloadProvider
+        let task = Task<LlmResponseResult, Never> { () async -> LlmResponseResult in
+            let errorPayloadProvider: LlmResponseResultCollector.ErrorPayloadProvider = { message in
+                RealtimeErrorPayload(message: message, details: errorDetails)
+            }
+
+            guard let promptEnvelope else {
+                let failure = ConversationResponseFailedEvent(
+                    conversationID: request.conversationID,
+                    responseID: request.responseID,
+                    error: errorPayloadProvider("Prompt envelope missing"),
+                    updatedAt: dateProvider()
                 )
-                let built = builder.streamResponseEvents(
+                return .failed(failure)
+            }
+
+            let responseTextProvider: LlmResponseEventStreamBuilder.ResponseTextProvider = { request, promptEnvelope in
+                let text = try await self.makeCompletionText(
                     request: request,
-                    promptEnvelope: promptEnvelope
+                    promptEnvelope: promptEnvelope,
+                    promptBuilder: promptBuilder,
+                    logger: logger
                 )
-                for await event in built {
-                    continuation.yield(event)
-                }
-                continuation.finish()
-                self.clearEventTask(for: request.responseID)
+                return LlmResponseEventStreamBuilder.ResponsePayload(text: text)
             }
 
-            continuation.onTermination = { _ in
-                startSignal.continuation.finish()
-                task.cancel()
-                Task<Void, Never> {
-                    await self.clearEventTask(for: request.responseID)
-                }
+            let streamErrorPayloadProvider: LlmResponseEventStreamBuilder.ErrorPayloadProvider = { error in
+                LlmImageInputAppErrorMapper.realtimePayload(for: error, fallbackDetails: errorDetails)
             }
 
-            Task<Void, Never> {
-                let registration = await self.registerEventTask(task, for: request.responseID)
-                switch registration {
-                case .started:
-                    startSignal.continuation.yield(())
-                    startSignal.continuation.finish()
-                case .cancelledBeforeStart:
-                    startSignal.continuation.finish()
-                    task.cancel()
-                    continuation.yield(
-                        .cancelled(
-                            ConversationResponseCancelledEvent(
-                                conversationID: request.conversationID,
-                                responseID: request.responseID,
-                                updatedAt: self.dateProvider()
-                            )
-                        )
-                    )
-                    continuation.finish()
-                case .duplicateInFlight:
-                    startSignal.continuation.finish()
-                    task.cancel()
-                    let payload = RealtimeErrorPayload(
-                        message: AppError.from(
-                            ProviderError.operationFailed("Response already in flight for \(request.responseID)")
-                        ).userFacingMessage,
-                        details: [
-                            "providerKind": self.snapshot.kind.rawValue,
-                            "connectionType": self.snapshot.connectionType.rawValue
-                        ]
-                    )
-                    continuation.yield(
-                        .failed(
-                            ConversationResponseFailedEvent(
-                                conversationID: request.conversationID,
-                                responseID: request.responseID,
-                                error: payload,
-                                updatedAt: self.dateProvider()
-                            )
-                        )
-                    )
-                    continuation.finish()
-                }
-            }
+            let builder = LlmResponseEventStreamBuilder(
+                dateProvider: dateProvider,
+                uuidProvider: uuidProvider,
+                nextSequence: nextSequence,
+                responseTextProvider: responseTextProvider,
+                errorPayloadProvider: streamErrorPayloadProvider
+            )
+            let events = builder.streamResponseEvents(
+                request: request,
+                promptEnvelope: promptEnvelope
+            )
+            let collector = LlmResponseResultCollector(
+                dateProvider: dateProvider,
+                errorPayloadProvider: errorPayloadProvider
+            )
+            return await collector.collectResponse(from: events, request: request)
         }
-        return stream
+
+        responseTasks[request.responseID] = task
+        let result = await task.value
+        responseTasks.removeValue(forKey: request.responseID)
+
+        switch result {
+        case .completed:
+            return result
+
+        case .cancelled:
+            let cancelled = ConversationResponseCancelledEvent(
+                conversationID: request.conversationID,
+                responseID: request.responseID,
+                updatedAt: dateProvider()
+            )
+            logger.info(
+                "Completion cancelled",
+                metadata: LogMetadataContext(
+                    snapshot: snapshot,
+                    conversationID: request.conversationID,
+                    responseID: request.responseID
+                ).metadata()
+            )
+            return .cancelled(cancelled)
+
+        case let .failed(payload):
+            logger.error(
+                "Completion failed",
+                metadata: LogMetadataContext(
+                    snapshot: snapshot,
+                    conversationID: request.conversationID,
+                    responseID: request.responseID
+                ).metadata([
+                    "error": .string(payload.error.message)
+                ])
+            )
+            return .failed(payload)
+        }
     }
 
-    func fetchChatResult(
+    func makeCompletionText(
         request: LlmInferenceRequest,
         promptEnvelope: PromptEnvelope,
         promptBuilder: OpenAIPromptBuilder,
         logger: Logger
-    ) async throws -> ChatResult {
+    ) async throws -> String {
         try Task.checkCancellation()
         let requestContext = LogMetadataContext(
             snapshot: snapshot,
@@ -336,19 +255,6 @@ extension OpenAICompatibleLlmCapability {
             envelope: promptEnvelope,
             imageDataURLsByAttachmentID: imageDataURLsByAttachmentID
         )
-        return try await fetchChatResult(
-            request: request,
-            messages: messages,
-            logger: logger
-        )
-    }
-
-    func fetchChatResult(
-        request: LlmInferenceRequest,
-        messages: [ChatQuery.ChatCompletionMessageParam],
-        logger: Logger
-    ) async throws -> ChatResult {
-        try Task.checkCancellation()
         guard messages.isEmpty == false else {
             throw ProviderError.operationFailed("Empty chat payload")
         }
@@ -360,7 +266,6 @@ extension OpenAICompatibleLlmCapability {
         let query = makeChatQuery(
             kind: kind,
             request: request,
-            supportSnapshot: modelSupportCache[request.modelID] ?? .unknown,
             messages: messages,
             maxOutputTokens: maxOutputTokens,
             temperature: temperature
@@ -405,36 +310,7 @@ extension OpenAICompatibleLlmCapability {
             throw ProviderError.operationFailed(message)
         }
 
-        return result
-    }
-
-    func toolCalls(from result: ChatResult) throws -> [ProviderToolCallPayload] {
-        guard let toolCalls = result.choices.first?.message.toolCalls else {
-            return []
-        }
-
-        return try toolCalls.map { toolCall in
-            ProviderToolCallPayload(
-                id: toolCall.id,
-                toolName: toolCall.function.name,
-                arguments: try ProviderToolCallParser.decodeArguments(
-                    toolCall.function.arguments,
-                    provider: "openai_compatible",
-                    toolName: toolCall.function.name,
-                    toolCallID: toolCall.id
-                )
-            )
-        }
-    }
-
-    func providerStepResults(
-        from result: ChatResult,
-        request: LlmInferenceRequest,
-        errorDetails: [String: String],
-        logger: Logger
-    ) async throws -> AsyncStream<LlmResponseEventStreamBuilder.ProviderStepResult> {
         let answer = result.choices.first?.message.content?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let parsedToolCalls = try toolCalls(from: result)
 
         logger.info(
             "Completion finished",
@@ -443,32 +319,14 @@ extension OpenAICompatibleLlmCapability {
                 conversationID: request.conversationID,
                 responseID: request.responseID
             ).metadata([
-                "tokenCount": Logger.MetadataValue.stringConvertible(result.usage?.totalTokens ?? 0),
-                "toolCallCount": Logger.MetadataValue.stringConvertible(parsedToolCalls.count)
+                "tokenCount": Logger.MetadataValue.stringConvertible(result.usage?.totalTokens ?? 0)
             ])
         )
-
-        if parsedToolCalls.isEmpty == false {
-            return ProviderToolCallEventBridge.stream(
-                leadingText: answer,
-                toolCalls: parsedToolCalls,
-                uuidProvider: uuidProvider,
-                failurePayload: ProviderToolCallEventBridge.unavailableFailurePayload(
-                    provider: "openai_compatible",
-                    toolCalls: parsedToolCalls,
-                    fallbackDetails: errorDetails
-                )
-            )
-        }
 
         guard answer.isEmpty == false else {
             throw ProviderError.operationFailed("Assistant returned empty content. Try increasing Max Response Tokens in Settings.")
         }
-
-        return AsyncStream { continuation in
-            continuation.yield(.completed(.init(text: answer)))
-            continuation.finish()
-        }
+        return answer
     }
 
     private func imageDataURLsByAttachmentID(
@@ -551,26 +409,11 @@ extension OpenAICompatibleLlmCapability {
     }
 
     func cancel(taskFor responseID: UUID) async {
-        if let eventTask = responseEventTasks[responseID] {
-            eventTask.cancel()
+        if let task = responseTasks[responseID] {
+            task.cancel()
         } else {
             pendingCancellations.insert(responseID)
         }
-    }
-
-    private func registerEventTask(_ task: Task<Void, Never>, for responseID: UUID) async -> EventTaskRegistration {
-        if pendingCancellations.remove(responseID) != nil {
-            return .cancelledBeforeStart
-        }
-        if responseEventTasks[responseID] != nil {
-            return .duplicateInFlight
-        }
-        responseEventTasks[responseID] = task
-        return .started
-    }
-
-    func clearEventTask(for responseID: UUID) {
-        responseEventTasks.removeValue(forKey: responseID)
     }
 
     func nextSequence(for conversationID: UUID) -> Int {
