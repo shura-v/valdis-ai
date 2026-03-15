@@ -3,12 +3,8 @@ import XCTest
 
 final class ClientToolExecutionBrokerTests: XCTestCase {
     func testExecuteFailsWhenClientNeverReturnsResult() async {
-        let cancelRecorder = ToolExecuteCancelRecorder()
         let broker = ClientToolExecutionBroker(
             sendRequest: { _, _ in },
-            sendCancel: { _, event in
-                await cancelRecorder.record(event)
-            },
             transportTimeoutGrace: .zero
         )
 
@@ -36,21 +32,14 @@ final class ClientToolExecutionBrokerTests: XCTestCase {
             return XCTFail("Expected failure outcome")
         }
         XCTAssertEqual(error.code, .inference(.toolExecutionTimedOut))
-
-        let cancelEvent = try? await waitForCancel(on: cancelRecorder)
-        XCTAssertEqual(cancelEvent?.response_id, responseID)
     }
 
     func testExecuteTimesOutWhileRequestDispatchIsStillSuspended() async {
-        let cancelRecorder = ToolExecuteCancelRecorder()
         let sendStarted = ExecutionFlag()
         let broker = ClientToolExecutionBroker(
             sendRequest: { _, _ in
                 await sendStarted.set()
                 try await Task.sleep(for: .seconds(10))
-            },
-            sendCancel: { _, event in
-                await cancelRecorder.record(event)
             },
             transportTimeoutGrace: .zero
         )
@@ -81,9 +70,6 @@ final class ClientToolExecutionBrokerTests: XCTestCase {
         XCTAssertEqual(error.code, .inference(.toolExecutionTimedOut))
         let didStartSend = await sendStarted.value()
         XCTAssertTrue(didStartSend)
-
-        let cancelEvent = try? await waitForCancel(on: cancelRecorder)
-        XCTAssertEqual(cancelEvent?.response_id, responseID)
     }
 
     func testHandleResultRejectsMismatchedToolMetadata() async {
@@ -189,13 +175,9 @@ final class ClientToolExecutionBrokerTests: XCTestCase {
 
     func testExecuteCancelsPendingRequestWhenWaitingTaskIsCancelled() async throws {
         let recorder = ToolExecuteRequestRecorder()
-        let cancelRecorder = ToolExecuteCancelRecorder()
         let broker = ClientToolExecutionBroker(
             sendRequest: { _, event in
                 await recorder.record(event)
-            },
-            sendCancel: { _, event in
-                await cancelRecorder.record(event)
             },
             transportTimeoutGrace: .seconds(1)
         )
@@ -222,10 +204,6 @@ final class ClientToolExecutionBrokerTests: XCTestCase {
         } catch {
             XCTFail("Expected CancellationError, got \(error)")
         }
-
-        let cancelEvent = try await waitForCancel(on: cancelRecorder)
-        XCTAssertEqual(cancelEvent.request_id, request.request_id)
-        XCTAssertEqual(cancelEvent.response_id, request.response_id)
 
         await broker.handleResult(
             clientId: clientId,
@@ -333,14 +311,10 @@ final class ClientToolExecutionBrokerTests: XCTestCase {
 
     func testSkipPendingFinishesExecutionWithNeutralResultWithoutRequestScopedCancel() async throws {
         let recorder = ToolExecuteRequestRecorder()
-        let cancelRecorder = ToolExecuteCancelRecorder()
         let responseID = UUID()
         let broker = ClientToolExecutionBroker(
             sendRequest: { _, event in
                 await recorder.record(event)
-            },
-            sendCancel: { _, event in
-                await cancelRecorder.record(event)
             }
         )
 
@@ -367,8 +341,6 @@ final class ClientToolExecutionBrokerTests: XCTestCase {
         XCTAssertEqual(result.toolCallID, request.tool_call_id)
         XCTAssertEqual(result.toolName, CurrentDateTimeTool.name)
         XCTAssertEqual(result.output, .string(""))
-        let cancelEvent = await cancelRecorder.firstEvent()
-        XCTAssertNil(cancelEvent)
     }
 }
 
@@ -396,18 +368,6 @@ private actor ToolExecuteRequestRecorder {
     }
 }
 
-private actor ToolExecuteCancelRecorder {
-    private var events: [ToolExecuteCancelEvent] = []
-
-    func record(_ event: ToolExecuteCancelEvent) {
-        events.append(event)
-    }
-
-    func firstEvent() -> ToolExecuteCancelEvent? {
-        events.first
-    }
-}
-
 private actor ExecutionFlag {
     private var started = false
 
@@ -432,18 +392,4 @@ private func waitForRequest(
         try await Task.sleep(for: .milliseconds(10))
     }
     throw XCTSkip("Timed out waiting for tool execute request")
-}
-
-private func waitForCancel(
-    on recorder: ToolExecuteCancelRecorder,
-    timeout seconds: Double = 1
-) async throws -> ToolExecuteCancelEvent {
-    let deadline = Date().addingTimeInterval(seconds)
-    while Date() < deadline {
-        if let event = await recorder.firstEvent() {
-            return event
-        }
-        try await Task.sleep(for: .milliseconds(10))
-    }
-    throw XCTSkip("Timed out waiting for tool execute cancel")
 }

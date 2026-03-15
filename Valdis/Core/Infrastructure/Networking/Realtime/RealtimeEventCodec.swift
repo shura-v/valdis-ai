@@ -109,7 +109,6 @@ enum RealtimeEventCodec {
         case .providerModelLifecycle: return try ProviderModelLifecycleEvent.fromJSON(payloadData)
         case .realtimeReady: return try RealtimeReadyEvent.fromJSON(payloadData)
         case .toolExecuteRequest: return try ToolExecuteRequestEvent.fromJSON(payloadData)
-        case .toolExecuteCancel: return try ToolExecuteCancelEvent.fromJSON(payloadData)
         }
     }
 

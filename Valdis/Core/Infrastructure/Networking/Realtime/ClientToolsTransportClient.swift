@@ -38,10 +38,6 @@ struct ClientToolsTransportClient: Sendable {
         _ request: ToolExecuteRequestEvent,
         _ context: ClientToolExecutionTransportContext
     ) async throws -> Void
-    var cancelExecution: @Sendable (
-        _ request: ToolExecuteRequestEvent,
-        _ context: ClientToolExecutionTransportContext
-    ) async throws -> Void
 }
 
 extension ClientToolsTransportClient {
@@ -135,17 +131,6 @@ extension ClientToolsTransportClient {
             }
 
             let envelope = try RealtimeEventEnvelope(resultEvent)
-            try await context.send(id: request.request_id, envelope: envelope)
-        },
-        cancelExecution: { request, context in
-            let event = ToolExecuteCancelEvent(
-                request_id: request.request_id,
-                conversation_id: request.conversation_id,
-                response_id: request.response_id,
-                tool_call_id: request.tool_call_id,
-                tool_name: request.tool_name
-            )
-            let envelope = try RealtimeEventEnvelope(event)
             try await context.send(id: request.request_id, envelope: envelope)
         }
     )

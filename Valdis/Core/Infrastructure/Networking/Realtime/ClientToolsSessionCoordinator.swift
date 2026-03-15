@@ -220,7 +220,22 @@ actor ClientToolsSessionCoordinator {
         context: ClientToolExecutionTransportContext
     ) async {
         do {
-            try await transportClient.cancelExecution(
+            try await transportClient.sendExecutionResult(
+                .failure(
+                    AppError(
+                        code: .inference(.toolExecutionUnavailable),
+                        context: .realtimeWebSocket,
+                        details: AppErrorDetails([
+                            "request_id": request.request_id.uuidString,
+                            "conversation_id": request.conversation_id.uuidString,
+                            "response_id": request.response_id.uuidString,
+                            "tool_call_id": request.tool_call_id.uuidString,
+                            "tool_name": request.tool_name,
+                            "reason": "tool_not_advertised"
+                        ]),
+                        underlying: nil
+                    )
+                ),
                 request,
                 context
             )

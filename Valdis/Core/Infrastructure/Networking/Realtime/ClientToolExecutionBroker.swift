@@ -3,12 +3,10 @@ import Logging
 
 actor ClientToolExecutionBroker {
     typealias SendRequest = @Sendable (_ clientId: UUID, _ event: ToolExecuteRequestEvent) async throws -> Void
-    typealias SendCancel = @Sendable (_ clientId: UUID, _ event: ToolExecuteCancelEvent) async throws -> Void
 
     private struct PendingExecution: Sendable {
         let clientId: UUID
         let continuation: AsyncStream<PendingSignal>.Continuation
-        let conversationID: UUID
         let responseID: UUID
         let request: ToolExecutionRequest
         let expectedToolCallID: UUID
@@ -21,7 +19,6 @@ actor ClientToolExecutionBroker {
     }
 
     private let sendRequest: SendRequest
-    private let sendCancel: SendCancel
     private let transportTimeoutGrace: Duration
     private let logger: Logger
     private var pendingByRequestID: [UUID: PendingExecution] = [:]
@@ -29,12 +26,10 @@ actor ClientToolExecutionBroker {
 
     init(
         sendRequest: @escaping SendRequest,
-        sendCancel: @escaping SendCancel = { _, _ in },
         transportTimeoutGrace: Duration = .seconds(1),
         logger: Logger = Logger(label: "Realtime.ClientToolExecutionBroker")
     ) {
         self.sendRequest = sendRequest
-        self.sendCancel = sendCancel
         self.transportTimeoutGrace = transportTimeoutGrace
         self.logger = logger
     }
@@ -53,7 +48,6 @@ actor ClientToolExecutionBroker {
         pendingByRequestID[requestID] = PendingExecution(
             clientId: clientId,
             continuation: streamPair.continuation,
-            conversationID: conversationID,
             responseID: responseID,
             request: request,
             expectedToolCallID: request.toolCallID,
@@ -82,7 +76,7 @@ actor ClientToolExecutionBroker {
                 } catch {
                     return
                 }
-                let didFinish = await self.finishPending(
+                _ = await self.finishPending(
                     requestID: requestID,
                     with: .outcome(
                         .failure(
@@ -101,16 +95,6 @@ actor ClientToolExecutionBroker {
                         )
                     )
                 )
-                if didFinish {
-                    await self.sendRemoteCancel(
-                        requestID: requestID,
-                        clientId: clientId,
-                        conversationID: conversationID,
-                        responseID: responseID,
-                        toolCallID: request.toolCallID,
-                        toolName: request.toolName
-                    )
-                }
             }
             let sendTask = Task<Void, Never> { [weak self] in
                 do {
@@ -273,11 +257,7 @@ actor ClientToolExecutionBroker {
     func cancelPending(responseID: UUID) async {
         let requestIDs = Array(requestIDsByResponseID[responseID] ?? [])
         for requestID in requestIDs {
-            await finishPendingRequest(
-                requestID: requestID,
-                propagateRemoteCancel: true,
-                signal: .cancelled
-            )
+            await finishPendingRequest(requestID: requestID, signal: .cancelled)
         }
     }
 
@@ -289,7 +269,6 @@ actor ClientToolExecutionBroker {
             }
             await finishPendingRequest(
                 requestID: requestID,
-                propagateRemoteCancel: false,
                 signal: .outcome(Self.neutralOutcome(for: pending.request))
             )
         }
@@ -304,26 +283,6 @@ actor ClientToolExecutionBroker {
     }
 
     func cancelPending(requestID: UUID) {
-        finishPending(requestID: requestID, with: .cancelled)
-    }
-
-    func cancelPending(clientId: UUID, requestID: UUID) {
-        guard let pending = pendingByRequestID[requestID] else {
-            return
-        }
-
-        guard pending.clientId == clientId else {
-            logger.warning(
-                "Ignoring tool execution cancel for mismatched client",
-                metadata: [
-                    "requestId": .string(requestID.uuidString),
-                    "expectedClientId": .string(pending.clientId.uuidString),
-                    "actualClientId": .string(clientId.uuidString)
-                ]
-            )
-            return
-        }
-
         finishPending(requestID: requestID, with: .cancelled)
     }
 
@@ -346,7 +305,6 @@ actor ClientToolExecutionBroker {
 
     private func finishPendingRequest(
         requestID: UUID,
-        propagateRemoteCancel: Bool,
         signal: PendingSignal?
     ) async {
         guard let pending = pendingByRequestID.removeValue(forKey: requestID) else {
@@ -355,16 +313,6 @@ actor ClientToolExecutionBroker {
         requestIDsByResponseID[pending.responseID]?.remove(requestID)
         if requestIDsByResponseID[pending.responseID]?.isEmpty == true {
             requestIDsByResponseID[pending.responseID] = nil
-        }
-        if propagateRemoteCancel {
-            await sendRemoteCancel(
-                requestID: requestID,
-                clientId: pending.clientId,
-                conversationID: pending.conversationID,
-                responseID: pending.responseID,
-                toolCallID: pending.expectedToolCallID,
-                toolName: pending.expectedToolName
-            )
         }
         if let signal {
             pending.continuation.yield(signal)
@@ -465,40 +413,6 @@ actor ClientToolExecutionBroker {
                     description: payload.message
                 )
             )
-    }
-
-    private func sendRemoteCancel(
-        requestID: UUID,
-        clientId: UUID,
-        conversationID: UUID,
-        responseID: UUID,
-        toolCallID: UUID,
-        toolName: String
-    ) async {
-        do {
-            try await sendCancel(
-                clientId,
-                ToolExecuteCancelEvent(
-                    request_id: requestID,
-                    conversation_id: conversationID,
-                    response_id: responseID,
-                    tool_call_id: toolCallID,
-                    tool_name: toolName
-                )
-            )
-        } catch {
-            logger.warning(
-                "Failed to send tool execution cancel",
-                metadata: [
-                    "clientId": .string(clientId.uuidString),
-                    "requestId": .string(requestID.uuidString),
-                    "responseId": .string(responseID.uuidString),
-                    "toolCallId": .string(toolCallID.uuidString),
-                    "toolName": .string(toolName),
-                    "error": .string(String(describing: error))
-                ]
-            )
-        }
     }
 
     private func appError(
