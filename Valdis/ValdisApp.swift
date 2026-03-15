@@ -33,6 +33,13 @@ private actor ClientToolsSessionCoordinatorRelay {
             context: ClientToolsTransportClient.live.executionContext(transport)
         )
     }
+
+    func handle(_ event: ConversationToolsSkipEvent) async {
+        guard let coordinator else {
+            return
+        }
+        await coordinator.handleConversationToolsSkip(event)
+    }
 }
 
 struct RealValdisApp: App {
@@ -97,7 +104,7 @@ struct RealValdisApp: App {
         }
 
         do {
-            let schema = Schema(versionedSchema: AppSchemaV3.self)
+            let schema = Schema(versionedSchema: AppSchemaV5.self)
             let container = try ModelContainer(
                 for: schema,
                 migrationPlan: AppMigrationPlan.self
@@ -200,6 +207,9 @@ struct RealValdisApp: App {
                 storageSelections: storageClient.selections,
                 toolExecuteRequestHandler: { request, transport in
                     await clientToolsCoordinatorRelay.handle(request, transport: transport)
+                },
+                conversationToolsSkipHandler: { event in
+                    await clientToolsCoordinatorRelay.handle(event)
                 }
             )
             self.capabilitySessions = capabilitySessions
@@ -257,14 +267,14 @@ struct RealValdisApp: App {
                         metadata: ["clientId": .string(clientId.uuidString)]
                     )
                 },
-                sendCancel: { clientId, event in
+                sendAbort: { clientId, event in
                     guard let socket = await socketStore.socket(for: clientId) else {
                         throw AppError(
                             code: .realtime(.socketNotConnected),
                             context: .realtimeWebSocket,
                             details: AppErrorDetails([
                                 "client_id": clientId.uuidString,
-                                "operation": "tool_execute_cancel"
+                                "operation": "tool_execute_abort"
                             ]),
                             underlying: nil
                         )
@@ -728,12 +738,6 @@ struct RealValdisApp: App {
             for x in attachments { context.delete(x) }
             for x in try context.fetch(FetchDescriptor<Conversation>()) { context.delete(x) }
             for x in try context.fetch(FetchDescriptor<HistoryState>()) { context.delete(x) }
-            // Legacy cleanup guard for pre-backfill stores.
-            // Keep while TempConversation is still present in schema; remove with schema drop.
-            for x in try context.fetch(FetchDescriptor<TempConversation>()) { context.delete(x) }
-            // Legacy cleanup guard for pre-backfill stores.
-            // Keep while AppSchemaV3.TempMessage is still present in schema; remove with schema drop.
-            for x in try context.fetch(FetchDescriptor<AppSchemaV3.TempMessage>()) { context.delete(x) }
             try context.save()
         } catch {
             assertionFailure("--reset-history failed: \(error)")
@@ -786,7 +790,7 @@ private struct AppleDefaultSummarizer: LlmSummarizer {
             history: promptEnvelope.history,
             dropLastHistoryEntry: true
         ) else {
-            throw ProviderError.operationFailed("Failed to build transcript for default summary")
+            throw AppError.llmOperationFailed("Failed to build transcript for default summary")
         }
         return try await AppleSummarizer.defaultSummarize(
             transcript: transcript,

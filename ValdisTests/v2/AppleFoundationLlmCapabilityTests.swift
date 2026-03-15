@@ -29,10 +29,11 @@ final class AppleFoundationLlmCapabilityTests: XCTestCase {
             do {
                 _ = try await capability.listModels(request)
                 XCTFail("Expected capabilityUnavailable when availability is \(reason)")
-            } catch let error as ProviderError {
+            } catch let error as AppError {
+                XCTAssertEqual(error.code, .provider(.capabilityUnavailable))
                 XCTAssertEqual(
-                    error,
-                    .capabilityUnavailable(ProviderDefaults.LLM.Apple.unavailableErrorMessage)
+                    error.details?.entries["provider_reason"],
+                    ProviderDefaults.LLM.Apple.unavailableErrorMessage
                 )
             } catch {
                 XCTFail("Unexpected error: \(error)")
@@ -344,7 +345,6 @@ final class AppleFoundationLlmCapabilityTests: XCTestCase {
         )
 
         XCTAssertEqual(payload.message, "Unsupported locale")
-        XCTAssertEqual(payload.details["error_type"], ConversationErrorType.unsupportedLanguage.rawValue)
         XCTAssertEqual(payload.details["app_error_code"], AppError.from(GenerationError.unsupportedLanguage).code.stableCode)
     }
 
@@ -374,7 +374,6 @@ final class AppleFoundationLlmCapabilityTests: XCTestCase {
             ]
         )
 
-        XCTAssertEqual(payload.details["error_type"], ConversationErrorType(from: LlmOverflowError.contextWindowExceeded).rawValue)
         XCTAssertEqual(payload.details["app_error_code"], AppError.from(LlmOverflowError.contextWindowExceeded).code.stableCode)
     }
 

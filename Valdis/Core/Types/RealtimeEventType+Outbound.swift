@@ -64,14 +64,21 @@ struct ToolExecuteRequestEvent: RealtimeEvent {
     }
 }
 
-struct ToolExecuteCancelEvent: RealtimeEvent {
-    static let eventType = RealtimeEventType.toolExecuteCancel
+struct ToolExecuteAbortEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.toolExecuteAbort
 
     let request_id: UUID
     let conversation_id: UUID
     let response_id: UUID
     let tool_call_id: UUID
     let tool_name: String
+}
+
+struct ConversationToolsSkipEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.conversationToolsSkip
+
+    let conversation_id: UUID
+    let response_id: UUID?
 }
 
 struct ConversationCreatedEvent: RealtimeEvent {

@@ -23,11 +23,12 @@ enum RealtimeEventType: String, Codable {
     case providerTagsRequest = "provider.tags.request"
     case conversationResponseCreate = "conversation.response.create"
     case conversationResponseCancel = "conversation.response.cancel"
+    case conversationToolsSkip = "conversation.tools.skip"
 
     // outbound (server → client)
     case error = "error"
     case toolExecuteRequest = "tool.execute.request"
-    case toolExecuteCancel = "tool.execute.cancel"
+    case toolExecuteAbort = "tool.execute.abort"
     case conversationTitleRegenerateFailed = "conversation.title.regenerate.failed"
 
     case conversationCreated = "conversation.created"

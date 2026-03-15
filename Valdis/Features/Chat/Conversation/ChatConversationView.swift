@@ -7,6 +7,7 @@ struct ChatConversationView: View {
     let messageAttachmentPreviewItemsByMessageID: [UUID: [AttachmentPreviewItem]]
     let bannerMessage: String?
     let errorMessage: String?
+    let conversationAppErrorCode: AppErrorCode?
     let conversationState: ConversationState
     let isAwaitingResponse: Bool
     let isSessionConnected: Bool
@@ -142,6 +143,7 @@ struct ChatConversationView: View {
 
             VStack {
                 ChatConversationStatusIndicator(
+                    conversationAppErrorCode: conversationAppErrorCode,
                     conversationState: conversationState,
                     isAwaitingResponse: isAwaitingResponse,
                     historyPhase: historyPhase,

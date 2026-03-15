@@ -25,8 +25,8 @@ extension ServerBackedMessageFacet {
             return .string("idle")
         case .streaming:
             return .string("streaming")
-        case let .error(message):
-            return .string("error:\(message)")
+        case .error:
+            return .string("error")
         }
     }
 }

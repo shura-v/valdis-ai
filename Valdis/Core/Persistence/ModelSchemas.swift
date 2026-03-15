@@ -104,12 +104,13 @@ enum AppSchemaV2: VersionedSchema {
 
         init() {}
     }
+
 }
 
 enum AppSchemaV3: VersionedSchema {
     static let versionIdentifier = Schema.Version(3, 0, 0)
     static let models: [any PersistentModel.Type] = [
-        Conversation.self,
+        AppSchemaV3.Conversation.self,
         Message.self,
         Attachment.self,
         ProviderInstance.self,
@@ -117,10 +118,122 @@ enum AppSchemaV3: VersionedSchema {
         LastInstance.self,
         LastResource.self,
         InstallableResource.self,
-        TempConversation.self,
+        AppSchemaV3.TempConversation.self,
         AppSchemaV3.TempMessage.self,
         HistoryState.self,
     ]
+
+    @Model final class Conversation {
+        var id: UUID = IdGenerator.null
+        var title: String? = nil
+        var createdAt: Date = Date()
+        var metadataJSON: Data = Data()
+        var lastActivityAt: Date = Date()
+        var lastErrorMessage: String = ""
+        var isSoftDeleted: Bool = false
+        var stateRaw: String = ConversationStateCase.idle.rawValue
+        var stateErrorTypeRaw: String = ""
+
+        var state: ConversationState {
+            get {
+                switch ConversationStateCase(rawValue: stateRaw) {
+                case .idle:
+                    return .idle
+                case .streaming:
+                    return .streaming
+                case .error:
+                    return .error
+                case nil:
+                    if stateRaw == "sending" { return .idle }
+                    return .idle
+                }
+            }
+            set {
+                switch newValue {
+                case .idle:
+                    stateRaw = ConversationStateCase.idle.rawValue
+                    stateErrorTypeRaw = ""
+                case .streaming:
+                    stateRaw = ConversationStateCase.streaming.rawValue
+                    stateErrorTypeRaw = ""
+                case .error:
+                    stateRaw = ConversationStateCase.error.rawValue
+                    stateErrorTypeRaw = ""
+                }
+            }
+        }
+
+        init(
+            id: UUID = UUID(),
+            title: String? = nil,
+            createdAt: Date = Date(),
+            lastActivityAt: Date = Date(),
+            lastErrorMessage: String = "",
+            state: ConversationState = .idle,
+            isSoftDeleted: Bool = false
+        ) {
+            self.id = id
+            self.title = title
+            self.createdAt = createdAt
+            self.lastActivityAt = lastActivityAt
+            self.lastErrorMessage = lastErrorMessage
+            self.state = state
+            self.isSoftDeleted = isSoftDeleted
+        }
+    }
+
+    @Model final class TempConversation {
+        var id: UUID = IdGenerator.null
+        var title: String? = nil
+        var createdAt: Date = Date()
+        var lastActivityAt: Date = Date()
+        var stateRaw: String = ConversationStateCase.idle.rawValue
+        var stateErrorTypeRaw: String = ""
+        var metadataJSON: Data = Data()
+
+        var state: ConversationState {
+            get {
+                switch ConversationStateCase(rawValue: stateRaw) {
+                case .idle:
+                    return .idle
+                case .streaming:
+                    return .streaming
+                case .error:
+                    return .error
+                case nil:
+                    if stateRaw == "sending" { return .idle }
+                    return .idle
+                }
+            }
+            set {
+                switch newValue {
+                case .idle:
+                    stateRaw = ConversationStateCase.idle.rawValue
+                    stateErrorTypeRaw = ""
+                case .streaming:
+                    stateRaw = ConversationStateCase.streaming.rawValue
+                    stateErrorTypeRaw = ""
+                case .error:
+                    stateRaw = ConversationStateCase.error.rawValue
+                    stateErrorTypeRaw = ""
+                }
+            }
+        }
+
+        init(
+            id: UUID = UUID(),
+            title: String? = nil,
+            createdAt: Date = Date(),
+            lastActivityAt: Date = Date(),
+            state: ConversationState = .idle
+        ) {
+            self.id = id
+            self.title = title
+            self.createdAt = createdAt
+            self.lastActivityAt = lastActivityAt
+            self.state = state
+        }
+    }
 
     @Model final class TempMessage {
         var id: UUID = IdGenerator.null
@@ -137,9 +250,84 @@ enum AppSchemaV3: VersionedSchema {
     }
 }
 
+enum AppSchemaV4: VersionedSchema {
+    static let versionIdentifier = Schema.Version(4, 0, 0)
+    static let models: [any PersistentModel.Type] = [
+        AppSchemaV4.Conversation.self,
+        Message.self,
+        Attachment.self,
+        ProviderInstance.self,
+        RoleSelection.self,
+        LastInstance.self,
+        LastResource.self,
+        InstallableResource.self,
+        HistoryState.self,
+    ]
+
+    @Model final class Conversation {
+        var id: UUID = IdGenerator.null
+        var title: String? = nil
+        var createdAt: Date = Date()
+        var metadataJSON: Data = Data()
+        var lastActivityAt: Date = Date()
+        var lastErrorMessage: String = ""
+        var isSoftDeleted: Bool = false
+        var stateRaw: String = ConversationStateCase.idle.rawValue
+        var stateErrorTypeRaw: String = ""
+
+        init() {}
+    }
+}
+
+enum AppSchemaV5: VersionedSchema {
+    static let versionIdentifier = Schema.Version(5, 0, 0)
+    static let models: [any PersistentModel.Type] = [
+        Conversation.self,
+        Message.self,
+        Attachment.self,
+        ProviderInstance.self,
+        RoleSelection.self,
+        LastInstance.self,
+        LastResource.self,
+        InstallableResource.self,
+        HistoryState.self,
+    ]
+}
+
+func migratedAppErrorCodeRaw(from legacyStateErrorTypeRaw: String) -> String? {
+    switch legacyStateErrorTypeRaw.trimmingCharacters(in: .whitespacesAndNewlines) {
+    case "unfinished_response", "unfinishedResponse":
+        return AppErrorCode.inference(.streamEndedEarly).stableCode
+    case "cancelled":
+        return AppErrorCode.inference(.cancelled).stableCode
+    case "capability_unavailable":
+        return AppErrorCode.provider(.capabilityUnavailable).stableCode
+    case "unsupported_language", "unsupportedLanguage":
+        return AppErrorCode.inference(.unsupportedLanguage).stableCode
+    case "guardrail_violation", "guardrailViolation":
+        return AppErrorCode.inference(.guardrailViolation).stableCode
+    case "rate_limited", "rateLimited":
+        return AppErrorCode.inference(.rateLimited).stableCode
+    case "concurrent_requests", "concurrentRequests":
+        return AppErrorCode.inference(.concurrentRequests).stableCode
+    case "assets_unavailable", "assetsUnavailable":
+        return AppErrorCode.inference(.assetsUnavailable).stableCode
+    case "decoding_failure", "decodingFailure":
+        return AppErrorCode.inference(.decodingFailure).stableCode
+    case "refusal":
+        return AppErrorCode.inference(.refusal).stableCode
+    case "unsupported_guide", "unsupportedGuide":
+        return AppErrorCode.inference(.unsupportedGuide).stableCode
+    case "failed":
+        return AppErrorCode.unknown.stableCode
+    default:
+        return nil
+    }
+}
+
 enum AppMigrationPlan: SchemaMigrationPlan {
     static var schemas: [VersionedSchema.Type] {
-        [AppSchemaV1.self, AppSchemaV2.self, AppSchemaV3.self]
+        [AppSchemaV1.self, AppSchemaV2.self, AppSchemaV3.self, AppSchemaV4.self, AppSchemaV5.self]
     }
 
     static var stages: [MigrationStage] {
@@ -150,10 +338,10 @@ enum AppMigrationPlan: SchemaMigrationPlan {
                 toVersion: AppSchemaV3.self,
                 willMigrate: nil,
                 didMigrate: { context in
-                    let tempConversations = try context.fetch(FetchDescriptor<TempConversation>())
+                    let tempConversations = try context.fetch(FetchDescriptor<AppSchemaV3.TempConversation>())
                     for temp in tempConversations {
                         let conversationId = temp.id
-                        let durableFetch = FetchDescriptor<Conversation>(
+                        let durableFetch = FetchDescriptor<AppSchemaV3.Conversation>(
                             predicate: #Predicate { $0.id == conversationId }
                         )
                         if let durable = try context.fetch(durableFetch).first {
@@ -169,18 +357,20 @@ enum AppMigrationPlan: SchemaMigrationPlan {
                                 durable.lastActivityAt = temp.lastActivityAt
                             }
                             if durable.state == .idle {
-                                durable.state = temp.state
+                                durable.stateRaw = temp.stateRaw
+                                durable.stateErrorTypeRaw = temp.stateErrorTypeRaw
                             }
                         } else {
-                            context.insert(
-                                Conversation(
-                                    id: temp.id,
-                                    title: temp.title,
-                                    createdAt: temp.createdAt,
-                                    lastActivityAt: temp.lastActivityAt,
-                                    state: temp.state
-                                )
+                            let durable = AppSchemaV3.Conversation(
+                                id: temp.id,
+                                title: temp.title,
+                                createdAt: temp.createdAt,
+                                lastActivityAt: temp.lastActivityAt,
+                                state: .idle
                             )
+                            durable.stateRaw = temp.stateRaw
+                            durable.stateErrorTypeRaw = temp.stateErrorTypeRaw
+                            context.insert(durable)
                         }
                         context.delete(temp)
                     }
@@ -208,12 +398,12 @@ enum AppMigrationPlan: SchemaMigrationPlan {
                         }
 
                         let conversationID = temp.conversationId
-                        let conversationFetch = FetchDescriptor<Conversation>(
+                        let conversationFetch = FetchDescriptor<AppSchemaV3.Conversation>(
                             predicate: #Predicate { $0.id == conversationID }
                         )
                         if try context.fetch(conversationFetch).first == nil {
                             context.insert(
-                                Conversation(
+                                AppSchemaV3.Conversation(
                                     id: conversationID,
                                     title: nil,
                                     createdAt: temp.createdAt,
@@ -245,6 +435,27 @@ enum AppMigrationPlan: SchemaMigrationPlan {
                         context.insert(durable)
                         durableMessageIDs.insert(durable.id)
                         context.delete(temp)
+                    }
+
+                    if context.hasChanges {
+                        try context.save()
+                    }
+                }
+            ),
+            .lightweight(fromVersion: AppSchemaV3.self, toVersion: AppSchemaV4.self),
+            .custom(
+                fromVersion: AppSchemaV4.self,
+                toVersion: AppSchemaV5.self,
+                willMigrate: nil,
+                didMigrate: { context in
+                    let conversations = try context.fetch(FetchDescriptor<Conversation>())
+                    for conversation in conversations {
+                        guard conversation.lastAppErrorCodeRaw.isEmpty,
+                              let stableCode = migratedAppErrorCodeRaw(from: conversation.stateErrorTypeRaw)
+                        else {
+                            continue
+                        }
+                        conversation.lastAppErrorCodeRaw = stableCode
                     }
 
                     if context.hasChanges {

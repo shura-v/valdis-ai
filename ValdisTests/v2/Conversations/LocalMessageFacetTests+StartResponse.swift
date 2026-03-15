@@ -32,6 +32,61 @@ extension LocalMessageFacetTests {
         }
     }
 
+    func testStartResponseMapsCapabilityUnavailableAppErrorToSessionUnavailable() async throws {
+        let storage = try Valdis.Storage.makeInMemoryTestStorage()
+        let conversationRepo = storage.conversations
+        let messageRepo = storage.messages
+        let eventEmitter = TestEventEmitter()
+        let facet = LocalMessageFacet(
+            conversationRepo: conversationRepo,
+            messageRepo: messageRepo,
+            inferenceRunner: InferenceRunnerStub(),
+            eventEmitter: eventEmitter,
+            runtimeStore: ConversationRuntimeStore(),
+            dateProvider: DateProvider(now: { localFacetFixedDate }),
+            inferenceSessions: InferenceSessionsClient(
+                current: { _ in nil },
+                observeStream: { _, _ in AsyncStream { $0.finish() } },
+                withSession: { _, _ in
+                    throw AppError.llmCapabilityUnavailable("Apple Intelligence unavailable.")
+                },
+                cancelInference: { _ in }
+            ),
+            locationAuthorization: .testValue
+        )
+
+        let conversationID = UUID()
+        try await conversationRepo.upsert(
+            ConversationSnapshot(
+                id: conversationID,
+                title: "Chat",
+                createdAt: localFacetFixedDate,
+                lastActivityAt: localFacetFixedDate,
+                state: .idle
+            )
+        )
+
+        let request = LocalMessageRequest(
+            session: nil,
+            conversationID: conversationID,
+            items: [],
+            model: "apple.foundation",
+            params: nil,
+            source: .ui,
+            requestID: UUID(),
+            responseID: UUID()
+        )
+
+        do {
+            try await facet.startResponse(request)
+            XCTFail("Expected session unavailable")
+        } catch let error as LocalMessageFacetError {
+            XCTAssertEqual(error, .sessionUnavailable)
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
+    }
+
     func testStartResponseRunsInferenceAfterIngest() async throws {
         let storage = try Valdis.Storage.makeInMemoryTestStorage()
         let conversationRepo = storage.conversations

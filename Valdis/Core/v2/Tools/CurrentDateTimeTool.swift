@@ -52,6 +52,14 @@ enum CurrentDateTimeTool: ClientTool {
         }
     }
 
+    static func neutralResult(request: ToolExecutionRequest) -> ToolExecutionResult {
+        ToolExecutionResult(
+            toolCallID: request.toolCallID,
+            toolName: request.toolName,
+            output: .string("")
+        )
+    }
+
     static func classifyFailure(
         request _: ToolExecutionRequest,
         appError: AppError

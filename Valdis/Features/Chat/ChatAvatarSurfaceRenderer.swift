@@ -69,6 +69,8 @@ struct ChatAvatarSurfaceRenderer: View {
             errorMessage: audioStore.error,
             statusMessage: audioStore.microphoneStatusMessage,
             conversationState: currentConversationState,
+            conversationErrorMessage: currentConversationErrorMessage,
+            conversationAppErrorCode: currentConversationAppErrorCode,
             isAssistantSpeaking: speechStatus == .speaking,
             isPlaybackPaused: isSpeechPaused,
             speakAmplitude: speakAmplitude,
@@ -129,6 +131,14 @@ struct ChatAvatarSurfaceRenderer: View {
 
     private var currentConversationState: ConversationState {
         conversation.first?.state ?? .idle
+    }
+
+    private var currentConversationErrorMessage: String? {
+        conversation.first?.lastErrorMessage.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty
+    }
+
+    private var currentConversationAppErrorCode: AppErrorCode? {
+        conversation.first?.lastAppErrorCode
     }
 
     private func updateAvatarForVoice() {

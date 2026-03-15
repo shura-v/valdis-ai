@@ -22,11 +22,59 @@ struct ResolvedAttachmentBinary: Equatable, Sendable {
     }
 }
 
-enum AttachmentBinaryResolverError: Error, Equatable, Sendable {
+enum AttachmentBinaryResolverError: AppErrorConvertible, Equatable, Sendable {
     case attachmentsRootUnavailable
     case attachmentNotFound(UUID)
     case emptyOriginalPath(UUID)
     case unreadableFile(id: UUID, fileURL: URL)
+
+    var appError: AppError {
+        switch self {
+        case .attachmentsRootUnavailable:
+            return AppError(
+                code: .attachment(.missingImageInput),
+                context: nil,
+                details: AppErrorDetails([
+                    "image_input_failure": "attachments_root_unavailable"
+                ]),
+                underlying: nil
+            )
+
+        case let .attachmentNotFound(attachmentID):
+            return AppError(
+                code: .attachment(.missingImageInput),
+                context: nil,
+                details: AppErrorDetails([
+                    "image_input_failure": "attachment_not_found",
+                    "attachment_id": attachmentID.uuidString
+                ]),
+                underlying: nil
+            )
+
+        case let .emptyOriginalPath(attachmentID):
+            return AppError(
+                code: .attachment(.missingImageInput),
+                context: nil,
+                details: AppErrorDetails([
+                    "image_input_failure": "empty_original_path",
+                    "attachment_id": attachmentID.uuidString
+                ]),
+                underlying: nil
+            )
+
+        case let .unreadableFile(id, fileURL):
+            return AppError(
+                code: .attachment(.unreadableImageInput),
+                context: nil,
+                details: AppErrorDetails([
+                    "image_input_failure": "unreadable_file",
+                    "attachment_id": id.uuidString,
+                    "file_url": fileURL.path
+                ]),
+                underlying: nil
+            )
+        }
+    }
 }
 
 struct AttachmentBinaryResolver: Sendable {

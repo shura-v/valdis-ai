@@ -67,6 +67,14 @@ enum NearbyPlacesTool: ClientTool {
         try await NearbyPlacesExecutor().execute(request: request)
     }
 
+    static func neutralResult(request: ToolExecutionRequest) -> ToolExecutionResult {
+        successResult(
+            request: request,
+            query: "",
+            places: []
+        )
+    }
+
     static func isAvailable(
         in context: ToolAvailabilityContext
     ) -> Bool {

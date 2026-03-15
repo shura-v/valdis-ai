@@ -217,7 +217,7 @@ extension LlmCapability {
     func modelListError(for requestID: UUID) async -> String? { nil }
     func resumeResponseEvents(_ request: LlmResponseResumeRequest) async throws -> AsyncStream<InferenceEvent> {
         _ = request
-        throw ProviderError.operationFailed("Response resume not supported")
+        throw AppError.llmOperationFailed("Response resume not supported")
     }
     func unloadModel(_ modelID: String) async throws {
         _ = modelID
@@ -233,7 +233,7 @@ extension ToolLoopContinuingLlmCapability {
         _ = request
         _ = promptEnvelope
         _ = rounds
-        throw ProviderError.operationFailed("Tool loop continuation not supported")
+        throw AppError.llmOperationFailed("Tool loop continuation not supported")
     }
 }
 
@@ -248,6 +248,6 @@ extension StatefulToolLoopContinuingLlmCapability {
         _ = responseID
         _ = params
         _ = rounds
-        throw ProviderError.operationFailed("Tool loop continuation not supported")
+        throw AppError.llmOperationFailed("Tool loop continuation not supported")
     }
 }

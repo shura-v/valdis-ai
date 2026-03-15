@@ -38,6 +38,7 @@ enum AppErrorCode: Equatable, Sendable {
     }
 
     enum Inference: String, Sendable {
+        case cancelled
         case toolLoopRequired = "tool_loop_required"
         case toolExecutionUnavailable = "tool_execution_unavailable"
         case toolExecutionNotReady = "tool_execution_not_ready"
@@ -45,11 +46,26 @@ enum AppErrorCode: Equatable, Sendable {
         case toolExecutionInvalidInput = "tool_execution_invalid_input"
         case toolExecutionTimedOut = "tool_execution_timed_out"
         case streamEndedEarly = "stream_ended_early"
+        case unsupportedLanguage = "unsupported_language"
+        case guardrailViolation = "guardrail_violation"
+        case rateLimited = "rate_limited"
+        case concurrentRequests = "concurrent_requests"
+        case assetsUnavailable = "assets_unavailable"
+        case decodingFailure = "decoding_failure"
+        case refusal
+        case unsupportedGuide = "unsupported_guide"
     }
 
     enum Provider: String, Sendable {
         case unavailable
+        case capabilityUnavailable = "capability_unavailable"
         case misconfigured
+        case apiKeyMissing = "api_key_missing"
+        case invalidBaseURL = "invalid_base_url"
+        case invalidResponse = "invalid_response"
+        case emptyModelList = "empty_model_list"
+        case emptyAssistantContent = "empty_assistant_content"
+        case operationFailed = "operation_failed"
         case credentialUnavailable = "credential_unavailable"
     }
 
@@ -163,8 +179,12 @@ extension AppErrorCode {
             return "Failed to encode a realtime message."
         case .provider(.unavailable):
             return "No provider is selected."
+        case .provider(.capabilityUnavailable):
+            return "This runtime is unavailable."
         case .auth(.unauthorized):
             return "You're not authorized."
+        case .inference(.cancelled):
+            return "Request was cancelled."
         case .inference(.toolLoopRequired):
             return "This response requires a tool loop."
         case .inference(.toolExecutionUnavailable):
@@ -179,8 +199,36 @@ extension AppErrorCode {
             return "Tool execution timed out."
         case .inference(.streamEndedEarly):
             return "Inference ended unexpectedly."
+        case .inference(.unsupportedLanguage):
+            return "This language isn't supported."
+        case .inference(.guardrailViolation):
+            return "This request was blocked by safety rules."
+        case .inference(.rateLimited):
+            return "Too many requests were sent too quickly."
+        case .inference(.concurrentRequests):
+            return "Another request is already in progress."
+        case .inference(.assetsUnavailable):
+            return "Required model assets are unavailable."
+        case .inference(.decodingFailure):
+            return "The model response couldn't be decoded."
+        case .inference(.refusal):
+            return "The assistant refused this request."
+        case .inference(.unsupportedGuide):
+            return "This request used an unsupported guide."
         case .provider(.misconfigured):
             return "Provider configuration is invalid."
+        case .provider(.apiKeyMissing):
+            return "API key is missing."
+        case .provider(.invalidBaseURL):
+            return "Provider endpoint URL is invalid."
+        case .provider(.invalidResponse):
+            return "Provider returned an invalid response."
+        case .provider(.emptyModelList):
+            return "Provider returned no models."
+        case .provider(.emptyAssistantContent):
+            return "Assistant returned no content."
+        case .provider(.operationFailed):
+            return "Provider request failed."
         case .provider(.credentialUnavailable):
             return "Saved credentials couldn't be read."
         case .attachment(.maxCountExceeded):
@@ -231,6 +279,8 @@ extension AppErrorCode {
             }
         case .auth:
             return "Check your credentials and try again."
+        case .inference(.cancelled):
+            return "Try again when you're ready."
         case .inference(.toolLoopRequired):
             return "Disable tools for this request or finish the tool loop implementation and try again."
         case .inference(.toolExecutionUnavailable):
@@ -245,10 +295,40 @@ extension AppErrorCode {
             return "Try again."
         case .inference(.streamEndedEarly):
             return "Try the request again."
+        case .inference(.unsupportedLanguage):
+            return "Choose a supported language and try again."
+        case .inference(.guardrailViolation):
+            return "Rephrase the request and try again."
+        case .inference(.rateLimited):
+            return "Wait a moment, then try again."
+        case .inference(.concurrentRequests):
+            return "Wait for the current request to finish, then try again."
+        case .inference(.assetsUnavailable):
+            return "Check model setup and try again."
+        case .inference(.decodingFailure):
+            return "Try again."
+        case .inference(.refusal):
+            return "Try a different request."
+        case .inference(.unsupportedGuide):
+            return "Remove the unsupported guide and try again."
         case .provider:
             switch self {
             case .provider(.unavailable):
                 return "Choose a provider and try again."
+            case .provider(.capabilityUnavailable):
+                return "Check that the selected runtime is supported and available, then try again."
+            case .provider(.apiKeyMissing):
+                return "Add your API key and try again."
+            case .provider(.invalidBaseURL):
+                return "Check the provider URL and try again."
+            case .provider(.invalidResponse):
+                return "Try again, or check whether the provider is compatible with this API."
+            case .provider(.emptyModelList):
+                return "Refresh the provider or check whether models are available."
+            case .provider(.emptyAssistantContent):
+                return "Try again or increase the response token limit."
+            case .provider(.operationFailed):
+                return "Try again or review your provider settings."
             case .provider(.credentialUnavailable):
                 return "Re-enter your API key and try again."
             default:
