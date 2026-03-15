@@ -214,9 +214,6 @@ final class RealtimeRoutes: @unchecked Sendable {
         case .toolExecuteResult:
             guard let ev = event as? ToolExecuteResultEvent else { return }
             await clientToolExecutionBroker.handleResult(clientId: clientId, event: ev)
-        case .toolExecuteCancel:
-            guard let ev = event as? ToolExecuteCancelEvent else { return }
-            await clientToolExecutionBroker.cancelPending(clientId: clientId, requestID: ev.request_id)
         case .conversationItemUpdateRequest:
             guard let ev = event as? ConversationItemUpdateRequestEvent else { return }
             try await handleConversationItemUpdate(ev, ws: ws, clientId: clientId)
@@ -226,6 +223,9 @@ final class RealtimeRoutes: @unchecked Sendable {
         case .conversationResponseCancel:
             guard let ev = event as? ConversationResponseCancelRequestEvent else { return }
             await handleConversationResponseCancel(ev, clientId: clientId)
+        case .conversationToolsSkip:
+            guard let ev = event as? ConversationToolsSkipEvent else { return }
+            await handleConversationToolsSkip(ev, clientId: clientId)
         case .conversationHistoryRequest:
             guard let ev = event as? ConversationHistoryRequestEvent else { return }
             try await handleHistoryRequest(ev, ws: ws)
@@ -296,5 +296,43 @@ final class RealtimeRoutes: @unchecked Sendable {
                 "useServerTools": .stringConvertible(event.use_server_tools)
             ]
         )
+    }
+
+    internal func handleConversationToolsSkip(
+        _ event: ConversationToolsSkipEvent,
+        clientId: UUID
+    ) async {
+        let activeResponseID: UUID?
+        if let responseID = event.response_id {
+            activeResponseID = responseID
+        } else {
+            activeResponseID = await runtimeStore.activeResponseID(for: event.conversation_id)
+        }
+        let didMarkSkip = await runtimeStore.requestToolSkip(
+            conversationId: event.conversation_id,
+            responseID: event.response_id
+        )
+        if didMarkSkip, let activeResponseID {
+            let pendingClientIDs = await clientToolExecutionBroker.pendingClientIDs(responseID: activeResponseID)
+            if pendingClientIDs.isEmpty == false {
+                await emitConversationToolsSkip(
+                    ConversationToolsSkipEvent(
+                        conversation_id: event.conversation_id,
+                        response_id: activeResponseID
+                    ),
+                    clientIDs: pendingClientIDs
+                )
+            }
+            await clientToolExecutionBroker.skipPending(responseID: activeResponseID)
+        }
+        var metadata: Logger.Metadata = [
+            "clientId": .string(clientId.uuidString),
+            "conversationId": .string(event.conversation_id.uuidString),
+            "didMarkSkip": .stringConvertible(didMarkSkip)
+        ]
+        if let responseID = event.response_id {
+            metadata["responseId"] = .string(responseID.uuidString)
+        }
+        logger.info("conversation_tools_skip_received", metadata: metadata)
     }
 }

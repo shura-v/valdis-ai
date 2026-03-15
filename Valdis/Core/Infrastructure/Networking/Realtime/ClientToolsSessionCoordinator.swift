@@ -188,6 +188,30 @@ actor ClientToolsSessionCoordinator {
         }
     }
 
+    func handleConversationToolsSkip(
+        _ event: ConversationToolsSkipEvent
+    ) {
+        let matchingRequests: [UUID] = activeExecutionsByRequestID.compactMap {
+            (entry: Dictionary<UUID, ActiveExecution>.Element) -> UUID? in
+            let (requestID, execution) = entry
+            guard execution.request.conversation_id == event.conversation_id else {
+                return nil
+            }
+            if let responseID = event.response_id,
+               execution.request.response_id != responseID {
+                return nil
+            }
+            return requestID
+        }
+
+        for requestID in matchingRequests {
+            guard let execution = activeExecutionsByRequestID.removeValue(forKey: requestID) else {
+                continue
+            }
+            execution.task.cancel()
+        }
+    }
+
     private func isAdvertised(toolName: String) -> Bool {
         advertisedSnapshot?.enabledToolNames.contains(toolName) == true
     }
@@ -196,7 +220,22 @@ actor ClientToolsSessionCoordinator {
         context: ClientToolExecutionTransportContext
     ) async {
         do {
-            try await transportClient.cancelExecution(
+            try await transportClient.sendExecutionResult(
+                .failure(
+                    AppError(
+                        code: .inference(.toolExecutionUnavailable),
+                        context: .realtimeWebSocket,
+                        details: AppErrorDetails([
+                            "request_id": request.request_id.uuidString,
+                            "conversation_id": request.conversation_id.uuidString,
+                            "response_id": request.response_id.uuidString,
+                            "tool_call_id": request.tool_call_id.uuidString,
+                            "tool_name": request.tool_name,
+                            "reason": "tool_not_advertised"
+                        ]),
+                        underlying: nil
+                    )
+                ),
                 request,
                 context
             )

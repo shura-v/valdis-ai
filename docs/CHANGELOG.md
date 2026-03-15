@@ -1,3 +1,51 @@
+## 2026-03-15 13:22 – Remove LLM capability app-error mapper from runtime flow
+- Moved capability/provider ingestion onto direct `AppError` flow by teaching domain-specific capability errors to convert themselves at the boundary, so Apple Foundation, OpenAI-compatible, Anthropic, Ollama, and inference tool-loop paths no longer route through `LlmCapabilityAppErrorMapper`.
+- Deleted `LlmCapabilityAppErrorMapper` entirely after switching provider/runtime code to build `RealtimeErrorPayload` from an already-formed `AppError`, keeping transport serialization separate from capability-specific error semantics.
+- Replaced the mapper-specific tests with direct `AppError`/transport coverage and tightened a flaky setup-health test that was reading `SetupAggregator` state before its async startup observers had produced the first derived snapshot.
+
+## 2026-03-15 13:12 – Split AppError transport serialization out of LLM mapper
+- Stopped using `LlmCapabilityAppErrorMapper.realtimePayload(for:)` in tool/runtime/provider event-stream paths and introduced a dedicated realtime transport helper that serializes an already-formed `AppError` into `RealtimeErrorPayload`.
+- Kept `LlmCapabilityAppErrorMapper` only for compatibility ingestion of legacy capability/provider errors while moving OpenAI-compatible, Anthropic, Ollama, and Apple Foundation response-event builders onto the dumb transport serializer.
+- Updated mapper tests to assert the new split explicitly and re-ran the full test suite against the narrower contract.
+
+## 2026-03-15 12:55 – Freeze tool runtime pattern in a reusable skill
+- Added a dedicated `docs/skills/tool-runtime` skill that captures the current tool architecture: ownership, merge policy, unified outcome contract, distributed request/result/abort flow, skip semantics, and minimum test coverage for future tools.
+- Marked the remaining documentation-only rollout/pattern checklist items complete in `tools.md` and `tools-v2.md`, since `current_date_time` and `nearby_places` now serve as the canonical examples and the reusable pattern is explicitly documented for follow-up tools.
+
+## 2026-03-15 12:48 – Add remote tool abort stop-path for non-skip cancellation
+- Added a dedicated `tool.execute.abort` realtime event so remote client-owned tools now receive an explicit stop signal when the server times out, cancels, or otherwise abandons a pending request outside conversation-level skip semantics.
+- Wired the client transport observer to cancel tracked tool execution tasks on abort and to remember early aborts long enough to suppress a later delayed `tool.execute.request`, closing the abort-before-request race under websocket backpressure.
+- Added broker, transport-registry, and codec coverage for the new abort path, then re-ran the full test suite against the final contract.
+
+## 2026-03-15 12:18 – Remove request-scoped tool cancel from realtime design
+- Removed `tool.execute.cancel` from the active realtime protocol surface, codec, transport observer, server routes, and broker wiring so client-owned tool execution now relies only on `tool.execute.request/result` plus conversation-level skip semantics.
+- Replaced stale or unadvertised client-tool admission with an explicit `tool.execute.result` failure carrying `toolExecutionUnavailable`, instead of sending a request-scoped cancel for a tool that never started.
+- Deleted the remaining cancel-specific tests/helpers, updated broker/coordinator/inference coverage to the final contract, and completed the last unchecked item in `tools-skip`.
+
+## 2026-03-15 12:15 – Switch remote skip propagation to conversation-level fan-out
+- Routed `conversation.tools.skip` through the realtime transport observer into the client-tools coordinator, so the client now cancels its own active tool executions for the matching conversation/response without waiting for a request-scoped cancel from the server.
+- Switched the server skip path to fan out `conversation.tools.skip` to affected realtime clients before neutralizing pending broker executions, making the conversation-level event the primary remote propagation path while leaving `tool.execute.cancel` only as a compat path for non-skip cancellation scenarios.
+- Added registry, coordinator, broker, and inference coverage for the new propagation path, then marked the remaining remote/client parity `tools-skip` checklist items complete.
+
+## 2026-03-15 12:05 – Finish fast remote tools-skip neutral completion
+- Extended the realtime client-tool broker so a conversation skip can resolve already pending remote tool executions immediately as neutral results on the server while still sending the existing request-scoped cancel as a temporary transport bridge to the remote runtime.
+- Wired `conversation.tools.skip` handling in realtime routes to fan into that broker for the active response, so skip no longer waits for an in-flight remote tool to finish or cancels the whole inference path.
+- Added broker and inference-stream coverage for remote skip neutralization, then marked the corresponding `tools-skip` task checkbox complete.
+
+## 2026-03-15 12:00 – Finish fast local tools-skip neutral completion
+- Extended local tool execution runtime guards so an already running host-side tool now races not only timeout but also the conversation-scoped `skip tools` flag, converting skip-driven cancellation into the tool’s neutral result instead of failing or cancelling the whole inference.
+- Kept the scope local-only by wiring the new guard into the host executor path while leaving remote broker propagation unchanged for the next step.
+- Added full-`make test` coverage for the in-flight local-tool skip case and marked the corresponding `tools-skip` task checkbox complete.
+
+## 2026-03-15 12:05 – Add runtime skip-tools gate for active inference
+- Added conversation-scoped runtime skip state keyed by the active `conversation_id`/`response_id`, so the host can mark the current inference as `skip tools` without coupling the business decision to per-request tool transport IDs.
+- Short-circuited any new tool calls after skip to return neutral results instead of executing the tool, and threaded the active response identity through the inference runner so the skip state is reset and validated per active run.
+- Added full-`make test` coverage for runtime skip admission and tool-loop short-circuiting, then marked the corresponding `tools-skip` task checkboxes complete.
+
+## 2026-03-15 11:47 – Add conversation-level tools-skip protocol surface
+- Added the first `conversation.tools.skip` realtime event surface across event types, codec, server routing, websocket logging, and LLM session mapping so the skip-tools flow now has a conversation-level protocol contract independent from request-scoped `tool.execute.cancel`.
+- Marked the corresponding `tools-skip` task checkbox complete and updated the existing server-backed/chat consumers to treat the new event as an explicit no-op until runtime skip ownership lands in the next step.
+
 ## 2026-03-15 11:40 – Finish nearby places runtime and prompt wiring
 - Completed the `nearby_places` runtime around live current-location lookup, dual nearby search, structured tool results, and end-to-end tool-loop coverage for local inference.
 - Refined the nearby search contract with category-aware POI search, text search concatenation, radius-range filtering, language-aware tool instructions, and controlled recoverable failures that no longer misclassify Maps search failures as user location problems.
@@ -2738,3 +2786,7 @@
 - HistoryClient still calls `withHistorySession`, but that helper now proxies into the shared LLM session and, together with the new `CapabilitySessionsClient.observeHistory`, keeps all history sync traffic on the single websocket. Added `docs/tasks/history-simplification.md` to track the remaining cleanup.
 ## 2025-11-21 04:00 – Whisper setup language auto option
 - Added an “Auto (detect)” language choice at the top of STT setup so users can explicitly pick automatic detection.
+## 2026-03-16 00:45 – Stabilize AppError migration and schema upgrades
+- Added scoped AppError codes for runtime capability unavailability and realtime cancellation contexts, keeping transport/session failures out of provider misconfiguration messaging.
+- Fixed server-backed model listing cancellation races and local-session unavailability handling for Apple runtime failures, with targeted regression coverage.
+- Hardened SwiftData migrations by aligning historical V1/V2 schema identities with shipped shapes and preserving legacy error-state backfill behavior.

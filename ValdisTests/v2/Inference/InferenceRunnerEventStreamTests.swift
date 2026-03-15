@@ -140,7 +140,7 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
         let conversationID = UUID()
         let responseID = UUID()
         let sessions = EventStreamInferenceSessions(
-            mode: .error(ProviderError.capabilityUnavailable("provider missing"))
+            mode: .error(AppError.llmCapabilityUnavailable("provider missing"))
         )
         let runner = makeRunner(inferenceSessions: sessions.client())
 
@@ -157,15 +157,14 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
                         conversationID: conversationID,
                         responseID: responseID,
                         error: RealtimeErrorPayload(
-                            message: "Provider configuration is invalid. Review your provider settings and try again.",
+                            message: "This runtime is unavailable. Check that the selected runtime is supported and available, then try again.",
                             details: [
-                                "error_type": "capability_unavailable",
-                                "app_error_code": "provider.misconfigured",
+                                "app_error_code": "provider.capability_unavailable",
                                 "provider_error": "capability_unavailable",
                                 "provider_reason": "provider missing",
-                                "underlying_code": "0",
+                                "underlying_code": "1",
                                 "underlying_description": "provider missing",
-                                "underlying_domain": "Valdis.ProviderError"
+                                "underlying_domain": "Valdis.LlmRuntime"
                             ]
                         ),
                         updatedAt: Date(timeIntervalSince1970: 1)
@@ -878,6 +877,192 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
         )
     }
 
+    func testRunEventsShortCircuitsNewToolCallsAfterConversationSkip() async throws {
+        let conversationID = UUID()
+        let responseID = UUID()
+        let now = Date(timeIntervalSince1970: 10)
+        let firstToolCallID = UUID()
+        let secondToolCallID = UUID()
+        let runtimeStore = ConversationRuntimeStore()
+        let capability = MultiRoundToolLoopTestCapability(
+            conversationID: conversationID,
+            responseID: responseID,
+            firstToolCallID: firstToolCallID,
+            secondToolCallID: secondToolCallID,
+            now: now
+        )
+        let runner = makeRunner(
+            inferenceSessions: MultiRoundToolLoopInferenceSessions(capability: capability).client(),
+            runtimeStore: runtimeStore,
+            toolExecutor: ToolExecutorClient(
+                execute: { request in
+                    switch request.toolCallID {
+                    case firstToolCallID:
+                        _ = await runtimeStore.requestToolSkip(
+                            conversationId: conversationID,
+                            responseID: responseID
+                        )
+                        return .success(
+                            ToolExecutionResult(
+                                toolCallID: request.toolCallID,
+                                toolName: request.toolName,
+                                output: .object(["temperature": .number(7)])
+                            )
+                        )
+                    case secondToolCallID:
+                        XCTFail("Second tool call should be skipped before executor dispatch")
+                        return .failure(
+                            AppError(
+                                code: .inference(.toolExecutionUnavailable),
+                                context: nil,
+                                details: nil,
+                                underlying: nil
+                            )
+                        )
+                    default:
+                        XCTFail("Unexpected tool call id")
+                        return .failure(
+                            AppError(
+                                code: .inference(.toolExecutionUnavailable),
+                                context: nil,
+                                details: nil,
+                                underlying: nil
+                            )
+                        )
+                    }
+                }
+            )
+        )
+
+        let events = try await runner.runEvents(
+            makeRequest(conversationID: conversationID, responseID: responseID)
+        )
+        _ = await collect(events)
+
+        let continuedRounds = await capability.continuedRounds
+        XCTAssertEqual(continuedRounds.count, 2)
+        XCTAssertEqual(
+            continuedRounds[1].toolResults,
+            [
+                ToolExecutionResult(
+                    toolCallID: secondToolCallID,
+                    toolName: "weather",
+                    output: .object([:])
+                )
+            ]
+        )
+    }
+
+    func testRunEventsFinishesInFlightLocalToolWithNeutralResultAfterConversationSkip() async throws {
+        let conversationID = UUID()
+        let responseID = UUID()
+        let now = Date(timeIntervalSince1970: 10)
+        let toolCallID = UUID()
+        let runtimeStore = ConversationRuntimeStore()
+        let executionState = BlockingToolExecutionState()
+        let capability = ToolLoopTestCapability(
+            conversationID: conversationID,
+            responseID: responseID,
+            toolCallID: toolCallID,
+            now: now,
+            leadingText: "Checking date and time",
+            toolName: CurrentDateTimeTool.name,
+            arguments: .object([:]),
+            finalText: "Done"
+        )
+        let longRunningTool = ToolDefinitionDTO(
+            id: ClientToolRegistry.currentDateTime.id,
+            name: ClientToolRegistry.currentDateTime.name,
+            display_name: ClientToolRegistry.currentDateTime.displayName,
+            description: ClientToolRegistry.currentDateTime.description,
+            input_schema: ClientToolRegistry.currentDateTime.inputSchema,
+            enabled: true,
+            execution_policy: ToolExecutionPolicyDTO(timeout_seconds: 30),
+            system_instruction: ClientToolRegistry.currentDateTime.systemInstruction(
+                context: ToolSystemInstructionContext(systemLanguageIdentifier: "en")
+            )
+        )
+        let runner = makeRunner(
+            inferenceSessions: ToolLoopInferenceSessions(capability: capability).client(),
+            runtimeStore: runtimeStore,
+            toolExecutor: ToolExecutorClient(
+                execute: { request in
+                    XCTAssertEqual(request.toolCallID, toolCallID)
+                    await executionState.markStarted()
+                    do {
+                        return try await withTaskCancellationHandler {
+                            try await Task.sleep(for: .seconds(30))
+                            XCTFail("In-flight local tool should have been cancelled after skip")
+                            return ToolExecutionOutcome.success(
+                                ToolExecutionResult(
+                                    toolCallID: request.toolCallID,
+                                    toolName: request.toolName,
+                                    output: .string("unexpected")
+                                )
+                            )
+                        } onCancel: {
+                            Task {
+                                await executionState.markCancelled()
+                            }
+                        }
+                    } catch is CancellationError {
+                        throw CancellationError()
+                    }
+                }
+            )
+        )
+
+        let events = try await runner.runEvents(
+            makeRequest(
+                conversationID: conversationID,
+                responseID: responseID,
+                tools: [longRunningTool]
+            )
+        )
+
+        let task = Task { await collectInferenceEvents(events) }
+        await executionState.waitStarted()
+        _ = await runtimeStore.requestToolSkip(
+            conversationId: conversationID,
+            responseID: responseID
+        )
+        await executionState.waitCancelled()
+
+        let collected = await task.value
+        XCTAssertEqual(
+            try XCTUnwrap(collected.last),
+            InferenceEvent.completed(
+                message: ConversationItemAddedEvent(
+                    conversationID: conversationID,
+                    messageID: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!,
+                    seq: 1,
+                    role: .assistant,
+                    text: "Checking date and timeDone",
+                    createdAt: now,
+                    updatedAt: now
+                ),
+                completion: ConversationResponseCompletedEvent(
+                    conversationID: conversationID,
+                    responseID: responseID,
+                    updatedAt: now
+                )
+            )
+        )
+
+        let continuedRounds = await capability.continuedRounds
+        XCTAssertEqual(continuedRounds.count, 1)
+        XCTAssertEqual(
+            continuedRounds.first?.toolResults,
+            [
+                ToolExecutionResult(
+                    toolCallID: toolCallID,
+                    toolName: CurrentDateTimeTool.name,
+                    output: .string("")
+                )
+            ]
+        )
+    }
+
     func testRunEventsExecutesCurrentDateTimeToolEndToEnd() async throws {
         let conversationID = UUID()
         let responseID = UUID()
@@ -1016,6 +1201,88 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
         XCTAssertEqual(sentRequest?.tool_call_id, toolCallID)
         XCTAssertEqual(sentRequest?.response_id, responseID)
         XCTAssertEqual(sentRequest?.arguments, .object([:]))
+    }
+
+    func testRunEventsFinishesInFlightRemoteToolWithNeutralResultAfterConversationSkip() async throws {
+        let conversationID = UUID()
+        let responseID = UUID()
+        let clientID = UUID()
+        let now = Date(timeIntervalSince1970: 10)
+        let toolCallID = UUID()
+        let runtimeStore = ConversationRuntimeStore()
+        let requestRecorder = ToolExecuteRequestRecorder()
+        let capability = ToolLoopTestCapability(
+            conversationID: conversationID,
+            responseID: responseID,
+            toolCallID: toolCallID,
+            now: now,
+            leadingText: "",
+            toolName: CurrentDateTimeTool.name,
+            arguments: .object([:]),
+            finalText: "Done"
+        )
+        let broker = ClientToolExecutionBroker(
+            sendRequest: { _, event in
+                await requestRecorder.record(event)
+            }
+        )
+        let runner = makeRunner(
+            inferenceSessions: ToolLoopInferenceSessions(capability: capability).client(),
+            runtimeStore: runtimeStore,
+            toolExecutor: .unimplemented,
+            clientToolExecutionBroker: broker
+        )
+
+        let events = try await runner.runEvents(
+            makeRequest(
+                conversationID: conversationID,
+                responseID: responseID,
+                realtimeClientID: clientID,
+                clientTools: [ClientToolRegistry.currentDateTime.definition(enabled: true)]
+            )
+        )
+
+        let task = Task { await collectInferenceEvents(events) }
+        let request = try await waitForRequest(on: requestRecorder)
+        _ = await runtimeStore.requestToolSkip(
+            conversationId: conversationID,
+            responseID: responseID
+        )
+        await broker.skipPending(responseID: responseID)
+
+        let collected = await task.value
+        XCTAssertEqual(
+            try XCTUnwrap(collected.last),
+            InferenceEvent.completed(
+                message: ConversationItemAddedEvent(
+                    conversationID: conversationID,
+                    messageID: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!,
+                    seq: 1,
+                    role: .assistant,
+                    text: "Done",
+                    createdAt: now,
+                    updatedAt: now
+                ),
+                completion: ConversationResponseCompletedEvent(
+                    conversationID: conversationID,
+                    responseID: responseID,
+                    updatedAt: now
+                )
+            )
+        )
+
+        let continuedRounds = await capability.continuedRounds
+        XCTAssertEqual(continuedRounds.count, 1)
+        XCTAssertEqual(
+            continuedRounds.first?.toolResults,
+            [
+                ToolExecutionResult(
+                    toolCallID: toolCallID,
+                    toolName: CurrentDateTimeTool.name,
+                    output: .string("")
+                )
+            ]
+        )
     }
 
     func testRunEventsPreservesBrokerGraceWindowForClientOwnedTool() async throws {
@@ -1244,13 +1511,14 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
 
     private func makeRunner(
         inferenceSessions: InferenceSessionsClient,
+        runtimeStore: ConversationRuntimeStore = ConversationRuntimeStore(),
         toolExecutor: ToolExecutorClient = .noop,
         clientToolExecutionBroker: ClientToolExecutionBroker? = nil
     ) -> InferenceRunner {
         InferenceRunner(
             conversationRepo: makeConversationRepoForEventStreamTests(),
             messageRepo: makeMessageRepoForEventStreamTests(),
-            runtimeStore: ConversationRuntimeStore(),
+            runtimeStore: runtimeStore,
             eventEmitter: NoopEventEmitterForEventStreamTests(),
             idGenerator: .deterministic,
             dateProvider: DateProvider(now: { Date(timeIntervalSince1970: 1) }),
@@ -1350,6 +1618,39 @@ private actor ClientToolExecutionBrokerRelay {
 
     func broker() -> ClientToolExecutionBroker? {
         value
+    }
+}
+
+private actor BlockingToolExecutionState {
+    private var started = false
+    private var cancelled = false
+
+    func markStarted() {
+        started = true
+    }
+
+    func markCancelled() {
+        cancelled = true
+    }
+
+    func waitStarted(timeout seconds: Double = 1) async {
+        let deadline = Date().addingTimeInterval(seconds)
+        while Date() < deadline {
+            if started {
+                return
+            }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+    }
+
+    func waitCancelled(timeout seconds: Double = 1) async {
+        let deadline = Date().addingTimeInterval(seconds)
+        while Date() < deadline {
+            if cancelled {
+                return
+            }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
     }
 }
 
@@ -1463,7 +1764,6 @@ private actor ToolLoopTestCapability: ToolLoopContinuingLlmCapability {
                         error: RealtimeErrorPayload(
                             message: appError.userFacingMessage,
                             details: [
-                                "error_type": ConversationErrorType.failed.rawValue,
                                 "app_error_code": AppErrorCode.inference(.toolLoopRequired).stableCode
                             ]
                         ),
@@ -1642,7 +1942,6 @@ private actor MultiRoundToolLoopTestCapability: ToolLoopContinuingLlmCapability 
                         error: RealtimeErrorPayload(
                             message: "tool loop required",
                             details: [
-                                "error_type": ConversationErrorType.failed.rawValue,
                                 "app_error_code": AppErrorCode.inference(.toolLoopRequired).stableCode
                             ]
                         ),

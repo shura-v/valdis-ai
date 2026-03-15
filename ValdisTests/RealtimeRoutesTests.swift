@@ -265,8 +265,20 @@ final class RealtimeRoutesTests: XCTestCase {
         )
     }
 
-    func testRealtimeCodecDecodesToolExecuteCancel() throws {
-        let event = ToolExecuteCancelEvent(
+    func testRealtimeCodecDecodesConversationToolsSkip() throws {
+        let event = ConversationToolsSkipEvent(
+            conversation_id: UUID(),
+            response_id: UUID()
+        )
+
+        let data = try RealtimeEventCodec.encode(event)
+        let decoded = try RealtimeEventCodec.decode(data)
+        let typed = try XCTUnwrap(decoded as? ConversationToolsSkipEvent)
+        XCTAssertEqual(typed, event)
+    }
+
+    func testRealtimeCodecDecodesToolExecuteAbort() throws {
+        let event = ToolExecuteAbortEvent(
             request_id: UUID(),
             conversation_id: UUID(),
             response_id: UUID(),
@@ -276,7 +288,7 @@ final class RealtimeRoutesTests: XCTestCase {
 
         let data = try RealtimeEventCodec.encode(event)
         let decoded = try RealtimeEventCodec.decode(data)
-        let typed = try XCTUnwrap(decoded as? ToolExecuteCancelEvent)
+        let typed = try XCTUnwrap(decoded as? ToolExecuteAbortEvent)
         XCTAssertEqual(typed, event)
     }
 

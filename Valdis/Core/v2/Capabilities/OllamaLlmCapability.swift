@@ -253,7 +253,10 @@ final actor OllamaLlmCapability: ToolLoopContinuingLlmCapability {
             nextSequence: nextSequence,
             providerStepProvider: { _, _ in providerEvents },
             errorPayloadProvider: { error in
-                LlmCapabilityAppErrorMapper.realtimePayload(for: error, fallbackDetails: errorDetails)
+                RealtimeErrorPayload.from(
+                    appError: AppError.from(error),
+                    fallbackDetails: errorDetails
+                )
             }
         )
         return builder.streamResponseEvents(request: request, promptEnvelope: promptEnvelope)
@@ -349,7 +352,7 @@ private extension OllamaLlmCapability {
         runtimeTools: [ChatRequest.Tool]?
     ) async throws -> OllamaChatResponse {
         guard messages.isEmpty == false else {
-            throw ProviderError.operationFailed("Empty chat payload")
+            throw AppError.llmOperationFailed("Empty chat payload")
         }
 
         let maxOutputTokens = maxOutputTokens(from: request.params)
@@ -407,7 +410,7 @@ private extension OllamaLlmCapability {
             let message = bodyText?.isEmpty == false
                 ? bodyText!
                 : "HTTP \(http.statusCode)"
-            throw ProviderError.operationFailed(message)
+            throw AppError.llmOperationFailed(message)
         }
 
         if logger.logLevel <= .debug {
@@ -477,7 +480,7 @@ private extension OllamaLlmCapability {
         try Task.checkCancellation()
 
         guard let promptEnvelope = request.promptEnvelope else {
-            throw ProviderError.operationFailed("Prompt envelope missing")
+            throw AppError.llmOperationFailed("Prompt envelope missing")
         }
         let supportSnapshot = modelSupportCache[request.modelID] ?? .unknown
         let requestContext = LogMetadataContext(
@@ -520,7 +523,7 @@ private extension OllamaLlmCapability {
                     imageBase64ByAttachmentID: imageBase64ByAttachmentID
                 )
                 guard messages.isEmpty == false else {
-                    throw ProviderError.operationFailed("Empty chat payload")
+                    throw AppError.llmOperationFailed("Empty chat payload")
                 }
 
                 let maxOutputTokens = self.maxOutputTokens(from: request.params)
@@ -563,7 +566,7 @@ private extension OllamaLlmCapability {
                     let bodyText = String(data: data, encoding: .utf8)?
                         .trimmingCharacters(in: .whitespacesAndNewlines)
                     let message = bodyText?.isEmpty == false ? bodyText! : "HTTP \(http.statusCode)"
-                    throw ProviderError.operationFailed(message)
+                    throw AppError.llmOperationFailed(message)
                 }
 
                 let decoded = try JSONDecoder().decode(OllamaChatResponse.self, from: data)
@@ -589,7 +592,10 @@ private extension OllamaLlmCapability {
             }
         }
         let streamErrorPayloadProvider: LlmResponseEventStreamBuilder.ErrorPayloadProvider = { error in
-            LlmCapabilityAppErrorMapper.realtimePayload(for: error, fallbackDetails: errorDetails)
+            RealtimeErrorPayload.from(
+                appError: AppError.from(error),
+                fallbackDetails: errorDetails
+            )
         }
         let stream = AsyncStream<InferenceEvent> { continuation in
             let startSignal = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
@@ -661,7 +667,7 @@ private extension OllamaLlmCapability {
                     task.cancel()
                     let payload = RealtimeErrorPayload(
                         message: AppError.from(
-                            ProviderError.operationFailed("Response already in flight for \(request.responseID)")
+                            AppError.llmOperationFailed("Response already in flight for \(request.responseID)")
                         ).userFacingMessage,
                         details: [
                             "providerKind": self.snapshot.kind.rawValue,
@@ -843,7 +849,7 @@ extension OllamaLlmCapability: SummarizingLlmCapability {
             let message = bodyText?.isEmpty == false
                 ? bodyText!
                 : "HTTP \(http.statusCode)"
-            throw ProviderError.operationFailed(message)
+            throw AppError.llmOperationFailed(message)
         }
 
         if logger.logLevel <= .debug {
@@ -860,7 +866,7 @@ extension OllamaLlmCapability: SummarizingLlmCapability {
         let decoded = try JSONDecoder().decode(OllamaChatResponse.self, from: data)
         let content = decoded.message.content.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines)
         guard content.isEmpty == false else {
-            throw ProviderError.operationFailed("Ollama summary returned empty content")
+            throw AppError.llmOperationFailed("Ollama summary returned empty content")
         }
         logger.debug(
             "Summarization completed",

@@ -41,6 +41,7 @@ protocol ClientTool {
         request: ToolExecutionRequest,
         context: ToolExecutionContext
     ) async throws -> ToolExecutionOutcome
+    static func neutralResult(request: ToolExecutionRequest) -> ToolExecutionResult
     static func classifyFailure(
         request: ToolExecutionRequest,
         appError: AppError

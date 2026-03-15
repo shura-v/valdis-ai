@@ -223,7 +223,7 @@ Server-backed end-to-end contract:
   per-response cancellation на host должна останавливать pending broker request, отправлять client-side cancel сигнал и завершать удалённое tool execution без ожидания timeout/disconnect.
 - [x] После миграции верхнего слоя удалить terminal-only bridge API и adapters:
   `createResponse()` / `sendTurn()` на capability/session слое, `LlmResponseResultCollector` и другие helper-ы, которые существуют только для сворачивания `AsyncStream<InferenceEvent>` обратно в `LlmResponseResult`.
-- [ ] Зафиксировать rollout policy для client-advertised tools (`current_date_time`, `nearby_places` и следующие tools) поверх уже реализованного `server-backed` round-trip, без host-side surrogate execution.
+- [x] Зафиксировать rollout policy для client-advertised tools (`current_date_time`, `nearby_places` и следующие tools) поверх уже реализованного `server-backed` round-trip, без host-side surrogate execution.
 
 Provider-specific investigation note:
 

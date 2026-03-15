@@ -236,9 +236,40 @@ extension CapabilitySessionRegistryTests {
         XCTAssertEqual(requests.first, event)
     }
 
-    func testTransportToolExecuteCancelDispatchesToRegisteredHandler() async throws {
+    func testTransportConversationToolsSkipDispatchesToRegisteredHandler() async throws {
         let sessionRegistry = CapabilitySessionStateRegistry()
-        let recorder = InvocationRecorder<String>()
+        let recorder = InvocationRecorder<ConversationToolsSkipEvent>()
+        let registry = CapabilitySessionRegistry(
+            sessionRegistry: sessionRegistry,
+            llmFactory: .unsupported,
+            sttFactory: .unsupported,
+            ttsFactory: .unsupported,
+            policy: SessionPolicy(),
+            conversationToolsSkipHandler: { event in
+                await recorder.record(event)
+            }
+        )
+        let transport = InertTransportConnection()
+
+        let event = ConversationToolsSkipEvent(
+            conversation_id: UUID(),
+            response_id: UUID()
+        )
+
+        await registry.handleTransportEvent(
+            capability: .llm,
+            transport: transport,
+            event: .message(try RealtimeEventEnvelope(event))
+        )
+
+        await assertRecorderCount(recorder, equals: 1)
+        let events = await recorder.values()
+        XCTAssertEqual(events.first, event)
+    }
+
+    func testTransportToolExecuteAbortCancelsTrackedToolExecutionTask() async throws {
+        let sessionRegistry = CapabilitySessionStateRegistry()
+        let phaseRecorder = InvocationRecorder<String>()
         let registry = CapabilitySessionRegistry(
             sessionRegistry: sessionRegistry,
             llmFactory: .unsupported,
@@ -246,20 +277,19 @@ extension CapabilitySessionRegistryTests {
             ttsFactory: .unsupported,
             policy: SessionPolicy(),
             toolExecuteRequestHandler: { _, _ in
-                await recorder.record("started")
+                await phaseRecorder.record("started")
                 do {
                     try await Task.sleep(nanoseconds: 5_000_000_000)
-                    await recorder.record("completed")
+                    await phaseRecorder.record("completed")
                 } catch {
-                    await recorder.record("cancelled")
+                    await phaseRecorder.record("cancelled")
                 }
             }
         )
         let transport = InertTransportConnection()
 
-        let requestID = UUID()
         let request = ToolExecuteRequestEvent(
-            request_id: requestID,
+            request_id: UUID(),
             conversation_id: UUID(),
             response_id: UUID(),
             tool_call_id: UUID(),
@@ -273,15 +303,15 @@ extension CapabilitySessionRegistryTests {
             event: .message(try RealtimeEventEnvelope(request))
         )
 
-        await assertRecorderCount(recorder, equals: 1)
+        await assertRecorderCount(phaseRecorder, equals: 1)
 
         await registry.handleTransportEvent(
             capability: .llm,
             transport: transport,
             event: .message(
                 try RealtimeEventEnvelope(
-                    ToolExecuteCancelEvent(
-                        request_id: requestID,
+                    ToolExecuteAbortEvent(
+                        request_id: request.request_id,
                         conversation_id: request.conversation_id,
                         response_id: request.response_id,
                         tool_call_id: request.tool_call_id,
@@ -292,10 +322,63 @@ extension CapabilitySessionRegistryTests {
         )
 
         let cancelled = await waitUntil(timeout: 1) {
-            let values = await recorder.values()
+            let values = await phaseRecorder.values()
             return values.contains("cancelled")
         }
         XCTAssertTrue(cancelled)
+        let values = await phaseRecorder.values()
+        XCTAssertFalse(values.contains("completed"))
+    }
+
+    func testTransportToolExecuteAbortBeforeRequestPreventsLateExecutionStart() async throws {
+        let sessionRegistry = CapabilitySessionStateRegistry()
+        let recorder = InvocationRecorder<String>()
+        let registry = CapabilitySessionRegistry(
+            sessionRegistry: sessionRegistry,
+            llmFactory: .unsupported,
+            sttFactory: .unsupported,
+            ttsFactory: .unsupported,
+            policy: SessionPolicy(),
+            toolExecuteRequestHandler: { _, _ in
+                await recorder.record("started")
+            }
+        )
+        let transport = InertTransportConnection()
+
+        let request = ToolExecuteRequestEvent(
+            request_id: UUID(),
+            conversation_id: UUID(),
+            response_id: UUID(),
+            tool_call_id: UUID(),
+            tool_name: CurrentDateTimeTool.name,
+            arguments: .object([:])
+        )
+
+        await registry.handleTransportEvent(
+            capability: .llm,
+            transport: transport,
+            event: .message(
+                try RealtimeEventEnvelope(
+                    ToolExecuteAbortEvent(
+                        request_id: request.request_id,
+                        conversation_id: request.conversation_id,
+                        response_id: request.response_id,
+                        tool_call_id: request.tool_call_id,
+                        tool_name: request.tool_name
+                    )
+                )
+            )
+        )
+
+        await registry.handleTransportEvent(
+            capability: .llm,
+            transport: transport,
+            event: .message(try RealtimeEventEnvelope(request))
+        )
+
+        try await Task.sleep(for: .milliseconds(50))
+        let values = await recorder.values()
+        XCTAssertTrue(values.isEmpty)
     }
 
     func testTransportToolExecuteRequestDoesNotBlockDisconnectHandling() async throws {

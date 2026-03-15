@@ -143,4 +143,50 @@ extension ServerBackedMessageFacetTests {
         XCTAssertEqual(resumeCommands.first?.sessionState.inventory.first?.id, "first")
         XCTAssertEqual(resumeCommands.last?.sessionState.inventory.first?.id, "second")
     }
+
+    func testConversationUpdatedPreservesErrorMetadataInStateChange() async throws {
+        let storage = try Storage.makeInMemoryTestStorage()
+        let storageClient = StorageClient.live(storage: storage)
+        let conversationsClient = ConversationsClient.live(storageClient: storageClient)
+        let eventEmitter = ServerBackedFacetRecordingEventEmitter()
+        let facet = ServerBackedMessageFacet(
+            conversations: conversationsClient,
+            messages: MessagesClient.live(repo: storage.messages),
+            eventEmitter: eventEmitter,
+            dateProvider: .init(now: { Date(timeIntervalSince1970: 1_700_000_000) })
+        )
+
+        let conversationID = UUID()
+        let createdAt = Date(timeIntervalSince1970: 1_700_000_000)
+        try await conversationsClient.createWithId(
+            conversationID,
+            "Chat",
+            createdAt,
+            .idle
+        )
+
+        await facet.handleConversationUpdated(
+            ConversationUpdatedEvent(
+                conversation_id: conversationID,
+                conversation: ConversationDTO(
+                    id: conversationID,
+                    title: "Chat",
+                    created_at: createdAt,
+                    last_activity_at: Date(timeIntervalSince1970: 1_700_000_100),
+                    last_error_message: "Provider configuration is invalid.",
+                    last_app_error_code: AppErrorCode.provider(.misconfigured).stableCode,
+                    state: .error,
+                    is_deleted: false
+                )
+            )
+        )
+
+        let stateChanges = await eventEmitter.stateChanges()
+        XCTAssertEqual(stateChanges.last?.last_error_message, "Provider configuration is invalid.")
+        XCTAssertEqual(stateChanges.last?.last_app_error_code, AppErrorCode.provider(.misconfigured).stableCode)
+
+        let snapshot = try await storage.conversations.snapshot(conversationID)
+        XCTAssertEqual(snapshot?.lastErrorMessage, "Provider configuration is invalid.")
+        XCTAssertEqual(snapshot?.lastAppErrorCode, .provider(.misconfigured))
+    }
 }

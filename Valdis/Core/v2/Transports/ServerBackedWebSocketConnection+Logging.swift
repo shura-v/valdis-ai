@@ -59,6 +59,14 @@ internal extension ServerBackedWebSocketConnection {
                 metadata["conversationId"] = .string(payload.conversation_id.uuidString)
             }
 
+        case .conversationToolsSkip:
+            if let payload = envelope.decode(ConversationToolsSkipEvent.self) {
+                metadata["conversationId"] = .string(payload.conversation_id.uuidString)
+                if let responseID = payload.response_id {
+                    metadata["responseId"] = .string(responseID.uuidString)
+                }
+            }
+
         case .conversationRenameRequest:
             if let payload = envelope.decode(ConversationRenameRequestEvent.self) {
                 metadata["conversationId"] = .string(payload.conversation_id.uuidString)
@@ -254,6 +262,18 @@ internal extension ServerBackedWebSocketConnection {
                     "eventKind": .string("conversation.response.cancelled"),
                     "conversationId": .string(payload.conversation_id.uuidString),
                     "responseId": .string(payload.response_id.uuidString)
+                ]
+            }
+
+        case .toolExecuteAbort:
+            if let payload = envelope.decode(ToolExecuteAbortEvent.self) {
+                return [
+                    "eventKind": .string("tool.execute.abort"),
+                    "requestId": .string(payload.request_id.uuidString),
+                    "conversationId": .string(payload.conversation_id.uuidString),
+                    "responseId": .string(payload.response_id.uuidString),
+                    "toolCallId": .string(payload.tool_call_id.uuidString),
+                    "toolName": .string(payload.tool_name)
                 ]
             }
 

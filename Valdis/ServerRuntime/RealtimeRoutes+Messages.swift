@@ -281,14 +281,14 @@ extension RealtimeRoutes {
         }
 
         guard let provider = sessionState.provider else {
-            throw ProviderError.operationFailed("Missing host LLM provider")
+            throw AppError.llmCapabilityUnavailable("Missing host LLM provider")
         }
 
         guard let selection = await capabilitySessionRegistry.currentSelection(.llm),
               selection.instanceId == provider.id,
               let resolvedModel = selection.resourceID.nonEmpty
         else {
-            throw ProviderError.operationFailed("Server inference settings are unavailable")
+            throw AppError.llmCapabilityUnavailable("Server inference settings are unavailable")
         }
 
         return (resolvedModel, LLMParams.from(data: selection.paramsJSON))

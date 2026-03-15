@@ -12,39 +12,29 @@ enum GenerationError: String, Error, Sendable {
     case unknown
 }
 
-extension ConversationErrorType {
-    init(from generationError: GenerationError) {
-        switch generationError {
+extension GenerationError: AppErrorConvertible {
+    var appError: AppError {
+        let code: AppErrorCode = switch self {
         case .unsupportedLanguage:
-            self = .unsupportedLanguage
+            .inference(.unsupportedLanguage)
         case .guardrailViolation:
-            self = .guardrailViolation
+            .inference(.guardrailViolation)
         case .rateLimited:
-            self = .rateLimited
+            .inference(.rateLimited)
         case .concurrentRequests:
-            self = .concurrentRequests
+            .inference(.concurrentRequests)
         case .assetsUnavailable:
-            self = .assetsUnavailable
+            .inference(.assetsUnavailable)
         case .decodingFailure:
-            self = .decodingFailure
+            .inference(.decodingFailure)
         case .refusal:
-            self = .refusal
+            .inference(.refusal)
         case .unsupportedGuide:
-            self = .unsupportedGuide
+            .inference(.unsupportedGuide)
         case .unknown:
-            self = .failed
+            .unknown
         }
-    }
 
-    init(from error: Error) {
-        if let generation = error as? GenerationError {
-            self.init(from: generation)
-            return
-        }
-        if case .capabilityUnavailable = error as? ProviderError {
-            self = .capabilityUnavailable
-            return
-        }
-        self = .failed
+        return AppError(code: code)
     }
 }

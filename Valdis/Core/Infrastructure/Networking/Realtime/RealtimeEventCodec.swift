@@ -78,6 +78,7 @@ enum RealtimeEventCodec {
         case .conversationItemUpdateRequest: return try ConversationItemUpdateRequestEvent.fromJSON(payloadData)
         case .conversationResponseCreate: return try ConversationResponseCreateEvent.fromJSON(payloadData)
         case .conversationResponseCancel: return try ConversationResponseCancelRequestEvent.fromJSON(payloadData)
+        case .conversationToolsSkip: return try ConversationToolsSkipEvent.fromJSON(payloadData)
         case .conversationHistoryRequest: return try ConversationHistoryRequestEvent.fromJSON(payloadData)
         case .historySyncRequest: return try HistorySyncRequestEvent.fromJSON(payloadData)
         case .attachmentSyncPreflightRequest: return try AttachmentSyncPreflightRequestEvent.fromJSON(payloadData)
@@ -108,7 +109,7 @@ enum RealtimeEventCodec {
         case .providerModelLifecycle: return try ProviderModelLifecycleEvent.fromJSON(payloadData)
         case .realtimeReady: return try RealtimeReadyEvent.fromJSON(payloadData)
         case .toolExecuteRequest: return try ToolExecuteRequestEvent.fromJSON(payloadData)
-        case .toolExecuteCancel: return try ToolExecuteCancelEvent.fromJSON(payloadData)
+        case .toolExecuteAbort: return try ToolExecuteAbortEvent.fromJSON(payloadData)
         }
     }
 

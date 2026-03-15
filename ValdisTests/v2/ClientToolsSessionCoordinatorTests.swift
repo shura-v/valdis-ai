@@ -348,15 +348,21 @@ final class ClientToolsSessionCoordinatorTests: XCTestCase {
         )
         await coordinator.handleToolExecuteRequest(requestEvent, context: ClientToolsTransportClient.live.executionContext(transport))
 
-        let envelope = try await waitForEnvelope(on: transport, matching: .toolExecuteCancel)
-        let event = try XCTUnwrap(envelope.decode(ToolExecuteCancelEvent.self))
+        let envelope = try await waitForEnvelope(on: transport, matching: .toolExecuteResult)
+        let event = try XCTUnwrap(envelope.decode(ToolExecuteResultEvent.self))
         XCTAssertEqual(event.request_id, requestEvent.request_id)
         XCTAssertEqual(event.response_id, requestEvent.response_id)
         XCTAssertEqual(event.tool_call_id, requestEvent.tool_call_id)
+        XCTAssertEqual(event.tool_name, requestEvent.tool_name)
+        XCTAssertEqual(event.result_kind, .failure)
+        XCTAssertNil(event.output)
+        XCTAssertEqual(
+            event.error?.details["app_error_code"],
+            AppErrorCode.inference(.toolExecutionUnavailable).stableCode
+        )
+        XCTAssertEqual(event.error?.details["reason"], "tool_not_advertised")
         let didCallExecutor = await executorCalled.value
-        let sentResult = await transport.commands().contains(where: { $0.realtimeEnvelope?.type == .toolExecuteResult })
         XCTAssertFalse(didCallExecutor)
-        XCTAssertFalse(sentResult)
 
         await coordinator.stop()
     }
@@ -427,9 +433,6 @@ final class ClientToolsSessionCoordinatorTests: XCTestCase {
         await task.value
 
         let commands = await transport.commands()
-        let sentCancel = commands.contains(where: { $0.realtimeEnvelope?.type == .toolExecuteCancel })
-        XCTAssertFalse(sentCancel)
-
         let resultEnvelope = try await waitForEnvelope(on: transport, matching: .toolExecuteResult)
         let resultEvent = try XCTUnwrap(resultEnvelope.decode(ToolExecuteResultEvent.self))
         XCTAssertEqual(resultEvent.request_id, requestEvent.request_id)
@@ -438,6 +441,100 @@ final class ClientToolsSessionCoordinatorTests: XCTestCase {
         XCTAssertEqual(resultEvent.output, .string("late"))
         let wasCancelled = await cancelled.value
         XCTAssertFalse(wasCancelled)
+
+        await coordinator.stop()
+    }
+
+    func testConversationToolsSkipCancelsMatchingActiveExecutionWithoutSendingRequestScopedCancel() async throws {
+        let transport = RecordingTransportConnection()
+        let defaultsStore = DefaultsHarness(
+            useTools: true,
+            enabledLocalTools: ["current_date_time"],
+            useServerTools: false
+        )
+        let sessions = CapabilitySessionsHarness(
+            transport: transport,
+            initialState: SessionState(
+                capability: .llm,
+                provider: ProviderSnapshot(
+                    id: UUID(),
+                    capability: .llm,
+                    kind: .serverBacked,
+                    label: "Server",
+                    baseURL: "wss://example.invalid"
+                ),
+                phase: .connected,
+                failure: nil
+            )
+        )
+        let requestEvent = ToolExecuteRequestEvent(
+            request_id: UUID(),
+            conversation_id: UUID(),
+            response_id: UUID(),
+            tool_call_id: UUID(),
+            tool_name: CurrentDateTimeTool.name,
+            arguments: .object([:])
+        )
+        let started = LockedFlag()
+        let cancelled = LockedFlag()
+        let coordinator = ClientToolsSessionCoordinator(
+            capabilitySessions: sessions.client,
+            defaults: defaultsStore.client,
+            locationAuthorization: .testValue,
+            toolExecutor: ToolExecutorClient(
+                execute: { _ in
+                    await started.set()
+                    do {
+                        return try await withTaskCancellationHandler {
+                            try await Task.sleep(for: .seconds(30))
+                            XCTFail("Expected tool execution to be cancelled by conversation skip")
+                            return ToolExecutionOutcome.success(
+                                ToolExecutionResult(
+                                    toolCallID: requestEvent.tool_call_id,
+                                    toolName: requestEvent.tool_name,
+                                    output: .string("unexpected")
+                                )
+                            )
+                        } onCancel: {
+                            Task {
+                                await cancelled.set()
+                            }
+                        }
+                    } catch is CancellationError {
+                        throw CancellationError()
+                    }
+                }
+            )
+        )
+
+        await coordinator.start()
+        _ = try await waitForEnvelope(on: transport, matching: .clientToolsUpdated)
+        let task = Task {
+            await coordinator.handleToolExecuteRequest(
+                requestEvent,
+                context: ClientToolsTransportClient.live.executionContext(transport)
+            )
+        }
+
+        try await waitForCondition(timeout: 2) {
+            await started.value
+        }
+
+        await coordinator.handleConversationToolsSkip(
+            ConversationToolsSkipEvent(
+                conversation_id: requestEvent.conversation_id,
+                response_id: requestEvent.response_id
+            )
+        )
+
+        try await waitForCondition(timeout: 2) {
+            await cancelled.value
+        }
+        await task.value
+
+        let commands = await transport.commands()
+        let sentResult = commands.contains(where: { $0.realtimeEnvelope?.type == .toolExecuteResult })
+        XCTAssertFalse(sentResult)
 
         await coordinator.stop()
     }
@@ -501,7 +598,7 @@ final class ClientToolsSessionCoordinatorTests: XCTestCase {
         await coordinator.stop()
     }
 
-    func testToolExecuteCancelRaceDoesNotShutdownTransport() async throws {
+    func testToolExecuteRequestTaskCancellationDoesNotShutdownTransport() async throws {
         let transport = RecordingTransportConnection()
         let defaultsStore = DefaultsHarness(
             useTools: true,

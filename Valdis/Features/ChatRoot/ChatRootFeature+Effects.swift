@@ -96,6 +96,7 @@ internal extension ChatRootFeature {
              .disconnected,
              .error,
              .providerTagsResponse,
+             .toolsSkipped,
              .unknown:
             return .none
         }
