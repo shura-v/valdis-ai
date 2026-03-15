@@ -1,3 +1,8 @@
+## 2026-03-15 12:48 – Add remote tool abort stop-path for non-skip cancellation
+- Added a dedicated `tool.execute.abort` realtime event so remote client-owned tools now receive an explicit stop signal when the server times out, cancels, or otherwise abandons a pending request outside conversation-level skip semantics.
+- Wired the client transport observer to cancel tracked tool execution tasks on abort and to remember early aborts long enough to suppress a later delayed `tool.execute.request`, closing the abort-before-request race under websocket backpressure.
+- Added broker, transport-registry, and codec coverage for the new abort path, then re-ran the full test suite against the final contract.
+
 ## 2026-03-15 12:18 – Remove request-scoped tool cancel from realtime design
 - Removed `tool.execute.cancel` from the active realtime protocol surface, codec, transport observer, server routes, and broker wiring so client-owned tool execution now relies only on `tool.execute.request/result` plus conversation-level skip semantics.
 - Replaced stale or unadvertised client-tool admission with an explicit `tool.execute.result` failure carrying `toolExecutionUnavailable`, instead of sending a request-scoped cancel for a tool that never started.

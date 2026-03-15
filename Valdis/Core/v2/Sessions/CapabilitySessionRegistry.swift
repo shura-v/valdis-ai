@@ -119,6 +119,7 @@ actor CapabilitySessionRegistry {
     var transportMonitorTasks: [Capability: Task<Void, Never>] = [:]
     var transportToolExecutionTasks: [Capability: [UUID: Task<Void, Never>]] = [:]
     var transportToolExecutionTaskIDsByRequestID: [Capability: [UUID: UUID]] = [:]
+    var transportAbortedToolRequestIDs: [Capability: Set<UUID>] = [:]
     var ensureSessionTasks: [Capability: Task<Void, Error>] = [:]
     var ensureSessionSelections: [Capability: ProviderSnapshot?] = [:]
     var periodicProbeTasks: [Capability: Task<Void, Never>] = [:]

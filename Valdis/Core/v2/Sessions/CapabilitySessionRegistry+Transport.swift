@@ -11,6 +11,13 @@ extension CapabilitySessionRegistry {
            transportToolExecutionTaskIDsByRequestID[capability]?[requestID] != nil {
             return
         }
+        if let requestID,
+           transportAbortedToolRequestIDs[capability]?.remove(requestID) != nil {
+            if transportAbortedToolRequestIDs[capability]?.isEmpty == true {
+                transportAbortedToolRequestIDs[capability] = nil
+            }
+            return
+        }
         let taskID = UUID()
         let task = Task<Void, Never> { [weak self] in
             await operation()
@@ -48,6 +55,7 @@ extension CapabilitySessionRegistry {
             transportToolExecutionTasks.removeValue(forKey: capability)?.values ?? [:].values
         )
         transportToolExecutionTaskIDsByRequestID[capability] = nil
+        transportAbortedToolRequestIDs[capability] = nil
         tasks.forEach { $0.cancel() }
     }
 
@@ -57,6 +65,7 @@ extension CapabilitySessionRegistry {
     ) {
         guard let taskID = transportToolExecutionTaskIDsByRequestID[capability]?[requestID],
               let task = transportToolExecutionTasks[capability]?[taskID] else {
+            transportAbortedToolRequestIDs[capability, default: []].insert(requestID)
             return
         }
         transportToolExecutionTaskIDsByRequestID[capability]?[requestID] = nil
@@ -116,6 +125,13 @@ extension CapabilitySessionRegistry {
                 startTrackedToolExecutionTask(capability: capability, requestID: request.request_id) {
                     await handler(request, transport)
                 }
+            } else if capability == .llm,
+                      envelope.type == .toolExecuteAbort,
+                      let abort = envelope.decode(ToolExecuteAbortEvent.self) {
+                cancelTrackedToolExecutionTask(
+                    for: capability,
+                    requestID: abort.request_id
+                )
             } else if capability == .llm,
                       envelope.type == .conversationToolsSkip,
                       let skip = envelope.decode(ConversationToolsSkipEvent.self),
