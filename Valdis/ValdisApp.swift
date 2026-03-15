@@ -266,6 +266,25 @@ struct RealValdisApp: App {
                         logger: Logger(label: "Realtime.ClientToolExecutionBroker"),
                         metadata: ["clientId": .string(clientId.uuidString)]
                     )
+                },
+                sendAbort: { clientId, event in
+                    guard let socket = await socketStore.socket(for: clientId) else {
+                        throw AppError(
+                            code: .realtime(.socketNotConnected),
+                            context: .realtimeWebSocket,
+                            details: AppErrorDetails([
+                                "client_id": clientId.uuidString,
+                                "operation": "tool_execute_abort"
+                            ]),
+                            underlying: nil
+                        )
+                    }
+
+                    try await socket.emit(
+                        event,
+                        logger: Logger(label: "Realtime.ClientToolExecutionBroker"),
+                        metadata: ["clientId": .string(clientId.uuidString)]
+                    )
                 }
             )
             let eventEmitter = RealtimeEventEmitter(
