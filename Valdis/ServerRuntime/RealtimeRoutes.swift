@@ -305,10 +305,19 @@ final class RealtimeRoutes: @unchecked Sendable {
         _ event: ConversationToolsSkipEvent,
         clientId: UUID
     ) async {
+        let activeResponseID: UUID?
+        if let responseID = event.response_id {
+            activeResponseID = responseID
+        } else {
+            activeResponseID = await runtimeStore.activeResponseID(for: event.conversation_id)
+        }
         let didMarkSkip = await runtimeStore.requestToolSkip(
             conversationId: event.conversation_id,
             responseID: event.response_id
         )
+        if didMarkSkip, let activeResponseID {
+            await clientToolExecutionBroker.skipPending(responseID: activeResponseID)
+        }
         var metadata: Logger.Metadata = [
             "clientId": .string(clientId.uuidString),
             "conversationId": .string(event.conversation_id.uuidString),

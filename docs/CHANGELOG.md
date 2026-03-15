@@ -1,3 +1,8 @@
+## 2026-03-15 12:05 – Finish fast remote tools-skip neutral completion
+- Extended the realtime client-tool broker so a conversation skip can resolve already pending remote tool executions immediately as neutral results on the server while still sending the existing request-scoped cancel as a temporary transport bridge to the remote runtime.
+- Wired `conversation.tools.skip` handling in realtime routes to fan into that broker for the active response, so skip no longer waits for an in-flight remote tool to finish or cancels the whole inference path.
+- Added broker and inference-stream coverage for remote skip neutralization, then marked the corresponding `tools-skip` task checkbox complete.
+
 ## 2026-03-15 12:00 – Finish fast local tools-skip neutral completion
 - Extended local tool execution runtime guards so an already running host-side tool now races not only timeout but also the conversation-scoped `skip tools` flag, converting skip-driven cancellation into the tool’s neutral result instead of failing or cancelling the whole inference.
 - Kept the scope local-only by wiring the new guard into the host executor path while leaving remote broker propagation unchanged for the next step.
