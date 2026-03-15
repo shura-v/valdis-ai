@@ -289,10 +289,18 @@ actor ClientToolExecutionBroker {
             }
             await finishPendingRequest(
                 requestID: requestID,
-                propagateRemoteCancel: true,
+                propagateRemoteCancel: false,
                 signal: .outcome(Self.neutralOutcome(for: pending.request))
             )
         }
+    }
+
+    func pendingClientIDs(responseID: UUID) -> [UUID] {
+        let requestIDs = requestIDsByResponseID[responseID] ?? []
+        let clientIDs = requestIDs.compactMap { requestID in
+            pendingByRequestID[requestID]?.clientId
+        }
+        return Array(Set(clientIDs))
     }
 
     func cancelPending(requestID: UUID) {

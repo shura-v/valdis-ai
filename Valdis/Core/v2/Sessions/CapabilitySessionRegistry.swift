@@ -104,6 +104,7 @@ actor CapabilitySessionRegistry {
     let storageSelections: StorageSelectionClient
     let ttsVoiceCacheInvalidator: @Sendable () async -> Void
     var toolExecuteRequestHandler: (@Sendable (ToolExecuteRequestEvent, any TransportConnection) async -> Void)?
+    var conversationToolsSkipHandler: (@Sendable (ConversationToolsSkipEvent) async -> Void)?
 
     var selectedLlmProvider: ProviderSnapshot?
     var selectedSttProvider: ProviderSnapshot?
@@ -138,6 +139,7 @@ actor CapabilitySessionRegistry {
         storageSelections: StorageSelectionClient = .noop,
         logger: Logger = Logger(label: "CapabilitySessions"),
         toolExecuteRequestHandler: (@Sendable (ToolExecuteRequestEvent, any TransportConnection) async -> Void)? = nil,
+        conversationToolsSkipHandler: (@Sendable (ConversationToolsSkipEvent) async -> Void)? = nil,
         ttsVoiceCacheInvalidator: @escaping @Sendable () async -> Void = {
             AppleTTSVoiceCatalog.shared.invalidate()
         }
@@ -152,6 +154,7 @@ actor CapabilitySessionRegistry {
         self.storageSelections = storageSelections
         self.providerInstances = providerInstances
         self.toolExecuteRequestHandler = toolExecuteRequestHandler
+        self.conversationToolsSkipHandler = conversationToolsSkipHandler
         self.ttsVoiceCacheInvalidator = ttsVoiceCacheInvalidator
     }
 

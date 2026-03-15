@@ -138,4 +138,36 @@ extension RealtimeRoutes {
         let encoded = try JSONSerialization.data(withJSONObject: wrapped)
         return encoded.count
     }
+
+    internal func emitConversationToolsSkip(
+        _ event: ConversationToolsSkipEvent,
+        clientIDs: [UUID]
+    ) async {
+        for clientID in clientIDs {
+            guard let socket = await socketStore.socket(for: clientID) else {
+                continue
+            }
+            do {
+                try await socket.emit(
+                    event,
+                    logger: logger,
+                    metadata: [
+                        "clientId": .string(clientID.uuidString),
+                        "conversationId": .string(event.conversation_id.uuidString),
+                        "responseId": .string(event.response_id?.uuidString ?? "")
+                    ]
+                )
+            } catch {
+                logger.warning(
+                    "Failed to emit conversation tools skip",
+                    metadata: [
+                        "clientId": .string(clientID.uuidString),
+                        "conversationId": .string(event.conversation_id.uuidString),
+                        "responseId": .string(event.response_id?.uuidString ?? ""),
+                        "error": .string(String(describing: error))
+                    ]
+                )
+            }
+        }
+    }
 }

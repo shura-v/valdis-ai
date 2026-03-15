@@ -188,6 +188,30 @@ actor ClientToolsSessionCoordinator {
         }
     }
 
+    func handleConversationToolsSkip(
+        _ event: ConversationToolsSkipEvent
+    ) {
+        let matchingRequests: [UUID] = activeExecutionsByRequestID.compactMap {
+            (entry: Dictionary<UUID, ActiveExecution>.Element) -> UUID? in
+            let (requestID, execution) = entry
+            guard execution.request.conversation_id == event.conversation_id else {
+                return nil
+            }
+            if let responseID = event.response_id,
+               execution.request.response_id != responseID {
+                return nil
+            }
+            return requestID
+        }
+
+        for requestID in matchingRequests {
+            guard let execution = activeExecutionsByRequestID.removeValue(forKey: requestID) else {
+                continue
+            }
+            execution.task.cancel()
+        }
+    }
+
     private func isAdvertised(toolName: String) -> Bool {
         advertisedSnapshot?.enabledToolNames.contains(toolName) == true
     }

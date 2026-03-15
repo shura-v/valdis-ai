@@ -316,6 +316,16 @@ final class RealtimeRoutes: @unchecked Sendable {
             responseID: event.response_id
         )
         if didMarkSkip, let activeResponseID {
+            let pendingClientIDs = await clientToolExecutionBroker.pendingClientIDs(responseID: activeResponseID)
+            if pendingClientIDs.isEmpty == false {
+                await emitConversationToolsSkip(
+                    ConversationToolsSkipEvent(
+                        conversation_id: event.conversation_id,
+                        response_id: activeResponseID
+                    ),
+                    clientIDs: pendingClientIDs
+                )
+            }
             await clientToolExecutionBroker.skipPending(responseID: activeResponseID)
         }
         var metadata: Logger.Metadata = [

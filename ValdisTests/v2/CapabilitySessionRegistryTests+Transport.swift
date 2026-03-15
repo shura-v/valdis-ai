@@ -236,6 +236,37 @@ extension CapabilitySessionRegistryTests {
         XCTAssertEqual(requests.first, event)
     }
 
+    func testTransportConversationToolsSkipDispatchesToRegisteredHandler() async throws {
+        let sessionRegistry = CapabilitySessionStateRegistry()
+        let recorder = InvocationRecorder<ConversationToolsSkipEvent>()
+        let registry = CapabilitySessionRegistry(
+            sessionRegistry: sessionRegistry,
+            llmFactory: .unsupported,
+            sttFactory: .unsupported,
+            ttsFactory: .unsupported,
+            policy: SessionPolicy(),
+            conversationToolsSkipHandler: { event in
+                await recorder.record(event)
+            }
+        )
+        let transport = InertTransportConnection()
+
+        let event = ConversationToolsSkipEvent(
+            conversation_id: UUID(),
+            response_id: UUID()
+        )
+
+        await registry.handleTransportEvent(
+            capability: .llm,
+            transport: transport,
+            event: .message(try RealtimeEventEnvelope(event))
+        )
+
+        await assertRecorderCount(recorder, equals: 1)
+        let events = await recorder.values()
+        XCTAssertEqual(events.first, event)
+    }
+
     func testTransportToolExecuteCancelDispatchesToRegisteredHandler() async throws {
         let sessionRegistry = CapabilitySessionStateRegistry()
         let recorder = InvocationRecorder<String>()

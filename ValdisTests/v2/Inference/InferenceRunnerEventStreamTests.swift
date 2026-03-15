@@ -1289,9 +1289,8 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
             ]
         )
 
-        let cancelEvent = try await waitForCancel(on: cancelRecorder)
-        XCTAssertEqual(cancelEvent.request_id, request.request_id)
-        XCTAssertEqual(cancelEvent.response_id, responseID)
+        let cancelEvent = await cancelRecorder.firstEvent()
+        XCTAssertNil(cancelEvent)
     }
 
     func testRunEventsPreservesBrokerGraceWindowForClientOwnedTool() async throws {
