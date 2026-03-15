@@ -26,7 +26,7 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
             modelID: "gpt-test"
         )
 
-        async let events = capability.createResponseEvents(request)
+        async let result = capability.createResponse(request)
         try await Task.sleep(nanoseconds: 10_000_000)
 
         let messageEnvelope = try RealtimeEventEnvelope(
@@ -51,8 +51,7 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
         )
         await transport.yield(.message(completionEnvelope))
 
-        let collected = await LlmResponseResult.collect(from: try await events)
-        let outcome = try XCTUnwrap(collected)
+        let outcome = try await result
         guard case let .completed(message, completion) = outcome else {
             XCTFail("Expected completed result, got \(outcome)")
             return
@@ -99,7 +98,7 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
             modelID: "gpt-test"
         )
 
-        async let events = capability.createResponseEvents(request)
+        async let result = capability.createResponse(request)
         try await Task.sleep(nanoseconds: 10_000_000)
 
         let failureEnvelope = try RealtimeEventEnvelope(
@@ -112,8 +111,7 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
         )
         await transport.yield(.message(failureEnvelope))
 
-        let collected = await LlmResponseResult.collect(from: try await events)
-        let outcome = try XCTUnwrap(collected)
+        let outcome = try await result
         guard case let .failed(payload) = outcome else {
             XCTFail("Expected failed result, got \(outcome)")
             return
@@ -141,7 +139,7 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
             modelID: "gpt-test"
         )
 
-        async let events = capability.createResponseEvents(request)
+        async let result = capability.createResponse(request)
         try await Task.sleep(nanoseconds: 10_000_000)
 
         let cancelledEnvelope = try RealtimeEventEnvelope(
@@ -153,8 +151,7 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
         )
         await transport.yield(.message(cancelledEnvelope))
 
-        let collected = await LlmResponseResult.collect(from: try await events)
-        let outcome = try XCTUnwrap(collected)
+        let outcome = try await result
         guard case let .cancelled(payload) = outcome else {
             XCTFail("Expected cancelled result, got \(outcome)")
             return
@@ -181,7 +178,7 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
             modelID: "gpt-test"
         )
 
-        async let events = capability.createResponseEvents(request)
+        async let task = capability.createResponse(request)
         try await Task.sleep(nanoseconds: 10_000_000)
 
         try await capability.cancelResponse(
@@ -202,7 +199,7 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
             )
         )
         await transport.yield(.message(cancelledEnvelope))
-        _ = await LlmResponseResult.collect(from: try await events)
+        _ = try await task
     }
 
     func testListModelsReturnsModels() async throws {

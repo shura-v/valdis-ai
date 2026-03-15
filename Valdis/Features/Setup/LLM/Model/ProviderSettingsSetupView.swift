@@ -20,7 +20,6 @@ struct ProviderSettingsSetupView: View {
     @EnvironmentObject private var capabilityStore: StoreOf<CapabilityStore>
     @EnvironmentObject private var sessionStateStore: StoreOf<SessionStateFeature>
     @Dependency(\.tokenCounter) private var tokenCounter
-    @Dependency(\.systemSettingsClient) private var systemSettingsClient
 
     @State private var globalSystemPromptDraft: String = ""
     @State private var globalPromptAlertMessage: String = ""
@@ -33,7 +32,6 @@ struct ProviderSettingsSetupView: View {
     var body: some View {
         let capabilityEntry = capabilityStore.withState { $0.entry(for: .llm) }
         let sessionState = sessionStateStore.withState { $0.sessionState(for: .llm) }
-        let sharedLanguage = appSettingsStore.withState(\.languageCode)
         let sessionTaskID = SessionTaskKey(
             providerID: sessionState?.provider?.id,
             phase: sessionState?.phase ?? .idle,
@@ -54,9 +52,6 @@ struct ProviderSettingsSetupView: View {
             .task(id: sessionTaskID) {
                 guard let sessionState else { return }
                 await store.send(.sessionStateUpdated(sessionState)).finish()
-            }
-            .task(id: sharedLanguage) {
-                await store.send(.sharedLanguageUpdated(sharedLanguage)).finish()
             }
             .alert("Can't save prompt", isPresented: $isShowingGlobalPromptAlert) {
                 Button("OK", role: .cancel) {}
@@ -88,18 +83,31 @@ struct ProviderSettingsSetupView: View {
             Text("Applies to all providers.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
-            SettingsMultilineTextEditor(
-                text: $globalSystemPromptDraft,
-                minHeight: 40,
-                maxHeight: 180,
-                textSize: .small,
-                maxLength: GlobalSystemPromptPolicy.maxChars
-            )
+            TextEditor(text: $globalSystemPromptDraft)
+                .font(.system(size: AppFonts.conversation - 3))
+                .scrollContentBackground(.hidden)
+                .onChange(of: globalSystemPromptDraft) { _, newValue in
+                    if newValue.count > GlobalSystemPromptPolicy.maxChars {
+                        globalSystemPromptDraft = String(newValue.prefix(GlobalSystemPromptPolicy.maxChars))
+                    }
+                }
+                .padding(8)
+                .background(globalSystemPromptEditorBackground)
+                .frame(minHeight: 40, maxHeight: 180)
+                .cornerRadius(8)
             Button("Save") {
                 Task { await saveGlobalSystemPrompt() }
             }
             .buttonStyle(.bordered)
         }
+    }
+
+    private var globalSystemPromptEditorBackground: Color {
+        #if os(macOS)
+            Color(nsColor: .textBackgroundColor)
+        #else
+            Color(uiColor: .secondarySystemBackground)
+        #endif
     }
 
     @ViewBuilder
@@ -160,7 +168,7 @@ struct ProviderSettingsSetupView: View {
             #if os(macOS)
                 if showsAppleIntelligenceHelp {
                     Button("Open System Settings") {
-                        Task { await systemSettingsClient.open(.appleIntelligence) }
+                        Task { await SystemSettingsOpener.openAppleIntelligenceSettings() }
                     }
                 }
             #endif
@@ -211,12 +219,6 @@ struct ProviderSettingsSetupView: View {
                         )
                         .font(.footnote)
                         .foregroundStyle(.secondary)
-                    }
-
-                    if let message = store.languageMismatchMessage {
-                        Label(message, systemImage: "exclamationmark.triangle.fill")
-                            .font(.footnote)
-                            .foregroundStyle(.red)
                     }
                 }
 

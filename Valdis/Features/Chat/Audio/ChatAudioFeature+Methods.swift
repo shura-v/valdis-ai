@@ -510,21 +510,4 @@ extension ChatAudioFeature {
             capabilityEvents.emit(.installableUpdated(.stt))
         }
     }
-
-    func microphonePermissionAlertEffect(_ error: CapabilityError) -> Effect<Action> {
-        guard error.code == .microphonePermissionDenied else { return .none }
-        return .run { [alertClient] _ in
-            await alertClient.present(
-                AlertDescriptor(
-                    title: "Microphone Access Needed",
-                    message: "Microphone access is required for transcription. Open System Settings to allow microphone access.",
-                    dismissTitle: "Cancel",
-                    primaryAction: .init(
-                        title: "Open Settings",
-                        intent: .openMicrophoneSettings
-                    )
-                )
-            )
-        }
-    }
 }

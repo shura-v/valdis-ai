@@ -211,12 +211,12 @@ extension ServerBackedMessageFacet {
                 ]
             )
         )
-        let inferenceTask: Task<AsyncStream<InferenceEvent>, Error> = Task { [inferenceSessions] in
+        let inferenceTask: Task<LlmResponseResult, Error> = Task { [inferenceSessions] in
             let command = InferenceResumeCommand(
                 sessionState: sessionState,
                 request: resumeRequest
             )
-            return try await inferenceSessions.resumeInferenceEvents(command)
+            return try await inferenceSessions.resumeInference(command)
         }
         trackActiveInference(
             conversationId: request.conversationID,

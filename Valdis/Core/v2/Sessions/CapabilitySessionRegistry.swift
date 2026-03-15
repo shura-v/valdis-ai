@@ -99,11 +99,9 @@ actor CapabilitySessionRegistry {
     let ttsFactory: TtsCapabilityFactory
     let policy: SessionPolicy
     let logger: Logger
-    let keychain: KeychainClient
     let providerInstances: StorageProviderInstancesClient
     let storageSelections: StorageSelectionClient
     let ttsVoiceCacheInvalidator: @Sendable () async -> Void
-    var toolExecuteRequestHandler: (@Sendable (ToolExecuteRequestEvent, any TransportConnection) async -> Void)?
 
     var selectedLlmProvider: ProviderSnapshot?
     var selectedSttProvider: ProviderSnapshot?
@@ -116,8 +114,6 @@ actor CapabilitySessionRegistry {
     var sttConnection: ConnectionEntry<SttSession>?
     var ttsConnection: ConnectionEntry<TtsSession>?
     var transportMonitorTasks: [Capability: Task<Void, Never>] = [:]
-    var transportToolExecutionTasks: [Capability: [UUID: Task<Void, Never>]] = [:]
-    var transportToolExecutionTaskIDsByRequestID: [Capability: [UUID: UUID]] = [:]
     var ensureSessionTasks: [Capability: Task<Void, Error>] = [:]
     var ensureSessionSelections: [Capability: ProviderSnapshot?] = [:]
     var periodicProbeTasks: [Capability: Task<Void, Never>] = [:]
@@ -133,11 +129,9 @@ actor CapabilitySessionRegistry {
         sttFactory: SttCapabilityFactory,
         ttsFactory: TtsCapabilityFactory,
         policy: SessionPolicy,
-        keychain: KeychainClient = .live,
         providerInstances: StorageProviderInstancesClient = .noop,
         storageSelections: StorageSelectionClient = .noop,
         logger: Logger = Logger(label: "CapabilitySessions"),
-        toolExecuteRequestHandler: (@Sendable (ToolExecuteRequestEvent, any TransportConnection) async -> Void)? = nil,
         ttsVoiceCacheInvalidator: @escaping @Sendable () async -> Void = {
             AppleTTSVoiceCatalog.shared.invalidate()
         }
@@ -148,15 +142,12 @@ actor CapabilitySessionRegistry {
         self.policy = policy
         self.sessionStateRegistry = sessionRegistry
         self.logger = logger
-        self.keychain = keychain
         self.storageSelections = storageSelections
         self.providerInstances = providerInstances
-        self.toolExecuteRequestHandler = toolExecuteRequestHandler
         self.ttsVoiceCacheInvalidator = ttsVoiceCacheInvalidator
     }
 
     func currentSelectionRecord(for capability: Capability) -> RoleSelectionRecord? {
         selectionRecords[capability] ?? nil
     }
-
 }

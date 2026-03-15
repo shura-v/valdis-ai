@@ -302,12 +302,18 @@ extension CapabilitySessionRegistry {
 private extension CapabilitySessionRegistry {
     static func makeSupportedLanguages(from voices: [TTSVoice]) -> [String]? {
         let codes = voices.reduce(into: Set<String>()) { result, voice in
-            if let code = AppLanguage.normalizedSettingsLanguageIdentifier(voice.language) {
-                result.insert(code)
-            }
+            result.insert(baseLanguage(voice.language))
         }
         guard codes.isEmpty == false else { return [] }
         return Array(codes)
+    }
+
+    static func baseLanguage(_ code: String) -> String {
+        let lowered = code.lowercased()
+        if let dash = lowered.firstIndex(of: "-") {
+            return String(lowered[..<dash])
+        }
+        return lowered
     }
 }
 

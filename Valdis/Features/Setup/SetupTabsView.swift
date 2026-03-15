@@ -12,7 +12,6 @@ import SwiftUI
 struct SetupTabsView: View {
     private let store: StoreOf<SetupTabsFeature>
     private let serverSetupStore: StoreOf<ServerSetupFeature>
-    private let toolsSettingsStore: StoreOf<ToolsSettingsFeature>
     @EnvironmentObject private var setupPresentation: SetupPresentationController
     @EnvironmentObject private var capabilitySetupStores: CapabilitySetupStores
     @ObservedObject private var appSettingsStore: StoreOf<AppSettingsFeature>
@@ -24,13 +23,11 @@ struct SetupTabsView: View {
     init(
         store: StoreOf<SetupTabsFeature>,
         appSettingsStore: StoreOf<AppSettingsFeature>,
-        serverSetupStore: StoreOf<ServerSetupFeature>,
-        toolsSettingsStore: StoreOf<ToolsSettingsFeature>
+        serverSetupStore: StoreOf<ServerSetupFeature>
     ) {
         self.store = store
         self._appSettingsStore = ObservedObject(wrappedValue: appSettingsStore)
         self.serverSetupStore = serverSetupStore
-        self.toolsSettingsStore = toolsSettingsStore
     }
 
     var body: some View {
@@ -60,12 +57,6 @@ struct SetupTabsView: View {
                     tab(.tts, title: "TTS", systemImage: "mouth.fill") {
                         CapabilitySetupView(store: capabilitySetupStores.tts)
                             .environmentObject(appSettingsStore)
-                            .setupTitle()
-                    }
-                }
-                if availableSteps.contains(.tools) {
-                    tab(.tools, title: "Tools", systemImage: "wrench.and.screwdriver") {
-                        ToolsSetupView(appSettingsStore: appSettingsStore, store: toolsSettingsStore)
                             .setupTitle()
                     }
                 }
@@ -142,9 +133,6 @@ extension SetupTabsView {
     }
 
     private func hasIssue(for step: SetupStep) -> Bool {
-        if step == .tools {
-            return store.toolsHasIssue
-        }
         guard let capability = step.capability else { return false }
         guard let status = store.channelStatuses[capability] else { return false }
         return status.hasIssue
@@ -156,10 +144,6 @@ extension SetupTabsView {
     }
 
     private func accessibilityLabel(for step: SetupStep, title: String) -> String {
-        if step == .tools {
-            guard store.toolsHasIssue else { return title }
-            return "\(title) – Location access denied. Allow it in Settings."
-        }
         guard let capability = step.capability else { return title }
         guard let status = store.channelStatuses[capability] else {
             return "\(title) – checking"

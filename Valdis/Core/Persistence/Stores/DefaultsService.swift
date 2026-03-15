@@ -24,8 +24,6 @@ extension DefaultsKey where Value == Bool {
     static let isAvatarSurfaceActive = DefaultsKey<Bool>("isAvatarSurfaceActive")
     static let isDebugLoggingEnabled = DefaultsKey<Bool>("isDebugLoggingEnabled")
     static let useMacInferenceSettingsForServerBacked = DefaultsKey<Bool>("useMacInferenceSettingsForServerBacked")
-    static let useTools = DefaultsKey<Bool>("useTools")
-    static let useServerTools = DefaultsKey<Bool>("useServerTools")
 }
 
 extension DefaultsKey where Value == Int {
@@ -39,11 +37,6 @@ extension DefaultsKey where Value == UUID {
 extension DefaultsKey where Value == String {
     static let languageCode = DefaultsKey<String>("languageCode")
     static let globalSystemPrompt = DefaultsKey<String>("globalSystemPrompt")
-    static let mcpServersJSON = DefaultsKey<String>("mcpServersJSON")
-}
-
-extension DefaultsKey where Value == [String] {
-    static let enabledLocalTools = DefaultsKey<[String]>("enabledLocalTools")
 }
 
 // Sugar for RawRepresentable enums with String rawValue
@@ -104,8 +97,6 @@ final class UserDefaultsService: DefaultsService, @unchecked Sendable {
             return exists ? (defaults.double(forKey: key.rawValue) as? Value) : nil
         case is String.Type:
             return defaults.string(forKey: key.rawValue) as? Value
-        case is [String].Type:
-            return defaults.stringArray(forKey: key.rawValue) as? Value
         case is Data.Type: return defaults.data(forKey: key.rawValue) as? Value
         case is UUID.Type:
             if let s = defaults.string(forKey: key.rawValue),
@@ -143,10 +134,6 @@ final class UserDefaultsService: DefaultsService, @unchecked Sendable {
             return
         }
         if let v = value as? String {
-            defaults.set(v, forKey: key.rawValue)
-            return
-        }
-        if let v = value as? [String] {
             defaults.set(v, forKey: key.rawValue)
             return
         }
