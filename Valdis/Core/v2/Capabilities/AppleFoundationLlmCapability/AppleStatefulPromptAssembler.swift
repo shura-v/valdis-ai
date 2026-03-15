@@ -44,17 +44,28 @@ struct AppleStatefulPromptAssembler: StatefulPromptAssembling {
         inferenceId: UUID
     ) async -> StatefulPrompt? {
         let cappedHistory = historyAfterCheckpoint(from: request.history)
+        guard let latestUser = latestUserChunk(from: cappedHistory) else {
+            logger.error(
+                "Missing latest user message for stateful prompt",
+                metadata: [
+                    "conversationId": .string(request.conversationId.uuidString),
+                    "responseId": .string(request.responseID?.uuidString ?? "")
+                ]
+            )
+            return nil
+        }
 
         if await runtimeStore.existingConversationSession(for: request.conversationId) != nil {
-            guard let latestUser = latestUserChunk(from: cappedHistory) else {
-                logger.error(
-                    "Missing latest user message for stateful reuse",
-                    metadata: [
-                        "conversationId": .string(request.conversationId.uuidString),
-                        "responseId": .string(request.responseID?.uuidString ?? "")
-                    ]
-                )
-                return nil
+            if #available(iOS 26, macOS 26, *) {
+                if let sessionPrompt = await updatedPromptForExistingSession(
+                    request: request,
+                    mode: mode,
+                    cappedHistory: cappedHistory,
+                    latestUser: latestUser,
+                    summaryText: latestSummaryCheckpoint(from: request.history)
+                ) {
+                    return sessionPrompt
+                }
             }
             return StatefulPrompt(
                 instructions: nil,
@@ -77,16 +88,6 @@ struct AppleStatefulPromptAssembler: StatefulPromptAssembling {
                 mode: mode,
                 inferenceId: inferenceId
             )
-        }
-        guard let latestUser = latestUserChunk(from: cappedHistory) else {
-            logger.error(
-                "Missing latest user message for stateful init",
-                metadata: [
-                    "conversationId": .string(request.conversationId.uuidString),
-                    "responseId": .string(request.responseID?.uuidString ?? "")
-                ]
-            )
-            return nil
         }
         let instructionsText = makeInstructions(
             systemPrompts: baseEnvelope.systemPrompts,
@@ -112,9 +113,17 @@ struct AppleStatefulPromptAssembler: StatefulPromptAssembling {
 @available(iOS 26, macOS 26, *)
 final class AppleStatefulSessionBox: StatefulSession, @unchecked Sendable {
     let session: LanguageModelSession
+    let tools: [any Tool]
+    let enabledToolNames: [String]
 
-    init(_ session: LanguageModelSession) {
+    init(
+        _ session: LanguageModelSession,
+        tools: [any Tool] = [],
+        enabledToolNames: [String] = []
+    ) {
         self.session = session
+        self.tools = tools
+        self.enabledToolNames = enabledToolNames
     }
 }
 
@@ -130,15 +139,85 @@ extension AppleStatefulPromptAssembler {
             context: "Apple stateful prompt"
         ) else { return nil }
         let language = await languageResolver()
-        return await promptOrchestrator.makeEnvelope(
+        let globalSystemPrompt = mergedGlobalSystemPrompt(
+            base: request.globalSystemPrompt,
+            tools: request.tools
+        )
+        let envelope = await promptOrchestrator.makeEnvelope(
             mode: mode,
             language: language,
             history: history,
             params: request.params,
-            globalSystemPrompt: request.globalSystemPrompt,
+            globalSystemPrompt: globalSystemPrompt,
             config: config,
             provider: request.session.provider
         )
+        return envelope
+    }
+
+    private func mergedGlobalSystemPrompt(
+        base: String?,
+        tools: [ToolDefinitionDTO]
+    ) -> String? {
+        let toolInstructions = enabledToolPromptInstructions(for: tools)
+        guard toolInstructions.isEmpty == false else {
+            return base
+        }
+        guard let base = base?.trimmingCharacters(in: .whitespacesAndNewlines), base.isEmpty == false else {
+            return toolInstructions.joined(separator: "\n\n")
+        }
+        return ([base] + toolInstructions).joined(separator: "\n\n")
+    }
+
+    @available(iOS 26, macOS 26, *)
+    private func updatedPromptForExistingSession(
+        request: InferenceRequest,
+        mode: PromptMode,
+        cappedHistory: [MessageSnapshot],
+        latestUser: PromptChunk,
+        summaryText: String?
+    ) async -> StatefulPrompt? {
+        guard let sessionBox = await runtimeStore.conversationSession(for: request.conversationId) as? AppleStatefulSessionBox else {
+            return nil
+        }
+        let parsed = AppleTranscriptUtils().extract(
+            transcript: sessionBox.session.transcript,
+            dropLastUser: false
+        )
+        guard let baseEnvelope = await makeBasePromptEnvelope(
+            for: request,
+            mode: mode,
+            history: cappedHistory
+        ) else {
+            return nil
+        }
+        let rebuiltInstructions = makeInstructions(
+            systemPrompts: baseEnvelope.systemPrompts,
+            summaryText: summaryText
+        )
+        let rebuiltTranscriptHistory = await makeTranscriptHistory(
+            for: request,
+            instructions: rebuiltInstructions,
+            history: cappedHistory,
+            latestUser: latestUser
+        )
+        let requestedToolNames = enabledToolNames(from: request.tools)
+        let didToolsChange = sessionBox.enabledToolNames != requestedToolNames
+        guard didToolsChange || rebuiltInstructions != parsed.instructions else {
+            return nil
+        }
+        return StatefulPrompt(
+            instructions: rebuiltInstructions,
+            userText: latestUser.content,
+            transcriptHistory: rebuiltTranscriptHistory
+        )
+    }
+
+    private func enabledToolNames(from tools: [ToolDefinitionDTO]) -> [String] {
+        tools
+            .filter(\.enabled)
+            .map(\.name)
+            .sorted()
     }
 
     func resolveInitialSummary(

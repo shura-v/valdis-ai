@@ -7,6 +7,7 @@ final class RealtimeRoutes: @unchecked Sendable {
     internal let realtime: RealtimeDependencies
     internal let localMessageFacet: LocalMessageFacetClient
     internal let localConversationsFacet: LocalConversationsFacetClient
+    internal let clientToolExecutionBroker: ClientToolExecutionBroker
     internal var realtimeContext: LlmRealtimeContext { realtime.context }
     internal var eventEmitter: any RealtimeEventEmitting { realtime.context.eventEmitter }
     internal var runtimeStore: ConversationRuntimeStore { realtime.context.runtimeStore }
@@ -25,12 +26,14 @@ final class RealtimeRoutes: @unchecked Sendable {
         storage: Storage,
         realtimeDeps: RealtimeDependencies,
         localMessageFacet: LocalMessageFacetClient,
-        localConversationsFacet: LocalConversationsFacetClient
+        localConversationsFacet: LocalConversationsFacetClient,
+        clientToolExecutionBroker: ClientToolExecutionBroker
     ) {
         self.storage = storage
         self.realtime = realtimeDeps
         self.localMessageFacet = localMessageFacet
         self.localConversationsFacet = localConversationsFacet
+        self.clientToolExecutionBroker = clientToolExecutionBroker
         registryEventsTask = Task { [weak self] in
             await self?.observeCapabilityRegistryEvents()
         }
@@ -55,6 +58,7 @@ final class RealtimeRoutes: @unchecked Sendable {
     }
 
     func unregisterConnection(clientId: UUID) async {
+        await clientToolExecutionBroker.cancelPending(for: clientId)
         await socketStore.remove(id: clientId)
         _ = await clientHub.unregister(clientId: clientId)
         let activeConnections = await clientHub.connectionCount()
@@ -111,6 +115,7 @@ final class RealtimeRoutes: @unchecked Sendable {
         let sockets = await socketStore.allSockets()
         guard sockets.isEmpty == false else { return }
         for (clientId, socket) in sockets {
+            await clientToolExecutionBroker.cancelPending(for: clientId)
             var metadata: Logger.Metadata = [
                 "clientId": .string(clientId.uuidString)
             ]
@@ -126,6 +131,24 @@ final class RealtimeRoutes: @unchecked Sendable {
     }
 
     func handleInbound(text: String, ws: WebSocket, clientId: UUID) async {
+        let raw = Data(text.utf8)
+
+        if let unknownType = unknownInboundEventType(from: raw) {
+            logger.info(
+                "Unsupported inbound realtime event type",
+                metadata: [
+                    "clientId": .string(clientId.uuidString),
+                    "eventType": .string(unknownType)
+                ]
+            )
+            await handleUnknownInboundEventType(
+                unknownType,
+                ws: ws,
+                clientId: clientId
+            )
+            return
+        }
+
         do {
             logger.debug(
                 "realtime_inbound_text_received",
@@ -134,11 +157,9 @@ final class RealtimeRoutes: @unchecked Sendable {
                     "payloadBytes": .stringConvertible(text.utf8.count)
                 ]
             )
-            let data = Data(text.utf8)
-            let event = try RealtimeEventCodec.decode(data)
+            let event = try RealtimeEventCodec.decode(raw)
             try await handleInbound(event: event, ws: ws, clientId: clientId)
         } catch {
-            let raw = Data(text.utf8)
             var metadata: Logger.Metadata = [
                 "clientId": .string(clientId.uuidString),
                 "parseError": .string(String(describing: error)),
@@ -187,6 +208,15 @@ final class RealtimeRoutes: @unchecked Sendable {
 
     internal func handleInbound(event: any RealtimeEvent, ws: WebSocket, clientId: UUID) async throws {
         switch type(of: event).eventType {
+        case .clientToolsUpdated:
+            guard let ev = event as? ClientToolsUpdatedEvent else { return }
+            await handleClientToolsUpdated(ev, clientId: clientId)
+        case .toolExecuteResult:
+            guard let ev = event as? ToolExecuteResultEvent else { return }
+            await clientToolExecutionBroker.handleResult(clientId: clientId, event: ev)
+        case .toolExecuteCancel:
+            guard let ev = event as? ToolExecuteCancelEvent else { return }
+            await clientToolExecutionBroker.cancelPending(clientId: clientId, requestID: ev.request_id)
         case .conversationItemUpdateRequest:
             guard let ev = event as? ConversationItemUpdateRequestEvent else { return }
             try await handleConversationItemUpdate(ev, ws: ws, clientId: clientId)
@@ -232,10 +262,39 @@ final class RealtimeRoutes: @unchecked Sendable {
             try await handleTagsRequest(req, ws: ws)
         default:
             logger.info(
-                "No handler for realtime event",
-                metadata: ["event": .string(type(of: event).eventType.rawValue)]
+                "Unsupported inbound realtime event",
+                metadata: [
+                    "event": .string(type(of: event).eventType.rawValue),
+                    "clientId": .string(clientId.uuidString)
+                ]
             )
-            break
+            await handleUnsupportedInboundEvent(
+                eventType: type(of: event).eventType,
+                ws: ws,
+                clientId: clientId
+            )
         }
+    }
+
+    internal func handleClientToolsUpdated(
+        _ event: ClientToolsUpdatedEvent,
+        clientId: UUID
+    ) async {
+        await clientHub.updateClientTools(
+            clientId: clientId,
+            toolsEnabled: event.tools_enabled,
+            tools: event.tools,
+            useServerTools: event.use_server_tools
+        )
+        logger.info(
+            "client_tools_updated",
+            metadata: [
+                "clientId": .string(clientId.uuidString),
+                "toolsEnabled": .stringConvertible(event.tools_enabled),
+                "toolCount": .stringConvertible(event.tools.count),
+                "enabledToolCount": .stringConvertible(event.tools.filter(\.enabled).count),
+                "useServerTools": .stringConvertible(event.use_server_tools)
+            ]
+        )
     }
 }

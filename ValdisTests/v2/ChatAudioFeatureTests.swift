@@ -262,6 +262,33 @@ final class ChatAudioFeatureTests: XCTestCase {
         XCTAssertEqual(calls.startIDs.last, newTranscriptionID)
         XCTAssertEqual(calls.startIDs.count, 2)
     }
+
+    func testMicrophonePermissionDeniedPresentsOpenSettingsAlert() async {
+        let presentedDescriptor = LockIsolated<AlertDescriptor?>(nil)
+        let store = TestStore(initialState: ChatAudioFeature.State()) {
+            ChatAudioFeature()
+        } withDependencies: { dependencies in
+            dependencies.alertClient = AlertClient(
+                present: { descriptor in
+                    presentedDescriptor.setValue(descriptor)
+                },
+                dismiss: {}
+            )
+        }
+
+        await store.send(.transcriptionEvent(.error(CapabilityError(code: .microphonePermissionDenied)))) {
+            $0.lifecycle = .failed(message: "Microphone access is required for transcription.")
+            $0.activeTranscriptionID = nil
+            $0.pendingStartID = nil
+            $0.pendingMicReconnect = false
+        }
+
+        let descriptor = presentedDescriptor.value
+        XCTAssertEqual(descriptor?.title, "Microphone Access Needed")
+        XCTAssertEqual(descriptor?.dismissTitle, "Cancel")
+        XCTAssertEqual(descriptor?.primaryAction?.title, "Open Settings")
+        XCTAssertEqual(descriptor?.primaryAction?.intent, .openMicrophoneSettings)
+    }
 }
 
 private extension ChatAudioFeatureTests {
@@ -346,20 +373,7 @@ private extension ChatAudioFeatureTests {
                     }
                 }
             )
-            dependencies.defaults = DefaultsClient(
-                getBool: { _ in nil },
-                setBool: { _, _ in },
-                observeBool: { _ in AsyncStream { $0.finish() } },
-                getInt: { _ in nil },
-                setInt: { _, _ in },
-                observeInt: { _ in AsyncStream { $0.finish() } },
-                getUUID: { _ in nil },
-                setUUID: { _, _ in },
-                observeUUID: { _ in AsyncStream { $0.finish() } },
-                getString: { _ in nil },
-                setString: { _, _ in },
-                observeString: { _ in AsyncStream { $0.finish() } }
-            )
+            dependencies.defaults = .testValue
             dependencies.uuid = .constant(UUID(uuidString: "00000000-0000-0000-0000-000000000001")!)
             dependencies.continuousClock = testClock
         }
@@ -468,20 +482,7 @@ private extension ChatAudioFeatureTests {
                     }
                 }
             )
-            dependencies.defaults = DefaultsClient(
-                getBool: { _ in nil },
-                setBool: { _, _ in },
-                observeBool: { _ in AsyncStream { $0.finish() } },
-                getInt: { _ in nil },
-                setInt: { _, _ in },
-                observeInt: { _ in AsyncStream { $0.finish() } },
-                getUUID: { _ in nil },
-                setUUID: { _, _ in },
-                observeUUID: { _ in AsyncStream { $0.finish() } },
-                getString: { _ in nil },
-                setString: { _, _ in },
-                observeString: { _ in AsyncStream { $0.finish() } }
-            )
+            dependencies.defaults = .testValue
             dependencies.uuid = .incrementing
             dependencies.continuousClock = testClock
         }

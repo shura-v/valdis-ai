@@ -166,20 +166,7 @@ private extension ChatAudioFeatureRapidToggleTests {
                     }
                 }
             )
-            dependencies.defaults = DefaultsClient(
-                getBool: { _ in nil },
-                setBool: { _, _ in },
-                observeBool: { _ in AsyncStream { $0.finish() } },
-                getInt: { _ in nil },
-                setInt: { _, _ in },
-                observeInt: { _ in AsyncStream { $0.finish() } },
-                getUUID: { _ in nil },
-                setUUID: { _, _ in },
-                observeUUID: { _ in AsyncStream { $0.finish() } },
-                getString: { _ in nil },
-                setString: { _, _ in },
-                observeString: { _ in AsyncStream { $0.finish() } }
-            )
+            dependencies.defaults = .testValue
             dependencies.uuid = .constant(UUID(uuidString: "00000000-0000-0000-0000-000000000001")!)
         }
 
@@ -268,20 +255,7 @@ private extension ChatAudioFeatureRapidToggleTests {
                     }
                 }
             )
-            dependencies.defaults = DefaultsClient(
-                getBool: { _ in nil },
-                setBool: { _, _ in },
-                observeBool: { _ in AsyncStream { $0.finish() } },
-                getInt: { _ in nil },
-                setInt: { _, _ in },
-                observeInt: { _ in AsyncStream { $0.finish() } },
-                getUUID: { _ in nil },
-                setUUID: { _, _ in },
-                observeUUID: { _ in AsyncStream { $0.finish() } },
-                getString: { _ in nil },
-                setString: { _, _ in },
-                observeString: { _ in AsyncStream { $0.finish() } }
-            )
+            dependencies.defaults = .testValue
             dependencies.uuid = .constant(UUID(uuidString: "00000000-0000-0000-0000-000000000001")!)
             dependencies.continuousClock = clock
         }

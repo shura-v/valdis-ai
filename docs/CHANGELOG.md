@@ -1,3 +1,147 @@
+## 2026-03-15 03:58 – Clean up nearby-places task scope
+- Removed the duplicated cross-cutting V2 rollout checkbox from `docs/tasks/nearby-places-tool.md` so the nearby-places task no longer mixes its own runtime work with the separate `tools-v2` architecture rollout.
+- Marked the nearby-places prompt-rule documentation checks complete after confirming the rule lives in `systemInstruction` and does not leak into `ToolDefinitionDTO.description` or the tool schema.
+
+## 2026-03-15 03:30 – Unify request-scoped tool cancellation across realtime flow
+- Replaced the remaining response-scoped revoke behavior in client-owned tool execution with request-scoped `tool.execute.cancel`, so admission failures and mid-response tool revocations now cancel each in-flight tool request explicitly instead of collapsing through response-level cancel semantics.
+- Hardened cancellation propagation across the broker, tool loop, and outer inference runner so local task cancellation and remote tool revocation surface as proper response cancellation rather than degrading into `streamEndedEarly`.
+- Aligned server-side realtime routing with the new request-scoped contract by validating cancel ownership against the originating `clientId`, while keeping the broker/result path and focused tests consistent for multi-request and revoke scenarios.
+
+## 2026-03-15 02:40 – Split tool registry/catalog and narrow client-tools lifecycle ownership
+- Split the old mixed client-tools catalog into a runtime `ClientToolRegistry` and a DTO-focused `ClientToolDefinitionCatalog`, moved concrete availability checks onto each tool, and threaded a shared execution context through the registry-driven runtime path without tool-specific executor branches.
+- Narrowed the client-owned tools lifecycle on the client by moving realtime transport/event shaping behind `ClientToolsTransportClient`, moving advertised-snapshot refresh into `ClientToolsAdvertisedSnapshotDriver`, and removing leftover helper layers such as `ClientToolExecutionDispatchHost` and `ToolFailureBoundaryClassifier`.
+- Restored init-time tool request handler wiring in app bootstrap so server-backed sessions no longer have a startup race where inbound client-tool execution requests can arrive before the handler is installed.
+
+## 2026-03-15 00:04 – Tighten client-owned tool lifecycle and document Tools V2
+- Reworked client-owned tool execution around an advertised-snapshot admission contract, centralized revoke-driven cancellation, and a transport/runtime path that preserves cancellation and tool-failure boundaries instead of revalidating availability ad hoc mid-flight.
+- Hardened the first live `nearby_places` runtime path around structured failure semantics, cancellation propagation, realtime request/result/cancel plumbing, and the associated targeted regression coverage.
+- Added the `docs/tasks/tools-v2.md` architecture task and tightened repository rules around `AppError` as the only app/runtime error contract with no synthetic `NSError`.
+
+## 2026-03-14 07:42 – Stabilize nearby_places schema contract
+- Fixed `nearby_places` tool input schema to a stable object contract with required `query`, optional `category`, and `additionalProperties: false`.
+- Replaced the old string stub output with a stable structured nearby-places payload (`status`, `query`, `places`) and aligned live executor validation with the new input contract.
+- Added targeted executor tests for structured nearby output and invalid/missing input handling, and marked the corresponding nearby-places task checkboxes complete.
+
+## 2026-03-14 07:15 – Apple setup language checks and tool-driven prompt rebuild
+- Moved Apple LLM setup language validation to local model-metadata checks (`supportedLanguages`) so mismatch is derived from selected inventory/app language and shown directly in setup UI.
+- Unified setup language UX around `AppLanguage`: app language picker now keeps generic `zh`, mismatch copy uses readable English language names, and TTS voice labels disambiguate duplicate names with locale-aware suffixes.
+- Reworked Apple stateful prompt/session rebuild flow so tool enable/disable and tool instruction changes force rebuilding prompt instructions/history through the orchestrator path instead of carrying stale tool-specific guidance.
+- Added/updated focused setup and Apple stateful prompt tests for LLM/TTS language matching, readable copy, and tool-instruction rebuild behavior.
+
+## 2026-03-14 23:10 – Rename location tool to nearby places
+- Renamed the user-facing local tool surface from `location` to `nearby_places` across runtime dispatch, provider payload wiring, setup UI, and task documentation while keeping the existing location-permission flow unchanged.
+- Updated focused tool-loop, provider, setup, and realtime tests to use the new tool name and nearby-places copy consistently.
+
+## 2026-03-14 22:22 – Apple Foundation native tool wiring and transcript fixes
+- Added Apple Foundation native tool adapters backed by the existing tool executor, preserved structured tool outputs in Apple transcripts, and kept stateful Apple sessions carrying their registered native tools across tool-loop continuation.
+- Threaded client-owned tool context through LLM inference requests so Apple stateful, title, and summary sessions exclude realtime client tools from host-native registration instead of bypassing the client execution contract.
+- Added focused coverage for Apple transcript encoding, native tool registration/filtering, overflow session wiring, and the first executor-backed `location`/`current_date_time` tool path.
+
+## 2026-03-13 06:14 – Location permission gating and settings recovery
+- Added the first `location` permission-gating flow in `Tools`: enabling the tool now requests system authorization, setup/health surfaces keep the tool unavailable until access is granted, and denied access is reflected consistently in the client tool snapshot instead of advertising a broken tool as available.
+- Routed setup health recovery to the first failing settings tab, added a `Tools` tab failure badge for denied location access, and surfaced a direct `Open System Settings` action next to the location warning so permission recovery stays on the relevant screen.
+- Unified system-settings opening behind a shared `SystemSettingsClient`, added a microphone-permission recovery alert with `Open Settings`/`Cancel`, and hardened location authorization observation against stale observer races during rapid view teardown.
+
+## 2026-03-13 02:58 – Guard server-tool merge against disabled client date-time
+- Added regression coverage for the server-backed tool merge path so a client-advertised disabled `current_date_time` suppresses the host-local tool with the same runtime name even when `Use server tools` is enabled.
+- Verified the runtime catalog still keeps unrelated tools available in that scenario instead of disabling the whole tool set.
+
+## 2026-03-13 02:49 – Surface unreadable LLM credentials during preflight
+- LLM session preflight now turns unreadable stored credentials for providers that fail on credential-read errors into a structured `provider.credentialUnavailable` session failure instead of silently idling.
+- Moved the preflight policy to `ProviderSnapshot.failsPreflightOnCredentialReadError`, keeping `Anthropic`/required OpenAI-compatible providers strict while leaving optional-auth providers such as `Ollama` on their existing non-fatal path.
+- Added focused registry coverage for both paths: unreadable `Anthropic` credentials fail fast, while unreadable `Ollama` credentials still allow session startup.
+
+## 2026-03-13 02:08 – Tool event-only cleanup and terminal failure guard
+- Removed the terminal-only LLM bridge API from capability/session layers, deleted the old response-result collector, and aligned production/test inference paths on the event-stream contract without restoring the legacy terminal surface.
+- Reworked server-backed event handling so early stream termination now cancels and clears pending remote response state correctly, while synthesized server-backed failures keep structured `AppError` metadata for UI classification and recovery messaging.
+- Restored the terminal-event guarantee for truncated inference streams by synthesizing `streamEndedEarly` failures in the event-only runner path and updated the test target to build against the new event-stream APIs.
+
+## 2026-03-13 00:20 – Server-backed client tool round-trip and cancellation plumbing
+- Added server-backed client tool execution round-trip with `tool.execute.request`, `tool.execute.result`, and `tool.execute.cancel`, so host-side tool loops can now delegate client-advertised tools back to the connected client and continue provider execution without host-side surrogate execution.
+- Hardened correlation and cancellation semantics across the new realtime tool path: pending executions are tracked by both `request_id` and `response_id`, duplicate request IDs are ignored, per-response cancel propagates to the client, timeout-driven cancels avoid spurious races, and transport/session teardown now cancels the actual in-flight client tool task.
+- Migrated the remaining top-level production inference consumers to the event-stream contract and added the unsupported-event compatibility boundary, while preserving Apple overflow handling, server-backed observer cleanup, and client-tool error context/message propagation through the realtime boundary.
+
+## 2026-03-12 19:57 – Event-stream top-level migration and realtime compat boundary
+- Migrated the remaining production inference consumers onto the `AsyncStream<InferenceEvent>` contract, including `InferenceSessionsClient`, server-backed inference observation, title generation, and overflow/summary paths, while keeping the old terminal bridge out of the active production flow.
+- Added a realtime compatibility boundary for unsupported inbound event types so mixed-version protocol mismatches now surface a structured `realtime.unsupportedEvent` guidance error instead of a generic decode failure.
+- Hardened the new event path around Apple overflow retries and server-backed observation lifecycle: overflow retries preserve streaming while failing cleanly on malformed early termination, and stale remote observers are now cancelled and cleaned up on disconnect/provider changes.
+
+## 2026-03-12 15:30 – Tool loop runtime wired with first live tool and Ollama fallback patch
+- Added the first live runtime tool `current_date_time`, wired it through the host-side tool executor, and covered the end-to-end tool loop path with focused executor and inference tests.
+- Hardened `Ollama` tool-call handling by preserving native `tool_calls` and applying a narrow compatibility patch for exact tool-call JSON payloads emitted in assistant content, so those payloads no longer persist into conversation history as final assistant text.
+- Fixed tool-output and date-time follow-up regressions by preserving plain string append-back payloads and making current-date tests and time-zone lookup behavior deterministic under test while staying dynamic at runtime.
+
+## 2026-03-12 00:17 – Provider-facing tool execution wired across LLM capabilities
+- Enabled provider-facing tool payload wiring for OpenAI-compatible, Anthropic, Ollama, and Apple Foundation inference paths, so `LlmInferenceRequest.tools` now reaches provider requests/transcripts when the selected model supports tools.
+- Fixed Ollama model-support caching so models that do not advertise `tools` no longer receive tool payloads after `/api/show` capability probing.
+- Updated focused provider tests and task acceptance to reflect the completed rollout boundary: provider-facing tool execution is in place, while real tool execution/runtime remains a follow-up.
+
+## 2026-03-11 23:40 – Prepared execution stream for tool and streaming events
+- Extended `InferenceEvent` beyond terminal results with response-scoped non-terminal event shapes for text deltas and tool calls, so upcoming tool loop and streaming work can stay on the same execution-event pipeline.
+- Added an in-memory `InferenceResponseEphemeralStateStore` and wired lifecycle consumption through raw `InferenceEvent`, giving response-scoped ephemeral state for future UI like `tool is being called` without persisting it into conversation history.
+- Simplified `InferenceRunner.run` to consume the execution stream directly, removed the now-unused terminal-result collector, and added focused tests for non-terminal event bridging and ephemeral-state cleanup on terminal events.
+
+## 2026-03-11 23:05 – Response lifecycle moved to event consumers
+- Moved terminal response side effects out of `InferenceRunner` into a dedicated `InferenceResponseLifecycleHandler`, so persistence, state updates, and realtime emission now live in an event-consumption layer instead of inside the runner.
+- Switched `LocalMessageFacet` to consume `AsyncStream<InferenceEvent>` directly and apply the current conversation lifecycle through the handler while keeping the facet as the orchestration entry point.
+- Updated focused local-message and inference tests to cover the new consumption path and preserve the existing completed/cancelled behavior.
+
+## 2026-03-11 22:45 – Inference result bridge for execution events
+- Added an explicit `InferenceEventResultCollector` bridge so `InferenceRunner.run` now collects the terminal `AsyncStream<InferenceEvent>` back into `LlmResponseResult` and reuses the existing response lifecycle with a small diff.
+- Added focused bridge coverage to confirm the current persistence/finalization path still works when driven through the new execution-event stream.
+- Added a local `tmp/` workspace folder to `.gitignore` for test logs and other throwaway artifacts created during local agent runs.
+
+## 2026-03-11 22:10 – Inference execution events baseline
+- Added a terminal `InferenceEvent` stream model to `InferenceRunner` so inference execution now emits `completed`, `failed`, and `cancelled` events before the later tool-loop and streaming work lands.
+- Moved the runner onto event consumption internally while preserving the existing response side effects, and fixed the new path so immediate cancellation still cancels the underlying inference task.
+- Switched thrown inference failures on the event path to structured `AppError`-backed payloads with preserved `error_type` details, then added focused tests for completed events, typed failures, and fast cancellation.
+
+## 2026-03-11 02:42 – Apple tools wiring deferred until tool loop
+- Disabled Apple Foundation tool-definition injection in runtime transcripts and stateful sessions so Apple no longer advertises tools before tool-call responses are handled.
+- Updated Apple Foundation tests to reflect the current rollout boundary: runtime tool propagation exists, but provider-facing tool execution remains deferred with the other providers until the shared execution-event/tool-loop work lands.
+
+## 2026-03-11 02:45 – Tools phase boundary clarified
+- Refined `docs/tasks/tools.md` so Increment 4 now ends at runtime tool-catalog propagation into `LlmInferenceRequest.tools`, without implying provider-facing tool execution is already enabled.
+- Moved provider-facing tool execution for OpenAI-compatible, Anthropic, Ollama, and Apple Foundation into a new follow-up `5.5` step after the execution-event/tool-loop architecture work.
+
+## 2026-03-11 02:05 – Tools runtime groundwork and execution-plan follow-up
+- Added the global `Use tools` gate to tools settings, realtime client snapshot propagation, and runtime tool-catalog resolution in the execution path, with `client.tools.updated` now carrying `tools_enabled` plus the effective client snapshot.
+- Moved runtime merge policy out of the websocket helper layer so local and realtime execution paths resolve tools consistently through `LocalMessageFacet`.
+- Tightened the current rollout boundary by keeping provider-facing tool payloads disabled for OpenAI-compatible, Anthropic, and Ollama until tool-call response handling exists, while leaving Apple Foundation wiring in place.
+- Reworked `docs/tasks/tools.md` to describe the honest current phase-4 status and added a concrete follow-up implementation plan around an `InferenceEvent` / richer `LlmInferenceResult` execution stream.
+
+## 2026-03-10 21:40 – Client tools payload aligned with MCP-style definitions
+- Extended `client.tools.updated` so each tool definition now includes `description`, `input_schema`, and `enabled` alongside `id` / `name` / `display_name`.
+- Changed the local client tools snapshot to publish all known tools with explicit enabled state, so disabling a client-side tool like `location` is sent to the server as an explicit policy choice instead of relying on tool absence.
+- Updated realtime logging and focused tests to match the expanded tool-definition contract and the new disabled-tool snapshot semantics.
+
+## 2026-03-10 21:00 – Client tools session propagation baseline
+- Added session-level `client.tools.updated` propagation for server-backed LLM connections, including resend on tools settings changes and server-side per-connection snapshot storage/cleanup.
+- Added the initial client tools coordinator and realtime transport types for the phase-3 tools snapshot flow, while keeping the flow outside `LocalMessageFacet`.
+- Refined the MCP servers settings copy with a dedicated documentation link from `AppEnvironment` and moved the advanced-usage helper text into the section footer.
+
+## 2026-03-10 20:35 – Server-settings validation and iOS editor contrast follow-up
+- Fixed LLM setup health validation so server-backed provider setup no longer reports `Model not selected` when `Use server inference settings` is enabled and the server owns model/settings selection.
+- Improved `SettingsMultilineTextEditor` contrast on iPhone by switching to a stronger grouped-background fill and adding a subtle border, which makes the MCP JSON editor visible in dark mode.
+
+## 2026-03-10 20:25 – Tools settings UI and persisted phase-2 baseline
+- Added a new `Tools` step in settings and initial setup with the `wrench.and.screwdriver` tab icon, a phase-1 `Location` local tool toggle, `Use server tools`, and an MCP servers JSON editor with validation and disabled-state copy.
+- Added persisted tools settings in `AppSettingsFeature`/`DefaultsService` for enabled local tools, `Use server tools`, and raw MCP JSON, and introduced a dedicated `ToolsSettingsFeature` reducer to drive the screen state and MCP draft/save flow.
+- Fixed the shared multiline settings editor bridge so disabling it now removes focus and stops further text entry in the underlying AppKit/UIKit text views.
+
+## 2026-03-10 17:03 – Location baseline enabled and settings editor extracted
+- Enabled the initial project baseline for location-aware tools on iPhone: location resource access is on, `NSLocationAlwaysAndWhenInUseUsageDescription` explains nearby-question usage, and the app keeps only the existing `audio` background mode instead of enabling continuous background location updates.
+- Extracted a reusable `SettingsMultilineTextEditor` from the global system prompt UI so the upcoming `MCP servers` JSON editor can reuse the same settings-style multiline control with configurable height.
+- Clarified `docs/tasks/tools.md` that phase 1 already includes a multiline MCP JSON editor and that permission-gated tools should show explanatory text under their toggle telling the user they still need to confirm system permissions.
+
+## 2026-03-10 16:33 – Tools task clarified for MCP visibility and tool identity
+- Updated `docs/tasks/tools.md` so `MCP servers` stays visible but disabled with explicit explanation when `Use server tools` is enabled, instead of allowing the section to be hidden.
+- Clarified tools identity semantics in the task: app settings persist enabled tools by stable `id`, runtime snapshots carry `id` / `name` / `displayName`, merge conflicts resolve by runtime `name`, and acceptance now explicitly requires re-sending `client.tools.updated` when tool settings change during an active session.
+
+## 2026-03-10 01:59 – Tools task rewritten around UI-first flow
+- Replaced the broad tools architecture draft with a narrower `docs/tasks/tools.md` focused on `Settings > Tools`, persisted app settings via `AppSettingsFeature`/`DefaultsService`, post-handshake `client.tools.updated`, and server-side merge policy for client/server/MCP tools.
+- Documented execution boundaries so `LocalMessageFacet` remains the response entry point, `RealtimeEventEmitter` is reused for tool events, and tools-side session state/correlation stays next to websocket session handling instead of spreading across conversation call sites.
+
 ## 2026-03-07 05:33 – Global prompt editor switched to native TextEditor
 - Replaced the settings `Global System Prompt` input from `PlatformTextEditor` to a native SwiftUI `TextEditor` while preserving the existing character limit and container styling.
 

@@ -21,8 +21,10 @@ struct RealtimeSessionDisconnection: Equatable, Sendable {
 
 struct RealtimeSessionFailure: Equatable, Sendable {
     var error: RealtimeErrorPayload
+    var appError: AppError?
 
-    init(error: RealtimeErrorPayload) {
+    init(error: RealtimeErrorPayload, appError: AppError? = nil) {
         self.error = error
+        self.appError = appError
     }
 }

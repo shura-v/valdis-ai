@@ -16,6 +16,25 @@ import FoundationModels
 import SwiftData
 import SwiftUI
 
+private actor ClientToolsSessionCoordinatorRelay {
+    private var coordinator: ClientToolsSessionCoordinator?
+
+    func install(_ coordinator: ClientToolsSessionCoordinator) {
+        self.coordinator = coordinator
+    }
+
+    func handle(_ request: ToolExecuteRequestEvent, transport: any TransportConnection) async {
+        guard let coordinator else {
+            return
+        }
+
+        await coordinator.handleToolExecuteRequest(
+            request,
+            context: ClientToolsTransportClient.live.executionContext(transport)
+        )
+    }
+}
+
 struct RealValdisApp: App {
     internal let modelContainer: ModelContainer
     internal let appName: String
@@ -38,6 +57,7 @@ struct RealValdisApp: App {
     @StateObject internal var capabilitySetupStores: CapabilitySetupStores
     @StateObject internal var initialSetupStore: StoreOf<InitialSetupFeature>
     @StateObject internal var setupTabsStore: StoreOf<SetupTabsFeature>
+    @StateObject internal var toolsSettingsStore: StoreOf<ToolsSettingsFeature>
     @StateObject internal var sessionStateFeatureStore: StoreOf<SessionStateFeature>
     @StateObject internal var capabilityStore: StoreOf<CapabilityStore>
     @StateObject internal var alertStore: StoreOf<AlertFeature>
@@ -55,6 +75,7 @@ struct RealValdisApp: App {
     internal let historyClient: HistoryClient
     internal let setupSelectionClient: SetupSelectionClient
     internal let alertClient: AlertClient
+    internal let clientToolsSessionCoordinator: ClientToolsSessionCoordinator
 
     @MainActor init() {
         let appName = AppEnvironment.shared.appName
@@ -168,6 +189,7 @@ struct RealValdisApp: App {
                 eventBufferLimit: sessionPolicy.eventBufferLimit
             )
             let capabilitySessionStateRegistry = CapabilitySessionStateRegistry()
+            let clientToolsCoordinatorRelay = ClientToolsSessionCoordinatorRelay()
             let capabilitySessions = CapabilitySessionRegistry(
                 sessionRegistry: capabilitySessionStateRegistry,
                 llmFactory: llmCapabilityFactory,
@@ -175,11 +197,11 @@ struct RealValdisApp: App {
                 ttsFactory: ttsCapabilityFactory,
                 policy: sessionPolicy,
                 providerInstances: storageClient.providerInstances,
-                storageSelections: storageClient.selections
+                storageSelections: storageClient.selections,
+                toolExecuteRequestHandler: { request, transport in
+                    await clientToolsCoordinatorRelay.handle(request, transport: transport)
+                }
             )
-            Task {
-                await capabilitySessions.bootstrapObservers()
-            }
             self.capabilitySessions = capabilitySessions
             self.capabilitySessionStateRegistry = capabilitySessionStateRegistry
             let capabilitySessionRegistryClient = CapabilitySessionRegistryClient.live(registry: capabilitySessions)
@@ -189,6 +211,18 @@ struct RealValdisApp: App {
                 stateRegistry: capabilitySessionStateRegistry
             )
             self.capabilitySessionsClient = capabilitySessionsClient
+            let clientToolsSessionCoordinator = ClientToolsSessionCoordinator(
+                capabilitySessions: capabilitySessionsClient,
+                defaults: .live()
+            )
+            self.clientToolsSessionCoordinator = clientToolsSessionCoordinator
+            Task {
+                await clientToolsCoordinatorRelay.install(clientToolsSessionCoordinator)
+                await capabilitySessions.bootstrapObservers()
+            }
+            Task {
+                await clientToolsSessionCoordinator.start()
+            }
             let inferenceSessionsClient = InferenceSessionsClient.live(
                 capabilitySessions: capabilitySessionsClient,
                 logger: Logger(label: "App.InferenceSessionsClient")
@@ -203,6 +237,46 @@ struct RealValdisApp: App {
 
             let socketStore = SocketStore()
             let clientHub = ClientHub()
+            let clientToolExecutionBroker = ClientToolExecutionBroker(
+                sendRequest: { clientId, event in
+                    guard let socket = await socketStore.socket(for: clientId) else {
+                        throw AppError(
+                            code: .realtime(.socketNotConnected),
+                            context: .realtimeWebSocket,
+                            details: AppErrorDetails([
+                                "client_id": clientId.uuidString,
+                                "operation": "tool_execute_request"
+                            ]),
+                            underlying: nil
+                        )
+                    }
+
+                    try await socket.emit(
+                        event,
+                        logger: Logger(label: "Realtime.ClientToolExecutionBroker"),
+                        metadata: ["clientId": .string(clientId.uuidString)]
+                    )
+                },
+                sendCancel: { clientId, event in
+                    guard let socket = await socketStore.socket(for: clientId) else {
+                        throw AppError(
+                            code: .realtime(.socketNotConnected),
+                            context: .realtimeWebSocket,
+                            details: AppErrorDetails([
+                                "client_id": clientId.uuidString,
+                                "operation": "tool_execute_cancel"
+                            ]),
+                            underlying: nil
+                        )
+                    }
+
+                    try await socket.emit(
+                        event,
+                        logger: Logger(label: "Realtime.ClientToolExecutionBroker"),
+                        metadata: ["clientId": .string(clientId.uuidString)]
+                    )
+                }
+            )
             let eventEmitter = RealtimeEventEmitter(
                 socketStore: socketStore,
                 clientHub: clientHub,
@@ -274,7 +348,9 @@ struct RealValdisApp: App {
                 languageResolver: languageResolver,
                 titleGenerator: conversationTitleGeneratorActor,
                 statefulPromptAssembler: statefulPromptAssembler,
-                defaultSummarizer: defaultSummarizer
+                defaultSummarizer: defaultSummarizer,
+                toolExecutor: .live(),
+                clientToolExecutionBroker: clientToolExecutionBroker
             )
 
             let localMessageFacetActor = LocalMessageFacet(
@@ -359,7 +435,8 @@ struct RealValdisApp: App {
                 storage: storage,
                 realtimeDeps: realtimeDependencies,
                 localMessageFacet: .live(facet: localMessageFacetActor),
-                localConversationsFacet: localConversationsFacetClient
+                localConversationsFacet: localConversationsFacetClient,
+                clientToolExecutionBroker: clientToolExecutionBroker
             )
             let realtimeServerManager = RealtimeServerManager(routes: realtimeRoutes)
             let serverRunner = RealtimeServerRunner(
@@ -417,7 +494,7 @@ struct RealValdisApp: App {
                 whisperTranscriber: whisperTranscriberClient,
                 audioInputAvailability: .live,
                 setupAggregator: .unimplemented,
-                appSettingsOpener: .live,
+                systemSettingsClient: .live,
                 chatSelection: chatSelectionClient,
                 alertClient: alertClient,
                 llmSettingsNavigator: llmSettingsNavigator
@@ -493,6 +570,14 @@ struct RealValdisApp: App {
                 resolvedDependencies.apply(to: &$0)
             }
             _setupTabsStore = StateObject(wrappedValue: setupTabsStore)
+
+            let toolsSettingsStore = Store(initialState: ToolsSettingsFeature.State()) {
+                ToolsSettingsFeature()
+            } withDependencies: {
+                resolvedDependencies.apply(to: &$0)
+                $0.appSettingsClient = .live(store: appSettingsStore)
+            }
+            _toolsSettingsStore = StateObject(wrappedValue: toolsSettingsStore)
 
             let chatRootStore = Store(
                 initialState: ChatRootFeature.State(

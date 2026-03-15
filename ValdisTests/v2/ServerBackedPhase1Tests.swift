@@ -22,7 +22,33 @@ final class ServerBackedPhase1Tests: XCTestCase {
         ]
         let raw = try JSONSerialization.data(withJSONObject: json)
 
-        XCTAssertThrowsError(try RealtimeEventCodec.decode(raw))
+        XCTAssertThrowsError(try RealtimeEventCodec.decode(raw)) { error in
+            let appError = error as? AppError
+            XCTAssertEqual(appError?.code, .realtime(.unsupportedEvent))
+            XCTAssertEqual(appError?.details?.entries["event_type"], "some.future.event")
+        }
+    }
+
+    func testInvalidEnvelopeThrowsTypedAppError() throws {
+        let raw = try JSONSerialization.data(withJSONObject: [
+            "payload": ["foo": "bar"]
+        ])
+
+        XCTAssertThrowsError(try RealtimeEventCodec.decode(raw)) { error in
+            let appError = error as? AppError
+            XCTAssertEqual(appError?.code, .realtime(.invalidEnvelope))
+            XCTAssertEqual(appError?.details?.entries["reason"], "missing_type")
+        }
+    }
+
+    func testMalformedJSONThrowsInvalidEnvelopeAppError() throws {
+        let raw = Data("{\"type\":\"conversation.response.created\",\"payload\":".utf8)
+
+        XCTAssertThrowsError(try RealtimeEventCodec.decode(raw)) { error in
+            let appError = error as? AppError
+            XCTAssertEqual(appError?.code, .realtime(.invalidEnvelope))
+            XCTAssertEqual(appError?.details?.entries["reason"], "invalid_json")
+        }
     }
 
     func testSubscriptionCancelsWithCancelID() async {

@@ -242,6 +242,7 @@ extension ChatAudioFeature {
                     metadata: recordingMetadata(state: state, reason: "error", error: error.message)
                 )
                 let modelCleanupEffect = cleanupMissingModelEffect(error, state: state)
+                let microphonePermissionAlertEffect = microphonePermissionAlertEffect(error)
                 let previousIntentID = state.recordingIntentID
                 state.recordingIntentID = nil
                 state.lifecycle = .failed(message: error.message)
@@ -251,6 +252,7 @@ extension ChatAudioFeature {
                 return .merge(
                     .cancel(id: CancelID.audioInputEvents),
                     modelCleanupEffect,
+                    microphonePermissionAlertEffect,
                     updateAudioSessionForIntentChange(
                         previousIntentID: previousIntentID,
                         currentIntentID: state.recordingIntentID
