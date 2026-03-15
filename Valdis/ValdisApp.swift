@@ -221,9 +221,11 @@ struct RealValdisApp: App {
                 stateRegistry: capabilitySessionStateRegistry
             )
             self.capabilitySessionsClient = capabilitySessionsClient
+            let toolExecutionStatusTracker = ToolExecutionStatusTracker()
             let clientToolsSessionCoordinator = ClientToolsSessionCoordinator(
                 capabilitySessions: capabilitySessionsClient,
-                defaults: .live()
+                defaults: .live(),
+                executionStatusTracker: toolExecutionStatusTracker
             )
             self.clientToolsSessionCoordinator = clientToolsSessionCoordinator
             Task {
@@ -507,7 +509,10 @@ struct RealValdisApp: App {
                 systemSettingsClient: .live,
                 chatSelection: chatSelectionClient,
                 alertClient: alertClient,
-                llmSettingsNavigator: llmSettingsNavigator
+                llmSettingsNavigator: llmSettingsNavigator,
+                toolExecutionStatus: ToolExecutionStatusClient.live(
+                    tracker: toolExecutionStatusTracker
+                )
             )
             self.selectionBootstrapper = selectionBootstrapper
             self.alertClient = alertClient

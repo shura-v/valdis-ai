@@ -27,6 +27,7 @@ struct ChatConversationView: View {
     let isAudioRecording: Bool
     let isAssistantSpeaking: Bool
     let onDismissAudioError: (() -> Void)?
+    let activeToolDisplayNames: [String]
 
     private struct ScrollMetrics: Equatable {
         var isAtBottom: Bool
@@ -150,7 +151,8 @@ struct ChatConversationView: View {
                     isSessionConnected: isSessionConnected,
                     canRetry: canRetry,
                     onRetry: onRetry,
-                    errorMessage: errorMessage
+                    errorMessage: errorMessage,
+                    activeToolDisplayNames: activeToolDisplayNames
                 )
                 .frame(maxWidth: maxWidth)
             }
@@ -211,7 +213,8 @@ struct ChatConversationView: View {
 
     private var bottomID: String {
         let lastMessageId = messages.last?.id.uuidString ?? ""
-        return "\(lastMessageId)-\(conversationState)-\(historyPhase)"
+        let toolsToken = activeToolDisplayNames.joined(separator: "|")
+        return "\(lastMessageId)-\(conversationState)-\(historyPhase)-\(toolsToken)"
     }
 
     private var maxWidth: CGFloat {

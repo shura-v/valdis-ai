@@ -28,6 +28,7 @@ struct AppDependencies {
     let chatSelection: ChatSelectionClient
     let alertClient: AlertClient
     let llmSettingsNavigator: LlmSettingsNavigator
+    let toolExecutionStatus: ToolExecutionStatusClient
     var sessionStateStoreDependency: SessionStateStoreDependency?
     var capabilityStoreDependency: CapabilityStoreDependency?
 
@@ -58,6 +59,7 @@ struct AppDependencies {
         values.chatSelection = chatSelection
         values.alertClient = alertClient
         values.llmSettingsNavigator = llmSettingsNavigator
+        values.toolExecutionStatus = toolExecutionStatus
         if let sessionStateStoreDependency {
             values.sessionStateStore = sessionStateStoreDependency
         }

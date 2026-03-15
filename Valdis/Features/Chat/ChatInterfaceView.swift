@@ -44,6 +44,7 @@ struct ChatInterfaceView: View {
                 }
                 let historyPhase = conversationStore.withState(\.historyPhase)
                 let isSessionConnected = conversationStore.withState(\.isSessionConnected)
+                let activeToolDisplayNames = conversationStore.withState(\.activeToolDisplayNames)
                 let allowRetryAction = conversationStore.withState { state -> Bool in
                     guard state.activeConversationId != nil else { return false }
                     guard state.historyPhase == .idle else { return false }
@@ -79,7 +80,8 @@ struct ChatInterfaceView: View {
                                 )
                             )
                         },
-                        historyPhase: historyPhase
+                        historyPhase: historyPhase,
+                        activeToolDisplayNames: activeToolDisplayNames
                     )
                 }
             } else {
@@ -119,7 +121,8 @@ struct ChatInterfaceView: View {
                         isAssistantSpeaking: isAssistantSpeaking,
                         onDismissAudioError: audioError == nil ? nil : {
                             audioStore.send(.dismissError)
-                        }
+                        },
+                        activeToolDisplayNames: []
                     )
                 }
             }

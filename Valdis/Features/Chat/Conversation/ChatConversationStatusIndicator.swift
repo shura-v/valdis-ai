@@ -9,6 +9,7 @@ struct ChatConversationStatusIndicator: View {
     let canRetry: Bool
     let onRetry: () -> Void
     let errorMessage: String?
+    let activeToolDisplayNames: [String]
     @State private var isRetryVisible = false
     @State private var retryVisibilityTask: Task<Void, Never>?
 
@@ -51,6 +52,7 @@ struct ChatConversationStatusIndicator: View {
             case .streaming:
                 indicatorRow(
                     text: "\(AppEnvironment.shared.appName) is thinking...",
+                    secondaryText: toolUsageText(),
                     color: .secondary,
                     showsSpinner: true
                 )
@@ -79,6 +81,7 @@ struct ChatConversationStatusIndicator: View {
     @ViewBuilder
     private func indicatorRow(
         text: String,
+        secondaryText: String? = nil,
         color: Color,
         showsSpinner: Bool,
         retryAction: (() -> Void)? = nil
@@ -90,10 +93,18 @@ struct ChatConversationStatusIndicator: View {
                     .controlSize(.small)
             }
 
-            Text(text)
-                .font(.system(size: 15))
-                .foregroundStyle(color)
-                .textSelection(.enabled)
+            VStack(alignment: .leading, spacing: secondaryText == nil ? 0 : 2) {
+                Text(text)
+                    .font(.system(size: 15))
+                    .foregroundStyle(color)
+                    .textSelection(.enabled)
+                if let secondaryText {
+                    Text(secondaryText)
+                        .font(.system(size: 13))
+                        .foregroundStyle(color)
+                        .textSelection(.enabled)
+                }
+            }
 
             if let retryAction {
                 Button(action: retryAction) {
@@ -144,6 +155,15 @@ struct ChatConversationStatusIndicator: View {
             return appErrorCode.summary
         }
         return "Something went wrong."
+    }
+
+    private func toolUsageText() -> String? {
+        let names = activeToolDisplayNames.filter { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false }
+        guard names.isEmpty == false else { return nil }
+        if names.count == 1, let name = names.first {
+            return "Using tool: \(name)"
+        }
+        return "Using \(names.joined(separator: ", "))"
     }
 
     private var retryEligibility: Bool {
