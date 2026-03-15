@@ -118,8 +118,8 @@
 
 - [ ] Удалить `tool.execute.cancel` из целевого runtime/protocol design.
 - [x] Зафиксировать conversation-level skip contract и event shape.
-- [ ] Ввести runtime state `skip tools` для активной `conversation_id`.
-- [ ] Сделать short-circuit новых tool calls в текущем inference после skip.
+- [x] Ввести runtime state `skip tools` для активной `conversation_id`.
+- [x] Сделать short-circuit новых tool calls в текущем inference после skip.
 - [ ] Сделать fast neutral completion для in-flight local tools после skip.
 - [ ] Сделать fast neutral completion для in-flight remote tools после skip.
 - [ ] Перевести remote propagation с request-scoped cancel на conversation-level skip event.
