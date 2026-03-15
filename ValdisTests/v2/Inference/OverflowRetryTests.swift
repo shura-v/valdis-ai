@@ -208,7 +208,8 @@ final class OverflowRetryTests: XCTestCase {
             return PromptOrchestratorConfig(maxPromptTokens: 1024)
         }
         let transcriptCapture = TranscriptCapture()
-        let summarizer = TestLlmSummarizer { _, envelope in
+        let summarizer = TestLlmSummarizer { request, envelope in
+            XCTAssertTrue(request.tools.isEmpty)
             guard let transcript = AppleTranscriptUtils().transcript(
                 systemPrompts: envelope.systemPrompts,
                 history: envelope.history,
@@ -259,8 +260,8 @@ final class OverflowRetryTests: XCTestCase {
                 }
                 try await body(llmSession, sessionState)
             },
-            runInference: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
-            resumeInference: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
+            runInferenceEvents: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
+            resumeInferenceEvents: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
             cancelInference: { _ in }
         )
 
@@ -319,14 +320,30 @@ final class OverflowRetryTests: XCTestCase {
             params: nil,
             responseID: responseId,
             history: history,
-            promptMode: .text
+            promptMode: .text,
+            tools: [
+                ToolDefinitionDTO(
+                    id: "nearby_places",
+                    name: NearbyPlacesTool.name,
+                    display_name: "Nearby Places",
+                    description: "Finds nearby places using the user's current location.",
+                    input_schema: .object([
+                        "type": .string("object"),
+                        "properties": .object([:]),
+                        "additionalProperties": .bool(false)
+                    ]),
+                    enabled: true
+                )
+            ]
         )
 
-        let result = await runner.handleAppleOverflow(
-            request: request,
-            responseId: responseId,
-            inferenceId: inferenceId
-        )
+        let result = await collectEvents(
+            runner.handleAppleOverflowEvents(
+                request: request,
+                responseId: responseId,
+                inferenceId: inferenceId
+            )
+        ).last
 
         XCTAssertNotNil(result)
 
@@ -390,8 +407,8 @@ final class OverflowRetryTests: XCTestCase {
                 )
                 try await body(session, state)
             },
-            runInference: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
-            resumeInference: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
+            runInferenceEvents: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
+            resumeInferenceEvents: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
             cancelInference: { _ in }
         )
 
@@ -456,11 +473,13 @@ final class OverflowRetryTests: XCTestCase {
             promptMode: .text
         )
 
-        let result = await runner.handleAppleOverflow(
-            request: request,
-            responseId: responseId,
-            inferenceId: inferenceId
-        )
+        let result = await collectEvents(
+            runner.handleAppleOverflowEvents(
+                request: request,
+                responseId: responseId,
+                inferenceId: inferenceId
+            )
+        ).last
 
         XCTAssertNotNil(result)
         XCTAssertEqual(
@@ -469,6 +488,857 @@ final class OverflowRetryTests: XCTestCase {
                 PromptChunk(role: .user, content: "u1"),
                 PromptChunk(role: .assistant, content: "a1")
             ]
+        )
+    }
+
+    func testOverflowRetryEventsContinueToolLoop() async throws {
+        let conversationId = UUID()
+        let inferenceId = UUID()
+        let responseId = UUID()
+        let runtimeStore = ConversationRuntimeStore()
+        await runtimeStore.setActive(conversationId: conversationId, inferenceId: inferenceId)
+
+        let capability = FakeOverflowCapability(
+            context: StatefulTranscriptContext(
+                instructions: ["CTX_SYS"],
+                history: [
+                    PromptChunk(role: .user, content: "u1"),
+                    PromptChunk(role: .assistant, content: "a1"),
+                    PromptChunk(role: .user, content: "u2")
+                ]
+            ),
+            failContext: false
+        )
+        capability.initialEvents = { conversationID, responseID in
+            AsyncStream { continuation in
+                let now = Date(timeIntervalSince1970: 0)
+                let toolCallID = UUID(uuidString: "00000000-0000-0000-0000-000000000123")!
+                continuation.yield(
+                    .toolCall(
+                        InferenceToolCallEvent(
+                            conversationID: conversationID,
+                            responseID: responseID,
+                            toolCallID: toolCallID,
+                            providerToolCallID: "apple-tool-1",
+                            toolName: NearbyPlacesTool.name,
+                            arguments: .object(["city": .string("Moscow")]),
+                            phase: .started,
+                            updatedAt: now
+                        )
+                    )
+                )
+                continuation.yield(
+                    .failed(
+                        ConversationResponseFailedEvent(
+                            conversationID: conversationID,
+                            responseID: responseID,
+                            error: RealtimeErrorPayload(
+                                message: AppError(code: .inference(.toolLoopRequired)).userFacingMessage,
+                                details: [
+                                    "app_error_code": AppErrorCode.inference(.toolLoopRequired).stableCode
+                                ]
+                            ),
+                            updatedAt: now
+                        )
+                    )
+                )
+                continuation.finish()
+            }
+        }
+        capability.continuationEvents = { conversationID, responseID in
+            AsyncStream { continuation in
+                let now = Date(timeIntervalSince1970: 1)
+                continuation.yield(
+                    .completed(
+                        message: ConversationItemAddedEvent(
+                            conversation_id: conversationID,
+                            message: MessageDTO(
+                                id: UUID(),
+                                conversation_id: conversationID,
+                                seq: 0,
+                                role: .assistant,
+                                text: "tool answer",
+                                created_at: now,
+                                updated_at: now
+                            )
+                        ),
+                        completion: ConversationResponseCompletedEvent(
+                            conversation_id: conversationID,
+                            response_id: responseID,
+                            updated_at: now
+                        )
+                    )
+                )
+                continuation.finish()
+            }
+        }
+
+        let inferenceSessions = InferenceSessionsClient(
+            current: { _ in nil },
+            observeStream: { _, _ in AsyncStream { $0.finish() } },
+            withSession: { _, body in
+                let session = LlmSession(
+                    snapshot: makeAppleProvider(),
+                    capability: capability,
+                    policy: SessionPolicy()
+                )
+                let state = SessionState(
+                    capability: .llm,
+                    provider: makeAppleProvider(),
+                    phase: .connected
+                )
+                return try await body(session, state)
+            },
+            runInferenceEvents: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
+            resumeInferenceEvents: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
+            cancelInference: { _ in }
+        )
+
+        let runner = InferenceRunner(
+            conversationRepo: makeConversationRepo(),
+            messageRepo: makeMessageRepo(),
+            runtimeStore: runtimeStore,
+            eventEmitter: NoopEventEmitter(),
+            idGenerator: .deterministic,
+            inferenceSessions: inferenceSessions,
+            promptOrchestrator: PromptOrchestrator(promptTemplates: .testValue),
+            promptConfigResolver: { provider, _ in
+                guard provider != nil else { return nil }
+                return PromptOrchestratorConfig(maxPromptTokens: 1024)
+            },
+            languageResolver: { "en" },
+            statefulPromptAssembler: StatefulPromptAssemblerPassthrough(),
+            toolExecutor: ToolExecutorClient(
+                execute: { request in
+                    .success(
+                        ToolExecutionResult(
+                            toolCallID: request.toolCallID,
+                            toolName: request.toolName,
+                            output: .object(["city": .string("Moscow")])
+                        )
+                    )
+                }
+            )
+        )
+
+        let now = Date(timeIntervalSince1970: 0)
+        let history: [MessageSnapshot] = [
+            MessageSnapshot(
+                id: UUID(),
+                conversationId: conversationId,
+                seq: 0,
+                isDeleted: false,
+                role: .user,
+                text: "u1",
+                createdAt: now,
+                updatedAt: now
+            ),
+            MessageSnapshot(
+                id: UUID(),
+                conversationId: conversationId,
+                seq: 1,
+                isDeleted: false,
+                role: .assistant,
+                text: "a1",
+                createdAt: now,
+                updatedAt: now
+            ),
+            MessageSnapshot(
+                id: UUID(),
+                conversationId: conversationId,
+                seq: 2,
+                isDeleted: false,
+                role: .user,
+                text: "u2",
+                createdAt: now,
+                updatedAt: now
+            )
+        ]
+        let request = InferenceRequest(
+            session: SessionState(
+                capability: .llm,
+                provider: makeAppleProvider(),
+                phase: .connected
+            ),
+            conversationId: conversationId,
+            model: "test",
+            params: nil,
+            responseID: responseId,
+            history: history,
+            promptMode: .text,
+            tools: [
+                ToolDefinitionDTO(
+                    id: "nearby_places",
+                    name: NearbyPlacesTool.name,
+                    display_name: "Nearby Places",
+                    description: "Finds nearby places using the user's current location.",
+                    input_schema: .object([:]),
+                    enabled: true
+                )
+            ]
+        )
+
+        let events = await runner.handleAppleOverflowEvents(
+            request: request,
+            responseId: responseId,
+            inferenceId: inferenceId
+        )
+
+        let collected = await collectEvents(events)
+        XCTAssertEqual(
+            collected.compactMap { event -> InferenceToolCallPhase? in
+                guard case let .toolCall(payload) = event else { return nil }
+                return payload.phase
+            },
+            [.started, .completed]
+        )
+        XCTAssertTrue(collected.contains { event in
+            if case .completed = event { return true }
+            return false
+        })
+    }
+
+    func testOverflowRetryCollectsCompletedResultAfterToolLoop() async throws {
+        let conversationId = UUID()
+        let inferenceId = UUID()
+        let responseId = UUID()
+        let runtimeStore = ConversationRuntimeStore()
+        await runtimeStore.setActive(conversationId: conversationId, inferenceId: inferenceId)
+
+        let capability = FakeOverflowCapability(
+            context: StatefulTranscriptContext(
+                instructions: ["CTX_SYS"],
+                history: [
+                    PromptChunk(role: .user, content: "u1"),
+                    PromptChunk(role: .assistant, content: "a1"),
+                    PromptChunk(role: .user, content: "u2")
+                ]
+            ),
+            failContext: false
+        )
+        capability.initialEvents = { conversationID, responseID in
+            AsyncStream { continuation in
+                let now = Date(timeIntervalSince1970: 0)
+                let toolCallID = UUID(uuidString: "00000000-0000-0000-0000-000000000124")!
+                continuation.yield(
+                    .toolCall(
+                        InferenceToolCallEvent(
+                            conversationID: conversationID,
+                            responseID: responseID,
+                            toolCallID: toolCallID,
+                            providerToolCallID: "apple-tool-2",
+                            toolName: NearbyPlacesTool.name,
+                            arguments: .object(["city": .string("Moscow")]),
+                            phase: .started,
+                            updatedAt: now
+                        )
+                    )
+                )
+                continuation.yield(
+                    .failed(
+                        ConversationResponseFailedEvent(
+                            conversationID: conversationID,
+                            responseID: responseID,
+                            error: RealtimeErrorPayload(
+                                message: AppError(code: .inference(.toolLoopRequired)).userFacingMessage,
+                                details: [
+                                    "app_error_code": AppErrorCode.inference(.toolLoopRequired).stableCode
+                                ]
+                            ),
+                            updatedAt: now
+                        )
+                    )
+                )
+                continuation.finish()
+            }
+        }
+        capability.continuationEvents = { conversationID, responseID in
+            AsyncStream { continuation in
+                let now = Date(timeIntervalSince1970: 1)
+                continuation.yield(
+                    .completed(
+                        message: ConversationItemAddedEvent(
+                            conversation_id: conversationID,
+                            message: MessageDTO(
+                                id: UUID(),
+                                conversation_id: conversationID,
+                                seq: 0,
+                                role: .assistant,
+                                text: "tool answer",
+                                created_at: now,
+                                updated_at: now
+                            )
+                        ),
+                        completion: ConversationResponseCompletedEvent(
+                            conversation_id: conversationID,
+                            response_id: responseID,
+                            updated_at: now
+                        )
+                    )
+                )
+                continuation.finish()
+            }
+        }
+
+        let inferenceSessions = InferenceSessionsClient(
+            current: { _ in nil },
+            observeStream: { _, _ in AsyncStream { $0.finish() } },
+            withSession: { _, body in
+                let session = LlmSession(
+                    snapshot: makeAppleProvider(),
+                    capability: capability,
+                    policy: SessionPolicy()
+                )
+                let state = SessionState(
+                    capability: .llm,
+                    provider: makeAppleProvider(),
+                    phase: .connected
+                )
+                return try await body(session, state)
+            },
+            runInferenceEvents: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
+            resumeInferenceEvents: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
+            cancelInference: { _ in }
+        )
+
+        let runner = InferenceRunner(
+            conversationRepo: makeConversationRepo(),
+            messageRepo: makeMessageRepo(),
+            runtimeStore: runtimeStore,
+            eventEmitter: NoopEventEmitter(),
+            idGenerator: .deterministic,
+            inferenceSessions: inferenceSessions,
+            promptOrchestrator: PromptOrchestrator(promptTemplates: .testValue),
+            promptConfigResolver: { provider, _ in
+                guard provider != nil else { return nil }
+                return PromptOrchestratorConfig(maxPromptTokens: 1024)
+            },
+            languageResolver: { "en" },
+            statefulPromptAssembler: StatefulPromptAssemblerPassthrough(),
+            toolExecutor: ToolExecutorClient(
+                execute: { request in
+                    .success(
+                        ToolExecutionResult(
+                            toolCallID: request.toolCallID,
+                            toolName: request.toolName,
+                            output: .object(["city": .string("Moscow")])
+                        )
+                    )
+                }
+            )
+        )
+
+        let now = Date(timeIntervalSince1970: 0)
+        let history: [MessageSnapshot] = [
+            MessageSnapshot(
+                id: UUID(),
+                conversationId: conversationId,
+                seq: 0,
+                isDeleted: false,
+                role: .user,
+                text: "u1",
+                createdAt: now,
+                updatedAt: now
+            ),
+            MessageSnapshot(
+                id: UUID(),
+                conversationId: conversationId,
+                seq: 1,
+                isDeleted: false,
+                role: .assistant,
+                text: "a1",
+                createdAt: now,
+                updatedAt: now
+            ),
+            MessageSnapshot(
+                id: UUID(),
+                conversationId: conversationId,
+                seq: 2,
+                isDeleted: false,
+                role: .user,
+                text: "u2",
+                createdAt: now,
+                updatedAt: now
+            )
+        ]
+        let request = InferenceRequest(
+            session: SessionState(
+                capability: .llm,
+                provider: makeAppleProvider(),
+                phase: .connected
+            ),
+            conversationId: conversationId,
+            model: "test",
+            params: nil,
+            responseID: responseId,
+            history: history,
+            promptMode: .text,
+            tools: [
+                ToolDefinitionDTO(
+                    id: "nearby_places",
+                    name: NearbyPlacesTool.name,
+                    display_name: "Nearby Places",
+                    description: "Finds nearby places using the user's current location.",
+                    input_schema: .object([:]),
+                    enabled: true
+                )
+            ]
+        )
+
+        let result = await collectEvents(
+            runner.handleAppleOverflowEvents(
+                request: request,
+                responseId: responseId,
+                inferenceId: inferenceId
+            )
+        ).last
+
+        guard let result, case let .completed(message, _) = result else {
+            return XCTFail("Expected completed overflow retry result")
+        }
+        XCTAssertEqual(message.message.text, "tool answer")
+    }
+
+    func testRunEventsFallsBackToOverflowFailureWhenRetryStreamFinishesEarly() async throws {
+        let conversationId = UUID()
+        let responseId = UUID()
+        let capability = FakeOverflowCapability(
+            context: StatefulTranscriptContext(
+                instructions: ["CTX_SYS"],
+                history: [
+                    PromptChunk(role: .user, content: "u1"),
+                    PromptChunk(role: .assistant, content: "a1"),
+                    PromptChunk(role: .user, content: "u2")
+                ]
+            ),
+            failContext: false
+        )
+        capability.throwOverflowOnFirstTurnEvents = true
+        capability.initialEvents = { _, _ in
+            AsyncStream { continuation in
+                continuation.finish()
+            }
+        }
+
+        let inferenceSessions = InferenceSessionsClient(
+            current: { _ in nil },
+            observeStream: { _, _ in AsyncStream { $0.finish() } },
+            withSession: { _, body in
+                let session = LlmSession(
+                    snapshot: makeAppleProvider(),
+                    capability: capability,
+                    policy: SessionPolicy()
+                )
+                let state = SessionState(
+                    capability: .llm,
+                    provider: makeAppleProvider(),
+                    phase: .connected
+                )
+                return try await body(session, state)
+            },
+            runInferenceEvents: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
+            resumeInferenceEvents: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
+            cancelInference: { _ in }
+        )
+
+        let runner = InferenceRunner(
+            conversationRepo: makeConversationRepo(),
+            messageRepo: makeMessageRepo(),
+            runtimeStore: ConversationRuntimeStore(),
+            eventEmitter: NoopEventEmitter(),
+            idGenerator: .deterministic,
+            inferenceSessions: inferenceSessions,
+            promptOrchestrator: PromptOrchestrator(promptTemplates: .testValue),
+            promptConfigResolver: { provider, _ in
+                guard provider != nil else { return nil }
+                return PromptOrchestratorConfig(maxPromptTokens: 1024)
+            },
+            languageResolver: { "en" },
+            statefulPromptAssembler: StatefulPromptAssemblerPassthrough()
+        )
+
+        let now = Date(timeIntervalSince1970: 0)
+        let request = InferenceRequest(
+            session: SessionState(
+                capability: .llm,
+                provider: makeAppleProvider(),
+                phase: .connected
+            ),
+            conversationId: conversationId,
+            model: "test",
+            params: nil,
+            responseID: responseId,
+            history: [
+                MessageSnapshot(
+                    id: UUID(),
+                    conversationId: conversationId,
+                    seq: 0,
+                    isDeleted: false,
+                    role: .user,
+                    text: "u1",
+                    createdAt: now,
+                    updatedAt: now
+                ),
+                MessageSnapshot(
+                    id: UUID(),
+                    conversationId: conversationId,
+                    seq: 1,
+                    isDeleted: false,
+                    role: .assistant,
+                    text: "a1",
+                    createdAt: now,
+                    updatedAt: now
+                ),
+                MessageSnapshot(
+                    id: UUID(),
+                    conversationId: conversationId,
+                    seq: 2,
+                    isDeleted: false,
+                    role: .user,
+                    text: "u2",
+                    createdAt: now,
+                    updatedAt: now
+                )
+            ],
+            promptMode: .text
+        )
+
+        let events = try await runner.runEvents(request)
+        let collected = await collectEvents(events)
+        guard let last = collected.last, case let .failed(failed) = last else {
+            return XCTFail("Expected terminal failed event, got \(collected)")
+        }
+        XCTAssertEqual(
+            failed.error.details["app_error_code"],
+            AppError.from(LlmOverflowError.contextWindowExceeded).code.stableCode
+        )
+    }
+
+    func testRunEventsFallsBackToOriginalOverflowFailureWhenRetryAfterFailedEventFinishesEarly() async throws {
+        let conversationId = UUID()
+        let responseId = UUID()
+        let capability = FakeOverflowCapability(
+            context: StatefulTranscriptContext(
+                instructions: ["CTX_SYS"],
+                history: [
+                    PromptChunk(role: .user, content: "u1"),
+                    PromptChunk(role: .assistant, content: "a1"),
+                    PromptChunk(role: .user, content: "u2")
+                ]
+            ),
+            failContext: false
+        )
+        capability.initialEvents = { currentConversationId, currentResponseId in
+            AsyncStream { continuation in
+                continuation.yield(
+                    .failed(
+                        ConversationResponseFailedEvent(
+                            conversation_id: currentConversationId,
+                            response_id: currentResponseId,
+                            error: RealtimeErrorPayload(
+                                message: AppError.from(LlmOverflowError.contextWindowExceeded).userFacingMessage,
+                                details: [
+                                    "app_error_code": AppError.from(LlmOverflowError.contextWindowExceeded).code.stableCode
+                                ]
+                            ),
+                            updated_at: Date(timeIntervalSince1970: 0)
+                        )
+                    )
+                )
+                continuation.finish()
+            }
+        }
+        capability.continuationEvents = { _, _ in
+            AsyncStream { continuation in
+                continuation.finish()
+            }
+        }
+
+        let inferenceSessions = InferenceSessionsClient(
+            current: { _ in nil },
+            observeStream: { _, _ in AsyncStream { $0.finish() } },
+            withSession: { _, body in
+                let session = LlmSession(
+                    snapshot: makeAppleProvider(),
+                    capability: capability,
+                    policy: SessionPolicy()
+                )
+                let state = SessionState(
+                    capability: .llm,
+                    provider: makeAppleProvider(),
+                    phase: .connected
+                )
+                return try await body(session, state)
+            },
+            runInferenceEvents: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
+            resumeInferenceEvents: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
+            cancelInference: { _ in }
+        )
+
+        let runner = InferenceRunner(
+            conversationRepo: makeConversationRepo(),
+            messageRepo: makeMessageRepo(),
+            runtimeStore: ConversationRuntimeStore(),
+            eventEmitter: NoopEventEmitter(),
+            idGenerator: .deterministic,
+            inferenceSessions: inferenceSessions,
+            promptOrchestrator: PromptOrchestrator(promptTemplates: .testValue),
+            promptConfigResolver: { provider, _ in
+                guard provider != nil else { return nil }
+                return PromptOrchestratorConfig(maxPromptTokens: 1024)
+            },
+            languageResolver: { "en" },
+            statefulPromptAssembler: StaticStatefulPromptAssembler(
+                prompt: StatefulPrompt(
+                    instructions: ["CTX_SYS"],
+                    userText: "u2",
+                    summary: nil,
+                    transcriptHistory: [
+                        PromptChunk(role: .user, content: "u1"),
+                        PromptChunk(role: .assistant, content: "a1")
+                    ]
+                )
+            )
+        )
+
+        let now = Date(timeIntervalSince1970: 0)
+        let request = InferenceRequest(
+            session: SessionState(
+                capability: .llm,
+                provider: makeAppleProvider(),
+                phase: .connected
+            ),
+            conversationId: conversationId,
+            model: "test",
+            params: nil,
+            responseID: responseId,
+            history: [
+                MessageSnapshot(
+                    id: UUID(),
+                    conversationId: conversationId,
+                    seq: 0,
+                    isDeleted: false,
+                    role: .user,
+                    text: "u1",
+                    createdAt: now,
+                    updatedAt: now
+                )
+            ],
+            promptMode: .text
+        )
+
+        let events = try await runner.runEvents(request)
+        let collected = await collectEvents(events)
+        guard let last = collected.last, case let .failed(failed) = last else {
+            return XCTFail("Expected terminal failed event, got \(collected)")
+        }
+        XCTAssertEqual(
+            failed.error.details["app_error_code"],
+            AppError.from(LlmOverflowError.contextWindowExceeded).code.stableCode
+        )
+    }
+
+    func testRunEventsStreamsPartialRetryEventsAndFailsControlledWhenRetryEndsEarly() async throws {
+        let conversationId = UUID()
+        let responseId = UUID()
+        let capability = FakeOverflowCapability(
+            context: StatefulTranscriptContext(
+                instructions: ["CTX_SYS"],
+                history: [
+                    PromptChunk(role: .user, content: "u1"),
+                    PromptChunk(role: .assistant, content: "a1"),
+                    PromptChunk(role: .user, content: "u2")
+                ]
+            ),
+            failContext: false
+        )
+        capability.initialEvents = { currentConversationId, currentResponseId in
+            AsyncStream { continuation in
+                continuation.yield(
+                    .textDelta(
+                        InferenceTextDeltaEvent(
+                            conversationID: currentConversationId,
+                            responseID: currentResponseId,
+                            text: "partial retry",
+                            updatedAt: Date(timeIntervalSince1970: 1)
+                        )
+                    )
+                )
+                continuation.finish()
+            }
+        }
+        capability.continuationEvents = { _, _ in
+            AsyncStream { continuation in
+                continuation.finish()
+            }
+        }
+
+        let inferenceSessions = InferenceSessionsClient(
+            current: { _ in nil },
+            observeStream: { _, _ in AsyncStream { $0.finish() } },
+            withSession: { _, body in
+                let session = LlmSession(
+                    snapshot: makeAppleProvider(),
+                    capability: capability,
+                    policy: SessionPolicy()
+                )
+                let state = SessionState(
+                    capability: .llm,
+                    provider: makeAppleProvider(),
+                    phase: .connected
+                )
+                return try await body(session, state)
+            },
+            runInferenceEvents: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
+            resumeInferenceEvents: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
+            cancelInference: { _ in }
+        )
+
+        let runtimeStore = ConversationRuntimeStore()
+        let runner = InferenceRunner(
+            conversationRepo: makeConversationRepo(),
+            messageRepo: makeMessageRepo(),
+            runtimeStore: runtimeStore,
+            eventEmitter: NoopEventEmitter(),
+            idGenerator: .deterministic,
+            inferenceSessions: inferenceSessions,
+            promptOrchestrator: PromptOrchestrator(promptTemplates: .testValue),
+            promptConfigResolver: { provider, _ in
+                guard provider != nil else { return nil }
+                return PromptOrchestratorConfig(maxPromptTokens: 1024)
+            },
+            languageResolver: { "en" },
+            statefulPromptAssembler: StaticStatefulPromptAssembler(
+                prompt: StatefulPrompt(
+                    instructions: ["CTX_SYS"],
+                    userText: "u2",
+                    summary: nil,
+                    transcriptHistory: [
+                        PromptChunk(role: .user, content: "u1"),
+                        PromptChunk(role: .assistant, content: "a1")
+                    ]
+                )
+            )
+        )
+
+        let request = InferenceRequest(
+            session: SessionState(
+                capability: .llm,
+                provider: makeAppleProvider(),
+                phase: .connected
+            ),
+            conversationId: conversationId,
+            model: "test",
+            params: nil,
+            responseID: responseId,
+            history: [
+                MessageSnapshot(
+                    id: UUID(),
+                    conversationId: conversationId,
+                    seq: 0,
+                    isDeleted: false,
+                    role: .user,
+                    text: "u1",
+                    createdAt: Date(timeIntervalSince1970: 0),
+                    updatedAt: Date(timeIntervalSince1970: 0)
+                ),
+                MessageSnapshot(
+                    id: UUID(),
+                    conversationId: conversationId,
+                    seq: 1,
+                    isDeleted: false,
+                    role: .assistant,
+                    text: "a1",
+                    createdAt: Date(timeIntervalSince1970: 1),
+                    updatedAt: Date(timeIntervalSince1970: 1)
+                ),
+                MessageSnapshot(
+                    id: UUID(),
+                    conversationId: conversationId,
+                    seq: 2,
+                    isDeleted: false,
+                    role: .user,
+                    text: "u2",
+                    createdAt: Date(timeIntervalSince1970: 2),
+                    updatedAt: Date(timeIntervalSince1970: 2)
+                )
+            ],
+            promptMode: .text
+        )
+
+        let inferenceId = UUID()
+        await runtimeStore.setActive(
+            conversationId: conversationId,
+            inferenceId: inferenceId
+        )
+
+        guard let retryEvents = await runner.handleAppleOverflowEvents(
+            request: request,
+            responseId: responseId,
+            inferenceId: inferenceId
+        ) else {
+            return XCTFail("Expected overflow retry stream")
+        }
+
+        let replayPair = AsyncStream<InferenceEvent>.makeStream(bufferingPolicy: .unbounded)
+        let replayContext = InferenceRunner.ExecutionContext(
+            currentState: request.session,
+            inferenceId: inferenceId,
+            responseId: responseId,
+            requestId: UUID(),
+            replyToMessageID: UUID(),
+            promptAssemblyMode: .stateful
+        )
+
+        let replayResult = await runner.replayOverflowRetryEvents(
+            retryEvents,
+            request: request,
+            context: replayContext,
+            continuation: replayPair.continuation
+        )
+
+        switch replayResult {
+        case .endedEarlyAfterOutput:
+            let appError = AppError(code: .inference(.streamEndedEarly))
+            replayPair.continuation.yield(
+                .failed(
+                    ConversationResponseFailedEvent(
+                        conversationID: conversationId,
+                        responseID: responseId,
+                        error: RealtimeErrorPayload(
+                            message: appError.userFacingMessage,
+                            details: [
+                                "app_error_code": appError.code.stableCode
+                            ]
+                        ),
+                        updatedAt: Date(timeIntervalSince1970: 0)
+                    )
+                )
+            )
+        case .deliveredTerminal, .endedEarlyWithoutOutput, .abandoned:
+            replayPair.continuation.finish()
+            return XCTFail("Expected retry stream to end after emitting partial output")
+        }
+
+        replayPair.continuation.finish()
+
+        let collected = await collectEvents(replayPair.stream)
+        XCTAssertTrue(
+            collected.contains { event in
+                if case let .textDelta(delta) = event {
+                    return delta.text == "partial retry"
+                }
+                return false
+            },
+            "Collected events: \(collected)"
+        )
+        guard let last = collected.last, case let .failed(failed) = last else {
+            return XCTFail("Expected terminal failed event, got \(collected)")
+        }
+        XCTAssertEqual(
+            failed.error.details["app_error_code"],
+            AppErrorCode.inference(.streamEndedEarly).stableCode,
+            "Collected events: \(collected)"
         )
     }
 }
@@ -548,7 +1418,23 @@ private actor TranscriptCapture {
 }
 
 @available(iOS 26, macOS 26, *)
-private final class FakeOverflowCapability: StatefulLlmCapability, SummarizingLlmCapability, @unchecked Sendable {
+private struct StaticStatefulPromptAssembler: StatefulPromptAssembling {
+    let prompt: StatefulPrompt
+
+    func assembleStatefulPrompt(
+        for request: InferenceRequest,
+        mode: PromptMode,
+        inferenceId: UUID
+    ) async -> StatefulPrompt? {
+        _ = request
+        _ = mode
+        _ = inferenceId
+        return prompt
+    }
+}
+
+@available(iOS 26, macOS 26, *)
+private final class FakeOverflowCapability: StatefulToolLoopContinuingLlmCapability, SummarizingLlmCapability, @unchecked Sendable {
     var modelProvisioning: ModelProvisioning? { nil }
     var conversationsFacet: LlmConversationsFacet? { nil }
     var transportConnection: (any TransportConnection)? { nil }
@@ -558,6 +1444,10 @@ private final class FakeOverflowCapability: StatefulLlmCapability, SummarizingLl
     private var ensuredInstructions: [String]?
     private var ensuredHistory: [PromptChunk]?
     private let transcriptCapture: TranscriptCapture?
+    var initialEvents: (@Sendable (_ conversationID: UUID, _ responseID: UUID) -> AsyncStream<InferenceEvent>)?
+    var continuationEvents: (@Sendable (_ conversationID: UUID, _ responseID: UUID) -> AsyncStream<InferenceEvent>)?
+    var throwOverflowOnFirstTurnEvents = false
+    private var sendTurnEventsCallCount = 0
 
     init(
         context: StatefulTranscriptContext?,
@@ -574,12 +1464,12 @@ private final class FakeOverflowCapability: StatefulLlmCapability, SummarizingLl
         return []
     }
 
-    func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
+    func createResponseEvents(_ request: LlmInferenceRequest) async throws -> AsyncStream<InferenceEvent> {
         _ = request
         throw ProviderError.operationFailed("unimplemented")
     }
 
-    func resumeResponse(_ request: LlmResponseResumeRequest) async throws -> LlmResponseResult {
+    func resumeResponseEvents(_ request: LlmResponseResumeRequest) async throws -> AsyncStream<InferenceEvent> {
         _ = request
         throw ProviderError.operationFailed("unimplemented")
     }
@@ -600,21 +1490,32 @@ private final class FakeOverflowCapability: StatefulLlmCapability, SummarizingLl
     func ensureSession(
         conversationID: UUID,
         instructions: [String],
-        history: [PromptChunk]
+        history: [PromptChunk],
+        tools: [ToolDefinitionDTO],
+        clientTools: [ToolDefinitionDTO]
     ) async throws {
         _ = conversationID
+        _ = tools
+        _ = clientTools
         ensuredInstructions = instructions
         ensuredHistory = history
     }
 
-    func sendTurn(
+    func sendTurnEvents(
         conversationID: UUID,
         responseID: UUID,
         userText: String,
         params: LLMParams?
-    ) async throws -> LlmResponseResult {
+    ) async throws -> AsyncStream<InferenceEvent> {
         _ = userText
         _ = params
+        sendTurnEventsCallCount += 1
+        if throwOverflowOnFirstTurnEvents, sendTurnEventsCallCount == 1 {
+            throw LlmOverflowError.contextWindowExceeded
+        }
+        if let initialEvents {
+            return initialEvents(conversationID, responseID)
+        }
         let message = ConversationItemAddedEvent(
             conversation_id: conversationID,
             message: MessageDTO(
@@ -632,10 +1533,23 @@ private final class FakeOverflowCapability: StatefulLlmCapability, SummarizingLl
             response_id: responseID,
             updated_at: Date()
         )
-        return .completed(
-            message: message,
-            completion: completion
-        )
+        return LlmResponseResult.completed(message: message, completion: completion).stream()
+    }
+
+    func continueTurnEventsAfterToolResults(
+        conversationID: UUID,
+        responseID: UUID,
+        params: LLMParams?,
+        rounds: [ToolExecutionRound]
+    ) async throws -> AsyncStream<InferenceEvent> {
+        _ = params
+        _ = rounds
+        if let continuationEvents {
+            return continuationEvents(conversationID, responseID)
+        }
+        return AsyncStream { continuation in
+            continuation.finish()
+        }
     }
 
     func statefulContext(
@@ -688,6 +1602,15 @@ private final class FakeOverflowCapability: StatefulLlmCapability, SummarizingLl
     func setFailContext(_ value: Bool) {
         failContext = value
     }
+}
+
+private func collectEvents(_ stream: AsyncStream<InferenceEvent>?) async -> [InferenceEvent] {
+    guard let stream else { return [] }
+    var events: [InferenceEvent] = []
+    for await event in stream {
+        events.append(event)
+    }
+    return events
 }
 
 private func makeAppleProvider() -> ProviderSnapshot {

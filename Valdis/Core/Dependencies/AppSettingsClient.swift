@@ -11,6 +11,10 @@ struct AppSettingsClient: Sendable {
     var setActiveConversationId: @Sendable (UUID?) async -> Void
     var setLanguageCode: @Sendable (String) async -> Void
     var setGlobalSystemPrompt: @Sendable (String) async -> Void
+    var setUseTools: @Sendable (Bool) async -> Void
+    var setEnabledLocalTools: @Sendable ([String]) async -> Void
+    var setUseServerTools: @Sendable (Bool) async -> Void
+    var setMcpServersJSON: @Sendable (String) async -> Void
 }
 
 extension AppSettingsClient {
@@ -22,7 +26,11 @@ extension AppSettingsClient {
         setRealtimeLocalServerPort: { _ in XCTFail("AppSettingsClient.setRealtimeLocalServerPort is unimplemented") },
         setActiveConversationId: { _ in XCTFail("AppSettingsClient.setActiveConversationId is unimplemented") },
         setLanguageCode: { _ in XCTFail("AppSettingsClient.setLanguageCode is unimplemented") },
-        setGlobalSystemPrompt: { _ in XCTFail("AppSettingsClient.setGlobalSystemPrompt is unimplemented") }
+        setGlobalSystemPrompt: { _ in XCTFail("AppSettingsClient.setGlobalSystemPrompt is unimplemented") },
+        setUseTools: { _ in XCTFail("AppSettingsClient.setUseTools is unimplemented") },
+        setEnabledLocalTools: { _ in XCTFail("AppSettingsClient.setEnabledLocalTools is unimplemented") },
+        setUseServerTools: { _ in XCTFail("AppSettingsClient.setUseServerTools is unimplemented") },
+        setMcpServersJSON: { _ in XCTFail("AppSettingsClient.setMcpServersJSON is unimplemented") }
     )
 
     static func live(store: StoreOf<AppSettingsFeature>) -> Self {
@@ -50,6 +58,18 @@ extension AppSettingsClient {
             },
             setGlobalSystemPrompt: { prompt in
                 await store.send(.setGlobalSystemPrompt(prompt))
+            },
+            setUseTools: { value in
+                await store.send(.setUseTools(value))
+            },
+            setEnabledLocalTools: { ids in
+                await store.send(.setEnabledLocalTools(ids))
+            },
+            setUseServerTools: { value in
+                await store.send(.setUseServerTools(value))
+            },
+            setMcpServersJSON: { json in
+                await store.send(.setMcpServersJSON(json))
             }
         )
     }
@@ -62,7 +82,11 @@ extension AppSettingsClient {
         setRealtimeLocalServerPort: { _ in },
         setActiveConversationId: { _ in },
         setLanguageCode: { _ in },
-        setGlobalSystemPrompt: { _ in }
+        setGlobalSystemPrompt: { _ in },
+        setUseTools: { _ in },
+        setEnabledLocalTools: { _ in },
+        setUseServerTools: { _ in },
+        setMcpServersJSON: { _ in }
     )
 }
 

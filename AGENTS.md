@@ -6,6 +6,7 @@
 
 ## Global (applies to all agents)
 - **Prefer simpler solutions.** If the user suggests a complex approach, look for a simpler, more elegant variant and propose it. Avoid speculative "for the future" abstractions.
+- **Prefer architecturally correct fixes over quick local patches.** Do not choose the fastest fix if it duplicates behavior, bypasses existing abstractions, or hides the real integration point; implement the smallest change that still preserves the intended architecture.
 - **Production compatibility.** The app is in production; preserve backward compatibility and avoid breaking changes without explicit migration or approval.
 - **No gold-plating.** Every edit must serve the current task directly. Do not introduce extra layers “just in case”; unnecessary patterns slow us down and hide bugs.
 - **No implicit caches.** Never add caching or reuse short-circuits (skipping work because “we already have data”) unless the user explicitly asks for it; prefer re-running the flow even if it costs extra work.
@@ -13,9 +14,10 @@
 - Do NOT create new entities if you can reuse the old ones (i.e., avoid duplicating models/reducers/behaviors when an existing type can be extended; this is not a mandate to preserve stored values or “legacy” defaults).
 - **Client-first bias.** Optimize for the single end-user experience, even if it increases work on the local “server” process. Do not add extra guardrails or dedup layers “just in case” when the upstream contract already guarantees correctness; redundancy that hurts UX is forbidden.
 - **No business fallbacks without approval.** Never add silent/automatic fallbacks (auto-substitutions, default choices, or “best effort” overrides) for user-facing business data. If input is invalid or missing, surface an explicit error/warning. Any fallback requires explicit user approval.
-- **AppError policy.** Prefer `AppError` for new user-facing errors; UI shows `summary` + `recovery` only. Do not surface `NSError.localizedDescription` directly.
-- **AppError codes.** Use nested cases (`.realtime(.handshakeBadResponse)`, `.network(.timedOut)`, etc.). If a code is too broad, add a more specific nested case.
-- **NSError mapping.** Convert via `AppError.from(error, context:)` at the catch site when possible; keep `details` for diagnostics only.
+- **AppError policy.** Use `AppError` as the only app/runtime error contract. UI shows `summary` + `recovery` only. Do not surface `NSError.localizedDescription` directly.
+- **AppError codes.** Use nested cases (`.realtime(.handshakeBadResponse)`, `.network(.timedOut)`, etc.). If a code is too broad, add a more specific nested case instead of introducing a parallel error type.
+- **No synthetic NSError.** Do not create `NSError` in app code as a working error model, and do not justify it as an “interop boundary”. If the scenario matters to our logic, add a scoped `AppErrorCode` case and throw/build `AppError` directly.
+- **System error ingestion.** Raw framework/system errors may exist only as input from external APIs and must be converted to `AppError` at the nearest boundary; keep `details` for diagnostics only.
 - Если добавляешь новую сущность — предпочитай новый файл вместо наращивания огромных, чтобы не терять контекст и не усложнять правки.
 - **Swift 6 baseline.** Enforce strict `Sendable`, actor isolation, modern concurrency.
 - **Patch etiquette.** Make the smallest diff; no refactors/renames/new files unless requested. Treat warnings as errors (`-warn-concurrency` clean). Prefer explicit types when the compiler reports ambiguity.
@@ -150,6 +152,7 @@ final class SessionOrchestrator {
 - **Large blast-radius edits:** если изменение требует массового обновления тестов/контрактов или затрагивает общие зависимости, обязательно обсуди подход с пользователем до начала работ.
 - For full detail and rationale, see `docs/codestyle.md`.
 - Audience context: single-user deployment where realtime bridges a client app to the Mac-hosted LLM; prioritize this remote-control workflow in tradeoffs. “Server-backed” maps to a client/server split, where the client can be iOS or macOS depending on the runtime setup.
+- Trusted client assumption: in this single-user realtime setup, the connected `client` is treated as trusted because it is the same end-user who owns and controls the `server`/host runtime. Do not reason about the realtime client as an arbitrary third-party tenant unless a task explicitly changes that trust model.
 - `ServerBackedMessageFacet` в UI — это просто клиентский адаптер, который шлёт запросы серверу по websocket; всё выполнение (inference, history, rename) происходит на Mac (`RealtimeRoutes` + локальные фасеты).
 - Loopback guard: когда на Mac запущен realtime сервер, локальный UI не может выбрать server-backed провайдера (и наоборот) — избегаем самоподключения, идущее вразрез с контрактом “iPhone → Mac”.
 - **Session lifecycle invariant:** после `disconnecting(A) → disconnected(A)` мы полностью уничтожаем A, затем идём `connecting(B) → connected(B)`. Никогда не вводите `connectionId` (ни во внешних API, ни во внутренних структурах) — в каждый момент времени существует только одна сессия на capability. `SessionState.phase` — единственный источник правды.

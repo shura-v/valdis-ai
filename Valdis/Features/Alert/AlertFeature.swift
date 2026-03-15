@@ -21,6 +21,7 @@ struct AlertFeature {
     }
 
     @Dependency(\.llmSettingsNavigator) var llmSettingsNavigator
+    @Dependency(\.systemSettingsClient) var systemSettingsClient
 
     var body: some ReducerOf<Self> {
         Reduce { state, action in
@@ -75,6 +76,10 @@ private extension AlertFeature {
         case .openLlmSettings:
             return .run { [llmSettingsNavigator] _ in
                 await llmSettingsNavigator.open()
+            }
+        case .openMicrophoneSettings:
+            return .run { [systemSettingsClient] _ in
+                await systemSettingsClient.open(.microphonePrivacy)
             }
         }
     }

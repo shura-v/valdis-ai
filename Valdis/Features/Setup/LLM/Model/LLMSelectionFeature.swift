@@ -27,6 +27,7 @@ struct LLMSelectionFeature {
         var provider: ProviderSnapshot?
         var sessionState: SessionState?
         var models: [CapabilityInventoryItem] = []
+        var languageCode: String?
         var selectedModel: String?
         var missingPreviouslySelectedModel: String?
         var isLoading: Bool = false
@@ -36,6 +37,43 @@ struct LLMSelectionFeature {
         var pendingSelection: String?
         var params: LLMParams = LLMParams()
         var currentSelection: String { selectedModel ?? "" }
+
+        var languageMismatchMessage: String? {
+            appleLanguageMismatchMessage()
+        }
+
+        func appleLanguageMismatchMessage(
+            inventoryOverride: [CapabilityInventoryItem]? = nil
+        ) -> String? {
+            guard provider?.kind == .apple else { return nil }
+            guard let languageCode = languageCode?.nonEmpty else { return nil }
+            guard let supportedLanguages = selectedModelMetadata(inventoryOverride: inventoryOverride)?.supportedLanguages else {
+                return nil
+            }
+
+            let isSupported = supportedLanguages.contains { supportedLanguage in
+                AppLanguage.matchesNormalizedLanguageIdentifier(
+                    languageCode,
+                    supportedLanguageCode: supportedLanguage
+                )
+            }
+            guard isSupported == false else { return nil }
+            return "\(AppLanguage.displayName(for: languageCode)) is not supported for this model."
+        }
+
+        private func selectedModelMetadata(
+            inventoryOverride: [CapabilityInventoryItem]? = nil
+        ) -> LLMModelMetadata? {
+            let inventories = [inventoryOverride ?? [], models, sessionState?.inventory ?? []]
+            for inventory in inventories where inventory.isEmpty == false {
+                if let metadata = inventory
+                    .first(where: { $0.capability == .llm && $0.id == selectedModel })?
+                    .llmModelMetadata {
+                    return metadata
+                }
+            }
+            return nil
+        }
 
         var showsPromptControls: Bool {
             guard let kind = provider?.kind else { return false }
@@ -121,6 +159,7 @@ struct LLMSelectionFeature {
         case task
         case sessionStateUpdated(SessionState)
         case capabilityEntryUpdated(CapabilityStore.State.Entry)
+        case sharedLanguageUpdated(String?)
         case refreshModels(forceRefresh: Bool)
         case selectModel(String?)
         case updateTemperature(Double)
@@ -278,6 +317,10 @@ struct LLMSelectionFeature {
             }
 
             return .merge(cancelPrevious, validationEffect)
+
+        case let .sharedLanguageUpdated(languageCode):
+            state.languageCode = languageCode?.nonEmpty
+            return .none
 
         case let .refreshModels(forceRefresh):
             guard forceRefresh else { return .none }
