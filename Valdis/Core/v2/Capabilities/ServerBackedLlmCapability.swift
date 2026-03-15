@@ -1,5 +1,6 @@
 import Foundation
 import Logging
+import os
 
 private struct ServerBackedLlmListModelsCounter: Sendable {
     private actor Storage {
@@ -25,9 +26,16 @@ private struct ServerBackedLlmListModelsCounter: Sendable {
     }
 }
 
-private typealias MetadataValue = Logger.MetadataValue
+private typealias MetadataValue = Logging.Logger.MetadataValue
 
 final actor ServerBackedLlmCapability: LlmCapability {
+    private struct ModelRequestState {
+        var continuations: [UUID: CheckedContinuation<[LlmModel], Error>] = [:]
+        var errors: [UUID: String?] = [:]
+        var dispatchTasks: [UUID: Task<Void, Never>] = [:]
+        var cancelledRequestIDs: Set<UUID> = []
+    }
+
     private struct ResponseContext: Sendable {
         var requestID: UUID
         var conversationID: UUID
@@ -52,7 +60,7 @@ final actor ServerBackedLlmCapability: LlmCapability {
             self.commandID = commandID
         }
 
-        func metadata(_ extra: Logger.Metadata = [:]) -> Logger.Metadata {
+        func metadata(_ extra: Logging.Logger.Metadata = [:]) -> Logging.Logger.Metadata {
             var metadata = extra
             if let conversationID {
                 metadata["conversationId"] = .string(conversationID.uuidString)
@@ -77,14 +85,13 @@ final actor ServerBackedLlmCapability: LlmCapability {
     private let policy: SessionPolicy
     private let dateProvider: @Sendable () -> Date
     private let uuidProvider: @Sendable () -> UUID
-    private let logger: Logger
+    private let logger: Logging.Logger
     private let provisioning: ModelProvisioning?
     private let conversationsFacetRef: LlmConversationsFacet?
+    private let modelRequests = OSAllocatedUnfairLock(initialState: ModelRequestState())
 
     private var responseCommands: [UUID: UUID] = [:]
-    private var modelContinuations: [UUID: CheckedContinuation<[LlmModel], Error>] = [:]
-    private var modelErrors: [UUID: String?] = [:]
-    private var responseContinuations: [UUID: CheckedContinuation<LlmResponseResult, Error>] = [:]
+    private var responseContinuations: [UUID: AsyncStream<InferenceEvent>.Continuation] = [:]
     private var responseContexts: [UUID: ResponseContext] = [:]
     private var responseByConversation: [UUID: UUID] = [:]
     
@@ -95,7 +102,7 @@ final actor ServerBackedLlmCapability: LlmCapability {
         policy: SessionPolicy = SessionPolicy(),
         dateProvider: @escaping @Sendable () -> Date = Date.init,
         uuidProvider: @escaping @Sendable () -> UUID = UUID.init,
-        logger: Logger = Logger(label: "Capabilities.ServerBackedLlmCapability")
+        logger: Logging.Logger = Logging.Logger(label: "Capabilities.ServerBackedLlmCapability")
     ) throws {
         self.snapshot = snapshot
         self.policy = policy
@@ -126,29 +133,34 @@ final actor ServerBackedLlmCapability: LlmCapability {
         try await performListModels(request)
     }
 
-    nonisolated func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
-        try await performCreateResponse(request)
+    nonisolated func createResponseEvents(_ request: LlmInferenceRequest) async throws -> AsyncStream<InferenceEvent> {
+        try await performCreateResponseEvents(request)
     }
 
-    nonisolated func resumeResponse(_ request: LlmResponseResumeRequest) async throws -> LlmResponseResult {
-        try await performResumeResponse(request)
+    nonisolated func resumeResponseEvents(_ request: LlmResponseResumeRequest) async throws -> AsyncStream<InferenceEvent> {
+        try await performResumeResponseEvents(request)
     }
 
     nonisolated func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {
         try await performCancelResponse(cancellation)
     }
 
-    func modelListError(for requestID: UUID) async -> String? {
-        modelErrors.removeValue(forKey: requestID) ?? nil
+    nonisolated func modelListError(for requestID: UUID) async -> String? {
+        modelRequests.withLock { state in
+            state.errors.removeValue(forKey: requestID) ?? nil
+        }
     }
+
 }
 
 private extension ServerBackedLlmCapability {
     func performListModels(_ request: LlmModelListRequest) async throws -> [LlmModel] {
         try Task.checkCancellation()
 
-        if modelContinuations[request.requestID] != nil {
-            throw ProviderError.operationFailed("Model list already pending for \(request.requestID)")
+        if modelRequests.withLock({ state in
+            state.continuations[request.requestID] != nil
+        }) {
+            throw AppError.llmOperationFailed("Model list already pending for \(request.requestID)")
         }
 
         let context = LogMetadataContext(snapshot: snapshot, commandID: request.requestID)
@@ -157,51 +169,73 @@ private extension ServerBackedLlmCapability {
 
         await ServerBackedLlmListModelsCounter.shared.increment()
 
-        let waitForResponse: @Sendable () async throws -> [LlmModel] = {
-            try await withCheckedThrowingContinuation { continuation in
-                Task { [request, context] in
-                    await self.storeModelContinuation(id: request.requestID, continuation: continuation)
-                    await self.dispatchModelList(request: request, context: context)
+        return try await withTaskCancellationHandler {
+            let waitForResponse: @Sendable () async throws -> [LlmModel] = {
+                try await withCheckedThrowingContinuation { continuation in
+                    let dispatchTask = Task { [request, context] in
+                        await self.dispatchModelList(request: request, context: context)
+                    }
+
+                    let shouldResumeCancelled = self.modelRequests.withLock { state in
+                        if state.cancelledRequestIDs.remove(request.requestID) != nil {
+                            return true
+                        }
+                        state.continuations[request.requestID] = continuation
+                        state.dispatchTasks[request.requestID] = dispatchTask
+                        return false
+                    }
+
+                    if shouldResumeCancelled {
+                        dispatchTask.cancel()
+                        continuation.resume(throwing: CancellationError())
+                    }
                 }
             }
-        }
 
-        if policy.requestTimeout > .zero {
-            return try await withThrowingTaskGroup(of: [LlmModel].self) { group in
-                defer { group.cancelAll() }
+            if policy.requestTimeout > .zero {
+                return try await withThrowingTaskGroup(of: [LlmModel].self) { group in
+                    defer { group.cancelAll() }
 
-                group.addTask {
-                    try await waitForResponse()
+                    group.addTask {
+                        try await waitForResponse()
+                    }
+
+                    group.addTask { [policy, requestID, logger] in
+                        try await Task.sleep(for: policy.requestTimeout)
+                        logger.warning(
+                            "server_backed_tags_timeout",
+                            metadata: [
+                                "requestId": .string(requestID.uuidString),
+                                "timeoutSeconds": .stringConvertible(policy.requestTimeout.components.seconds)
+                            ]
+                        )
+                        await self.failModelRequest(
+                            id: requestID,
+                            error: AppError.llmOperationFailed("Model list timed out")
+                        )
+                        throw AppError.llmOperationFailed("Model list timed out")
+                    }
+
+                    guard let result = try await group.next() else {
+                        throw CancellationError()
+                    }
+
+                    return result
                 }
+            }
 
-                group.addTask { [policy, requestID, logger] in
-                    try await Task.sleep(for: policy.requestTimeout)
-                    logger.warning(
-                        "server_backed_tags_timeout",
-                        metadata: [
-                            "requestId": .string(requestID.uuidString),
-                            "timeoutSeconds": .stringConvertible(policy.requestTimeout.components.seconds)
-                        ]
-                    )
-                    await self.failModelRequest(
-                        id: requestID,
-                        error: ProviderError.operationFailed("Model list timed out")
-                    )
-                    throw ProviderError.operationFailed("Model list timed out")
-                }
-
-                guard let result = try await group.next() else {
-                    throw ProviderError.cancelled
-                }
-
-                return result
+            return try await waitForResponse()
+        } onCancel: { [requestID] in
+            self.markModelRequestCancelled(id: requestID)
+            transport.cancel(id: .command(requestID))
+            Task {
+                await self.cancelModelDispatch(id: requestID)
+                await self.failModelRequest(id: requestID, error: CancellationError())
             }
         }
-
-        return try await waitForResponse()
     }
 
-    func performCreateResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
+    func performCreateResponseEvents(_ request: LlmInferenceRequest) async throws -> AsyncStream<InferenceEvent> {
         try Task.checkCancellation()
 
         let context = LogMetadataContext(
@@ -216,7 +250,7 @@ private extension ServerBackedLlmCapability {
                 "Duplicate response creation requested",
                 metadata: context.metadata()
             )
-            throw ProviderError.operationFailed("Response already pending for \(request.responseID)")
+            throw AppError.llmOperationFailed("Response already pending for \(request.responseID)")
         }
 
         responseCommands[request.responseID] = request.requestID
@@ -226,16 +260,22 @@ private extension ServerBackedLlmCapability {
         )
         responseByConversation[request.conversationID] = request.responseID
 
-        return try await withCheckedThrowingContinuation { continuation in
+        return AsyncStream { continuation in
             responseContinuations[request.responseID] = continuation
 
-            Task {
+            continuation.onTermination = { _ in
+                Task<Void, Never> {
+                    await self.handleStreamTermination(responseID: request.responseID)
+                }
+            }
+
+            Task<Void, Never> {
                 await self.dispatchCreateResponse(request: request, context: context)
             }
         }
     }
 
-    func performResumeResponse(_ request: LlmResponseResumeRequest) async throws -> LlmResponseResult {
+    func performResumeResponseEvents(_ request: LlmResponseResumeRequest) async throws -> AsyncStream<InferenceEvent> {
         try Task.checkCancellation()
 
         let context = LogMetadataContext(
@@ -250,7 +290,7 @@ private extension ServerBackedLlmCapability {
                 "Duplicate response resume requested",
                 metadata: context.metadata()
             )
-            throw ProviderError.operationFailed("Response already pending for \(request.responseID)")
+            throw AppError.llmOperationFailed("Response already pending for \(request.responseID)")
         }
 
         responseCommands[request.responseID] = request.requestID
@@ -260,10 +300,16 @@ private extension ServerBackedLlmCapability {
         )
         responseByConversation[request.conversationID] = request.responseID
 
-        return try await withCheckedThrowingContinuation { continuation in
+        return AsyncStream { continuation in
             responseContinuations[request.responseID] = continuation
 
-            Task {
+            continuation.onTermination = { _ in
+                Task<Void, Never> {
+                    await self.handleStreamTermination(responseID: request.responseID)
+                }
+            }
+
+            Task<Void, Never> {
                 await self.dispatchResumeResponse(request: request, context: context)
             }
         }
@@ -311,7 +357,7 @@ private extension ServerBackedLlmCapability {
         for await event in events {
             await handle(sessionEvent: event)
         }
-        await failAll(error: ProviderError.operationFailed("Session disconnected"))
+        await failAll(error: AppError.llmOperationFailed("Session disconnected"))
     }
 
     private func dispatchModelList(
@@ -410,11 +456,15 @@ private extension ServerBackedLlmCapability {
             let reason = (trimmed?.isEmpty == false)
                 ? "Provider disconnected: \(trimmed ?? "")"
                 : "Provider disconnected"
-            await failAll(error: ProviderError.operationFailed(reason))
+            await failAll(error: AppError.llmOperationFailed(reason))
 
         case let .providerTagsResponse(response):
             guard let requestID = UUID(uuidString: response.requestID) else { return }
-            modelErrors[requestID] = response.warningMessage
+            let continuation = modelRequests.withLock { state in
+                state.errors[requestID] = response.warningMessage
+                state.dispatchTasks.removeValue(forKey: requestID)
+                return state.continuations.removeValue(forKey: requestID)
+            }
             logger.info(
                 "server_backed_tags_response_received",
                 metadata: [
@@ -423,7 +473,7 @@ private extension ServerBackedLlmCapability {
                     "warning": .string(response.warningMessage ?? "")
                 ]
             )
-            if let continuation = modelContinuations.removeValue(forKey: requestID) {
+            if let continuation {
                 let models = response.models.map { LlmModel(id: $0.id) }
                 continuation.resume(returning: models)
             } else {
@@ -461,31 +511,35 @@ private extension ServerBackedLlmCapability {
             responseContexts[responseID] = context
 
         case let .responseCompleted(completion):
-            completeResponse(responseID: completion.responseID) { context in
+            finishResponse(responseID: completion.responseID) { context in
                 let message = context?.message
                 guard let message else {
-                    throw ProviderError.operationFailed("Assistant response missing for \(completion.responseID)")
+                    throw AppError.llmOperationFailed("Assistant response missing for \(completion.responseID)")
                 }
                 return .completed(message: message, completion: completion)
             }
 
         case let .responseFailed(payload):
-            completeResponse(responseID: payload.responseID) { _ in
+            finishResponse(responseID: payload.responseID) { _ in
                 .failed(payload)
             }
 
         case let .responseCancelled(payload):
-            completeResponse(responseID: payload.responseID) { _ in
+            finishResponse(responseID: payload.responseID) { _ in
                 .cancelled(payload)
             }
 
         case let .error(errorPayload):
-            await failAll(error: ProviderError.operationFailed(errorPayload.message))
+            await failAll(
+                error: errorPayload.appError
+                    ?? AppError.llmOperationFailed(errorPayload.message)
+            )
 
         case .conversationCreated,
              .conversationUpdated,
              .conversationDeleted,
              .responseCreated,
+             .toolsSkipped,
              .unknown:
             break
         }
@@ -527,13 +581,6 @@ private extension ServerBackedLlmCapability {
         }
     }
 
-    private func storeModelContinuation(
-        id: UUID,
-        continuation: CheckedContinuation<[LlmModel], Error>
-    ) {
-        modelContinuations[id] = continuation
-    }
-
     func failModelRequest(id: UUID, error: Error) async {
         logger.warning(
             "server_backed_tags_failed",
@@ -542,8 +589,31 @@ private extension ServerBackedLlmCapability {
                 "error": .string(String(describing: error))
             ]
         )
-        guard let continuation = modelContinuations.removeValue(forKey: id) else { return }
+        let continuation = modelRequests.withLock { state in
+            state.dispatchTasks.removeValue(forKey: id)?.cancel()
+            let continuation = state.continuations.removeValue(forKey: id)
+            if continuation == nil, error is CancellationError {
+                state.cancelledRequestIDs.insert(id)
+            } else {
+                state.cancelledRequestIDs.remove(id)
+            }
+            return continuation
+        }
+        guard let continuation else { return }
         continuation.resume(throwing: error)
+    }
+
+    nonisolated func markModelRequestCancelled(id: UUID) {
+        modelRequests.withLock { state in
+            guard state.continuations[id] == nil else { return }
+            state.cancelledRequestIDs.insert(id)
+        }
+    }
+
+    func cancelModelDispatch(id: UUID) async {
+        modelRequests.withLock { state in
+            state.dispatchTasks.removeValue(forKey: id)?.cancel()
+        }
     }
 
     private func failResponse(
@@ -552,7 +622,7 @@ private extension ServerBackedLlmCapability {
         context: LogMetadataContext
     ) async {
         responseCommands.removeValue(forKey: responseID)
-        _ = removeContext(for: responseID)
+        let responseContext = removeContext(for: responseID)
 
         guard let continuation = responseContinuations.removeValue(forKey: responseID) else { return }
 
@@ -563,12 +633,23 @@ private extension ServerBackedLlmCapability {
             ])
         )
 
-        continuation.resume(throwing: error)
+        let conversationID = responseContext?.conversationID ?? context.conversationID ?? uuidProvider()
+        continuation.yield(
+            .failed(
+                ConversationResponseFailedEvent(
+                    conversationID: conversationID,
+                    responseID: responseID,
+                    error: failurePayload(for: error),
+                    updatedAt: dateProvider()
+                )
+            )
+        )
+        continuation.finish()
     }
 
-    private func completeResponse(
+    private func finishResponse(
         responseID: UUID,
-        buildResult: (ResponseContext?) throws -> LlmResponseResult
+        buildEvent: (ResponseContext?) throws -> InferenceEvent
     ) {
         responseCommands.removeValue(forKey: responseID)
         let context = removeContext(for: responseID)
@@ -576,11 +657,22 @@ private extension ServerBackedLlmCapability {
         guard let continuation = responseContinuations.removeValue(forKey: responseID) else { return }
 
         do {
-            let result = try buildResult(context)
-            continuation.resume(returning: result)
+            let event = try buildEvent(context)
+            continuation.yield(event)
         } catch {
-            continuation.resume(throwing: error)
+            let conversationID = context?.conversationID ?? uuidProvider()
+            continuation.yield(
+                .failed(
+                    ConversationResponseFailedEvent(
+                        conversationID: conversationID,
+                        responseID: responseID,
+                        error: failurePayload(for: error),
+                        updatedAt: dateProvider()
+                    )
+                )
+            )
         }
+        continuation.finish()
     }
 
     @discardableResult
@@ -593,14 +685,117 @@ private extension ServerBackedLlmCapability {
         return context
     }
 
+    private func handleStreamTermination(responseID: UUID) async {
+        let continuation = responseContinuations.removeValue(forKey: responseID)
+        let responseContext = removeContext(for: responseID)
+        let trackedCommandID = responseCommands.removeValue(forKey: responseID)
+
+        guard continuation != nil || responseContext != nil || trackedCommandID != nil else {
+            return
+        }
+
+        guard let responseContext else {
+            if let trackedCommandID {
+                transport.cancel(id: .command(trackedCommandID))
+            }
+            return
+        }
+
+        let cancellationCommandID = uuidProvider()
+        let context = LogMetadataContext(
+            snapshot: snapshot,
+            conversationID: responseContext.conversationID,
+            responseID: responseID,
+            commandID: cancellationCommandID
+        )
+
+        if let trackedCommandID {
+            transport.cancel(id: .command(trackedCommandID))
+            await Task.yield()
+        }
+
+        do {
+            let cancelEvent = ConversationResponseCancelRequestEvent(
+                conversation_id: responseContext.conversationID
+            )
+            try await sendCommand(
+                id: cancellationCommandID,
+                event: cancelEvent,
+                context: context
+            )
+            logger.debug(
+                "Response cancelled after stream termination",
+                metadata: context.metadata()
+            )
+        } catch {
+            logger.error(
+                "Failed to cancel response after stream termination",
+                metadata: context.metadata([
+                    "error": .string(String(describing: error))
+                ])
+            )
+        }
+    }
+
+    private func failurePayload(for error: Error) -> RealtimeErrorPayload {
+        let appError = AppError.from(error)
+        var details: [String: String] = [
+            "app_error_code": appError.code.stableCode,
+            "providerKind": snapshot.kind.rawValue,
+            "connectionType": snapshot.connectionType.rawValue
+        ]
+        if let context = appError.context {
+            details["app_error_context"] = context.rawValue
+        }
+        if let appErrorDetails = appError.details {
+            for entry in appErrorDetails.entries {
+                details[entry.key] = entry.value
+            }
+        }
+        if let underlying = appError.underlying {
+            details["underlying_domain"] = underlying.domain
+            details["underlying_code"] = String(underlying.code)
+            let description = underlying.description.trimmingCharacters(in: .whitespacesAndNewlines)
+            if description.isEmpty == false {
+                details["underlying_description"] = description
+            }
+        }
+        return RealtimeErrorPayload(
+            message: appError.userFacingMessage,
+            details: details
+        )
+    }
+
     func failAll(error: Error) async {
-        let pendingModels = modelContinuations
-        modelContinuations.removeAll()
+        let pendingModels = modelRequests.withLock { state in
+            let pending = state.continuations
+            let dispatchTasks = state.dispatchTasks.values
+            state.continuations.removeAll()
+            state.dispatchTasks.removeAll()
+            for task in dispatchTasks {
+                task.cancel()
+            }
+            return pending
+        }
         pendingModels.values.forEach { $0.resume(throwing: error) }
 
         let pendingResponses = responseContinuations
         responseContinuations.removeAll()
-        pendingResponses.values.forEach { $0.resume(throwing: error) }
+        let payload = failurePayload(for: error)
+        for (responseID, continuation) in pendingResponses {
+            let conversationID = responseContexts[responseID]?.conversationID ?? uuidProvider()
+            continuation.yield(
+                .failed(
+                    ConversationResponseFailedEvent(
+                        conversationID: conversationID,
+                        responseID: responseID,
+                        error: payload,
+                        updatedAt: dateProvider()
+                    )
+                )
+            )
+            continuation.finish()
+        }
 
         responseByConversation.removeAll()
         responseCommands.removeAll()

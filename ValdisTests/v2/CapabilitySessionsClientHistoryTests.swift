@@ -152,14 +152,14 @@ private struct StubLlmCapability: LlmCapability {
         return []
     }
 
-    func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
-        .cancelled(
+    func createResponseEvents(_ request: LlmInferenceRequest) async throws -> AsyncStream<InferenceEvent> {
+        LlmResponseResult.cancelled(
             ConversationResponseCancelledEvent(
                 conversationID: request.conversationID,
                 responseID: request.responseID,
                 updatedAt: Date()
             )
-        )
+        ).stream()
     }
 
     func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {

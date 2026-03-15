@@ -1,7 +1,29 @@
 import Foundation
 
+protocol AppErrorConvertible: Error {
+    var appError: AppError { get }
+}
+
 extension AppError {
     static func from(_ error: Error, context: AppErrorContext? = nil) -> AppError {
+        if error is CancellationError {
+            return AppError(code: cancellationCode(for: context), context: context)
+        }
+
+        if var appError = error as? AppError {
+            if appError.context == nil {
+                appError.context = context
+            }
+            return appError
+        }
+
+        if var appError = (error as? any AppErrorConvertible)?.appError {
+            if appError.context == nil {
+                appError.context = context
+            }
+            return appError
+        }
+
         let nsError = error as NSError
         let code = mapCode(from: nsError, context: context)
         return AppError(
@@ -52,6 +74,17 @@ extension AppError {
                 return .unknown
             }
 
+        default:
+            return .unknown
+        }
+    }
+
+    private static func cancellationCode(for context: AppErrorContext?) -> AppErrorCode {
+        switch context {
+        case .realtimeWebSocket:
+            return .realtime(.socketNotConnected)
+        case nil:
+            return .inference(.cancelled)
         default:
             return .unknown
         }

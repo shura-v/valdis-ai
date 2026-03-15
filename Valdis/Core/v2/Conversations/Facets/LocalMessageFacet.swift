@@ -12,6 +12,7 @@ actor LocalMessageFacet {
     private let conversationRepo: ConversationRepo
     private let messageRepo: MessageRepo
     private let inferenceRunner: InferenceRunning
+    private let inferenceEventHandler: any InferenceResponseLifecycleHandling
     private let eventEmitter: any RealtimeEventEmitting
     private let runtimeStore: ConversationRuntimeStore
     private let dateProvider: DateProvider
@@ -20,6 +21,8 @@ actor LocalMessageFacet {
     private let inferenceSessions: InferenceSessionsClient
     private let idGenerator: IdGenerator
     private let titleGenerator: ConversationTitleGenerator?
+    private let toolCatalog: ClientToolCatalogClient
+    private let defaults: any DefaultsService
     private var activeInferences: [UUID: ActiveInference] = [:]
     private var latestSessionState: SessionState?
     private var sessionObservationTask: Task<Void, Never>?
@@ -41,7 +44,9 @@ actor LocalMessageFacet {
         capabilitySessions: CapabilitySessionsClient = .noop,
         inferenceSessions: InferenceSessionsClient = .noop,
         idGenerator: IdGenerator = .live,
-        titleGenerator: ConversationTitleGenerator? = nil
+        titleGenerator: ConversationTitleGenerator? = nil,
+        toolCatalog: ClientToolCatalogClient = .live(),
+        defaults: any DefaultsService = UserDefaultsService()
     ) {
         self.conversationRepo = conversationRepo
         self.messageRepo = messageRepo
@@ -54,9 +59,50 @@ actor LocalMessageFacet {
         self.inferenceSessions = inferenceSessions
         self.idGenerator = idGenerator
         self.titleGenerator = titleGenerator
+        self.toolCatalog = toolCatalog
+        self.defaults = defaults
+        self.inferenceEventHandler = InferenceResponseLifecycleHandler(
+            conversationRepo: conversationRepo,
+            messageRepo: messageRepo,
+            eventEmitter: eventEmitter,
+            logger: logger,
+            titleGenerator: titleGenerator
+        )
         Task { [weak self] in
             await self?.startSessionObservation()
         }
+    }
+
+    init(
+        conversationRepo: ConversationRepo,
+        messageRepo: MessageRepo,
+        inferenceRunner: InferenceRunning,
+        eventEmitter: any RealtimeEventEmitting,
+        runtimeStore: ConversationRuntimeStore,
+        dateProvider: DateProvider,
+        logger: Logger = Logger(label: "Conversations.LocalMessageFacet"),
+        capabilitySessions: CapabilitySessionsClient = .noop,
+        inferenceSessions: InferenceSessionsClient = .noop,
+        idGenerator: IdGenerator = .live,
+        titleGenerator: ConversationTitleGenerator? = nil,
+        defaults: any DefaultsService = UserDefaultsService(),
+        locationAuthorization: LocationAuthorizationClient
+    ) {
+        self.init(
+            conversationRepo: conversationRepo,
+            messageRepo: messageRepo,
+            inferenceRunner: inferenceRunner,
+            eventEmitter: eventEmitter,
+            runtimeStore: runtimeStore,
+            dateProvider: dateProvider,
+            logger: logger,
+            capabilitySessions: capabilitySessions,
+            inferenceSessions: inferenceSessions,
+            idGenerator: idGenerator,
+            titleGenerator: titleGenerator,
+            toolCatalog: .live(locationAuthorization: locationAuthorization),
+            defaults: defaults
+        )
     }
 
     func submit(_ request: LocalMessageRequest) async throws {
@@ -450,6 +496,11 @@ private extension LocalMessageFacet {
 
         do {
             let historyWithImageContext = historyApplyingImageContextPolicy(history)
+            let runtimeTools = await runtimeToolCatalog(for: enrichedRequest)
+            await refreshStatefulSessionIfNeeded(
+                conversationId: conversationId,
+                runtimeTools: runtimeTools
+            )
             let inferenceRequest = InferenceRequest(
                 session: sessionState,
                 conversationId: conversationId,
@@ -462,10 +513,18 @@ private extension LocalMessageFacet {
                 promptMode: enrichedRequest.promptMode,
                 languageCode: enrichedRequest.languageCode,
                 voiceGenderHint: enrichedRequest.voiceGenderHint,
-                globalSystemPrompt: enrichedRequest.globalSystemPrompt
+                globalSystemPrompt: enrichedRequest.globalSystemPrompt,
+                tools: runtimeTools,
+                realtimeClientID: enrichedRequest.realtimeClientID,
+                clientTools: enrichedRequest.clientTools
             )
             latestRequests[conversationId] = inferenceRequest
-            try await inferenceRunner.run(inferenceRequest)
+            let events = try await inferenceRunner.runEvents(inferenceRequest)
+            await inferenceEventHandler.consume(
+                events: events,
+                request: inferenceRequest,
+                responseId: responseID
+            )
         } catch {
             logger.error(
                 "Inference runner failed",
@@ -480,6 +539,15 @@ private extension LocalMessageFacet {
             )
             throw error
         }
+    }
+
+    func refreshStatefulSessionIfNeeded(
+        conversationId: UUID,
+        runtimeTools: [ToolDefinitionDTO]
+    ) async {
+        guard let previousRequest = latestRequests[conversationId] else { return }
+        guard previousRequest.tools != runtimeTools else { return }
+        await runtimeStore.clearSessions(for: conversationId)
     }
 
     func validate(state: SessionState) throws {
@@ -499,6 +567,26 @@ private extension LocalMessageFacet {
             throw LocalMessageFacetError.sessionNotConnected(state.phase)
         }
 
+    }
+
+    func runtimeToolCatalog(for request: LocalMessageRequest) async -> [ToolDefinitionDTO] {
+        let hostUseTools = defaults.get(Bool.self, forKey: .useTools) ?? true
+        let enabledLocalTools = defaults.get([String].self, forKey: .enabledLocalTools) ?? []
+        let localTools = await toolCatalog.snapshot(enabledLocalTools)
+
+        switch request.source {
+        case .ui:
+            guard hostUseTools else { return [] }
+            return localTools.filter(\.enabled)
+        case .realtime:
+            return ClientHub.mergeToolCatalog(
+                clientToolsEnabled: request.toolsEnabled,
+                clientTools: request.tools,
+                includeServerLocalTools: hostUseTools && request.useServerTools,
+                serverLocalTools: localTools,
+                mcpTools: []
+            )
+        }
     }
 
     func updateConversationState(conversationId: UUID, state: ConversationState) async {
@@ -538,10 +626,14 @@ private extension LocalMessageFacet {
                 return .sessionUnavailable
             }
         }
-        if let runnerError = error as? InferenceRunnerError {
-            switch runnerError {
-            case .providerUnavailable:
+        if let appError = error as? AppError {
+            switch appError.code {
+            case .provider(.unavailable), .provider(.capabilityUnavailable):
                 return .sessionUnavailable
+            case .inference(.streamEndedEarly):
+                return nil
+            default:
+                break
             }
         }
         return nil
@@ -554,7 +646,7 @@ private extension LocalMessageFacet {
         do {
             try await conversationRepo.updateState(
                 conversationId: conversationId,
-                state: .error(.failed),
+                state: .error,
                 lastErrorMessage: message
             )
             if let snapshot = try await conversationRepo.snapshot(conversationId) {

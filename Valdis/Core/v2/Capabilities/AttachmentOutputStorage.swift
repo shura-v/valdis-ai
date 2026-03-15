@@ -17,7 +17,7 @@ enum AttachmentOutputStorage {
     ) async throws -> [UUID] {
         guard images.isEmpty == false else { return [] }
         guard let rootURL = AttachmentFileCleanup.attachmentsRootURL(createIfMissing: true) else {
-            throw ProviderError.operationFailed("Attachment storage root unavailable")
+            throw AppError.llmOperationFailed("Attachment storage root unavailable")
         }
 
         var attachmentIDs: [UUID] = []
@@ -30,7 +30,7 @@ enum AttachmentOutputStorage {
         do {
             for image in images {
                 guard image.bytes.isEmpty == false else {
-                    throw ProviderError.operationFailed("Provider returned empty image payload")
+                    throw AppError.llmOperationFailed("Provider returned empty image payload")
                 }
                 let metadata = inferImageMetadata(from: image.bytes)
                 let mimeType = normalizedMIMEType(
@@ -49,7 +49,7 @@ enum AttachmentOutputStorage {
                     try image.bytes.write(to: fileURL, options: .atomic)
                     writtenFileURLs.append(fileURL)
                 } catch {
-                    throw ProviderError.operationFailed("Failed to save provider output image")
+                    throw AppError.llmOperationFailed("Failed to save provider output image")
                 }
 
                 let snapshot = AttachmentSnapshot(

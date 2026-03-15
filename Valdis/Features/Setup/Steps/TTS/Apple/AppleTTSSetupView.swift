@@ -14,6 +14,7 @@ struct AppleTTSSetupView: View {
     @EnvironmentObject private var capabilityStore: StoreOf<CapabilityStore>
     @EnvironmentObject private var sessionStateStore: StoreOf<SessionStateFeature>
     @EnvironmentObject private var appSettingsStore: StoreOf<AppSettingsFeature>
+    @Dependency(\.systemSettingsClient) private var systemSettingsClient
 
     init(store: StoreOf<TTSSelectionFeature>) {
         self.store = store
@@ -110,12 +111,7 @@ struct AppleTTSSetupView: View {
 
             #if os(macOS)
                 Button("Open System Settings") {
-                    if let url = URL(
-                        string:
-                            "x-apple.systempreferences:com.apple.preference.universalaccess?SpokenContent"
-                    ) {
-                        NSWorkspace.shared.open(url)
-                    }
+                    Task { await systemSettingsClient.open(.spokenContent) }
                 }
             #endif
         }
@@ -124,14 +120,28 @@ struct AppleTTSSetupView: View {
 
 private struct ApplePickerVoice: Identifiable {
     let voice: TTSVoice
+    let disambiguationLabel: String?
 
     var id: String { voice.id }
 
-    var displayName: String { voice.name }
+    var displayName: String {
+        guard let disambiguationLabel, disambiguationLabel.isEmpty == false else {
+            return voice.name
+        }
+        return "\(voice.name) (\(disambiguationLabel))"
+    }
 }
 
 extension AppleTTSSetupView {
     private func makePickerVoices(from voices: [TTSVoice]) -> [ApplePickerVoice] {
-        voices.map { voice in ApplePickerVoice(voice: voice) }
+        let duplicateNames = Dictionary(grouping: voices, by: \.name)
+            .filter { $0.value.count > 1 }
+            .map(\.key)
+        return voices.map { voice in
+            let label = duplicateNames.contains(voice.name)
+                ? AppLanguage.appleTTSDisambiguationLabel(for: voice.language)
+                : nil
+            return ApplePickerVoice(voice: voice, disambiguationLabel: label)
+        }
     }
 }

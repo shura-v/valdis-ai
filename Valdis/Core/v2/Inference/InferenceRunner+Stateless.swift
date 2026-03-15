@@ -9,8 +9,8 @@ extension InferenceRunner {
         responseId: UUID,
         inferenceId: UUID,
         currentState: SessionState
-    ) async throws -> LlmResponseResult {
-        if let proactiveResult = await handleProactiveSummary(
+    ) async throws -> AsyncStream<InferenceEvent> {
+        if let proactiveEvents = await handleProactiveSummary(
             statefulPrompt: nil,
             request: request,
             requestId: requestId,
@@ -19,13 +19,13 @@ extension InferenceRunner {
             inferenceId: inferenceId,
             currentState: currentState
         ) {
-            return proactiveResult
+            return proactiveEvents
         }
 
         guard let promptEnvelope = await makeStatelessPromptEnvelope(
             for: request
         ) else {
-            throw ProviderError.operationFailed("Missing stateless prompt")
+            throw AppError.llmOperationFailed("Missing stateless prompt")
         }
 
         guard await runtimeStore.matches(
@@ -73,11 +73,33 @@ extension InferenceRunner {
             promptEnvelope: promptEnvelope,
             promptMode: request.promptMode,
             languageCode: request.languageCode,
-            voiceGenderHint: request.voiceGenderHint
+            voiceGenderHint: request.voiceGenderHint,
+            tools: request.tools
         )
-        return try await inferenceSessions.runInference(
-            InferenceCommand(sessionState: currentState, request: inferenceRequest)
-        )
+        return try await inferenceSessions.withActiveLlmSession(
+            capability: .llm
+        ) { session in
+            InferenceRunner.makeToolLoopStream(
+                runtimeStore: self.runtimeStore,
+                toolExecutor: self.toolExecutor,
+                clientToolExecutionBroker: self.clientToolExecutionBroker,
+                now: self.dateProvider.now,
+                request: request,
+                conversationId: request.conversationId,
+                responseId: responseId,
+                inferenceId: inferenceId,
+                initialStep: {
+                    try await session.createResponseEvents(inferenceRequest)
+                },
+                continueStep: { rounds in
+                    try await session.continueResponseEventsAfterToolResults(
+                        request: inferenceRequest,
+                        promptEnvelope: promptEnvelope,
+                        rounds: rounds
+                    )
+                }
+            )
+        }
     }
 
     private func makeStatelessPromptEnvelope(

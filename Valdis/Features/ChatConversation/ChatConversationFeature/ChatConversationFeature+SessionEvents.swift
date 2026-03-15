@@ -226,6 +226,7 @@ extension ChatConversationFeature {
 
         case .conversationListResponse,
              .providerTagsResponse,
+             .toolsSkipped,
              .unknown:
             return .none
         }

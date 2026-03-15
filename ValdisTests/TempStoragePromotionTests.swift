@@ -23,4 +23,39 @@ final class ConversationStateDecodingTests: XCTestCase {
         let decoded = try JSONDecoder().decode(ConversationState.self, from: payload)
         XCTAssertEqual(decoded, .idle)
     }
+
+    func testMigrationMapsLegacyUnfinishedResponseToStreamEndedEarlyAppErrorCode() {
+        XCTAssertEqual(
+            migratedAppErrorCodeRaw(from: "unfinished_response"),
+            AppErrorCode.inference(.streamEndedEarly).stableCode
+        )
+    }
+
+    func testMigrationMapsLegacyCancelledToCancelledAppErrorCode() {
+        XCTAssertEqual(
+            migratedAppErrorCodeRaw(from: "cancelled"),
+            AppErrorCode.inference(.cancelled).stableCode
+        )
+    }
+
+    func testMigrationMapsLegacyUnsupportedLanguageToTypedAppErrorCode() {
+        XCTAssertEqual(
+            migratedAppErrorCodeRaw(from: "unsupported_language"),
+            AppErrorCode.inference(.unsupportedLanguage).stableCode
+        )
+    }
+
+    func testMigrationMapsLegacyGuardrailViolationToTypedAppErrorCode() {
+        XCTAssertEqual(
+            migratedAppErrorCodeRaw(from: "guardrail_violation"),
+            AppErrorCode.inference(.guardrailViolation).stableCode
+        )
+    }
+
+    func testMigrationMapsLegacyRefusalToTypedAppErrorCode() {
+        XCTAssertEqual(
+            migratedAppErrorCodeRaw(from: "refusal"),
+            AppErrorCode.inference(.refusal).stableCode
+        )
+    }
 }

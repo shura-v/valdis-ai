@@ -199,6 +199,87 @@ extension CapabilitySessionRegistryTests {
         XCTAssertTrue(invocations.isEmpty)
     }
 
+    func testAnthropicFailsWhenStoredCredentialsCannotBeRead() async throws {
+        struct StubError: Error {}
+
+        let llmRecorder = InvocationRecorder<ProviderSnapshot>()
+        let sessionRegistry = CapabilitySessionStateRegistry()
+        let providerStore = ProviderSnapshotStore()
+
+        let registry = CapabilitySessionRegistry(
+            sessionRegistry: sessionRegistry,
+            llmFactory: LlmCapabilityFactory { snapshot in
+                await llmRecorder.record(snapshot)
+                return (CapabilityRegistryTestLlmCapability(), nil)
+            },
+            sttFactory: .unsupported,
+            ttsFactory: .unsupported,
+            policy: SessionPolicy(),
+            keychain: KeychainClient(readToken: { _ in
+                throw StubError()
+            }),
+            providerInstances: .test(store: providerStore),
+            storageSelections: .noop
+        )
+
+        let llmSelection = makeSnapshot(
+            capability: .llm,
+            kind: .anthropic,
+            baseURL: ProviderDefaults.LLM.Anthropic.baseURL,
+            authKind: .bearer,
+            keychainRef: "kc.anthropic.test",
+            credentials: nil
+        )
+
+        try await registry.ensureLlmConnection(snapshot: llmSelection)
+
+        let state = await sessionRegistry.currentState(for: .llm)
+        XCTAssertEqual(state.phase, .failed)
+        XCTAssertEqual(state.provider?.id, llmSelection.id)
+        XCTAssertEqual(state.failure?.appError?.code, .provider(.credentialUnavailable))
+        let invocations = await llmRecorder.recordedValues
+        XCTAssertTrue(invocations.isEmpty)
+    }
+
+    func testOllamaStillConnectsWhenStoredCredentialsCannotBeRead() async throws {
+        struct StubError: Error {}
+
+        let llmRecorder = InvocationRecorder<ProviderSnapshot>()
+        let sessionRegistry = CapabilitySessionStateRegistry()
+        let providerStore = ProviderSnapshotStore()
+
+        let registry = CapabilitySessionRegistry(
+            sessionRegistry: sessionRegistry,
+            llmFactory: LlmCapabilityFactory { snapshot in
+                await llmRecorder.record(snapshot)
+                return (CapabilityRegistryTestLlmCapability(), nil)
+            },
+            sttFactory: .unsupported,
+            ttsFactory: .unsupported,
+            policy: SessionPolicy(),
+            keychain: KeychainClient(readToken: { _ in
+                throw StubError()
+            }),
+            providerInstances: .test(store: providerStore),
+            storageSelections: .noop
+        )
+
+        let llmSelection = makeSnapshot(
+            capability: .llm,
+            kind: .ollama,
+            baseURL: "http://ollama.local",
+            authKind: .bearer,
+            keychainRef: "kc.ollama.test",
+            credentials: nil
+        )
+
+        try await registry.ensureLlmConnection(snapshot: llmSelection)
+
+        let state = await sessionRegistry.currentState(for: .llm)
+        XCTAssertNotEqual(state.failure?.appError?.code, .provider(.credentialUnavailable))
+        await assertRecorderCount(llmRecorder, equals: 1)
+    }
+
     func testClearingSelectionResetsCapability() async throws {
         let recorder = InvocationRecorder<ProviderSnapshot>()
         let policy = SessionPolicy()

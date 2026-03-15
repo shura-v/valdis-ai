@@ -5,6 +5,8 @@ protocol StatefulSession: AnyObject, Sendable {}
 actor ConversationRuntimeStore {
     struct Context {
         var inferenceId: UUID?
+        var responseID: UUID?
+        var skipTools = false
         var task: Task<Void, Never>?
         var conversationSession: StatefulSession?
 
@@ -14,6 +16,7 @@ actor ConversationRuntimeStore {
 
         func isEmpty() -> Bool {
             inferenceId == nil
+                && responseID == nil
                 && task == nil
                 && conversationSession == nil
         }
@@ -25,14 +28,21 @@ actor ConversationRuntimeStore {
         contexts[conversationId]?.inferenceId
     }
 
+    func activeResponseID(for conversationId: UUID) -> UUID? {
+        contexts[conversationId]?.responseID
+    }
+
     func setActive(
         conversationId: UUID,
-        inferenceId: UUID
+        inferenceId: UUID,
+        responseID: UUID? = nil
     ) {
         var context = contexts[conversationId] ?? Context()
         // Ensure we don't leak a previously running Task when starting a new inference.
         context.task?.cancel()
         context.inferenceId = inferenceId
+        context.responseID = responseID
+        context.skipTools = false
         context.task = nil
         contexts[conversationId] = context
     }
@@ -52,7 +62,6 @@ actor ConversationRuntimeStore {
         guard var context = contexts[conversationId] else { return }
         context.task?.cancel()
         context.task = nil
-        context.inferenceId = nil
         updateContext(conversationId: conversationId, context: context)
     }
 
@@ -64,6 +73,27 @@ actor ConversationRuntimeStore {
     func matches(conversationId: UUID, inferenceId: UUID) -> Bool {
         guard let context = contexts[conversationId] else { return false }
         return context.inferenceId == inferenceId
+    }
+
+    func requestToolSkip(
+        conversationId: UUID,
+        responseID: UUID? = nil
+    ) -> Bool {
+        guard var context = contexts[conversationId], context.inferenceId != nil else { return false }
+        if let responseID, context.responseID != responseID {
+            return false
+        }
+        context.skipTools = true
+        contexts[conversationId] = context
+        return true
+    }
+
+    func shouldSkipTools(
+        conversationId: UUID,
+        inferenceId: UUID
+    ) -> Bool {
+        guard let context = contexts[conversationId] else { return false }
+        return context.inferenceId == inferenceId && context.skipTools
     }
 
     /// Clears the active inference state only if it still matches `inferenceId`.
@@ -79,6 +109,8 @@ actor ConversationRuntimeStore {
         guard var context = contexts[conversationId], context.inferenceId == inferenceId else { return false }
         context.task?.cancel()
         context.inferenceId = nil
+        context.responseID = nil
+        context.skipTools = false
         context.task = nil
         contexts[conversationId] = context.isEmpty() ? nil : context
         return true
@@ -114,6 +146,8 @@ actor ConversationRuntimeStore {
         context.task?.cancel()
         context.task = nil
         context.inferenceId = nil
+        context.responseID = nil
+        context.skipTools = false
         context.conversationSession = nil
         updateContext(conversationId: conversationId, context: context)
     }

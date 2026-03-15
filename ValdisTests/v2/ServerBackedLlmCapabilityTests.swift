@@ -26,7 +26,9 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
             modelID: "gpt-test"
         )
 
-        async let result = capability.createResponse(request)
+        let eventsTask = Task {
+            try await capability.createResponseEvents(request)
+        }
         try await Task.sleep(nanoseconds: 10_000_000)
 
         let messageEnvelope = try RealtimeEventEnvelope(
@@ -51,7 +53,8 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
         )
         await transport.yield(.message(completionEnvelope))
 
-        let outcome = try await result
+        let collected = await LlmResponseResult.collect(from: try await eventsTask.value)
+        let outcome = try XCTUnwrap(collected)
         guard case let .completed(message, completion) = outcome else {
             XCTFail("Expected completed result, got \(outcome)")
             return
@@ -98,7 +101,9 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
             modelID: "gpt-test"
         )
 
-        async let result = capability.createResponse(request)
+        let eventsTask = Task {
+            try await capability.createResponseEvents(request)
+        }
         try await Task.sleep(nanoseconds: 10_000_000)
 
         let failureEnvelope = try RealtimeEventEnvelope(
@@ -111,7 +116,8 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
         )
         await transport.yield(.message(failureEnvelope))
 
-        let outcome = try await result
+        let collected = await LlmResponseResult.collect(from: try await eventsTask.value)
+        let outcome = try XCTUnwrap(collected)
         guard case let .failed(payload) = outcome else {
             XCTFail("Expected failed result, got \(outcome)")
             return
@@ -139,7 +145,9 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
             modelID: "gpt-test"
         )
 
-        async let result = capability.createResponse(request)
+        let eventsTask = Task {
+            try await capability.createResponseEvents(request)
+        }
         try await Task.sleep(nanoseconds: 10_000_000)
 
         let cancelledEnvelope = try RealtimeEventEnvelope(
@@ -151,12 +159,62 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
         )
         await transport.yield(.message(cancelledEnvelope))
 
-        let outcome = try await result
+        let collected = await LlmResponseResult.collect(from: try await eventsTask.value)
+        let outcome = try XCTUnwrap(collected)
         guard case let .cancelled(payload) = outcome else {
             XCTFail("Expected cancelled result, got \(outcome)")
             return
         }
         XCTAssertEqual(payload.responseID, request.responseID)
+    }
+
+    func testTopLevelRealtimeErrorPreservesRemoteAppErrorMetadata() async throws {
+        let policy = SessionPolicy(eventBufferLimit: 4)
+        let transport = TestWebSocketTransport(policy: policy)
+        let snapshot = makeServerBackedSnapshot()
+        let capability = try ServerBackedLlmCapability(
+            snapshot: snapshot,
+            transport: transport,
+            conversationsClient: .testValue,
+            policy: policy
+        )
+
+        let request = LlmInferenceRequest(
+            conversationID: UUID(),
+            responseID: UUID(),
+            requestID: UUID(),
+            replyToMessageID: UUID(),
+            modelID: "gpt-test"
+        )
+
+        let eventsTask = Task {
+            try await capability.createResponseEvents(request)
+        }
+        try await Task.sleep(nanoseconds: 10_000_000)
+
+        let errorEnvelope = try RealtimeEventEnvelope(
+            ErrorEvent(
+                error: RealtimeErrorPayload(
+                    message: "This runtime is unavailable.",
+                    details: [
+                        "app_error_code": AppErrorCode.provider(.capabilityUnavailable).stableCode,
+                        "provider_error": "capability_unavailable",
+                        "provider_reason": "Missing API key"
+                    ]
+                )
+            )
+        )
+        await transport.yield(.message(errorEnvelope))
+
+        let collected = await LlmResponseResult.collect(from: try await eventsTask.value)
+        let outcome = try XCTUnwrap(collected)
+        guard case let .failed(payload) = outcome else {
+            XCTFail("Expected failed result, got \(outcome)")
+            return
+        }
+        XCTAssertEqual(payload.error.appError?.code, .provider(.capabilityUnavailable))
+        XCTAssertEqual(payload.error.details["provider_error"], "capability_unavailable")
+        XCTAssertEqual(payload.error.details["provider_reason"], "Missing API key")
     }
 
     func testCancelResponseSendsTransportCancellation() async throws {
@@ -178,7 +236,9 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
             modelID: "gpt-test"
         )
 
-        async let task = capability.createResponse(request)
+        let eventsTask = Task {
+            try await capability.createResponseEvents(request)
+        }
         try await Task.sleep(nanoseconds: 10_000_000)
 
         try await capability.cancelResponse(
@@ -199,7 +259,7 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
             )
         )
         await transport.yield(.message(cancelledEnvelope))
-        _ = try await task
+        _ = await LlmResponseResult.collect(from: try await eventsTask.value)
     }
 
     func testListModelsReturnsModels() async throws {
@@ -272,6 +332,84 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
         XCTAssertNil(cleared)
     }
 
+    func testListModelsCancellationMapsToCancelledAppError() async throws {
+        let policy = SessionPolicy(eventBufferLimit: 4)
+        let sendGate = AsyncGate()
+        let transport = TestWebSocketTransport(
+            policy: policy,
+            beforeSend: { _ in
+                await sendGate.markReached()
+                await sendGate.wait()
+            }
+        )
+        let snapshot = makeServerBackedSnapshot()
+        let capability = try ServerBackedLlmCapability(
+            snapshot: snapshot,
+            transport: transport,
+            conversationsClient: .testValue,
+            policy: policy
+        )
+
+        let identifier = UUID()
+        let task = Task {
+            try await capability.listModels(LlmModelListRequest(requestID: identifier))
+        }
+
+        await sendGate.waitUntilReached()
+        task.cancel()
+        await sendGate.release()
+
+        do {
+            _ = try await task.value
+            XCTFail("Expected cancellation")
+        } catch {
+            let appError = AppError.from(error)
+            XCTAssertEqual(appError.code, .inference(.cancelled))
+        }
+    }
+
+    func testListModelsImmediateCancellationDoesNotHangWithoutTimeout() async throws {
+        let policy = SessionPolicy(eventBufferLimit: 4, requestTimeout: .zero)
+        let transport = TestWebSocketTransport(policy: policy)
+        let snapshot = makeServerBackedSnapshot()
+        let capability = try ServerBackedLlmCapability(
+            snapshot: snapshot,
+            transport: transport,
+            conversationsClient: .testValue,
+            policy: policy
+        )
+
+        let identifier = UUID()
+        let task = Task {
+            try await capability.listModels(LlmModelListRequest(requestID: identifier))
+        }
+        task.cancel()
+
+        enum Timeout: Error { case elapsed }
+
+        do {
+            _ = try await withThrowingTaskGroup(of: [LlmModel].self) { group in
+                group.addTask {
+                    try await task.value
+                }
+                group.addTask {
+                    try await Task.sleep(for: .milliseconds(200))
+                    throw Timeout.elapsed
+                }
+
+                let result = try await group.next()
+                group.cancelAll()
+                return try XCTUnwrap(result)
+            }
+            XCTFail("Expected cancellation")
+        } catch is Timeout {
+            XCTFail("Immediate cancellation should not hang")
+        } catch {
+            let appError = AppError.from(error)
+            XCTAssertEqual(appError.code, .inference(.cancelled))
+        }
+    }
+
     func testConversationsFacetUsesTransportCommands() async throws {
         let policy = SessionPolicy(eventBufferLimit: 4)
         let transport = TestWebSocketTransport(policy: policy)
@@ -334,6 +472,45 @@ private func makeServerBackedSnapshot(
     )
 }
 
+private actor AsyncGate {
+    private var reached = false
+    private var released = false
+    private var reachedWaiters: [CheckedContinuation<Void, Never>] = []
+    private var releaseWaiters: [CheckedContinuation<Void, Never>] = []
+
+    func markReached() {
+        reached = true
+        let waiters = reachedWaiters
+        reachedWaiters.removeAll()
+        for waiter in waiters {
+            waiter.resume()
+        }
+    }
+
+    func waitUntilReached() async {
+        guard reached == false else { return }
+        await withCheckedContinuation { continuation in
+            reachedWaiters.append(continuation)
+        }
+    }
+
+    func wait() async {
+        guard released == false else { return }
+        await withCheckedContinuation { continuation in
+            releaseWaiters.append(continuation)
+        }
+    }
+
+    func release() {
+        released = true
+        let waiters = releaseWaiters
+        releaseWaiters.removeAll()
+        for waiter in waiters {
+            waiter.resume()
+        }
+    }
+}
+
 private final class TestWebSocketTransport: WebSocketConnection {
     let policy: SessionPolicy
 
@@ -341,6 +518,7 @@ private final class TestWebSocketTransport: WebSocketConnection {
     private let eventContinuation: AsyncStream<RealtimeSessionEvent>.Continuation
     private let provisioningStream: AsyncStream<ProvisionEvent>
     private let provisioningContinuation: AsyncStream<ProvisionEvent>.Continuation
+    private let beforeSend: (@Sendable (TransportCommand) async -> Void)?
 
     private actor State {
         var commands: [TransportCommand] = []
@@ -353,8 +531,12 @@ private final class TestWebSocketTransport: WebSocketConnection {
     }
     private let state = State()
 
-    init(policy: SessionPolicy) {
+    init(
+        policy: SessionPolicy,
+        beforeSend: (@Sendable (TransportCommand) async -> Void)? = nil
+    ) {
         self.policy = policy
+        self.beforeSend = beforeSend
 
         let eventPair = AsyncStream.makeStream(
             of: RealtimeSessionEvent.self,
@@ -369,6 +551,9 @@ private final class TestWebSocketTransport: WebSocketConnection {
     }
 
     func send(_ command: TransportCommand) async throws {
+        if let beforeSend {
+            await beforeSend(command)
+        }
         await state.appendCommand(command)
     }
 

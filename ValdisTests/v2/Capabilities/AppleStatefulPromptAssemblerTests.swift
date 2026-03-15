@@ -402,6 +402,375 @@ final class AppleStatefulPromptAssemblerTests: XCTestCase {
         let summarizeCount = await summarizeCalls.value()
         XCTAssertEqual(summarizeCount, 0)
     }
+
+    func testNearbyPlacesInstructionIncludedForInitialAppleStatefulPrompt() async {
+        let conversationId = UUID()
+        let inferenceId = UUID()
+        let runtimeStore = ConversationRuntimeStore()
+        await runtimeStore.setActive(conversationId: conversationId, inferenceId: inferenceId)
+
+        let assembler = AppleStatefulPromptAssembler(
+            runtimeStore: runtimeStore,
+            promptOrchestrator: .init(promptTemplates: .testValue),
+            promptConfigResolver: { _, _ in PromptOrchestratorConfig(maxPromptTokens: 1024) },
+            languageResolver: { "en" }
+        )
+
+        let now = Date(timeIntervalSince1970: 0)
+        let history: [MessageSnapshot] = [
+            makeMessage(conversationId: conversationId, role: .user, text: "Find coffee", seq: 0, date: now)
+        ]
+
+        let request = InferenceRequest(
+            session: SessionState(
+                capability: .llm,
+                provider: makeAppleProvider(),
+                phase: .connected,
+                failure: nil,
+                inventory: [],
+                supportedLanguages: nil
+            ),
+            conversationId: conversationId,
+            model: "test",
+            params: nil,
+            history: history,
+            promptMode: .text,
+            tools: [ClientToolRegistry.nearbyPlaces.definition(enabled: true)]
+        )
+
+        let prompt = await assembler.assembleStatefulPrompt(
+            for: request,
+            mode: .text,
+            inferenceId: inferenceId
+        )
+
+        XCTAssertEqual(prompt?.instructions?.count, 3)
+        XCTAssertEqual(prompt?.instructions?.first, "GLOBAL_PROMPT")
+        XCTAssertEqual(prompt?.instructions?[1], "APPLE_TEXT_PROMPT")
+        guard let instruction = prompt?.instructions?.last else {
+            return XCTFail("Expected nearby places instruction")
+        }
+        XCTAssertTrue(instruction.contains("category should be a concise English label"))
+        XCTAssertTrue(instruction.contains("current system language of the OS"))
+        XCTAssertTrue(instruction.contains("min_radius_meters and max_radius_meters"))
+        XCTAssertTrue(instruction.contains("adapt address phrasing to the response language"))
+    }
+
+    func testReuseAddsNearbyPlacesInstructionWhenToolBecomesEnabledLater() async throws {
+        let conversationId = UUID()
+        let inferenceId = UUID()
+        let runtimeStore = ConversationRuntimeStore()
+        await runtimeStore.setActive(conversationId: conversationId, inferenceId: inferenceId)
+
+        let transcript = try XCTUnwrap(
+            AppleTranscriptUtils().transcript(
+                systemPrompts: [
+                    PromptChunk(role: .system, content: "GLOBAL_PROMPT"),
+                    PromptChunk(role: .system, content: "APPLE_TEXT_PROMPT")
+                ],
+                history: [
+                    PromptChunk(role: .user, content: "hi"),
+                    PromptChunk(role: .assistant, content: "hello")
+                ],
+                dropLastHistoryEntry: false
+            )
+        )
+        let session = LanguageModelSession(
+            model: SystemLanguageModel.default,
+            transcript: transcript
+        )
+        await runtimeStore.setConversationSession(
+            AppleStatefulSessionBox(session),
+            for: conversationId
+        )
+
+        let assembler = AppleStatefulPromptAssembler(
+            runtimeStore: runtimeStore,
+            promptOrchestrator: .init(promptTemplates: .testValue),
+            promptConfigResolver: { _, _ in PromptOrchestratorConfig(maxPromptTokens: 1024) },
+            languageResolver: { "en" }
+        )
+
+        let now = Date(timeIntervalSince1970: 0)
+        let history: [MessageSnapshot] = [
+            makeMessage(conversationId: conversationId, role: .user, text: "hi", seq: 0, date: now),
+            makeMessage(conversationId: conversationId, role: .assistant, text: "hello", seq: 1, date: now.addingTimeInterval(1)),
+            makeMessage(conversationId: conversationId, role: .user, text: " latest ", seq: 2, date: now.addingTimeInterval(2))
+        ]
+
+        let request = InferenceRequest(
+            session: SessionState(
+                capability: .llm,
+                provider: makeAppleProvider(),
+                phase: .connected,
+                failure: nil,
+                inventory: [],
+                supportedLanguages: nil
+            ),
+            conversationId: conversationId,
+            model: "test",
+            params: nil,
+            history: history,
+            promptMode: .text,
+            tools: [ClientToolRegistry.nearbyPlaces.definition(enabled: true)]
+        )
+
+        let prompt = await assembler.assembleStatefulPrompt(
+            for: request,
+            mode: .text,
+            inferenceId: inferenceId
+        )
+
+        XCTAssertEqual(prompt?.userText, "latest")
+        XCTAssertEqual(prompt?.transcriptHistory, [
+            PromptChunk(role: .user, content: "hi"),
+            PromptChunk(role: .assistant, content: "hello")
+        ])
+        XCTAssertEqual(prompt?.instructions?.count, 3)
+        XCTAssertEqual(prompt?.instructions?.first, "GLOBAL_PROMPT")
+        XCTAssertEqual(prompt?.instructions?[1], "APPLE_TEXT_PROMPT")
+        let instruction = try XCTUnwrap(prompt?.instructions?.last)
+        XCTAssertTrue(instruction.contains("category should be a concise English label"))
+        XCTAssertTrue(instruction.contains("current system language of the OS"))
+        XCTAssertTrue(instruction.contains("min_radius_meters and max_radius_meters"))
+        XCTAssertTrue(instruction.contains("adapt address phrasing to the response language"))
+    }
+
+    func testReuseRebuildsSessionWhenEnabledToolsChangeWithoutInstructionDelta() async throws {
+        let conversationId = UUID()
+        let inferenceId = UUID()
+        let runtimeStore = ConversationRuntimeStore()
+        await runtimeStore.setActive(conversationId: conversationId, inferenceId: inferenceId)
+
+        let transcript = try XCTUnwrap(
+            AppleTranscriptUtils().transcript(
+                systemPrompts: [
+                    PromptChunk(role: .system, content: "GLOBAL_PROMPT"),
+                    PromptChunk(role: .system, content: "APPLE_TEXT_PROMPT")
+                ],
+                history: [
+                    PromptChunk(role: .user, content: "hi"),
+                    PromptChunk(role: .assistant, content: "hello")
+                ],
+                dropLastHistoryEntry: false
+            )
+        )
+        let session = LanguageModelSession(
+            model: SystemLanguageModel.default,
+            transcript: transcript
+        )
+        await runtimeStore.setConversationSession(
+            AppleStatefulSessionBox(
+                session,
+                enabledToolNames: [ClientToolRegistry.currentDateTime.name]
+            ),
+            for: conversationId
+        )
+
+        let assembler = AppleStatefulPromptAssembler(
+            runtimeStore: runtimeStore,
+            promptOrchestrator: .init(promptTemplates: .testValue),
+            promptConfigResolver: { _, _ in PromptOrchestratorConfig(maxPromptTokens: 1024) },
+            languageResolver: { "en" }
+        )
+
+        let now = Date(timeIntervalSince1970: 0)
+        let history: [MessageSnapshot] = [
+            makeMessage(conversationId: conversationId, role: .user, text: "hi", seq: 0, date: now),
+            makeMessage(conversationId: conversationId, role: .assistant, text: "hello", seq: 1, date: now.addingTimeInterval(1)),
+            makeMessage(conversationId: conversationId, role: .user, text: " latest ", seq: 2, date: now.addingTimeInterval(2))
+        ]
+
+        let request = InferenceRequest(
+            session: SessionState(
+                capability: .llm,
+                provider: makeAppleProvider(),
+                phase: .connected,
+                failure: nil,
+                inventory: [],
+                supportedLanguages: nil
+            ),
+            conversationId: conversationId,
+            model: "test",
+            params: nil,
+            history: history,
+            promptMode: .text,
+            tools: []
+        )
+
+        let prompt = await assembler.assembleStatefulPrompt(
+            for: request,
+            mode: .text,
+            inferenceId: inferenceId
+        )
+
+        XCTAssertEqual(prompt?.userText, "latest")
+        XCTAssertEqual(prompt?.instructions, ["GLOBAL_PROMPT", "APPLE_TEXT_PROMPT"])
+        XCTAssertEqual(prompt?.transcriptHistory, [
+            PromptChunk(role: .user, content: "hi"),
+            PromptChunk(role: .assistant, content: "hello")
+        ])
+    }
+
+    func testReuseRebuildRetrimsHistoryAgainstRebuiltInstructions() async throws {
+        let conversationId = UUID()
+        let inferenceId = UUID()
+        let runtimeStore = ConversationRuntimeStore()
+        await runtimeStore.setActive(conversationId: conversationId, inferenceId: inferenceId)
+
+        let transcript = try XCTUnwrap(
+            AppleTranscriptUtils().transcript(
+                systemPrompts: [
+                    PromptChunk(role: .system, content: "GLOBAL_PROMPT"),
+                    PromptChunk(role: .system, content: "APPLE_TEXT_PROMPT")
+                ],
+                history: [
+                    PromptChunk(role: .user, content: "u1"),
+                    PromptChunk(role: .assistant, content: "a1"),
+                    PromptChunk(role: .user, content: "u2"),
+                    PromptChunk(role: .assistant, content: "a2")
+                ],
+                dropLastHistoryEntry: false
+            )
+        )
+        let session = LanguageModelSession(
+            model: SystemLanguageModel.default,
+            transcript: transcript
+        )
+        await runtimeStore.setConversationSession(
+            AppleStatefulSessionBox(
+                session,
+                enabledToolNames: [ClientToolRegistry.currentDateTime.name]
+            ),
+            for: conversationId
+        )
+
+        let assembler = AppleStatefulPromptAssembler(
+            runtimeStore: runtimeStore,
+            promptOrchestrator: .init(promptTemplates: .testValue),
+            promptConfigResolver: { _, _ in
+                PromptOrchestratorConfig(
+                    maxPromptTokens: 4,
+                    tokenizer: .init { _ in 1 }
+                )
+            },
+            languageResolver: { "en" }
+        )
+
+        let now = Date(timeIntervalSince1970: 0)
+        let history: [MessageSnapshot] = [
+            makeMessage(conversationId: conversationId, role: .user, text: "u1", seq: 0, date: now),
+            makeMessage(conversationId: conversationId, role: .assistant, text: "a1", seq: 1, date: now.addingTimeInterval(1)),
+            makeMessage(conversationId: conversationId, role: .user, text: "u2", seq: 2, date: now.addingTimeInterval(2)),
+            makeMessage(conversationId: conversationId, role: .assistant, text: "a2", seq: 3, date: now.addingTimeInterval(3)),
+            makeMessage(conversationId: conversationId, role: .user, text: " latest ", seq: 4, date: now.addingTimeInterval(4))
+        ]
+
+        let request = InferenceRequest(
+            session: SessionState(
+                capability: .llm,
+                provider: makeAppleProvider(),
+                phase: .connected,
+                failure: nil,
+                inventory: [],
+                supportedLanguages: nil
+            ),
+            conversationId: conversationId,
+            model: "test",
+            params: nil,
+            history: history,
+            promptMode: .text,
+            tools: []
+        )
+
+        let prompt = await assembler.assembleStatefulPrompt(
+            for: request,
+            mode: .text,
+            inferenceId: inferenceId
+        )
+
+        XCTAssertEqual(prompt?.instructions, ["GLOBAL_PROMPT", "APPLE_TEXT_PROMPT"])
+        XCTAssertEqual(prompt?.transcriptHistory, [PromptChunk(role: .assistant, content: "a2")])
+    }
+
+    func testReuseDropsNearbyInstructionWhenToolIsDisabled() async throws {
+        let conversationId = UUID()
+        let inferenceId = UUID()
+        let runtimeStore = ConversationRuntimeStore()
+        await runtimeStore.setActive(conversationId: conversationId, inferenceId: inferenceId)
+
+        let transcript = try XCTUnwrap(
+            AppleTranscriptUtils().transcript(
+                systemPrompts: [
+                    PromptChunk(
+                        role: .system,
+                        content: """
+                        GLOBAL_PROMPT
+
+                        For nearby place results, answer in the configured language, keep place names recognizable, adapt address wording when helpful, and do not invent details not present in the tool result.
+                        """
+                    ),
+                    PromptChunk(role: .system, content: "APPLE_TEXT_PROMPT")
+                ],
+                history: [
+                    PromptChunk(role: .user, content: "hi"),
+                    PromptChunk(role: .assistant, content: "hello")
+                ],
+                dropLastHistoryEntry: false
+            )
+        )
+        let session = LanguageModelSession(
+            model: SystemLanguageModel.default,
+            transcript: transcript
+        )
+        await runtimeStore.setConversationSession(
+            AppleStatefulSessionBox(
+                session,
+                enabledToolNames: [ClientToolRegistry.nearbyPlaces.name]
+            ),
+            for: conversationId
+        )
+
+        let assembler = AppleStatefulPromptAssembler(
+            runtimeStore: runtimeStore,
+            promptOrchestrator: .init(promptTemplates: .testValue),
+            promptConfigResolver: { _, _ in PromptOrchestratorConfig(maxPromptTokens: 1024) },
+            languageResolver: { "en" }
+        )
+
+        let now = Date(timeIntervalSince1970: 0)
+        let history: [MessageSnapshot] = [
+            makeMessage(conversationId: conversationId, role: .user, text: "hi", seq: 0, date: now),
+            makeMessage(conversationId: conversationId, role: .assistant, text: "hello", seq: 1, date: now.addingTimeInterval(1)),
+            makeMessage(conversationId: conversationId, role: .user, text: " latest ", seq: 2, date: now.addingTimeInterval(2))
+        ]
+
+        let request = InferenceRequest(
+            session: SessionState(
+                capability: .llm,
+                provider: makeAppleProvider(),
+                phase: .connected,
+                failure: nil,
+                inventory: [],
+                supportedLanguages: nil
+            ),
+            conversationId: conversationId,
+            model: "test",
+            params: nil,
+            history: history,
+            promptMode: .text,
+            tools: []
+        )
+
+        let prompt = await assembler.assembleStatefulPrompt(
+            for: request,
+            mode: .text,
+            inferenceId: inferenceId
+        )
+
+        XCTAssertEqual(prompt?.instructions, ["GLOBAL_PROMPT", "APPLE_TEXT_PROMPT"])
+        XCTAssertFalse(prompt?.instructions?.contains(where: { $0.contains("For nearby place results") }) ?? true)
+    }
 }
 
 @available(iOS 26, macOS 26, *)
