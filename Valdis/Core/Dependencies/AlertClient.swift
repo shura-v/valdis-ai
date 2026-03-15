@@ -27,7 +27,6 @@ struct AlertDescriptor: Equatable, Sendable {
 
     enum Intent: Equatable, Sendable {
         case openLlmSettings
-        case openMicrophoneSettings
     }
 }
 

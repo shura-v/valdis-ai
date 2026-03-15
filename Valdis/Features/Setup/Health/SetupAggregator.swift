@@ -27,33 +27,28 @@ actor SetupAggregator {
     private let capabilityEvents: CapabilityEvents
     private let installables: StorageInstallablesClient
     private let languageSource: LanguageSource
-    private let serverInferenceSettingsSource: ServerInferenceSettingsSource
 
     private var sessionTasks: [SetupHealthCheckKind: Task<Void, Never>] = [:]
     private var eventsTask: Task<Void, Never>?
     private var languageTask: Task<Void, Never>?
-    private var serverInferenceSettingsTask: Task<Void, Never>?
     private var continuations: [UUID: AsyncStream<Snapshot>.Continuation] = [:]
     private var cachedSnapshot: Snapshot
     private var channels: [SetupHealthCheckKind: CapabilityChannels]
     private var sessionStates: [SetupHealthCheckKind: SessionState?] = [:]
     private var languageCode: String?
-    private var useServerInferenceSettingsForServerBacked = true
 
     init(
         capabilitySessions: CapabilitySessionsClient,
         capabilityStore: StoreOf<CapabilityStore>,
         capabilityEvents: CapabilityEvents,
         installables: StorageInstallablesClient,
-        languageSource: LanguageSource,
-        serverInferenceSettingsSource: ServerInferenceSettingsSource
+        languageSource: LanguageSource
     ) {
         self.capabilitySessions = capabilitySessions
         self.capabilityStore = capabilityStore
         self.capabilityEvents = capabilityEvents
         self.installables = installables
         self.languageSource = languageSource
-        self.serverInferenceSettingsSource = serverInferenceSettingsSource
 
         self.channels = [:]
         self.cachedSnapshot = Snapshot(channels: [:])
@@ -98,9 +93,6 @@ private extension SetupAggregator {
             if languageTask == nil {
                 startLanguageTask()
             }
-            if serverInferenceSettingsTask == nil {
-                startServerInferenceSettingsTask()
-            }
             return
         }
 
@@ -129,7 +121,6 @@ private extension SetupAggregator {
         }
 
         startLanguageTask()
-        startServerInferenceSettingsTask()
     }
 
     func stopAllTasks() {
@@ -148,9 +139,6 @@ private extension SetupAggregator {
 
         languageTask?.cancel()
         languageTask = nil
-
-        serverInferenceSettingsTask?.cancel()
-        serverInferenceSettingsTask = nil
     }
 
     func startLanguageTask() {
@@ -175,36 +163,8 @@ private extension SetupAggregator {
         let normalized = code?.nonEmpty
         guard languageCode != normalized else { return }
         languageCode = normalized
-        sessionStates[.llm] = nil
-        sessionStates[.stt] = nil
-        sessionStates[.tts] = nil
-        await refresh(kind: .llm)
         await refresh(kind: .stt)
         await refresh(kind: .tts)
-    }
-
-    func startServerInferenceSettingsTask() {
-        guard serverInferenceSettingsTask == nil else { return }
-        serverInferenceSettingsTask = Task { [weak self] in
-            guard let self else { return }
-            await self.observeServerInferenceSettingsChanges()
-        }
-    }
-
-    func observeServerInferenceSettingsChanges() async {
-        let initial = await serverInferenceSettingsSource.current()
-        await updateServerInferenceSettings(initial)
-        let stream = serverInferenceSettingsSource.updates()
-        for await isEnabled in stream {
-            guard Task.isCancelled == false else { break }
-            await updateServerInferenceSettings(isEnabled)
-        }
-    }
-
-    func updateServerInferenceSettings(_ isEnabled: Bool) async {
-        guard useServerInferenceSettingsForServerBacked != isEnabled else { return }
-        useServerInferenceSettingsForServerBacked = isEnabled
-        await refresh(kind: .llm)
     }
     func didUpdateSession(_ session: SessionState, for kind: SetupHealthCheckKind) async {
         sessionStates[kind] = session
@@ -235,8 +195,7 @@ private extension SetupAggregator {
             session: session,
             entry: entry,
             languageCode: languageCode,
-            installables: installables,
-            useServerInferenceSettingsForServerBacked: useServerInferenceSettingsForServerBacked
+            installables: installables
         )
         channels[kind] = updatedChannels
         cachedSnapshot = Snapshot(channels: channels)
@@ -260,19 +219,13 @@ private extension SetupAggregator {
         session: SessionState?,
         entry: CapabilityStore.State.Entry,
         languageCode: String?,
-        installables: StorageInstallablesClient,
-        useServerInferenceSettingsForServerBacked: Bool
+        installables: StorageInstallablesClient
     ) async -> CapabilityChannels {
         let normalizedLanguage = languageCode?.nonEmpty
         let computation: ChannelComputation
         switch kind {
         case .llm:
-            computation = deriveLLMStatus(
-                entry: entry,
-                session: session,
-                languageCode: normalizedLanguage,
-                useServerInferenceSettingsForServerBacked: useServerInferenceSettingsForServerBacked
-            )
+            computation = deriveLLMStatus(entry: entry, session: session)
         case .stt:
             computation = await deriveSTTStatus(
                 entry: entry,
@@ -301,26 +254,11 @@ private extension SetupAggregator {
 
     private static func deriveLLMStatus(
         entry: CapabilityStore.State.Entry,
-        session: SessionState?,
-        languageCode: String?,
-        useServerInferenceSettingsForServerBacked: Bool
+        session: SessionState?
     ) -> ChannelComputation {
         guard let selection = entry.selection else {
             return (.missing("Model not selected"), nil)
         }
-
-        if entry.provider?.kind == .serverBacked,
-           useServerInferenceSettingsForServerBacked {
-            guard entry.provider != nil else {
-                return (.missing("Provider unavailable"), nil)
-            }
-            if let session, session.phase == .failed {
-                let message = session.failure?.displayMessage ?? "Session failed"
-                return (.unavailable(message), nil)
-            }
-            return (.ok, nil)
-        }
-
         guard let resourceID = selection.resourceID.nonEmpty else {
             return (.missing("Model not selected"), nil)
         }
@@ -350,13 +288,6 @@ private extension SetupAggregator {
             in: session.inventory
         ) else {
             return (.missing("Model unavailable"), resourceID)
-        }
-        if let mismatch = llmLanguageMismatchStatus(
-            languageCode: languageCode,
-            modelID: resourceID,
-            inventory: session.inventory
-        ) {
-            return (mismatch, resourceID)
         }
         return (.ok, resourceID)
     }
@@ -403,7 +334,6 @@ private extension SetupAggregator {
         if let mismatch = languageMismatchStatus(
             languageCode: languageCode,
             supportedLanguages: session.supportedLanguages,
-            normalizedCode: { AppLanguage.normalizedSettingsLanguageIdentifier($0) ?? $0.lowercased() },
             format: { "\($0.uppercased()) is not supported for speech recognition" }
         ) {
             return (mismatch, resourceID)
@@ -457,27 +387,14 @@ private extension SetupAggregator {
         if let mismatch = languageMismatchStatus(
             languageCode: languageCode,
             supportedLanguages: session.supportedLanguages,
-            normalizedCode: {
-                AppLanguage.normalizedSettingsLanguageIdentifier($0) ?? $0.lowercased()
-            },
             format: { "\($0.uppercased()) is not supported for text-to-speech" }
         ) {
             return (mismatch, resolvedVoiceID)
         }
         if let languageCode,
-           AppLanguage.matchesAppleTTSVoiceLanguage(
-               settingsLanguageCode: languageCode,
-               voiceLanguage: voice.language
-           ) == false {
-            let voiceLanguage = AppLanguage.normalizedSettingsLanguageIdentifier(voice.language)
-                .map { AppLanguage.displayName(for: $0) }
-                ?? AppLanguage.appleTTSDisambiguationLabel(for: voice.language)
+           baseLanguage(voice.language) != baseLanguage(languageCode) {
             return (
-                .languageMismatch(
-                    """
-                    Voice language \(voiceLanguage) does not match \(AppLanguage.displayName(for: languageCode))
-                    """
-                ),
+                .languageMismatch("Voice language \(voice.language) does not match \(languageCode)"),
                 resolvedVoiceID
             )
         }
@@ -487,19 +404,12 @@ private extension SetupAggregator {
     private static func languageMismatchStatus(
         languageCode: String?,
         supportedLanguages: [String]?,
-        normalizedCode: (String) -> String,
         format: (String) -> String
     ) -> ChannelStatus? {
         guard let languageCode, languageCode.isEmpty == false else { return nil }
         guard let supportedLanguages else { return nil }
-        let normalized = normalizedCode(languageCode)
-        let isSupported = supportedLanguages.contains { supportedLanguage in
-            AppLanguage.matchesNormalizedLanguageIdentifier(
-                normalized,
-                supportedLanguageCode: supportedLanguage
-            )
-        }
-        guard isSupported == false else { return nil }
+        let normalized = baseLanguage(languageCode)
+        guard supportedLanguages.contains(normalized) == false else { return nil }
         return .languageMismatch(format(languageCode))
     }
 
@@ -517,6 +427,14 @@ private extension SetupAggregator {
         return true
     }
 
+    private static func baseLanguage(_ code: String) -> String {
+        let lowered = code.lowercased()
+        if let dash = lowered.firstIndex(of: "-") {
+            return String(lowered[..<dash])
+        }
+        return lowered
+    }
+
     private static func inventoryContains(
         capability: Capability,
         resourceID: String,
@@ -532,35 +450,6 @@ private extension SetupAggregator {
         in inventory: [CapabilityInventoryItem]
     ) -> TTSVoice? {
         inventory.compactMap(\.voice).first(where: { $0.id == id })
-    }
-
-    private static func llmLanguageMismatchStatus(
-        languageCode: String?,
-        modelID: String,
-        inventory: [CapabilityInventoryItem]
-    ) -> ChannelStatus? {
-        guard let supportedLanguages = inventory
-            .first(where: { $0.capability == .llm && $0.id == modelID })?
-            .llmModelMetadata?
-            .supportedLanguages
-        else {
-            return nil
-        }
-        return languageMismatchStatus(
-            languageCode: languageCode,
-            supportedLanguages: supportedLanguages,
-            normalizedCode: {
-                AppLanguage.normalizedSettingsLanguageIdentifier($0) ?? $0.lowercased()
-            },
-            format: { "\($0.uppercased()) is not supported for this model" }
-        )
-    }
-}
-
-extension SetupAggregator {
-    struct ServerInferenceSettingsSource: Sendable {
-        var current: @Sendable () async -> Bool
-        var updates: @Sendable () -> AsyncStream<Bool>
     }
 }
 

@@ -10,7 +10,6 @@ struct RootView: View {
     @ObservedObject private var appSettingsStore: StoreOf<AppSettingsFeature>
     private let mainStore: StoreOf<MainFeature>
     private let serverSetupStore: StoreOf<ServerSetupFeature>
-    private let toolsSettingsStore: StoreOf<ToolsSettingsFeature>
     @ObservedObject private var alertStore: StoreOf<AlertFeature>
     #if os(macOS)
         @Environment(\.openSettings) private var openSettings
@@ -20,13 +19,11 @@ struct RootView: View {
         appSettingsStore: StoreOf<AppSettingsFeature>,
         mainStore: StoreOf<MainFeature>,
         serverSetupStore: StoreOf<ServerSetupFeature>,
-        toolsSettingsStore: StoreOf<ToolsSettingsFeature>,
         alertStore: StoreOf<AlertFeature>
     ) {
         self._appSettingsStore = ObservedObject(wrappedValue: appSettingsStore)
         self.mainStore = mainStore
         self.serverSetupStore = serverSetupStore
-        self.toolsSettingsStore = toolsSettingsStore
         self._alertStore = ObservedObject(wrappedValue: alertStore)
     }
 
@@ -39,8 +36,7 @@ struct RootView: View {
             case .setup:
                 InitialSetupView(
                     appSettingsStore: appSettingsStore,
-                    serverSetupStore: serverSetupStore,
-                    toolsSettingsStore: toolsSettingsStore
+                    serverSetupStore: serverSetupStore
                 )
                 .hideTitlebar()
             case .main:

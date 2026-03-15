@@ -24,7 +24,10 @@ extension WhisperSelectionFeature {
     }
 
     static func baseLanguageCode(_ code: String?) -> String {
-        AppLanguage.normalizedSettingsLanguageIdentifier(code) ?? ""
+        guard let code = code?.nonEmpty else { return "" }
+        let lower = code.lowercased()
+        if let dash = lower.firstIndex(of: "-") { return String(lower[..<dash]) }
+        return lower
     }
 
     static func isDistilModel(_ model: String) -> Bool {
@@ -85,13 +88,7 @@ extension WhisperSelectionFeature {
         options += Constants.languages
             .map { key, code -> LanguageOption in
                 let normalizedCode = code.lowercased()
-                let localized = if normalizedCode == "zh" {
-                    "Chinese"
-                } else {
-                    AppLanguage.displayName(
-                        for: AppLanguage.normalizedSettingsLanguageIdentifier(normalizedCode) ?? normalizedCode
-                    )
-                }
+                let localized = Locale.current.localizedString(forLanguageCode: normalizedCode) ?? key.capitalized
                 return LanguageOption(code: normalizedCode, label: localized)
             }
             .sorted { $0.label.localizedCaseInsensitiveCompare($1.label) == .orderedAscending }

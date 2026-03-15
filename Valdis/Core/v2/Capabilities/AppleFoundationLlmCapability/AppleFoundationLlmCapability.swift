@@ -5,7 +5,8 @@ import Logging
 private typealias MetadataValue = Logger.MetadataValue
 
 @available(iOS 26, macOS 26, *)
-final actor AppleFoundationLlmCapability: StatefulToolLoopContinuingLlmCapability, SummarizingLlmCapability {
+final actor AppleFoundationLlmCapability: StatefulLlmCapability, SummarizingLlmCapability {
+    private static let isLanguageValidationEnabled = false
     private struct LogMetadataContext: Sendable {
         let snapshot: ProviderSnapshot
         let conversationID: UUID?
@@ -41,11 +42,9 @@ final actor AppleFoundationLlmCapability: StatefulToolLoopContinuingLlmCapabilit
     private let uuidProvider: @Sendable () -> UUID
     private let logger: Logger
     private let runtimeStore: ConversationRuntimeStore
-    private let appleToolAdapterFactory: AppleFoundationToolAdapterFactory
     private let attachmentBinaryResolver: AttachmentBinaryResolver
     private let attachmentPayloadEncoders: AttachmentPayloadEncoders
     private var modelSupportCache: [String: LlmModelSupportSnapshot] = [:]
-    private var conversationSequences: [UUID: Int] = [:]
 
     init(
         snapshot: ProviderSnapshot,
@@ -54,7 +53,6 @@ final actor AppleFoundationLlmCapability: StatefulToolLoopContinuingLlmCapabilit
         uuidProvider: @escaping @Sendable () -> UUID = UUID.init,
         logger: Logger = Logger(label: "Capabilities.AppleFoundationLlmCapability"),
         runtimeStore: ConversationRuntimeStore,
-        toolExecutor: ToolExecutorClient = .live(),
         attachmentBinaryResolver: AttachmentBinaryResolver = .noop,
         attachmentPayloadEncoders: AttachmentPayloadEncoders = .localLlmDefaults
     ) {
@@ -64,10 +62,6 @@ final actor AppleFoundationLlmCapability: StatefulToolLoopContinuingLlmCapabilit
         self.uuidProvider = uuidProvider
         self.logger = logger
         self.runtimeStore = runtimeStore
-        self.appleToolAdapterFactory = AppleFoundationToolAdapterFactory(
-            toolExecutor: toolExecutor,
-            uuidProvider: uuidProvider
-        )
         self.attachmentBinaryResolver = attachmentBinaryResolver
         self.attachmentPayloadEncoders = attachmentPayloadEncoders
     }
@@ -84,7 +78,7 @@ final actor AppleFoundationLlmCapability: StatefulToolLoopContinuingLlmCapabilit
         // Statefully streamed responses are cancelled by task cancellation upstream.
     }
 
-    func createResponseEvents(_ request: LlmInferenceRequest) async throws -> AsyncStream<InferenceEvent> {
+    func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
         guard request.promptMode == .title else {
             throw ProviderError.operationFailed("Use ensureSession/sendTurn for Apple stateful provider")
         }
@@ -115,138 +109,112 @@ final actor AppleFoundationLlmCapability: StatefulToolLoopContinuingLlmCapabilit
         guard let transcript = AppleTranscriptUtils().transcript(
             systemPrompts: envelope.systemPrompts,
             history: Array(envelope.history.dropLast()),
-            dropLastHistoryEntry: false,
-            tools: request.tools
+            dropLastHistoryEntry: false
         ) else {
             throw ProviderError.operationFailed("Failed to build transcript for stateless request")
         }
 
         let session = LanguageModelSession(
             model: SystemLanguageModel.default,
-            tools: try makeNativeTools(
-                from: request.tools,
-                excludingClientTools: request.clientTools
-            ),
             transcript: transcript
         )
 
-        return AsyncStream { continuation in
-            let task = Task<Void, Never> {
-                do {
-                    logger.debug(
-                        "(Inference) (title) streamResponse start",
-                        metadata: [
-                            "promptChars": .stringConvertible(latestUser.content.count),
-                            "promptBytes": .stringConvertible(latestUser.content.utf8.count)
-                        ]
-                    )
-                    let responseStream = session.streamResponse(
-                        to: latestUser.content,
-                        options: generationOptions(from: request.params)
-                    )
-                    var latestContent = ""
-                    for try await snapshot in responseStream {
-                        try Task.checkCancellation()
-                        latestContent = snapshot.content
-                    }
-
-                    let text = latestContent.trimmingCharacters(in: .whitespacesAndNewlines)
-                    let toolCalls = try AppleTranscriptUtils().latestUnresolvedToolCalls(from: session.transcript)
-                    if toolCalls.isEmpty == false {
-                        let bridged = ProviderToolCallEventBridge.stream(
-                            leadingText: text,
-                            toolCalls: toolCalls,
-                            uuidProvider: uuidProvider,
-                            failurePayload: ProviderToolCallEventBridge.unavailableFailurePayload(
-                                provider: "apple_foundation_models",
-                                toolCalls: toolCalls,
-                                fallbackDetails: [
-                                    "providerKind": snapshot.kind.rawValue,
-                                    "connectionType": snapshot.connectionType.rawValue
-                                ]
-                            )
-                        )
-                        for await event in bridged {
-                            yield(continuation: continuation, request: request, event: event)
-                        }
-                        continuation.finish()
-                        return
-                    }
-
-                    guard text.isEmpty == false else {
-                        throw ProviderError.operationFailed("Response stream returned no content")
-                    }
-                    let seq = nextSequence(for: request.conversationID)
-                    continuation.yield(
-                        .completed(
-                            message: ConversationItemAddedEvent(
-                                conversationID: request.conversationID,
-                                messageID: uuidProvider(),
-                                seq: seq,
-                                role: .assistant,
-                                text: text,
-                                attachmentIDs: [],
-                                createdAt: now,
-                                updatedAt: now,
-                                isDeleted: false
-                            ),
-                            completion: ConversationResponseCompletedEvent(
-                                conversationID: request.conversationID,
-                                responseID: request.responseID,
-                                updatedAt: now
-                            )
-                        )
-                    )
-                    continuation.finish()
-                } catch {
-                    if error is CancellationError {
-                        continuation.yield(
-                            .cancelled(
-                                ConversationResponseCancelledEvent(
-                                    conversationID: request.conversationID,
-                                    responseID: request.responseID,
-                                    updatedAt: now
-                                )
-                            )
-                        )
-                    } else {
-                        let payload = makeAppleInferenceErrorPayload(
-                            for: error,
-                            fallbackDetails: [
-                                "providerKind": snapshot.kind.rawValue,
-                                "connectionType": snapshot.connectionType.rawValue
-                            ]
-                        )
-                        continuation.yield(
-                            .failed(
-                                ConversationResponseFailedEvent(
-                                    conversationID: request.conversationID,
-                                    responseID: request.responseID,
-                                    error: payload,
-                                    updatedAt: now
-                                )
-                            )
-                        )
-                    }
-                    continuation.finish()
-                }
+        do {
+            logger.debug(
+                "(Inference) (title) streamResponse start",
+                metadata: [
+                    "promptChars": .stringConvertible(latestUser.content.count),
+                    "promptBytes": .stringConvertible(latestUser.content.utf8.count)
+                ]
+            )
+            let responseStream = session.streamResponse(
+                to: latestUser.content,
+                options: generationOptions(from: request.params)
+            )
+            var latestContent = ""
+            for try await snapshot in responseStream {
+                try Task.checkCancellation()
+                latestContent = snapshot.content
             }
-            continuation.onTermination = { _ in task.cancel() }
+
+            let text = latestContent.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard text.isEmpty == false else {
+                throw ProviderError.operationFailed("Response stream returned no content")
+            }
+            logger.debug(
+                "(Inference) (title) streamResponse completed",
+                metadata: [
+                    "promptChars": .stringConvertible(latestUser.content.count),
+                    "promptBytes": .stringConvertible(latestUser.content.utf8.count),
+                    "responseChars": .stringConvertible(text.count),
+                    "responseBytes": .stringConvertible(text.utf8.count)
+                ]
+            )
+
+            let added = ConversationItemAddedEvent(
+                conversation_id: request.conversationID,
+                message: MessageDTO(
+                    id: uuidProvider(),
+                    conversation_id: request.conversationID,
+                    seq: 0,
+                    role: .assistant,
+                    text: text,
+                    created_at: now,
+                    updated_at: now
+                )
+            )
+            let completed = ConversationResponseCompletedEvent(
+                conversation_id: request.conversationID,
+                response_id: request.responseID,
+                updated_at: now
+            )
+            return .completed(message: added, completion: completed)
+        } catch {
+            if error is CancellationError {
+                throw error
+            }
+            if isContextWindowExceeded(error) {
+                throw LlmOverflowError.contextWindowExceeded
+            }
+            var details: [String: String] = [
+                "providerKind": snapshot.kind.rawValue,
+                "connectionType": snapshot.connectionType.rawValue
+            ]
+            if let gen = generationError(from: error) {
+                let mapped = ConversationErrorType(from: gen)
+                details["error_type"] = mapped.rawValue
+            }
+            let message = generationErrorMessage(for: error) ?? error.localizedDescription
+            logger.error(
+                "Title generation failed",
+                metadata: context.metadata([
+                    "conversationId": .string(request.conversationID.uuidString),
+                    "responseId": .string(request.responseID.uuidString),
+                    "error": .string(String(describing: error))
+                ])
+            )
+            let failed = ConversationResponseFailedEvent(
+                conversationID: request.conversationID,
+                responseID: request.responseID,
+                error: RealtimeErrorPayload(
+                    message: message,
+                    details: details
+                ),
+                updatedAt: now
+            )
+            return .failed(failed)
         }
     }
 
     func ensureSession(
         conversationID: UUID,
         instructions: [String],
-        history: [PromptChunk],
-        tools: [ToolDefinitionDTO],
-        clientTools: [ToolDefinitionDTO] = []
+        history: [PromptChunk]
     ) async throws {
         try validateAvailability()
         guard let transcript = makeTranscript(
             instructions: instructions,
-            history: history,
-            tools: tools
+            history: history
         ) else {
                 throw ProviderError.operationFailed("Failed to build transcript for stateful session")
             }
@@ -259,21 +227,12 @@ final actor AppleFoundationLlmCapability: StatefulToolLoopContinuingLlmCapabilit
                 "transcript": .string("redacted")
             ]
         )
-        let nativeTools = try makeNativeTools(
-            from: tools,
-            excludingClientTools: clientTools
-        )
         let session = LanguageModelSession(
             model: SystemLanguageModel.default,
-            tools: nativeTools,
             transcript: transcript
         )
         await runtimeStore.setConversationSession(
-            AppleStatefulSessionBox(
-                session,
-                tools: nativeTools,
-                enabledToolNames: tools.filter(\.enabled).map(\.name).sorted()
-            ),
+            AppleStatefulSessionBox(session),
             for: conversationID
         )
     }
@@ -289,12 +248,12 @@ final actor AppleFoundationLlmCapability: StatefulToolLoopContinuingLlmCapabilit
         return extracted
     }
 
-    func sendTurnEvents(
+    func sendTurn(
         conversationID: UUID,
         responseID: UUID,
         userText: String,
         params: LLMParams? = nil
-    ) async throws -> AsyncStream<InferenceEvent> {
+    ) async throws -> LlmResponseResult {
         try validateAvailability()
         let now = dateProvider()
 
@@ -314,82 +273,92 @@ final actor AppleFoundationLlmCapability: StatefulToolLoopContinuingLlmCapabilit
                     "connectionType": snapshot.connectionType.rawValue
                 ]
             )
-            return AsyncStream { continuation in
-                continuation.yield(.failed(
-                    ConversationResponseFailedEvent(
-                        conversationID: conversationID,
-                        responseID: responseID,
-                        error: error,
-                        updatedAt: now
-                    )
-                ))
-                continuation.finish()
+            let failed = ConversationResponseFailedEvent(
+                conversationID: conversationID,
+                responseID: responseID,
+                error: error,
+                updatedAt: now
+            )
+            return .failed(failed)
+        }
+
+        do {
+            logger.debug(
+                "(Inference) (stateful-turn) streamResponse start",
+                metadata: [
+                    "promptChars": .stringConvertible(promptText.count),
+                    "promptBytes": .stringConvertible(promptText.utf8.count)
+                ]
+            )
+            let responseStream = session.streamResponse(
+                to: promptText,
+                options: generationOptions(from: params)
+            )
+            var latestContent = ""
+            for try await snapshot in responseStream {
+                try Task.checkCancellation()
+                latestContent = snapshot.content
             }
-        }
 
-        return makeStatefulTurnEventStream(
-            session: session,
-            conversationID: conversationID,
-            responseID: responseID,
-            promptText: promptText,
-            params: params,
-            allowEmptyPrompt: false,
-            now: now
-        )
-    }
+            let text = latestContent
+            guard text.isEmpty == false else {
+                throw ProviderError.operationFailed("Response stream returned no content")
+            }
+            logger.debug(
+                "(Inference) (stateful-turn) streamResponse completed",
+                metadata: [
+                    "promptChars": .stringConvertible(promptText.count),
+                    "promptBytes": .stringConvertible(promptText.utf8.count),
+                    "responseChars": .stringConvertible(text.count),
+                    "responseBytes": .stringConvertible(text.utf8.count)
+                ]
+            )
 
-    func continueTurnEventsAfterToolResults(
-        conversationID: UUID,
-        responseID: UUID,
-        params: LLMParams?,
-        rounds: [ToolExecutionRound]
-    ) async throws -> AsyncStream<InferenceEvent> {
-        try validateAvailability()
-        guard let latestRound = rounds.last else {
-            throw ProviderError.operationFailed("Missing tool execution round")
-        }
-
-        guard let sessionBox = await Self.getConversationSessionBox(
-            runtimeStore: runtimeStore,
-            conversationID: conversationID
-        ) else {
-            throw ProviderError.operationFailed("Missing stateful session")
-        }
-        let session = sessionBox.session
-
-        var transcriptEntries = Array(session.transcript)
-        for (toolCall, toolResult) in zip(latestRound.toolCalls, latestRound.toolResults) {
-            transcriptEntries.append(
-                try AppleTranscriptUtils().toolOutputEntry(
-                    for: toolCall,
-                    result: toolResult
+            let added = ConversationItemAddedEvent(
+                conversation_id: conversationID,
+                message: MessageDTO(
+                    id: uuidProvider(),
+                    conversation_id: conversationID,
+                    seq: 0,
+                    role: .assistant,
+                    text: text,
+                    created_at: now,
+                    updated_at: now
                 )
             )
+            let completed = ConversationResponseCompletedEvent(
+                conversation_id: conversationID,
+                response_id: responseID,
+                updated_at: now
+            )
+            return .completed(message: added, completion: completed)
+        } catch {
+            if error is CancellationError {
+                throw error
+            }
+            if isContextWindowExceeded(error) {
+                throw LlmOverflowError.contextWindowExceeded
+            }
+            var details: [String: String] = [
+                "providerKind": snapshot.kind.rawValue,
+                "connectionType": snapshot.connectionType.rawValue
+            ]
+            if let gen = generationError(from: error) {
+                let mapped = ConversationErrorType(from: gen)
+                details["error_type"] = mapped.rawValue
+            }
+            let message = generationErrorMessage(for: error) ?? error.localizedDescription
+            let failed = ConversationResponseFailedEvent(
+                conversationID: conversationID,
+                responseID: responseID,
+                error: RealtimeErrorPayload(
+                    message: message,
+                    details: details
+                ),
+                updatedAt: now
+            )
+            return .failed(failed)
         }
-
-        let continuedSession = LanguageModelSession(
-            model: SystemLanguageModel.default,
-            tools: sessionBox.tools,
-            transcript: Transcript(entries: transcriptEntries)
-        )
-        await runtimeStore.setConversationSession(
-            AppleStatefulSessionBox(
-                continuedSession,
-                tools: sessionBox.tools,
-                enabledToolNames: sessionBox.enabledToolNames
-            ),
-            for: conversationID
-        )
-
-        return makeStatefulTurnEventStream(
-            session: continuedSession,
-            conversationID: conversationID,
-            responseID: responseID,
-            promptText: "",
-            params: params,
-            allowEmptyPrompt: true,
-            now: dateProvider()
-        )
     }
 
     func summarize(
@@ -405,18 +374,13 @@ final actor AppleFoundationLlmCapability: StatefulToolLoopContinuingLlmCapabilit
         guard let transcript = AppleTranscriptUtils().transcript(
             systemPrompts: promptEnvelope.systemPrompts,
             history: Array(promptEnvelope.history.dropLast()),
-            dropLastHistoryEntry: false,
-            tools: request.tools
+            dropLastHistoryEntry: false
         ) else {
             throw ProviderError.operationFailed("Failed to build transcript for summary request")
         }
 
         let session = LanguageModelSession(
             model: SystemLanguageModel.default,
-            tools: try makeNativeTools(
-                from: request.tools,
-                excludingClientTools: request.clientTools
-            ),
             transcript: transcript
         )
         let context = LogMetadataContext(
@@ -467,16 +431,6 @@ final actor AppleFoundationLlmCapability: StatefulToolLoopContinuingLlmCapabilit
 
 @available(iOS 26, macOS 26, *)
 extension AppleFoundationLlmCapability {
-    nonisolated func makeAppleInferenceErrorPayload(
-        for error: Error,
-        fallbackDetails: [String: String]
-    ) -> RealtimeErrorPayload {
-        appleInferenceErrorPayload(for: error, fallbackDetails: fallbackDetails)
-    }
-}
-
-@available(iOS 26, macOS 26, *)
-extension AppleFoundationLlmCapability {
     func performListModels(_ request: LlmModelListRequest) async throws -> [LlmModel] {
         try Task.checkCancellation()
         let context = LogMetadataContext(snapshot: snapshot)
@@ -490,13 +444,14 @@ extension AppleFoundationLlmCapability {
         let model = SystemLanguageModel.default
         switch model.availability {
         case .available:
-            let supportedLanguages = Self.supportedLanguageIdentifiers(from: model.supportedLanguages)
+            if Self.isLanguageValidationEnabled {
+                try await validateLanguageSupport(using: model, context: context)
+            }
             let models = [
                 LlmModel(
                     id: ProviderDefaults.LLM.Apple.defaultModelID,
                     displayName: ProviderDefaults.LLM.Apple.defaultModelDisplayName,
-                    supportedInputs: .init(text: .supported, image: .unsupported),
-                    supportedLanguages: supportedLanguages
+                    supportedInputs: .init(text: .supported, image: .unsupported)
                 )
             ]
             modelSupportCache = makeUnknownModelSupportCache(models: models)
@@ -513,20 +468,66 @@ extension AppleFoundationLlmCapability {
         }
     }
 
-    static func languageIdentifier(for language: Locale.Language) -> String {
-        AppLanguage.appleFoundationLanguageIdentifier(for: language)
+    private func validateLanguageSupport(
+        using model: SystemLanguageModel,
+        context: LogMetadataContext
+    ) async throws {
+        let languageCode = await languageResolver()
+        let normalized = Self.baseLanguageCode(languageCode)
+        guard normalized.isEmpty == false else { return }
+
+        let supportedLanguages = model.supportedLanguages
+        guard supportedLanguages.isEmpty == false else { return }
+
+        let supportedCodes = supportedLanguages.compactMap {
+            $0.languageCode?.identifier.lowercased()
+        }
+        guard supportedCodes.contains(normalized) else {
+            let supportedList = supportedLanguages
+                .map(Self.languageIdentifier(for:))
+                .sorted()
+                .joined(separator: ", ")
+            logger.error(
+                "Foundation model language unsupported",
+                metadata: context.metadata([
+                    "appLanguage": .string(languageCode),
+                    "normalizedLanguage": .string(normalized),
+                    "supportedLanguages": .string(supportedList),
+                    "locale": .string(Locale.current.identifier)
+                ])
+            )
+            throw ProviderError.capabilityUnavailable(
+                "Apple Foundation doesn't support \(languageCode) yet. Choose a supported language in Settings."
+            )
+        }
     }
 
-    static func supportedLanguageIdentifiers(from languages: Set<Locale.Language>) -> [String]? {
-        let normalized = Set(
-            languages.compactMap { language in
-                AppLanguage.normalizedSettingsLanguageIdentifier(
-                    Self.languageIdentifier(for: language)
-                )
-            }
-        )
-        guard normalized.isEmpty == false else { return nil }
-        return normalized.sorted()
+    static func baseLanguageCode(_ code: String) -> String {
+        let trimmed = code.trimmingCharacters(in: .whitespacesAndNewlines)
+        let lowercased = trimmed.lowercased()
+        if let splitIndex = lowercased.firstIndex(where: { $0 == "-" || $0 == "_" }) {
+            return String(lowercased[..<splitIndex])
+        }
+        return lowercased
+    }
+
+    static func languageIdentifier(for language: Locale.Language) -> String {
+        let code = language.languageCode?.identifier
+        let script = language.script?.identifier
+        let region = language.region?.identifier
+
+        var parts: [String] = []
+        if let code {
+            parts.append(code)
+        }
+        if let script {
+            parts.append(script)
+        }
+        if let region {
+            parts.append(region)
+        }
+
+        return parts.isEmpty ? String(describing: language) : parts.joined(separator: "-")
     }
 
     static func appleParams(from params: LLMParams?) -> LLMParams {
@@ -544,154 +545,21 @@ extension AppleFoundationLlmCapability {
 }
 
 @available(iOS 26, macOS 26, *)
-extension AppleFoundationLlmCapability {
-    func makeStatefulTurnEventStream(
-        session: LanguageModelSession,
-        conversationID: UUID,
-        responseID: UUID,
-        promptText: String,
-        params: LLMParams?,
-        allowEmptyPrompt: Bool,
-        now: Date
-    ) -> AsyncStream<InferenceEvent> {
-        AsyncStream { continuation in
-            let task = Task<Void, Never> {
-                do {
-                    logger.debug(
-                        "(Inference) (stateful-turn) streamResponse start",
-                        metadata: [
-                            "promptChars": .stringConvertible(promptText.count),
-                            "promptBytes": .stringConvertible(promptText.utf8.count),
-                            "allowEmptyPrompt": .stringConvertible(allowEmptyPrompt)
-                        ]
-                    )
-                    let responseStream = session.streamResponse(
-                        to: promptText,
-                        options: generationOptions(from: params)
-                    )
-                    var latestContent = ""
-                    for try await snapshot in responseStream {
-                        try Task.checkCancellation()
-                        latestContent = snapshot.content
-                    }
-
-                    let text = latestContent.trimmingCharacters(in: .whitespacesAndNewlines)
-                    let toolCalls = try AppleTranscriptUtils().latestUnresolvedToolCalls(from: session.transcript)
-                    if toolCalls.isEmpty == false {
-                        let bridged = ProviderToolCallEventBridge.stream(
-                            leadingText: text,
-                            toolCalls: toolCalls,
-                            uuidProvider: uuidProvider,
-                            failurePayload: ProviderToolCallEventBridge.unavailableFailurePayload(
-                                provider: "apple_foundation_models",
-                                toolCalls: toolCalls,
-                                fallbackDetails: [
-                                    "providerKind": snapshot.kind.rawValue,
-                                    "connectionType": snapshot.connectionType.rawValue
-                                ]
-                            )
-                        )
-                        for await event in bridged {
-                            yield(
-                                continuation: continuation,
-                                request: LlmInferenceRequest(
-                                    conversationID: conversationID,
-                                    responseID: responseID,
-                                    requestID: responseID,
-                                    replyToMessageID: nil,
-                                    modelID: ProviderDefaults.LLM.Apple.defaultModelID,
-                                    params: params
-                                ),
-                                event: event
-                            )
-                        }
-                        continuation.finish()
-                        return
-                    }
-
-                    guard text.isEmpty == false else {
-                        throw ProviderError.operationFailed("Response stream returned no content")
-                    }
-                    let seq = nextSequence(for: conversationID)
-                    continuation.yield(
-                        .completed(
-                            message: ConversationItemAddedEvent(
-                                conversationID: conversationID,
-                                messageID: uuidProvider(),
-                                seq: seq,
-                                role: .assistant,
-                                text: text,
-                                attachmentIDs: [],
-                                createdAt: now,
-                                updatedAt: now,
-                                isDeleted: false
-                            ),
-                            completion: ConversationResponseCompletedEvent(
-                                conversationID: conversationID,
-                                responseID: responseID,
-                                updatedAt: now
-                            )
-                        )
-                    )
-                    continuation.finish()
-                } catch {
-                    if error is CancellationError {
-                        continuation.yield(
-                            .cancelled(
-                                ConversationResponseCancelledEvent(
-                                    conversationID: conversationID,
-                                    responseID: responseID,
-                                    updatedAt: now
-                                )
-                            )
-                        )
-                    } else {
-                        let payload = makeAppleInferenceErrorPayload(
-                            for: error,
-                            fallbackDetails: [
-                                "providerKind": snapshot.kind.rawValue,
-                                "connectionType": snapshot.connectionType.rawValue
-                            ]
-                        )
-                        continuation.yield(
-                            .failed(
-                                ConversationResponseFailedEvent(
-                                    conversationID: conversationID,
-                                    responseID: responseID,
-                                    error: payload,
-                                    updatedAt: now
-                                )
-                            )
-                        )
-                    }
-                    continuation.finish()
-                }
-            }
-            continuation.onTermination = { _ in task.cancel() }
-        }
-    }
-
+private extension AppleFoundationLlmCapability {
     static func getConversationSession(
         runtimeStore: ConversationRuntimeStore,
         conversationID: UUID
     ) async -> LanguageModelSession? {
-        await getConversationSessionBox(
-            runtimeStore: runtimeStore,
-            conversationID: conversationID
-        )?.session
-    }
-
-    static func getConversationSessionBox(
-        runtimeStore: ConversationRuntimeStore,
-        conversationID: UUID
-    ) async -> AppleStatefulSessionBox? {
-        await runtimeStore.conversationSession(for: conversationID) as? AppleStatefulSessionBox
+        if let cached = await runtimeStore.conversationSession(for: conversationID) as? AppleStatefulSessionBox {
+            return cached.session
+        }
+        return nil
     }
 
 }
 
 @available(iOS 26, macOS 26, *)
-extension AppleFoundationLlmCapability {
+private extension AppleFoundationLlmCapability {
     func extractContext(
         from session: LanguageModelSession,
         dropLastUser: Bool
@@ -789,62 +657,6 @@ extension AppleFoundationLlmCapability {
         }
     }
 
-    nonisolated func appleInferenceErrorPayload(
-        for error: Error,
-        fallbackDetails: [String: String]
-    ) -> RealtimeErrorPayload {
-        if let appError = error as? AppError {
-            var details = fallbackDetails
-            details["app_error_code"] = appError.code.stableCode
-            if let context = appError.context {
-                details["app_error_context"] = context.rawValue
-            }
-            if let appErrorDetails = appError.details {
-                for entry in appErrorDetails.entries {
-                    details[entry.key] = entry.value
-                }
-            }
-
-            return RealtimeErrorPayload(
-                message: appError.userFacingMessage,
-                details: details
-            )
-        }
-
-        if isContextWindowExceeded(error) {
-            let appError = AppError.from(LlmOverflowError.contextWindowExceeded)
-            return RealtimeErrorPayload(
-                message: appError.userFacingMessage,
-                details: fallbackDetails.merging(
-                    [
-                        "error_type": ConversationErrorType(from: LlmOverflowError.contextWindowExceeded).rawValue,
-                        "app_error_code": appError.code.stableCode
-                    ],
-                    uniquingKeysWith: { _, new in new }
-                )
-            )
-        }
-
-        if let generationError = generationError(from: error) {
-            let appError = AppError.from(generationError)
-            return RealtimeErrorPayload(
-                message: generationErrorMessage(for: error) ?? appError.userFacingMessage,
-                details: fallbackDetails.merging(
-                    [
-                        "error_type": ConversationErrorType(from: generationError).rawValue,
-                        "app_error_code": appError.code.stableCode
-                    ],
-                    uniquingKeysWith: { _, new in new }
-                )
-            )
-        }
-
-        return LlmCapabilityAppErrorMapper.realtimePayload(
-            for: error,
-            fallbackDetails: fallbackDetails
-        )
-    }
-
     func validateAvailability() throws {
         let model = SystemLanguageModel.default
         switch model.availability {
@@ -863,111 +675,40 @@ extension AppleFoundationLlmCapability {
 
     func makeTranscript(
         instructions: [String],
-        history: [PromptChunk],
-        tools: [ToolDefinitionDTO]
+        history: [PromptChunk]
     ) -> Transcript? {
-        let systemPrompts = instructions.map { PromptChunk(role: .system, content: $0) }
-        return AppleTranscriptUtils().transcript(
-            systemPrompts: systemPrompts,
-            history: history,
-            dropLastHistoryEntry: false,
-            tools: tools
+        let instructionEntries: [[String: Any]] = instructions.map { text in
+            [
+                "role": "instructions",
+                "id": UUID().uuidString,
+                "contents": [
+                    [
+                        "id": UUID().uuidString,
+                        "type": "text",
+                        "text": text
+                    ]
+                ]
+            ]
+        }
+        let historyEntries = AppleTranscriptUtils().makeHistoryEntries(
+            from: history,
+            dropLast: false
         )
-    }
-
-    func makeNativeTools(
-        from tools: [ToolDefinitionDTO],
-        excludingClientTools clientTools: [ToolDefinitionDTO] = []
-    ) throws -> [any Tool] {
-        let excludedNames = Set(clientTools.filter(\.enabled).map(\.name))
-        let hostLocalTools = excludedNames.isEmpty
-            ? tools
-            : tools.filter { excludedNames.contains($0.name) == false }
-        return try appleToolAdapterFactory.makeTools(from: hostLocalTools)
-    }
-
-    func nextSequence(for conversationID: UUID) -> Int {
-        let next = conversationSequences[conversationID, default: 0] + 1
-        conversationSequences[conversationID] = next
-        return next
-    }
-
-    internal func yield(
-        continuation: AsyncStream<InferenceEvent>.Continuation,
-        request: LlmInferenceRequest,
-        event: LlmResponseEventStreamBuilder.ProviderStepResult
-    ) {
-        let now = dateProvider()
-        switch event {
-        case let .textDelta(text):
-            continuation.yield(
-                .textDelta(
-                    InferenceTextDeltaEvent(
-                        conversationID: request.conversationID,
-                        responseID: request.responseID,
-                        text: text,
-                        updatedAt: now
-                    )
-                )
-            )
-        case let .toolCall(payload):
-            continuation.yield(
-                .toolCall(
-                    InferenceToolCallEvent(
-                        conversationID: request.conversationID,
-                        responseID: request.responseID,
-                        toolCallID: payload.toolCallID,
-                        providerToolCallID: payload.providerToolCallID,
-                        toolName: payload.toolName,
-                        arguments: payload.arguments,
-                        phase: payload.phase,
-                        detail: payload.detail,
-                        updatedAt: now
-                    )
-                )
-            )
-        case let .completed(payload):
-            continuation.yield(
-                .completed(
-                    message: ConversationItemAddedEvent(
-                        conversationID: request.conversationID,
-                        messageID: uuidProvider(),
-                        seq: nextSequence(for: request.conversationID),
-                        role: .assistant,
-                        text: payload.text,
-                        attachmentIDs: payload.attachmentIDs,
-                        createdAt: now,
-                        updatedAt: now,
-                        isDeleted: false
-                    ),
-                    completion: ConversationResponseCompletedEvent(
-                        conversationID: request.conversationID,
-                        responseID: request.responseID,
-                        updatedAt: now
-                    )
-                )
-            )
-        case let .failed(payload):
-            continuation.yield(
-                .failed(
-                    ConversationResponseFailedEvent(
-                        conversationID: request.conversationID,
-                        responseID: request.responseID,
-                        error: payload,
-                        updatedAt: now
-                    )
-                )
-            )
-        case .cancelled:
-            continuation.yield(
-                .cancelled(
-                    ConversationResponseCancelledEvent(
-                        conversationID: request.conversationID,
-                        responseID: request.responseID,
-                        updatedAt: now
-                    )
-                )
-            )
+        let json: [String: Any] = [
+            "version": 1,
+            "type": "FoundationModels.Transcript",
+            "transcript": [
+                "entries": instructionEntries + historyEntries
+            ]
+        ]
+        guard JSONSerialization.isValidJSONObject(json) else {
+            return nil
+        }
+        do {
+            let data = try JSONSerialization.data(withJSONObject: json)
+            return try JSONDecoder().decode(Transcript.self, from: data)
+        } catch {
+            return nil
         }
     }
 }

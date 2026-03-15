@@ -2,39 +2,20 @@ import Foundation
 
 struct OllamaPromptBuilder: LlmPromptBuilder {
     struct Message: Codable, Equatable, Sendable {
-        struct ToolCall: Codable, Equatable, Sendable {
-            struct Function: Codable, Equatable, Sendable {
-                let name: String
-                let arguments: JSONValue
-            }
-
-            let function: Function
-        }
-
         enum Role: String, Codable, Sendable {
             case system
             case user
             case assistant
-            case tool
         }
 
         let role: Role
         let content: String
         let images: [String]?
-        let toolCalls: [ToolCall]?
 
-        enum CodingKeys: String, CodingKey {
-            case role
-            case content
-            case images
-            case toolCalls = "tool_calls"
-        }
-
-        init(role: Role, content: String, images: [String]? = nil, toolCalls: [ToolCall]? = nil) {
+        init(role: Role, content: String, images: [String]? = nil) {
             self.role = role
             self.content = content
             self.images = images
-            self.toolCalls = toolCalls
         }
 
         init?(chunk: PromptChunk) {
@@ -51,7 +32,6 @@ struct OllamaPromptBuilder: LlmPromptBuilder {
             }
             self.content = trimmed
             self.images = nil
-            self.toolCalls = nil
         }
 
         init?(snapshot: MessageSnapshot, content: String) {
@@ -63,7 +43,6 @@ struct OllamaPromptBuilder: LlmPromptBuilder {
             }
             self.content = content
             self.images = nil
-            self.toolCalls = nil
         }
     }
 

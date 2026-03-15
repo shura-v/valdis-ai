@@ -20,27 +20,14 @@ struct TTSSelectionFeature {
             guard let selectedVoiceID,
                   let selectedVoice = voices.first(where: { $0.id == selectedVoiceID })
             else { return nil }
-            guard AppLanguage.matchesAppleTTSVoiceLanguage(
-                settingsLanguageCode: languageCode,
-                voiceLanguage: selectedVoice.language
-            ) == false else {
-                return nil
-            }
-            let voiceLanguage = AppLanguage.normalizedSettingsLanguageIdentifier(selectedVoice.language)
-                .map { AppLanguage.displayName(for: $0) }
-                ?? AppLanguage.appleTTSDisambiguationLabel(for: selectedVoice.language)
-            return """
-            Voice language \(voiceLanguage) does not match \(AppLanguage.displayName(for: languageCode))
-            """
+            let targetBase = Self.baseLanguageCode(languageCode)
+            let voiceBase = Self.baseLanguageCode(selectedVoice.language)
+            guard targetBase != voiceBase else { return nil }
+            return "Voice language \(selectedVoice.language) does not match \(languageCode)"
         }
         var unsupportedLanguageError: String? {
             guard let languageCode else { return nil }
-            let hasMatch = voices.contains {
-                AppLanguage.matchesAppleTTSVoiceLanguage(
-                    settingsLanguageCode: languageCode,
-                    voiceLanguage: $0.language
-                )
-            }
+            let hasMatch = voices.contains { State.baseLanguageCode($0.language) == State.baseLanguageCode(languageCode) }
             return hasMatch ? nil : "Language \"\(languageCode)\" has no installed voices."
         }
 
@@ -48,12 +35,7 @@ struct TTSSelectionFeature {
             guard let language = languageCode?.nonEmpty else {
                 return voices
             }
-            var filtered = voices.filter {
-                AppLanguage.matchesAppleTTSVoiceLanguage(
-                    settingsLanguageCode: language,
-                    voiceLanguage: $0.language
-                )
-            }
+            var filtered = voices.filter { State.baseLanguageCode($0.language) == State.baseLanguageCode(language) }
             if let selectedVoiceID,
                let selectedVoice = voices.first(where: { $0.id == selectedVoiceID }),
                filtered.contains(where: { $0.id == selectedVoiceID }) == false {
@@ -73,6 +55,16 @@ struct TTSSelectionFeature {
             } else {
                 selectedVoiceID = snapshot?.resourceID.nonEmpty
             }
+        }
+
+        static func baseLanguageCode(_ code: String) -> String {
+            let lower = code.lowercased()
+            if let dash = lower.firstIndex(of: "-") { return String(lower[..<dash]) }
+            return lower
+        }
+
+        func localizedName(for languageCode: String) -> String {
+            Locale.current.localizedString(forLanguageCode: languageCode) ?? languageCode
         }
 
         // Sorting and normalization now happens inside the capability.

@@ -2,10 +2,8 @@ import Foundation
 
 enum AppErrorCode: Equatable, Sendable {
     case network(Network)
-    case location(Location)
     case realtime(Realtime)
     case auth(Auth)
-    case inference(Inference)
     case provider(Provider)
     case attachment(Attachment)
     case unknown
@@ -17,39 +15,18 @@ enum AppErrorCode: Equatable, Sendable {
         case tlsFailure
     }
 
-    enum Location: String, Sendable {
-        case permissionDenied = "permission_denied"
-        case unavailable
-        case networkUnavailable = "network_unavailable"
-    }
-
     enum Realtime: String, Sendable {
         case socketNotConnected
         case handshakeBadResponse
         case connectionRefused
-        case unsupportedEvent
-        case protocolMismatch
-        case invalidEnvelope
-        case invalidPayload
     }
 
     enum Auth: String, Sendable {
         case unauthorized
     }
 
-    enum Inference: String, Sendable {
-        case toolLoopRequired = "tool_loop_required"
-        case toolExecutionUnavailable = "tool_execution_unavailable"
-        case toolExecutionNotReady = "tool_execution_not_ready"
-        case toolExecutionInvalidInput = "tool_execution_invalid_input"
-        case toolExecutionTimedOut = "tool_execution_timed_out"
-        case streamEndedEarly = "stream_ended_early"
-    }
-
     enum Provider: String, Sendable {
-        case unavailable
         case misconfigured
-        case credentialUnavailable = "credential_unavailable"
     }
 
     enum Attachment: String, Sendable {
@@ -86,18 +63,12 @@ extension AppErrorCode {
         case "network":
             guard let code = Network(rawValue: rawCode) else { return nil }
             self = .network(code)
-        case "location":
-            guard let code = Location(rawValue: rawCode) else { return nil }
-            self = .location(code)
         case "realtime":
             guard let code = Realtime(rawValue: rawCode) else { return nil }
             self = .realtime(code)
         case "auth":
             guard let code = Auth(rawValue: rawCode) else { return nil }
             self = .auth(code)
-        case "inference":
-            guard let code = Inference(rawValue: rawCode) else { return nil }
-            self = .inference(code)
         case "provider":
             guard let code = Provider(rawValue: rawCode) else { return nil }
             self = .provider(code)
@@ -113,14 +84,10 @@ extension AppErrorCode {
         switch self {
         case .network(let code):
             return "network.\(code.rawValue)"
-        case .location(let code):
-            return "location.\(code.rawValue)"
         case .realtime(let code):
             return "realtime.\(code.rawValue)"
         case .auth(let code):
             return "auth.\(code.rawValue)"
-        case .inference(let code):
-            return "inference.\(code.rawValue)"
         case .provider(let code):
             return "provider.\(code.rawValue)"
         case .attachment(let code):
@@ -140,46 +107,16 @@ extension AppErrorCode {
             return "Connection was lost."
         case .network(.tlsFailure):
             return "Secure connection failed."
-        case .location(.permissionDenied):
-            return "Location access is denied."
-        case .location(.unavailable):
-            return "Current location is unavailable."
-        case .location(.networkUnavailable):
-            return "Location services couldn't reach the network."
         case .realtime(.socketNotConnected):
             return "Can't connect to the server."
         case .realtime(.handshakeBadResponse):
             return "Received an invalid response."
         case .realtime(.connectionRefused):
             return "Server refused the connection."
-        case .realtime(.unsupportedEvent):
-            return "This realtime event is no longer supported."
-        case .realtime(.protocolMismatch):
-            return "Client and server data did not match."
-        case .realtime(.invalidEnvelope):
-            return "Received an invalid realtime message."
-        case .realtime(.invalidPayload):
-            return "Failed to encode a realtime message."
-        case .provider(.unavailable):
-            return "No provider is selected."
         case .auth(.unauthorized):
             return "You're not authorized."
-        case .inference(.toolLoopRequired):
-            return "This response requires a tool loop."
-        case .inference(.toolExecutionUnavailable):
-            return "Tool execution is unavailable."
-        case .inference(.toolExecutionNotReady):
-            return "This tool isn't available yet."
-        case .inference(.toolExecutionInvalidInput):
-            return "Tool input is invalid."
-        case .inference(.toolExecutionTimedOut):
-            return "Tool execution timed out."
-        case .inference(.streamEndedEarly):
-            return "Inference ended unexpectedly."
         case .provider(.misconfigured):
             return "Provider configuration is invalid."
-        case .provider(.credentialUnavailable):
-            return "Saved credentials couldn't be read."
         case .attachment(.maxCountExceeded):
             return "We currently support only 10 attachments."
         case .attachment(.galleryItemsSkipped):
@@ -209,46 +146,12 @@ extension AppErrorCode {
         switch self {
         case .network:
             return "Check your connection and try again."
-        case .location(.permissionDenied):
-            return "Allow location access and try again."
-        case .location(.unavailable):
-            return "Check location services and try again."
-        case .location(.networkUnavailable):
-            return "Check your connection and try again."
         case .realtime:
-            switch self {
-            case .realtime(.unsupportedEvent):
-                return "Update the Mac app and client app to the latest version, then try again."
-            case .realtime(.protocolMismatch):
-                return "Update the Mac app and client app to the latest version, then try again."
-            case .realtime(.invalidEnvelope), .realtime(.invalidPayload):
-                return "Update the Mac app and client app to the latest version, then try again."
-            default:
-                return "Make sure your Mac is online, Valdis is running, and your server password matches, then retry."
-            }
+            return "Make sure your Mac is online, Valdis is running, and your server password matches, then retry."
         case .auth:
             return "Check your credentials and try again."
-        case .inference(.toolLoopRequired):
-            return "Disable tools for this request or finish the tool loop implementation and try again."
-        case .inference(.toolExecutionUnavailable):
-            return "Configure a tool executor or disable tools for this request and try again."
-        case .inference(.toolExecutionNotReady):
-            return "Try again without this tool for now."
-        case .inference(.toolExecutionInvalidInput):
-            return "Review the tool arguments and try again."
-        case .inference(.toolExecutionTimedOut):
-            return "Try again."
-        case .inference(.streamEndedEarly):
-            return "Try the request again."
         case .provider:
-            switch self {
-            case .provider(.unavailable):
-                return "Choose a provider and try again."
-            case .provider(.credentialUnavailable):
-                return "Re-enter your API key and try again."
-            default:
-                return "Review your provider settings and try again."
-            }
+            return "Review your provider settings and try again."
         case .attachment(.maxCountExceeded):
             return "Remove one or more attachments to add another."
         case .attachment(.galleryItemsSkipped), .attachment(.noValidGalleryItems):

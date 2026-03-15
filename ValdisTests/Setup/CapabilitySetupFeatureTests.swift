@@ -326,36 +326,6 @@ final class CapabilitySetupFeatureTests: XCTestCase {
         XCTAssertEqual(languageUpdates.value, ["es"])
     }
 
-    @MainActor
-    func testLoadLanguagesCollapsesChineseVariantsIntoGenericChinese() async throws {
-        let store = TestStore(
-            initialState: CapabilitySetupFeature.State(capability: .llm)
-        ) {
-            CapabilitySetupFeature()
-        }
-
-        store.dependencies.appleTTSVoices = .init(
-            invalidateVoiceCache: {},
-            loadVoices: { _ in
-                [
-                    TTSVoice(id: "cn", name: "Tingting", language: "zh-CN"),
-                    TTSVoice(id: "tw", name: "Mei-Jia", language: "zh-TW"),
-                    TTSVoice(id: "en", name: "Samantha", language: "en-US")
-                ]
-            }
-        )
-
-        await store.send(.loadLanguages) {
-            $0.isLoadingLanguages = true
-        }
-
-        await store.receive(.languagesResponse(.loaded(["en", "zh"]))) {
-            $0.isLoadingLanguages = false
-            $0.availableLanguages = ["en", "zh"]
-            $0.selectedLanguageCode = "en"
-        }
-    }
-
 }
 
 private final class StorageDependencySpy: @unchecked Sendable {

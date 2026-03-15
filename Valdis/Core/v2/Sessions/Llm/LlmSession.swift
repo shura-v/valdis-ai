@@ -55,27 +55,12 @@ actor LlmSession {
         try await capability.listModels(request)
     }
 
-    func createResponseEvents(_ request: LlmInferenceRequest) async throws -> AsyncStream<InferenceEvent> {
-        try await capability.createResponseEvents(request)
+    func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
+        try await capability.createResponse(request)
     }
 
-    func continueResponseEventsAfterToolResults(
-        request: LlmInferenceRequest,
-        promptEnvelope: PromptEnvelope,
-        rounds: [ToolExecutionRound]
-    ) async throws -> AsyncStream<InferenceEvent> {
-        guard let continuing = capability as? any ToolLoopContinuingLlmCapability else {
-            throw ProviderError.operationFailed("Capability does not support tool loop continuation")
-        }
-        return try await continuing.continueResponseEventsAfterToolResults(
-            request: request,
-            promptEnvelope: promptEnvelope,
-            rounds: rounds
-        )
-    }
-
-    func resumeResponseEvents(_ request: LlmResponseResumeRequest) async throws -> AsyncStream<InferenceEvent> {
-        try await capability.resumeResponseEvents(request)
+    func resumeResponse(_ request: LlmResponseResumeRequest) async throws -> LlmResponseResult {
+        try await capability.resumeResponse(request)
     }
 
     func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {
@@ -106,9 +91,7 @@ actor LlmSession {
     func ensureStatefulSession(
         conversationID: UUID,
         instructions: [String],
-        history: [PromptChunk],
-        tools: [ToolDefinitionDTO],
-        clientTools: [ToolDefinitionDTO]
+        history: [PromptChunk]
     ) async throws {
         guard let stateful = capability as? any StatefulLlmCapability else {
             throw ProviderError.operationFailed("Capability is not stateful")
@@ -116,43 +99,24 @@ actor LlmSession {
         try await stateful.ensureSession(
             conversationID: conversationID,
             instructions: instructions,
-            history: history,
-            tools: tools,
-            clientTools: clientTools
+            history: history
         )
     }
 
-    func sendStatefulTurnEvents(
+    func sendStatefulTurn(
         conversationID: UUID,
         responseID: UUID,
         userText: String,
         params: LLMParams?
-    ) async throws -> AsyncStream<InferenceEvent> {
+    ) async throws -> LlmResponseResult {
         guard let stateful = capability as? any StatefulLlmCapability else {
             throw ProviderError.operationFailed("Capability is not stateful")
         }
-        return try await stateful.sendTurnEvents(
+        return try await stateful.sendTurn(
             conversationID: conversationID,
             responseID: responseID,
             userText: userText,
             params: params
-        )
-    }
-
-    func continueStatefulTurnEventsAfterToolResults(
-        conversationID: UUID,
-        responseID: UUID,
-        params: LLMParams?,
-        rounds: [ToolExecutionRound]
-    ) async throws -> AsyncStream<InferenceEvent> {
-        guard let continuing = capability as? any StatefulToolLoopContinuingLlmCapability else {
-            throw ProviderError.operationFailed("Capability does not support tool loop continuation")
-        }
-        return try await continuing.continueTurnEventsAfterToolResults(
-            conversationID: conversationID,
-            responseID: responseID,
-            params: params,
-            rounds: rounds
         )
     }
 
