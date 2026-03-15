@@ -954,6 +954,116 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
         )
     }
 
+    func testRunEventsFinishesInFlightLocalToolWithNeutralResultAfterConversationSkip() async throws {
+        let conversationID = UUID()
+        let responseID = UUID()
+        let now = Date(timeIntervalSince1970: 10)
+        let toolCallID = UUID()
+        let runtimeStore = ConversationRuntimeStore()
+        let executionState = BlockingToolExecutionState()
+        let capability = ToolLoopTestCapability(
+            conversationID: conversationID,
+            responseID: responseID,
+            toolCallID: toolCallID,
+            now: now,
+            leadingText: "Checking date and time",
+            toolName: CurrentDateTimeTool.name,
+            arguments: .object([:]),
+            finalText: "Done"
+        )
+        let longRunningTool = ToolDefinitionDTO(
+            id: ClientToolRegistry.currentDateTime.id,
+            name: ClientToolRegistry.currentDateTime.name,
+            display_name: ClientToolRegistry.currentDateTime.displayName,
+            description: ClientToolRegistry.currentDateTime.description,
+            input_schema: ClientToolRegistry.currentDateTime.inputSchema,
+            enabled: true,
+            execution_policy: ToolExecutionPolicyDTO(timeout_seconds: 30),
+            system_instruction: ClientToolRegistry.currentDateTime.systemInstruction(
+                context: ToolSystemInstructionContext(systemLanguageIdentifier: "en")
+            )
+        )
+        let runner = makeRunner(
+            inferenceSessions: ToolLoopInferenceSessions(capability: capability).client(),
+            runtimeStore: runtimeStore,
+            toolExecutor: ToolExecutorClient(
+                execute: { request in
+                    XCTAssertEqual(request.toolCallID, toolCallID)
+                    await executionState.markStarted()
+                    do {
+                        return try await withTaskCancellationHandler {
+                            try await Task.sleep(for: .seconds(30))
+                            XCTFail("In-flight local tool should have been cancelled after skip")
+                            return ToolExecutionOutcome.success(
+                                ToolExecutionResult(
+                                    toolCallID: request.toolCallID,
+                                    toolName: request.toolName,
+                                    output: .string("unexpected")
+                                )
+                            )
+                        } onCancel: {
+                            Task {
+                                await executionState.markCancelled()
+                            }
+                        }
+                    } catch is CancellationError {
+                        throw CancellationError()
+                    }
+                }
+            )
+        )
+
+        let events = try await runner.runEvents(
+            makeRequest(
+                conversationID: conversationID,
+                responseID: responseID,
+                tools: [longRunningTool]
+            )
+        )
+
+        let task = Task { await collectInferenceEvents(events) }
+        await executionState.waitStarted()
+        _ = await runtimeStore.requestToolSkip(
+            conversationId: conversationID,
+            responseID: responseID
+        )
+        await executionState.waitCancelled()
+
+        let collected = await task.value
+        XCTAssertEqual(
+            try XCTUnwrap(collected.last),
+            InferenceEvent.completed(
+                message: ConversationItemAddedEvent(
+                    conversationID: conversationID,
+                    messageID: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!,
+                    seq: 1,
+                    role: .assistant,
+                    text: "Checking date and timeDone",
+                    createdAt: now,
+                    updatedAt: now
+                ),
+                completion: ConversationResponseCompletedEvent(
+                    conversationID: conversationID,
+                    responseID: responseID,
+                    updatedAt: now
+                )
+            )
+        )
+
+        let continuedRounds = await capability.continuedRounds
+        XCTAssertEqual(continuedRounds.count, 1)
+        XCTAssertEqual(
+            continuedRounds.first?.toolResults,
+            [
+                ToolExecutionResult(
+                    toolCallID: toolCallID,
+                    toolName: CurrentDateTimeTool.name,
+                    output: .string("")
+                )
+            ]
+        )
+    }
+
     func testRunEventsExecutesCurrentDateTimeToolEndToEnd() async throws {
         let conversationID = UUID()
         let responseID = UUID()
@@ -1427,6 +1537,39 @@ private actor ClientToolExecutionBrokerRelay {
 
     func broker() -> ClientToolExecutionBroker? {
         value
+    }
+}
+
+private actor BlockingToolExecutionState {
+    private var started = false
+    private var cancelled = false
+
+    func markStarted() {
+        started = true
+    }
+
+    func markCancelled() {
+        cancelled = true
+    }
+
+    func waitStarted(timeout seconds: Double = 1) async {
+        let deadline = Date().addingTimeInterval(seconds)
+        while Date() < deadline {
+            if started {
+                return
+            }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+    }
+
+    func waitCancelled(timeout seconds: Double = 1) async {
+        let deadline = Date().addingTimeInterval(seconds)
+        while Date() < deadline {
+            if cancelled {
+                return
+            }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
     }
 }
 
