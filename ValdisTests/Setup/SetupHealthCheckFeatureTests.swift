@@ -467,7 +467,13 @@ final class SetupHealthCheckFeatureTests: XCTestCase {
         )
 
         await aggregator.start()
-        let snapshot = await aggregator.currentSnapshot()
+        let snapshot = await waitForSnapshot(
+            from: aggregator,
+            where: { snapshot in
+                snapshot.channels[.llm]?.resource
+                    == .languageMismatch("FR is not supported for this model")
+            }
+        )
 
         XCTAssertEqual(
             snapshot.channels[.llm]?.resource,
@@ -602,6 +608,26 @@ private func waitForCurrentCalls(
         if clock.now >= deadline {
             XCTFail("Timed out waiting for capability current() calls")
             return
+        }
+        await Task.yield()
+    }
+}
+
+private func waitForSnapshot(
+    from aggregator: SetupAggregator,
+    timeoutNanoseconds: UInt64 = 1_000_000_000,
+    where predicate: @Sendable (SetupAggregator.Snapshot) -> Bool
+) async -> SetupAggregator.Snapshot {
+    let clock = ContinuousClock()
+    let deadline = clock.now + .nanoseconds(Int64(timeoutNanoseconds))
+    while true {
+        let snapshot = await aggregator.currentSnapshot()
+        if predicate(snapshot) {
+            return snapshot
+        }
+        if clock.now >= deadline {
+            XCTFail("Timed out waiting for setup aggregator snapshot")
+            return snapshot
         }
         await Task.yield()
     }

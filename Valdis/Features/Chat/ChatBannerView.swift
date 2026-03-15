@@ -110,11 +110,17 @@ extension ChatBannerContent {
         isRecording: Bool,
         isAssistantSpeaking: Bool,
         conversationState: ConversationState?,
+        conversationErrorMessage: String? = nil,
+        conversationAppErrorCode: AppErrorCode? = nil,
         onDismissError: (() -> Void)?
     ) -> ChatBannerContent? {
         switch conversationState {
         case .streaming, .error:
-            return conversationStateStatus(conversationState)
+            return conversationStateStatus(
+                conversationState,
+                conversationErrorMessage,
+                conversationAppErrorCode
+            )
         default:
             break
         }
@@ -169,8 +175,8 @@ extension ChatBannerContent {
         return nil
     }
 
-    private static var conversationStateStatus: (ConversationState?) -> ChatBannerContent? {
-        { conversationState in
+    private static var conversationStateStatus: (ConversationState?, String?, AppErrorCode?) -> ChatBannerContent? {
+        { conversationState, conversationErrorMessage, conversationAppErrorCode in
             guard let conversationState else { return nil }
             switch conversationState {
             case .idle:
@@ -182,35 +188,17 @@ extension ChatBannerContent {
                     isError: false,
                     onDismiss: nil
                 )
-            case .error(let error):
-                let text: String = {
-                    switch error {
-                    case .unfinishedResponse:
-                        return "Unfinished response"
-                    case .cancelled:
-                        return "Response was cancelled"
-                    case .unsupportedLanguage:
-                        return "Unsupported language."
-                    case .capabilityUnavailable:
-                        return "Capability unavailable."
-                    case .guardrailViolation:
-                        return "Response blocked by guardrails."
-                    case .rateLimited:
-                        return "Too many requests. Try again."
-                    case .concurrentRequests:
-                        return "Another request is in progress."
-                    case .assetsUnavailable:
-                        return "Required assets are unavailable."
-                    case .decodingFailure:
-                        return "Failed to decode response."
-                    case .refusal:
-                        return "The model refused to answer."
-                    case .unsupportedGuide:
-                        return "Unsupported guide."
-                    case .failed:
-                        return "Something went wrong."
-                    }
-                }()
+            case .error:
+                let trimmedConversationErrorMessage =
+                    conversationErrorMessage?.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty
+                let text: String
+                if let conversationAppErrorCode, conversationAppErrorCode != .unknown {
+                    text = conversationAppErrorCode.summary
+                } else {
+                    text = trimmedConversationErrorMessage
+                        ?? conversationAppErrorCode?.summary
+                        ?? "Something went wrong."
+                }
                 return .init(
                     message: text,
                     style: .status(color: .red),
@@ -240,6 +228,8 @@ extension ChatBannerContent {
             isRecording: isRecording,
             isAssistantSpeaking: isAssistantSpeaking,
             conversationState: nil,
+            conversationErrorMessage: nil,
+            conversationAppErrorCode: nil,
             onDismissError: onDismissError
         )
     }
@@ -253,6 +243,8 @@ extension ChatBannerContent {
         isRecording: Bool,
         isAssistantSpeaking: Bool,
         conversationState: ConversationState?,
+        conversationErrorMessage: String? = nil,
+        conversationAppErrorCode: AppErrorCode? = nil,
         onDismissError: (() -> Void)?
     ) -> ChatBannerContent? {
         statusBannerContent(
@@ -264,6 +256,8 @@ extension ChatBannerContent {
             isRecording: isRecording,
             isAssistantSpeaking: isAssistantSpeaking,
             conversationState: conversationState,
+            conversationErrorMessage: conversationErrorMessage,
+            conversationAppErrorCode: conversationAppErrorCode,
             onDismissError: onDismissError
         )
     }

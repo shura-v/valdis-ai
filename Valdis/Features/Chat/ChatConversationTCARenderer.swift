@@ -63,6 +63,7 @@ struct ChatConversationTCARenderer: View {
 
     var body: some View {
         let conversationState = conversation.first?.state ?? .idle
+        let conversationAppErrorCode = conversation.first?.lastAppErrorCode
         let storedErrorMessage = conversation.first?.lastErrorMessage
         let resolvedErrorMessage: String? = {
             if let message = errorMessage, message.isEmpty == false {
@@ -136,6 +137,7 @@ struct ChatConversationTCARenderer: View {
             messageAttachmentPreviewItemsByMessageID: messageAttachmentPreviewItemsByMessageID,
             bannerMessage: bannerMessage,
             errorMessage: resolvedErrorMessage,
+            conversationAppErrorCode: conversationAppErrorCode,
             conversationState: conversationState,
             isAwaitingResponse: isAwaitingResponse,
             isSessionConnected: isSessionConnected,

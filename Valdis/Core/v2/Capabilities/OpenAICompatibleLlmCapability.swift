@@ -147,13 +147,16 @@ extension OpenAICompatibleLlmCapability {
             errorDetails: errorDetails,
             logger: logger
         )
-        let builder = LlmResponseEventStreamBuilder(
+                let builder = LlmResponseEventStreamBuilder(
             dateProvider: dateProvider,
             uuidProvider: uuidProvider,
             nextSequence: nextSequence,
             providerStepProvider: { _, _ in providerEvents },
             errorPayloadProvider: { error in
-                LlmCapabilityAppErrorMapper.realtimePayload(for: error, fallbackDetails: errorDetails)
+                RealtimeErrorPayload.from(
+                    appError: AppError.from(error),
+                    fallbackDetails: errorDetails
+                )
             }
         )
         return builder.streamResponseEvents(request: request, promptEnvelope: promptEnvelope)
@@ -169,7 +172,7 @@ extension OpenAICompatibleLlmCapability {
     func performCreateResponseEvents(_ request: LlmInferenceRequest) async throws -> AsyncStream<InferenceEvent> {
         try Task.checkCancellation()
         guard let promptEnvelope = request.promptEnvelope else {
-            throw ProviderError.operationFailed("Prompt envelope missing")
+            throw AppError.llmOperationFailed("Prompt envelope missing")
         }
         let supportSnapshot = modelSupportCache[request.modelID] ?? .unknown
         let imageAttachmentCount = request.history.reduce(0) { partialResult, message in
@@ -220,7 +223,10 @@ extension OpenAICompatibleLlmCapability {
             )
         }
         let streamErrorPayloadProvider: LlmResponseEventStreamBuilder.ErrorPayloadProvider = { error in
-            LlmCapabilityAppErrorMapper.realtimePayload(for: error, fallbackDetails: errorDetails)
+            RealtimeErrorPayload.from(
+                appError: AppError.from(error),
+                fallbackDetails: errorDetails
+            )
         }
         let stream = AsyncStream<InferenceEvent> { continuation in
             let startSignal = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
@@ -281,7 +287,7 @@ extension OpenAICompatibleLlmCapability {
                     task.cancel()
                     let payload = RealtimeErrorPayload(
                         message: AppError.from(
-                            ProviderError.operationFailed("Response already in flight for \(request.responseID)")
+                            AppError.llmOperationFailed("Response already in flight for \(request.responseID)")
                         ).userFacingMessage,
                         details: [
                             "providerKind": self.snapshot.kind.rawValue,
@@ -350,7 +356,7 @@ extension OpenAICompatibleLlmCapability {
     ) async throws -> ChatResult {
         try Task.checkCancellation()
         guard messages.isEmpty == false else {
-            throw ProviderError.operationFailed("Empty chat payload")
+            throw AppError.llmOperationFailed("Empty chat payload")
         }
 
         let kind = snapshot.params.openAICompatibleKind?.lowercased() ?? ""
@@ -386,7 +392,7 @@ extension OpenAICompatibleLlmCapability {
                     "error": .string(message)
                 ])
             )
-            throw ProviderError.operationFailed(message)
+            throw AppError.llmOperationFailed(message)
         }
 
         if result.choices.first?.finishReason.lowercased() == "error" {
@@ -402,7 +408,7 @@ extension OpenAICompatibleLlmCapability {
                     "error": .string(message)
                 ])
             )
-            throw ProviderError.operationFailed(message)
+            throw AppError.llmOperationFailed(message)
         }
 
         return result
@@ -462,7 +468,7 @@ extension OpenAICompatibleLlmCapability {
         }
 
         guard answer.isEmpty == false else {
-            throw ProviderError.operationFailed("Assistant returned empty content. Try increasing Max Response Tokens in Settings.")
+            throw AppError.llmOperationFailed("Assistant returned empty content. Try increasing Max Response Tokens in Settings.")
         }
 
         return AsyncStream { continuation in
@@ -595,7 +601,7 @@ extension OpenAICompatibleLlmCapability {
     func makeClient() throws -> OpenAI {
         guard let kindRaw = snapshot.params.openAICompatibleKind?.lowercased(),
               kindRaw.isEmpty == false else {
-            throw ProviderError.operationFailed("Missing OpenAI-compatible provider kind")
+            throw AppError.llmOperationFailed("Missing OpenAI-compatible provider kind")
         }
         let baseURL = effectiveBaseURL(for: kindRaw)
         guard let components = URLComponents(string: baseURL), let host = components.host else {
@@ -665,14 +671,14 @@ extension OpenAICompatibleLlmCapability {
         if kind.lowercased() == "lmstudio" {
             return nil
         }
-        throw ProviderError.operationFailed("Missing API key")
+        throw AppError.llmOperationFailed("Missing API key")
     }
 }
 
 extension OpenAICompatibleLlmCapability {
     func requiredToken(for kind: String) throws -> String {
         guard let token = try resolvedToken(for: kind) else {
-            throw ProviderError.operationFailed("Missing API key")
+            throw AppError.llmOperationFailed("Missing API key")
         }
         return token
     }

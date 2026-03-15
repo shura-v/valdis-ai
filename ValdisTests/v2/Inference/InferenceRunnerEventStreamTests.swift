@@ -140,7 +140,7 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
         let conversationID = UUID()
         let responseID = UUID()
         let sessions = EventStreamInferenceSessions(
-            mode: .error(ProviderError.capabilityUnavailable("provider missing"))
+            mode: .error(AppError.llmCapabilityUnavailable("provider missing"))
         )
         let runner = makeRunner(inferenceSessions: sessions.client())
 
@@ -157,15 +157,14 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
                         conversationID: conversationID,
                         responseID: responseID,
                         error: RealtimeErrorPayload(
-                            message: "Provider configuration is invalid. Review your provider settings and try again.",
+                            message: "This runtime is unavailable. Check that the selected runtime is supported and available, then try again.",
                             details: [
-                                "error_type": "capability_unavailable",
-                                "app_error_code": "provider.misconfigured",
+                                "app_error_code": "provider.capability_unavailable",
                                 "provider_error": "capability_unavailable",
                                 "provider_reason": "provider missing",
-                                "underlying_code": "0",
+                                "underlying_code": "1",
                                 "underlying_description": "provider missing",
-                                "underlying_domain": "Valdis.ProviderError"
+                                "underlying_domain": "Valdis.LlmRuntime"
                             ]
                         ),
                         updatedAt: Date(timeIntervalSince1970: 1)
@@ -1765,7 +1764,6 @@ private actor ToolLoopTestCapability: ToolLoopContinuingLlmCapability {
                         error: RealtimeErrorPayload(
                             message: appError.userFacingMessage,
                             details: [
-                                "error_type": ConversationErrorType.failed.rawValue,
                                 "app_error_code": AppErrorCode.inference(.toolLoopRequired).stableCode
                             ]
                         ),
@@ -1944,7 +1942,6 @@ private actor MultiRoundToolLoopTestCapability: ToolLoopContinuingLlmCapability 
                         error: RealtimeErrorPayload(
                             message: "tool loop required",
                             details: [
-                                "error_type": ConversationErrorType.failed.rawValue,
                                 "app_error_code": AppErrorCode.inference(.toolLoopRequired).stableCode
                             ]
                         ),

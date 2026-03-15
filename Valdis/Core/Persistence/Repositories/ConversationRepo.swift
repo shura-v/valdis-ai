@@ -56,6 +56,7 @@ actor ConversationRepo: Sendable {
             existing.createdAt = value.createdAt
             existing.lastActivityAt = value.lastActivityAt
             existing.lastErrorMessage = value.lastErrorMessage
+            existing.lastAppErrorCodeRaw = value.lastAppErrorCode?.stableCode ?? ""
             existing.state = value.state
             existing.isSoftDeleted = value.isDeleted
             try modelContext.save()
@@ -66,6 +67,7 @@ actor ConversationRepo: Sendable {
                 createdAt: value.createdAt,
                 lastActivityAt: value.lastActivityAt,
                 lastErrorMessage: value.lastErrorMessage,
+                lastAppErrorCode: value.lastAppErrorCode,
                 state: value.state,
                 isSoftDeleted: value.isDeleted
             )
@@ -202,7 +204,8 @@ actor ConversationRepo: Sendable {
     func updateState(
         conversationId: UUID,
         state: ConversationState,
-        lastErrorMessage: String? = nil
+        lastErrorMessage: String? = nil,
+        lastAppErrorCode: AppErrorCode? = nil
     ) async throws {
         let fetch = FetchDescriptor<Conversation>(
             predicate: #Predicate { $0.id == conversationId && $0.isSoftDeleted == false }
@@ -211,11 +214,13 @@ actor ConversationRepo: Sendable {
             existing.state = state
             switch state {
             case .error:
+                existing.lastAppErrorCodeRaw = lastAppErrorCode?.stableCode ?? ""
                 if let message = lastErrorMessage?.trimmingCharacters(in: .whitespacesAndNewlines) {
                     existing.lastErrorMessage = message
                 }
             case .idle, .streaming:
                 existing.lastErrorMessage = ""
+                existing.lastAppErrorCodeRaw = ""
             }
             try modelContext.save()
         }
@@ -232,8 +237,9 @@ actor ConversationRepo: Sendable {
         let conversations = try modelContext.fetch(fetch)
         guard conversations.isEmpty == false else { return }
         for conversation in conversations {
-            conversation.state = .error(.unfinishedResponse)
+            conversation.state = .error
             conversation.lastErrorMessage = ""
+            conversation.lastAppErrorCodeRaw = AppErrorCode.inference(.streamEndedEarly).stableCode
         }
         try modelContext.save()
     }
@@ -279,6 +285,11 @@ actor ConversationRepo: Sendable {
                 existing.lastErrorMessage = dto.last_error_message
                 didChange = true
             }
+            let dtoAppErrorCodeRaw = dto.last_app_error_code ?? ""
+            if existing.lastAppErrorCodeRaw != dtoAppErrorCodeRaw {
+                existing.lastAppErrorCodeRaw = dtoAppErrorCodeRaw
+                didChange = true
+            }
             if existing.state != dto.state {
                 existing.state = dto.state
                 didChange = true
@@ -296,6 +307,7 @@ actor ConversationRepo: Sendable {
             createdAt: dto.created_at,
             lastActivityAt: dto.last_activity_at,
             lastErrorMessage: dto.last_error_message,
+            lastAppErrorCode: dto.last_app_error_code.flatMap(AppErrorCode.init(stableCode:)),
             state: dto.state,
             isSoftDeleted: dto.is_deleted
         )

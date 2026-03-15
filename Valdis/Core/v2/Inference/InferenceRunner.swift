@@ -518,26 +518,6 @@ extension InferenceRunner {
     }
 
     func inferenceAppError(from error: Error) -> AppError {
-        if let appError = LlmCapabilityAppErrorMapper.appError(from: error) {
-            return appError
-        }
-
-        if case let .capabilityUnavailable(reason) = error as? ProviderError {
-            return AppError(
-                code: .provider(.misconfigured),
-                context: nil,
-                details: AppErrorDetails([
-                    "provider_error": "capability_unavailable",
-                    "provider_reason": reason
-                ]),
-                underlying: AppErrorUnderlying(
-                    domain: String(reflecting: ProviderError.self),
-                    code: 0,
-                    description: reason
-                )
-            )
-        }
-
         return AppError.from(error)
     }
 
@@ -546,7 +526,6 @@ extension InferenceRunner {
         appError: AppError
     ) -> [String: String] {
         var details: [String: String] = [
-            "error_type": ConversationErrorType(from: error).rawValue,
             "app_error_code": appError.code.stableCode
         ]
 

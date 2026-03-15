@@ -100,6 +100,10 @@ actor ServerBackedFacetRecordingEventEmitter: RealtimeEventEmitting {
     func stateChangeCount() async -> Int {
         stateChanges.count
     }
+
+    func stateChanges() async -> [ConversationDTO] {
+        stateChanges
+    }
 }
 
 struct ServerBackedFacetNoopEventEmitter: RealtimeEventEmitting {

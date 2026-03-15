@@ -179,8 +179,9 @@ private extension InferenceResponseLifecycleHandler {
     func finalizeFailure(payload: ConversationResponseFailedEvent) async {
         await applyConversationState(
             payload.conversationID,
-            state: .error(ConversationErrorType(details: payload.error.details)),
-            errorMessage: payload.error.message
+            state: .error,
+            errorMessage: payload.error.message,
+            appErrorCode: payload.error.appError?.code
         )
         await eventEmitter.sendError(
             msg: payload.error.message,
@@ -215,13 +216,15 @@ private extension InferenceResponseLifecycleHandler {
     func applyConversationState(
         _ conversationId: UUID,
         state: ConversationState,
-        errorMessage: String? = nil
+        errorMessage: String? = nil,
+        appErrorCode: AppErrorCode? = nil
     ) async {
         do {
             try await conversationRepo.updateState(
                 conversationId: conversationId,
                 state: state,
-                lastErrorMessage: errorMessage
+                lastErrorMessage: errorMessage,
+                lastAppErrorCode: appErrorCode
             )
             if let snapshot = try await conversationRepo.snapshot(conversationId) {
                 await eventEmitter.sendConversationStateChanged(ConversationDTO(snapshot: snapshot))

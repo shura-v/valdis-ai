@@ -954,7 +954,17 @@ final class OverflowRetryTests: XCTestCase {
                 return PromptOrchestratorConfig(maxPromptTokens: 1024)
             },
             languageResolver: { "en" },
-            statefulPromptAssembler: StatefulPromptAssemblerPassthrough()
+            statefulPromptAssembler: StaticStatefulPromptAssembler(
+                prompt: StatefulPrompt(
+                    instructions: ["CTX_SYS"],
+                    userText: "u2",
+                    summary: nil,
+                    transcriptHistory: [
+                        PromptChunk(role: .user, content: "u1"),
+                        PromptChunk(role: .assistant, content: "a1")
+                    ]
+                )
+            )
         )
 
         let now = Date(timeIntervalSince1970: 0)
@@ -1466,12 +1476,12 @@ private final class FakeOverflowCapability: StatefulToolLoopContinuingLlmCapabil
 
     func createResponseEvents(_ request: LlmInferenceRequest) async throws -> AsyncStream<InferenceEvent> {
         _ = request
-        throw ProviderError.operationFailed("unimplemented")
+        throw AppError.llmOperationFailed("unimplemented")
     }
 
     func resumeResponseEvents(_ request: LlmResponseResumeRequest) async throws -> AsyncStream<InferenceEvent> {
         _ = request
-        throw ProviderError.operationFailed("unimplemented")
+        throw AppError.llmOperationFailed("unimplemented")
     }
 
     func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {
@@ -1559,7 +1569,7 @@ private final class FakeOverflowCapability: StatefulToolLoopContinuingLlmCapabil
         _ = conversationID
         _ = dropLastUser
         if failContext {
-            throw ProviderError.operationFailed("context unavailable")
+            throw AppError.llmOperationFailed("context unavailable")
         }
         var effective = context ?? StatefulTranscriptContext(instructions: nil, history: [])
         if dropLastUser,

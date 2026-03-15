@@ -12,7 +12,7 @@ struct ProviderToolOutputPayload: Equatable, Sendable {
     let content: String
 }
 
-struct ProviderToolCallParseError: Error, Equatable, Sendable {
+struct ProviderToolCallParseError: AppErrorConvertible, Equatable, Sendable {
     let appError: AppError
 }
 
@@ -84,7 +84,6 @@ enum ProviderToolCallEventBridge {
     ) -> RealtimeErrorPayload {
         var details = fallbackDetails
         details["provider"] = provider
-        details["error_type"] = ConversationErrorType.failed.rawValue
         details["app_error_code"] = AppErrorCode.inference(.toolLoopRequired).stableCode
         details["tool_call_count"] = String(toolCalls.count)
         details["tool_names"] = toolCalls.map(\.toolName).joined(separator: ",")
