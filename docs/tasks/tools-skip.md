@@ -121,7 +121,7 @@
 - [x] Ввести runtime state `skip tools` для активной `conversation_id`.
 - [x] Сделать short-circuit новых tool calls в текущем inference после skip.
 - [x] Сделать fast neutral completion для in-flight local tools после skip.
-- [ ] Сделать fast neutral completion для in-flight remote tools после skip.
+- [x] Сделать fast neutral completion для in-flight remote tools после skip.
 - [ ] Перевести remote propagation с request-scoped cancel на conversation-level skip event.
 - [ ] Убедиться, что client при skip сам отменяет свои локальные tool executions для этой conversation без ожидания server-side cancel request.
 - [ ] Убедиться, что server при skip сам отменяет свои локальные tools и не запускает новые tool calls в том же inference.

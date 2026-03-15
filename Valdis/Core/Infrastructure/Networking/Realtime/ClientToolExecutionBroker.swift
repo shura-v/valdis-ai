@@ -10,6 +10,7 @@ actor ClientToolExecutionBroker {
         let continuation: AsyncStream<PendingSignal>.Continuation
         let conversationID: UUID
         let responseID: UUID
+        let request: ToolExecutionRequest
         let expectedToolCallID: UUID
         let expectedToolName: String
     }
@@ -54,6 +55,7 @@ actor ClientToolExecutionBroker {
             continuation: streamPair.continuation,
             conversationID: conversationID,
             responseID: responseID,
+            request: request,
             expectedToolCallID: request.toolCallID,
             expectedToolName: request.toolName
         )
@@ -271,10 +273,24 @@ actor ClientToolExecutionBroker {
     func cancelPending(responseID: UUID) async {
         let requestIDs = Array(requestIDsByResponseID[responseID] ?? [])
         for requestID in requestIDs {
-            await cancelPendingRequest(
+            await finishPendingRequest(
                 requestID: requestID,
                 propagateRemoteCancel: true,
-                signalCancelled: true
+                signal: .cancelled
+            )
+        }
+    }
+
+    func skipPending(responseID: UUID) async {
+        let requestIDs = Array(requestIDsByResponseID[responseID] ?? [])
+        for requestID in requestIDs {
+            guard let pending = pendingByRequestID[requestID] else {
+                continue
+            }
+            await finishPendingRequest(
+                requestID: requestID,
+                propagateRemoteCancel: true,
+                signal: .outcome(Self.neutralOutcome(for: pending.request))
             )
         }
     }
@@ -320,10 +336,10 @@ actor ClientToolExecutionBroker {
         return true
     }
 
-    private func cancelPendingRequest(
+    private func finishPendingRequest(
         requestID: UUID,
         propagateRemoteCancel: Bool,
-        signalCancelled: Bool
+        signal: PendingSignal?
     ) async {
         guard let pending = pendingByRequestID.removeValue(forKey: requestID) else {
             return
@@ -342,10 +358,23 @@ actor ClientToolExecutionBroker {
                 toolName: pending.expectedToolName
             )
         }
-        if signalCancelled {
-            pending.continuation.yield(.cancelled)
+        if let signal {
+            pending.continuation.yield(signal)
         }
         pending.continuation.finish()
+    }
+
+    private static func neutralOutcome(for request: ToolExecutionRequest) -> ToolExecutionOutcome {
+        if let tool = ClientToolRegistry.tool(named: request.toolName) {
+            return .success(tool.neutralResult(request: request))
+        }
+        return .success(
+            ToolExecutionResult(
+                toolCallID: request.toolCallID,
+                toolName: request.toolName,
+                output: .object([:])
+            )
+        )
     }
 
     private func outcome(

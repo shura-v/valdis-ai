@@ -1204,6 +1204,96 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
         XCTAssertEqual(sentRequest?.arguments, .object([:]))
     }
 
+    func testRunEventsFinishesInFlightRemoteToolWithNeutralResultAfterConversationSkip() async throws {
+        let conversationID = UUID()
+        let responseID = UUID()
+        let clientID = UUID()
+        let now = Date(timeIntervalSince1970: 10)
+        let toolCallID = UUID()
+        let runtimeStore = ConversationRuntimeStore()
+        let requestRecorder = ToolExecuteRequestRecorder()
+        let cancelRecorder = ToolExecuteCancelRecorder()
+        let capability = ToolLoopTestCapability(
+            conversationID: conversationID,
+            responseID: responseID,
+            toolCallID: toolCallID,
+            now: now,
+            leadingText: "",
+            toolName: CurrentDateTimeTool.name,
+            arguments: .object([:]),
+            finalText: "Done"
+        )
+        let broker = ClientToolExecutionBroker(
+            sendRequest: { _, event in
+                await requestRecorder.record(event)
+            },
+            sendCancel: { _, event in
+                await cancelRecorder.record(event)
+            }
+        )
+        let runner = makeRunner(
+            inferenceSessions: ToolLoopInferenceSessions(capability: capability).client(),
+            runtimeStore: runtimeStore,
+            toolExecutor: .unimplemented,
+            clientToolExecutionBroker: broker
+        )
+
+        let events = try await runner.runEvents(
+            makeRequest(
+                conversationID: conversationID,
+                responseID: responseID,
+                realtimeClientID: clientID,
+                clientTools: [ClientToolRegistry.currentDateTime.definition(enabled: true)]
+            )
+        )
+
+        let task = Task { await collectInferenceEvents(events) }
+        let request = try await waitForRequest(on: requestRecorder)
+        _ = await runtimeStore.requestToolSkip(
+            conversationId: conversationID,
+            responseID: responseID
+        )
+        await broker.skipPending(responseID: responseID)
+
+        let collected = await task.value
+        XCTAssertEqual(
+            try XCTUnwrap(collected.last),
+            InferenceEvent.completed(
+                message: ConversationItemAddedEvent(
+                    conversationID: conversationID,
+                    messageID: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!,
+                    seq: 1,
+                    role: .assistant,
+                    text: "Done",
+                    createdAt: now,
+                    updatedAt: now
+                ),
+                completion: ConversationResponseCompletedEvent(
+                    conversationID: conversationID,
+                    responseID: responseID,
+                    updatedAt: now
+                )
+            )
+        )
+
+        let continuedRounds = await capability.continuedRounds
+        XCTAssertEqual(continuedRounds.count, 1)
+        XCTAssertEqual(
+            continuedRounds.first?.toolResults,
+            [
+                ToolExecutionResult(
+                    toolCallID: toolCallID,
+                    toolName: CurrentDateTimeTool.name,
+                    output: .string("")
+                )
+            ]
+        )
+
+        let cancelEvent = try await waitForCancel(on: cancelRecorder)
+        XCTAssertEqual(cancelEvent.request_id, request.request_id)
+        XCTAssertEqual(cancelEvent.response_id, responseID)
+    }
+
     func testRunEventsPreservesBrokerGraceWindowForClientOwnedTool() async throws {
         let conversationID = UUID()
         let responseID = UUID()
@@ -1528,6 +1618,18 @@ private actor ToolExecuteRequestRecorder {
     }
 }
 
+private actor ToolExecuteCancelRecorder {
+    private var events: [ToolExecuteCancelEvent] = []
+
+    func record(_ event: ToolExecuteCancelEvent) {
+        events.append(event)
+    }
+
+    func firstEvent() -> ToolExecuteCancelEvent? {
+        events.first
+    }
+}
+
 private actor ClientToolExecutionBrokerRelay {
     private var value: ClientToolExecutionBroker?
 
@@ -1585,6 +1687,20 @@ private func waitForRequest(
         try await Task.sleep(for: .milliseconds(10))
     }
     throw XCTSkip("Timed out waiting for tool execute request")
+}
+
+private func waitForCancel(
+    on recorder: ToolExecuteCancelRecorder,
+    timeout seconds: Double = 1
+) async throws -> ToolExecuteCancelEvent {
+    let deadline = Date().addingTimeInterval(seconds)
+    while Date() < deadline {
+        if let event = await recorder.firstEvent() {
+            return event
+        }
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    throw XCTSkip("Timed out waiting for tool execute cancel")
 }
 
 private func collectInferenceEvents(

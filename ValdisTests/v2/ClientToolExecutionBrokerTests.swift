@@ -330,6 +330,48 @@ final class ClientToolExecutionBrokerTests: XCTestCase {
             XCTFail("Expected CancellationError, got \(error)")
         }
     }
+
+    func testSkipPendingFinishesExecutionWithNeutralResultAndPropagatesCancel() async throws {
+        let recorder = ToolExecuteRequestRecorder()
+        let cancelRecorder = ToolExecuteCancelRecorder()
+        let responseID = UUID()
+        let broker = ClientToolExecutionBroker(
+            sendRequest: { _, event in
+                await recorder.record(event)
+            },
+            sendCancel: { _, event in
+                await cancelRecorder.record(event)
+            }
+        )
+
+        let task = Task {
+            try await broker.execute(
+                clientId: UUID(),
+                conversationID: UUID(),
+                responseID: responseID,
+                request: ToolExecutionRequest(
+                    toolCallID: UUID(),
+                    toolName: CurrentDateTimeTool.name,
+                    arguments: .object([:])
+                )
+            )
+        }
+
+        let request = try await waitForRequest(on: recorder)
+        await broker.skipPending(responseID: responseID)
+
+        let outcome = try await task.value
+        guard case let .success(result) = outcome else {
+            return XCTFail("Expected neutral success outcome after skip")
+        }
+        XCTAssertEqual(result.toolCallID, request.tool_call_id)
+        XCTAssertEqual(result.toolName, CurrentDateTimeTool.name)
+        XCTAssertEqual(result.output, .string(""))
+
+        let cancelEvent = try await waitForCancel(on: cancelRecorder)
+        XCTAssertEqual(cancelEvent.request_id, request.request_id)
+        XCTAssertEqual(cancelEvent.response_id, responseID)
+    }
 }
 
 private actor ClientToolExecutionBrokerRelay {
