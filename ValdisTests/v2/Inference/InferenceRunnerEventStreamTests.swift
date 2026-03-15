@@ -1212,7 +1212,6 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
         let toolCallID = UUID()
         let runtimeStore = ConversationRuntimeStore()
         let requestRecorder = ToolExecuteRequestRecorder()
-        let cancelRecorder = ToolExecuteCancelRecorder()
         let capability = ToolLoopTestCapability(
             conversationID: conversationID,
             responseID: responseID,
@@ -1226,9 +1225,6 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
         let broker = ClientToolExecutionBroker(
             sendRequest: { _, event in
                 await requestRecorder.record(event)
-            },
-            sendCancel: { _, event in
-                await cancelRecorder.record(event)
             }
         )
         let runner = makeRunner(
@@ -1288,9 +1284,6 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
                 )
             ]
         )
-
-        let cancelEvent = await cancelRecorder.firstEvent()
-        XCTAssertNil(cancelEvent)
     }
 
     func testRunEventsPreservesBrokerGraceWindowForClientOwnedTool() async throws {
@@ -1617,18 +1610,6 @@ private actor ToolExecuteRequestRecorder {
     }
 }
 
-private actor ToolExecuteCancelRecorder {
-    private var events: [ToolExecuteCancelEvent] = []
-
-    func record(_ event: ToolExecuteCancelEvent) {
-        events.append(event)
-    }
-
-    func firstEvent() -> ToolExecuteCancelEvent? {
-        events.first
-    }
-}
-
 private actor ClientToolExecutionBrokerRelay {
     private var value: ClientToolExecutionBroker?
 
@@ -1686,20 +1667,6 @@ private func waitForRequest(
         try await Task.sleep(for: .milliseconds(10))
     }
     throw XCTSkip("Timed out waiting for tool execute request")
-}
-
-private func waitForCancel(
-    on recorder: ToolExecuteCancelRecorder,
-    timeout seconds: Double = 1
-) async throws -> ToolExecuteCancelEvent {
-    let deadline = Date().addingTimeInterval(seconds)
-    while Date() < deadline {
-        if let event = await recorder.firstEvent() {
-            return event
-        }
-        try await Task.sleep(for: .milliseconds(10))
-    }
-    throw XCTSkip("Timed out waiting for tool execute cancel")
 }
 
 private func collectInferenceEvents(

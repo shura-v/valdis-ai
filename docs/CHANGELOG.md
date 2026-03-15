@@ -1,3 +1,8 @@
+## 2026-03-15 12:18 – Remove request-scoped tool cancel from realtime design
+- Removed `tool.execute.cancel` from the active realtime protocol surface, codec, transport observer, server routes, and broker wiring so client-owned tool execution now relies only on `tool.execute.request/result` plus conversation-level skip semantics.
+- Replaced stale or unadvertised client-tool admission with an explicit `tool.execute.result` failure carrying `toolExecutionUnavailable`, instead of sending a request-scoped cancel for a tool that never started.
+- Deleted the remaining cancel-specific tests/helpers, updated broker/coordinator/inference coverage to the final contract, and completed the last unchecked item in `tools-skip`.
+
 ## 2026-03-15 12:15 – Switch remote skip propagation to conversation-level fan-out
 - Routed `conversation.tools.skip` through the realtime transport observer into the client-tools coordinator, so the client now cancels its own active tool executions for the matching conversation/response without waiting for a request-scoped cancel from the server.
 - Switched the server skip path to fan out `conversation.tools.skip` to affected realtime clients before neutralizing pending broker executions, making the conversation-level event the primary remote propagation path while leaving `tool.execute.cancel` only as a compat path for non-skip cancellation scenarios.

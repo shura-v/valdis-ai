@@ -116,7 +116,7 @@
 
 ## Checklist
 
-- [ ] Удалить `tool.execute.cancel` из целевого runtime/protocol design.
+- [x] Удалить `tool.execute.cancel` из целевого runtime/protocol design.
 - [x] Зафиксировать conversation-level skip contract и event shape.
 - [x] Ввести runtime state `skip tools` для активной `conversation_id`.
 - [x] Сделать short-circuit новых tool calls в текущем inference после skip.
