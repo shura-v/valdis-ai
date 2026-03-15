@@ -1,3 +1,7 @@
+## 2026-03-15 11:47 – Add conversation-level tools-skip protocol surface
+- Added the first `conversation.tools.skip` realtime event surface across event types, codec, server routing, websocket logging, and LLM session mapping so the skip-tools flow now has a conversation-level protocol contract independent from request-scoped `tool.execute.cancel`.
+- Marked the corresponding `tools-skip` task checkbox complete and updated the existing server-backed/chat consumers to treat the new event as an explicit no-op until runtime skip ownership lands in the next step.
+
 ## 2026-03-15 11:40 – Finish nearby places runtime and prompt wiring
 - Completed the `nearby_places` runtime around live current-location lookup, dual nearby search, structured tool results, and end-to-end tool-loop coverage for local inference.
 - Refined the nearby search contract with category-aware POI search, text search concatenation, radius-range filtering, language-aware tool instructions, and controlled recoverable failures that no longer misclassify Maps search failures as user location problems.

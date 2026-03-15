@@ -183,6 +183,18 @@ actor ServerBackedWebSocketConnection: WebSocketConnection {
                 ]
             }
 
+        case .conversationToolsSkip:
+            if let payload = envelope.decode(ConversationToolsSkipEvent.self) {
+                var metadata: Logger.Metadata = [
+                    "eventKind": .string("conversation.tools.skip"),
+                    "conversationId": .string(payload.conversation_id.uuidString)
+                ]
+                if let responseID = payload.response_id {
+                    metadata["responseId"] = .string(responseID.uuidString)
+                }
+                return metadata
+            }
+
         case .conversationItemUpdateRequest:
             if let payload = envelope.decode(ConversationItemUpdateRequestEvent.self) {
                 return [

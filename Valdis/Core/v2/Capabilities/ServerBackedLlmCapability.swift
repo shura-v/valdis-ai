@@ -499,6 +499,7 @@ private extension ServerBackedLlmCapability {
              .conversationUpdated,
              .conversationDeleted,
              .responseCreated,
+             .toolsSkipped,
              .unknown:
             break
         }

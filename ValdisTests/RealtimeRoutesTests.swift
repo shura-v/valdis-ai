@@ -280,6 +280,18 @@ final class RealtimeRoutesTests: XCTestCase {
         XCTAssertEqual(typed, event)
     }
 
+    func testRealtimeCodecDecodesConversationToolsSkip() throws {
+        let event = ConversationToolsSkipEvent(
+            conversation_id: UUID(),
+            response_id: UUID()
+        )
+
+        let data = try RealtimeEventCodec.encode(event)
+        let decoded = try RealtimeEventCodec.decode(data)
+        let typed = try XCTUnwrap(decoded as? ConversationToolsSkipEvent)
+        XCTAssertEqual(typed, event)
+    }
+
 
     func testModelLifecycleEventsBroadcastToRealtimeClients() async throws {
         let registryHarness = CapabilityRegistryClientHarness()
