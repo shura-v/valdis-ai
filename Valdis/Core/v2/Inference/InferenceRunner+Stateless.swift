@@ -80,12 +80,14 @@ extension InferenceRunner {
             capability: .llm
         ) { session in
             InferenceRunner.makeToolLoopStream(
+                runtimeStore: self.runtimeStore,
                 toolExecutor: self.toolExecutor,
                 clientToolExecutionBroker: self.clientToolExecutionBroker,
                 now: self.dateProvider.now,
                 request: request,
                 conversationId: request.conversationId,
                 responseId: responseId,
+                inferenceId: inferenceId,
                 initialStep: {
                     try await session.createResponseEvents(inferenceRequest)
                 },

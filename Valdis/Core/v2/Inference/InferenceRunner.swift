@@ -238,7 +238,8 @@ extension InferenceRunner {
         await runtimeStore.cancelInference(conversationId: request.conversationId)
         await runtimeStore.setActive(
             conversationId: request.conversationId,
-            inferenceId: inferenceId
+            inferenceId: inferenceId,
+            responseID: responseId
         )
 
         return ExecutionContext(

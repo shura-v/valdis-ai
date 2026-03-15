@@ -24,7 +24,8 @@ extension InferenceRunner {
         await runtimeStore.clearRuntime(conversationId: request.conversationId)
         await runtimeStore.setActive(
             conversationId: request.conversationId,
-            inferenceId: inferenceId
+            inferenceId: inferenceId,
+            responseID: responseId
         )
 
         return try? await inferenceSessions.withActiveLlmSession(
@@ -38,12 +39,14 @@ extension InferenceRunner {
                 clientTools: request.clientTools
             )
             return InferenceRunner.makeToolLoopStream(
+                runtimeStore: self.runtimeStore,
                 toolExecutor: self.toolExecutor,
                 clientToolExecutionBroker: self.clientToolExecutionBroker,
                 now: self.dateProvider.now,
                 request: request,
                 conversationId: request.conversationId,
                 responseId: responseId,
+                inferenceId: inferenceId,
                 initialStep: {
                     try await session.sendStatefulTurnEvents(
                         conversationID: request.conversationId,

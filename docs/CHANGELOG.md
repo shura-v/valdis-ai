@@ -1,3 +1,8 @@
+## 2026-03-15 12:05 – Add runtime skip-tools gate for active inference
+- Added conversation-scoped runtime skip state keyed by the active `conversation_id`/`response_id`, so the host can mark the current inference as `skip tools` without coupling the business decision to per-request tool transport IDs.
+- Short-circuited any new tool calls after skip to return neutral results instead of executing the tool, and threaded the active response identity through the inference runner so the skip state is reset and validated per active run.
+- Added full-`make test` coverage for runtime skip admission and tool-loop short-circuiting, then marked the corresponding `tools-skip` task checkboxes complete.
+
 ## 2026-03-15 11:47 – Add conversation-level tools-skip protocol surface
 - Added the first `conversation.tools.skip` realtime event surface across event types, codec, server routing, websocket logging, and LLM session mapping so the skip-tools flow now has a conversation-level protocol contract independent from request-scoped `tool.execute.cancel`.
 - Marked the corresponding `tools-skip` task checkbox complete and updated the existing server-backed/chat consumers to treat the new event as an explicit no-op until runtime skip ownership lands in the next step.

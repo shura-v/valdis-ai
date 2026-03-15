@@ -878,6 +878,82 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
         )
     }
 
+    func testRunEventsShortCircuitsNewToolCallsAfterConversationSkip() async throws {
+        let conversationID = UUID()
+        let responseID = UUID()
+        let now = Date(timeIntervalSince1970: 10)
+        let firstToolCallID = UUID()
+        let secondToolCallID = UUID()
+        let runtimeStore = ConversationRuntimeStore()
+        let capability = MultiRoundToolLoopTestCapability(
+            conversationID: conversationID,
+            responseID: responseID,
+            firstToolCallID: firstToolCallID,
+            secondToolCallID: secondToolCallID,
+            now: now
+        )
+        let runner = makeRunner(
+            inferenceSessions: MultiRoundToolLoopInferenceSessions(capability: capability).client(),
+            runtimeStore: runtimeStore,
+            toolExecutor: ToolExecutorClient(
+                execute: { request in
+                    switch request.toolCallID {
+                    case firstToolCallID:
+                        _ = await runtimeStore.requestToolSkip(
+                            conversationId: conversationID,
+                            responseID: responseID
+                        )
+                        return .success(
+                            ToolExecutionResult(
+                                toolCallID: request.toolCallID,
+                                toolName: request.toolName,
+                                output: .object(["temperature": .number(7)])
+                            )
+                        )
+                    case secondToolCallID:
+                        XCTFail("Second tool call should be skipped before executor dispatch")
+                        return .failure(
+                            AppError(
+                                code: .inference(.toolExecutionUnavailable),
+                                context: nil,
+                                details: nil,
+                                underlying: nil
+                            )
+                        )
+                    default:
+                        XCTFail("Unexpected tool call id")
+                        return .failure(
+                            AppError(
+                                code: .inference(.toolExecutionUnavailable),
+                                context: nil,
+                                details: nil,
+                                underlying: nil
+                            )
+                        )
+                    }
+                }
+            )
+        )
+
+        let events = try await runner.runEvents(
+            makeRequest(conversationID: conversationID, responseID: responseID)
+        )
+        _ = await collect(events)
+
+        let continuedRounds = await capability.continuedRounds
+        XCTAssertEqual(continuedRounds.count, 2)
+        XCTAssertEqual(
+            continuedRounds[1].toolResults,
+            [
+                ToolExecutionResult(
+                    toolCallID: secondToolCallID,
+                    toolName: "weather",
+                    output: .object([:])
+                )
+            ]
+        )
+    }
+
     func testRunEventsExecutesCurrentDateTimeToolEndToEnd() async throws {
         let conversationID = UUID()
         let responseID = UUID()
@@ -1244,13 +1320,14 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
 
     private func makeRunner(
         inferenceSessions: InferenceSessionsClient,
+        runtimeStore: ConversationRuntimeStore = ConversationRuntimeStore(),
         toolExecutor: ToolExecutorClient = .noop,
         clientToolExecutionBroker: ClientToolExecutionBroker? = nil
     ) -> InferenceRunner {
         InferenceRunner(
             conversationRepo: makeConversationRepoForEventStreamTests(),
             messageRepo: makeMessageRepoForEventStreamTests(),
-            runtimeStore: ConversationRuntimeStore(),
+            runtimeStore: runtimeStore,
             eventEmitter: NoopEventEmitterForEventStreamTests(),
             idGenerator: .deterministic,
             dateProvider: DateProvider(now: { Date(timeIntervalSince1970: 1) }),

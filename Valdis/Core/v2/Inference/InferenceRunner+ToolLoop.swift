@@ -2,12 +2,14 @@ import Foundation
 
 extension InferenceRunner {
     static func makeToolLoopStream(
+        runtimeStore: ConversationRuntimeStore,
         toolExecutor: ToolExecutorClient,
         clientToolExecutionBroker: ClientToolExecutionBroker?,
         now: @escaping @Sendable () -> Date,
         request: InferenceRequest,
         conversationId: UUID,
         responseId: UUID,
+        inferenceId: UUID,
         initialStep: @escaping @Sendable () async throws -> AsyncStream<InferenceEvent>,
         continueStep: @escaping @Sendable (
             _ rounds: [ToolExecutionRound]
@@ -52,12 +54,14 @@ extension InferenceRunner {
                                 guard
                                     let execution = await executeToolCalls(
                                         pendingToolCalls,
+                                        runtimeStore: runtimeStore,
                                         toolExecutor: toolExecutor,
                                         clientToolExecutionBroker: clientToolExecutionBroker,
                                         now: now,
                                         request: request,
                                         conversationId: conversationId,
                                         responseId: responseId,
+                                        inferenceId: inferenceId,
                                         continuation: continuation
                                     )
                                 else {
@@ -142,12 +146,14 @@ extension InferenceRunner {
 
     private static func executeToolCalls(
         _ pendingToolCalls: [InferenceToolCallEvent],
+        runtimeStore: ConversationRuntimeStore,
         toolExecutor: ToolExecutorClient,
         clientToolExecutionBroker: ClientToolExecutionBroker?,
         now: @escaping @Sendable () -> Date,
         request: InferenceRequest,
         conversationId: UUID,
         responseId: UUID,
+        inferenceId: UUID,
         continuation: AsyncStream<InferenceEvent>.Continuation
     ) async -> (toolCalls: [ProviderToolCallPayload], results: [ToolExecutionResult])? {
         var providerToolCalls: [ProviderToolCallPayload] = []
@@ -172,6 +178,29 @@ extension InferenceRunner {
                 arguments: pendingToolCall.arguments,
                 executionPolicy: executionPolicy
             )
+            if await runtimeStore.shouldSkipTools(
+                conversationId: conversationId,
+                inferenceId: inferenceId
+            ) {
+                let neutralResult = neutralToolResult(for: executionRequest)
+                providerToolCalls.append(providerToolCall)
+                results.append(neutralResult)
+                continuation.yield(
+                    .toolCall(
+                        InferenceToolCallEvent(
+                            conversationID: pendingToolCall.conversationID,
+                            responseID: pendingToolCall.responseID,
+                            toolCallID: pendingToolCall.toolCallID,
+                            providerToolCallID: pendingToolCall.providerToolCallID,
+                            toolName: pendingToolCall.toolName,
+                            arguments: pendingToolCall.arguments,
+                            phase: .completed,
+                            updatedAt: now()
+                        )
+                    )
+                )
+                continue
+            }
             let rawOutcome: ToolExecutionOutcome
             if request.tools.isEmpty == false,
                let clientId = request.realtimeClientID,
@@ -287,6 +316,19 @@ extension InferenceRunner {
         }
 
         return (providerToolCalls, results)
+    }
+
+    private static func neutralToolResult(
+        for request: ToolExecutionRequest
+    ) -> ToolExecutionResult {
+        if let tool = ClientToolRegistry.tool(named: request.toolName) {
+            return tool.neutralResult(request: request)
+        }
+        return ToolExecutionResult(
+            toolCallID: request.toolCallID,
+            toolName: request.toolName,
+            output: .object([:])
+        )
     }
 
     private static func toolExecutionPolicy(
