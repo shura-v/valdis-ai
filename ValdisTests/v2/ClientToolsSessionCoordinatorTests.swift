@@ -442,6 +442,102 @@ final class ClientToolsSessionCoordinatorTests: XCTestCase {
         await coordinator.stop()
     }
 
+    func testConversationToolsSkipCancelsMatchingActiveExecutionWithoutSendingRequestScopedCancel() async throws {
+        let transport = RecordingTransportConnection()
+        let defaultsStore = DefaultsHarness(
+            useTools: true,
+            enabledLocalTools: ["current_date_time"],
+            useServerTools: false
+        )
+        let sessions = CapabilitySessionsHarness(
+            transport: transport,
+            initialState: SessionState(
+                capability: .llm,
+                provider: ProviderSnapshot(
+                    id: UUID(),
+                    capability: .llm,
+                    kind: .serverBacked,
+                    label: "Server",
+                    baseURL: "wss://example.invalid"
+                ),
+                phase: .connected,
+                failure: nil
+            )
+        )
+        let requestEvent = ToolExecuteRequestEvent(
+            request_id: UUID(),
+            conversation_id: UUID(),
+            response_id: UUID(),
+            tool_call_id: UUID(),
+            tool_name: CurrentDateTimeTool.name,
+            arguments: .object([:])
+        )
+        let started = LockedFlag()
+        let cancelled = LockedFlag()
+        let coordinator = ClientToolsSessionCoordinator(
+            capabilitySessions: sessions.client,
+            defaults: defaultsStore.client,
+            locationAuthorization: .testValue,
+            toolExecutor: ToolExecutorClient(
+                execute: { _ in
+                    await started.set()
+                    do {
+                        return try await withTaskCancellationHandler {
+                            try await Task.sleep(for: .seconds(30))
+                            XCTFail("Expected tool execution to be cancelled by conversation skip")
+                            return ToolExecutionOutcome.success(
+                                ToolExecutionResult(
+                                    toolCallID: requestEvent.tool_call_id,
+                                    toolName: requestEvent.tool_name,
+                                    output: .string("unexpected")
+                                )
+                            )
+                        } onCancel: {
+                            Task {
+                                await cancelled.set()
+                            }
+                        }
+                    } catch is CancellationError {
+                        throw CancellationError()
+                    }
+                }
+            )
+        )
+
+        await coordinator.start()
+        _ = try await waitForEnvelope(on: transport, matching: .clientToolsUpdated)
+        let task = Task {
+            await coordinator.handleToolExecuteRequest(
+                requestEvent,
+                context: ClientToolsTransportClient.live.executionContext(transport)
+            )
+        }
+
+        try await waitForCondition(timeout: 2) {
+            await started.value
+        }
+
+        await coordinator.handleConversationToolsSkip(
+            ConversationToolsSkipEvent(
+                conversation_id: requestEvent.conversation_id,
+                response_id: requestEvent.response_id
+            )
+        )
+
+        try await waitForCondition(timeout: 2) {
+            await cancelled.value
+        }
+        await task.value
+
+        let commands = await transport.commands()
+        let sentCancel = commands.contains(where: { $0.realtimeEnvelope?.type == .toolExecuteCancel })
+        let sentResult = commands.contains(where: { $0.realtimeEnvelope?.type == .toolExecuteResult })
+        XCTAssertFalse(sentCancel)
+        XCTAssertFalse(sentResult)
+
+        await coordinator.stop()
+    }
+
     func testToolExecuteRequestSendFailureShutsDownTransport() async throws {
         let transport = RecordingTransportConnection(failSendOnceFor: .toolExecuteResult)
         let defaultsStore = DefaultsHarness(

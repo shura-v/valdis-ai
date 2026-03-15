@@ -33,6 +33,13 @@ private actor ClientToolsSessionCoordinatorRelay {
             context: ClientToolsTransportClient.live.executionContext(transport)
         )
     }
+
+    func handle(_ event: ConversationToolsSkipEvent) async {
+        guard let coordinator else {
+            return
+        }
+        await coordinator.handleConversationToolsSkip(event)
+    }
 }
 
 struct RealValdisApp: App {
@@ -200,6 +207,9 @@ struct RealValdisApp: App {
                 storageSelections: storageClient.selections,
                 toolExecuteRequestHandler: { request, transport in
                     await clientToolsCoordinatorRelay.handle(request, transport: transport)
+                },
+                conversationToolsSkipHandler: { event in
+                    await clientToolsCoordinatorRelay.handle(event)
                 }
             )
             self.capabilitySessions = capabilitySessions

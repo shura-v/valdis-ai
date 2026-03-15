@@ -331,7 +331,7 @@ final class ClientToolExecutionBrokerTests: XCTestCase {
         }
     }
 
-    func testSkipPendingFinishesExecutionWithNeutralResultAndPropagatesCancel() async throws {
+    func testSkipPendingFinishesExecutionWithNeutralResultWithoutRequestScopedCancel() async throws {
         let recorder = ToolExecuteRequestRecorder()
         let cancelRecorder = ToolExecuteCancelRecorder()
         let responseID = UUID()
@@ -367,10 +367,8 @@ final class ClientToolExecutionBrokerTests: XCTestCase {
         XCTAssertEqual(result.toolCallID, request.tool_call_id)
         XCTAssertEqual(result.toolName, CurrentDateTimeTool.name)
         XCTAssertEqual(result.output, .string(""))
-
-        let cancelEvent = try await waitForCancel(on: cancelRecorder)
-        XCTAssertEqual(cancelEvent.request_id, request.request_id)
-        XCTAssertEqual(cancelEvent.response_id, responseID)
+        let cancelEvent = await cancelRecorder.firstEvent()
+        XCTAssertNil(cancelEvent)
     }
 }
 

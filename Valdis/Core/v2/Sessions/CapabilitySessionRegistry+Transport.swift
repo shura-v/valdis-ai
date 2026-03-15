@@ -117,6 +117,11 @@ extension CapabilitySessionRegistry {
                     await handler(request, transport)
                 }
             } else if capability == .llm,
+                      envelope.type == .conversationToolsSkip,
+                      let skip = envelope.decode(ConversationToolsSkipEvent.self),
+                      let handler = conversationToolsSkipHandler {
+                await handler(skip)
+            } else if capability == .llm,
                       envelope.type == .toolExecuteCancel,
                       let cancel = envelope.decode(ToolExecuteCancelEvent.self) {
                 cancelTrackedToolExecutionTask(for: capability, requestID: cancel.request_id)

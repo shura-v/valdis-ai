@@ -1,3 +1,8 @@
+## 2026-03-15 12:15 – Switch remote skip propagation to conversation-level fan-out
+- Routed `conversation.tools.skip` through the realtime transport observer into the client-tools coordinator, so the client now cancels its own active tool executions for the matching conversation/response without waiting for a request-scoped cancel from the server.
+- Switched the server skip path to fan out `conversation.tools.skip` to affected realtime clients before neutralizing pending broker executions, making the conversation-level event the primary remote propagation path while leaving `tool.execute.cancel` only as a compat path for non-skip cancellation scenarios.
+- Added registry, coordinator, broker, and inference coverage for the new propagation path, then marked the remaining remote/client parity `tools-skip` checklist items complete.
+
 ## 2026-03-15 12:05 – Finish fast remote tools-skip neutral completion
 - Extended the realtime client-tool broker so a conversation skip can resolve already pending remote tool executions immediately as neutral results on the server while still sending the existing request-scoped cancel as a temporary transport bridge to the remote runtime.
 - Wired `conversation.tools.skip` handling in realtime routes to fan into that broker for the active response, so skip no longer waits for an in-flight remote tool to finish or cancels the whole inference path.
