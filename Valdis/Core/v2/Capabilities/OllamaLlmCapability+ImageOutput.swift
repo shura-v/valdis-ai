@@ -15,7 +15,7 @@ extension OllamaLlmCapability {
         for base64 in imagesBase64 {
             let payload = base64.trimmingCharacters(in: .whitespacesAndNewlines)
             guard let bytes = Data(base64Encoded: payload), bytes.isEmpty == false else {
-                throw ProviderError.operationFailed("Ollama returned invalid image payload")
+                throw AppError.llmOperationFailed("Ollama returned invalid image payload")
             }
             outputImages.append(
                 AttachmentOutputStorage.SaveInput(

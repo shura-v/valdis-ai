@@ -8,33 +8,9 @@
 import Foundation
 import SwiftData
 
-enum ConversationErrorType: String, Codable, Equatable, Sendable {
-    case unfinishedResponse = "unfinished_response"
-    case cancelled = "cancelled"
-    case failed = "failed"
-    case unsupportedLanguage = "unsupported_language"
-    case capabilityUnavailable = "capability_unavailable"
-    case guardrailViolation = "guardrail_violation"
-    case rateLimited = "rate_limited"
-    case concurrentRequests = "concurrent_requests"
-    case assetsUnavailable = "assets_unavailable"
-    case decodingFailure = "decoding_failure"
-    case refusal = "refusal"
-    case unsupportedGuide = "unsupported_guide"
-
-    init(details: [String: String]) {
-        if let raw = details["error_type"], let mapped = ConversationErrorType(rawValue: raw) {
-            self = mapped
-            return
-        }
-        self = .failed
-    }
-}
-
 enum ConversationState: Codable, Equatable, Sendable {
     private enum CodingKeys: CodingKey {
         case caseName
-        case errorType
     }
 
     private enum CaseName: String, Codable {
@@ -45,7 +21,7 @@ enum ConversationState: Codable, Equatable, Sendable {
 
     case idle
     case streaming
-    case error(ConversationErrorType)
+    case error
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -62,9 +38,7 @@ enum ConversationState: Codable, Equatable, Sendable {
         case .streaming:
             self = .streaming
         case .error:
-            let typeRaw = try container.decodeIfPresent(String.self, forKey: .errorType)
-            let type = typeRaw.flatMap(ConversationErrorType.init(rawValue:)) ?? .failed
-            self = .error(type)
+            self = .error
         }
     }
 
@@ -75,9 +49,8 @@ enum ConversationState: Codable, Equatable, Sendable {
             try container.encode(CaseName.idle, forKey: .caseName)
         case .streaming:
             try container.encode(CaseName.streaming, forKey: .caseName)
-        case .error(let error):
+        case .error:
             try container.encode(CaseName.error, forKey: .caseName)
-            try container.encode(error.rawValue, forKey: .errorType)
         }
     }
 }
@@ -92,6 +65,7 @@ final class Conversation {
     /// Last activity timestamp (UTC). Updated whenever a message arrives.
     var lastActivityAt: Date = Date()
     var lastErrorMessage: String = ""
+    var lastAppErrorCodeRaw: String = ""
 
     /// Indicates whether the conversation has been soft-deleted locally.
     var isSoftDeleted: Bool = false
@@ -107,8 +81,7 @@ final class Conversation {
             case .streaming:
                 return .streaming
             case .error:
-                let type = ConversationErrorType(rawValue: stateErrorTypeRaw) ?? .failed
-                return .error(type)
+                return .error
             case nil:
                 if stateRaw == "sending" { return .idle }
                 return .idle
@@ -122,11 +95,15 @@ final class Conversation {
             case .streaming:
                 stateRaw = ConversationStateCase.streaming.rawValue
                 stateErrorTypeRaw = ""
-            case .error(let error):
+            case .error:
                 stateRaw = ConversationStateCase.error.rawValue
-                stateErrorTypeRaw = error.rawValue
+                stateErrorTypeRaw = ""
             }
         }
+    }
+
+    var lastAppErrorCode: AppErrorCode? {
+        AppErrorCode(stableCode: lastAppErrorCodeRaw)
     }
 
     init(
@@ -135,6 +112,7 @@ final class Conversation {
         createdAt: Date = Date(),
         lastActivityAt: Date = Date(),
         lastErrorMessage: String = "",
+        lastAppErrorCode: AppErrorCode? = nil,
         state: ConversationState = .idle,
         isSoftDeleted: Bool = false
     ) {
@@ -143,6 +121,7 @@ final class Conversation {
         self.createdAt = createdAt
         self.lastActivityAt = lastActivityAt
         self.lastErrorMessage = lastErrorMessage
+        self.lastAppErrorCodeRaw = lastAppErrorCode?.stableCode ?? ""
         self.state = state
         self.isSoftDeleted = isSoftDeleted
     }
@@ -153,11 +132,23 @@ final class Conversation {
 }
 
 struct ConversationSnapshot: Sendable, Identifiable, Equatable, Codable {
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case title
+        case createdAt
+        case lastActivityAt
+        case lastErrorMessage
+        case lastAppErrorCode
+        case state
+        case isDeleted
+    }
+
     let id: UUID
     let title: String?
     let createdAt: Date
     let lastActivityAt: Date
     let lastErrorMessage: String
+    let lastAppErrorCode: AppErrorCode?
     let state: ConversationState
     let isDeleted: Bool
 
@@ -167,6 +158,7 @@ struct ConversationSnapshot: Sendable, Identifiable, Equatable, Codable {
         createdAt: Date,
         lastActivityAt: Date,
         lastErrorMessage: String = "",
+        lastAppErrorCode: AppErrorCode? = nil,
         state: ConversationState,
         isDeleted: Bool = false
     ) {
@@ -175,8 +167,34 @@ struct ConversationSnapshot: Sendable, Identifiable, Equatable, Codable {
         self.createdAt = createdAt
         self.lastActivityAt = lastActivityAt
         self.lastErrorMessage = lastErrorMessage
+        self.lastAppErrorCode = lastAppErrorCode
         self.state = state
         self.isDeleted = isDeleted
+    }
+
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        title = try container.decodeIfPresent(String.self, forKey: .title)
+        createdAt = try container.decode(Date.self, forKey: .createdAt)
+        lastActivityAt = try container.decode(Date.self, forKey: .lastActivityAt)
+        lastErrorMessage = try container.decodeIfPresent(String.self, forKey: .lastErrorMessage) ?? ""
+        let stableCode = try container.decodeIfPresent(String.self, forKey: .lastAppErrorCode)
+        lastAppErrorCode = stableCode.flatMap(AppErrorCode.init(stableCode:))
+        state = try container.decode(ConversationState.self, forKey: .state)
+        isDeleted = try container.decodeIfPresent(Bool.self, forKey: .isDeleted) ?? false
+    }
+
+    func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encodeIfPresent(title, forKey: .title)
+        try container.encode(createdAt, forKey: .createdAt)
+        try container.encode(lastActivityAt, forKey: .lastActivityAt)
+        try container.encode(lastErrorMessage, forKey: .lastErrorMessage)
+        try container.encodeIfPresent(lastAppErrorCode?.stableCode, forKey: .lastAppErrorCode)
+        try container.encode(state, forKey: .state)
+        try container.encode(isDeleted, forKey: .isDeleted)
     }
 }
 
@@ -188,6 +206,7 @@ extension Conversation {
             createdAt: self.createdAt,
             lastActivityAt: self.lastActivityAt,
             lastErrorMessage: self.lastErrorMessage,
+            lastAppErrorCode: self.lastAppErrorCode,
             state: self.state,
             isDeleted: self.isSoftDeleted
         )
@@ -202,6 +221,7 @@ extension ConversationSnapshot {
             createdAt: createdAt,
             lastActivityAt: lastActivityAt,
             lastErrorMessage: lastErrorMessage,
+            lastAppErrorCode: lastAppErrorCode,
             state: state,
             isSoftDeleted: isDeleted
         )

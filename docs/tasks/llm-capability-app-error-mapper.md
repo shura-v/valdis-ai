@@ -24,16 +24,16 @@
 
 ### 2. Serializer split
 
-- [ ] Перестать использовать `LlmCapabilityAppErrorMapper.realtimePayload(for:)` как общий serializer для tools/runtime path.
-- [ ] Вынести serialization `AppError -> RealtimeErrorPayload` в отдельный тупой transport helper без provider/capability mapping.
+- [x] Перестать использовать `LlmCapabilityAppErrorMapper.realtimePayload(for:)` как общий serializer для tools/runtime path.
+- [x] Вынести serialization `AppError -> RealtimeErrorPayload` в отдельный тупой transport helper без provider/capability mapping.
 
 ### 3. Capability migration
 
-- [ ] Перевести Apple Foundation и остальные capability paths на прямой `AppError` flow без обязательного прохода через `LlmCapabilityAppErrorMapper`.
+- [x] Перевести Apple Foundation и остальные capability paths на прямой `AppError` flow без обязательного прохода через `LlmCapabilityAppErrorMapper`.
 
 ### 4. Removal
 
-- [ ] После этого удалить `LlmCapabilityAppErrorMapper` целиком.
+- [x] После этого удалить `LlmCapabilityAppErrorMapper` целиком.
 
 ## Acceptance
 

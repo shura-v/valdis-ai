@@ -36,10 +36,37 @@ struct ImagePayloadEncodingConfig: Equatable, Sendable {
     }
 }
 
-enum AttachmentPayloadEncodingError: Error, Equatable, Sendable {
+enum AttachmentPayloadEncodingError: AppErrorConvertible, Equatable, Sendable {
     case imageDecodeFailed(UUID)
     case imageNormalizeFailed(UUID)
     case imageEncodeFailed(UUID)
+
+    var appError: AppError {
+        let attachmentID: UUID
+        let failure: String
+
+        switch self {
+        case let .imageDecodeFailed(id):
+            attachmentID = id
+            failure = "decode_failed"
+        case let .imageNormalizeFailed(id):
+            attachmentID = id
+            failure = "normalize_failed"
+        case let .imageEncodeFailed(id):
+            attachmentID = id
+            failure = "encode_failed"
+        }
+
+        return AppError(
+            code: .attachment(.corruptImageInput),
+            context: nil,
+            details: AppErrorDetails([
+                "image_input_failure": failure,
+                "attachment_id": attachmentID.uuidString
+            ]),
+            underlying: nil
+        )
+    }
 }
 
 extension ImagePayloadEncodingConfig {

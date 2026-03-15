@@ -25,7 +25,7 @@ extension InferenceRunner {
         guard let promptEnvelope = await makeStatelessPromptEnvelope(
             for: request
         ) else {
-            throw ProviderError.operationFailed("Missing stateless prompt")
+            throw AppError.llmOperationFailed("Missing stateless prompt")
         }
 
         guard await runtimeStore.matches(

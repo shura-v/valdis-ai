@@ -628,7 +628,7 @@ private extension LocalMessageFacet {
         }
         if let appError = error as? AppError {
             switch appError.code {
-            case .provider(.unavailable):
+            case .provider(.unavailable), .provider(.capabilityUnavailable):
                 return .sessionUnavailable
             case .inference(.streamEndedEarly):
                 return nil
@@ -646,7 +646,7 @@ private extension LocalMessageFacet {
         do {
             try await conversationRepo.updateState(
                 conversationId: conversationId,
-                state: .error(.failed),
+                state: .error,
                 lastErrorMessage: message
             )
             if let snapshot = try await conversationRepo.snapshot(conversationId) {

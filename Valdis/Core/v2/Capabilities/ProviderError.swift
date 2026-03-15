@@ -37,3 +37,31 @@ extension CapabilityError {
         }
     }
 }
+
+extension ProviderError: AppErrorConvertible {
+    var appError: AppError {
+        switch self {
+        case let .capabilityUnavailable(reason):
+            return .llmCapabilityUnavailable(reason)
+        case let .operationFailed(reason):
+            return .llmOperationFailed(reason)
+        case let .unsupportedCombination(storageKind, connectionType):
+            return AppError(
+                code: .provider(.misconfigured),
+                context: nil,
+                details: AppErrorDetails([
+                    "provider_error": "unsupported_combination",
+                    "storage_kind": storageKind.rawValue,
+                    "connection_type": connectionType.rawValue
+                ]),
+                underlying: AppErrorUnderlying(
+                    domain: "Valdis.ProviderError",
+                    code: 2,
+                    description: "Unsupported combination: storage=\(storageKind.rawValue), connection=\(connectionType.rawValue)"
+                )
+            )
+        case .cancelled:
+            return AppError(code: .unknown)
+        }
+    }
+}

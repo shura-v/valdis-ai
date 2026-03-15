@@ -204,10 +204,10 @@ struct AppleSummarizer: Sendable {
         prompt: String
     ) async throws -> String {
         guard #available(iOS 26, macOS 26, *) else {
-            throw ProviderError.capabilityUnavailable("Apple Intelligence requires iOS/macOS 26.")
+            throw AppError.llmCapabilityUnavailable("Apple Intelligence requires iOS/macOS 26.")
         }
         guard let transcript = transcriptPayload as? Transcript else {
-            throw ProviderError.operationFailed("Invalid transcript payload")
+            throw AppError.llmOperationFailed("Invalid transcript payload")
         }
         return try await defaultSummarize(
             transcript: transcript,
@@ -221,7 +221,7 @@ struct AppleSummarizer: Sendable {
         prompt: String
     ) async throws -> String {
         guard SystemLanguageModel.default.availability == .available else {
-            throw ProviderError.capabilityUnavailable("Apple Intelligence unavailable.")
+            throw AppError.llmCapabilityUnavailable("Apple Intelligence unavailable.")
         }
         let session = LanguageModelSession(
             model: SystemLanguageModel.default,
@@ -256,7 +256,7 @@ struct AppleSummarizer: Sendable {
             latestContent = snapshot.content
         }
         guard latestContent.isEmpty == false else {
-            throw ProviderError.operationFailed("Response stream returned no content")
+            throw AppError.llmOperationFailed("Response stream returned no content")
         }
         return latestContent
     }

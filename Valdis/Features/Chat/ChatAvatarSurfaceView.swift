@@ -12,6 +12,8 @@ struct ChatAvatarSurfaceView: View {
     var errorMessage: String?
     var statusMessage: String?
     var conversationState: ConversationState
+    var conversationErrorMessage: String?
+    var conversationAppErrorCode: AppErrorCode?
     var isAssistantSpeaking: Bool
     var isPlaybackPaused: Bool
     var speakAmplitude: Double
@@ -111,6 +113,8 @@ struct ChatAvatarSurfaceView: View {
             isRecording: isRecording,
             isAssistantSpeaking: isAssistantSpeaking,
             conversationState: conversationState,
+            conversationErrorMessage: conversationErrorMessage,
+            conversationAppErrorCode: conversationAppErrorCode,
             onDismissError: onDismissError
         )
     }

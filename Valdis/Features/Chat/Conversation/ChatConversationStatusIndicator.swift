@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct ChatConversationStatusIndicator: View {
+    let conversationAppErrorCode: AppErrorCode?
     let conversationState: ConversationState
     let isAwaitingResponse: Bool
     let historyPhase: ChatConversationFeature.State.HistoryPhase
@@ -45,6 +46,7 @@ struct ChatConversationStatusIndicator: View {
                     retryButton()
                 } else {
                     EmptyView()
+                        .padding(.bottom, -8)
                 }
             case .streaming:
                 indicatorRow(
@@ -52,15 +54,16 @@ struct ChatConversationStatusIndicator: View {
                     color: .secondary,
                     showsSpinner: true
                 )
-            case .error(let error):
+            case .error:
                 indicatorRow(
-                    text: resolvedErrorMessage(error),
+                    text: resolvedErrorMessage(appErrorCode: conversationAppErrorCode),
                     color: .red,
                     showsSpinner: false,
                     retryAction: canRetry ? onRetry : nil
                 )
             }
         }
+        .padding(.bottom, 8)
         .onAppear {
             refreshRetryVisibility()
         }
@@ -131,38 +134,16 @@ struct ChatConversationStatusIndicator: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func resolvedErrorMessage(_ error: ConversationErrorType) -> String {
+    private func resolvedErrorMessage(appErrorCode: AppErrorCode?) -> String {
         if let message = errorMessage?.trimmingCharacters(in: .whitespacesAndNewlines),
             message.isEmpty == false
         {
             return message
         }
-        switch error {
-        case .unfinishedResponse:
-            return "Unfinished response"
-        case .cancelled:
-            return "Response was cancelled"
-        case .unsupportedLanguage:
-            return "Unsupported language."
-        case .capabilityUnavailable:
-            return "Capability unavailable."
-        case .guardrailViolation:
-            return "Response blocked by guardrails."
-        case .rateLimited:
-            return "Too many requests. Try again."
-        case .concurrentRequests:
-            return "Another request is in progress."
-        case .assetsUnavailable:
-            return "Required assets are unavailable."
-        case .decodingFailure:
-            return "Failed to decode response."
-        case .refusal:
-            return "The model refused to answer."
-        case .unsupportedGuide:
-            return "Unsupported guide."
-        case .failed:
-            return "Something went wrong."
+        if let appErrorCode {
+            return appErrorCode.summary
         }
+        return "Something went wrong."
     }
 
     private var retryEligibility: Bool {

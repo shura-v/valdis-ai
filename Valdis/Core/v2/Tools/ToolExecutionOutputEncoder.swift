@@ -31,7 +31,7 @@ enum ToolExecutionOutputEncoder {
     private static func canonicalJSONString(from output: JSONValue) throws -> String {
         let data = try output.encodedData()
         guard let string = String(data: data, encoding: .utf8) else {
-            throw ProviderError.operationFailed("Failed to encode tool execution output")
+            throw AppError.llmOperationFailed("Failed to encode tool execution output")
         }
         return canonicalize(jsonString: string)
     }

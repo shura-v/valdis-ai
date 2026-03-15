@@ -161,6 +161,8 @@ extension ServerBackedMessageFacet {
             title: event.conversation.title,
             createdAt: event.conversation.created_at,
             lastActivityAt: event.conversation.last_activity_at,
+            lastErrorMessage: event.conversation.last_error_message,
+            lastAppErrorCode: event.conversation.last_app_error_code.flatMap(AppErrorCode.init(stableCode:)),
             state: event.conversation.state,
             isDeleted: event.conversation.is_deleted
         )

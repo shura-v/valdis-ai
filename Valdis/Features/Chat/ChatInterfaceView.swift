@@ -98,6 +98,7 @@ struct ChatInterfaceView: View {
                         messageAttachmentPreviewItemsByMessageID: [:],
                         bannerMessage: nil,
                         errorMessage: nil,
+                        conversationAppErrorCode: nil,
                         conversationState: .idle,
                         isAwaitingResponse: false,
                         isSessionConnected: false,

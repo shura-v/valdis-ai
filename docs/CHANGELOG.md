@@ -1,3 +1,13 @@
+## 2026-03-15 13:22 – Remove LLM capability app-error mapper from runtime flow
+- Moved capability/provider ingestion onto direct `AppError` flow by teaching domain-specific capability errors to convert themselves at the boundary, so Apple Foundation, OpenAI-compatible, Anthropic, Ollama, and inference tool-loop paths no longer route through `LlmCapabilityAppErrorMapper`.
+- Deleted `LlmCapabilityAppErrorMapper` entirely after switching provider/runtime code to build `RealtimeErrorPayload` from an already-formed `AppError`, keeping transport serialization separate from capability-specific error semantics.
+- Replaced the mapper-specific tests with direct `AppError`/transport coverage and tightened a flaky setup-health test that was reading `SetupAggregator` state before its async startup observers had produced the first derived snapshot.
+
+## 2026-03-15 13:12 – Split AppError transport serialization out of LLM mapper
+- Stopped using `LlmCapabilityAppErrorMapper.realtimePayload(for:)` in tool/runtime/provider event-stream paths and introduced a dedicated realtime transport helper that serializes an already-formed `AppError` into `RealtimeErrorPayload`.
+- Kept `LlmCapabilityAppErrorMapper` only for compatibility ingestion of legacy capability/provider errors while moving OpenAI-compatible, Anthropic, Ollama, and Apple Foundation response-event builders onto the dumb transport serializer.
+- Updated mapper tests to assert the new split explicitly and re-ran the full test suite against the narrower contract.
+
 ## 2026-03-15 12:55 – Freeze tool runtime pattern in a reusable skill
 - Added a dedicated `docs/skills/tool-runtime` skill that captures the current tool architecture: ownership, merge policy, unified outcome contract, distributed request/result/abort flow, skip semantics, and minimum test coverage for future tools.
 - Marked the remaining documentation-only rollout/pattern checklist items complete in `tools.md` and `tools-v2.md`, since `current_date_time` and `nearby_places` now serve as the canonical examples and the reusable pattern is explicitly documented for follow-up tools.
@@ -2776,3 +2786,7 @@
 - HistoryClient still calls `withHistorySession`, but that helper now proxies into the shared LLM session and, together with the new `CapabilitySessionsClient.observeHistory`, keeps all history sync traffic on the single websocket. Added `docs/tasks/history-simplification.md` to track the remaining cleanup.
 ## 2025-11-21 04:00 – Whisper setup language auto option
 - Added an “Auto (detect)” language choice at the top of STT setup so users can explicitly pick automatic detection.
+## 2026-03-16 00:45 – Stabilize AppError migration and schema upgrades
+- Added scoped AppError codes for runtime capability unavailability and realtime cancellation contexts, keeping transport/session failures out of provider misconfiguration messaging.
+- Fixed server-backed model listing cancellation races and local-session unavailability handling for Apple runtime failures, with targeted regression coverage.
+- Hardened SwiftData migrations by aligning historical V1/V2 schema identities with shipped shapes and preserving legacy error-state backfill behavior.
