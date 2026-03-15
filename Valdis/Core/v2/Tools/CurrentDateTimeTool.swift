@@ -11,7 +11,7 @@ enum CurrentDateTimeTool: ClientTool {
         "additionalProperties": .bool(false)
     ])
     static let executionPolicy = ToolExecutionPolicyDTO(timeout_seconds: 5)
-    static let systemInstruction: String? = nil
+    static func systemInstruction(context _: ToolSystemInstructionContext) -> String? { nil }
 
     static func isAvailable(
         in _: ToolAvailabilityContext

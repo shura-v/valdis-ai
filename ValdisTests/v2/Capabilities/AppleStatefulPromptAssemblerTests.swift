@@ -447,10 +447,13 @@ final class AppleStatefulPromptAssemblerTests: XCTestCase {
         XCTAssertEqual(prompt?.instructions?.count, 3)
         XCTAssertEqual(prompt?.instructions?.first, "GLOBAL_PROMPT")
         XCTAssertEqual(prompt?.instructions?[1], "APPLE_TEXT_PROMPT")
-        XCTAssertEqual(
-            prompt?.instructions?.last,
-            "For nearby place results, answer in the configured language, keep place names recognizable, adapt address wording when helpful, and do not invent details not present in the tool result."
-        )
+        guard let instruction = prompt?.instructions?.last else {
+            return XCTFail("Expected nearby places instruction")
+        }
+        XCTAssertTrue(instruction.contains("category should be a concise English label"))
+        XCTAssertTrue(instruction.contains("current system language of the OS"))
+        XCTAssertTrue(instruction.contains("min_radius_meters and max_radius_meters"))
+        XCTAssertTrue(instruction.contains("adapt address phrasing to the response language"))
     }
 
     func testReuseAddsNearbyPlacesInstructionWhenToolBecomesEnabledLater() async throws {
@@ -526,10 +529,11 @@ final class AppleStatefulPromptAssemblerTests: XCTestCase {
         XCTAssertEqual(prompt?.instructions?.count, 3)
         XCTAssertEqual(prompt?.instructions?.first, "GLOBAL_PROMPT")
         XCTAssertEqual(prompt?.instructions?[1], "APPLE_TEXT_PROMPT")
-        XCTAssertEqual(
-            prompt?.instructions?.last,
-            "For nearby place results, answer in the configured language, keep place names recognizable, adapt address wording when helpful, and do not invent details not present in the tool result."
-        )
+        let instruction = try XCTUnwrap(prompt?.instructions?.last)
+        XCTAssertTrue(instruction.contains("category should be a concise English label"))
+        XCTAssertTrue(instruction.contains("current system language of the OS"))
+        XCTAssertTrue(instruction.contains("min_radius_meters and max_radius_meters"))
+        XCTAssertTrue(instruction.contains("adapt address phrasing to the response language"))
     }
 
     func testReuseRebuildsSessionWhenEnabledToolsChangeWithoutInstructionDelta() async throws {

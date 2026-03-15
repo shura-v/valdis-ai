@@ -102,8 +102,6 @@ actor ClientToolsSessionCoordinator {
         _ snapshot: ClientToolsAdvertisedSnapshot
     ) async {
         do {
-            let previousSnapshot = advertisedSnapshot
-            let revokedToolNames = previousSnapshot?.enabledToolNames.subtracting(snapshot.enabledToolNames) ?? Set<String>()
             try await transportClient.publishAdvertisedSnapshot(
                 capabilitySessions,
                 ClientToolsAdvertisedSnapshotPayload(
@@ -113,9 +111,6 @@ actor ClientToolsSessionCoordinator {
                 )
             )
             advertisedSnapshot = snapshot
-            if revokedToolNames.isEmpty == false {
-                await cancelRevokedExecutions(revokedToolNames)
-            }
         } catch {}
     }
 
@@ -196,30 +191,6 @@ actor ClientToolsSessionCoordinator {
     private func isAdvertised(toolName: String) -> Bool {
         advertisedSnapshot?.enabledToolNames.contains(toolName) == true
     }
-
-    private func cancelRevokedExecutions(
-        _ revokedToolNames: Set<String>
-    ) async {
-        guard revokedToolNames.isEmpty == false else { return }
-
-        let revokedExecutions = activeExecutionsByRequestID.values.filter {
-            revokedToolNames.contains($0.request.tool_name)
-        }
-        guard revokedExecutions.isEmpty == false else { return }
-
-        for execution in revokedExecutions {
-            activeExecutionsByRequestID.removeValue(forKey: execution.request.request_id)
-            execution.task.cancel()
-        }
-
-        for execution in revokedExecutions {
-            await cancelExecution(
-                for: execution.request,
-                context: execution.context
-            )
-        }
-    }
-
     private func cancelExecution(
         for request: ToolExecuteRequestEvent,
         context: ClientToolExecutionTransportContext

@@ -41,6 +41,7 @@ enum AppErrorCode: Equatable, Sendable {
         case toolLoopRequired = "tool_loop_required"
         case toolExecutionUnavailable = "tool_execution_unavailable"
         case toolExecutionNotReady = "tool_execution_not_ready"
+        case toolExecutionFailed = "tool_execution_failed"
         case toolExecutionInvalidInput = "tool_execution_invalid_input"
         case toolExecutionTimedOut = "tool_execution_timed_out"
         case streamEndedEarly = "stream_ended_early"
@@ -170,6 +171,8 @@ extension AppErrorCode {
             return "Tool execution is unavailable."
         case .inference(.toolExecutionNotReady):
             return "This tool isn't available yet."
+        case .inference(.toolExecutionFailed):
+            return "Tool execution failed."
         case .inference(.toolExecutionInvalidInput):
             return "Tool input is invalid."
         case .inference(.toolExecutionTimedOut):
@@ -234,6 +237,8 @@ extension AppErrorCode {
             return "Configure a tool executor or disable tools for this request and try again."
         case .inference(.toolExecutionNotReady):
             return "Try again without this tool for now."
+        case .inference(.toolExecutionFailed):
+            return "Try again."
         case .inference(.toolExecutionInvalidInput):
             return "Review the tool arguments and try again."
         case .inference(.toolExecutionTimedOut):

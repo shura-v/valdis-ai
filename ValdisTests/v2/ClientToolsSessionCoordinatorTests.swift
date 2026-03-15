@@ -361,7 +361,7 @@ final class ClientToolsSessionCoordinatorTests: XCTestCase {
         await coordinator.stop()
     }
 
-    func testSettingsRevocationCancelsActiveExecutionAndResponseCascade() async throws {
+    func testSettingsChangeDoesNotCancelActiveExecution() async throws {
         let transport = RecordingTransportConnection()
         let defaultsStore = DefaultsHarness(
             useTools: true,
@@ -383,6 +383,14 @@ final class ClientToolsSessionCoordinatorTests: XCTestCase {
                 failure: nil
             )
         )
+        let requestEvent = ToolExecuteRequestEvent(
+            request_id: UUID(),
+            conversation_id: UUID(),
+            response_id: UUID(),
+            tool_call_id: UUID(),
+            tool_name: CurrentDateTimeTool.name,
+            arguments: .object([:])
+        )
         let started = LockedFlag()
         let cancelled = LockedFlag()
         let coordinator = ClientToolsSessionCoordinator(
@@ -392,34 +400,20 @@ final class ClientToolsSessionCoordinatorTests: XCTestCase {
             toolExecutor: ToolExecutorClient(
                 execute: { _ in
                     await started.set()
-                    do {
-                        try await Task.sleep(for: .seconds(10))
-                        return .success(
-                            ToolExecutionResult(
-                                toolCallID: UUID(),
-                                toolName: CurrentDateTimeTool.name,
-                                output: .string("late")
-                            )
+                    try? await Task.sleep(for: .milliseconds(100))
+                    return .success(
+                        ToolExecutionResult(
+                            toolCallID: requestEvent.tool_call_id,
+                            toolName: CurrentDateTimeTool.name,
+                            output: .string("late")
                         )
-                    } catch is CancellationError {
-                        await cancelled.set()
-                        throw CancellationError()
-                    }
+                    )
                 }
             )
         )
 
         await coordinator.start()
         _ = try await waitForEnvelope(on: transport, matching: .clientToolsUpdated)
-
-        let requestEvent = ToolExecuteRequestEvent(
-            request_id: UUID(),
-            conversation_id: UUID(),
-            response_id: UUID(),
-            tool_call_id: UUID(),
-            tool_name: CurrentDateTimeTool.name,
-            arguments: .object([:])
-        )
         let task = Task {
             await coordinator.handleToolExecuteRequest(requestEvent, context: ClientToolsTransportClient.live.executionContext(transport))
         }
@@ -430,19 +424,20 @@ final class ClientToolsSessionCoordinatorTests: XCTestCase {
 
         defaultsStore.setEnabledLocalTools([])
 
-        let cancelEnvelope = try await waitForEnvelope(on: transport, matching: .toolExecuteCancel)
-        let cancelEvent = try XCTUnwrap(cancelEnvelope.decode(ToolExecuteCancelEvent.self))
-        XCTAssertEqual(cancelEvent.request_id, requestEvent.request_id)
-        XCTAssertEqual(cancelEvent.response_id, requestEvent.response_id)
-        XCTAssertEqual(cancelEvent.tool_call_id, requestEvent.tool_call_id)
-
-        try await waitForCondition(timeout: 2) {
-            await cancelled.value
-        }
         await task.value
 
-        let sentResult = await transport.commands().contains(where: { $0.realtimeEnvelope?.type == .toolExecuteResult })
-        XCTAssertFalse(sentResult)
+        let commands = await transport.commands()
+        let sentCancel = commands.contains(where: { $0.realtimeEnvelope?.type == .toolExecuteCancel })
+        XCTAssertFalse(sentCancel)
+
+        let resultEnvelope = try await waitForEnvelope(on: transport, matching: .toolExecuteResult)
+        let resultEvent = try XCTUnwrap(resultEnvelope.decode(ToolExecuteResultEvent.self))
+        XCTAssertEqual(resultEvent.request_id, requestEvent.request_id)
+        XCTAssertEqual(resultEvent.response_id, requestEvent.response_id)
+        XCTAssertEqual(resultEvent.tool_call_id, requestEvent.tool_call_id)
+        XCTAssertEqual(resultEvent.output, .string("late"))
+        let wasCancelled = await cancelled.value
+        XCTAssertFalse(wasCancelled)
 
         await coordinator.stop()
     }

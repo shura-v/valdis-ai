@@ -1,6 +1,8 @@
 import Foundation
+import Logging
 
 enum ToolExecutionRuntimeSupport {
+    private static let logger = Logger(label: "ToolExecutionRuntimeSupport")
     static func executeWithTimeout(
         request: ToolExecutionRequest,
         operation: @escaping @Sendable () async throws -> ToolExecutionOutcome
@@ -17,6 +19,14 @@ enum ToolExecutionRuntimeSupport {
                 if clampedSeconds > 0 {
                     try await Task.sleep(for: .seconds(clampedSeconds))
                 }
+                logger.warning(
+                    "Tool execution timed out",
+                    metadata: [
+                        "toolCallId": .string(request.toolCallID.uuidString),
+                        "toolName": .string(request.toolName),
+                        "timeoutSeconds": .stringConvertible(clampedSeconds)
+                    ]
+                )
                 return .failure(
                     AppError(
                         code: .inference(.toolExecutionTimedOut),

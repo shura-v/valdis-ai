@@ -1,3 +1,4 @@
+import Dependencies
 import XCTest
 @testable import Valdis
 import Vapor
@@ -229,7 +230,12 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
         await sessions.waitCancelled()
 
         let collected = await collect(events)
-        XCTAssertTrue(collected.isEmpty)
+        XCTAssertEqual(collected.count, 1)
+        guard case let .cancelled(payload) = collected.last else {
+            return XCTFail("Expected cancelled terminal event, got \(collected)")
+        }
+        XCTAssertEqual(payload.conversationID, conversationID)
+        XCTAssertEqual(payload.responseID, responseID)
     }
 
     func testRunBridgesEventStreamBackToCurrentPersistenceLifecycle() async throws {
@@ -414,6 +420,154 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
         )
     }
 
+    func testRunEventsExecutesNearbyPlacesToolAndAppendsStructuredResultBeforeCompletion() async throws {
+        let conversationID = UUID()
+        let responseID = UUID()
+        let now = Date(timeIntervalSince1970: 10)
+        let toolCallID = UUID()
+        let capability = ToolLoopTestCapability(
+            conversationID: conversationID,
+            responseID: responseID,
+            toolCallID: toolCallID,
+            now: now,
+            leadingText: "Looking nearby",
+            arguments: .object(["query": .string("park")]),
+            finalText: "I found one nearby park."
+        )
+
+        let collected = try await withDependencies {
+            $0.currentLocation = CurrentLocationClient(
+                requestOneShotFix: {
+                    CurrentLocationFix(
+                        latitude: 55.7558,
+                        longitude: 37.6176,
+                        horizontalAccuracy: 25
+                    )
+                }
+            )
+            $0.nearbyPlacesSearch = NearbyPlacesSearchClient(
+                search: { request in
+                    XCTAssertEqual(request.query, "park")
+                    XCTAssertNil(request.category)
+                    XCTAssertEqual(request.minRadiusMeters, 0)
+                    XCTAssertEqual(request.maxRadiusMeters, 1_000)
+                    return [
+                        NearbyPlacesSearchItem(
+                            name: "Gorky Park",
+                            address: "Krymsky Val, Moscow, Russia",
+                            distanceMeters: 420,
+                            category: "park"
+                        )
+                    ]
+                }
+            )
+        } operation: {
+            let runner = makeRunner(
+                inferenceSessions: ToolLoopInferenceSessions(capability: capability).client(),
+                toolExecutor: .live()
+            )
+
+            let events = try await runner.runEvents(
+                makeRequest(
+                    conversationID: conversationID,
+                    responseID: responseID,
+                    tools: [ClientToolRegistry.nearbyPlaces.definition(enabled: true)]
+                )
+            )
+
+            return await collect(events)
+        }
+
+        XCTAssertEqual(
+            collected,
+            [
+                .textDelta(
+                    InferenceTextDeltaEvent(
+                        conversationID: conversationID,
+                        responseID: responseID,
+                        text: "Looking nearby",
+                        updatedAt: now
+                    )
+                ),
+                .toolCall(
+                    InferenceToolCallEvent(
+                        conversationID: conversationID,
+                        responseID: responseID,
+                        toolCallID: toolCallID,
+                        providerToolCallID: "provider-call-1",
+                        toolName: NearbyPlacesTool.name,
+                        arguments: .object(["query": .string("park")]),
+                        phase: .started,
+                        updatedAt: now
+                    )
+                ),
+                .toolCall(
+                    InferenceToolCallEvent(
+                        conversationID: conversationID,
+                        responseID: responseID,
+                        toolCallID: toolCallID,
+                        providerToolCallID: "provider-call-1",
+                        toolName: NearbyPlacesTool.name,
+                        arguments: .object(["query": .string("park")]),
+                        phase: .completed,
+                        updatedAt: Date(timeIntervalSince1970: 1)
+                    )
+                ),
+                .completed(
+                    message: ConversationItemAddedEvent(
+                        conversationID: conversationID,
+                        messageID: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!,
+                        seq: 1,
+                        role: .assistant,
+                        text: "Looking nearbyI found one nearby park.",
+                        createdAt: now,
+                        updatedAt: now
+                    ),
+                    completion: ConversationResponseCompletedEvent(
+                        conversationID: conversationID,
+                        responseID: responseID,
+                        updatedAt: now
+                    )
+                )
+            ]
+        )
+
+        let continuedRounds = await capability.continuedRounds
+        XCTAssertEqual(continuedRounds.count, 1)
+        XCTAssertEqual(continuedRounds.first?.leadingText, "Looking nearby")
+        XCTAssertEqual(
+            continuedRounds.first?.toolCalls,
+            [
+                ProviderToolCallPayload(
+                    id: "provider-call-1",
+                    toolName: NearbyPlacesTool.name,
+                    arguments: .object(["query": .string("park")])
+                )
+            ]
+        )
+        XCTAssertEqual(
+            continuedRounds.first?.toolResults,
+            [
+                ToolExecutionResult(
+                    toolCallID: toolCallID,
+                    toolName: NearbyPlacesTool.name,
+                    output: .object([
+                        "status": .string("ok"),
+                        "query": .string("park"),
+                        "places": .array([
+                            .object([
+                                "name": .string("Gorky Park"),
+                                "address": .string("Krymsky Val, Moscow, Russia"),
+                                "distance_meters": .number(420),
+                                "category": .string("park")
+                            ])
+                        ])
+                    ])
+                )
+            ]
+        )
+    }
+
     func testRunEventsIgnoresRecoverableToolFailureAndContinuesProviderStep() async throws {
         let conversationID = UUID()
         let responseID = UUID()
@@ -537,7 +691,7 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
         )
     }
 
-    func testRunEventsKeepsRecoverableInvalidInputFailureFatal() async throws {
+    func testRunEventsContinuesAfterRecoverableInvalidInputFailure() async throws {
         let conversationID = UUID()
         let responseID = UUID()
         let now = Date(timeIntervalSince1970: 10)
@@ -553,7 +707,19 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
             toolExecutor: ToolExecutorClient(
                 execute: { request in
                     XCTAssertEqual(request.toolCallID, toolCallID)
-                    return .failure(
+                    return .recoverable(
+                        result: ToolExecutionResult(
+                            toolCallID: request.toolCallID,
+                            toolName: request.toolName,
+                            output: .object([
+                                "status": .string("error"),
+                                "error": .object([
+                                    "code": .string(AppErrorCode.inference(.toolExecutionInvalidInput).stableCode),
+                                    "message": .string("Tool input is invalid. Review the tool arguments and try again.")
+                                ])
+                            ])
+                        ),
+                        appError:
                         AppError(
                             code: .inference(.toolExecutionInvalidInput),
                             context: nil,
@@ -578,16 +744,59 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
         )
 
         let collected = await collect(events)
-        guard case let .failed(payload) = try XCTUnwrap(collected.last) else {
-            return XCTFail("Expected failed response")
+        guard case let .completed(message, completion) = try XCTUnwrap(collected.last) else {
+            return XCTFail("Expected completed response")
         }
         XCTAssertEqual(
-            payload.error.details["app_error_code"],
-            AppErrorCode.inference(.toolExecutionInvalidInput).stableCode
+            message,
+            ConversationItemAddedEvent(
+                conversationID: conversationID,
+                messageID: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!,
+                seq: 1,
+                role: .assistant,
+                text: "Checking weatherIt is 7C",
+                createdAt: now,
+                updatedAt: now
+            )
+        )
+        XCTAssertEqual(
+            completion,
+            ConversationResponseCompletedEvent(
+                conversationID: conversationID,
+                responseID: responseID,
+                updatedAt: now
+            )
         )
 
         let continuedRounds = await capability.continuedRounds
-        XCTAssertTrue(continuedRounds.isEmpty)
+        XCTAssertEqual(continuedRounds.count, 1)
+        XCTAssertEqual(continuedRounds.first?.leadingText, "Checking weather")
+        XCTAssertEqual(
+            continuedRounds.first?.toolCalls,
+            [
+                ProviderToolCallPayload(
+                    id: "provider-call-1",
+                    toolName: NearbyPlacesTool.name,
+                    arguments: .object(["city": .string("Moscow")])
+                )
+            ]
+        )
+        XCTAssertEqual(
+            continuedRounds.first?.toolResults,
+            [
+                ToolExecutionResult(
+                    toolCallID: toolCallID,
+                    toolName: NearbyPlacesTool.name,
+                    output: .object([
+                        "status": .string("error"),
+                        "error": .object([
+                            "code": .string(AppErrorCode.inference(.toolExecutionInvalidInput).stableCode),
+                            "message": .string("Tool input is invalid. Review the tool arguments and try again.")
+                        ])
+                    ])
+                )
+            ]
+        )
     }
 
     func testRunEventsPreservesEarlierToolRoundsAcrossMultipleContinuations() async throws {
@@ -835,7 +1044,9 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
             execution_policy: ToolExecutionPolicyDTO(
                 timeout_seconds: 0.01
             ),
-            system_instruction: ClientToolRegistry.currentDateTime.systemInstruction
+            system_instruction: ClientToolRegistry.currentDateTime.systemInstruction(
+                context: ToolSystemInstructionContext(systemLanguageIdentifier: "en")
+            )
         )
         let requestRecorder = ToolExecuteRequestRecorder()
         let brokerRelay = ClientToolExecutionBrokerRelay()

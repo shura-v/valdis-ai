@@ -1,15 +1,13 @@
 import Foundation
 
 enum LocalToolNames {
-    private static var namespace: String {
-        AppEnvironment.shared.appName.lowercased()
-    }
+    private static let namespace = "app"
 
     static var currentDateTime: String {
-        "\(namespace).current_date_time"
+        "\(namespace)_current-date-time"
     }
 
     static var nearbyPlaces: String {
-        "\(namespace).nearby_places"
+        "\(namespace)_nearby-places"
     }
 }

@@ -29,9 +29,13 @@ extension ClientToolCatalogClient {
                 let context = ToolAvailabilityContext(
                     locationAuthorizationStatus: await locationAuthorization.current()
                 )
+                let instructionContext = ToolSystemInstructionContext(
+                    systemLanguageIdentifier: Locale.preferredLanguages.first ?? Locale.current.identifier
+                )
                 return ClientToolDefinitionCatalog.snapshot(
                     enabledToolIDs: enabledToolIDs,
-                    availabilityContext: context
+                    availabilityContext: context,
+                    systemInstructionContext: instructionContext
                 )
             },
             observeChanges: {
@@ -58,6 +62,9 @@ extension ClientToolCatalogClient {
                 enabledToolIDs: enabledToolIDs,
                 availabilityContext: ToolAvailabilityContext(
                     locationAuthorizationStatus: .authorized
+                ),
+                systemInstructionContext: ToolSystemInstructionContext(
+                    systemLanguageIdentifier: "en"
                 )
             )
         },
