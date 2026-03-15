@@ -324,7 +324,7 @@ final class OverflowRetryTests: XCTestCase {
             tools: [
                 ToolDefinitionDTO(
                     id: "nearby_places",
-                    name: "nearby_places",
+                    name: NearbyPlacesTool.name,
                     display_name: "Nearby Places",
                     description: "Finds nearby places using the user's current location.",
                     input_schema: .object([
@@ -520,7 +520,7 @@ final class OverflowRetryTests: XCTestCase {
                             responseID: responseID,
                             toolCallID: toolCallID,
                             providerToolCallID: "apple-tool-1",
-                            toolName: "nearby_places",
+                            toolName: NearbyPlacesTool.name,
                             arguments: .object(["city": .string("Moscow")]),
                             phase: .started,
                             updatedAt: now
@@ -669,7 +669,7 @@ final class OverflowRetryTests: XCTestCase {
             tools: [
                 ToolDefinitionDTO(
                     id: "nearby_places",
-                    name: "nearby_places",
+                    name: NearbyPlacesTool.name,
                     display_name: "Nearby Places",
                     description: "Finds nearby places using the user's current location.",
                     input_schema: .object([:]),
@@ -727,7 +727,7 @@ final class OverflowRetryTests: XCTestCase {
                             responseID: responseID,
                             toolCallID: toolCallID,
                             providerToolCallID: "apple-tool-2",
-                            toolName: "nearby_places",
+                            toolName: NearbyPlacesTool.name,
                             arguments: .object(["city": .string("Moscow")]),
                             phase: .started,
                             updatedAt: now
@@ -876,7 +876,7 @@ final class OverflowRetryTests: XCTestCase {
             tools: [
                 ToolDefinitionDTO(
                     id: "nearby_places",
-                    name: "nearby_places",
+                    name: NearbyPlacesTool.name,
                     display_name: "Nearby Places",
                     description: "Finds nearby places using the user's current location.",
                     input_schema: .object([:]),

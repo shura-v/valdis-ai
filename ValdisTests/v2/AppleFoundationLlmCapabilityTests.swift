@@ -448,7 +448,7 @@ final class AppleFoundationLlmCapabilityTests: XCTestCase {
                 .init(
                     toolCallID: UUID(),
                     providerToolCallID: "apple-tool-1",
-                    toolName: "nearby_places",
+                    toolName: NearbyPlacesTool.name,
                     arguments: .object(["city": .string("Moscow")]),
                     phase: .started
                 )

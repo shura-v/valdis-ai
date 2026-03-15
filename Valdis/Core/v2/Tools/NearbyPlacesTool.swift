@@ -4,7 +4,7 @@ import Foundation
 
 enum NearbyPlacesTool: ClientTool {
     static let id = "nearby_places"
-    static let name = "nearby_places"
+    static var name: String { LocalToolNames.nearbyPlaces }
     static let displayName = "Nearby Places"
     static let description = "Finds nearby places using the user's current location."
     static let inputSchema: JSONValue = .object([

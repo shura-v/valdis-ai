@@ -9,7 +9,7 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             toolCalls: [
                 OllamaPromptBuilder.Message.ToolCall(
                     function: .init(
-                        name: "nearby_places",
+                        name: NearbyPlacesTool.name,
                         arguments: .object(["city": .string("Moscow")])
                     )
                 )
@@ -37,12 +37,12 @@ final class OllamaLlmCapabilityTests: XCTestCase {
         let message = try await capability.makeToolResultMessage(
             for: ProviderToolCallPayload(
                 id: "ollama-tool-call-0",
-                toolName: "nearby_places",
+                toolName: NearbyPlacesTool.name,
                 arguments: .object([:])
             ),
             result: ToolExecutionResult(
                 toolCallID: UUID(),
-                toolName: "nearby_places",
+                toolName: NearbyPlacesTool.name,
                 output: .object(["city": .string("Moscow")])
             )
         )
@@ -88,7 +88,7 @@ final class OllamaLlmCapabilityTests: XCTestCase {
         XCTAssertEqual(toolCalls, [
             ProviderToolCallPayload(
                 id: "ollama-tool-call-0",
-                toolName: "nearby_places",
+                toolName: NearbyPlacesTool.name,
                 arguments: .object([
                     "city": .string("Moscow"),
                     "radius": .number(5)
@@ -121,7 +121,7 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             enabledTools: [
                 ToolDefinitionDTO(
                     id: "current_date_time",
-                    name: "current_date_time",
+                    name: CurrentDateTimeTool.name,
                     display_name: "Current date and time",
                     description: "",
                     input_schema: .object([
@@ -137,7 +137,7 @@ final class OllamaLlmCapabilityTests: XCTestCase {
         XCTAssertEqual(toolCalls, [
             ProviderToolCallPayload(
                 id: "ollama-text-tool-call-0",
-                toolName: "current_date_time",
+                toolName: CurrentDateTimeTool.name,
                 arguments: .object([:])
             )
         ])
@@ -215,7 +215,7 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             tools: [
                 ToolDefinitionDTO(
                     id: "current_date_time",
-                    name: "current_date_time",
+                    name: CurrentDateTimeTool.name,
                     display_name: "Current date and time",
                     description: "",
                     input_schema: .object([
@@ -432,7 +432,7 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             tools: [
                 ToolDefinitionDTO(
                     id: "nearby_places",
-                    name: "nearby_places",
+                    name: NearbyPlacesTool.name,
                     display_name: "Nearby Places",
                     description: "Finds nearby places using the user's current location.",
                     input_schema: .object([
@@ -551,7 +551,7 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             tools: [
                 ToolDefinitionDTO(
                     id: "nearby_places",
-                    name: "nearby_places",
+                    name: NearbyPlacesTool.name,
                     display_name: "Nearby Places",
                     description: "Finds nearby places using the user's current location.",
                     input_schema: .object([

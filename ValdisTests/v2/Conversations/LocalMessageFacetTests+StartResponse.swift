@@ -283,7 +283,7 @@ extension LocalMessageFacetTests {
 
         let disabledDateTimeTool = ToolDefinitionDTO(
             id: "current_date_time",
-            name: "current_date_time",
+            name: CurrentDateTimeTool.name,
             display_name: "Date and Time",
             description: "Returns the current local date and time.",
             input_schema: .object([

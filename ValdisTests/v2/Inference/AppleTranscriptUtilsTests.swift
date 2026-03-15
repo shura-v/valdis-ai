@@ -8,12 +8,12 @@ final class AppleTranscriptUtilsTests: XCTestCase {
         let entry = try AppleTranscriptUtils().toolOutputEntry(
             for: ProviderToolCallPayload(
                 id: "tool-call-1",
-                toolName: "nearby_places",
+                toolName: NearbyPlacesTool.name,
                 arguments: .object([:])
             ),
             result: ToolExecutionResult(
                 toolCallID: UUID(),
-                toolName: "nearby_places",
+                toolName: NearbyPlacesTool.name,
                 output: .object(["city": .string("Moscow")])
             )
         )
@@ -40,7 +40,7 @@ final class AppleTranscriptUtilsTests: XCTestCase {
                 Transcript.ToolCalls([
                     Transcript.ToolCall(
                         id: "tool-call-1",
-                        toolName: "nearby_places",
+                        toolName: NearbyPlacesTool.name,
                         arguments: try GeneratedContent(json: "{\"city\":\"Moscow\",\"radius\":5}")
                     )
                 ])
@@ -48,7 +48,7 @@ final class AppleTranscriptUtilsTests: XCTestCase {
             .toolOutput(
                 Transcript.ToolOutput(
                     id: "tool-call-1",
-                    toolName: "nearby_places",
+                    toolName: NearbyPlacesTool.name,
                     segments: [
                         .structure(
                             Transcript.StructuredSegment(
@@ -68,7 +68,7 @@ final class AppleTranscriptUtilsTests: XCTestCase {
         XCTAssertEqual(toolCalls, [
             ProviderToolCallPayload(
                 id: "tool-call-1",
-                toolName: "nearby_places",
+                toolName: NearbyPlacesTool.name,
                 arguments: .object([
                     "city": .string("Moscow"),
                     "radius": .number(5)
@@ -78,7 +78,7 @@ final class AppleTranscriptUtilsTests: XCTestCase {
         XCTAssertEqual(toolOutputs, [
             ProviderToolOutputPayload(
                 id: "tool-call-1",
-                toolName: "nearby_places",
+                toolName: NearbyPlacesTool.name,
                 content: "{\"city\":\"Moscow\"}"
             )
         ])
@@ -90,7 +90,7 @@ final class AppleTranscriptUtilsTests: XCTestCase {
                 Transcript.ToolCalls([
                     Transcript.ToolCall(
                         id: "tool-call-1",
-                        toolName: "nearby_places",
+                        toolName: NearbyPlacesTool.name,
                         arguments: try GeneratedContent(json: "{\"city\":\"Moscow\"}")
                     )
                 ])
@@ -98,7 +98,7 @@ final class AppleTranscriptUtilsTests: XCTestCase {
             .toolOutput(
                 Transcript.ToolOutput(
                     id: "tool-call-1",
-                    toolName: "nearby_places",
+                    toolName: NearbyPlacesTool.name,
                     segments: [
                         .text(Transcript.TextSegment(content: "Moscow"))
                     ]

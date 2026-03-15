@@ -18,12 +18,12 @@ final class OpenAICompatibleLlmCapabilityImageContextTests: XCTestCase {
         let message = try await capability.toolResultMessage(
             for: ProviderToolCallPayload(
                 id: "call_123",
-                toolName: "nearby_places",
+                toolName: NearbyPlacesTool.name,
                 arguments: .object([:])
             ),
             result: ToolExecutionResult(
                 toolCallID: UUID(),
-                toolName: "nearby_places",
+                toolName: NearbyPlacesTool.name,
                 output: .object(["city": .string("Moscow")])
             )
         )
@@ -82,7 +82,7 @@ final class OpenAICompatibleLlmCapabilityImageContextTests: XCTestCase {
         XCTAssertEqual(toolCalls, [
             ProviderToolCallPayload(
                 id: "call_123",
-                toolName: "nearby_places",
+                toolName: NearbyPlacesTool.name,
                 arguments: .object([
                     "city": .string("Moscow"),
                     "radius": .number(5)
@@ -181,7 +181,7 @@ final class OpenAICompatibleLlmCapabilityImageContextTests: XCTestCase {
             tools: [
                 ToolDefinitionDTO(
                     id: "nearby_places",
-                    name: "nearby_places",
+                    name: NearbyPlacesTool.name,
                     display_name: "Nearby Places",
                     description: "Finds nearby places using the user's current location.",
                     input_schema: .object([
@@ -239,7 +239,7 @@ final class OpenAICompatibleLlmCapabilityImageContextTests: XCTestCase {
             tools: [
                 ToolDefinitionDTO(
                     id: "nearby_places",
-                    name: "nearby_places",
+                    name: NearbyPlacesTool.name,
                     display_name: "Nearby Places",
                     description: "Finds nearby places using the user's current location.",
                     input_schema: .object([
@@ -284,7 +284,7 @@ final class OpenAICompatibleLlmCapabilityImageContextTests: XCTestCase {
             tools: [
                 ToolDefinitionDTO(
                     id: "nearby_places",
-                    name: "nearby_places",
+                    name: NearbyPlacesTool.name,
                     display_name: "Nearby Places",
                     description: "Finds nearby places using the user's current location.",
                     input_schema: .object([

@@ -221,7 +221,7 @@ extension CapabilitySessionRegistryTests {
             conversation_id: UUID(),
             response_id: UUID(),
             tool_call_id: UUID(),
-            tool_name: "current_date_time",
+            tool_name: CurrentDateTimeTool.name,
             arguments: .object([:])
         )
 
@@ -263,7 +263,7 @@ extension CapabilitySessionRegistryTests {
             conversation_id: UUID(),
             response_id: UUID(),
             tool_call_id: UUID(),
-            tool_name: "current_date_time",
+            tool_name: CurrentDateTimeTool.name,
             arguments: .object([:])
         )
 
@@ -329,7 +329,7 @@ extension CapabilitySessionRegistryTests {
             conversation_id: UUID(),
             response_id: UUID(),
             tool_call_id: UUID(),
-            tool_name: "current_date_time",
+            tool_name: CurrentDateTimeTool.name,
             arguments: .object([:])
         )
 
@@ -390,7 +390,7 @@ extension CapabilitySessionRegistryTests {
             conversation_id: UUID(),
             response_id: UUID(),
             tool_call_id: UUID(),
-            tool_name: "current_date_time",
+            tool_name: CurrentDateTimeTool.name,
             arguments: .object([:])
         )
 
@@ -441,7 +441,7 @@ extension CapabilitySessionRegistryTests {
             conversation_id: UUID(),
             response_id: UUID(),
             tool_call_id: UUID(),
-            tool_name: "current_date_time",
+            tool_name: CurrentDateTimeTool.name,
             arguments: .object([:])
         )
 
