@@ -1,3 +1,7 @@
+## 2026-03-15 12:55 – Freeze tool runtime pattern in a reusable skill
+- Added a dedicated `docs/skills/tool-runtime` skill that captures the current tool architecture: ownership, merge policy, unified outcome contract, distributed request/result/abort flow, skip semantics, and minimum test coverage for future tools.
+- Marked the remaining documentation-only rollout/pattern checklist items complete in `tools.md` and `tools-v2.md`, since `current_date_time` and `nearby_places` now serve as the canonical examples and the reusable pattern is explicitly documented for follow-up tools.
+
 ## 2026-03-15 12:48 – Add remote tool abort stop-path for non-skip cancellation
 - Added a dedicated `tool.execute.abort` realtime event so remote client-owned tools now receive an explicit stop signal when the server times out, cancels, or otherwise abandons a pending request outside conversation-level skip semantics.
 - Wired the client transport observer to cancel tracked tool execution tasks on abort and to remember early aborts long enough to suppress a later delayed `tool.execute.request`, closing the abort-before-request race under websocket backpressure.
