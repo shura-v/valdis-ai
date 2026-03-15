@@ -226,6 +226,9 @@ final class RealtimeRoutes: @unchecked Sendable {
         case .conversationResponseCancel:
             guard let ev = event as? ConversationResponseCancelRequestEvent else { return }
             await handleConversationResponseCancel(ev, clientId: clientId)
+        case .conversationToolsSkip:
+            guard let ev = event as? ConversationToolsSkipEvent else { return }
+            await handleConversationToolsSkip(ev, clientId: clientId)
         case .conversationHistoryRequest:
             guard let ev = event as? ConversationHistoryRequestEvent else { return }
             try await handleHistoryRequest(ev, ws: ws)
@@ -296,5 +299,19 @@ final class RealtimeRoutes: @unchecked Sendable {
                 "useServerTools": .stringConvertible(event.use_server_tools)
             ]
         )
+    }
+
+    internal func handleConversationToolsSkip(
+        _ event: ConversationToolsSkipEvent,
+        clientId: UUID
+    ) async {
+        var metadata: Logger.Metadata = [
+            "clientId": .string(clientId.uuidString),
+            "conversationId": .string(event.conversation_id.uuidString)
+        ]
+        if let responseID = event.response_id {
+            metadata["responseId"] = .string(responseID.uuidString)
+        }
+        logger.info("conversation_tools_skip_received", metadata: metadata)
     }
 }
