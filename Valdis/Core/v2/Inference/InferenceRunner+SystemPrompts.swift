@@ -1,5 +1,13 @@
 import Foundation
 
+func enabledToolPromptInstructions(
+    for tools: [ToolDefinitionDTO]
+) -> [String] {
+    tools
+        .filter(\.enabled)
+        .compactMap(\.system_instruction)
+}
+
 extension InferenceRunner {
     func makeSystemPrompts(
         request: InferenceRequest,
@@ -15,6 +23,9 @@ extension InferenceRunner {
             globalSystemPrompt: request.globalSystemPrompt,
             provider: provider
         )
+        for toolInstruction in enabledToolPromptInstructions(for: request.tools) {
+            prompts.append(PromptChunk(role: .system, content: toolInstruction))
+        }
         if let genderInstruction = promptVoiceGenderInstruction(for: request, mode: mode, provider: provider) {
             prompts.append(PromptChunk(role: .system, content: genderInstruction))
         }

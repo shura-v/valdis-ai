@@ -10,7 +10,7 @@ extension InferenceRunner {
         responseId: UUID,
         inferenceId: UUID,
         currentState: SessionState
-    ) async -> LlmResponseResult? {
+    ) async -> AsyncStream<InferenceEvent>? {
         guard let provider = request.session.provider else { return nil }
 
         switch provider.kind {
@@ -251,7 +251,7 @@ extension InferenceRunner {
         responseId: UUID,
         inferenceId: UUID,
         currentState: SessionState
-    ) async -> LlmResponseResult? {
+    ) async -> AsyncStream<InferenceEvent>? {
         guard await shouldProactivelySummarizeStateless(request: request) else {
             return nil
         }
@@ -345,10 +345,11 @@ extension InferenceRunner {
             promptEnvelope: promptEnvelope,
             promptMode: request.promptMode,
             languageCode: request.languageCode,
-            voiceGenderHint: request.voiceGenderHint
+            voiceGenderHint: request.voiceGenderHint,
+            tools: []
         )
 
-        return try? await inferenceSessions.runInference(
+        return try? await inferenceSessions.runInferenceEvents(
             InferenceCommand(sessionState: currentState, request: inferenceRequest)
         )
     }
@@ -361,13 +362,13 @@ extension InferenceRunner {
         responseId: UUID,
         inferenceId: UUID,
         currentState: SessionState
-    ) async -> LlmResponseResult? {
+    ) async -> AsyncStream<InferenceEvent>? {
         guard let provider = request.session.provider else {
             return nil
         }
         switch provider.kind {
         case .apple:
-            return await handleAppleOverflow(
+            return await handleAppleOverflowEvents(
                 request: request,
                 responseId: responseId,
                 inferenceId: inferenceId
@@ -516,7 +517,9 @@ extension InferenceRunner {
             promptEnvelope: envelope,
             promptMode: request.promptMode,
             languageCode: request.languageCode,
-            voiceGenderHint: request.voiceGenderHint
+            voiceGenderHint: request.voiceGenderHint,
+            tools: [],
+            clientTools: request.clientTools
         )
 
         let metadata: Logger.Metadata = [

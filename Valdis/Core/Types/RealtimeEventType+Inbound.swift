@@ -2,6 +2,95 @@ import Foundation
 
 // MARK: - Inbound Events (client → server)
 
+struct ToolExecuteResultEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.toolExecuteResult
+
+    enum ResultKind: String, Codable, Equatable, Sendable {
+        case success
+        case recoverable
+        case failure
+    }
+
+    let request_id: UUID
+    let conversation_id: UUID
+    let response_id: UUID
+    let tool_call_id: UUID
+    let tool_name: String
+    let result_kind: ResultKind
+    let output: JSONValue?
+    let error: RealtimeErrorPayload?
+
+    private enum CodingKeys: String, CodingKey {
+        case request_id
+        case conversation_id
+        case response_id
+        case tool_call_id
+        case tool_name
+        case result_kind
+        case output
+        case error
+    }
+
+    init(
+        request_id: UUID,
+        conversation_id: UUID,
+        response_id: UUID,
+        tool_call_id: UUID,
+        tool_name: String,
+        result_kind: ResultKind,
+        output: JSONValue?,
+        error: RealtimeErrorPayload?
+    ) {
+        self.request_id = request_id
+        self.conversation_id = conversation_id
+        self.response_id = response_id
+        self.tool_call_id = tool_call_id
+        self.tool_name = tool_name
+        self.result_kind = result_kind
+        self.output = output
+        self.error = error
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        request_id = try container.decode(UUID.self, forKey: .request_id)
+        conversation_id = try container.decode(UUID.self, forKey: .conversation_id)
+        response_id = try container.decode(UUID.self, forKey: .response_id)
+        tool_call_id = try container.decode(UUID.self, forKey: .tool_call_id)
+        tool_name = try container.decode(String.self, forKey: .tool_name)
+        output = try container.decodeIfPresent(JSONValue.self, forKey: .output)
+        error = try container.decodeIfPresent(RealtimeErrorPayload.self, forKey: .error)
+        result_kind = try container.decodeIfPresent(ResultKind.self, forKey: .result_kind)
+            ?? Self.derivedResultKind(output: output, error: error)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(request_id, forKey: .request_id)
+        try container.encode(conversation_id, forKey: .conversation_id)
+        try container.encode(response_id, forKey: .response_id)
+        try container.encode(tool_call_id, forKey: .tool_call_id)
+        try container.encode(tool_name, forKey: .tool_name)
+        try container.encode(result_kind, forKey: .result_kind)
+        try container.encodeIfPresent(output, forKey: .output)
+        try container.encodeIfPresent(error, forKey: .error)
+    }
+
+    private static func derivedResultKind(
+        output: JSONValue?,
+        error: RealtimeErrorPayload?
+    ) -> ResultKind {
+        switch (output, error) {
+        case (.some, .some):
+            return .recoverable
+        case (.some, .none):
+            return .success
+        case (.none, .some), (.none, .none):
+            return .failure
+        }
+    }
+}
+
 struct ConversationInputItem: Codable, Equatable, Sendable {
     let text: String
     let id: UUID
