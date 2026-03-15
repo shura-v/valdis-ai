@@ -2689,6 +2689,10 @@
 
 ## 2025-11-07 06:18 – Realtime inference integration tests
 - Added `RealtimeRoutesIntegrationTests` to cover realtime → local facet → inference runner with live capability/inference registries and to assert the legacy guard blocks server-backed providers.
+## 2026-03-15 04:18 – Namespaced local tool names and location cancel race
+- Updated V2 tool/runtime tests to use namespaced local tool names and refreshed stale expectations around cancel timestamps and execution-policy payloads.
+- Fixed `OneShotLocationFixRequester` so early cancel/error completion and cleanup stay idempotent without hanging when the continuation is installed later.
+
 - Updated `LocalMessageFacet` to lease sessions via the attached state connection id and moved response dedupe bookkeeping until after session validation so retries remain possible when the session is initially unavailable.
 
 ## 2025-11-04 18:24 – Setup Stage C test coverage

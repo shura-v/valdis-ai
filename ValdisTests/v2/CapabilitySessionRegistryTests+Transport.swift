@@ -91,7 +91,7 @@ extension CapabilitySessionRegistryTests {
         XCTAssertEqual(current.failure?.appError?.code, .realtime(.unsupportedEvent))
         XCTAssertEqual(
             current.failure?.displayMessage,
-            "This realtime event is no longer supported."
+            appError.userFacingMessage
         )
     }
 

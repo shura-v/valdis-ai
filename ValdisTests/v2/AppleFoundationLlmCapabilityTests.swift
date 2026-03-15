@@ -212,7 +212,7 @@ final class AppleFoundationLlmCapabilityTests: XCTestCase {
         guard case let .instructions(entry) = transcript[0] else {
             return XCTFail("Expected synthesized instructions entry")
         }
-        XCTAssertEqual(entry.toolDefinitions.map(\.name), ["nearby_places"])
+        XCTAssertEqual(entry.toolDefinitions.map(\.name), [NearbyPlacesTool.name])
     }
 
     func testMakeNativeToolsReuseExecutorBackedEnabledTools() async throws {
@@ -237,7 +237,7 @@ final class AppleFoundationLlmCapabilityTests: XCTestCase {
             ]
         )
 
-        XCTAssertEqual(tools.map(\.name).sorted(), ["current_date_time", "nearby_places"])
+        XCTAssertEqual(tools.map(\.name).sorted(), [CurrentDateTimeTool.name, NearbyPlacesTool.name].sorted())
     }
 
     func testMakeNativeToolsExcludesClientOwnedTools() async throws {
@@ -265,7 +265,7 @@ final class AppleFoundationLlmCapabilityTests: XCTestCase {
             ]
         )
 
-        XCTAssertEqual(tools.map(\.name), ["current_date_time"])
+        XCTAssertEqual(tools.map(\.name), [CurrentDateTimeTool.name])
     }
 
     func testSendTurnEventsFinishesAfterCompletedEvent() async throws {
@@ -396,7 +396,7 @@ final class AppleFoundationLlmCapabilityTests: XCTestCase {
             code: .inference(.toolExecutionInvalidInput),
             context: .realtimeWebSocket,
             details: AppErrorDetails([
-                "tool_name": "nearby_places",
+                "tool_name": NearbyPlacesTool.name,
                 "tool_call_id": "call_123",
                 "reason": "Missing required argument 'query'."
             ]),
@@ -414,7 +414,7 @@ final class AppleFoundationLlmCapabilityTests: XCTestCase {
         XCTAssertEqual(payload.message, error.userFacingMessage)
         XCTAssertEqual(payload.details["app_error_code"], AppErrorCode.inference(.toolExecutionInvalidInput).stableCode)
         XCTAssertEqual(payload.details["app_error_context"], AppErrorContext.realtimeWebSocket.rawValue)
-        XCTAssertEqual(payload.details["tool_name"], "nearby_places")
+        XCTAssertEqual(payload.details["tool_name"], NearbyPlacesTool.name)
         XCTAssertEqual(payload.details["tool_call_id"], "call_123")
         XCTAssertEqual(payload.details["reason"], "Missing required argument 'query'.")
     }

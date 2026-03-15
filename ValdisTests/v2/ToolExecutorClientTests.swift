@@ -52,7 +52,7 @@ final class ToolExecutorClientTests: XCTestCase {
 
         XCTAssertEqual(error.code, .inference(.toolExecutionUnavailable))
         XCTAssertEqual(error.details?.entries["tool_call_id"], request.toolCallID.uuidString)
-        XCTAssertEqual(error.details?.entries["tool_name"], "nearby_places")
+        XCTAssertEqual(error.details?.entries["tool_name"], NearbyPlacesTool.name)
     }
 
     func testStubLiveReturnsTypedUnavailableError() async throws {

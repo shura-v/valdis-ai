@@ -315,7 +315,7 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
             toolExecutor: ToolExecutorClient(
                 execute: { request in
                     XCTAssertEqual(request.toolCallID, toolCallID)
-                    XCTAssertEqual(request.toolName, "nearby_places")
+                    XCTAssertEqual(request.toolName, NearbyPlacesTool.name)
                     XCTAssertEqual(request.arguments, .object(["city": .string("Moscow")]))
                     return .success(
                         ToolExecutionResult(
@@ -720,7 +720,7 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
 
         let continuedRounds = await capability.continuedRounds
         XCTAssertEqual(continuedRounds.count, 1)
-        XCTAssertEqual(continuedRounds.first?.toolCalls.first?.toolName, "current_date_time")
+        XCTAssertEqual(continuedRounds.first?.toolCalls.first?.toolName, CurrentDateTimeTool.name)
         XCTAssertEqual(
             continuedRounds.first?.toolResults.first?.output,
             .string("2026-03-12 12:10")
@@ -803,7 +803,7 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
         )
 
         let sentRequest = await requestRecorder.firstRequest()
-        XCTAssertEqual(sentRequest?.tool_name, "current_date_time")
+        XCTAssertEqual(sentRequest?.tool_name, CurrentDateTimeTool.name)
         XCTAssertEqual(sentRequest?.tool_call_id, toolCallID)
         XCTAssertEqual(sentRequest?.response_id, responseID)
         XCTAssertEqual(sentRequest?.arguments, .object([:]))
@@ -901,7 +901,7 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
         )
 
         let sentRequest = await requestRecorder.firstRequest()
-        XCTAssertEqual(sentRequest?.execution_policy.timeout_seconds, 0.01)
+        XCTAssertEqual(sentRequest?.execution_policy.timeout_seconds, 5.0)
     }
 
     func testRunEventsCancelsResponseWhenClientToolExecutionIsRevoked() async throws {
@@ -952,7 +952,7 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
                 ConversationResponseCancelledEvent(
                     conversationID: conversationID,
                     responseID: responseID,
-                    updatedAt: now
+                    updatedAt: Date(timeIntervalSince1970: 1)
                 )
             )
         )
@@ -1186,7 +1186,7 @@ private actor ToolLoopTestCapability: ToolLoopContinuingLlmCapability {
         now: Date,
         leadingText: String = "Checking weather",
         providerToolCallID: String = "provider-call-1",
-        toolName: String = "nearby_places",
+        toolName: String = NearbyPlacesTool.name,
         arguments: JSONValue = .object(["city": .string("Moscow")]),
         finalText: String = "It is 7C"
     ) {

@@ -132,7 +132,7 @@ final class ClientToolExecutionBrokerTests: XCTestCase {
         }
         XCTAssertEqual(error.code, .realtime(.protocolMismatch))
         XCTAssertEqual(error.details?.entries["expected_tool_call_id"], expectedToolCallID.uuidString)
-        XCTAssertEqual(error.details?.entries["expected_tool_name"], "current_date_time")
+        XCTAssertEqual(error.details?.entries["expected_tool_name"], CurrentDateTimeTool.name)
     }
 
     func testHandleResultPreservesPayloadMessageWithoutAppErrorCode() async {
@@ -295,7 +295,7 @@ final class ClientToolExecutionBrokerTests: XCTestCase {
             return XCTFail("Expected recoverable outcome")
         }
         XCTAssertEqual(appError.code, .location(.permissionDenied))
-        XCTAssertEqual(result.toolName, "nearby_places")
+        XCTAssertEqual(result.toolName, NearbyPlacesTool.name)
     }
 
     func testRemoteToolExecuteCancelCancelsPendingExecution() async throws {

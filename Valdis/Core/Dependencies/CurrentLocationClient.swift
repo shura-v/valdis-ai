@@ -58,6 +58,8 @@ final class OneShotLocationFixRequester: NSObject, @preconcurrency CLLocationMan
     private let onContinuationInstalled: (@MainActor @Sendable () -> Void)?
     private var continuation: CheckedContinuation<CurrentLocationFix, Error>?
     private var pendingResult: Result<CurrentLocationFix, Error>?
+    private var didResolveContinuation = false
+    private var didCleanup = false
 
     init(
         manager: any OneShotLocationManaging = CLLocationManager(),
@@ -128,16 +130,26 @@ final class OneShotLocationFixRequester: NSObject, @preconcurrency CLLocationMan
     }
 
     private func finish(_ result: Result<CurrentLocationFix, Error>) {
+        guard !didResolveContinuation else {
+            return
+        }
+
         guard let continuation else {
+            guard pendingResult == nil else {
+                return
+            }
             pendingResult = result
             cleanup()
             return
         }
+
+        didResolveContinuation = true
         self.continuation = nil
+        let resolvedResult = pendingResult ?? result
         pendingResult = nil
         cleanup()
 
-        switch result {
+        switch resolvedResult {
         case let .success(fix):
             continuation.resume(returning: fix)
         case let .failure(error):
@@ -146,6 +158,10 @@ final class OneShotLocationFixRequester: NSObject, @preconcurrency CLLocationMan
     }
 
     private func cleanup() {
+        guard !didCleanup else {
+            return
+        }
+        didCleanup = true
         manager.stopUpdatingLocation()
         manager.delegate = nil
     }

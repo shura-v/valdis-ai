@@ -70,7 +70,7 @@ final class LlmResponseEventStreamBuilderTests: XCTestCase {
             return XCTFail("Expected toolCall event")
         }
         XCTAssertEqual(payload.toolCallID, toolCallID)
-        XCTAssertEqual(payload.toolName, "nearby_places")
+        XCTAssertEqual(payload.toolName, NearbyPlacesTool.name)
         XCTAssertEqual(payload.phase, .started)
         XCTAssertEqual(payload.detail, "Resolving")
 

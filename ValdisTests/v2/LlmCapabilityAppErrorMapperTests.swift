@@ -64,7 +64,7 @@ final class LlmCapabilityAppErrorMapperTests: XCTestCase {
                 context: nil,
                 details: AppErrorDetails([
                     "provider": "openai_compatible",
-                    "tool_name": "nearby_places",
+                    "tool_name": NearbyPlacesTool.name,
                     "tool_call_id": "call_123"
                 ]),
                 underlying: AppErrorUnderlying(
@@ -84,7 +84,7 @@ final class LlmCapabilityAppErrorMapperTests: XCTestCase {
 
         XCTAssertEqual(payload.details["app_error_code"], AppErrorCode.unknown.stableCode)
         XCTAssertEqual(payload.details["provider"], "openai_compatible")
-        XCTAssertEqual(payload.details["tool_name"], "nearby_places")
+        XCTAssertEqual(payload.details["tool_name"], NearbyPlacesTool.name)
         XCTAssertEqual(payload.details["tool_call_id"], "call_123")
     }
 
@@ -93,7 +93,7 @@ final class LlmCapabilityAppErrorMapperTests: XCTestCase {
             code: .inference(.toolExecutionInvalidInput),
             context: .realtimeWebSocket,
             details: AppErrorDetails([
-                "tool_name": "nearby_places",
+                "tool_name": NearbyPlacesTool.name,
                 "tool_call_id": "call_987",
                 "reason": "missing_query"
             ]),
@@ -110,7 +110,7 @@ final class LlmCapabilityAppErrorMapperTests: XCTestCase {
         XCTAssertEqual(payload.message, error.userFacingMessage)
         XCTAssertEqual(payload.details["app_error_code"], AppErrorCode.inference(.toolExecutionInvalidInput).stableCode)
         XCTAssertEqual(payload.details["app_error_context"], AppErrorContext.realtimeWebSocket.rawValue)
-        XCTAssertEqual(payload.details["tool_name"], "nearby_places")
+        XCTAssertEqual(payload.details["tool_name"], NearbyPlacesTool.name)
         XCTAssertEqual(payload.details["tool_call_id"], "call_987")
         XCTAssertEqual(payload.details["reason"], "missing_query")
         XCTAssertEqual(payload.details["providerKind"], ProviderKind.apple.rawValue)
