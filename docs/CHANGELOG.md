@@ -1,3 +1,8 @@
+## 2026-03-15 11:40 – Finish nearby places runtime and prompt wiring
+- Completed the `nearby_places` runtime around live current-location lookup, dual nearby search, structured tool results, and end-to-end tool-loop coverage for local inference.
+- Refined the nearby search contract with category-aware POI search, text search concatenation, radius-range filtering, language-aware tool instructions, and controlled recoverable failures that no longer misclassify Maps search failures as user location problems.
+- Aligned prompt/session and realtime tests with the final contract by removing brittle full-string assertions and old settings-revocation cancellation expectations that no longer match the conversation-level tool lifecycle.
+
 ## 2026-03-15 03:58 – Clean up nearby-places task scope
 - Removed the duplicated cross-cutting V2 rollout checkbox from `docs/tasks/nearby-places-tool.md` so the nearby-places task no longer mixes its own runtime work with the separate `tools-v2` architecture rollout.
 - Marked the nearby-places prompt-rule documentation checks complete after confirming the rule lives in `systemInstruction` and does not leak into `ToolDefinitionDTO.description` or the tool schema.

@@ -4,6 +4,16 @@ struct ToolAvailabilityContext: Equatable, Sendable {
     let locationAuthorizationStatus: LocationAuthorizationStatus
 }
 
+struct ToolSystemInstructionContext: Equatable, Sendable {
+    let systemLanguageIdentifier: String
+
+    static var current: Self {
+        Self(
+            systemLanguageIdentifier: Locale.preferredLanguages.first ?? Locale.current.identifier
+        )
+    }
+}
+
 struct ToolExecutionContext: Sendable {
     let now: @Sendable () -> Date
     let timeZone: @Sendable () -> TimeZone
@@ -24,7 +34,7 @@ protocol ClientTool {
     static var description: String { get }
     static var inputSchema: JSONValue { get }
     static var executionPolicy: ToolExecutionPolicyDTO { get }
-    static var systemInstruction: String? { get }
+    static func systemInstruction(context: ToolSystemInstructionContext) -> String?
 
     static func isAvailable(in context: ToolAvailabilityContext) -> Bool
     static func execute(
@@ -39,6 +49,16 @@ protocol ClientTool {
 
 extension ClientTool {
     static func definition(enabled: Bool) -> ToolDefinitionDTO {
+        definition(
+            enabled: enabled,
+            systemInstructionContext: .current
+        )
+    }
+
+    static func definition(
+        enabled: Bool,
+        systemInstructionContext: ToolSystemInstructionContext
+    ) -> ToolDefinitionDTO {
         ToolDefinitionDTO(
             id: id,
             name: name,
@@ -47,7 +67,7 @@ extension ClientTool {
             input_schema: inputSchema,
             enabled: enabled,
             execution_policy: executionPolicy,
-            system_instruction: systemInstruction
+            system_instruction: systemInstruction(context: systemInstructionContext)
         )
     }
 

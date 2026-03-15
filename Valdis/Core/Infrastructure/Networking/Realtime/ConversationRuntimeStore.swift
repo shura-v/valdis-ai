@@ -52,7 +52,6 @@ actor ConversationRuntimeStore {
         guard var context = contexts[conversationId] else { return }
         context.task?.cancel()
         context.task = nil
-        context.inferenceId = nil
         updateContext(conversationId: conversationId, context: context)
     }
 

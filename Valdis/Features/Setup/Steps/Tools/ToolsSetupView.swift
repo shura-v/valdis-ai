@@ -77,7 +77,11 @@ struct ToolsSetupView: View {
                                         await systemSettingsClient.open(.locationPrivacy)
                                     }
                                 }
+                                #if os(iOS)
+                                .buttonStyle(.borderless)
+                                #else
                                 .buttonStyle(.link)
+                                #endif
                             }
                         }
                     }

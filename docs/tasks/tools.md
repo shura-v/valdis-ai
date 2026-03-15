@@ -183,6 +183,8 @@ Server-backed end-to-end contract:
 
 - Для `server-backed` client tools source of truth остаётся клиент, а не host runtime.
 - `client.tools.updated` описывает только tool definitions и availability со стороны клиента; этого недостаточно для реального execution.
+- Изменение набора tools влияет только на будущие tool calls.
+  Уже запущенный execution не revoke-ится из-за нового `client.tools.updated`; явная остановка происходит только через cancel inference / delete conversation / disconnect и другие terminal lifecycle причины.
 - Настоящий end-to-end flow для `server-backed` client tool должен быть таким:
   `provider.step(on host) -> toolCall -> host emits execute request to client -> client executes tool locally -> client returns tool result -> host append-back -> provider continuation -> terminal completion`.
 - Remote execution/result round-trip для `server-backed` client tools реализован через `tool.execute.request` / `tool.execute.result` / `tool.execute.cancel`.

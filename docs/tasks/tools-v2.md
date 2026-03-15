@@ -210,6 +210,9 @@ Host-side broker нужен только для distributed execution semantics:
 
 ## Admission / revoke / execution
 
+Ниже исторический draft. Текущая рабочая политика больше не использует revoke для уже running executions из-за `client.tools.updated`.
+Изменение advertised snapshot влияет только на future admission; текущий execution живёт до normal completion или явной terminal cancellation причины уровня inference/session.
+
 Это три разные фазы. Их нельзя смешивать.
 
 ### Admission
@@ -246,21 +249,13 @@ Execution не должен заново валидировать advertised sna
 
 ### Revoke
 
-Revoke это не часть tool business logic.
+Для текущего направления revoke на `client.tools.updated` не используется.
 
-Revoke-trigger:
+Правило:
 
-- новый `client.tools.updated`, после которого tool исчез из advertised enabled set;
-- либо другой session-level capability revoke, который policy считает equivalent revoke для running execution.
-
-Revoke-policy:
-
-- lifecycle owner находит active executions, попавшие под revoke;
-- отменяет их task локально;
-- отправляет cancel intent вверх;
-- текущий response/tool cascade завершается как cancelled, а не как recoverable tool result.
-
-Тулза в этот момент должна только корректно получить `CancellationError`.
+- новый advertised snapshot меняет только admission для будущих `tool.execute.request`;
+- уже running executions не отменяются из-за enable/disable changes;
+- отмена происходит только через явный inference/session cancel path.
 
 ## Wire contract
 
@@ -272,7 +267,7 @@ Revoke-policy:
 
 - что клиент advertised серверу;
 - какие tools считаются enabled для future admission;
-- где проходит revoke boundary для running executions.
+- что admission меняется только для будущих executions, без mid-flight revoke.
 
 ### `tool.execute.request`
 
@@ -297,17 +292,10 @@ Revoke-policy:
 
 Целевая модель:
 
-- это dedicated per-tool distributed cancel intent.
+- это dedicated per-tool distributed cancel intent для явной отмены execution, а не для revoke по `client.tools.updated`.
 
 Server -> client путь уже существует.
-Client -> server equivalent должен быть естественным продолжением той же модели, а не отдельной самодельной семантикой.
-
-Пока нет полноценного client -> server per-tool cancel, coarse fallback допустим только как временная transport мера, но не как целевая архитектура.
-
-Цель V2:
-
-- unified cancellation intent на уровне tool execution;
-- conversation-level blind cancel не должен оставаться основным revoke transport навсегда.
+Client -> server equivalent должен оставаться про explicit cancel semantics, а не про tool-set updates.
 
 ## Error contract
 

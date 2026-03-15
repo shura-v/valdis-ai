@@ -19,21 +19,22 @@ final class ConversationRuntimeStoreTests: XCTestCase {
         XCTAssertTrue(hasActive)
     }
 
-    func testCancelClearsConversation() async {
+    func testCancelStopsTrackedTaskButKeepsInferenceIdentityUntilTerminalCleanup() async {
         let store = ConversationRuntimeStore()
         let conversationId = UUID()
+        let inferenceId = UUID()
 
         await store.setActive(
             conversationId: conversationId,
-            inferenceId: UUID()
+            inferenceId: inferenceId
         )
 
         await store.cancelInference(conversationId: conversationId)
 
         let hasActive = await store.hasActiveInference(for: conversationId)
-        XCTAssertFalse(hasActive)
-        let clearedInference = await store.activeInferenceId(for: conversationId)
-        XCTAssertNil(clearedInference)
+        XCTAssertTrue(hasActive)
+        let trackedInference = await store.activeInferenceId(for: conversationId)
+        XCTAssertEqual(trackedInference, inferenceId)
     }
 
     func testClearRemovesMatchingInferenceOnly() async {
@@ -88,7 +89,7 @@ final class ConversationRuntimeStoreTests: XCTestCase {
         await store.cancelInference(conversationId: conversationId)
 
         let activeInference = await store.activeInferenceId(for: conversationId)
-        XCTAssertNil(activeInference)
+        XCTAssertEqual(activeInference, inferenceId)
         let storedSession = await store.conversationSession(for: conversationId)
         XCTAssertTrue(storedSession === session)
     }

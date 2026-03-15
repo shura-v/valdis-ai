@@ -1,5 +1,6 @@
 import CoreLocation
 import Dependencies
+import MapKit
 import XCTest
 @testable import Valdis
 
@@ -35,6 +36,225 @@ final class ToolExecutorClientTests: XCTestCase {
             ClientToolRegistry.nearbyPlaces.executionPolicy.timeout_seconds,
             15
         )
+    }
+
+    func testNearbyPlacesDefinitionExposesNaturalLanguageNearbyInstruction() {
+        let instruction = ClientToolRegistry.nearbyPlaces.systemInstruction(
+            context: ToolSystemInstructionContext(systemLanguageIdentifier: "ru-RU")
+        )
+
+        XCTAssertNotNil(instruction)
+        XCTAssertFalse(instruction?.contains("prefer category-driven nearby search") == true)
+        XCTAssertFalse(instruction?.contains("category as the primary signal") == true)
+        XCTAssertTrue(instruction?.contains("category should be a concise English label") == true)
+        XCTAssertTrue(instruction?.contains("If you provide query, write it in the current system language of the OS (ru-RU)") == true)
+        XCTAssertTrue(instruction?.contains("\"cafe\"") == true)
+        XCTAssertTrue(instruction?.contains("\"gas_station\"") == true)
+        XCTAssertTrue(instruction?.contains("Infer min_radius_meters and max_radius_meters") == true)
+        XCTAssertTrue(instruction?.contains("conversation context") == true)
+        XCTAssertTrue(instruction?.contains("within walking distance") == true)
+        XCTAssertTrue(instruction?.contains("nearby areas or neighborhoods") == true)
+        XCTAssertTrue(instruction?.contains("adapt address phrasing to the response language") == true)
+    }
+
+    func testNearbyPlacesNormalizesApplePointOfInterestCategoryValues() {
+        XCTAssertEqual(NearbyPlacesSearchClient.normalizedCategory(.cafe), "cafe")
+        XCTAssertEqual(NearbyPlacesSearchClient.normalizedCategory(.museum), "museum")
+        XCTAssertEqual(NearbyPlacesSearchClient.normalizedCategory(.foodMarket), "food_market")
+        XCTAssertEqual(NearbyPlacesSearchClient.normalizedCategory(.evCharger), "ev_charger")
+        XCTAssertEqual(NearbyPlacesSearchClient.normalizedCategory(.atm), "atm")
+        XCTAssertNil(NearbyPlacesSearchClient.normalizedCategory(nil))
+    }
+
+    func testNearbyPlacesMapsSupportedEnglishCategoryLabelsToPointOfInterestCategories() {
+        XCTAssertEqual(
+            NearbyPlacesSearchClient.mappedPointOfInterestCategory(for: "cafe")?.rawValue,
+            MKPointOfInterestCategory.cafe.rawValue
+        )
+        XCTAssertEqual(
+            NearbyPlacesSearchClient.mappedPointOfInterestCategory(for: "grocery")?.rawValue,
+            MKPointOfInterestCategory.foodMarket.rawValue
+        )
+        XCTAssertEqual(
+            NearbyPlacesSearchClient.mappedPointOfInterestCategory(for: "pharmacy")?.rawValue,
+            MKPointOfInterestCategory.pharmacy.rawValue
+        )
+        XCTAssertEqual(
+            NearbyPlacesSearchClient.mappedPointOfInterestCategory(for: "park")?.rawValue,
+            MKPointOfInterestCategory.park.rawValue
+        )
+        XCTAssertEqual(
+            NearbyPlacesSearchClient.mappedPointOfInterestCategory(for: "museum")?.rawValue,
+            MKPointOfInterestCategory.museum.rawValue
+        )
+        XCTAssertEqual(
+            NearbyPlacesSearchClient.mappedPointOfInterestCategory(for: "food_market")?.rawValue,
+            MKPointOfInterestCategory.foodMarket.rawValue
+        )
+        XCTAssertEqual(
+            NearbyPlacesSearchClient.mappedPointOfInterestCategory(for: "gas_station")?.rawValue,
+            MKPointOfInterestCategory.gasStation.rawValue
+        )
+        XCTAssertEqual(
+            NearbyPlacesSearchClient.mappedPointOfInterestCategory(for: "atm")?.rawValue,
+            MKPointOfInterestCategory.atm.rawValue
+        )
+        XCTAssertEqual(
+            NearbyPlacesSearchClient.mappedPointOfInterestCategory(for: "public_transport")?.rawValue,
+            MKPointOfInterestCategory.publicTransport.rawValue
+        )
+        XCTAssertNil(NearbyPlacesSearchClient.mappedPointOfInterestCategory(for: "interesting"))
+        XCTAssertNil(NearbyPlacesSearchClient.mappedPointOfInterestCategory(for: nil))
+    }
+
+    func testNearbyPlacesSearchPlanRunsCategoryAndTextPathsWhenBothArePresent() {
+        let plan = NearbyPlacesSearchClient.searchPlan(
+            for: NearbyPlacesSearchRequest(
+                query: "coffee nearby",
+                category: "cafe",
+                minRadiusMeters: 0,
+                maxRadiusMeters: 1_000,
+                origin: CurrentLocationFix(
+                    latitude: 55.7558,
+                    longitude: 37.6176,
+                    horizontalAccuracy: 25
+                )
+            )
+        )
+
+        XCTAssertEqual(
+            plan,
+            [
+                .pointsOfInterest(.cafe),
+                .naturalLanguage("coffee nearby")
+            ]
+        )
+    }
+
+    func testNearbyPlacesSortsNormalizedItemsByDistance() {
+        let sorted = NearbyPlacesSearchClient.sortByDistance([
+            NearbyPlacesSearchItem(
+                name: "Far",
+                address: nil,
+                distanceMeters: 500,
+                category: "cafe"
+            ),
+            NearbyPlacesSearchItem(
+                name: "Near",
+                address: nil,
+                distanceMeters: 120,
+                category: "cafe"
+            ),
+            NearbyPlacesSearchItem(
+                name: "Middle",
+                address: nil,
+                distanceMeters: 240,
+                category: "cafe"
+            )
+        ])
+
+        XCTAssertEqual(sorted.map(\.name), ["Near", "Middle", "Far"])
+    }
+
+    func testNearbyPlacesConcatenatesSixCategoryResultsAndFourQueryResults() {
+        let categoryItems = (1...7).map { index in
+            NearbyPlacesSearchItem(
+                name: "Category \(index)",
+                address: nil,
+                distanceMeters: Double(index * 100),
+                category: "cafe"
+            )
+        }
+        let queryItems = (1...5).map { index in
+            NearbyPlacesSearchItem(
+                name: "Query \(index)",
+                address: nil,
+                distanceMeters: Double(index * 50),
+                category: nil
+            )
+        }
+
+        let concatenated = NearbyPlacesSearchClient.concatenateSearchResults(
+            pointsOfInterestItems: categoryItems,
+            naturalLanguageItems: queryItems
+        )
+
+        XCTAssertEqual(
+            concatenated.map(\.name),
+            [
+                "Category 1",
+                "Category 2",
+                "Category 3",
+                "Category 4",
+                "Category 5",
+                "Category 6",
+                "Query 1",
+                "Query 2",
+                "Query 3",
+                "Query 4"
+            ]
+        )
+    }
+
+    func testNearbyPlacesFinalizeSearchResultsReturnsPartialSuccessWhenOnePathFails() throws {
+        let results = try NearbyPlacesSearchClient.finalizeSearchResults(
+            pointsOfInterestAttempt: .init(
+                strategy: "points_of_interest",
+                items: [
+                    NearbyPlacesSearchItem(
+                        name: "Category 1",
+                        address: nil,
+                        distanceMeters: 100,
+                        category: "park"
+                    )
+                ],
+                error: nil
+            ),
+                naturalLanguageAttempt: .init(
+                    strategy: "natural_language",
+                    items: nil,
+                    error: AppError(
+                        code: .inference(.toolExecutionFailed),
+                        context: nil,
+                        details: AppErrorDetails(["reason": "nearby_search_failed"]),
+                        underlying: nil
+                    )
+                )
+        )
+
+        XCTAssertEqual(results.map(\.name), ["Category 1"])
+    }
+
+    func testNearbyPlacesFinalizeSearchResultsThrowsOnlyWhenAllPathsFail() {
+        XCTAssertThrowsError(
+            try NearbyPlacesSearchClient.finalizeSearchResults(
+                pointsOfInterestAttempt: .init(
+                    strategy: "points_of_interest",
+                    items: nil,
+                    error: AppError(
+                        code: .inference(.toolExecutionFailed),
+                        context: nil,
+                        details: AppErrorDetails(["reason": "nearby_search_failed"]),
+                        underlying: nil
+                    )
+                ),
+                naturalLanguageAttempt: .init(
+                    strategy: "natural_language",
+                    items: nil,
+                    error: AppError(
+                        code: .network(.timedOut),
+                        context: nil,
+                        details: AppErrorDetails(["reason": "nearby_search_timed_out"]),
+                        underlying: nil
+                    )
+                )
+            )
+        ) { error in
+            guard let appError = error as? AppError else {
+                return XCTFail("Expected AppError")
+            }
+            XCTAssertEqual(appError.code, .inference(.toolExecutionFailed))
+        }
     }
 
     func testNoopReturnsToolExecutionUnavailableAppError() async throws {
@@ -102,7 +322,7 @@ final class ToolExecutorClientTests: XCTestCase {
         )
     }
 
-    func testLiveNearbyPlacesReturnsRecoverableErrorUntilSearchIsImplemented() async throws {
+    func testLiveNearbyPlacesReturnsStructuredSuccessResult() async throws {
         let request = ToolExecutionRequest(
             toolCallID: UUID(uuidString: "00000000-0000-0000-0000-000000000046")!,
             toolName: NearbyPlacesTool.name,
@@ -122,26 +342,50 @@ final class ToolExecutorClientTests: XCTestCase {
                     )
                 }
             )
+            $0.nearbyPlacesSearch = NearbyPlacesSearchClient(
+                search: { searchRequest in
+                    XCTAssertEqual(searchRequest.query, "coffee")
+                    XCTAssertEqual(searchRequest.category, "cafe")
+                    XCTAssertEqual(searchRequest.minRadiusMeters, 0)
+                    XCTAssertEqual(searchRequest.maxRadiusMeters, 1_000)
+                    XCTAssertEqual(
+                        searchRequest.origin,
+                        CurrentLocationFix(
+                            latitude: 55.7558,
+                            longitude: 37.6176,
+                            horizontalAccuracy: 25
+                        )
+                    )
+                    return [
+                        NearbyPlacesSearchItem(
+                            name: "Skuratov Coffee",
+                            address: "7 Tverskaya St",
+                            distanceMeters: 180,
+                            category: "cafe"
+                        )
+                    ]
+                }
+            )
         } operation: {
             try await ToolExecutorClient.live().execute(request)
         }
 
-        guard case let .recoverable(output, error) = result else {
-            return XCTFail("Expected nearby_places to return a recoverable not-ready error")
+        guard case let .success(output) = result else {
+            return XCTFail("Expected nearby_places to succeed")
         }
 
         XCTAssertEqual(
-            error.code,
-            .inference(.toolExecutionNotReady)
-        )
-        XCTAssertEqual(error.details?.entries["reason"], "nearby_search_unimplemented")
-        XCTAssertEqual(
             output.output,
             .object([
-                "status": .string("error"),
-                "error": .object([
-                    "code": .string(AppErrorCode.inference(.toolExecutionNotReady).stableCode),
-                    "message": .string("This tool isn't available yet. Try again without this tool for now.")
+                "status": .string("ok"),
+                "query": .string("coffee"),
+                "places": .array([
+                    .object([
+                        "name": .string("Skuratov Coffee"),
+                        "address": .string("7 Tverskaya St"),
+                        "distance_meters": .number(180),
+                        "category": .string("cafe")
+                    ])
                 ])
             ])
         )
@@ -156,6 +400,7 @@ final class ToolExecutorClientTests: XCTestCase {
             ])
         )
         let didRequestFix = LockIsolated(false)
+        let didRequestSearch = LockIsolated(false)
 
         let result = try await withDependencies {
             $0.currentLocation = CurrentLocationClient(
@@ -168,30 +413,90 @@ final class ToolExecutorClientTests: XCTestCase {
                     )
                 }
             )
+            $0.nearbyPlacesSearch = NearbyPlacesSearchClient(
+                search: { searchRequest in
+                    XCTAssertEqual(searchRequest.minRadiusMeters, 0)
+                    XCTAssertEqual(searchRequest.maxRadiusMeters, 1_000)
+                    didRequestSearch.setValue(true)
+                    return []
+                }
+            )
         } operation: {
             try await ToolExecutorClient.live().execute(request)
         }
 
-        guard case let .recoverable(output, error) = result else {
-            return XCTFail("Expected nearby_places to remain recoverable after requesting location")
+        guard case let .success(output) = result else {
+            return XCTFail("Expected nearby_places to succeed after requesting location")
         }
 
-        XCTAssertEqual(error.code, .inference(.toolExecutionNotReady))
-        XCTAssertEqual(error.details?.entries["reason"], "nearby_search_unimplemented")
         XCTAssertTrue(didRequestFix.value)
+        XCTAssertTrue(didRequestSearch.value)
         XCTAssertEqual(
             output.output,
             .object([
-                "status": .string("error"),
-                "error": .object([
-                    "code": .string(AppErrorCode.inference(.toolExecutionNotReady).stableCode),
-                    "message": .string("This tool isn't available yet. Try again without this tool for now.")
+                "status": .string("no_results"),
+                "query": .string("coffee"),
+                "places": .array([])
+            ])
+        )
+    }
+
+    func testLiveNearbyPlacesOmitsAddressWhenSearchResultDoesNotHaveIt() async throws {
+        let request = ToolExecutionRequest(
+            toolCallID: UUID(uuidString: "00000000-0000-0000-0000-000000000143")!,
+            toolName: NearbyPlacesTool.name,
+            arguments: .object([
+                "query": .string("museum")
+            ])
+        )
+
+        let result = try await withDependencies {
+            $0.currentLocation = CurrentLocationClient(
+                requestOneShotFix: {
+                    CurrentLocationFix(
+                        latitude: 55.7558,
+                        longitude: 37.6176,
+                        horizontalAccuracy: 25
+                    )
+                }
+            )
+            $0.nearbyPlacesSearch = NearbyPlacesSearchClient(
+                search: { _ in
+                    [
+                        NearbyPlacesSearchItem(
+                            name: "Garage Museum",
+                            address: nil,
+                            distanceMeters: 950,
+                            category: "museum"
+                        )
+                    ]
+                }
+            )
+        } operation: {
+            try await ToolExecutorClient.live().execute(request)
+        }
+
+        guard case let .success(output) = result else {
+            return XCTFail("Expected nearby_places to succeed without address")
+        }
+
+        XCTAssertEqual(
+            output.output,
+            .object([
+                "status": .string("ok"),
+                "query": .string("museum"),
+                "places": .array([
+                    .object([
+                        "name": .string("Garage Museum"),
+                        "distance_meters": .number(950),
+                        "category": .string("museum")
+                    ])
                 ])
             ])
         )
     }
 
-    func testLiveFailsOnUnexpectedLocationArguments() async throws {
+    func testLiveNearbyPlacesReturnsRecoverableInvalidInputForUnexpectedArguments() async throws {
         let request = ToolExecutionRequest(
             toolCallID: UUID(uuidString: "00000000-0000-0000-0000-000000000047")!,
             toolName: NearbyPlacesTool.name,
@@ -212,17 +517,30 @@ final class ToolExecutorClientTests: XCTestCase {
             try await ToolExecutorClient.live().execute(request)
         }
 
-        guard case let .failure(error) = result else {
-            return XCTFail("Expected unexpected arguments to fail")
+        guard case let .recoverable(output, error) = result else {
+            return XCTFail("Expected unexpected arguments to stay recoverable")
         }
 
         XCTAssertEqual(error.code, .inference(.toolExecutionInvalidInput))
         XCTAssertEqual(error.details?.entries["tool_call_id"], request.toolCallID.uuidString)
         XCTAssertEqual(error.details?.entries["tool_name"], request.toolName)
-        XCTAssertEqual(error.details?.entries["reason"], "Unexpected argument 'city'. Allowed arguments: query, category.")
+        XCTAssertEqual(
+            error.details?.entries["reason"],
+            "Unexpected argument 'city'. Allowed arguments: query, category, min_radius_meters, max_radius_meters."
+        )
+        XCTAssertEqual(
+            output.output,
+            .object([
+                "status": .string("error"),
+                "error": .object([
+                    "code": .string(AppErrorCode.inference(.toolExecutionInvalidInput).stableCode),
+                    "message": .string("Tool input is invalid. Review the tool arguments and try again.")
+                ])
+            ])
+        )
     }
 
-    func testLiveFailsWhenNearbyPlacesQueryMissing() async throws {
+    func testLiveNearbyPlacesReturnsRecoverableInvalidInputWhenQueryMissing() async throws {
         let request = ToolExecutionRequest(
             toolCallID: UUID(uuidString: "00000000-0000-0000-0000-000000000048")!,
             toolName: NearbyPlacesTool.name,
@@ -243,14 +561,67 @@ final class ToolExecutorClientTests: XCTestCase {
             try await ToolExecutorClient.live().execute(request)
         }
 
-        guard case let .failure(error) = result else {
-            return XCTFail("Expected missing query arguments to fail")
+        guard case let .recoverable(output, error) = result else {
+            return XCTFail("Expected missing query arguments to stay recoverable")
         }
 
         XCTAssertEqual(error.code, .inference(.toolExecutionInvalidInput))
         XCTAssertEqual(error.details?.entries["tool_call_id"], request.toolCallID.uuidString)
         XCTAssertEqual(error.details?.entries["tool_name"], request.toolName)
         XCTAssertEqual(error.details?.entries["reason"], "Missing required argument 'query'.")
+        XCTAssertEqual(
+            output.output,
+            .object([
+                "status": .string("error"),
+                "error": .object([
+                    "code": .string(AppErrorCode.inference(.toolExecutionInvalidInput).stableCode),
+                    "message": .string("Tool input is invalid. Review the tool arguments and try again.")
+                ])
+            ])
+        )
+    }
+
+    func testLiveNearbyPlacesReturnsRecoverableInvalidInputWhenQueryIsEmpty() async throws {
+        let request = ToolExecutionRequest(
+            toolCallID: UUID(uuidString: "00000000-0000-0000-0000-000000000049")!,
+            toolName: NearbyPlacesTool.name,
+            arguments: .object([
+                "query": .string("   ")
+            ])
+        )
+
+        let result = try await withDependencies {
+            $0.currentLocation = CurrentLocationClient(
+                requestOneShotFix: {
+                    CurrentLocationFix(
+                        latitude: 55.7558,
+                        longitude: 37.6176,
+                        horizontalAccuracy: 25
+                    )
+                }
+            )
+        } operation: {
+            try await ToolExecutorClient.live().execute(request)
+        }
+
+        guard case let .recoverable(output, error) = result else {
+            return XCTFail("Expected empty query to stay recoverable")
+        }
+
+        XCTAssertEqual(error.code, .inference(.toolExecutionInvalidInput))
+        XCTAssertEqual(error.details?.entries["tool_call_id"], request.toolCallID.uuidString)
+        XCTAssertEqual(error.details?.entries["tool_name"], request.toolName)
+        XCTAssertEqual(error.details?.entries["reason"], "Argument 'query' must not be empty.")
+        XCTAssertEqual(
+            output.output,
+            .object([
+                "status": .string("error"),
+                "error": .object([
+                    "code": .string(AppErrorCode.inference(.toolExecutionInvalidInput).stableCode),
+                    "message": .string("Tool input is invalid. Review the tool arguments and try again.")
+                ])
+            ])
+        )
     }
 
     func testLiveFailsWhenCurrentLocationPermissionDenied() async throws {
@@ -292,7 +663,7 @@ final class ToolExecutorClientTests: XCTestCase {
         )
     }
 
-    func testLiveFailsWhenCurrentLocationUnavailable() async throws {
+    func testLiveReturnsNoResultsWhenCurrentLocationIsUnknown() async throws {
         let request = ToolExecutionRequest(
             toolCallID: UUID(uuidString: "00000000-0000-0000-0000-000000000151")!,
             toolName: NearbyPlacesTool.name,
@@ -311,24 +682,196 @@ final class ToolExecutorClientTests: XCTestCase {
             try await ToolExecutorClient.live().execute(request)
         }
 
-        guard case let .recoverable(output, error) = result else {
-            return XCTFail("Expected missing current location fix to stay recoverable")
+        guard case let .success(output) = result else {
+            return XCTFail("Expected unknown current location to produce no_results")
         }
 
-        XCTAssertEqual(error.code, .location(.unavailable))
-        XCTAssertEqual(error.details?.entries["tool_call_id"], request.toolCallID.uuidString)
-        XCTAssertEqual(error.details?.entries["tool_name"], request.toolName)
-        XCTAssertEqual(error.details?.entries["reason"], "location_unavailable")
+        XCTAssertEqual(
+            output.output,
+            .object([
+                "status": .string("no_results"),
+                "query": .string("coffee"),
+                "places": .array([])
+            ])
+        )
+    }
+
+    func testLiveNearbyPlacesPassesExplicitRadiusRangeToSearch() async throws {
+        let request = ToolExecutionRequest(
+            toolCallID: UUID(uuidString: "00000000-0000-0000-0000-000000000153")!,
+            toolName: NearbyPlacesTool.name,
+            arguments: .object([
+                "query": .string("parks nearby"),
+                "min_radius_meters": .number(100),
+                "max_radius_meters": .number(2500)
+            ])
+        )
+
+        let result = try await withDependencies {
+            $0.currentLocation = CurrentLocationClient(
+                requestOneShotFix: {
+                    CurrentLocationFix(latitude: 10, longitude: 20, horizontalAccuracy: 15)
+                }
+            )
+            $0.nearbyPlacesSearch = NearbyPlacesSearchClient(
+                search: { searchRequest in
+                    XCTAssertEqual(searchRequest.minRadiusMeters, 100)
+                    XCTAssertEqual(searchRequest.maxRadiusMeters, 2_500)
+                    return []
+                }
+            )
+        } operation: {
+            try await ToolExecutorClient.live().execute(request)
+        }
+
+        guard case let .success(output) = result else {
+            return XCTFail("Expected nearby_places to succeed with explicit radius")
+        }
+
+        XCTAssertEqual(
+            output.output,
+            .object([
+                "status": .string("no_results"),
+                "query": .string("parks nearby"),
+                "places": .array([])
+            ])
+        )
+    }
+
+    func testLiveNearbyPlacesReturnsRecoverableInvalidInputWhenMinRadiusIsNegative() async throws {
+        let request = ToolExecutionRequest(
+            toolCallID: UUID(uuidString: "00000000-0000-0000-0000-000000000154")!,
+            toolName: NearbyPlacesTool.name,
+            arguments: .object([
+                "query": .string("coffee"),
+                "min_radius_meters": .number(-1)
+            ])
+        )
+
+        let result = try await ToolExecutorClient.live().execute(request)
+
+        guard case let .recoverable(output, error) = result else {
+            return XCTFail("Expected negative min radius to stay recoverable")
+        }
+
+        XCTAssertEqual(error.code, .inference(.toolExecutionInvalidInput))
         XCTAssertEqual(
             output.output,
             .object([
                 "status": .string("error"),
                 "error": .object([
-                    "code": .string(AppErrorCode.location(.unavailable).stableCode),
-                    "message": .string("Current location is unavailable. Check location services and try again.")
+                    "code": .string(AppErrorCode.inference(.toolExecutionInvalidInput).stableCode),
+                    "message": .string("Tool input is invalid. Review the tool arguments and try again.")
                 ])
             ])
         )
+    }
+
+    func testLiveNearbyPlacesReturnsRecoverableInvalidInputWhenMinRadiusExceedsMaxRadius() async throws {
+        let request = ToolExecutionRequest(
+            toolCallID: UUID(uuidString: "00000000-0000-0000-0000-000000000155")!,
+            toolName: NearbyPlacesTool.name,
+            arguments: .object([
+                "query": .string("coffee"),
+                "min_radius_meters": .number(2_000),
+                "max_radius_meters": .number(1_000)
+            ])
+        )
+
+        let result = try await ToolExecutorClient.live().execute(request)
+
+        guard case let .recoverable(output, error) = result else {
+            return XCTFail("Expected inverted radius range to stay recoverable")
+        }
+
+        XCTAssertEqual(error.code, .inference(.toolExecutionInvalidInput))
+        XCTAssertEqual(
+            output.output,
+            .object([
+                "status": .string("error"),
+                "error": .object([
+                    "code": .string(AppErrorCode.inference(.toolExecutionInvalidInput).stableCode),
+                    "message": .string("Tool input is invalid. Review the tool arguments and try again.")
+                ])
+            ])
+        )
+    }
+
+    func testNearbyPlacesSearchFiltersResultsOutsideRadius() {
+        let filtered = NearbyPlacesSearchClient.sortByDistance([
+            NearbyPlacesSearchItem(
+                name: "Far",
+                address: nil,
+                distanceMeters: 7_802_230,
+                category: nil
+            ),
+            NearbyPlacesSearchItem(
+                name: "Near",
+                address: nil,
+                distanceMeters: 800,
+                category: nil
+            )
+        ]).filter { $0.distanceMeters <= 1_000 }
+
+        XCTAssertEqual(filtered.map(\.name), ["Near"])
+    }
+
+    func testNearbyPlacesPointsOfInterestPathFiltersResultsOutsideRadiusRange() {
+        let filtered = NearbyPlacesSearchClient.filterItemsByRadius(
+            [
+                NearbyPlacesSearchItem(
+                    name: "Too Near",
+                    address: nil,
+                    distanceMeters: 50,
+                    category: "park"
+                ),
+                NearbyPlacesSearchItem(
+                    name: "In Range",
+                    address: nil,
+                    distanceMeters: 420,
+                    category: "park"
+                ),
+                NearbyPlacesSearchItem(
+                    name: "Too Far",
+                    address: nil,
+                    distanceMeters: 1_500,
+                    category: "park"
+                )
+            ],
+            minRadiusMeters: 100,
+            maxRadiusMeters: 1_000
+        )
+
+        XCTAssertEqual(filtered.map(\.name), ["In Range"])
+    }
+
+    func testNearbyPlacesNaturalLanguagePathFiltersResultsOutsideRadiusRange() {
+        let filtered = NearbyPlacesSearchClient.filterItemsByRadius(
+            [
+                NearbyPlacesSearchItem(
+                    name: "Too Near",
+                    address: nil,
+                    distanceMeters: 20,
+                    category: nil
+                ),
+                NearbyPlacesSearchItem(
+                    name: "In Range",
+                    address: nil,
+                    distanceMeters: 750,
+                    category: nil
+                ),
+                NearbyPlacesSearchItem(
+                    name: "Too Far",
+                    address: nil,
+                    distanceMeters: 2_500,
+                    category: nil
+                )
+            ],
+            minRadiusMeters: 100,
+            maxRadiusMeters: 1_000
+        )
+
+        XCTAssertEqual(filtered.map(\.name), ["In Range"])
     }
 
     func testLiveFailsWhenCurrentLocationNetworkUnavailable() async throws {
@@ -365,6 +908,52 @@ final class ToolExecutorClientTests: XCTestCase {
                 "error": .object([
                     "code": .string(AppErrorCode.location(.networkUnavailable).stableCode),
                     "message": .string("Location services couldn't reach the network. Check your connection and try again.")
+                ])
+            ])
+        )
+    }
+
+    func testLiveNearbyPlacesReturnsRecoverableNetworkFailureWhenSearchFails() async throws {
+        let request = ToolExecutionRequest(
+            toolCallID: UUID(uuidString: "00000000-0000-0000-0000-000000000156")!,
+            toolName: NearbyPlacesTool.name,
+            arguments: .object([
+                "query": .string("park")
+            ])
+        )
+
+        let result = try await withDependencies {
+            $0.currentLocation = CurrentLocationClient(
+                requestOneShotFix: {
+                    CurrentLocationFix(latitude: 55.7558, longitude: 37.6176, horizontalAccuracy: 15)
+                }
+            )
+            $0.nearbyPlacesSearch = NearbyPlacesSearchClient(
+                search: { _ in
+                    throw AppError(
+                        code: .network(.unreachable),
+                        context: nil,
+                        details: AppErrorDetails(["reason": "nearby_search_failed"]),
+                        underlying: nil
+                    )
+                }
+            )
+        } operation: {
+            try await ToolExecutorClient.live().execute(request)
+        }
+
+        guard case let .recoverable(output, error) = result else {
+            return XCTFail("Expected search failure to stay recoverable")
+        }
+
+        XCTAssertEqual(error.code, .network(.unreachable))
+        XCTAssertEqual(
+            output.output,
+            .object([
+                "status": .string("error"),
+                "error": .object([
+                    "code": .string(AppErrorCode.network(.unreachable).stableCode),
+                    "message": .string("Can't reach the server. Check your connection and try again.")
                 ])
             ])
         )
@@ -440,6 +1029,59 @@ final class ToolExecutorClientTests: XCTestCase {
         } catch {
             XCTFail("Expected CancellationError, got \(error)")
         }
+    }
+
+    func testLiveNearbyPlacesReturnsRecoverableSearchFailure() async throws {
+        let request = ToolExecutionRequest(
+            toolCallID: UUID(uuidString: "00000000-0000-0000-0000-000000000154")!,
+            toolName: NearbyPlacesTool.name,
+            arguments: .object([
+                "query": .string("coffee")
+            ])
+        )
+
+        let result = try await withDependencies {
+            $0.currentLocation = CurrentLocationClient(
+                requestOneShotFix: {
+                    CurrentLocationFix(
+                        latitude: 55.7558,
+                        longitude: 37.6176,
+                        horizontalAccuracy: 25
+                    )
+                }
+            )
+            $0.nearbyPlacesSearch = NearbyPlacesSearchClient(
+                search: { _ in
+                    throw AppError(
+                        code: .inference(.toolExecutionFailed),
+                        context: nil,
+                        details: AppErrorDetails([
+                            "reason": "nearby_search_failed"
+                        ]),
+                        underlying: nil
+                    )
+                }
+            )
+        } operation: {
+            try await ToolExecutorClient.live().execute(request)
+        }
+
+        guard case let .recoverable(output, error) = result else {
+            return XCTFail("Expected nearby_places search failure to stay recoverable")
+        }
+
+        XCTAssertEqual(error.code, .inference(.toolExecutionFailed))
+        XCTAssertEqual(error.details?.entries["reason"], "nearby_search_failed")
+        XCTAssertEqual(
+            output.output,
+            .object([
+                "status": .string("error"),
+                "error": .object([
+                    "code": .string(AppErrorCode.inference(.toolExecutionFailed).stableCode),
+                    "message": .string("Tool execution failed. Try again.")
+                ])
+            ])
+        )
     }
 }
 

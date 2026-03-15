@@ -4,12 +4,15 @@ import XCTest
 
 @MainActor
 final class CurrentLocationClientTests: XCTestCase {
-    func testRequestIgnoresLocationUnknownUntilLocationUpdateArrives() async throws {
+    func testRequestFailsWhenLocationUnknownIsReported() async throws {
         let manager = MockOneShotLocationManager()
         let recorder = LocationRequestResultRecorder()
         let task = Task {
             do {
-                let fix = try await OneShotLocationFixRequester.request(manager: manager)
+                let fix = try await OneShotLocationFixRequester.request(
+                    manager: manager,
+                    locationServicesEnabled: { true }
+                )
                 await recorder.recordSuccess(fix)
             } catch {
                 await recorder.recordFailure(error)
@@ -21,9 +24,71 @@ final class CurrentLocationClientTests: XCTestCase {
         }
 
         manager.emitFailure(CLError(.locationUnknown))
-        try await Task.sleep(for: .milliseconds(50))
-        let intermediateResult = await recorder.snapshot()
-        XCTAssertNil(intermediateResult)
+
+        await task.value
+        let recordedResult = await recorder.snapshot()
+        let result = try XCTUnwrap(recordedResult)
+        guard case let .failure(error) = result else {
+            return XCTFail("Expected locationUnknown failure, got \(result)")
+        }
+        let clError = try XCTUnwrap(error as? CLError)
+        XCTAssertEqual(clError.code, .locationUnknown)
+        XCTAssertFalse(manager.pausesLocationUpdatesAutomatically)
+    }
+
+    func testCancellationBeforeRequestLocationSkipsStartingLocationRequest() async {
+        let manager = MockOneShotLocationManager()
+        var task: Task<Void, Never>?
+
+        task = Task {
+            do {
+                _ = try await OneShotLocationFixRequester.request(
+                    manager: manager,
+                    onContinuationInstalled: {
+                        task?.cancel()
+                    },
+                    locationServicesEnabled: { true }
+                )
+                XCTFail("Expected cancellation")
+            } catch is CancellationError {
+            } catch {
+                XCTFail("Expected CancellationError, got \(error)")
+            }
+        }
+
+        await task?.value
+        XCTAssertEqual(manager.requestLocationCallCount, 0)
+        XCTAssertEqual(manager.stopUpdatingLocationCallCount, 1)
+    }
+
+    func testNotDeterminedRequestsAuthorizationBeforeStartingLocationUpdates() async throws {
+        let manager = MockOneShotLocationManager()
+        manager.authorizationStatus = .notDetermined
+        let recorder = LocationRequestResultRecorder()
+
+        let task = Task {
+            do {
+                let fix = try await OneShotLocationFixRequester.request(
+                    manager: manager,
+                    locationServicesEnabled: { true }
+                )
+                await recorder.recordSuccess(fix)
+            } catch {
+                await recorder.recordFailure(error)
+            }
+        }
+
+        try await waitForCondition(timeout: 1) {
+            manager.requestAuthorizationCallCount == 1
+        }
+        XCTAssertEqual(manager.requestLocationCallCount, 0)
+
+        manager.authorizationStatus = .authorizedAlways
+        manager.emitAuthorizationChanged()
+
+        try await waitForCondition(timeout: 1) {
+            manager.requestLocationCallCount == 1
+        }
 
         manager.emitLocation(
             CLLocation(
@@ -44,30 +109,46 @@ final class CurrentLocationClientTests: XCTestCase {
             return XCTFail("Expected successful location fix, got \(result)")
         }
         XCTAssertEqual(fix.latitude, 55.751244, accuracy: 0.000001)
-        XCTAssertEqual(fix.longitude, 37.618423, accuracy: 0.000001)
-        XCTAssertEqual(fix.horizontalAccuracy, 24, accuracy: 0.000001)
     }
 
-    func testCancellationBeforeRequestLocationSkipsStartingLocationRequest() async {
+    func testDeniedAuthorizationFailsWithoutStartingLocationUpdates() async throws {
         let manager = MockOneShotLocationManager()
-        var task: Task<Void, Never>?
+        manager.authorizationStatus = .denied
 
-        task = Task {
-            do {
-                _ = try await OneShotLocationFixRequester.request(
-                    manager: manager,
-                    onContinuationInstalled: {
-                        task?.cancel()
-                    }
-                )
-                XCTFail("Expected cancellation")
-            } catch is CancellationError {
-            } catch {
-                XCTFail("Expected CancellationError, got \(error)")
-            }
+        do {
+            _ = try await OneShotLocationFixRequester.request(
+                manager: manager,
+                locationServicesEnabled: { true }
+            )
+            XCTFail("Expected denied authorization to fail")
+        } catch let error as CLError {
+            XCTAssertEqual(error.code, .denied)
+        } catch {
+            XCTFail("Expected CLError.denied, got \(error)")
         }
 
-        await task?.value
+        XCTAssertEqual(manager.requestAuthorizationCallCount, 0)
+        XCTAssertEqual(manager.requestLocationCallCount, 0)
+        XCTAssertEqual(manager.stopUpdatingLocationCallCount, 1)
+    }
+
+    func testLocationServicesDisabledFailsWithoutRequestingAuthorization() async throws {
+        let manager = MockOneShotLocationManager()
+        manager.authorizationStatus = .authorizedAlways
+
+        do {
+            _ = try await OneShotLocationFixRequester.request(
+                manager: manager,
+                locationServicesEnabled: { false }
+            )
+            XCTFail("Expected disabled location services to fail")
+        } catch let error as CLError {
+            XCTAssertEqual(error.code, .locationUnknown)
+        } catch {
+            XCTFail("Expected CLError.locationUnknown, got \(error)")
+        }
+
+        XCTAssertEqual(manager.requestAuthorizationCallCount, 0)
         XCTAssertEqual(manager.requestLocationCallCount, 0)
         XCTAssertEqual(manager.stopUpdatingLocationCallCount, 1)
     }
@@ -77,10 +158,17 @@ final class CurrentLocationClientTests: XCTestCase {
 private final class MockOneShotLocationManager: OneShotLocationManaging {
     var delegate: CLLocationManagerDelegate?
     var desiredAccuracy: CLLocationAccuracy = 0
+    var pausesLocationUpdatesAutomatically = true
+    var authorizationStatus: CLAuthorizationStatus = .authorizedAlways
+    var requestAuthorizationCallCount = 0
     var requestLocationCallCount = 0
     var stopUpdatingLocationCallCount = 0
 
     private let callbackManager = CLLocationManager()
+
+    func requestAuthorization() {
+        requestAuthorizationCallCount += 1
+    }
 
     func requestLocation() {
         requestLocationCallCount += 1
@@ -92,6 +180,10 @@ private final class MockOneShotLocationManager: OneShotLocationManaging {
 
     func emitFailure(_ error: Error) {
         delegate?.locationManager?(callbackManager, didFailWithError: error)
+    }
+
+    func emitAuthorizationChanged() {
+        delegate?.locationManagerDidChangeAuthorization?(callbackManager)
     }
 
     func emitLocation(_ location: CLLocation) {

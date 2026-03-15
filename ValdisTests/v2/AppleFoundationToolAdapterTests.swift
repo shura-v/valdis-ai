@@ -57,7 +57,9 @@ final class AppleFoundationToolAdapterTests: XCTestCase {
             execution_policy: ToolExecutionPolicyDTO(
                 timeout_seconds: 0.01
             ),
-            system_instruction: ClientToolRegistry.nearbyPlaces.systemInstruction
+            system_instruction: ClientToolRegistry.nearbyPlaces.systemInstruction(
+                context: ToolSystemInstructionContext(systemLanguageIdentifier: "en")
+            )
         )
         let factory = AppleFoundationToolAdapterFactory(
             toolExecutor: ToolExecutorClient(
@@ -92,7 +94,7 @@ final class AppleFoundationToolAdapterTests: XCTestCase {
         )
     }
 
-    func testRecoverableToolInvalidInputStillThrows() async throws {
+    func testRecoverableToolInvalidInputReturnsStructuredErrorPayload() async throws {
         let factory = AppleFoundationToolAdapterFactory(
             toolExecutor: ToolExecutorClient(
                 execute: { request in
@@ -116,13 +118,19 @@ final class AppleFoundationToolAdapterTests: XCTestCase {
             from: ClientToolRegistry.nearbyPlaces.definition(enabled: true)
         )
 
-        do {
-            _ = try await tool.call(
-                arguments: GeneratedContent(json: "{\"query\":\"coffee\"}")
-            )
-            XCTFail("Expected invalid input failure to stay fatal")
-        } catch {
-            XCTAssertTrue(true)
-        }
+        let output = try await tool.call(
+            arguments: GeneratedContent(json: "{\"query\":\"coffee\"}")
+        )
+
+        XCTAssertEqual(
+            try JSONValue(data: Data(output.utf8)),
+            .object([
+                "status": .string("error"),
+                "error": .object([
+                    "code": .string(AppErrorCode.inference(.toolExecutionInvalidInput).stableCode),
+                    "message": .string("Tool input is invalid. Review the tool arguments and try again.")
+                ])
+            ])
+        )
     }
 }
