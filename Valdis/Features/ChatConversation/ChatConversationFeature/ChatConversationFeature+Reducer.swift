@@ -76,6 +76,7 @@ extension ChatConversationFeature {
             state.presentedAppError = nil
             state.isFlushInFlight = false
             state.historyPhase = .idle
+            state.activeToolDisplayNames = []
             if id == nil {
                 state.connectionState = .idle
             } else if shouldBootstrap {
@@ -90,6 +91,7 @@ extension ChatConversationFeature {
 
             if let previousConversationId {
                 effects.append(.cancel(id: CancelID.historySync(previousConversationId)))
+                effects.append(.cancel(id: CancelID.toolExecutionStatus(previousConversationId)))
             }
 
             effects.append(.cancel(id: CancelID.sessionStream))
@@ -103,6 +105,9 @@ extension ChatConversationFeature {
             }
             if let sessionState = state.sessionState {
                 effects.append(.send(.sessionConnectivityChanged(sessionState)))
+            }
+            if let id {
+                effects.append(toolExecutionStatusEffect(conversationId: id))
             }
 
             return .merge(effects)
@@ -826,50 +831,54 @@ extension ChatConversationFeature {
     case let .sessionEvent(event):
         return handleSessionEvent(event, state: &state)
 
-        case let ._startSession(conversationId, provider, startup):
-            guard state.activeConversationId == conversationId else { return .none }
-            if state.sessionState?.provider?.id != provider.id {
-                state.hasRequestedPrimarySync = false
-            }
-            state.connectionState = .connecting
-            var effects: [Effect<Action>] = []
-            if provider.conversationAuthority.isServerBacked == false {
-                state.historyPhase = .idle
-                effects.append(.cancel(id: CancelID.historySync(conversationId)))
-            }
-            effects.append(
-                sessionSubscriptionEffect(
-                conversationId: conversationId,
-                provider: provider,
-                startup: startup
-            )
-            )
-            return .merge(effects)
+    case let ._toolExecutionStatusUpdated(statuses):
+        state.activeToolDisplayNames = resolveActiveToolDisplayNames(statuses)
+        return .none
 
-        case let ._localSubmissionFinished(conversationId, _):
-            state.isFlushInFlight = false
-            guard state.activeConversationId == conversationId else { return .none }
-            state.presentedError = nil
+    case let ._startSession(conversationId, provider, startup):
+        guard state.activeConversationId == conversationId else { return .none }
+        if state.sessionState?.provider?.id != provider.id {
+            state.hasRequestedPrimarySync = false
+        }
+        state.connectionState = .connecting
+        var effects: [Effect<Action>] = []
+        if provider.conversationAuthority.isServerBacked == false {
+            state.historyPhase = .idle
+            effects.append(.cancel(id: CancelID.historySync(conversationId)))
+        }
+        effects.append(
+            sessionSubscriptionEffect(
+            conversationId: conversationId,
+            provider: provider,
+            startup: startup
+        )
+        )
+        return .merge(effects)
+
+    case let ._localSubmissionFinished(conversationId, _):
+        state.isFlushInFlight = false
+        guard state.activeConversationId == conversationId else { return .none }
+        state.presentedError = nil
+        state.presentedAppError = nil
+        return .none
+
+    case let ._conversationCreationFailed(conversationId, message):
+        if state.activeConversationId == conversationId {
+            state.isSending = false
+            state.shouldCreateServerResponseAfterHistorySync = false
+            state.presentedError = message
             state.presentedAppError = nil
-            return .none
+            state.isSessionConnected = false
+            state.hasRequestedPrimarySync = false
+            state.connectionState = .failed
+            state.isFlushInFlight = false
+            return .cancel(id: CancelID.sessionStream)
+        }
+        return .none
 
-        case let ._conversationCreationFailed(conversationId, message):
-            if state.activeConversationId == conversationId {
-                state.isSending = false
-                state.shouldCreateServerResponseAfterHistorySync = false
-                state.presentedError = message
-                state.presentedAppError = nil
-                state.isSessionConnected = false
-                state.hasRequestedPrimarySync = false
-                state.connectionState = .failed
-                state.isFlushInFlight = false
-                return .cancel(id: CancelID.sessionStream)
-            }
-            return .none
-
-        case let .setPromptMode(mode):
-            state.promptMode = mode
-            return .none
+    case let .setPromptMode(mode):
+        state.promptMode = mode
+        return .none
         }
     }
 }
@@ -880,6 +889,17 @@ private enum SendValidationResult: Equatable {
 }
 
 private extension ChatConversationFeature {
+    func resolveActiveToolDisplayNames(_ statuses: [ToolExecutionStatus]) -> [String] {
+        var seen = Set<String>()
+        return statuses
+            .sorted { $0.startedAt < $1.startedAt }
+            .compactMap { status in
+                let name = status.displayName.nonEmpty ?? status.toolName
+                guard seen.insert(name).inserted else { return nil }
+                return name
+            }
+    }
+
     func validateUserMessage(
         _ text: String,
         promptMode: PromptMode,

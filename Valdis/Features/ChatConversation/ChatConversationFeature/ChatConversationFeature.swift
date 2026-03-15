@@ -54,6 +54,7 @@ struct ChatConversationFeature {
         var pendingSendAttachmentIDs: [UUID]
         var editingMessage: EditingMessage?
         var conversationState: ConversationState
+        var activeToolDisplayNames: [String]
 
         init(
             presentedError: String? = nil,
@@ -73,7 +74,8 @@ struct ChatConversationFeature {
             editSubmissionPhase: EditSubmissionPhase = .idle,
             pendingSendAttachmentIDs: [UUID] = [],
             editingMessage: EditingMessage? = nil,
-            conversationState: ConversationState = .idle
+            conversationState: ConversationState = .idle,
+            activeToolDisplayNames: [String] = []
         ) {
             self.presentedError = presentedError
             self.presentedAppError = presentedAppError
@@ -100,6 +102,7 @@ struct ChatConversationFeature {
             self.pendingSendAttachmentIDs = pendingSendAttachmentIDs
             self.editingMessage = editingMessage
             self.conversationState = conversationState
+            self.activeToolDisplayNames = activeToolDisplayNames
         }
     }
 
@@ -133,6 +136,7 @@ struct ChatConversationFeature {
         case delegate(DelegateAction)
         case sessionEvent(LlmSessionEvent)
         case conversationSnapshotUpdated(ConversationSnapshot)
+        case _toolExecutionStatusUpdated([ToolExecutionStatus])
         case _retryActiveInferenceNoPending
         case _historySyncFinished(UUID, HistorySyncStatus)
         case _startSession(
@@ -176,10 +180,12 @@ struct ChatConversationFeature {
     @Dependency(\.tokenCounter) var tokenCounter
     @Dependency(\.appSettings) var appSettings
     @Dependency(\.capabilityStoreDependency) var capabilityStore
+    @Dependency(\.toolExecutionStatus) var toolExecutionStatus
 
     enum CancelID: Hashable {
         case sessionStream
         case historySync(UUID)
+        case toolExecutionStatus(UUID)
     }
 
     var body: some ReducerOf<Self> {

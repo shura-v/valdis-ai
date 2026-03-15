@@ -429,8 +429,7 @@ extension InferenceRunner {
         from error: Error,
         appError: AppError
     ) -> [String: String] {
-        var details = inferenceErrorDetails(from: appError)
-        return details
+        inferenceErrorDetails(from: appError)
     }
 
     private static func inferenceErrorDetails(from appError: AppError) -> [String: String] {
