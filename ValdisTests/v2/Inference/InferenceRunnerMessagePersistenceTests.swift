@@ -134,7 +134,7 @@ final class InferenceRunnerMessagePersistenceTests: XCTestCase {
         XCTAssertEqual(activeState?.conversationID, conversationID)
         XCTAssertEqual(activeState?.accumulatedText, "part")
         XCTAssertEqual(activeState?.activeToolCall?.toolCallID, toolCallID)
-        XCTAssertEqual(activeState?.activeToolCall?.toolName, "nearby_places")
+        XCTAssertEqual(activeState?.activeToolCall?.toolName, NearbyPlacesTool.name)
 
         await handler.handle(
             event: .cancelled(

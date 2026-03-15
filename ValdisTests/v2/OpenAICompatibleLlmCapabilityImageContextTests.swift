@@ -66,7 +66,7 @@ final class OpenAICompatibleLlmCapabilityImageContextTests: XCTestCase {
                     "id": "call_123",
                     "type": "function",
                     "function": {
-                      "name": "nearby_places",
+                      "name": "\(NearbyPlacesTool.name)",
                       "arguments": "{\\\"city\\\":\\\"Moscow\\\",\\\"radius\\\":5}"
                     }
                   }
@@ -120,7 +120,7 @@ final class OpenAICompatibleLlmCapabilityImageContextTests: XCTestCase {
                     "id": "call_123",
                     "type": "function",
                     "function": {
-                      "name": "nearby_places",
+                      "name": "\(NearbyPlacesTool.name)",
                       "arguments": "{\\\"city\\\":\\\"Moscow\\\"}"
                     }
                   }
@@ -154,7 +154,7 @@ final class OpenAICompatibleLlmCapabilityImageContextTests: XCTestCase {
             return XCTFail("Expected toolCall event")
         }
         XCTAssertEqual(payload.toolCallID, UUID(uuidString: "00000000-0000-0000-0000-000000000042"))
-        XCTAssertEqual(payload.toolName, "nearby_places")
+        XCTAssertEqual(payload.toolName, NearbyPlacesTool.name)
 
         guard case let .failed(payload) = collected[1] else {
             return XCTFail("Expected failed event")
@@ -217,7 +217,7 @@ final class OpenAICompatibleLlmCapabilityImageContextTests: XCTestCase {
         )
 
         XCTAssertEqual(query.tools?.count, 1)
-        XCTAssertEqual(query.tools?.first?.function.name, "nearby_places")
+        XCTAssertEqual(query.tools?.first?.function.name, NearbyPlacesTool.name)
     }
 
     func testMakeChatQueryOmitsToolsWhenNoEnabledToolsRemain() async {

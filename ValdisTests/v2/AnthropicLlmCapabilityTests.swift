@@ -66,7 +66,7 @@ final class AnthropicLlmCapabilityTests: XCTestCase {
             {
               "type": "tool_use",
               "id": "toolu_123",
-              "name": "nearby_places",
+              "name": "\(NearbyPlacesTool.name)",
               "input": {
                 "city": "Moscow",
                 "radius": 5,
@@ -121,7 +121,7 @@ final class AnthropicLlmCapabilityTests: XCTestCase {
             {
               "type": "tool_use",
               "id": "toolu_123",
-              "name": "nearby_places",
+              "name": "\(NearbyPlacesTool.name)",
               "input": {
                 "city": "Moscow"
               }
@@ -159,7 +159,7 @@ final class AnthropicLlmCapabilityTests: XCTestCase {
             return XCTFail("Expected toolCall event")
         }
         XCTAssertEqual(payload.toolCallID, UUID(uuidString: "00000000-0000-0000-0000-000000000042"))
-        XCTAssertEqual(payload.toolName, "nearby_places")
+        XCTAssertEqual(payload.toolName, NearbyPlacesTool.name)
 
         guard case let .failed(payload) = collected[1] else {
             return XCTFail("Expected failed event")
@@ -227,7 +227,7 @@ final class AnthropicLlmCapabilityTests: XCTestCase {
         )
         let tools = payload.objectValue?["tools"]?.arrayValue
         XCTAssertEqual(tools?.count, 1)
-        XCTAssertEqual(tools?.first?.objectValue?["name"]?.stringValue, "nearby_places")
+        XCTAssertEqual(tools?.first?.objectValue?["name"]?.stringValue, NearbyPlacesTool.name)
     }
 
     func testCreateResponseEventsRejectsDuplicateInFlightResponseID() async throws {

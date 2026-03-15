@@ -70,7 +70,7 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             "tool_calls": [
               {
                 "function": {
-                  "name": "nearby_places",
+                  "name": "\(NearbyPlacesTool.name)",
                   "arguments": {
                     "city": "Moscow",
                     "radius": 5
@@ -110,7 +110,7 @@ final class OllamaLlmCapabilityTests: XCTestCase {
         let response = try JSONDecoder().decode(OllamaChatResponse.self, from: Data("""
         {
           "message": {
-            "content": "{\\"name\\":\\"current_date_time\\",\\"arguments\\":{}}"
+            "content": "{\\"name\\":\\"\(CurrentDateTimeTool.name)\\",\\"arguments\\":{}}"
           },
           "eval_count": 2
         }
@@ -152,7 +152,7 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             baseURL: "http://localhost"
         )
         let responsePayload = """
-        {"message":{"content":"{\\"name\\":\\"current_date_time\\",\\"arguments\\":{}}"},"eval_count":2}
+        {"message":{"content":"{\\"name\\":\\"\(CurrentDateTimeTool.name)\\",\\"arguments\\":{}}"},"eval_count":2}
         """.data(using: .utf8)!
         let capability = OllamaLlmCapability(
             snapshot: snapshot,
@@ -238,12 +238,12 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             XCTFail("Expected toolCall event, got \(collected)")
             return
         }
-        XCTAssertEqual(payload.toolName, "current_date_time")
+        XCTAssertEqual(payload.toolName, CurrentDateTimeTool.name)
         XCTAssertEqual(payload.arguments, .object([:]))
         XCTAssertFalse(
             collected.contains {
                 if case let .textDelta(delta) = $0 {
-                    return delta.text == "{\"name\":\"current_date_time\",\"arguments\":{}}"
+                    return delta.text == "{\"name\":\"\(CurrentDateTimeTool.name)\",\"arguments\":{}}"
                 }
                 return false
             }
@@ -251,7 +251,7 @@ final class OllamaLlmCapabilityTests: XCTestCase {
         XCTAssertFalse(
             collected.contains {
                 if case let .completed(message, _) = $0 {
-                    return message.text == "{\"name\":\"current_date_time\",\"arguments\":{}}"
+                    return message.text == "{\"name\":\"\(CurrentDateTimeTool.name)\",\"arguments\":{}}"
                 }
                 return false
             }
@@ -388,7 +388,7 @@ final class OllamaLlmCapabilityTests: XCTestCase {
                         XCTAssertEqual(payload.messages.first?.role, "system")
                         XCTAssertEqual(payload.messages.first?.content, "GLOBAL_PROMPT")
                         XCTAssertEqual(payload.tools?.count, 1)
-                        XCTAssertEqual(payload.tools?.first?.function.name, "nearby_places")
+                        XCTAssertEqual(payload.tools?.first?.function.name, NearbyPlacesTool.name)
                         XCTAssertFalse(payload.stream)
                         XCTAssertEqual(payload.options?.num_keep, 128)
                         XCTAssertEqual(payload.options?.num_predict, 1_000)

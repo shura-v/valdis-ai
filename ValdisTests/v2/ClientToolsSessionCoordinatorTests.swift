@@ -252,7 +252,7 @@ final class ClientToolsSessionCoordinatorTests: XCTestCase {
             locationAuthorization: .testValue,
             toolExecutor: ToolExecutorClient(
                 execute: { request in
-                    XCTAssertEqual(request.toolName, "current_date_time")
+                    XCTAssertEqual(request.toolName, CurrentDateTimeTool.name)
                     return .success(
                         ToolExecutionResult(
                             toolCallID: request.toolCallID,

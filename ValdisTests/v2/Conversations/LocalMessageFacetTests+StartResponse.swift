@@ -241,7 +241,7 @@ extension LocalMessageFacetTests {
 
         let recorded = await runner.recordedRequests()
         XCTAssertEqual(recorded.count, 1)
-        XCTAssertEqual(Set(recorded[0].tools.map(\.name)), Set(["weather", "nearby_places"]))
+        XCTAssertEqual(Set(recorded[0].tools.map(\.name)), Set(["weather", NearbyPlacesTool.name]))
     }
 
     func testStartResponseSuppressesServerCurrentDateTimeWhenClientAdvertisesItDisabled() async throws {
@@ -324,8 +324,8 @@ extension LocalMessageFacetTests {
 
         let recorded = await runner.recordedRequests()
         XCTAssertEqual(recorded.count, 1)
-        XCTAssertEqual(Set(recorded[0].tools.map(\.name)), Set(["weather", "nearby_places"]))
-        XCTAssertFalse(recorded[0].tools.contains(where: { $0.name == "current_date_time" }))
+        XCTAssertEqual(Set(recorded[0].tools.map(\.name)), Set(["weather", NearbyPlacesTool.name]))
+        XCTAssertFalse(recorded[0].tools.contains(where: { $0.name == CurrentDateTimeTool.name }))
     }
 
     func testStartResponseSuppressesLocationWhenPermissionDenied() async throws {
@@ -390,7 +390,7 @@ extension LocalMessageFacetTests {
 
         let recorded = await runner.recordedRequests()
         XCTAssertEqual(recorded.count, 1)
-        XCTAssertFalse(recorded[0].tools.contains(where: { $0.name == "nearby_places" }))
+        XCTAssertFalse(recorded[0].tools.contains(where: { $0.name == NearbyPlacesTool.name }))
     }
 
     func testStartResponseSuppressesOnlyServerToolsWhenHostToolsDisabled() async throws {
