@@ -221,7 +221,16 @@ extension InferenceRunner {
             } else {
                 do {
                     rawOutcome = try await ToolExecutionRuntimeSupport.executeWithTimeout(
-                        request: executionRequest
+                        request: executionRequest,
+                        shouldReturnNeutral: {
+                            await runtimeStore.shouldSkipTools(
+                                conversationId: conversationId,
+                                inferenceId: inferenceId
+                            )
+                        },
+                        neutralResult: {
+                            neutralToolResult(for: executionRequest)
+                        }
                     ) {
                         try await toolExecutor.execute(executionRequest)
                     }

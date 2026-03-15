@@ -1,3 +1,8 @@
+## 2026-03-15 12:00 – Finish fast local tools-skip neutral completion
+- Extended local tool execution runtime guards so an already running host-side tool now races not only timeout but also the conversation-scoped `skip tools` flag, converting skip-driven cancellation into the tool’s neutral result instead of failing or cancelling the whole inference.
+- Kept the scope local-only by wiring the new guard into the host executor path while leaving remote broker propagation unchanged for the next step.
+- Added full-`make test` coverage for the in-flight local-tool skip case and marked the corresponding `tools-skip` task checkbox complete.
+
 ## 2026-03-15 12:05 – Add runtime skip-tools gate for active inference
 - Added conversation-scoped runtime skip state keyed by the active `conversation_id`/`response_id`, so the host can mark the current inference as `skip tools` without coupling the business decision to per-request tool transport IDs.
 - Short-circuited any new tool calls after skip to return neutral results instead of executing the tool, and threaded the active response identity through the inference runner so the skip state is reset and validated per active run.
