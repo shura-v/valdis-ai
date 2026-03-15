@@ -15,6 +15,7 @@ enum LlmSessionEvent: Equatable, Sendable {
     case responseCompleted(ConversationResponseCompletedEvent)
     case responseFailed(ConversationResponseFailedEvent)
     case responseCancelled(ConversationResponseCancelledEvent)
+    case toolsSkipped(ConversationToolsSkipEvent)
     case unknown(RealtimeEventEnvelope)
 }
 
@@ -106,6 +107,12 @@ extension LlmSessionEvent {
         case .conversationResponseCancelled:
             if let event = envelope.decode(ConversationResponseCancelledEvent.self) {
                 self = .responseCancelled(event)
+                return
+            }
+
+        case .conversationToolsSkip:
+            if let event = envelope.decode(ConversationToolsSkipEvent.self) {
+                self = .toolsSkipped(event)
                 return
             }
 

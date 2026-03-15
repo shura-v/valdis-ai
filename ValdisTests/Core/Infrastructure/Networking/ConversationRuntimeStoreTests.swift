@@ -6,34 +6,39 @@ final class ConversationRuntimeStoreTests: XCTestCase {
         let store = ConversationRuntimeStore()
         let conversationId = UUID()
         let inferenceId = UUID()
+        let responseID = UUID()
+
+        await store.setActive(
+            conversationId: conversationId,
+            inferenceId: inferenceId,
+            responseID: responseID
+        )
+
+        let storedInference = await store.activeInferenceId(for: conversationId)
+        let storedResponse = await store.activeResponseID(for: conversationId)
+
+        XCTAssertEqual(storedInference, inferenceId)
+        XCTAssertEqual(storedResponse, responseID)
+        let hasActive = await store.hasActiveInference(for: conversationId)
+        XCTAssertTrue(hasActive)
+    }
+
+    func testCancelStopsTrackedTaskButKeepsInferenceIdentityUntilTerminalCleanup() async {
+        let store = ConversationRuntimeStore()
+        let conversationId = UUID()
+        let inferenceId = UUID()
 
         await store.setActive(
             conversationId: conversationId,
             inferenceId: inferenceId
         )
 
-        let storedInference = await store.activeInferenceId(for: conversationId)
-
-        XCTAssertEqual(storedInference, inferenceId)
-        let hasActive = await store.hasActiveInference(for: conversationId)
-        XCTAssertTrue(hasActive)
-    }
-
-    func testCancelClearsConversation() async {
-        let store = ConversationRuntimeStore()
-        let conversationId = UUID()
-
-        await store.setActive(
-            conversationId: conversationId,
-            inferenceId: UUID()
-        )
-
         await store.cancelInference(conversationId: conversationId)
 
         let hasActive = await store.hasActiveInference(for: conversationId)
-        XCTAssertFalse(hasActive)
-        let clearedInference = await store.activeInferenceId(for: conversationId)
-        XCTAssertNil(clearedInference)
+        XCTAssertTrue(hasActive)
+        let trackedInference = await store.activeInferenceId(for: conversationId)
+        XCTAssertEqual(trackedInference, inferenceId)
     }
 
     func testClearRemovesMatchingInferenceOnly() async {
@@ -88,7 +93,7 @@ final class ConversationRuntimeStoreTests: XCTestCase {
         await store.cancelInference(conversationId: conversationId)
 
         let activeInference = await store.activeInferenceId(for: conversationId)
-        XCTAssertNil(activeInference)
+        XCTAssertEqual(activeInference, inferenceId)
         let storedSession = await store.conversationSession(for: conversationId)
         XCTAssertTrue(storedSession === session)
     }
@@ -106,6 +111,72 @@ final class ConversationRuntimeStoreTests: XCTestCase {
         XCTAssertNil(storedConversation)
         let clearedInference = await store.activeInferenceId(for: conversationId)
         XCTAssertNil(clearedInference)
+    }
+
+    func testRequestToolSkipRequiresMatchingActiveResponseWhenProvided() async {
+        let store = ConversationRuntimeStore()
+        let conversationId = UUID()
+        let inferenceId = UUID()
+        let responseID = UUID()
+
+        await store.setActive(
+            conversationId: conversationId,
+            inferenceId: inferenceId,
+            responseID: responseID
+        )
+
+        let staleMarked = await store.requestToolSkip(
+            conversationId: conversationId,
+            responseID: UUID()
+        )
+        XCTAssertFalse(staleMarked)
+        let staleSkipState = await store.shouldSkipTools(
+            conversationId: conversationId,
+            inferenceId: inferenceId
+        )
+        XCTAssertFalse(staleSkipState)
+
+        let marked = await store.requestToolSkip(
+            conversationId: conversationId,
+            responseID: responseID
+        )
+        XCTAssertTrue(marked)
+        let activeSkipState = await store.shouldSkipTools(
+            conversationId: conversationId,
+            inferenceId: inferenceId
+        )
+        XCTAssertTrue(activeSkipState)
+    }
+
+    func testSetActiveResetsSkipToolsState() async {
+        let store = ConversationRuntimeStore()
+        let conversationId = UUID()
+        let firstInferenceId = UUID()
+        let secondInferenceId = UUID()
+
+        await store.setActive(
+            conversationId: conversationId,
+            inferenceId: firstInferenceId,
+            responseID: UUID()
+        )
+        _ = await store.requestToolSkip(conversationId: conversationId)
+
+        await store.setActive(
+            conversationId: conversationId,
+            inferenceId: secondInferenceId,
+            responseID: UUID()
+        )
+
+        let oldInferenceSkip = await store.shouldSkipTools(
+            conversationId: conversationId,
+            inferenceId: firstInferenceId
+        )
+        XCTAssertFalse(oldInferenceSkip)
+        let newInferenceSkip = await store.shouldSkipTools(
+            conversationId: conversationId,
+            inferenceId: secondInferenceId
+        )
+        XCTAssertFalse(newInferenceSkip)
     }
 }
 

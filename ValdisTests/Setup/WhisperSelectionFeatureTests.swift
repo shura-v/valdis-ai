@@ -4,6 +4,18 @@ import XCTest
 
 @MainActor
 final class WhisperSelectionFeatureTests: XCTestCase {
+    func testLanguageOptionsKeepWhisperChineseLabelGeneric() {
+        let chinese = WhisperSelectionFeature.makeLanguageOptions().first(where: { $0.code == "zh" })
+        XCTAssertEqual(chinese?.label, "Chinese")
+    }
+
+    func testAppleVoiceDisambiguationUsesFullLocaleLabel() {
+        XCTAssertEqual(
+            AppLanguage.appleTTSDisambiguationLabel(for: "en-US", locale: Locale(identifier: "en_US")),
+            "English - United States"
+        )
+    }
+
     func testInventoryAppliesDefaultAndValidatesSelection() async throws {
         let instanceId = UUID()
         let provider = ProviderSnapshot(

@@ -44,6 +44,7 @@ struct ChatAudioFeature {
     @Dependency(\.capabilityEvents) var capabilityEvents
     @Dependency(\.uuid) var uuid
     @Dependency(\.audioInputAvailability) var audioInputAvailability
+    @Dependency(\.alertClient) var alertClient
     let logger = Logger(label: "Chat.AudioFeature")
     let microphoneUnavailableMessage = "Microphone not available. Please enable a microphone."
 

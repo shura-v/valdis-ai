@@ -66,6 +66,53 @@ extension RealtimeRoutes {
         )
     }
 
+    internal func handleUnsupportedInboundEvent(
+        eventType: RealtimeEventType,
+        ws: WebSocket?,
+        clientId: UUID?
+    ) async {
+        let appError = AppError(code: .realtime(.unsupportedEvent))
+        let message = appError.userFacingMessage
+        await emitError(
+            message,
+            ws: ws,
+            clientId: clientId,
+            details: [
+                "app_error_code": appError.code.stableCode,
+                "event_type": eventType.rawValue
+            ]
+        )
+    }
+
+    internal func handleUnknownInboundEventType(
+        _ rawType: String,
+        ws: WebSocket?,
+        clientId: UUID?
+    ) async {
+        let appError = AppError(code: .realtime(.unsupportedEvent))
+        await emitError(
+            appError.userFacingMessage,
+            ws: ws,
+            clientId: clientId,
+            details: [
+                "app_error_code": appError.code.stableCode,
+                "event_type": rawType
+            ]
+        )
+    }
+
+    internal func unknownInboundEventType(from data: Data) -> String? {
+        guard
+            let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+            let typeRaw = object["type"] as? String,
+            RealtimeEventType(rawValue: typeRaw) == nil
+        else {
+            return nil
+        }
+
+        return typeRaw
+    }
+
     internal func payloadSizeBytes<E: RealtimeEvent>(_ event: E) -> Int? {
         do {
             return try encodedEnvelopeSize(event)
@@ -90,5 +137,37 @@ extension RealtimeRoutes {
         ]
         let encoded = try JSONSerialization.data(withJSONObject: wrapped)
         return encoded.count
+    }
+
+    internal func emitConversationToolsSkip(
+        _ event: ConversationToolsSkipEvent,
+        clientIDs: [UUID]
+    ) async {
+        for clientID in clientIDs {
+            guard let socket = await socketStore.socket(for: clientID) else {
+                continue
+            }
+            do {
+                try await socket.emit(
+                    event,
+                    logger: logger,
+                    metadata: [
+                        "clientId": .string(clientID.uuidString),
+                        "conversationId": .string(event.conversation_id.uuidString),
+                        "responseId": .string(event.response_id?.uuidString ?? "")
+                    ]
+                )
+            } catch {
+                logger.warning(
+                    "Failed to emit conversation tools skip",
+                    metadata: [
+                        "clientId": .string(clientID.uuidString),
+                        "conversationId": .string(event.conversation_id.uuidString),
+                        "responseId": .string(event.response_id?.uuidString ?? ""),
+                        "error": .string(String(describing: error))
+                    ]
+                )
+            }
+        }
     }
 }

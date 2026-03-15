@@ -12,7 +12,7 @@ struct LlmCapabilityFactory: Sendable {
 
 extension LlmCapabilityFactory {
     static let unsupported = Self { snapshot in
-        throw ProviderError.capabilityUnavailable(
+        throw AppError.llmCapabilityUnavailable(
             "No LLM capability registered for kind \(snapshot.kind.rawValue)"
         )
     }
@@ -28,12 +28,12 @@ extension LlmCapabilityFactory {
     ) -> Self {
         Self { snapshot in
             guard snapshot.kind == .ollama else {
-                throw ProviderError.capabilityUnavailable(
+                throw AppError.llmCapabilityUnavailable(
                     "Ollama HTTP capability requires kind .ollama"
                 )
             }
             guard snapshot.baseURL.nonEmpty != nil else {
-                throw ProviderError.capabilityUnavailable("Ollama base URL is missing (not configured)")
+                throw AppError.llmCapabilityUnavailable("Ollama base URL is missing (not configured)")
             }
 
             let capability = OllamaLlmCapability(
@@ -59,6 +59,7 @@ extension LlmCapabilityFactory {
         policy: SessionPolicy = SessionPolicy(),
         dateProvider: @escaping @Sendable () -> Date = Date.init,
         uuidProvider: @escaping @Sendable () -> UUID = UUID.init,
+        toolExecutor: ToolExecutorClient = .live(),
         appleLanguageResolver: @escaping @Sendable () async -> String = { "en" },
         runtimeStore: ConversationRuntimeStore = ConversationRuntimeStore(),
         attachmentBinaryResolver: AttachmentBinaryResolver = .noop,
@@ -101,7 +102,7 @@ extension LlmCapabilityFactory {
                     )
                     return (capability, nil)
                 default:
-                    throw ProviderError.capabilityUnavailable(
+                    throw AppError.llmCapabilityUnavailable(
                         "No HTTP LLM capability registered for kind \(snapshot.kind.rawValue)"
                     )
                 }
@@ -122,7 +123,7 @@ extension LlmCapabilityFactory {
                     )
                     return (capability, transport)
                 } catch {
-                    throw ProviderError.capabilityUnavailable(
+                    throw AppError.llmCapabilityUnavailable(
                         "Failed to create server-backed LLM capability for kind \(snapshot.kind.rawValue): \(error)"
                     )
                 }
@@ -136,16 +137,17 @@ extension LlmCapabilityFactory {
                             dateProvider: dateProvider,
                             uuidProvider: uuidProvider,
                             runtimeStore: runtimeStore,
+                            toolExecutor: toolExecutor,
                             attachmentBinaryResolver: attachmentBinaryResolver,
                             attachmentPayloadEncoders: attachmentPayloadEncoders
                         )
                         return (capability, nil)
                     }
-                    throw ProviderError.capabilityUnavailable(
+                    throw AppError.llmCapabilityUnavailable(
                         "Apple Foundation Models require iOS/macOS 26 or newer"
                     )
                 default:
-                    throw ProviderError.capabilityUnavailable(
+                    throw AppError.llmCapabilityUnavailable(
                         "No on-device LLM capability registered for kind \(snapshot.kind.rawValue)"
                     )
                 }

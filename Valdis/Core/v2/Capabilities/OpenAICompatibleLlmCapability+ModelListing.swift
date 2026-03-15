@@ -122,7 +122,7 @@ extension OpenAICompatibleLlmCapability {
 
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse else {
-            throw ProviderError.operationFailed("Invalid response")
+            throw AppError.llmOperationFailed("Invalid response")
         }
 
         guard (200..<300).contains(http.statusCode) else {
@@ -133,7 +133,7 @@ extension OpenAICompatibleLlmCapability {
                     "body": .string(data.safeString)
                 ])
             )
-            throw ProviderError.operationFailed(httpErrorMessage(statusCode: http.statusCode, data: data))
+            throw AppError.llmOperationFailed(httpErrorMessage(statusCode: http.statusCode, data: data))
         }
 
         do {
@@ -148,7 +148,7 @@ extension OpenAICompatibleLlmCapability {
                         "body": .string(data.safeString)
                     ])
                 )
-                throw ProviderError.operationFailed("Empty model list")
+                throw AppError.llmOperationFailed("Empty model list")
             }
             let prioritized = prioritizeModels(ids.sorted())
             let displayNames = Dictionary(
@@ -192,7 +192,7 @@ extension OpenAICompatibleLlmCapability {
             trimmed.removeLast()
         }
         guard let url = URL(string: "\(trimmed)/models") else {
-            throw ProviderError.operationFailed("Invalid base URL")
+            throw AppError.llmOperationFailed("Invalid base URL")
         }
         return url
     }
@@ -210,10 +210,10 @@ extension OpenAICompatibleLlmCapability {
 
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse else {
-            throw ProviderError.operationFailed("Invalid response")
+            throw AppError.llmOperationFailed("Invalid response")
         }
         guard (200..<300).contains(http.statusCode) else {
-            throw ProviderError.operationFailed(httpErrorMessage(statusCode: http.statusCode, data: data))
+            throw AppError.llmOperationFailed(httpErrorMessage(statusCode: http.statusCode, data: data))
         }
 
         let decoder = JSONDecoder()

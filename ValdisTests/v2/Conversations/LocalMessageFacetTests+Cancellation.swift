@@ -23,23 +23,33 @@ extension LocalMessageFacetTests {
                 let testSession = makeTestLlmSession(for: sessionState)
                 try await body(testSession, sessionState)
             },
-            runInference: { _ in
-                .cancelled(
-                    ConversationResponseCancelledEvent(
-                        conversationID: UUID(),
-                        responseID: UUID(),
-                        updatedAt: Date()
+            runInferenceEvents: { _ in
+                AsyncStream { continuation in
+                    continuation.yield(
+                        .cancelled(
+                            ConversationResponseCancelledEvent(
+                                conversationID: UUID(),
+                                responseID: UUID(),
+                                updatedAt: Date()
+                            )
+                        )
                     )
-                )
+                    continuation.finish()
+                }
             },
-            resumeInference: { _ in
-                .cancelled(
-                    ConversationResponseCancelledEvent(
-                        conversationID: UUID(),
-                        responseID: UUID(),
-                        updatedAt: Date()
+            resumeInferenceEvents: { _ in
+                AsyncStream { continuation in
+                    continuation.yield(
+                        .cancelled(
+                            ConversationResponseCancelledEvent(
+                                conversationID: UUID(),
+                                responseID: UUID(),
+                                updatedAt: Date()
+                            )
+                        )
                     )
-                )
+                    continuation.finish()
+                }
             },
             cancelInference: { cancellation in
                 await cancellationRecorder.record(cancellation)
@@ -54,7 +64,8 @@ extension LocalMessageFacetTests {
             runtimeStore: runtimeStore,
             dateProvider: DateProvider(now: { localFacetFixedDate }),
             inferenceSessions: inferenceSessions,
-            idGenerator: .deterministic
+            idGenerator: .deterministic,
+            locationAuthorization: .testValue
         )
 
         let conversationID = UUID()

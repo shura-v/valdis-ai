@@ -19,7 +19,8 @@ extension LocalMessageFacetTests {
             eventEmitter: eventEmitter,
             runtimeStore: runtimeStore,
             dateProvider: DateProvider(now: { localFacetFixedDate }),
-            inferenceSessions: makeInferenceSessionsStub(session: session)
+            inferenceSessions: makeInferenceSessionsStub(session: session),
+            locationAuthorization: .testValue
         )
 
         let conversationID = UUID()
@@ -75,7 +76,8 @@ extension LocalMessageFacetTests {
             eventEmitter: eventEmitter,
             runtimeStore: runtimeStore,
             dateProvider: DateProvider(now: { localFacetFixedDate }),
-            inferenceSessions: makeInferenceSessionsStub(session: session)
+            inferenceSessions: makeInferenceSessionsStub(session: session),
+            locationAuthorization: .testValue
         )
 
         let conversationID = UUID()
@@ -112,7 +114,8 @@ extension LocalMessageFacetTests {
             eventEmitter: eventEmitter,
             runtimeStore: runtimeStore,
             dateProvider: DateProvider(now: { localFacetFixedDate }),
-            inferenceSessions: makeInferenceSessionsStub(session: session)
+            inferenceSessions: makeInferenceSessionsStub(session: session),
+            locationAuthorization: .testValue
         )
 
         let conversationID = UUID()
@@ -150,7 +153,8 @@ extension LocalMessageFacetTests {
             eventEmitter: eventEmitter,
             runtimeStore: runtimeStore,
             dateProvider: DateProvider(now: { localFacetFixedDate }),
-            inferenceSessions: makeInferenceSessionsStub(session: session)
+            inferenceSessions: makeInferenceSessionsStub(session: session),
+            locationAuthorization: .testValue
         )
 
         let conversationID = UUID()
@@ -188,7 +192,8 @@ extension LocalMessageFacetTests {
             eventEmitter: eventEmitter,
             runtimeStore: runtimeStore,
             dateProvider: DateProvider(now: { localFacetFixedDate }),
-            inferenceSessions: makeInferenceSessionsStub(session: session)
+            inferenceSessions: makeInferenceSessionsStub(session: session),
+            locationAuthorization: .testValue
         )
 
         let conversationID = UUID()
@@ -234,7 +239,8 @@ extension LocalMessageFacetTests {
             eventEmitter: eventEmitter,
             runtimeStore: runtimeStore,
             dateProvider: DateProvider(now: { localFacetFixedDate }),
-            inferenceSessions: makeInferenceSessionsStub(session: session)
+            inferenceSessions: makeInferenceSessionsStub(session: session),
+            locationAuthorization: .testValue
         )
 
         let conversationID = UUID()
@@ -277,7 +283,8 @@ extension LocalMessageFacetTests {
             eventEmitter: eventEmitter,
             runtimeStore: runtimeStore,
             dateProvider: DateProvider(now: { localFacetFixedDate.addingTimeInterval(2) }),
-            inferenceSessions: makeInferenceSessionsStub(session: session)
+            inferenceSessions: makeInferenceSessionsStub(session: session),
+            locationAuthorization: .testValue
         )
 
         let conversationID = UUID()
@@ -345,7 +352,8 @@ extension LocalMessageFacetTests {
             eventEmitter: eventEmitter,
             runtimeStore: runtimeStore,
             dateProvider: DateProvider(now: { localFacetFixedDate.addingTimeInterval(3) }),
-            inferenceSessions: makeInferenceSessionsStub(session: session)
+            inferenceSessions: makeInferenceSessionsStub(session: session),
+            locationAuthorization: .testValue
         )
 
         let conversationID = UUID()
@@ -433,7 +441,8 @@ extension LocalMessageFacetTests {
             eventEmitter: eventEmitter,
             runtimeStore: runtimeStore,
             dateProvider: DateProvider(now: { localFacetFixedDate.addingTimeInterval(3) }),
-            inferenceSessions: makeInferenceSessionsStub(session: session)
+            inferenceSessions: makeInferenceSessionsStub(session: session),
+            locationAuthorization: .testValue
         )
 
         let conversationID = UUID()
@@ -504,7 +513,8 @@ extension LocalMessageFacetTests {
             eventEmitter: eventEmitter,
             runtimeStore: runtimeStore,
             dateProvider: DateProvider(now: { localFacetFixedDate }),
-            inferenceSessions: makeInferenceSessionsStub(session: session)
+            inferenceSessions: makeInferenceSessionsStub(session: session),
+            locationAuthorization: .testValue
         )
 
         let conversationID = UUID()
@@ -613,7 +623,8 @@ extension LocalMessageFacetTests {
             eventEmitter: TestEventEmitter(),
             runtimeStore: ConversationRuntimeStore(),
             dateProvider: DateProvider(now: { localFacetFixedDate }),
-            inferenceSessions: makeInferenceSessionsStub(session: session)
+            inferenceSessions: makeInferenceSessionsStub(session: session),
+            locationAuthorization: .testValue
         )
 
         let request = LocalMessageRequest(

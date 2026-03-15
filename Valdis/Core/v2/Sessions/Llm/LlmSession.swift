@@ -55,12 +55,27 @@ actor LlmSession {
         try await capability.listModels(request)
     }
 
-    func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
-        try await capability.createResponse(request)
+    func createResponseEvents(_ request: LlmInferenceRequest) async throws -> AsyncStream<InferenceEvent> {
+        try await capability.createResponseEvents(request)
     }
 
-    func resumeResponse(_ request: LlmResponseResumeRequest) async throws -> LlmResponseResult {
-        try await capability.resumeResponse(request)
+    func continueResponseEventsAfterToolResults(
+        request: LlmInferenceRequest,
+        promptEnvelope: PromptEnvelope,
+        rounds: [ToolExecutionRound]
+    ) async throws -> AsyncStream<InferenceEvent> {
+        guard let continuing = capability as? any ToolLoopContinuingLlmCapability else {
+            throw AppError.llmOperationFailed("Capability does not support tool loop continuation")
+        }
+        return try await continuing.continueResponseEventsAfterToolResults(
+            request: request,
+            promptEnvelope: promptEnvelope,
+            rounds: rounds
+        )
+    }
+
+    func resumeResponseEvents(_ request: LlmResponseResumeRequest) async throws -> AsyncStream<InferenceEvent> {
+        try await capability.resumeResponseEvents(request)
     }
 
     func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {
@@ -72,7 +87,7 @@ actor LlmSession {
         promptEnvelope: PromptEnvelope
     ) async throws -> String {
         guard let summarizing = capability as? any SummarizingLlmCapability else {
-            throw ProviderError.operationFailed("Capability does not support summarize")
+            throw AppError.llmOperationFailed("Capability does not support summarize")
         }
         return try await summarizing.summarize(
             request: request,
@@ -91,32 +106,53 @@ actor LlmSession {
     func ensureStatefulSession(
         conversationID: UUID,
         instructions: [String],
-        history: [PromptChunk]
+        history: [PromptChunk],
+        tools: [ToolDefinitionDTO],
+        clientTools: [ToolDefinitionDTO]
     ) async throws {
         guard let stateful = capability as? any StatefulLlmCapability else {
-            throw ProviderError.operationFailed("Capability is not stateful")
+            throw AppError.llmOperationFailed("Capability is not stateful")
         }
         try await stateful.ensureSession(
             conversationID: conversationID,
             instructions: instructions,
-            history: history
+            history: history,
+            tools: tools,
+            clientTools: clientTools
         )
     }
 
-    func sendStatefulTurn(
+    func sendStatefulTurnEvents(
         conversationID: UUID,
         responseID: UUID,
         userText: String,
         params: LLMParams?
-    ) async throws -> LlmResponseResult {
+    ) async throws -> AsyncStream<InferenceEvent> {
         guard let stateful = capability as? any StatefulLlmCapability else {
-            throw ProviderError.operationFailed("Capability is not stateful")
+            throw AppError.llmOperationFailed("Capability is not stateful")
         }
-        return try await stateful.sendTurn(
+        return try await stateful.sendTurnEvents(
             conversationID: conversationID,
             responseID: responseID,
             userText: userText,
             params: params
+        )
+    }
+
+    func continueStatefulTurnEventsAfterToolResults(
+        conversationID: UUID,
+        responseID: UUID,
+        params: LLMParams?,
+        rounds: [ToolExecutionRound]
+    ) async throws -> AsyncStream<InferenceEvent> {
+        guard let continuing = capability as? any StatefulToolLoopContinuingLlmCapability else {
+            throw AppError.llmOperationFailed("Capability does not support tool loop continuation")
+        }
+        return try await continuing.continueTurnEventsAfterToolResults(
+            conversationID: conversationID,
+            responseID: responseID,
+            params: params,
+            rounds: rounds
         )
     }
 
@@ -125,7 +161,7 @@ actor LlmSession {
         dropLastUser: Bool
     ) async throws -> StatefulTranscriptContext {
         guard let stateful = capability as? any StatefulLlmCapability else {
-            throw ProviderError.operationFailed("Capability is not stateful")
+            throw AppError.llmOperationFailed("Capability is not stateful")
         }
         return try await stateful.statefulContext(conversationID: conversationID, dropLastUser: dropLastUser)
     }

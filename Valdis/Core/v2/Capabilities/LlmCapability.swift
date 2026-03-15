@@ -10,17 +10,20 @@ struct LlmModelListRequest: Equatable, Sendable {
 
 struct LlmModel: Equatable, Sendable {
     var supportedInputs: LlmModelSupportedInputs
+    var supportedLanguages: [String]?
     var id: String
     var displayName: String?
 
     init(
         id: String,
         displayName: String? = nil,
-        supportedInputs: LlmModelSupportedInputs = .unknown
+        supportedInputs: LlmModelSupportedInputs = .unknown,
+        supportedLanguages: [String]? = nil
     ) {
         self.id = id
         self.displayName = displayName
         self.supportedInputs = supportedInputs
+        self.supportedLanguages = supportedLanguages
     }
 }
 
@@ -57,6 +60,8 @@ struct LlmInferenceRequest: Equatable, Sendable {
     var languageCode: String?
     var voiceGenderHint: TTSVoiceGender?
     var globalSystemPrompt: String?
+    var tools: [ToolDefinitionDTO]
+    var clientTools: [ToolDefinitionDTO]
 
     init(
         conversationID: UUID,
@@ -70,7 +75,9 @@ struct LlmInferenceRequest: Equatable, Sendable {
         promptMode: PromptMode = .text,
         languageCode: String? = nil,
         voiceGenderHint: TTSVoiceGender? = nil,
-        globalSystemPrompt: String? = nil
+        globalSystemPrompt: String? = nil,
+        tools: [ToolDefinitionDTO] = [],
+        clientTools: [ToolDefinitionDTO] = []
     ) {
         self.conversationID = conversationID
         self.responseID = responseID
@@ -84,6 +91,8 @@ struct LlmInferenceRequest: Equatable, Sendable {
         self.languageCode = languageCode
         self.voiceGenderHint = voiceGenderHint
         self.globalSystemPrompt = globalSystemPrompt
+        self.tools = tools
+        self.clientTools = clientTools
     }
 }
 
@@ -134,15 +143,6 @@ struct LlmResponseCancellation: Equatable, Sendable {
     }
 }
 
-enum LlmResponseResult: Equatable, Sendable {
-    case completed(
-        message: ConversationItemAddedEvent,
-        completion: ConversationResponseCompletedEvent
-    )
-    case failed(ConversationResponseFailedEvent)
-    case cancelled(ConversationResponseCancelledEvent)
-}
-
 /// Errors specific to LLM execution that the runner may want to branch on.
 enum LlmOverflowError: Error, Equatable, Sendable {
     case contextWindowExceeded
@@ -159,8 +159,8 @@ protocol LlmCapability: Sendable {
     var transportConnection: (any TransportConnection)? { get }
 
     func listModels(_ request: LlmModelListRequest) async throws -> [LlmModel]
-    func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult
-    func resumeResponse(_ request: LlmResponseResumeRequest) async throws -> LlmResponseResult
+    func createResponseEvents(_ request: LlmInferenceRequest) async throws -> AsyncStream<InferenceEvent>
+    func resumeResponseEvents(_ request: LlmResponseResumeRequest) async throws -> AsyncStream<InferenceEvent>
     func cancelResponse(_ cancellation: LlmResponseCancellation) async throws
     func modelListError(for requestID: UUID) async -> String?
     func unloadModel(_ modelID: String) async throws
@@ -181,26 +181,73 @@ protocol StatefulLlmCapability: LlmCapability {
     func ensureSession(
         conversationID: UUID,
         instructions: [String],
-        history: [PromptChunk]
+        history: [PromptChunk],
+        tools: [ToolDefinitionDTO],
+        clientTools: [ToolDefinitionDTO]
     ) async throws
-    /// Send a single user turn to the active stateful session.
-    func sendTurn(
+    func sendTurnEvents(
         conversationID: UUID,
         responseID: UUID,
         userText: String,
         params: LLMParams?
-    ) async throws -> LlmResponseResult
+    ) async throws -> AsyncStream<InferenceEvent>
     /// Returns current instructions and transcript history for a stateful session.
     func statefulContext(conversationID: UUID, dropLastUser: Bool) async throws -> StatefulTranscriptContext
+}
+
+protocol ToolLoopContinuingLlmCapability: LlmCapability {
+    func continueResponseEventsAfterToolResults(
+        request: LlmInferenceRequest,
+        promptEnvelope: PromptEnvelope,
+        rounds: [ToolExecutionRound]
+    ) async throws -> AsyncStream<InferenceEvent>
+}
+
+protocol StatefulToolLoopContinuingLlmCapability: StatefulLlmCapability {
+    func continueTurnEventsAfterToolResults(
+        conversationID: UUID,
+        responseID: UUID,
+        params: LLMParams?,
+        rounds: [ToolExecutionRound]
+    ) async throws -> AsyncStream<InferenceEvent>
 }
 
 extension LlmCapability {
     var transportConnection: (any TransportConnection)? { nil }
     func modelListError(for requestID: UUID) async -> String? { nil }
-    func resumeResponse(_ request: LlmResponseResumeRequest) async throws -> LlmResponseResult {
-        throw ProviderError.operationFailed("Response resume not supported")
+    func resumeResponseEvents(_ request: LlmResponseResumeRequest) async throws -> AsyncStream<InferenceEvent> {
+        _ = request
+        throw AppError.llmOperationFailed("Response resume not supported")
     }
     func unloadModel(_ modelID: String) async throws {
         _ = modelID
+    }
+}
+
+extension ToolLoopContinuingLlmCapability {
+    func continueResponseEventsAfterToolResults(
+        request: LlmInferenceRequest,
+        promptEnvelope: PromptEnvelope,
+        rounds: [ToolExecutionRound]
+    ) async throws -> AsyncStream<InferenceEvent> {
+        _ = request
+        _ = promptEnvelope
+        _ = rounds
+        throw AppError.llmOperationFailed("Tool loop continuation not supported")
+    }
+}
+
+extension StatefulToolLoopContinuingLlmCapability {
+    func continueTurnEventsAfterToolResults(
+        conversationID: UUID,
+        responseID: UUID,
+        params: LLMParams?,
+        rounds: [ToolExecutionRound]
+    ) async throws -> AsyncStream<InferenceEvent> {
+        _ = conversationID
+        _ = responseID
+        _ = params
+        _ = rounds
+        throw AppError.llmOperationFailed("Tool loop continuation not supported")
     }
 }

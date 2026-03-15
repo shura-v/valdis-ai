@@ -76,6 +76,7 @@ extension RealValdisApp {
             appSettingsStore: appSettingsStore,
             mainStore: mainStore,
             serverSetupStore: serverSetupStore,
+            toolsSettingsStore: toolsSettingsStore,
             alertStore: alertStore
         )
     }
@@ -85,7 +86,8 @@ extension RealValdisApp {
         SetupTabsView(
             store: setupTabsStore,
             appSettingsStore: appSettingsStore,
-            serverSetupStore: serverSetupStore
+            serverSetupStore: serverSetupStore,
+            toolsSettingsStore: toolsSettingsStore
         )
     }
 }
