@@ -125,7 +125,7 @@ actor ClientToolsSessionCoordinator {
     ) async {
         guard Task.isCancelled == false else { return }
         guard isAdvertised(toolName: request.tool_name) else {
-            await cancelResponseCascade(
+            await cancelExecution(
                 for: request,
                 context: context
             )
@@ -212,30 +212,20 @@ actor ClientToolsSessionCoordinator {
             execution.task.cancel()
         }
 
-        for execution in uniqueExecutionsByResponseID(revokedExecutions) {
-            await cancelResponseCascade(
+        for execution in revokedExecutions {
+            await cancelExecution(
                 for: execution.request,
                 context: execution.context
             )
         }
     }
 
-    private func uniqueExecutionsByResponseID(
-        _ executions: [ActiveExecution]
-    ) -> [ActiveExecution] {
-        var uniqueByResponseID: [UUID: ActiveExecution] = [:]
-        for execution in executions where uniqueByResponseID[execution.request.response_id] == nil {
-            uniqueByResponseID[execution.request.response_id] = execution
-        }
-        return Array(uniqueByResponseID.values)
-    }
-
-    private func cancelResponseCascade(
+    private func cancelExecution(
         for request: ToolExecuteRequestEvent,
         context: ClientToolExecutionTransportContext
     ) async {
         do {
-            try await transportClient.cancelResponseCascade(
+            try await transportClient.cancelExecution(
                 request,
                 context
             )

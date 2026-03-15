@@ -348,9 +348,11 @@ final class ClientToolsSessionCoordinatorTests: XCTestCase {
         )
         await coordinator.handleToolExecuteRequest(requestEvent, context: ClientToolsTransportClient.live.executionContext(transport))
 
-        let envelope = try await waitForEnvelope(on: transport, matching: .conversationResponseCancel)
-        let event = try XCTUnwrap(envelope.decode(ConversationResponseCancelRequestEvent.self))
-        XCTAssertEqual(event.conversation_id, requestEvent.conversation_id)
+        let envelope = try await waitForEnvelope(on: transport, matching: .toolExecuteCancel)
+        let event = try XCTUnwrap(envelope.decode(ToolExecuteCancelEvent.self))
+        XCTAssertEqual(event.request_id, requestEvent.request_id)
+        XCTAssertEqual(event.response_id, requestEvent.response_id)
+        XCTAssertEqual(event.tool_call_id, requestEvent.tool_call_id)
         let didCallExecutor = await executorCalled.value
         let sentResult = await transport.commands().contains(where: { $0.realtimeEnvelope?.type == .toolExecuteResult })
         XCTAssertFalse(didCallExecutor)
@@ -428,9 +430,11 @@ final class ClientToolsSessionCoordinatorTests: XCTestCase {
 
         defaultsStore.setEnabledLocalTools([])
 
-        let cancelEnvelope = try await waitForEnvelope(on: transport, matching: .conversationResponseCancel)
-        let cancelEvent = try XCTUnwrap(cancelEnvelope.decode(ConversationResponseCancelRequestEvent.self))
-        XCTAssertEqual(cancelEvent.conversation_id, requestEvent.conversation_id)
+        let cancelEnvelope = try await waitForEnvelope(on: transport, matching: .toolExecuteCancel)
+        let cancelEvent = try XCTUnwrap(cancelEnvelope.decode(ToolExecuteCancelEvent.self))
+        XCTAssertEqual(cancelEvent.request_id, requestEvent.request_id)
+        XCTAssertEqual(cancelEvent.response_id, requestEvent.response_id)
+        XCTAssertEqual(cancelEvent.tool_call_id, requestEvent.tool_call_id)
 
         try await waitForCondition(timeout: 2) {
             await cancelled.value

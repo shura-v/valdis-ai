@@ -61,8 +61,7 @@ extension InferenceRunner {
                                         continuation: continuation
                                     )
                                 else {
-                                    continuation.finish()
-                                    return
+                                    throw CancellationError()
                                 }
 
                                 rounds.append(
@@ -97,10 +96,20 @@ extension InferenceRunner {
                             }
                         }
 
+                        try Task.checkCancellation()
                         continuation.finish()
                         return
                     }
                 } catch is CancellationError {
+                    continuation.yield(
+                        .cancelled(
+                            ConversationResponseCancelledEvent(
+                                conversationID: conversationId,
+                                responseID: responseId,
+                                updatedAt: now()
+                            )
+                        )
+                    )
                     continuation.finish()
                 } catch {
                     continuation.yield(
@@ -168,12 +177,18 @@ extension InferenceRunner {
                let clientId = request.realtimeClientID,
                request.clientTools.contains(where: { $0.enabled && $0.name == pendingToolCall.toolName }),
                let clientToolExecutionBroker {
-                rawOutcome = await clientToolExecutionBroker.execute(
-                    clientId: clientId,
-                    conversationID: conversationId,
-                    responseID: responseId,
-                    request: executionRequest
-                )
+                do {
+                    rawOutcome = try await clientToolExecutionBroker.execute(
+                        clientId: clientId,
+                        conversationID: conversationId,
+                        responseID: responseId,
+                        request: executionRequest
+                    )
+                } catch is CancellationError {
+                    return nil
+                } catch {
+                    rawOutcome = .failure(AppError.from(error))
+                }
             } else {
                 do {
                     rawOutcome = try await ToolExecutionRuntimeSupport.executeWithTimeout(

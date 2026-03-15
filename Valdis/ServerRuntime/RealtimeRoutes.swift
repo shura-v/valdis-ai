@@ -214,6 +214,9 @@ final class RealtimeRoutes: @unchecked Sendable {
         case .toolExecuteResult:
             guard let ev = event as? ToolExecuteResultEvent else { return }
             await clientToolExecutionBroker.handleResult(clientId: clientId, event: ev)
+        case .toolExecuteCancel:
+            guard let ev = event as? ToolExecuteCancelEvent else { return }
+            await clientToolExecutionBroker.cancelPending(clientId: clientId, requestID: ev.request_id)
         case .conversationItemUpdateRequest:
             guard let ev = event as? ConversationItemUpdateRequestEvent else { return }
             try await handleConversationItemUpdate(ev, ws: ws, clientId: clientId)

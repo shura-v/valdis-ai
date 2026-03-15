@@ -904,6 +904,60 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
         XCTAssertEqual(sentRequest?.execution_policy.timeout_seconds, 0.01)
     }
 
+    func testRunEventsCancelsResponseWhenClientToolExecutionIsRevoked() async throws {
+        let conversationID = UUID()
+        let responseID = UUID()
+        let clientID = UUID()
+        let now = Date(timeIntervalSince1970: 10)
+        let toolCallID = UUID()
+        let capability = ToolLoopTestCapability(
+            conversationID: conversationID,
+            responseID: responseID,
+            toolCallID: toolCallID,
+            now: now,
+            leadingText: "",
+            toolName: "current_date_time",
+            arguments: .object([:]),
+            finalText: "unused"
+        )
+        let requestRecorder = ToolExecuteRequestRecorder()
+        let broker = ClientToolExecutionBroker(
+            sendRequest: { _, event in
+                await requestRecorder.record(event)
+            }
+        )
+        let runner = makeRunner(
+            inferenceSessions: ToolLoopInferenceSessions(capability: capability).client(),
+            toolExecutor: .unimplemented,
+            clientToolExecutionBroker: broker
+        )
+
+        let events = try await runner.runEvents(
+            makeRequest(
+                conversationID: conversationID,
+                responseID: responseID,
+                realtimeClientID: clientID,
+                clientTools: [ClientToolRegistry.currentDateTime.definition(enabled: true)]
+            )
+        )
+
+        let task = Task { await collectInferenceEvents(events) }
+        let request = try await waitForRequest(on: requestRecorder)
+        await broker.cancelPending(requestID: request.request_id)
+
+        let collected = await task.value
+        XCTAssertEqual(
+            collected.last,
+            .cancelled(
+                ConversationResponseCancelledEvent(
+                    conversationID: conversationID,
+                    responseID: responseID,
+                    updatedAt: now
+                )
+            )
+        )
+    }
+
     func testRunEventsDoesNotUseClientToolExecutionBrokerWhenToolsDisabled() async throws {
         let conversationID = UUID()
         let responseID = UUID()
@@ -1059,12 +1113,9 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
     }
 
     private func collect(_ stream: AsyncStream<InferenceEvent>) async -> [InferenceEvent] {
-        var events: [InferenceEvent] = []
-        for await event in stream {
-            events.append(event)
-        }
-        return events
+        await collectInferenceEvents(stream)
     }
+
 }
 
 private actor ToolExecuteRequestRecorder {
@@ -1089,6 +1140,30 @@ private actor ClientToolExecutionBrokerRelay {
     func broker() -> ClientToolExecutionBroker? {
         value
     }
+}
+
+private func waitForRequest(
+    on recorder: ToolExecuteRequestRecorder,
+    timeout seconds: Double = 1
+) async throws -> ToolExecuteRequestEvent {
+    let deadline = Date().addingTimeInterval(seconds)
+    while Date() < deadline {
+        if let request = await recorder.firstRequest() {
+            return request
+        }
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    throw XCTSkip("Timed out waiting for tool execute request")
+}
+
+private func collectInferenceEvents(
+    _ stream: AsyncStream<InferenceEvent>
+) async -> [InferenceEvent] {
+    var events: [InferenceEvent] = []
+    for await event in stream {
+        events.append(event)
+    }
+    return events
 }
 
 private actor ToolLoopTestCapability: ToolLoopContinuingLlmCapability {

@@ -1,3 +1,8 @@
+## 2026-03-15 03:30 – Unify request-scoped tool cancellation across realtime flow
+- Replaced the remaining response-scoped revoke behavior in client-owned tool execution with request-scoped `tool.execute.cancel`, so admission failures and mid-response tool revocations now cancel each in-flight tool request explicitly instead of collapsing through response-level cancel semantics.
+- Hardened cancellation propagation across the broker, tool loop, and outer inference runner so local task cancellation and remote tool revocation surface as proper response cancellation rather than degrading into `streamEndedEarly`.
+- Aligned server-side realtime routing with the new request-scoped contract by validating cancel ownership against the originating `clientId`, while keeping the broker/result path and focused tests consistent for multi-request and revoke scenarios.
+
 ## 2026-03-15 02:40 – Split tool registry/catalog and narrow client-tools lifecycle ownership
 - Split the old mixed client-tools catalog into a runtime `ClientToolRegistry` and a DTO-focused `ClientToolDefinitionCatalog`, moved concrete availability checks onto each tool, and threaded a shared execution context through the registry-driven runtime path without tool-specific executor branches.
 - Narrowed the client-owned tools lifecycle on the client by moving realtime transport/event shaping behind `ClientToolsTransportClient`, moving advertised-snapshot refresh into `ClientToolsAdvertisedSnapshotDriver`, and removing leftover helper layers such as `ClientToolExecutionDispatchHost` and `ToolFailureBoundaryClassifier`.
