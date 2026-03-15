@@ -19,7 +19,7 @@ extension InferenceRunner {
         responseId: UUID,
         inferenceId: UUID,
         currentState: SessionState
-    ) async throws -> AsyncStream<InferenceEvent> {
+    ) async throws -> LlmResponseResult {
         let statefulPrompt = await statefulPromptAssembler.assembleStatefulPrompt(
             for: request,
             mode: request.promptMode,
@@ -45,7 +45,7 @@ extension InferenceRunner {
             throw CancellationError()
         }
 
-        if let proactiveEvents = await handleProactiveSummary(
+        if let proactiveResult = await handleProactiveSummary(
             statefulPrompt: statefulPrompt,
             request: request,
             requestId: requestId,
@@ -54,7 +54,7 @@ extension InferenceRunner {
             inferenceId: inferenceId,
             currentState: currentState
         ) {
-            return proactiveEvents
+            return proactiveResult
         }
 
         if let summary = statefulPrompt.summary {
@@ -107,9 +107,7 @@ extension InferenceRunner {
                 try await session.ensureStatefulSession(
                     conversationID: request.conversationId,
                     instructions: instructions,
-                    history: statefulPrompt.transcriptHistory,
-                    tools: request.tools,
-                    clientTools: request.clientTools
+                    history: statefulPrompt.transcriptHistory
                 )
             }
             self.logger.debug(
@@ -119,29 +117,11 @@ extension InferenceRunner {
                     "promptBytes": .stringConvertible(statefulPrompt.userText.utf8.count)
                 ]
             )
-            return InferenceRunner.makeToolLoopStream(
-                toolExecutor: self.toolExecutor,
-                clientToolExecutionBroker: self.clientToolExecutionBroker,
-                now: self.dateProvider.now,
-                request: request,
-                conversationId: request.conversationId,
-                responseId: responseId,
-                initialStep: {
-                    try await session.sendStatefulTurnEvents(
-                        conversationID: request.conversationId,
-                        responseID: responseId,
-                        userText: statefulPrompt.userText,
-                        params: request.params
-                    )
-                },
-                continueStep: { rounds in
-                    try await session.continueStatefulTurnEventsAfterToolResults(
-                        conversationID: request.conversationId,
-                        responseID: responseId,
-                        params: request.params,
-                        rounds: rounds
-                    )
-                }
+            return try await session.sendStatefulTurn(
+                conversationID: request.conversationId,
+                responseID: responseId,
+                userText: statefulPrompt.userText,
+                params: request.params
             )
         }
     }

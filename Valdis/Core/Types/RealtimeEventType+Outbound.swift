@@ -2,78 +2,6 @@ import Foundation
 
 // MARK: - Outbound Events (server → client)
 
-struct ToolExecuteRequestEvent: RealtimeEvent {
-    static let eventType = RealtimeEventType.toolExecuteRequest
-
-    let request_id: UUID
-    let conversation_id: UUID
-    let response_id: UUID
-    let tool_call_id: UUID
-    let tool_name: String
-    let arguments: JSONValue
-    let execution_policy: ToolExecutionPolicyDTO
-
-    init(
-        request_id: UUID,
-        conversation_id: UUID,
-        response_id: UUID,
-        tool_call_id: UUID,
-        tool_name: String,
-        arguments: JSONValue,
-        execution_policy: ToolExecutionPolicyDTO = .init()
-    ) {
-        self.request_id = request_id
-        self.conversation_id = conversation_id
-        self.response_id = response_id
-        self.tool_call_id = tool_call_id
-        self.tool_name = tool_name
-        self.arguments = arguments
-        self.execution_policy = execution_policy
-    }
-
-    private enum CodingKeys: String, CodingKey {
-        case request_id
-        case conversation_id
-        case response_id
-        case tool_call_id
-        case tool_name
-        case arguments
-        case execution_policy
-    }
-
-    init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.request_id = try container.decode(UUID.self, forKey: .request_id)
-        self.conversation_id = try container.decode(UUID.self, forKey: .conversation_id)
-        self.response_id = try container.decode(UUID.self, forKey: .response_id)
-        self.tool_call_id = try container.decode(UUID.self, forKey: .tool_call_id)
-        self.tool_name = try container.decode(String.self, forKey: .tool_name)
-        self.arguments = try container.decode(JSONValue.self, forKey: .arguments)
-        self.execution_policy = try container.decodeIfPresent(ToolExecutionPolicyDTO.self, forKey: .execution_policy) ?? .init()
-    }
-
-    func encode(to encoder: Encoder) throws {
-        var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(request_id, forKey: .request_id)
-        try container.encode(conversation_id, forKey: .conversation_id)
-        try container.encode(response_id, forKey: .response_id)
-        try container.encode(tool_call_id, forKey: .tool_call_id)
-        try container.encode(tool_name, forKey: .tool_name)
-        try container.encode(arguments, forKey: .arguments)
-        try container.encode(execution_policy, forKey: .execution_policy)
-    }
-}
-
-struct ToolExecuteCancelEvent: RealtimeEvent {
-    static let eventType = RealtimeEventType.toolExecuteCancel
-
-    let request_id: UUID
-    let conversation_id: UUID
-    let response_id: UUID
-    let tool_call_id: UUID
-    let tool_name: String
-}
-
 struct ConversationCreatedEvent: RealtimeEvent {
     static let eventType = RealtimeEventType.conversationCreated
 
@@ -329,3 +257,4 @@ enum ProviderModelLifecycleStatus: String, Codable, Equatable, Sendable {
 struct TagInfo: Codable, Equatable {
     let id: String
 }
+

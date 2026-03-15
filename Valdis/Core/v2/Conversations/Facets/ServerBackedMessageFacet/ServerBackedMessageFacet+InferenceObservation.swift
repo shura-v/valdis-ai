@@ -8,7 +8,7 @@ extension ServerBackedMessageFacet {
     }
 
     internal func observeInferenceResult(
-        task: Task<AsyncStream<InferenceEvent>, Error>,
+        task: Task<LlmResponseResult, Error>,
         conversationId: UUID,
         responseId: UUID
     ) {
@@ -16,9 +16,9 @@ extension ServerBackedMessageFacet {
         let observer = Task<Void, Never> { [weak self] in
             guard let self else { return }
             do {
-                let events = try await task.value
-                await self.consumeInferenceEvents(
-                    events,
+                let result = try await task.value
+                await self.handleInferenceResult(
+                    result,
                     conversationId: conversationId,
                     responseId: responseId
                 )
@@ -47,124 +47,85 @@ extension ServerBackedMessageFacet {
         observersByResponse.removeValue(forKey: responseID)
     }
 
-    internal func consumeInferenceEvents(
-        _ events: AsyncStream<InferenceEvent>,
+    internal func handleInferenceResult(
+        _ result: LlmResponseResult,
         conversationId: UUID,
         responseId: UUID
     ) async {
-        for await event in events {
-            switch event {
-            case let .completed(message, completion):
-                guard completion.conversationID == conversationId else { return }
-                logger.info(
-                    "Server inference result received",
-                    metadata: conversationMetadata(
-                        completion.conversationID,
-                        extra: [
-                            "messageId": uuidMetadata(message.messageID),
-                            "responseId": uuidMetadata(responseId)
-                        ]
-                    )
-                )
-                await handleMessageCreated(message)
-                do {
-                    try await eventEmitter.sendMessageCreated(
-                        message.message,
-                        conversationId: message.conversationID
-                    )
-                } catch {
-                    logger.error(
-                        "Failed to emit conversation.item.added after inference completion",
-                        metadata: [
-                            "conversationId": .string(message.conversationID.uuidString),
-                            "messageId": .string(message.messageID.uuidString),
-                            "error": .string(String(describing: error))
-                        ]
-                    )
-                }
-                await handleCompletion(
-                    conversationId: completion.conversationID
-                )
-                clearActiveInference(
-                    conversationId: completion.conversationID,
-                    responseId: responseId
-                )
-                return
-
-            case let .failed(payload):
-                logger.error(
-                    "Inference failed",
-                    metadata: conversationMetadata(
-                        payload.conversationID,
-                        extra: [
-                            "responseId": uuidMetadata(responseId),
-                            "error": .string(payload.error.message)
-                        ]
-                    )
-                )
-                await handleSubmissionFailure(
-                    conversationId: payload.conversationID,
-                    error: RemoteInferenceError(message: payload.error.message)
-                )
-                clearActiveInference(
-                    conversationId: payload.conversationID,
-                    responseId: responseId
-                )
-                return
-
-            case let .cancelled(payload):
-                guard payload.conversationID == conversationId else { return }
-                logger.info(
-                    "Inference cancelled",
-                    metadata: conversationMetadata(
-                        payload.conversationID,
-                        extra: [
-                            "responseId": uuidMetadata(responseId)
-                        ]
-                    )
-                )
-                await handleSubmissionCancellation(conversationId: payload.conversationID)
-                clearActiveInference(
-                    conversationId: payload.conversationID,
-                    responseId: responseId
-                )
-                return
-
-            case .textDelta, .toolCall:
-                continue
-            }
-        }
-
-        if Task.isCancelled {
-            logger.debug(
-                "Inference event observation cancelled before terminal event",
+        switch result {
+        case let .completed(message, completion):
+            guard completion.conversationID == conversationId else { return }
+            logger.info(
+                "Server inference result received",
                 metadata: conversationMetadata(
-                    conversationId,
-                    extra: ["responseId": uuidMetadata(responseId)]
+                    completion.conversationID,
+                    extra: [
+                        "messageId": uuidMetadata(message.messageID),
+                        "responseId": uuidMetadata(responseId)
+                    ]
                 )
+            )
+            await handleMessageCreated(message)
+            do {
+                try await eventEmitter.sendMessageCreated(
+                    message.message,
+                    conversationId: message.conversationID
+                )
+            } catch {
+                logger.error(
+                    "Failed to emit conversation.item.added after inference completion",
+                    metadata: [
+                        "conversationId": .string(message.conversationID.uuidString),
+                        "messageId": .string(message.messageID.uuidString),
+                        "error": .string(String(describing: error))
+                    ]
+                )
+            }
+            await handleCompletion(
+                conversationId: completion.conversationID
             )
             clearActiveInference(
-                conversationId: conversationId,
+                conversationId: completion.conversationID,
                 responseId: responseId
             )
-            return
-        }
 
-        logger.error(
-            "Inference event stream ended without terminal event",
-            metadata: conversationMetadata(
-                conversationId,
-                extra: ["responseId": uuidMetadata(responseId)]
+        case let .failed(payload):
+            logger.error(
+                "Inference failed",
+                metadata: conversationMetadata(
+                    payload.conversationID,
+                    extra: [
+                        "responseId": uuidMetadata(responseId),
+                        "error": .string(payload.error.message)
+                    ]
+                )
             )
-        )
-        await handleSubmissionFailure(
-            conversationId: conversationId,
-            error: RemoteInferenceError(message: "Inference ended without a final event")
-        )
-        clearActiveInference(
-            conversationId: conversationId,
-            responseId: responseId
-        )
+            await handleSubmissionFailure(
+                conversationId: payload.conversationID,
+                error: RemoteInferenceError(message: payload.error.message)
+            )
+            clearActiveInference(
+                conversationId: payload.conversationID,
+                responseId: responseId
+            )
+
+        case let .cancelled(payload):
+            guard payload.conversationID == conversationId else { return }
+            logger.info(
+                "Inference cancelled",
+                metadata: conversationMetadata(
+                    payload.conversationID,
+                    extra: [
+                        "responseId": uuidMetadata(responseId)
+                    ]
+                )
+            )
+            await handleSubmissionCancellation(conversationId: payload.conversationID)
+            clearActiveInference(
+                conversationId: payload.conversationID,
+                responseId: responseId
+            )
+        }
     }
 
     internal func observeSessionStateChanges() async {
@@ -185,10 +146,6 @@ extension ServerBackedMessageFacet {
         guard providerChanged || lostConnection else { return }
 
         activeInferencesByConversation.removeAll()
-        for observer in observersByResponse.values {
-            observer.cancel()
-        }
-        observersByResponse.removeAll()
         if providerChanged {
             logger.info(
                 "Provider changed; clearing tracked submissions",

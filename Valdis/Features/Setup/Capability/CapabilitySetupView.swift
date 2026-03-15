@@ -15,7 +15,6 @@ struct CapabilitySetupView: View {
     @EnvironmentObject private var capabilityStore: StoreOf<CapabilityStore>
     @EnvironmentObject private var capabilitySelectionStore: StoreOf<CapabilitySelectionFeature>
     @EnvironmentObject private var sessionStateFeatureStore: StoreOf<SessionStateFeature>
-    @Dependency(\.systemSettingsClient) private var systemSettingsClient
 
     init(store: StoreOf<CapabilitySetupFeature>) {
         self.store = store
@@ -144,7 +143,7 @@ extension CapabilitySetupView {
     }
 
     private func localizedLanguageName(for code: String) -> String {
-        AppLanguage.displayName(for: code)
+        Locale.current.localizedString(forLanguageCode: code) ?? code
     }
 }
 
@@ -526,7 +525,11 @@ extension CapabilitySetupView {
                 .padding(.bottom, 4)
             #if os(macOS)
                 Button("Open System Settings") {
-                    Task { await systemSettingsClient.open(.spokenContent) }
+                    if let url = URL(
+                        string: "x-apple.systempreferences:com.apple.preference.universalaccess?SpokenContent"
+                    ) {
+                        NSWorkspace.shared.open(url)
+                    }
                 }
             #endif
         }

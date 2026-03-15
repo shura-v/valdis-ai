@@ -9,7 +9,6 @@ struct IOSComposerTextView: UIViewRepresentable {
     var minHeight: CGFloat
     var maxHeight: CGFloat
     var fontSize: CGFloat
-    var isEnabled: Bool
     var focusBinding: FocusState<Bool>.Binding?
     var onPasteAttachments: (([NSItemProvider]) -> Void)?
 
@@ -34,8 +33,6 @@ struct IOSComposerTextView: UIViewRepresentable {
         textView.text = text
         textView.minHeight = minHeight
         textView.maxHeight = maxHeight
-        textView.isEditable = isEnabled
-        textView.isSelectable = isEnabled
         textView.focusBinding = focusBinding
         textView.onPasteAttachments = onPasteAttachments
         textView.onHeightChange = { newHeight in
@@ -57,8 +54,6 @@ struct IOSComposerTextView: UIViewRepresentable {
         if uiView.font?.pointSize != fontSize {
             uiView.font = .systemFont(ofSize: fontSize)
         }
-        uiView.isEditable = isEnabled
-        uiView.isSelectable = isEnabled
         uiView.focusBinding = focusBinding
         uiView.onPasteAttachments = onPasteAttachments
         uiView.onHeightChange = { newHeight in
@@ -66,7 +61,7 @@ struct IOSComposerTextView: UIViewRepresentable {
                 self.contentHeight = newHeight
             }
         }
-        uiView.requestedFocus = isEnabled ? (focusBinding?.wrappedValue ?? false) : false
+        uiView.requestedFocus = focusBinding?.wrappedValue ?? false
         uiView.applyRequestedFocusIfNeeded()
         uiView.recalculateHeight()
     }
@@ -129,14 +124,6 @@ final class ComposerUITextView: UITextView {
             focusBinding?.wrappedValue = false
         }
         return resigned
-    }
-
-    override var isEditable: Bool {
-        didSet {
-            if isEditable == false, isFirstResponder {
-                _ = resignFirstResponder()
-            }
-        }
     }
 
     func applyRequestedFocusIfNeeded() {

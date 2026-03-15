@@ -18,7 +18,6 @@ extension CapabilitySessionRegistryTests {
             providerInstances: .test(store: providerStore),
             storageSelections: .noop,
         )
-        let transport = InertTransportConnection()
 
         let snapshot = makeSnapshot(
             capability: .llm,
@@ -34,13 +33,11 @@ extension CapabilitySessionRegistryTests {
 
         await registry.handleTransportEvent(
             capability: .llm,
-            transport: transport,
             event: .disconnected(RealtimeSessionDisconnection(reason: nil, willRetry: true))
         )
 
         await registry.handleTransportEvent(
             capability: .llm,
-            transport: transport,
             event: .connected
         )
 

@@ -54,7 +54,6 @@ extension RealtimeRoutes {
             return
         }
 
-        let clientToolsSnapshot = await clientToolsSnapshot(for: clientId)
         let request = LocalMessageRequest(
             session: sessionState,
             conversationID: conversationId,
@@ -68,12 +67,7 @@ extension RealtimeRoutes {
             promptMode: promptMode,
             languageCode: event.language_code,
             voiceGenderHint: event.voice_gender_hint,
-            globalSystemPrompt: resolvedGlobalSystemPrompt(event.global_system_prompt),
-            toolsEnabled: clientToolsSnapshot.toolsEnabled,
-            tools: clientToolsSnapshot.tools,
-            useServerTools: clientToolsSnapshot.useServerTools,
-            realtimeClientID: clientId,
-            clientTools: clientToolsSnapshot.tools
+            globalSystemPrompt: resolvedGlobalSystemPrompt(event.global_system_prompt)
         )
 
         do {
@@ -225,7 +219,6 @@ extension RealtimeRoutes {
             return
         }
 
-        let clientToolsSnapshot = await clientToolsSnapshot(for: clientId)
         let request = LocalMessageRequest(
             session: sessionState,
             conversationID: conversationId,
@@ -239,12 +232,7 @@ extension RealtimeRoutes {
             promptMode: promptMode,
             languageCode: envelope.language_code,
             voiceGenderHint: envelope.voice_gender_hint,
-            globalSystemPrompt: resolvedGlobalSystemPrompt(envelope.global_system_prompt),
-            toolsEnabled: clientToolsSnapshot.toolsEnabled,
-            tools: clientToolsSnapshot.tools,
-            useServerTools: clientToolsSnapshot.useServerTools,
-            realtimeClientID: clientId,
-            clientTools: clientToolsSnapshot.tools
+            globalSystemPrompt: resolvedGlobalSystemPrompt(envelope.global_system_prompt)
         )
 
         do {
@@ -299,9 +287,5 @@ extension RealtimeRoutes {
             return value
         }
         return UserDefaultsService().get(String.self, forKey: .globalSystemPrompt) ?? ""
-    }
-
-    private func clientToolsSnapshot(for clientId: UUID) async -> (toolsEnabled: Bool, tools: [ToolDefinitionDTO], useServerTools: Bool) {
-        await clientHub.clientToolsSnapshot(for: clientId) ?? (toolsEnabled: false, tools: [], useServerTools: false)
     }
 }

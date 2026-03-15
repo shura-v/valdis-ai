@@ -11,41 +11,18 @@ struct InferenceSessionsClient: Sendable {
             _ capability: Capability,
             _ body: @Sendable @escaping (LlmSession, SessionState) async throws -> Void
         ) async throws -> Void
-    var runInferenceEvents: @Sendable (_ command: InferenceCommand) async throws -> AsyncStream<InferenceEvent>
-    var resumeInferenceEvents: @Sendable (_ command: InferenceResumeCommand) async throws -> AsyncStream<InferenceEvent>
+    var runInference: @Sendable (_ command: InferenceCommand) async throws -> LlmResponseResult
+    var resumeInference: @Sendable (_ command: InferenceResumeCommand) async throws -> LlmResponseResult
     var cancelInference: @Sendable (_ cancellation: InferenceCancellation) async throws -> Void
-
-    init(
-        current: @escaping @Sendable (_ capability: Capability) async -> SessionState? = { _ in nil },
-        observeStream: @escaping @Sendable (_ capability: Capability, _ replayCurrent: Bool) -> AsyncStream<SessionState> = { _, _ in
-            AsyncStream<SessionState> { $0.finish() }
-        },
-        withSession: @escaping @Sendable (
-            _ capability: Capability,
-            _ body: @Sendable @escaping (LlmSession, SessionState) async throws -> Void
-        ) async throws -> Void = { _, _ in },
-        runInferenceEvents: @escaping @Sendable (_ command: InferenceCommand) async throws -> AsyncStream<InferenceEvent> = { _ in
-            throw InferenceSessionsError.sessionUnavailable(.llm)
-        },
-        resumeInferenceEvents: @escaping @Sendable (_ command: InferenceResumeCommand) async throws -> AsyncStream<InferenceEvent> = { _ in
-            throw InferenceSessionsError.sessionUnavailable(.llm)
-        },
-        cancelInference: @escaping @Sendable (_ cancellation: InferenceCancellation) async throws -> Void = { _ in }
-    ) {
-        self.current = current
-        self.observeStream = observeStream
-        self.withSession = withSession
-        self.runInferenceEvents = runInferenceEvents
-        self.resumeInferenceEvents = resumeInferenceEvents
-        self.cancelInference = cancelInference
-    }
 }
 
 extension InferenceSessionsClient {
     static let noop = Self(
         current: { _ in nil },
-        observeStream: { _, _ in AsyncStream<SessionState> { $0.finish() } },
+        observeStream: { _, _ in AsyncStream { $0.finish() } },
         withSession: { _, _ in },
+        runInference: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
+        resumeInference: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
         cancelInference: { _ in }
     )
 
@@ -106,18 +83,18 @@ extension InferenceSessionsClient {
         },
         observeStream: { capability, _ in
             XCTFail("InferenceSessionsClient.observe(\(capability)) is unimplemented")
-            return AsyncStream<SessionState> { continuation in continuation.finish() }
+            return AsyncStream { continuation in continuation.finish() }
         },
         withSession: { capability, _ in
             XCTFail("InferenceSessionsClient.withSession(\(capability)) is unimplemented")
             throw InferenceSessionsError.sessionUnavailable(capability)
         },
-        runInferenceEvents: { _ in
-            XCTFail("InferenceSessionsClient.runInferenceEvents is unimplemented")
+        runInference: { _ in
+            XCTFail("InferenceSessionsClient.runInference is unimplemented")
             throw InferenceSessionsError.sessionUnavailable(.llm)
         },
-        resumeInferenceEvents: { _ in
-            XCTFail("InferenceSessionsClient.resumeInferenceEvents is unimplemented")
+        resumeInference: { _ in
+            XCTFail("InferenceSessionsClient.resumeInference is unimplemented")
             throw InferenceSessionsError.sessionUnavailable(.llm)
         },
         cancelInference: { _ in
@@ -141,17 +118,17 @@ extension InferenceSessionsClient {
             observeStream: { capability, replay in
                 capabilitySessions.observe(capability, replayCurrent: replay)
             },
-            withSession: { capability, body in
-                try await implementation.withSession(
-                    capability: capability,
+        withSession: { capability, body in
+            try await implementation.withSession(
+                capability: capability,
                     body: body
                 )
             },
-            runInferenceEvents: { command in
-                try await implementation.runEvents(command: command)
+            runInference: { command in
+                try await implementation.run(command: command)
             },
-            resumeInferenceEvents: { command in
-                try await implementation.resumeEvents(command: command)
+            resumeInference: { command in
+                try await implementation.resume(command: command)
             },
             cancelInference: { cancellation in
                 try await implementation.cancel(cancellation: cancellation)
@@ -190,20 +167,32 @@ private extension InferenceSessionsClient {
             }
         }
 
-        func runEvents(command: InferenceCommand) async throws -> AsyncStream<InferenceEvent> {
+        func run(command: InferenceCommand) async throws -> LlmResponseResult {
             try validate(state: command.sessionState)
-            return try await withActiveEventsSession(command.sessionState.capability) { session, state in
+            let box = InferenceSessionResultBox<LlmResponseResult>()
+            try await withSession(
+                capability: command.sessionState.capability
+            ) { session, state in
                 try validate(state: state)
-                return try await session.createResponseEvents(command.request)
+                await box.run {
+                    try await session.createResponse(command.request)
+                }
             }
+            return try await box.resolve(capability: command.sessionState.capability)
         }
 
-        func resumeEvents(command: InferenceResumeCommand) async throws -> AsyncStream<InferenceEvent> {
+        func resume(command: InferenceResumeCommand) async throws -> LlmResponseResult {
             try validate(state: command.sessionState)
-            return try await withActiveEventsSession(command.sessionState.capability) { session, state in
+            let box = InferenceSessionResultBox<LlmResponseResult>()
+            try await withSession(
+                capability: command.sessionState.capability
+            ) { session, state in
                 try validate(state: state)
-                return try await session.resumeResponseEvents(command.request)
+                await box.run {
+                    try await session.resumeResponse(command.request)
+                }
             }
+            return try await box.resolve(capability: command.sessionState.capability)
         }
 
         func cancel(cancellation: InferenceCancellation) async throws {
@@ -234,19 +223,6 @@ private extension InferenceSessionsClient {
                 throw InferenceSessionsError.sessionNotConnected(state.capability)
             }
 
-        }
-
-        private func withActiveEventsSession(
-            _ capability: Capability,
-            body: @Sendable @escaping (LlmSession, SessionState) async throws -> AsyncStream<InferenceEvent>
-        ) async throws -> AsyncStream<InferenceEvent> {
-            let box = InferenceSessionResultBox<AsyncStream<InferenceEvent>>()
-            try await withSession(capability: capability) { session, state in
-                await box.run {
-                    try await body(session, state)
-                }
-            }
-            return try await box.resolve(capability: capability)
         }
     }
 }

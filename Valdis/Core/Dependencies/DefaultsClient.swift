@@ -22,10 +22,6 @@ struct DefaultsClient: Sendable {
     var getString: @Sendable (DefaultsKey<String>) -> String?
     var setString: @Sendable (String?, DefaultsKey<String>) -> Void
     var observeString: @Sendable (DefaultsKey<String>) -> AsyncStream<String?>
-
-    var getStringArray: @Sendable (DefaultsKey<[String]>) -> [String]?
-    var setStringArray: @Sendable ([String]?, DefaultsKey<[String]>) -> Void
-    var observeStringArray: @Sendable (DefaultsKey<[String]>) -> AsyncStream<[String]?>
 }
 
 extension DefaultsClient {
@@ -41,10 +37,7 @@ extension DefaultsClient {
         observeUUID: { _ in AsyncStream { $0.finish() } },
         getString: { _ in XCTFail("DefaultsClient.getString unimplemented"); return nil },
         setString: { _, _ in XCTFail("DefaultsClient.setString unimplemented") },
-        observeString: { _ in AsyncStream { $0.finish() } },
-        getStringArray: { _ in XCTFail("DefaultsClient.getStringArray unimplemented"); return nil },
-        setStringArray: { _, _ in XCTFail("DefaultsClient.setStringArray unimplemented") },
-        observeStringArray: { _ in AsyncStream { $0.finish() } }
+        observeString: { _ in AsyncStream { $0.finish() } }
     )
 }
 
@@ -184,39 +177,6 @@ private enum DefaultsClientKey: DependencyKey {
                         NotificationCenter.default.removeObserver(obs.token)
                     }
                 }
-            },
-            getStringArray: { key in
-                let suite = UserDefaults.standard
-                return suite.stringArray(forKey: key.rawValue)
-            },
-            setStringArray: { value, key in
-                let suite = UserDefaults.standard
-                if let value {
-                    suite.set(value, forKey: key.rawValue)
-                } else {
-                    suite.removeObject(forKey: key.rawValue)
-                }
-            },
-            observeStringArray: { key in
-                let rawKey = key.rawValue
-                return AsyncStream { continuation in
-                    let read: @Sendable () -> [String]? = {
-                        let suite = UserDefaults.standard
-                        return suite.stringArray(forKey: rawKey)
-                    }
-                    continuation.yield(read())
-                    let token = NotificationCenter.default.addObserver(
-                        forName: UserDefaults.didChangeNotification,
-                        object: nil,
-                        queue: .main
-                    ) { _ in
-                        continuation.yield(read())
-                    }
-                    let obs = _SendableObserver(token: token)
-                    continuation.onTermination = { _ in
-                        NotificationCenter.default.removeObserver(obs.token)
-                    }
-                }
             }
         )
     }()
@@ -228,10 +188,6 @@ extension DefaultsClientKey: TestDependencyKey {
 }
 
 extension DefaultsClient {
-    static func live() -> Self {
-        DependencyValues().defaults
-    }
-
     static let testValue = DefaultsClient(
         getBool: { _ in nil },
         setBool: { _, _ in },
@@ -244,10 +200,7 @@ extension DefaultsClient {
         observeUUID: { _ in AsyncStream { $0.finish() } },
         getString: { _ in nil },
         setString: { _, _ in },
-        observeString: { _ in AsyncStream { $0.finish() } },
-        getStringArray: { _ in nil },
-        setStringArray: { _, _ in },
-        observeStringArray: { _ in AsyncStream { $0.finish() } }
+        observeString: { _ in AsyncStream { $0.finish() } }
     )
 }
 

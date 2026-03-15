@@ -110,35 +110,6 @@ final class RealtimeRoutesTests: XCTestCase {
         XCTAssertEqual(started.first?.session?.phase, .connected)
     }
 
-    func testHandleConversationResponseCreateAttachesRuntimeToolCatalog() async throws {
-        let system = try await makeSystem()
-        let clientId = await system.routes.clientHub.register()
-        let conversationId = UUID()
-        let event = ConversationResponseCreateEvent(
-            request_id: UUID(),
-            conversation_id: conversationId,
-            reply_to: UUID(),
-            response_id: UUID(),
-            model: "llama",
-            params: nil
-        )
-        let toolsEvent = ClientToolsUpdatedEvent(
-            tools_enabled: true,
-            use_server_tools: false,
-            tools: [expectedNearbyPlacesTool(enabled: true)]
-        )
-
-        await system.routes.handleClientToolsUpdated(toolsEvent, clientId: clientId)
-        await system.selection.setProvider(kind: .ollama)
-        await system.routes.handleConversationResponseCreate(event, clientId: clientId)
-
-        let started = await system.facet.recordedStartRequests()
-        XCTAssertEqual(started.count, 1)
-        XCTAssertEqual(started.first?.tools, [expectedNearbyPlacesTool(enabled: true)])
-        XCTAssertEqual(started.first?.realtimeClientID, clientId)
-        XCTAssertEqual(started.first?.clientTools, [expectedNearbyPlacesTool(enabled: true)])
-    }
-
     func testHandleConversationResponseCreateEmitsErrorOnFacetFailure() async throws {
         let system = try await makeSystem()
         let clientId = UUID()
@@ -228,58 +199,6 @@ final class RealtimeRoutesTests: XCTestCase {
         XCTAssertEqual(started.first?.conversationID, conversationId)
         XCTAssertEqual(started.first?.responseID, responseId)
     }
-
-    func testUnsupportedInboundEventEmitsUpdateGuidance() async throws {
-        let system = try await makeSystem()
-        let clientId = UUID()
-
-        await system.routes.handleUnsupportedInboundEvent(
-            eventType: ConversationResponseCreatedEvent.eventType,
-            ws: nil,
-            clientId: clientId
-        )
-
-        let errors = await system.eventEmitter.errors
-        XCTAssertEqual(errors.count, 1)
-        XCTAssertEqual(
-            errors.first,
-            "This realtime event is no longer supported. Update the Mac app and client app to the latest version, then try again."
-        )
-    }
-
-    func testUnknownInboundEventTypeEmitsUpdateGuidance() async throws {
-        let system = try await makeSystem()
-        let clientId = UUID()
-
-        await system.routes.handleUnknownInboundEventType(
-            "tool.execute.request",
-            ws: nil,
-            clientId: clientId
-        )
-
-        let errors = await system.eventEmitter.errors
-        XCTAssertEqual(errors.count, 1)
-        XCTAssertEqual(
-            errors.first,
-            "This realtime event is no longer supported. Update the Mac app and client app to the latest version, then try again."
-        )
-    }
-
-    func testRealtimeCodecDecodesToolExecuteCancel() throws {
-        let event = ToolExecuteCancelEvent(
-            request_id: UUID(),
-            conversation_id: UUID(),
-            response_id: UUID(),
-            tool_call_id: UUID(),
-            tool_name: CurrentDateTimeTool.name
-        )
-
-        let data = try RealtimeEventCodec.encode(event)
-        let decoded = try RealtimeEventCodec.decode(data)
-        let typed = try XCTUnwrap(decoded as? ToolExecuteCancelEvent)
-        XCTAssertEqual(typed, event)
-    }
-
 
     func testModelLifecycleEventsBroadcastToRealtimeClients() async throws {
         let registryHarness = CapabilityRegistryClientHarness()
@@ -371,41 +290,4 @@ final class RealtimeRoutesTests: XCTestCase {
         XCTAssertEqual(started.last?.session?.provider?.baseURL, "http://localhost:11435")
     }
 
-    func testHandleClientToolsUpdatedStoresSnapshotPerClient() async throws {
-        let system = try await makeSystem()
-        let clientId = await system.routes.clientHub.register()
-        let event = ClientToolsUpdatedEvent(
-            tools_enabled: true,
-            use_server_tools: true,
-            tools: [expectedNearbyPlacesTool(enabled: true)]
-        )
-
-        await system.routes.handleClientToolsUpdated(event, clientId: clientId)
-
-        let snapshot = await system.routes.clientHub.clientToolsSnapshot(for: clientId)
-        XCTAssertEqual(snapshot?.toolsEnabled, true)
-        XCTAssertEqual(snapshot?.tools, [expectedNearbyPlacesTool(enabled: true)])
-        XCTAssertEqual(snapshot?.useServerTools, true)
-    }
-
-    func testUnregisterConnectionClearsClientToolsSnapshot() async throws {
-        let system = try await makeSystem()
-        let clientId = await system.routes.clientHub.register()
-        let event = ClientToolsUpdatedEvent(
-            tools_enabled: false,
-            use_server_tools: false,
-            tools: [expectedNearbyPlacesTool(enabled: false)]
-        )
-
-        await system.routes.handleClientToolsUpdated(event, clientId: clientId)
-        await system.routes.unregisterConnection(clientId: clientId)
-
-        let snapshot = await system.routes.clientHub.clientToolsSnapshot(for: clientId)
-        XCTAssertNil(snapshot)
-    }
-
-}
-
-private func expectedNearbyPlacesTool(enabled: Bool) -> ToolDefinitionDTO {
-    ClientToolRegistry.nearbyPlaces.definition(enabled: enabled)
 }

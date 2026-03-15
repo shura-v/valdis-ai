@@ -43,33 +43,23 @@ func makeInferenceSessionsStub(session: SessionState) -> InferenceSessionsClient
             guard capability == .llm else { return }
             try await body(makeTestLlmSession(for: session), session)
         },
-        runInferenceEvents: { command in
-            AsyncStream { continuation in
-                continuation.yield(
-                    .cancelled(
-                        ConversationResponseCancelledEvent(
-                            conversationID: command.request.conversationID,
-                            responseID: command.request.responseID,
-                            updatedAt: Date()
-                        )
-                    )
+        runInference: { command in
+            .cancelled(
+                ConversationResponseCancelledEvent(
+                    conversationID: command.request.conversationID,
+                    responseID: command.request.responseID,
+                    updatedAt: Date()
                 )
-                continuation.finish()
-            }
+            )
         },
-        resumeInferenceEvents: { command in
-            AsyncStream { continuation in
-                continuation.yield(
-                    .cancelled(
-                        ConversationResponseCancelledEvent(
-                            conversationID: command.request.conversationID,
-                            responseID: command.request.responseID,
-                            updatedAt: Date()
-                        )
-                    )
+        resumeInference: { command in
+            .cancelled(
+                ConversationResponseCancelledEvent(
+                    conversationID: command.request.conversationID,
+                    responseID: command.request.responseID,
+                    updatedAt: Date()
                 )
-                continuation.finish()
-            }
+            )
         },
         cancelInference: { _ in }
     )
@@ -117,14 +107,14 @@ struct LocalMessageFacetTestLlmCapability: LlmCapability {
         return []
     }
 
-    func createResponseEvents(_ request: LlmInferenceRequest) async throws -> AsyncStream<InferenceEvent> {
-        LlmResponseResult.cancelled(
+    func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
+        .cancelled(
             ConversationResponseCancelledEvent(
                 conversationID: request.conversationID,
                 responseID: request.responseID,
                 updatedAt: Date()
             )
-        ).stream()
+        )
     }
 
     func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {
@@ -134,25 +124,9 @@ struct LocalMessageFacetTestLlmCapability: LlmCapability {
 
 actor InferenceRunnerStub: InferenceRunning {
     private(set) var recorded: [InferenceRequest] = []
-    private let events: [InferenceEvent]
-
-    init(events: [InferenceEvent] = []) {
-        self.events = events
-    }
 
     func run(_ request: InferenceRequest) async throws {
         recorded.append(request)
-    }
-
-    func runEvents(_ request: InferenceRequest) async throws -> AsyncStream<InferenceEvent> {
-        recorded.append(request)
-        let events = self.events
-        return AsyncStream { continuation in
-            for event in events {
-                continuation.yield(event)
-            }
-            continuation.finish()
-        }
     }
 
     func recordedRequests() -> [InferenceRequest] {
@@ -170,24 +144,6 @@ actor HangingInferenceRunner: InferenceRunning {
         startedPair.continuation.yield(())
         await withCheckedContinuation { continuation in
             finishContinuation = continuation
-        }
-    }
-
-    func runEvents(_ request: InferenceRequest) async throws -> AsyncStream<InferenceEvent> {
-        recordedRequests.append(request)
-        let startedContinuation = startedPair.continuation
-        return AsyncStream { continuation in
-            let task = Task {
-                startedContinuation.yield(())
-                await withCheckedContinuation { (resume: CheckedContinuation<Void, Never>) in
-                    finishContinuation = resume
-                }
-                continuation.finish()
-            }
-
-            continuation.onTermination = { _ in
-                task.cancel()
-            }
         }
     }
 

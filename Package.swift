@@ -37,8 +37,7 @@ let package = Package(
             ],
             path: "Valdis",
             exclude: [
-                "Assets.xcassets",
-                "Info.plist"
+                "Assets.xcassets"
             ],
             swiftSettings: [
                 .define("SWIFTPM")

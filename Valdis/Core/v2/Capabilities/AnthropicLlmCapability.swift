@@ -5,13 +5,7 @@ import Logging
 private typealias MetadataValue = Logger.MetadataValue
 
 /// Stateless LLM capability for Anthropic Claude via SwiftAnthropic SDK.
-final actor AnthropicLlmCapability: ToolLoopContinuingLlmCapability {
-    private enum EventTaskRegistration {
-        case started
-        case cancelledBeforeStart
-        case duplicateInFlight
-    }
-
+final actor AnthropicLlmCapability: LlmCapability {
     private struct LogMetadataContext: Sendable {
         let snapshot: ProviderSnapshot
         let conversationID: UUID?
@@ -54,7 +48,7 @@ final actor AnthropicLlmCapability: ToolLoopContinuingLlmCapability {
     private let attachmentPayloadEncoders: AttachmentPayloadEncoders
 
     private var conversationSequences: [UUID: Int] = [:]
-    private var responseEventTasks: [UUID: Task<Void, Never>] = [:]
+    private var responseTasks: [UUID: Task<LlmResponseResult, Never>] = [:]
     private var pendingCancellations: Set<UUID> = []
     private var modelSupportCache: [String: LlmModelSupportSnapshot] = [:]
 
@@ -81,12 +75,11 @@ final actor AnthropicLlmCapability: ToolLoopContinuingLlmCapability {
         try await performListModels(request)
     }
 
-    nonisolated func createResponseEvents(_ request: LlmInferenceRequest) async throws -> AsyncStream<InferenceEvent> {
-        try await performCreateResponseEvents(request)
+    nonisolated func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
+        try await performCreateResponse(request)
     }
 
-    nonisolated func resumeResponseEvents(_ request: LlmResponseResumeRequest) async throws -> AsyncStream<InferenceEvent> {
-        _ = request
+    nonisolated func resumeResponse(_ request: LlmResponseResumeRequest) async throws -> LlmResponseResult {
         throw ProviderError.operationFailed("Response resume not supported for Anthropic")
     }
 
@@ -95,97 +88,7 @@ final actor AnthropicLlmCapability: ToolLoopContinuingLlmCapability {
     }
 }
 
-extension AnthropicLlmCapability {
-    func continueResponseEventsAfterToolResults(
-        request: LlmInferenceRequest,
-        promptEnvelope: PromptEnvelope,
-        rounds: [ToolExecutionRound]
-    ) async throws -> AsyncStream<InferenceEvent> {
-        try await continueResponseEventsAfterToolResultsImpl(
-            request: request,
-            promptEnvelope: promptEnvelope,
-            rounds: rounds
-        )
-    }
-}
-
 private extension AnthropicLlmCapability {
-    func continueResponseEventsAfterToolResultsImpl(
-        request: LlmInferenceRequest,
-        promptEnvelope: PromptEnvelope,
-        rounds: [ToolExecutionRound]
-    ) async throws -> AsyncStream<InferenceEvent> {
-        let requestContext = LogMetadataContext(
-            snapshot: snapshot,
-            conversationID: request.conversationID,
-            responseID: request.responseID
-        )
-        let imageSourcesByAttachmentID = try await anthropicImageSourcesByAttachmentID(
-            for: promptEnvelope.history,
-            requestContext: requestContext
-        )
-        let maxTokens = sanitizedMaxTokens(from: request.params)
-        let temperature = sanitizedTemperature(from: request.params)
-        let baseParameter = makeMessageParameter(
-            request: request,
-            promptEnvelope: promptEnvelope,
-            maxTokens: maxTokens,
-            temperature: temperature,
-            imageSourcesByAttachmentID: imageSourcesByAttachmentID
-        )
-        var messages = baseParameter.messages
-        for round in rounds {
-            messages.append(
-                MessageParameter.Message(
-                    role: .assistant,
-                    content: .list(
-                        assistantToolUseContentObjects(
-                            leadingText: round.leadingText,
-                            toolCalls: round.toolCalls
-                        )
-                    )
-                )
-            )
-            for (toolCall, toolResult) in zip(round.toolCalls, round.toolResults) {
-                messages.append(try toolResultMessage(for: toolCall, result: toolResult))
-            }
-        }
-
-        let parameter = MessageParameter(
-            model: .other(request.modelID),
-            messages: messages,
-            maxTokens: maxTokens,
-            system: baseParameter.system,
-            temperature: temperature,
-            tools: anthropicTools(from: request.tools)
-        )
-        let errorDetails = [
-            "providerKind": snapshot.kind.rawValue,
-            "connectionType": snapshot.connectionType.rawValue
-        ]
-        let response = try await fetchMessageResponse(
-            request: request,
-            parameter: parameter,
-            logger: logger
-        )
-        let providerEvents = await providerStepResults(
-            from: response,
-            request: request,
-            errorDetails: errorDetails,
-            logger: logger
-        )
-        let builder = LlmResponseEventStreamBuilder(
-            dateProvider: dateProvider,
-            uuidProvider: uuidProvider,
-            nextSequence: nextSequence,
-            providerStepProvider: { _, _ in providerEvents },
-            errorPayloadProvider: { error in
-                LlmCapabilityAppErrorMapper.realtimePayload(for: error, fallbackDetails: errorDetails)
-            }
-        )
-        return builder.streamResponseEvents(request: request, promptEnvelope: promptEnvelope)
-    }
-
     func performListModels(_ request: LlmModelListRequest) async throws -> [LlmModel] {
         try Task.checkCancellation()
 
@@ -219,12 +122,43 @@ private extension AnthropicLlmCapability {
             throw error
         }
     }
-    func performCreateResponseEvents(_ request: LlmInferenceRequest) async throws -> AsyncStream<InferenceEvent> {
+    func performCreateResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
         try Task.checkCancellation()
-        guard let promptEnvelope = request.promptEnvelope else {
-            throw ProviderError.operationFailed("Prompt envelope missing")
+        let promptEnvelope = request.promptEnvelope
+        let supportSnapshot = modelSupportCache[request.modelID] ?? .unknown
+        let imageAttachmentCount = request.history.reduce(0) { partialResult, message in
+            partialResult + message.attachmentIDs.count
         }
 
+        var startMetadata: Logger.Metadata = [
+            "model": .string(request.modelID),
+            "historyCount": .stringConvertible(request.history.count),
+            "modelSupportImage": .string(supportSnapshot.image.rawValue)
+        ]
+        if imageAttachmentCount > 0 {
+            startMetadata["imageAttachmentCount"] = .stringConvertible(imageAttachmentCount)
+        }
+        if let promptEnvelope {
+            startMetadata["systemPromptCount"] = .stringConvertible(promptEnvelope.systemPrompts.count)
+            startMetadata["historyCount"] = .stringConvertible(promptEnvelope.history.count)
+            if let numKeep = promptEnvelope.numKeepTokens {
+                startMetadata["numKeepTokens"] = .stringConvertible(numKeep)
+            }
+        }
+        logger.info(
+            "Starting completion",
+            metadata: LogMetadataContext(
+                snapshot: snapshot,
+                conversationID: request.conversationID,
+                responseID: request.responseID
+            ).metadata(startMetadata)
+        )
+
+        let snapshot = snapshot
+        let dateProvider = dateProvider
+        let uuidProvider = uuidProvider
+        let promptBuilder = promptBuilder
+        let logger = logger
         let errorDetails = [
             "providerKind": snapshot.kind.rawValue,
             "connectionType": snapshot.connectionType.rawValue
@@ -232,112 +166,99 @@ private extension AnthropicLlmCapability {
         let nextSequence: @Sendable (UUID) async -> Int = { [self] conversationID in
             await self.nextSequence(for: conversationID)
         }
-        let providerStepProvider: LlmResponseEventStreamBuilder.ProviderStepProvider = { request, promptEnvelope in
-            let response = try await self.fetchMessageResponse(
-                request: request,
-                promptEnvelope: promptEnvelope,
-                promptBuilder: self.promptBuilder,
-                logger: self.logger
-            )
-            return await self.providerStepResults(
-                from: response,
-                request: request,
-                errorDetails: errorDetails,
-                logger: self.logger
-            )
-        }
-        let streamErrorPayloadProvider: LlmResponseEventStreamBuilder.ErrorPayloadProvider = { error in
-            LlmCapabilityAppErrorMapper.realtimePayload(for: error, fallbackDetails: errorDetails)
-        }
-        let stream = AsyncStream<InferenceEvent> { continuation in
-            let startSignal = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
-            let task = Task<Void, Never> {
-                var iterator = startSignal.stream.makeAsyncIterator()
-                guard await iterator.next() != nil else {
-                    return
-                }
-                try? Task.checkCancellation()
 
-                let builder = LlmResponseEventStreamBuilder(
-                    dateProvider: self.dateProvider,
-                    uuidProvider: self.uuidProvider,
-                    nextSequence: nextSequence,
-                    providerStepProvider: providerStepProvider,
-                    errorPayloadProvider: streamErrorPayloadProvider
+        let task = Task<LlmResponseResult, Never> { () async -> LlmResponseResult in
+            let errorPayloadProvider: LlmResponseResultCollector.ErrorPayloadProvider = { message in
+                RealtimeErrorPayload(message: message, details: errorDetails)
+            }
+
+            guard let promptEnvelope else {
+                let failure = ConversationResponseFailedEvent(
+                    conversationID: request.conversationID,
+                    responseID: request.responseID,
+                    error: errorPayloadProvider("Prompt envelope missing"),
+                    updatedAt: dateProvider()
                 )
-                let built = builder.streamResponseEvents(
+                return .failed(failure)
+            }
+
+            let responseTextProvider: LlmResponseEventStreamBuilder.ResponseTextProvider = { request, promptEnvelope in
+                let text = try await self.makeCompletionText(
                     request: request,
-                    promptEnvelope: promptEnvelope
+                    promptEnvelope: promptEnvelope,
+                    promptBuilder: promptBuilder,
+                    logger: logger
                 )
-                for await event in built {
-                    continuation.yield(event)
-                }
-                continuation.finish()
-                self.clearEventTask(for: request.responseID)
+                return LlmResponseEventStreamBuilder.ResponsePayload(text: text)
             }
 
-            continuation.onTermination = { _ in
-                startSignal.continuation.finish()
-                task.cancel()
-                Task<Void, Never> {
-                    await self.clearEventTask(for: request.responseID)
-                }
+            let streamErrorPayloadProvider: LlmResponseEventStreamBuilder.ErrorPayloadProvider = { error in
+                LlmImageInputAppErrorMapper.realtimePayload(for: error, fallbackDetails: errorDetails)
             }
 
-            Task<Void, Never> {
-                let registration = await self.registerEventTask(task, for: request.responseID)
-                switch registration {
-                case .started:
-                    startSignal.continuation.yield(())
-                    startSignal.continuation.finish()
-                case .cancelledBeforeStart:
-                    startSignal.continuation.finish()
-                    task.cancel()
-                    continuation.yield(
-                        .cancelled(
-                            ConversationResponseCancelledEvent(
-                                conversationID: request.conversationID,
-                                responseID: request.responseID,
-                                updatedAt: self.dateProvider()
-                            )
-                        )
-                    )
-                    continuation.finish()
-                case .duplicateInFlight:
-                    startSignal.continuation.finish()
-                    task.cancel()
-                    let payload = RealtimeErrorPayload(
-                        message: AppError.from(
-                            ProviderError.operationFailed("Response already in flight for \(request.responseID)")
-                        ).userFacingMessage,
-                        details: [
-                            "providerKind": self.snapshot.kind.rawValue,
-                            "connectionType": self.snapshot.connectionType.rawValue
-                        ]
-                    )
-                    continuation.yield(
-                        .failed(
-                            ConversationResponseFailedEvent(
-                                conversationID: request.conversationID,
-                                responseID: request.responseID,
-                                error: payload,
-                                updatedAt: self.dateProvider()
-                            )
-                        )
-                    )
-                    continuation.finish()
-                }
-            }
+            let builder = LlmResponseEventStreamBuilder(
+                dateProvider: dateProvider,
+                uuidProvider: uuidProvider,
+                nextSequence: nextSequence,
+                responseTextProvider: responseTextProvider,
+                errorPayloadProvider: streamErrorPayloadProvider
+            )
+            let events = builder.streamResponseEvents(
+                request: request,
+                promptEnvelope: promptEnvelope
+            )
+            let collector = LlmResponseResultCollector(
+                dateProvider: dateProvider,
+                errorPayloadProvider: errorPayloadProvider
+            )
+            return await collector.collectResponse(from: events, request: request)
         }
-        return stream
+
+        responseTasks[request.responseID] = task
+        let result = await task.value
+        responseTasks.removeValue(forKey: request.responseID)
+
+        switch result {
+        case .completed:
+            return result
+
+        case .cancelled:
+            let cancelled = ConversationResponseCancelledEvent(
+                conversationID: request.conversationID,
+                responseID: request.responseID,
+                updatedAt: dateProvider()
+            )
+            logger.info(
+                "Completion cancelled",
+                metadata: LogMetadataContext(
+                    snapshot: snapshot,
+                    conversationID: request.conversationID,
+                    responseID: request.responseID
+                ).metadata()
+            )
+            return .cancelled(cancelled)
+
+        case let .failed(payload):
+            logger.error(
+                "Completion failed",
+                metadata: LogMetadataContext(
+                    snapshot: snapshot,
+                    conversationID: request.conversationID,
+                    responseID: request.responseID
+                ).metadata([
+                    "error": .string(payload.error.message)
+                ])
+            )
+            return .failed(payload)
+        }
     }
 
-    func fetchMessageResponse(
+    func makeCompletionText(
         request: LlmInferenceRequest,
         promptEnvelope: PromptEnvelope,
         promptBuilder: AnthropicPromptBuilder,
         logger: Logger
-    ) async throws -> MessageResponse {
+    ) async throws -> String {
         try Task.checkCancellation()
 
         let maxTokens = sanitizedMaxTokens(from: request.params)
@@ -362,26 +283,13 @@ private extension AnthropicLlmCapability {
             )
             throw error
         }
-        let parameter = makeMessageParameter(
-            request: request,
-            promptEnvelope: promptEnvelope,
+        let parameter = promptBuilder.makeParameter(
+            envelope: promptEnvelope,
+            model: request.modelID,
             maxTokens: maxTokens,
             temperature: temperature,
             imageSourcesByAttachmentID: imageSourcesByAttachmentID
         )
-        return try await fetchMessageResponse(
-            request: request,
-            parameter: parameter,
-            logger: logger
-        )
-    }
-
-    func fetchMessageResponse(
-        request: LlmInferenceRequest,
-        parameter: MessageParameter,
-        logger: Logger
-    ) async throws -> MessageResponse {
-        try Task.checkCancellation()
         guard parameter.messages.isEmpty == false else {
             throw ProviderError.operationFailed("Empty chat payload")
         }
@@ -405,30 +313,23 @@ private extension AnthropicLlmCapability {
             throw ProviderError.operationFailed(message)
         }
 
-        return response
-    }
-
-    func assistantToolUseContentObjects(
-        leadingText: String?,
-        toolCalls: [ProviderToolCallPayload]
-    ) -> [MessageParameter.Message.Content.ContentObject] {
-        var objects: [MessageParameter.Message.Content.ContentObject] = []
-        if let leadingText {
-            let trimmed = leadingText.trimmingCharacters(in: .whitespacesAndNewlines)
-            if trimmed.isEmpty == false {
-                objects.append(.text(trimmed))
-            }
-        }
-        objects.append(
-            contentsOf: toolCalls.map { toolCall in
-                .toolUse(
-                    toolCall.id,
-                    toolCall.toolName,
-                    Self.dynamicContentInput(from: toolCall.arguments)
-                )
-            }
+        let answer = extractText(from: response).trimmingCharacters(in: .whitespacesAndNewlines)
+        logger.info(
+            "Completion finished",
+            metadata: LogMetadataContext(
+                snapshot: snapshot,
+                conversationID: request.conversationID,
+                responseID: request.responseID
+            ).metadata([
+                "outputTokens": MetadataValue.stringConvertible(response.usage.outputTokens),
+                "inputTokens": MetadataValue.stringConvertible(response.usage.inputTokens ?? 0)
+            ])
         )
-        return objects
+
+        guard answer.isEmpty == false else {
+            throw ProviderError.operationFailed("Assistant returned empty content. Try increasing Max Response Tokens in Settings.")
+        }
+        return answer
     }
 
     func extractText(from response: MessageResponse) -> String {
@@ -442,26 +343,11 @@ private extension AnthropicLlmCapability {
     }
 
     func cancel(taskFor responseID: UUID) async {
-        if let eventTask = responseEventTasks[responseID] {
-            eventTask.cancel()
+        if let task = responseTasks[responseID] {
+            task.cancel()
         } else {
             pendingCancellations.insert(responseID)
         }
-    }
-
-    private func registerEventTask(_ task: Task<Void, Never>, for responseID: UUID) async -> EventTaskRegistration {
-        if pendingCancellations.remove(responseID) != nil {
-            return .cancelledBeforeStart
-        }
-        if responseEventTasks[responseID] != nil {
-            return .duplicateInFlight
-        }
-        responseEventTasks[responseID] = task
-        return .started
-    }
-
-    func clearEventTask(for responseID: UUID) {
-        responseEventTasks.removeValue(forKey: responseID)
     }
 
     func nextSequence(for conversationID: UUID) -> Int {
@@ -471,144 +357,7 @@ private extension AnthropicLlmCapability {
     }
 }
 
-extension AnthropicLlmCapability {
-    func providerStepResults(
-        from response: MessageResponse,
-        request: LlmInferenceRequest,
-        errorDetails: [String: String],
-        logger: Logger
-    ) async -> AsyncStream<LlmResponseEventStreamBuilder.ProviderStepResult> {
-        let answer = extractText(from: response).trimmingCharacters(in: .whitespacesAndNewlines)
-        let parsedToolCalls = toolCalls(from: response)
-
-        logger.info(
-            "Completion finished",
-            metadata: LogMetadataContext(
-                snapshot: snapshot,
-                conversationID: request.conversationID,
-                responseID: request.responseID
-            ).metadata([
-                "outputTokens": MetadataValue.stringConvertible(response.usage.outputTokens),
-                "inputTokens": MetadataValue.stringConvertible(response.usage.inputTokens ?? 0),
-                "toolCallCount": MetadataValue.stringConvertible(parsedToolCalls.count)
-            ])
-        )
-
-        if parsedToolCalls.isEmpty == false {
-            return ProviderToolCallEventBridge.stream(
-                leadingText: answer,
-                toolCalls: parsedToolCalls,
-                uuidProvider: uuidProvider,
-                failurePayload: ProviderToolCallEventBridge.unavailableFailurePayload(
-                    provider: "anthropic",
-                    toolCalls: parsedToolCalls,
-                    fallbackDetails: errorDetails
-                )
-            )
-        }
-
-        if answer.isEmpty {
-            return AsyncStream { continuation in
-                continuation.yield(
-                    .failed(
-                        RealtimeErrorPayload(
-                            message: "Assistant returned empty content. Try increasing Max Response Tokens in Settings.",
-                            details: errorDetails
-                        )
-                    )
-                )
-                continuation.finish()
-            }
-        }
-
-        return AsyncStream { continuation in
-            continuation.yield(.completed(.init(text: answer)))
-            continuation.finish()
-        }
-    }
-
-    func toolCalls(from response: MessageResponse) -> [ProviderToolCallPayload] {
-        response.content.compactMap { content in
-            guard case let .toolUse(toolUse) = content else {
-                return nil
-            }
-
-            return ProviderToolCallPayload(
-                id: toolUse.id,
-                toolName: toolUse.name,
-                arguments: .object(
-                    toolUse.input.mapValues(Self.jsonValue(from:))
-                )
-            )
-        }
-    }
-}
-
 private extension AnthropicLlmCapability {
-    static func jsonValue(from value: MessageResponse.Content.DynamicContent) -> JSONValue {
-        switch value {
-        case let .string(string):
-            return .string(string)
-        case let .integer(integer):
-            return .number(Double(integer))
-        case let .double(double):
-            return .number(double)
-        case let .dictionary(dictionary):
-            return .object(dictionary.mapValues(jsonValue(from:)))
-        case let .array(array):
-            return .array(array.map(jsonValue(from:)))
-        case let .bool(bool):
-            return .bool(bool)
-        case .null:
-            return .null
-        }
-    }
-
-    static func dynamicContent(from value: JSONValue) -> MessageResponse.Content.DynamicContent {
-        switch value {
-        case let .string(string):
-            return .string(string)
-        case let .number(number):
-            if number.rounded(.towardZero) == number {
-                let min = Double(Int.min)
-                let max = Double(Int.max)
-                if number >= min, number <= max {
-                    return .integer(Int(number))
-                }
-            }
-            return .double(number)
-        case let .bool(bool):
-            return .bool(bool)
-        case let .array(array):
-            return .array(array.map(dynamicContent(from:)))
-        case let .object(object):
-            return .dictionary(object.mapValues(dynamicContent(from:)))
-        case .null:
-            return .null
-        }
-    }
-
-    static func dynamicContentInput(from value: JSONValue) -> MessageResponse.Content.Input {
-        switch value {
-        case let .object(object):
-            return object.mapValues(dynamicContent(from:))
-        default:
-            return ["value": dynamicContent(from: value)]
-        }
-    }
-
-    func toolResultMessage(
-        for toolCall: ProviderToolCallPayload,
-        result: ToolExecutionResult
-    ) throws -> MessageParameter.Message {
-        MessageParameter.Message(
-            role: .user,
-            content: .list([
-                .toolResult(toolCall.id, try ToolExecutionOutputEncoder.string(from: result.output))
-            ])
-        )
-    }
-
     func makeService() throws -> AnthropicService {
         let resolvedAuth = try snapshot.authCredentials.resolved(using: keychain)
         guard case let .bearer(token) = resolvedAuth else {
@@ -633,23 +382,6 @@ private extension AnthropicLlmCapability {
 
     func sanitizedTemperature(from params: LLMParams?) -> Double {
         return (params ?? LLMParams()).sanitizedTemperature()
-    }
-
-    func makeMessageParameter(
-        request: LlmInferenceRequest,
-        promptEnvelope: PromptEnvelope,
-        maxTokens: Int,
-        temperature: Double,
-        imageSourcesByAttachmentID: [UUID: MessageParameter.Message.Content.ImageSource] = [:]
-    ) -> MessageParameter {
-        promptBuilder.makeParameter(
-            envelope: promptEnvelope,
-            model: request.modelID,
-            maxTokens: maxTokens,
-            temperature: temperature,
-            imageSourcesByAttachmentID: imageSourcesByAttachmentID,
-            tools: anthropicTools(from: request.tools)
-        )
     }
 
     func describeAnthropicError(_ error: Error) -> String {
@@ -828,153 +560,6 @@ private extension AnthropicLlmCapability {
         }
         return errorResponse.error.message
     }
-
-    func anthropicTools(from definitions: [ToolDefinitionDTO]) -> [MessageParameter.Tool]? {
-        let tools = definitions
-            .filter(\.enabled)
-            .compactMap(anthropicTool(from:))
-        return tools.isEmpty ? nil : tools
-    }
-
-    func anthropicTool(from definition: ToolDefinitionDTO) -> MessageParameter.Tool? {
-        MessageParameter.Tool(
-            name: definition.name,
-            description: definition.description,
-            inputSchema: anthropicJSONSchema(from: definition.input_schema)
-        )
-    }
-
-    func anthropicJSONSchema(from value: JSONValue) -> MessageParameter.Tool.JSONSchema? {
-        switch value {
-        case .object(let dictionary):
-            let properties = dictionary["properties"].flatMap(anthropicProperties(from:))
-            let required = dictionary["required"].flatMap(stringArray(from:))
-            let pattern = dictionary["pattern"]?.stringValue
-            let const = dictionary["const"]?.stringValue
-            let enumValues = dictionary["enum"].flatMap(stringArray(from:))
-            let multipleOf = dictionary["multipleOf"].flatMap(intValue(from:))
-            let minimum = dictionary["minimum"].flatMap(intValue(from:))
-            let maximum = dictionary["maximum"].flatMap(intValue(from:))
-            guard let type = anthropicJSONType(from: dictionary["type"]) else { return nil }
-            return .init(
-                type: type,
-                properties: properties,
-                required: required,
-                pattern: pattern,
-                const: const,
-                enumValues: enumValues,
-                multipleOf: multipleOf,
-                minimum: minimum,
-                maximum: maximum
-            )
-
-        default:
-            return nil
-        }
-    }
-
-    func anthropicProperties(
-        from value: JSONValue
-    ) -> [String: MessageParameter.Tool.JSONSchema.Property]? {
-        guard case .object(let dictionary) = value else { return nil }
-        var properties: [String: MessageParameter.Tool.JSONSchema.Property] = [:]
-        properties.reserveCapacity(dictionary.count)
-        for (key, propertyValue) in dictionary {
-            guard let property = anthropicProperty(from: propertyValue) else { return nil }
-            properties[key] = property
-        }
-        return properties
-    }
-
-    func anthropicProperty(
-        from value: JSONValue
-    ) -> MessageParameter.Tool.JSONSchema.Property? {
-        guard case .object(let dictionary) = value,
-              let type = anthropicJSONType(from: dictionary["type"]) else {
-            return nil
-        }
-        return .init(
-            type: type,
-            description: dictionary["description"]?.stringValue,
-            format: dictionary["format"]?.stringValue,
-            items: dictionary["items"].flatMap(anthropicItems(from:)),
-            required: dictionary["required"].flatMap(stringArray(from:)),
-            pattern: dictionary["pattern"]?.stringValue,
-            const: dictionary["const"]?.stringValue,
-            enumValues: dictionary["enum"].flatMap(stringArray(from:)),
-            multipleOf: dictionary["multipleOf"].flatMap(intValue(from:)),
-            minimum: dictionary["minimum"]?.doubleValue,
-            maximum: dictionary["maximum"]?.doubleValue,
-            minItems: dictionary["minItems"].flatMap(intValue(from:)),
-            maxItems: dictionary["maxItems"].flatMap(intValue(from:)),
-            uniqueItems: dictionary["uniqueItems"]?.boolValue
-        )
-    }
-
-    func anthropicItems(
-        from value: JSONValue
-    ) -> MessageParameter.Tool.JSONSchema.Items? {
-        guard case .object(let dictionary) = value,
-              let type = anthropicJSONType(from: dictionary["type"]) else {
-            return nil
-        }
-        return .init(
-            type: type,
-            properties: dictionary["properties"].flatMap(anthropicProperties(from:)),
-            pattern: dictionary["pattern"]?.stringValue,
-            const: dictionary["const"]?.stringValue,
-            enumValues: dictionary["enum"].flatMap(stringArray(from:)),
-            multipleOf: dictionary["multipleOf"].flatMap(intValue(from:)),
-            minimum: dictionary["minimum"]?.doubleValue,
-            maximum: dictionary["maximum"]?.doubleValue,
-            minItems: dictionary["minItems"].flatMap(intValue(from:)),
-            maxItems: dictionary["maxItems"].flatMap(intValue(from:)),
-            uniqueItems: dictionary["uniqueItems"]?.boolValue
-        )
-    }
-
-    func anthropicJSONType(from value: JSONValue?) -> MessageParameter.Tool.JSONSchema.JSONType? {
-        guard let rawValue = value?.stringValue else { return nil }
-        return .init(rawValue: rawValue)
-    }
-
-    func stringArray(from value: JSONValue) -> [String]? {
-        guard case .array(let values) = value else { return nil }
-        return values.compactMap(\.stringValue)
-    }
-
-    func intValue(from value: JSONValue) -> Int? {
-        guard let double = value.doubleValue else { return nil }
-        return Int(exactly: double)
-    }
-}
-
-extension AnthropicLlmCapability {
-    func makeToolResultMessage(
-        for toolCall: ProviderToolCallPayload,
-        result: ToolExecutionResult
-    ) throws -> MessageParameter.Message {
-        try toolResultMessage(for: toolCall, result: result)
-    }
-
-    func makeMessageParameterPayload(
-        request: LlmInferenceRequest,
-        promptEnvelope: PromptEnvelope,
-        maxTokens: Int,
-        temperature: Double,
-        imageSourcesByAttachmentID: [UUID: MessageParameter.Message.Content.ImageSource] = [:]
-    ) throws -> JSONValue {
-        let parameter = promptBuilder.makeParameter(
-            envelope: promptEnvelope,
-            model: request.modelID,
-            maxTokens: maxTokens,
-            temperature: temperature,
-            imageSourcesByAttachmentID: imageSourcesByAttachmentID,
-            tools: anthropicTools(from: request.tools)
-        )
-        let data = try JSONEncoder().encode(parameter)
-        return try JSONValue(data: data, decoder: JSONDecoder())
-    }
 }
 
 private struct AnthropicModelsResponse: Decodable, Sendable {
@@ -1010,8 +595,7 @@ private struct AnthropicPromptBuilder: LlmPromptBuilder {
         model: String,
         maxTokens: Int,
         temperature: Double,
-        imageSourcesByAttachmentID: [UUID: MessageParameter.Message.Content.ImageSource] = [:],
-        tools: [MessageParameter.Tool]? = nil
+        imageSourcesByAttachmentID: [UUID: MessageParameter.Message.Content.ImageSource] = [:]
     ) -> MessageParameter {
         let components = buildComponents(envelope: envelope)
         var apiMessages: [MessageParameter.Message] = []
@@ -1049,8 +633,7 @@ private struct AnthropicPromptBuilder: LlmPromptBuilder {
             messages: apiMessages,
             maxTokens: maxTokens,
             system: components.system,
-            temperature: temperature,
-            tools: tools
+            temperature: temperature
         )
     }
 
@@ -1086,22 +669,5 @@ private struct AnthropicPromptBuilder: LlmPromptBuilder {
             : .text(systemSegments.joined(separator: "\n\n"))
 
         return (messages, system)
-    }
-}
-
-private extension JSONValue {
-    var stringValue: String? {
-        guard case let .string(value) = self else { return nil }
-        return value
-    }
-
-    var doubleValue: Double? {
-        guard case let .number(value) = self else { return nil }
-        return value
-    }
-
-    var boolValue: Bool? {
-        guard case let .bool(value) = self else { return nil }
-        return value
     }
 }
