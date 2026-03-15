@@ -173,11 +173,9 @@ Recoverable error-result:
   - [x] Отдельным инкрементом убрать `criticality` из `ToolDefinitionDTO` / `ToolExecutionPolicyDTO`, оставить в policy только `timeout_seconds`.
   - [x] Ввести единый tool-level failure contract, где каждая тулза на boundary возвращает один из исходов: `success`, `recoverable(result)`, `fatal(appError)`.
   - [x] Перевести `InferenceRunner` / `AppleFoundationToolAdapter` / related transport path на новый contract, чтобы runtime только исполнял lifecycle (`timeout`, `cancel`, append-back), но не решал recoverable/fatal через общий `AppError` switch.
-  - [ ] Перевести `nearby_places` на новый contract как первый live пример и использовать этот же pattern для всех следующих тулзов без исключений.
-    Remaining scope: `nearby_places` ещё не доведён до согласованного client-owned lifecycle contract, где `client.tools.updated` и capability revoke отменяют активный cascade сверху, admission идёт по advertised snapshot, а live execution semantics завершены.
-- [ ] Зафиксировать prompt rule:
+- [x] Зафиксировать prompt rule:
   answer in the configured language, keep place names recognizable, adapt address wording when helpful, do not invent missing details.
-- [ ] Проверить, что это правило не зашивается в `ToolDefinitionDTO.description` и не попадает в schema.
+- [x] Проверить, что это правило не зашивается в `ToolDefinitionDTO.description` и не попадает в schema.
 
 ### 5. End-to-end loop
 

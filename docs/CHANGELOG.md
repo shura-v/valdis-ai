@@ -1,3 +1,7 @@
+## 2026-03-15 03:58 – Clean up nearby-places task scope
+- Removed the duplicated cross-cutting V2 rollout checkbox from `docs/tasks/nearby-places-tool.md` so the nearby-places task no longer mixes its own runtime work with the separate `tools-v2` architecture rollout.
+- Marked the nearby-places prompt-rule documentation checks complete after confirming the rule lives in `systemInstruction` and does not leak into `ToolDefinitionDTO.description` or the tool schema.
+
 ## 2026-03-15 03:30 – Unify request-scoped tool cancellation across realtime flow
 - Replaced the remaining response-scoped revoke behavior in client-owned tool execution with request-scoped `tool.execute.cancel`, so admission failures and mid-response tool revocations now cancel each in-flight tool request explicitly instead of collapsing through response-level cancel semantics.
 - Hardened cancellation propagation across the broker, tool loop, and outer inference runner so local task cancellation and remote tool revocation surface as proper response cancellation rather than degrading into `streamEndedEarly`.
