@@ -17,6 +17,7 @@ struct PlatformTextEditor: View {
     var onEscape: (() -> Bool)? = nil
     var onPasteAttachments: (([NSItemProvider]) -> Void)? = nil
 
+    @Environment(\.isEnabled) private var isEnabled
     @State private var editorHeight: CGFloat = 36
 
     var body: some View {
@@ -40,6 +41,7 @@ struct PlatformTextEditor: View {
                 minHeight: minHeight,
                 maxHeight: maxHeight,
                 fontSize: resolvedFontSize,
+                isEnabled: isEnabled,
                 focusBinding: focusBinding,
                 onSend: onSend,
                 onEscape: onEscape,
@@ -53,6 +55,7 @@ struct PlatformTextEditor: View {
                 minHeight: minHeight,
                 maxHeight: maxHeight,
                 fontSize: resolvedFontSize,
+                isEnabled: isEnabled,
                 focusBinding: focusBinding,
                 onPasteAttachments: onPasteAttachments
             )

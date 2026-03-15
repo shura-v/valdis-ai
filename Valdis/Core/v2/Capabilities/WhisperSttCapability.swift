@@ -480,7 +480,7 @@ extension WhisperSttCapability {
     fileprivate func configuration(for request: SttTranscriptionRequest) throws -> StartConfiguration {
         return StartConfiguration(
             modelID: request.modelID,
-            languageCode: request.languageCode.nonEmpty
+            languageCode: AppLanguage.normalizedSettingsLanguageIdentifier(request.languageCode.nonEmpty)
         )
     }
 

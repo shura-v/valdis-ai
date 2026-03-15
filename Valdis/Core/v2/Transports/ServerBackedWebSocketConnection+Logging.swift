@@ -81,6 +81,14 @@ internal extension ServerBackedWebSocketConnection {
                 metadata["candidateAttachmentCount"] = .stringConvertible(payload.candidate_attachment_ids.count)
             }
 
+        case .clientToolsUpdated:
+            if let payload = envelope.decode(ClientToolsUpdatedEvent.self) {
+                metadata["toolsEnabled"] = .stringConvertible(payload.tools_enabled)
+                metadata["toolCount"] = .stringConvertible(payload.tools.count)
+                metadata["enabledToolCount"] = .stringConvertible(payload.tools.filter(\.enabled).count)
+                metadata["useServerTools"] = .stringConvertible(payload.use_server_tools)
+            }
+
         default:
             break
         }

@@ -399,19 +399,13 @@ extension CapabilitySetupFeature {
     fileprivate static func extractLanguages(from voices: [TTSVoice]) -> [String] {
         var baseCodes: Set<String> = []
         for voice in voices {
-            baseCodes.insert(baseLanguageCode(voice.language))
+            if let code = AppLanguage.normalizedSettingsLanguageIdentifier(voice.language) {
+                baseCodes.insert(code)
+            }
         }
         return baseCodes.sorted {
             $0.localizedCaseInsensitiveCompare($1) == .orderedAscending
         }
-    }
-
-    fileprivate static func baseLanguageCode(_ code: String) -> String {
-        let lowercased = code.lowercased()
-        if let dash = lowercased.firstIndex(of: "-") {
-            return String(lowercased[..<dash])
-        }
-        return lowercased
     }
 
 }

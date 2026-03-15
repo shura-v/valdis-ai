@@ -346,15 +346,27 @@ private extension ServerBackedWebSocketConnection {
                 eventContinuation?.yield(.message(processed))
             }
         } catch {
+            let appError = AppError.from(error, context: .realtimeWebSocket)
             logger.error(
                 "Failed to decode realtime payload",
                 metadata: ["reason": .string(String(describing: error))]
             )
+            var details: [String: String] = [
+                "reason": error.localizedDescription,
+                "app_error_code": appError.code.stableCode
+            ]
+            if let context = appError.context {
+                details["app_error_context"] = context.rawValue
+            }
+            for entry in appError.details?.entries ?? [:] {
+                details[entry.key] = entry.value
+            }
             let failure = RealtimeSessionFailure(
                 error: RealtimeErrorPayload(
-                    message: "Failed to decode realtime payload",
-                    details: ["reason": error.localizedDescription]
-                )
+                    message: appError.userFacingMessage,
+                    details: details
+                ),
+                appError: appError
             )
             eventContinuation?.yield(.failure(failure))
         }

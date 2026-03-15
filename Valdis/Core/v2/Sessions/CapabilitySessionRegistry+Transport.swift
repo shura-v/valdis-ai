@@ -2,6 +2,74 @@ import Foundation
 import Logging
 
 extension CapabilitySessionRegistry {
+    private func startTrackedToolExecutionTask(
+        capability: Capability,
+        requestID: UUID? = nil,
+        operation: @escaping @Sendable () async -> Void
+    ) {
+        if let requestID,
+           transportToolExecutionTaskIDsByRequestID[capability]?[requestID] != nil {
+            return
+        }
+        let taskID = UUID()
+        let task = Task<Void, Never> { [weak self] in
+            await operation()
+            await self?.finishTrackedToolExecutionTask(
+                capability: capability,
+                taskID: taskID,
+                requestID: requestID
+            )
+        }
+        transportToolExecutionTasks[capability, default: [:]][taskID] = task
+        if let requestID {
+            transportToolExecutionTaskIDsByRequestID[capability, default: [:]][requestID] = taskID
+        }
+    }
+
+    private func finishTrackedToolExecutionTask(
+        capability: Capability,
+        taskID: UUID,
+        requestID: UUID?
+    ) {
+        transportToolExecutionTasks[capability]?[taskID] = nil
+        if transportToolExecutionTasks[capability]?.isEmpty == true {
+            transportToolExecutionTasks[capability] = nil
+        }
+        if let requestID {
+            transportToolExecutionTaskIDsByRequestID[capability]?[requestID] = nil
+            if transportToolExecutionTaskIDsByRequestID[capability]?.isEmpty == true {
+                transportToolExecutionTaskIDsByRequestID[capability] = nil
+            }
+        }
+    }
+
+    private func cancelTrackedToolExecutionTasks(for capability: Capability) {
+        let tasks = Array(
+            transportToolExecutionTasks.removeValue(forKey: capability)?.values ?? [:].values
+        )
+        transportToolExecutionTaskIDsByRequestID[capability] = nil
+        tasks.forEach { $0.cancel() }
+    }
+
+    private func cancelTrackedToolExecutionTask(
+        for capability: Capability,
+        requestID: UUID
+    ) {
+        guard let taskID = transportToolExecutionTaskIDsByRequestID[capability]?[requestID],
+              let task = transportToolExecutionTasks[capability]?[taskID] else {
+            return
+        }
+        transportToolExecutionTaskIDsByRequestID[capability]?[requestID] = nil
+        if transportToolExecutionTaskIDsByRequestID[capability]?.isEmpty == true {
+            transportToolExecutionTaskIDsByRequestID[capability] = nil
+        }
+        transportToolExecutionTasks[capability]?[taskID] = nil
+        if transportToolExecutionTasks[capability]?.isEmpty == true {
+            transportToolExecutionTasks[capability] = nil
+        }
+        task.cancel()
+    }
+
     internal func startTransportObserver(
         capability: Capability,
         transport: any TransportConnection
@@ -18,6 +86,7 @@ extension CapabilitySessionRegistry {
                 guard Task.isCancelled == false else { break }
                 await self.handleTransportEvent(
                     capability: capability,
+                    transport: transport,
                     event: event
                 )
             }
@@ -27,6 +96,7 @@ extension CapabilitySessionRegistry {
     internal func stopTransportObserver(for capability: Capability) {
         guard let task = transportMonitorTasks.removeValue(forKey: capability) else { return }
         task.cancel()
+        cancelTrackedToolExecutionTasks(for: capability)
         logger.debug(
             "transport_monitor_stopped",
             metadata: ["capability": .string(capability.rawValue)]
@@ -35,10 +105,30 @@ extension CapabilitySessionRegistry {
 
     internal func handleTransportEvent(
         capability: Capability,
+        transport: any TransportConnection,
         event: RealtimeSessionEvent
     ) async {
-        if case .message = event {
+        if case let .message(envelope) = event {
+            if capability == .llm,
+               envelope.type == .toolExecuteRequest,
+               let request = envelope.decode(ToolExecuteRequestEvent.self),
+               let handler = toolExecuteRequestHandler {
+                startTrackedToolExecutionTask(capability: capability, requestID: request.request_id) {
+                    await handler(request, transport)
+                }
+            } else if capability == .llm,
+                      envelope.type == .toolExecuteCancel,
+                      let cancel = envelope.decode(ToolExecuteCancelEvent.self) {
+                cancelTrackedToolExecutionTask(for: capability, requestID: cancel.request_id)
+            }
             return
+        }
+
+        if case .disconnected = event {
+            cancelTrackedToolExecutionTasks(for: capability)
+        }
+        if case .failure = event {
+            cancelTrackedToolExecutionTasks(for: capability)
         }
 
         await updateState(for: capability) { state in
@@ -86,7 +176,7 @@ extension CapabilitySessionRegistry {
                     reason: .networkLost,
                     message: failure.error.message,
                     occurredAt: .now,
-                    appError: nil
+                    appError: failure.appError ?? failure.error.appError
                 )
             case .message:
                 break
@@ -106,6 +196,7 @@ extension CapabilitySessionRegistry {
         let disconnection = RealtimeSessionDisconnection(reason: reason, willRetry: willRetry)
         await handleTransportEvent(
             capability: capability,
+            transport: NullTransportConnection.shared,
             event: .disconnected(disconnection)
         )
     }
@@ -116,10 +207,38 @@ extension CapabilitySessionRegistry {
         details: [String: String] = [:]
     ) async {
         let payload = RealtimeErrorPayload(message: message, details: details)
-        let failure = RealtimeSessionFailure(error: payload)
+        let failure = RealtimeSessionFailure(error: payload, appError: payload.appError)
         await handleTransportEvent(
             capability: capability,
+            transport: NullTransportConnection.shared,
             event: .failure(failure)
         )
     }
+}
+
+private actor NullTransportConnection: TransportConnection {
+    static let shared = NullTransportConnection()
+
+    let policy = SessionPolicy()
+
+    nonisolated func events() -> AsyncStream<RealtimeSessionEvent> {
+        AsyncStream { continuation in
+            continuation.finish()
+        }
+    }
+
+    nonisolated func provisioningEvents() -> AsyncStream<ProvisionEvent> {
+        AsyncStream { continuation in
+            continuation.finish()
+        }
+    }
+
+    nonisolated func cancel(id: TransportCancellation) {}
+
+    func send(_ command: TransportCommand) async throws {
+        _ = command
+        throw ProviderError.operationFailed("Null transport cannot send commands")
+    }
+
+    func shutdown() async {}
 }
