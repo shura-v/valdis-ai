@@ -120,7 +120,7 @@ final class InferenceRunnerMessagePersistenceTests: XCTestCase {
                     conversationID: conversationID,
                     responseID: responseID,
                     toolCallID: toolCallID,
-                    toolName: "nearby_places",
+                    toolName: NearbyPlacesTool.name,
                     phase: .started,
                     detail: "Resolving",
                     updatedAt: now
@@ -214,7 +214,7 @@ final class InferenceRunnerMessagePersistenceTests: XCTestCase {
                         conversationID: conversationID,
                         responseID: responseID,
                         toolCallID: toolCallID,
-                        toolName: "nearby_places",
+                        toolName: NearbyPlacesTool.name,
                         phase: .started,
                         detail: "Resolving",
                         updatedAt: now

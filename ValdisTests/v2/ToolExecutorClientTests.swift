@@ -40,7 +40,7 @@ final class ToolExecutorClientTests: XCTestCase {
     func testNoopReturnsToolExecutionUnavailableAppError() async throws {
         let request = ToolExecutionRequest(
             toolCallID: UUID(uuidString: "00000000-0000-0000-0000-000000000042")!,
-            toolName: "nearby_places",
+            toolName: NearbyPlacesTool.name,
             arguments: .object([:])
         )
 
@@ -58,7 +58,7 @@ final class ToolExecutorClientTests: XCTestCase {
     func testStubLiveReturnsTypedUnavailableError() async throws {
         let request = ToolExecutionRequest(
             toolCallID: UUID(uuidString: "00000000-0000-0000-0000-000000000043")!,
-            toolName: "nearby_places",
+            toolName: NearbyPlacesTool.name,
             arguments: .object(["city": .string("Moscow")])
         )
 
@@ -79,7 +79,7 @@ final class ToolExecutorClientTests: XCTestCase {
         let fixedTimeZone = fixedTimeZone
         let request = ToolExecutionRequest(
             toolCallID: UUID(uuidString: "00000000-0000-0000-0000-000000000044")!,
-            toolName: "current_date_time",
+            toolName: CurrentDateTimeTool.name,
             arguments: .object([:])
         )
 
@@ -105,7 +105,7 @@ final class ToolExecutorClientTests: XCTestCase {
     func testLiveNearbyPlacesReturnsRecoverableErrorUntilSearchIsImplemented() async throws {
         let request = ToolExecutionRequest(
             toolCallID: UUID(uuidString: "00000000-0000-0000-0000-000000000046")!,
-            toolName: "nearby_places",
+            toolName: NearbyPlacesTool.name,
             arguments: .object([
                 "query": .string("coffee"),
                 "category": .string("cafe")
@@ -150,7 +150,7 @@ final class ToolExecutorClientTests: XCTestCase {
     func testLiveNearbyPlacesRequestsCurrentLocationFix() async throws {
         let request = ToolExecutionRequest(
             toolCallID: UUID(uuidString: "00000000-0000-0000-0000-000000000142")!,
-            toolName: "nearby_places",
+            toolName: NearbyPlacesTool.name,
             arguments: .object([
                 "query": .string("coffee")
             ])
@@ -194,7 +194,7 @@ final class ToolExecutorClientTests: XCTestCase {
     func testLiveFailsOnUnexpectedLocationArguments() async throws {
         let request = ToolExecutionRequest(
             toolCallID: UUID(uuidString: "00000000-0000-0000-0000-000000000047")!,
-            toolName: "nearby_places",
+            toolName: NearbyPlacesTool.name,
             arguments: .object(["city": .string("Moscow")])
         )
 
@@ -225,7 +225,7 @@ final class ToolExecutorClientTests: XCTestCase {
     func testLiveFailsWhenNearbyPlacesQueryMissing() async throws {
         let request = ToolExecutionRequest(
             toolCallID: UUID(uuidString: "00000000-0000-0000-0000-000000000048")!,
-            toolName: "nearby_places",
+            toolName: NearbyPlacesTool.name,
             arguments: .object([:])
         )
 
@@ -256,7 +256,7 @@ final class ToolExecutorClientTests: XCTestCase {
     func testLiveFailsWhenCurrentLocationPermissionDenied() async throws {
         let request = ToolExecutionRequest(
             toolCallID: UUID(uuidString: "00000000-0000-0000-0000-000000000150")!,
-            toolName: "nearby_places",
+            toolName: NearbyPlacesTool.name,
             arguments: .object([
                 "query": .string("coffee")
             ])
@@ -295,7 +295,7 @@ final class ToolExecutorClientTests: XCTestCase {
     func testLiveFailsWhenCurrentLocationUnavailable() async throws {
         let request = ToolExecutionRequest(
             toolCallID: UUID(uuidString: "00000000-0000-0000-0000-000000000151")!,
-            toolName: "nearby_places",
+            toolName: NearbyPlacesTool.name,
             arguments: .object([
                 "query": .string("coffee")
             ])
@@ -334,7 +334,7 @@ final class ToolExecutorClientTests: XCTestCase {
     func testLiveFailsWhenCurrentLocationNetworkUnavailable() async throws {
         let request = ToolExecutionRequest(
             toolCallID: UUID(uuidString: "00000000-0000-0000-0000-000000000152")!,
-            toolName: "nearby_places",
+            toolName: NearbyPlacesTool.name,
             arguments: .object([
                 "query": .string("coffee")
             ])
@@ -373,7 +373,7 @@ final class ToolExecutorClientTests: XCTestCase {
     func testLiveFailsOnUnexpectedCurrentDateTimeArguments() async throws {
         let request = ToolExecutionRequest(
             toolCallID: UUID(uuidString: "00000000-0000-0000-0000-000000000045")!,
-            toolName: "current_date_time",
+            toolName: CurrentDateTimeTool.name,
             arguments: .object(["timeZone": .string("UTC")])
         )
 
@@ -392,7 +392,7 @@ final class ToolExecutorClientTests: XCTestCase {
     func testDependencyValueExecutesInjectedToolExecutor() async throws {
         let request = ToolExecutionRequest(
             toolCallID: UUID(uuidString: "00000000-0000-0000-0000-000000000099")!,
-            toolName: "nearby_places",
+            toolName: NearbyPlacesTool.name,
             arguments: .object(["city": .string("Moscow")])
         )
         let expected = ToolExecutionResult(
@@ -419,7 +419,7 @@ final class ToolExecutorClientTests: XCTestCase {
     func testLiveNearbyPlacesPropagatesCancellationFromCurrentLocation() async {
         let request = ToolExecutionRequest(
             toolCallID: UUID(uuidString: "00000000-0000-0000-0000-000000000153")!,
-            toolName: "nearby_places",
+            toolName: NearbyPlacesTool.name,
             arguments: .object([
                 "query": .string("coffee")
             ])

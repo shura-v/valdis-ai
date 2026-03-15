@@ -2,7 +2,7 @@ import Foundation
 
 enum CurrentDateTimeTool: ClientTool {
     static let id = "current_date_time"
-    static let name = "current_date_time"
+    static var name: String { LocalToolNames.currentDateTime }
     static let displayName = "Date and Time"
     static let description = "Returns the current local date and time."
     static let inputSchema: JSONValue = .object([

@@ -427,11 +427,6 @@ V2 должен выровнять это в одну модель.
 - [x] Перестать считать conversation-level cancel целевой моделью для tool revoke.
 - [x] Довести symmetric client/server cancel semantics.
 
-### 4. Tool rollout completion
-
-- [ ] Довести `nearby_places` до полного V2 contract как первого живого примера.
-- [ ] После этого использовать ровно тот же pattern для следующих tools без исключений.
-
 ## Acceptance
 
 - Tool lifecycle имеет одного явного owner-а на клиенте.
@@ -441,3 +436,8 @@ V2 должен выровнять это в одну модель.
 - Host-side distributed execution живёт в request/result/cancel модели без surrogate execution.
 - Во всём tools runtime app/runtime error contract выражен только через `AppError`.
 - Для каждого нового tool runtime pattern повторяется без локальных исключений.
+
+### 4. Final rollout
+
+- [ ] Довести `nearby_places` до полного V2 contract как первого живого примера.
+- [ ] После этого использовать ровно тот же pattern для следующих tools без исключений.

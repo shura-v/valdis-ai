@@ -271,7 +271,7 @@ final class RealtimeRoutesTests: XCTestCase {
             conversation_id: UUID(),
             response_id: UUID(),
             tool_call_id: UUID(),
-            tool_name: "current_date_time"
+            tool_name: CurrentDateTimeTool.name
         )
 
         let data = try RealtimeEventCodec.encode(event)

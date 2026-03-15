@@ -272,7 +272,7 @@ final class ClientToolsSessionCoordinatorTests: XCTestCase {
             conversation_id: UUID(),
             response_id: UUID(),
             tool_call_id: UUID(),
-            tool_name: "current_date_time",
+            tool_name: CurrentDateTimeTool.name,
             arguments: .object([:])
         )
         await coordinator.handleToolExecuteRequest(requestEvent, context: ClientToolsTransportClient.live.executionContext(transport))
@@ -343,7 +343,7 @@ final class ClientToolsSessionCoordinatorTests: XCTestCase {
             conversation_id: UUID(),
             response_id: UUID(),
             tool_call_id: UUID(),
-            tool_name: "current_date_time",
+            tool_name: CurrentDateTimeTool.name,
             arguments: .object([:])
         )
         await coordinator.handleToolExecuteRequest(requestEvent, context: ClientToolsTransportClient.live.executionContext(transport))
@@ -397,7 +397,7 @@ final class ClientToolsSessionCoordinatorTests: XCTestCase {
                         return .success(
                             ToolExecutionResult(
                                 toolCallID: UUID(),
-                                toolName: "current_date_time",
+                                toolName: CurrentDateTimeTool.name,
                                 output: .string("late")
                             )
                         )
@@ -417,7 +417,7 @@ final class ClientToolsSessionCoordinatorTests: XCTestCase {
             conversation_id: UUID(),
             response_id: UUID(),
             tool_call_id: UUID(),
-            tool_name: "current_date_time",
+            tool_name: CurrentDateTimeTool.name,
             arguments: .object([:])
         )
         let task = Task {
@@ -494,7 +494,7 @@ final class ClientToolsSessionCoordinatorTests: XCTestCase {
             conversation_id: UUID(),
             response_id: UUID(),
             tool_call_id: UUID(),
-            tool_name: "current_date_time",
+            tool_name: CurrentDateTimeTool.name,
             arguments: .object([:])
         )
         await coordinator.handleToolExecuteRequest(requestEvent, context: ClientToolsTransportClient.live.executionContext(transport))
@@ -556,7 +556,7 @@ final class ClientToolsSessionCoordinatorTests: XCTestCase {
                     conversation_id: UUID(),
                     response_id: UUID(),
                     tool_call_id: UUID(),
-                    tool_name: "current_date_time",
+                    tool_name: CurrentDateTimeTool.name,
                     arguments: .object([:])
                 ),
                 context: ClientToolsTransportClient.live.executionContext(transport)
@@ -621,7 +621,7 @@ final class ClientToolsSessionCoordinatorTests: XCTestCase {
             conversation_id: UUID(),
             response_id: UUID(),
             tool_call_id: UUID(),
-            tool_name: "current_date_time",
+            tool_name: CurrentDateTimeTool.name,
             arguments: .object([:])
         )
         await coordinator.handleToolExecuteRequest(requestEvent, context: ClientToolsTransportClient.live.executionContext(transport))
@@ -717,7 +717,7 @@ final class ClientToolsSessionCoordinatorTests: XCTestCase {
             conversation_id: UUID(),
             response_id: UUID(),
             tool_call_id: UUID(),
-            tool_name: "current_date_time",
+            tool_name: CurrentDateTimeTool.name,
             arguments: .object([:])
         )
         await coordinator.handleToolExecuteRequest(requestEvent, context: ClientToolsTransportClient.live.executionContext(secondTransport))

@@ -18,7 +18,7 @@ final class LlmResponseEventStreamBuilderTests: XCTestCase {
                         .toolCall(
                             .init(
                                 toolCallID: toolCallID,
-                                toolName: "nearby_places",
+                                toolName: NearbyPlacesTool.name,
                                 phase: .started,
                                 detail: "Resolving"
                             )
@@ -95,7 +95,7 @@ final class LlmResponseEventStreamBuilderTests: XCTestCase {
                         conversationID: conversationID,
                         responseID: responseID,
                         toolCallID: toolCallID,
-                        toolName: "nearby_places",
+                        toolName: NearbyPlacesTool.name,
                         phase: .started,
                         detail: nil,
                         updatedAt: Date(timeIntervalSince1970: 1_234)

@@ -21,7 +21,7 @@ final class ClientToolExecutionBrokerTests: XCTestCase {
                 responseID: responseID,
                 request: ToolExecutionRequest(
                     toolCallID: UUID(),
-                    toolName: "current_date_time",
+                    toolName: CurrentDateTimeTool.name,
                     arguments: .object([:]),
                     executionPolicy: ToolExecutionPolicyDTO(
                         timeout_seconds: 0.02
@@ -64,7 +64,7 @@ final class ClientToolExecutionBrokerTests: XCTestCase {
                 responseID: responseID,
                 request: ToolExecutionRequest(
                     toolCallID: UUID(),
-                    toolName: "current_date_time",
+                    toolName: CurrentDateTimeTool.name,
                     arguments: .object([:]),
                     executionPolicy: ToolExecutionPolicyDTO(
                         timeout_seconds: 0.02
@@ -119,7 +119,7 @@ final class ClientToolExecutionBrokerTests: XCTestCase {
                 responseID: UUID(),
                 request: ToolExecutionRequest(
                     toolCallID: expectedToolCallID,
-                    toolName: "current_date_time",
+                    toolName: CurrentDateTimeTool.name,
                     arguments: .object([:])
                 )
             )
@@ -170,7 +170,7 @@ final class ClientToolExecutionBrokerTests: XCTestCase {
                 responseID: UUID(),
                 request: ToolExecutionRequest(
                     toolCallID: UUID(),
-                    toolName: "current_date_time",
+                    toolName: CurrentDateTimeTool.name,
                     arguments: .object([:])
                 )
             )
@@ -207,7 +207,7 @@ final class ClientToolExecutionBrokerTests: XCTestCase {
                 responseID: UUID(),
                 request: ToolExecutionRequest(
                     toolCallID: UUID(),
-                    toolName: "current_date_time",
+                    toolName: CurrentDateTimeTool.name,
                     arguments: .object([:])
                 )
             )
@@ -283,7 +283,7 @@ final class ClientToolExecutionBrokerTests: XCTestCase {
                 responseID: UUID(),
                 request: ToolExecutionRequest(
                     toolCallID: UUID(),
-                    toolName: "nearby_places",
+                    toolName: NearbyPlacesTool.name,
                     arguments: .object(["query": .string("coffee")])
                 )
             )
@@ -313,7 +313,7 @@ final class ClientToolExecutionBrokerTests: XCTestCase {
                 responseID: UUID(),
                 request: ToolExecutionRequest(
                     toolCallID: UUID(),
-                    toolName: "current_date_time",
+                    toolName: CurrentDateTimeTool.name,
                     arguments: .object([:])
                 )
             )

@@ -50,7 +50,7 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
                         conversationID: conversationID,
                         responseID: responseID,
                         toolCallID: UUID(),
-                        toolName: "nearby_places",
+                        toolName: NearbyPlacesTool.name,
                         phase: .started,
                         detail: "Resolving coordinates",
                         updatedAt: now
@@ -350,7 +350,7 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
                         responseID: responseID,
                         toolCallID: toolCallID,
                         providerToolCallID: "provider-call-1",
-                        toolName: "nearby_places",
+                        toolName: NearbyPlacesTool.name,
                         arguments: .object(["city": .string("Moscow")]),
                         phase: .started,
                         updatedAt: now
@@ -362,7 +362,7 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
                         responseID: responseID,
                         toolCallID: toolCallID,
                         providerToolCallID: "provider-call-1",
-                        toolName: "nearby_places",
+                        toolName: NearbyPlacesTool.name,
                         arguments: .object(["city": .string("Moscow")]),
                         phase: .completed,
                         updatedAt: Date(timeIntervalSince1970: 1)
@@ -396,7 +396,7 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
             [
                 ProviderToolCallPayload(
                     id: "provider-call-1",
-                    toolName: "nearby_places",
+                    toolName: NearbyPlacesTool.name,
                     arguments: .object(["city": .string("Moscow")])
                 )
             ]
@@ -407,7 +407,7 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
             [
                 ToolExecutionResult(
                     toolCallID: toolCallID,
-                    toolName: "nearby_places",
+                    toolName: NearbyPlacesTool.name,
                     output: .object(["temperature": .number(7)])
                 )
             ]
@@ -468,7 +468,7 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
                         responseID: responseID,
                         toolCallID: toolCallID,
                         providerToolCallID: "provider-call-1",
-                        toolName: "nearby_places",
+                        toolName: NearbyPlacesTool.name,
                         arguments: .object(["city": .string("Moscow")]),
                         phase: .started,
                         updatedAt: now
@@ -480,7 +480,7 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
                         responseID: responseID,
                         toolCallID: toolCallID,
                         providerToolCallID: "provider-call-1",
-                        toolName: "nearby_places",
+                        toolName: NearbyPlacesTool.name,
                         arguments: .object(["city": .string("Moscow")]),
                         phase: .failed,
                         detail: "Location services couldn't reach the network. Check your connection and try again.",
@@ -514,7 +514,7 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
             [
                 ProviderToolCallPayload(
                     id: "provider-call-1",
-                    toolName: "nearby_places",
+                    toolName: NearbyPlacesTool.name,
                     arguments: .object(["city": .string("Moscow")])
                 )
             ]
@@ -524,7 +524,7 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
             [
                 ToolExecutionResult(
                     toolCallID: toolCallID,
-                    toolName: "nearby_places",
+                    toolName: NearbyPlacesTool.name,
                     output: .object([
                         "status": .string("error"),
                         "error": .object([
@@ -652,7 +652,7 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
             [
                 ProviderToolCallPayload(
                     id: "provider-call-1",
-                    toolName: "nearby_places",
+                    toolName: NearbyPlacesTool.name,
                     arguments: .object(["city": .string("Moscow")])
                 )
             ]
@@ -681,7 +681,7 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
             toolCallID: toolCallID,
             now: now,
             leadingText: "Checking date and time",
-            toolName: "current_date_time",
+            toolName: CurrentDateTimeTool.name,
             arguments: .object([:]),
             finalText: "2026-03-12 12:10"
         )
@@ -739,7 +739,7 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
             toolCallID: toolCallID,
             now: now,
             leadingText: "",
-            toolName: "current_date_time",
+            toolName: CurrentDateTimeTool.name,
             arguments: .object([:]),
             finalText: "2026-03-12 15:10"
         )
@@ -821,7 +821,7 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
             toolCallID: toolCallID,
             now: now,
             leadingText: "",
-            toolName: "current_date_time",
+            toolName: CurrentDateTimeTool.name,
             arguments: .object([:]),
             finalText: "2026-03-12 15:10"
         )
@@ -916,7 +916,7 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
             toolCallID: toolCallID,
             now: now,
             leadingText: "",
-            toolName: "current_date_time",
+            toolName: CurrentDateTimeTool.name,
             arguments: .object([:]),
             finalText: "unused"
         )
@@ -970,7 +970,7 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
             toolCallID: toolCallID,
             now: now,
             leadingText: "",
-            toolName: "current_date_time",
+            toolName: CurrentDateTimeTool.name,
             arguments: .object([:]),
             finalText: "fallback"
         )
@@ -1339,7 +1339,7 @@ private actor MultiRoundToolLoopTestCapability: ToolLoopContinuingLlmCapability 
             leadingText: "Round1",
             toolCallID: firstToolCallID,
             providerToolCallID: "provider-call-1",
-            toolName: "nearby_places",
+            toolName: NearbyPlacesTool.name,
             arguments: .object(["city": .string("Moscow")])
         )
     }

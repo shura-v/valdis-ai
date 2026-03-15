@@ -18,12 +18,12 @@ final class AnthropicLlmCapabilityTests: XCTestCase {
         let message = try await capability.makeToolResultMessage(
             for: ProviderToolCallPayload(
                 id: "toolu_123",
-                toolName: "nearby_places",
+                toolName: NearbyPlacesTool.name,
                 arguments: .object([:])
             ),
             result: ToolExecutionResult(
                 toolCallID: UUID(),
-                toolName: "nearby_places",
+                toolName: NearbyPlacesTool.name,
                 output: .object(["city": .string("Moscow")])
             )
         )
@@ -90,7 +90,7 @@ final class AnthropicLlmCapabilityTests: XCTestCase {
         XCTAssertEqual(toolCalls, [
             ProviderToolCallPayload(
                 id: "toolu_123",
-                toolName: "nearby_places",
+                toolName: NearbyPlacesTool.name,
                 arguments: .object([
                     "city": .string("Moscow"),
                     "radius": .number(5),
@@ -194,7 +194,7 @@ final class AnthropicLlmCapabilityTests: XCTestCase {
             tools: [
                 ToolDefinitionDTO(
                     id: "nearby_places",
-                    name: "nearby_places",
+                    name: NearbyPlacesTool.name,
                     display_name: "Nearby Places",
                     description: "Finds nearby places using the user's current location.",
                     input_schema: .object([

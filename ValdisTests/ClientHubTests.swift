@@ -5,21 +5,21 @@ final class ClientHubTests: XCTestCase {
     func testMergeToolCatalogPrefersEnabledClientToolByName() {
         let catalog = ClientHub.mergeToolCatalog(
             clientToolsEnabled: true,
-            clientTools: [makeTool(id: "client.nearby_places", name: "nearby_places", enabled: true)],
+            clientTools: [makeTool(id: "client.nearby_places", name: NearbyPlacesTool.name, enabled: true)],
             includeServerLocalTools: true,
-            serverLocalTools: [makeTool(id: "server.nearby_places", name: "nearby_places", enabled: true)]
+            serverLocalTools: [makeTool(id: "server.nearby_places", name: NearbyPlacesTool.name, enabled: true)]
         )
 
-        XCTAssertEqual(catalog, [makeTool(id: "client.nearby_places", name: "nearby_places", enabled: true)])
+        XCTAssertEqual(catalog, [makeTool(id: "client.nearby_places", name: NearbyPlacesTool.name, enabled: true)])
     }
 
     func testMergeToolCatalogSuppressesServerToolWhenClientDisablesSameName() {
         let catalog = ClientHub.mergeToolCatalog(
             clientToolsEnabled: true,
-            clientTools: [makeTool(id: "client.nearby_places", name: "nearby_places", enabled: false)],
+            clientTools: [makeTool(id: "client.nearby_places", name: NearbyPlacesTool.name, enabled: false)],
             includeServerLocalTools: true,
             serverLocalTools: [
-                makeTool(id: "server.nearby_places", name: "nearby_places", enabled: true),
+                makeTool(id: "server.nearby_places", name: NearbyPlacesTool.name, enabled: true),
                 makeTool(id: "server.weather", name: "weather", enabled: true)
             ]
         )
@@ -30,18 +30,18 @@ final class ClientHubTests: XCTestCase {
     func testMergeToolCatalogIgnoresServerLocalToolsWhenUseServerToolsDisabled() {
         let catalog = ClientHub.mergeToolCatalog(
             clientToolsEnabled: true,
-            clientTools: [makeTool(id: "client.nearby_places", name: "nearby_places", enabled: true)],
+            clientTools: [makeTool(id: "client.nearby_places", name: NearbyPlacesTool.name, enabled: true)],
             includeServerLocalTools: false,
             serverLocalTools: [makeTool(id: "server.weather", name: "weather", enabled: true)]
         )
 
-        XCTAssertEqual(catalog, [makeTool(id: "client.nearby_places", name: "nearby_places", enabled: true)])
+        XCTAssertEqual(catalog, [makeTool(id: "client.nearby_places", name: NearbyPlacesTool.name, enabled: true)])
     }
 
     func testMergeToolCatalogAppendsMcpToolsAfterClientAndServerTools() {
         let catalog = ClientHub.mergeToolCatalog(
             clientToolsEnabled: true,
-            clientTools: [makeTool(id: "client.nearby_places", name: "nearby_places", enabled: true)],
+            clientTools: [makeTool(id: "client.nearby_places", name: NearbyPlacesTool.name, enabled: true)],
             includeServerLocalTools: true,
             serverLocalTools: [
                 makeTool(id: "server.weather", name: "weather", enabled: true)
@@ -55,7 +55,7 @@ final class ClientHubTests: XCTestCase {
         XCTAssertEqual(
             catalog,
             [
-                makeTool(id: "client.nearby_places", name: "nearby_places", enabled: true),
+                makeTool(id: "client.nearby_places", name: NearbyPlacesTool.name, enabled: true),
                 makeTool(id: "server.weather", name: "weather", enabled: true),
                 makeTool(id: "mcp.calendar", name: "calendar", enabled: true)
             ]
@@ -65,7 +65,7 @@ final class ClientHubTests: XCTestCase {
     func testMergeToolCatalogReturnsEmptyWhenToolsDisabled() {
         let catalog = ClientHub.mergeToolCatalog(
             clientToolsEnabled: false,
-            clientTools: [makeTool(id: "client.nearby_places", name: "nearby_places", enabled: true)],
+            clientTools: [makeTool(id: "client.nearby_places", name: NearbyPlacesTool.name, enabled: true)],
             includeServerLocalTools: true,
             serverLocalTools: [makeTool(id: "server.weather", name: "weather", enabled: true)]
         )

@@ -5,7 +5,7 @@ final class ToolExecutionRuntimeSupportTests: XCTestCase {
     func testExecuteWithTimeoutThrowsCancellationBeforeStartingOperation() async {
         let request = ToolExecutionRequest(
             toolCallID: UUID(),
-            toolName: "nearby_places",
+            toolName: NearbyPlacesTool.name,
             arguments: .object([:]),
             executionPolicy: ToolExecutionPolicyDTO(
                 timeout_seconds: 15
