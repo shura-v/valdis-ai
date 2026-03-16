@@ -1,3 +1,8 @@
+## 2026-03-16 15:40 – Keep device-only tools off server-backed realtime host execution
+- Added `is_device_only` to the realtime tool-definition contract with backward-compatible codec handling and marked `current_date_time` plus `nearby_places` as device-only in the shared client-tool metadata.
+- Filtered device-only server-local tools out of all realtime/server-backed inference runtime catalogs while leaving the local flow unchanged, so host execution no longer overrides the requesting device context for date/time and location tools.
+- Added focused regression coverage for realtime filtering, continued non-device server-tool merge behavior, local-flow preservation, and `ToolDefinitionDTO.is_device_only` codec round-tripping.
+
 ## 2026-03-16 14:45 – Narrow iOS App Store provider surface
 - Hid cloud API-key LLM providers from the iOS setup flow while keeping LM Studio visible, stopped seeding those cloud providers on iOS, and treated hidden providers as unavailable when listing models.
 - Updated the App Store review notes/description to emphasize Apple Foundation Models and Mac-hosted flows instead of direct cloud-provider setup on iOS.
