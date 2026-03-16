@@ -4,6 +4,9 @@ import OpenAI
 
 extension OpenAICompatibleLlmCapability {
     func listModels(for kind: String) async throws -> [LlmModel] {
+        guard snapshot.isVisibleInCapabilitySetup else {
+            throw AppError.llmCapabilityUnavailable("This provider isn't available in this app.")
+        }
         if kind == "lmstudio" {
             return try await performLMStudioListModels()
         }

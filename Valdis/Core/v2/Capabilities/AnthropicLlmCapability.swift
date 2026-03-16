@@ -191,6 +191,9 @@ private extension AnthropicLlmCapability {
 
     func performListModels(_ request: LlmModelListRequest) async throws -> [LlmModel] {
         try Task.checkCancellation()
+        guard snapshot.isVisibleInCapabilitySetup else {
+            throw AppError.llmCapabilityUnavailable("This provider isn't available in this app.")
+        }
 
         let logger = logger
         let snapshot = snapshot
