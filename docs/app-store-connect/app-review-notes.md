@@ -2,6 +2,12 @@ Valdis is a fully native Swift app for macOS and iOS, built from scratch specifi
 
 Valdis is a local-first AI chat + voice companion that keeps one conversation across Mac and iPhone/iPad: your Mac can host inference (local Ollama/LM Studio) and sync to iPhone/iPad via a built-in local Vapor server (REST + WebSocket) over LAN/VPN/Tailscale, with an optional on-device mode via Apple Foundation Models for offline replies on supported devices.
 
+Quick verification (single device)
+1) Enable Apple Intelligence (Settings) on a supported device.
+2) Open Valdis → select Apple Foundation Models (on-device).
+3) Send a message → confirm reply works offline (no network required).
+4) Optional: Walk & Talk → tap mic → confirm on-device transcription + spoken reply.
+
 Native implementation (key points)
 - UI: 100% SwiftUI (no HTML/JS UI, no WKWebView shell).
 - Chat rendering: MarkdownUI (native), not a web renderer.
@@ -9,12 +15,6 @@ Native implementation (key points)
 - Voice: on-device speech-to-text via WhisperKit (audio processed locally).
 - macOS local backend: Swift + Vapor (local REST + WebSocket server for iPhone/iPad connectivity, inference requests, and real-time sync).
 - Networking: native Apple APIs + OpenAI-compatible HTTP for selected providers (e.g. local Ollama / LM Studio). Cross-device connectivity uses Vapor (REST + WebSocket).
-
-Quick verification (single device)
-1) Enable Apple Intelligence (Settings) on a supported device.
-2) Open Valdis → select Apple Foundation Models (on-device).
-3) Send a message → confirm reply works offline (no network required).
-4) Optional: Walk & Talk → tap mic → confirm on-device transcription + spoken reply.
 
 How to verify this is native (reviewer checklist)
 - No WebView UI; the app is SwiftUI.
@@ -28,4 +28,3 @@ Cross-device (optional)
 
 Privacy
 - No analytics or crash reporting.
-- Cloud providers are BYO key and used only if explicitly selected.

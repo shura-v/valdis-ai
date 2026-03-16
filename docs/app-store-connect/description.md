@@ -31,11 +31,6 @@ Run bigger models on your Mac and talk to them from your iPhone:
 - Vision models are supported (so you can send images) when the selected provider/model supports it
 - Your iPhone can use your Mac for inference while you’re out
 
-CLOUD (BRING YOUR OWN KEY)
-
-Use cloud providers with your own API key when you want to.
-Supports OpenAI, xAI (Grok), OpenRouter, DeepSeek, and Anthropic (Claude) — including multimodal models that can take images. 
-
 REAL-TIME iPHONE ↔ MAC SYNC
 
 Keep your conversation in sync between iPhone and Mac when your iPhone is using your Mac as the provider:

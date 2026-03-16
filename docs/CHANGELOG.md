@@ -1,3 +1,8 @@
+## 2026-03-16 14:45 – Narrow iOS App Store provider surface
+- Hid cloud API-key LLM providers from the iOS setup flow while keeping LM Studio visible, stopped seeding those cloud providers on iOS, and treated hidden providers as unavailable when listing models.
+- Updated the App Store review notes/description to emphasize Apple Foundation Models and Mac-hosted flows instead of direct cloud-provider setup on iOS.
+- Added a follow-up task plan for `device-only` tools in realtime so host-only routing does not override request-device context for date/time and location tools.
+
 ## 2026-03-15 13:22 – Remove LLM capability app-error mapper from runtime flow
 - Moved capability/provider ingestion onto direct `AppError` flow by teaching domain-specific capability errors to convert themselves at the boundary, so Apple Foundation, OpenAI-compatible, Anthropic, Ollama, and inference tool-loop paths no longer route through `LlmCapabilityAppErrorMapper`.
 - Deleted `LlmCapabilityAppErrorMapper` entirely after switching provider/runtime code to build `RealtimeErrorPayload` from an already-formed `AppError`, keeping transport serialization separate from capability-specific error semantics.

@@ -179,6 +179,22 @@ struct ProviderSnapshot: Identifiable, Equatable, Sendable {
         }
     }
 
+    var isVisibleInCapabilitySetup: Bool {
+        #if os(iOS)
+            guard capability == .llm else { return true }
+            switch kind {
+            case .anthropic:
+                return false
+            case .openAICompatible:
+                return params.openAICompatibleKind?.lowercased() == "lmstudio"
+            case .serverBacked, .ollama, .apple, .whisper:
+                return true
+            }
+        #else
+            return true
+        #endif
+    }
+
     init(
         id: UUID,
         capability: Capability,
