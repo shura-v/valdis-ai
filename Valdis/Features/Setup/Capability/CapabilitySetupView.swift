@@ -23,23 +23,28 @@ struct CapabilitySetupView: View {
 
     var body: some View {
         let capabilityEntry = capabilityStore.withState { $0.entry(for: store.capability) }
+        let availableProviders = capabilityEntry.providers.filter(\.isVisibleInCapabilitySetup)
         let sessionState = activeSessionState()
-        let providerConfigured = store.withState { $0.isProviderConfigured(sessionState: sessionState) }
+        let selectedProvider = availableProviders.first { $0.id == store.selectedProviderId }
+        let visibleProviderKind = selectedProvider?.kind
+        let providerConfigured = selectedProvider == nil
+            ? false
+            : store.withState { $0.isProviderConfigured(sessionState: sessionState) }
         let sharedLanguage = appSettingsStore.withState { $0.languageCode }
 
-        return SetupContainerView(title: title(for: store.capability, providerKind: store.providerKind)) {
+        return SetupContainerView(title: title(for: store.capability, providerKind: visibleProviderKind)) {
             Form {
                 if store.capability == .llm {
                     languageSelection
                 }
 
                 Section {
-                    providerSelectionSection(providerSnapshots: capabilityEntry.providers)
+                    providerSelectionSection(providerSnapshots: availableProviders)
                 }
 
-                if store.providerKind == .serverBacked {
+                if let selectedProvider, selectedProvider.kind == .serverBacked {
                     serverBackedSetupSections(sessionState: sessionState)
-                } else {
+                } else if selectedProvider != nil {
                     Section(header: Text("Configuration")) {
                         providerSetupSection(sessionState: sessionState)
                     }
@@ -55,12 +60,12 @@ struct CapabilitySetupView: View {
                 }
 
                 #if os(iOS)
-                    if shouldShowFooter(for: store.capability, providerKind: store.providerKind) {
+                    if shouldShowFooter(for: store.capability, providerKind: visibleProviderKind) {
                         Section(
                             footer: footer(
                                 for: store.capability,
-                                providerKind: store.providerKind,
-                                provider: capabilityEntry.provider
+                                providerKind: visibleProviderKind,
+                                provider: selectedProvider
                             )
                         ) {
                             EmptyView()
@@ -73,8 +78,8 @@ struct CapabilitySetupView: View {
             #if os(macOS)
                 footer(
                     for: store.capability,
-                    providerKind: store.providerKind,
-                    provider: capabilityEntry.provider
+                    providerKind: visibleProviderKind,
+                    provider: selectedProvider
                 )
             #endif
         }

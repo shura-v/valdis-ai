@@ -76,24 +76,28 @@ actor SelectionBootstrapper {
             }
         }
 
-        if hasOpenAISeed == false {
-            await createOpenAISeed(storage: storage)
-        }
-        if hasOpenRouterSeed == false {
-            await createOpenRouterSeed(storage: storage)
-        }
-        if hasDeepSeekSeed == false {
-            await createDeepSeekSeed(storage: storage)
-        }
-        if hasGrokSeed == false {
-            await createGrokSeed(storage: storage)
-        }
+        #if os(macOS)
+            if hasOpenAISeed == false {
+                await createOpenAISeed(storage: storage)
+            }
+            if hasOpenRouterSeed == false {
+                await createOpenRouterSeed(storage: storage)
+            }
+            if hasDeepSeekSeed == false {
+                await createDeepSeekSeed(storage: storage)
+            }
+            if hasGrokSeed == false {
+                await createGrokSeed(storage: storage)
+            }
+        #endif
         if hasLMStudioSeed == false {
             await createLMStudioSeed(storage: storage)
         }
-        if hasAnthropicSeed == false {
-            await createAnthropicSeed(storage: storage)
-        }
+        #if os(macOS)
+            if hasAnthropicSeed == false {
+                await createAnthropicSeed(storage: storage)
+            }
+        #endif
 
         for instanceId in appleInstanceIds {
             await ensureLlmDefaults(for: instanceId)

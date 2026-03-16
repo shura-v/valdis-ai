@@ -76,7 +76,7 @@ struct AboutView: View {
                 .fixedSize(horizontal: false, vertical: true)
 
                 Button("Open website") {
-                    openURL(AppEnvironment.shared.siteURL.appendingPathComponent("faq"))
+                    openURL(AppEnvironment.shared.siteURL)
                 }
             }
 
