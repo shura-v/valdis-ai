@@ -33,31 +33,31 @@
 
 ### Phase 1 — Contract
 
-- [ ] Добавить в `ToolDefinitionDTO` поле `is_device_only: Bool`.
-- [ ] Сделать decode/encode backward-compatible:
+- [x] Добавить в `ToolDefinitionDTO` поле `is_device_only: Bool`.
+- [x] Сделать decode/encode backward-compatible:
   - старые payload без поля должны читаться как `false`;
   - wire-format не должен ломать существующий realtime codec.
-- [ ] Прокинуть это поле в `ClientTool.definition(...)`.
+- [x] Прокинуть это поле в `ClientTool.definition(...)`.
 
 ### Phase 2 — Mark device-only tools
 
-- [ ] Зафиксировать источник истины для `device-only` metadata без лишнего дублирования.
-- [ ] Пометить `current_date_time` как `device-only`.
-- [ ] Пометить `nearby_places` как `device-only`.
-- [ ] Остальные tools оставить `false` по умолчанию.
+- [x] Зафиксировать источник истины для `device-only` metadata без лишнего дублирования.
+- [x] Пометить `current_date_time` как `device-only`.
+- [x] Пометить `nearby_places` как `device-only`.
+- [x] Остальные tools оставить `false` по умолчанию.
 
 ### Phase 3 — Realtime routing rule
 
-- [ ] В server-backed realtime path не добавлять server local tools с `is_device_only == true`.
-- [ ] Правило должно применяться только к realtime/server-backed merge path.
-- [ ] Локальный flow не должен менять каталог tools и execution behavior.
+- [x] В server-backed realtime path не добавлять server local tools с `is_device_only == true`.
+- [x] Правило должно применяться ко всем realtime/server-backed inference requests при формировании runtime catalog; локальный flow не трогаем.
+- [x] Локальный flow не должен менять каталог tools и execution behavior.
 
 ### Phase 4 — Verification
 
-- [ ] Regression test: `device-only` tool не подмешивается host runtime в realtime flow.
-- [ ] Regression test: non-device-only server tool продолжает подмешиваться при `Use Server tools`.
-- [ ] Regression test: local flow по-прежнему видит и исполняет `device-only` tools локально.
-- [ ] Проверить codec coverage для `ToolDefinitionDTO.is_device_only`.
+- [x] Regression test: `device-only` tool не подмешивается host runtime в realtime flow.
+- [x] Regression test: non-device-only server tool продолжает подмешиваться при `Use Server tools`.
+- [x] Regression test: local flow по-прежнему видит и исполняет `device-only` tools локально.
+- [x] Проверить codec coverage для `ToolDefinitionDTO.is_device_only`.
 
 ## Acceptance
 

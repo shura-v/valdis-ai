@@ -150,6 +150,7 @@ struct ToolDefinitionDTO: Codable, Equatable, Sendable {
     let description: String
     let input_schema: JSONValue
     let enabled: Bool
+    let is_device_only: Bool
     let execution_policy: ToolExecutionPolicyDTO
     let system_instruction: String?
 
@@ -160,6 +161,7 @@ struct ToolDefinitionDTO: Codable, Equatable, Sendable {
         case description
         case input_schema
         case enabled
+        case is_device_only
         case execution_policy
         case system_instruction
     }
@@ -171,6 +173,7 @@ struct ToolDefinitionDTO: Codable, Equatable, Sendable {
         description: String,
         input_schema: JSONValue,
         enabled: Bool,
+        is_device_only: Bool = false,
         execution_policy: ToolExecutionPolicyDTO = .init(),
         system_instruction: String? = nil
     ) {
@@ -180,6 +183,7 @@ struct ToolDefinitionDTO: Codable, Equatable, Sendable {
         self.description = description
         self.input_schema = input_schema
         self.enabled = enabled
+        self.is_device_only = is_device_only
         self.execution_policy = execution_policy
         self.system_instruction = system_instruction
     }
@@ -192,6 +196,7 @@ struct ToolDefinitionDTO: Codable, Equatable, Sendable {
         description = try container.decode(String.self, forKey: .description)
         input_schema = try container.decode(JSONValue.self, forKey: .input_schema)
         enabled = try container.decode(Bool.self, forKey: .enabled)
+        is_device_only = try container.decodeIfPresent(Bool.self, forKey: .is_device_only) ?? false
         execution_policy = try container.decodeIfPresent(ToolExecutionPolicyDTO.self, forKey: .execution_policy) ?? .init()
         system_instruction = try container.decodeIfPresent(String.self, forKey: .system_instruction)
     }
@@ -204,6 +209,7 @@ struct ToolDefinitionDTO: Codable, Equatable, Sendable {
         try container.encode(description, forKey: .description)
         try container.encode(input_schema, forKey: .input_schema)
         try container.encode(enabled, forKey: .enabled)
+        try container.encode(is_device_only, forKey: .is_device_only)
         try container.encode(execution_policy, forKey: .execution_policy)
         try container.encodeIfPresent(system_instruction, forKey: .system_instruction)
     }
