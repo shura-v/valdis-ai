@@ -1,3 +1,8 @@
+## 2026-03-17 01:51 – Replace inference session errors with explicit AppError semantics
+- Removed `InferenceSessionsError` from runtime flow and replaced it with explicit `AppError` session semantics split across local provider runtime, server-backed realtime session availability, and hard provider-mismatch failures.
+- Centralized recoverable session classification in `AppErrorCode` so chat resume, inference lease handling, and server-backed observation no longer drift on which disconnect/handshake/TLS failures should quietly retry.
+- Expanded `docs/tasks/app-error.md` into the active migration plan and documented the failure modes from this iteration, including the rule to avoid generic error mappers that guess semantics from partial session context.
+
 ## 2026-03-16 14:45 – Narrow iOS App Store provider surface
 - Hid cloud API-key LLM providers from the iOS setup flow while keeping LM Studio visible, stopped seeding those cloud providers on iOS, and treated hidden providers as unavailable when listing models.
 - Updated the App Store review notes/description to emphasize Apple Foundation Models and Mac-hosted flows instead of direct cloud-provider setup on iOS.

@@ -450,6 +450,77 @@ final class ChatConversationFeatureEditTests: XCTestCase {
         XCTAssertNil(store.state.editingMessage)
     }
 
+    func testLocalEditSessionUnavailableUsesAppErrorMessage() async {
+        let conversationID = UUID()
+        let messageID = UUID()
+        let provider = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .ollama,
+            label: "Local",
+            baseURL: "http://localhost"
+        )
+        let selection = RoleSelectionSnapshot<LLMParams>(
+            instanceId: provider.id,
+            resourceID: "model",
+            params: nil,
+            updatedAt: Date()
+        )
+        let selectionClient = ChatSelectionClient(
+            llmSelection: { selection },
+            llmProvider: { provider },
+            llmContext: { LlmSelectionContext(selection: selection, provider: provider) }
+        )
+        let sessionState = SessionState(
+            capability: .llm,
+            provider: provider,
+            phase: .connected,
+            failure: nil
+        )
+        let localFacet = LocalMessageFacetClient(
+            ingest: { _ in },
+            startResponse: { _ in throw AppError.inferenceSessionUnavailable(sessionState, capability: .llm) },
+            submit: { _ in },
+            edit: { _ in },
+            cancelActiveInference: { _ in },
+            regenerateTitle: { _, _ in .started }
+        )
+
+        let store = TestStore(
+            initialState: ChatConversationFeature.State(
+                activeConversationId: conversationID,
+                sessionState: sessionState,
+                editingMessage: .init(conversationId: conversationID, messageId: messageID)
+            )
+        ) {
+            ChatConversationFeature()
+        } withDependencies: {
+            $0.chatSelection = selectionClient
+            $0.serverBackedMessageFacet = .testValue
+            $0.localMessageFacet = localFacet
+            $0.chatSettings = .testValue
+            $0.capabilitySessions = .noop
+            $0.promptTemplates = .testValue
+            $0.tokenCounter = .testValue
+        }
+
+        await store.send(.submitEdit(text: "Edited locally", attachmentIDs: [])) {
+            $0.presentedError = nil
+            $0.editSubmissionPhase = .validating
+        }
+
+        await store.receive(._editValidated(text: "Edited locally", attachmentIDs: [])) {
+            $0.editingMessage = nil
+            $0.editSubmissionPhase = .requestInFlight
+        }
+
+        let expected = AppError.inferenceSessionUnavailable(sessionState, capability: .llm).userFacingMessage
+        await store.receive(._editRequestFailed(expected)) {
+            $0.editSubmissionPhase = .idle
+            $0.presentedError = expected
+        }
+    }
+
     func testBeginEditIgnoredWhileEditRequestInFlight() async {
         let conversationID = UUID()
         let activeMessageID = UUID()

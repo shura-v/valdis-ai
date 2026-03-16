@@ -18,11 +18,14 @@ func sendMetadata(
 }
 
 func errorMessage(_ payload: RealtimeErrorPayload) -> String {
-    let headline = payload.displayMessage
-    if headline.hasSuffix(".") {
-        return headline
+    let message = payload.message.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard message.isEmpty == false else {
+        return "Unexpected error."
     }
-    return "\(headline)."
+    if message.hasSuffix(".") {
+        return message
+    }
+    return "\(message)."
 }
 
 func sessionFailureDisplayMessage(

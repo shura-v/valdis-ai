@@ -1988,8 +1988,14 @@ private actor MultiRoundToolLoopInferenceSessions {
                 let state = await actor.sessionStateValue()
                 try await body(session, state)
             },
-            runInferenceEvents: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
-            resumeInferenceEvents: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
+            runInferenceEvents: { _ in
+                let state = await actor.sessionStateValue()
+                throw AppError.inferenceSessionUnavailable(state, capability: .llm)
+            },
+            resumeInferenceEvents: { _ in
+                let state = await actor.sessionStateValue()
+                throw AppError.inferenceSessionUnavailable(state, capability: .llm)
+            },
             cancelInference: { _ in }
         )
     }
@@ -2032,8 +2038,8 @@ private actor ToolLoopInferenceSessions {
                 let state = await actor.sessionStateValue()
                 try await body(session, state)
             },
-            runInferenceEvents: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
-            resumeInferenceEvents: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
+            runInferenceEvents: { _ in throw AppError.inferenceSessionUnavailable(nil, capability: .llm) },
+            resumeInferenceEvents: { _ in throw AppError.inferenceSessionUnavailable(nil, capability: .llm) },
             cancelInference: { _ in }
         )
     }
@@ -2122,8 +2128,8 @@ private actor EventStreamInferenceSessions {
                 let state = await actor.sessionStateValue()
                 try await body(session, state)
             },
-            runInferenceEvents: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
-            resumeInferenceEvents: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
+            runInferenceEvents: { _ in throw AppError.inferenceSessionUnavailable(nil, capability: .llm) },
+            resumeInferenceEvents: { _ in throw AppError.inferenceSessionUnavailable(nil, capability: .llm) },
             cancelInference: { _ in }
         )
     }
@@ -2171,8 +2177,8 @@ private actor CancellableInferenceSessions {
                 let state = await actor.sessionStateValue()
                 try await body(session, state)
             },
-            runInferenceEvents: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
-            resumeInferenceEvents: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
+            runInferenceEvents: { _ in throw AppError.inferenceSessionUnavailable(nil, capability: .llm) },
+            resumeInferenceEvents: { _ in throw AppError.inferenceSessionUnavailable(nil, capability: .llm) },
             cancelInference: { _ in }
         )
     }
