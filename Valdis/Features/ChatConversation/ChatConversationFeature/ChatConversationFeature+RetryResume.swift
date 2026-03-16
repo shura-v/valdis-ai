@@ -208,34 +208,23 @@ extension ChatConversationFeature {
                 )
 
                 try await serverBackedMessageFacet.resumeResponse(resumeRequest)
-            } catch let error as InferenceSessionsError {
-                switch error {
-                case .sessionUnavailable, .sessionNotConnected:
+            } catch {
+                let appError = AppError.from(error)
+                if appError.isRecoverableForLease {
                     resumeLogger.debug(
                         "history_resume_skipped_session_unavailable",
                         metadata: ["conversation_id": .string(conversationId.uuidString.lowercased())]
                     )
                     return
-                default:
-                    resumeLogger.error(
-                        "history_resume_submit_failed",
-                        metadata: [
-                            "conversation_id": .string(conversationId.uuidString.lowercased()),
-                            "error": .string(String(describing: error))
-                        ]
-                    )
-                    let payload = RealtimeErrorPayload(message: userFacingErrorMessage(error))
-                    await send(.sessionEvent(.error(payload)))
                 }
-            } catch {
                 resumeLogger.error(
                     "history_resume_submit_failed",
                     metadata: [
                         "conversation_id": .string(conversationId.uuidString.lowercased()),
-                        "error": .string(String(describing: error))
+                        "error": .string(String(describing: appError))
                     ]
                 )
-                let payload = RealtimeErrorPayload(message: userFacingErrorMessage(error))
+                let payload = RealtimeErrorPayload(message: appError.userFacingMessage)
                 await send(.sessionEvent(.error(payload)))
             }
         }

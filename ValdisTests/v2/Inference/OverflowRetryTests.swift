@@ -256,12 +256,12 @@ final class OverflowRetryTests: XCTestCase {
             observeStream: { _, _ in AsyncStream { $0.finish() } },
             withSession: { capabilityValue, body in
                 guard capabilityValue == .llm else {
-                    throw InferenceSessionsError.unsupportedCapability(capabilityValue)
+                    throw AppError.inferenceUnsupportedCapability(capabilityValue)
                 }
                 try await body(llmSession, sessionState)
             },
-            runInferenceEvents: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
-            resumeInferenceEvents: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
+            runInferenceEvents: { _ in throw AppError.inferenceSessionUnavailable(sessionState, capability: .llm) },
+            resumeInferenceEvents: { _ in throw AppError.inferenceSessionUnavailable(sessionState, capability: .llm) },
             cancelInference: { _ in }
         )
 
@@ -407,8 +407,8 @@ final class OverflowRetryTests: XCTestCase {
                 )
                 try await body(session, state)
             },
-            runInferenceEvents: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
-            resumeInferenceEvents: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
+            runInferenceEvents: { _ in throw AppError.inferenceSessionUnavailable(nil, capability: .llm) },
+            resumeInferenceEvents: { _ in throw AppError.inferenceSessionUnavailable(nil, capability: .llm) },
             cancelInference: { _ in }
         )
 
@@ -589,8 +589,8 @@ final class OverflowRetryTests: XCTestCase {
                 )
                 return try await body(session, state)
             },
-            runInferenceEvents: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
-            resumeInferenceEvents: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
+            runInferenceEvents: { _ in throw AppError.inferenceSessionUnavailable(nil, capability: .llm) },
+            resumeInferenceEvents: { _ in throw AppError.inferenceSessionUnavailable(nil, capability: .llm) },
             cancelInference: { _ in }
         )
 
@@ -796,8 +796,8 @@ final class OverflowRetryTests: XCTestCase {
                 )
                 return try await body(session, state)
             },
-            runInferenceEvents: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
-            resumeInferenceEvents: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
+            runInferenceEvents: { _ in throw AppError.inferenceSessionUnavailable(nil, capability: .llm) },
+            resumeInferenceEvents: { _ in throw AppError.inferenceSessionUnavailable(nil, capability: .llm) },
             cancelInference: { _ in }
         )
 
@@ -936,8 +936,8 @@ final class OverflowRetryTests: XCTestCase {
                 )
                 return try await body(session, state)
             },
-            runInferenceEvents: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
-            resumeInferenceEvents: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
+            runInferenceEvents: { _ in throw AppError.inferenceSessionUnavailable(nil, capability: .llm) },
+            resumeInferenceEvents: { _ in throw AppError.inferenceSessionUnavailable(nil, capability: .llm) },
             cancelInference: { _ in }
         )
 
@@ -1080,8 +1080,8 @@ final class OverflowRetryTests: XCTestCase {
                 )
                 return try await body(session, state)
             },
-            runInferenceEvents: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
-            resumeInferenceEvents: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
+            runInferenceEvents: { _ in throw AppError.inferenceSessionUnavailable(nil, capability: .llm) },
+            resumeInferenceEvents: { _ in throw AppError.inferenceSessionUnavailable(nil, capability: .llm) },
             cancelInference: { _ in }
         )
 
@@ -1199,8 +1199,8 @@ final class OverflowRetryTests: XCTestCase {
                 )
                 return try await body(session, state)
             },
-            runInferenceEvents: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
-            resumeInferenceEvents: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
+            runInferenceEvents: { _ in throw AppError.inferenceSessionUnavailable(nil, capability: .llm) },
+            resumeInferenceEvents: { _ in throw AppError.inferenceSessionUnavailable(nil, capability: .llm) },
             cancelInference: { _ in }
         )
 

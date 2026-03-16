@@ -25,6 +25,8 @@ enum AppErrorCode: Equatable, Sendable {
 
     enum Realtime: String, Sendable {
         case socketNotConnected
+        case sessionUnavailable = "session_unavailable"
+        case sessionProviderMismatch = "session_provider_mismatch"
         case handshakeBadResponse
         case connectionRefused
         case unsupportedEvent
@@ -59,6 +61,8 @@ enum AppErrorCode: Equatable, Sendable {
     enum Provider: String, Sendable {
         case unavailable
         case capabilityUnavailable = "capability_unavailable"
+        case sessionUnavailable = "session_unavailable"
+        case sessionNotConnected = "session_not_connected"
         case misconfigured
         case apiKeyMissing = "api_key_missing"
         case invalidBaseURL = "invalid_base_url"
@@ -165,6 +169,10 @@ extension AppErrorCode {
             return "Location services couldn't reach the network."
         case .realtime(.socketNotConnected):
             return "Can't connect to the server."
+        case .realtime(.sessionUnavailable):
+            return "Server session is unavailable."
+        case .realtime(.sessionProviderMismatch):
+            return "The active server session changed."
         case .realtime(.handshakeBadResponse):
             return "Received an invalid response."
         case .realtime(.connectionRefused):
@@ -181,6 +189,10 @@ extension AppErrorCode {
             return "No provider is selected."
         case .provider(.capabilityUnavailable):
             return "This runtime is unavailable."
+        case .provider(.sessionUnavailable):
+            return "Inference runtime is unavailable."
+        case .provider(.sessionNotConnected):
+            return "Inference runtime is not connected."
         case .auth(.unauthorized):
             return "You're not authorized."
         case .inference(.cancelled):
@@ -274,6 +286,8 @@ extension AppErrorCode {
                 return "Update the Mac app and client app to the latest version, then try again."
             case .realtime(.invalidEnvelope), .realtime(.invalidPayload):
                 return "Update the Mac app and client app to the latest version, then try again."
+            case .realtime(.sessionProviderMismatch):
+                return "Try the request again."
             default:
                 return "Make sure your Mac is online, Valdis is running, and your server password matches, then retry."
             }
@@ -317,6 +331,10 @@ extension AppErrorCode {
                 return "Choose a provider and try again."
             case .provider(.capabilityUnavailable):
                 return "Check that the selected runtime is supported and available, then try again."
+            case .provider(.sessionUnavailable):
+                return "Check your settings and try again."
+            case .provider(.sessionNotConnected):
+                return "Wait for the runtime to connect, then try again."
             case .provider(.apiKeyMissing):
                 return "Add your API key and try again."
             case .provider(.invalidBaseURL):
@@ -352,6 +370,24 @@ extension AppErrorCode {
             return "Check file access and try again."
         case .unknown:
             return nil
+        }
+    }
+
+    var isRecoverableSessionIssue: Bool {
+        switch self {
+        case .realtime(.socketNotConnected),
+             .realtime(.sessionUnavailable),
+             .realtime(.connectionRefused),
+             .realtime(.handshakeBadResponse),
+             .network(.unreachable),
+             .network(.connectionLost),
+             .network(.timedOut),
+             .network(.tlsFailure),
+             .provider(.sessionUnavailable),
+             .provider(.sessionNotConnected):
+            return true
+        default:
+            return false
         }
     }
 }

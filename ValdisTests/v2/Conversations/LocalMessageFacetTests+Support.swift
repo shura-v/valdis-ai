@@ -87,20 +87,25 @@ func makeTestLlmSession(for state: SessionState) -> LlmSession {
 actor ReconnectLeaseSource {
     private var states: [SessionState]
     private var failuresRemaining: Int
+    private let fallbackState: SessionState
 
     init(states: [SessionState], failures: Int) {
         self.states = states
         self.failuresRemaining = failures
+        self.fallbackState = states.first ?? makeSessionState(
+            provider: makeProviderSnapshot(),
+            phase: .connecting
+        )
     }
 
     func nextSession() throws -> (LlmSession, SessionState) {
         if failuresRemaining > 0 {
             failuresRemaining -= 1
-            throw InferenceSessionsError.sessionUnavailable(.llm)
+            throw AppError.inferenceSessionUnavailable(fallbackState, capability: .llm)
         }
 
         guard states.isEmpty == false else {
-            throw InferenceSessionsError.sessionUnavailable(.llm)
+            throw AppError.inferenceSessionUnavailable(fallbackState, capability: .llm)
         }
 
         let state = states.removeFirst()

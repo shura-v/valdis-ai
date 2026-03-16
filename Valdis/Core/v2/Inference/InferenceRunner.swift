@@ -596,14 +596,9 @@ extension InferenceRunner {
     }
 }
 
-extension InferenceSessionsError {
+extension AppError {
     var isRecoverableForLease: Bool {
-        switch self {
-        case .sessionUnavailable, .sessionNotConnected:
-            return true
-        default:
-            return false
-        }
+        code.isRecoverableSessionIssue
     }
 }
 

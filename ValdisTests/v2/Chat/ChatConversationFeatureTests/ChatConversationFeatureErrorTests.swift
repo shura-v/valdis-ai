@@ -225,6 +225,33 @@ final class ChatConversationFeatureErrorTests: XCTestCase {
         }
     }
 
+    func testSessionErrorKeepsFullUntypedProviderMessage() async {
+        let conversationID = UUID()
+        let payload = RealtimeErrorPayload(
+            message: "Provider error. Your llama is chewing grass — check your provider settings and try again."
+        )
+
+        let store = TestStore(
+            initialState: ChatConversationFeature.State(
+                activeConversationId: conversationID,
+                isSessionConnected: true,
+                connectionState: .connected
+            )
+        ) {
+            ChatConversationFeature()
+        }
+
+        await store.send(ChatConversationFeature.Action.sessionEvent(.error(payload))) {
+            $0.isSessionConnected = false
+            $0.hasRequestedPrimarySync = false
+            $0.shouldCreateServerResponseAfterHistorySync = false
+            $0.presentedError = "Provider error. Your llama is chewing grass — check your provider settings and try again."
+            $0.presentedAppError = nil
+            $0.isFlushInFlight = false
+            $0.connectionState = .failed
+        }
+    }
+
     func testResponseFailedParsesTypedAppErrorFromPayload() async {
         let conversationID = UUID()
         let responseID = UUID()

@@ -387,7 +387,7 @@ extension ChatConversationFeature {
                                 await send(
                                     ._conversationCreationFailed(
                                         createdConversationID,
-                                        String(describing: error)
+                                        userFacingErrorMessage(error)
                                     )
                                 )
                             }
@@ -589,7 +589,7 @@ extension ChatConversationFeature {
                         )
                         try await serverBackedMessageFacet.edit(request)
                     } catch {
-                        await send(._editRequestFailed(String(describing: error)))
+                        await send(._editRequestFailed(userFacingErrorMessage(error)))
                         return
                     }
                     await send(._editRequestSucceeded)
@@ -606,7 +606,7 @@ extension ChatConversationFeature {
                     )
                     try await localMessageFacet.edit(editRequest)
                 } catch {
-                    await send(._editRequestFailed(String(describing: error)))
+                    await send(._editRequestFailed(userFacingErrorMessage(error)))
                     return
                 }
 
@@ -660,7 +660,7 @@ extension ChatConversationFeature {
                             ]
                         )
                     )
-                    await send(._editRequestFailed(String(describing: error)))
+                    await send(._editRequestFailed(userFacingErrorMessage(error)))
                     return
                 }
                 await send(._editRequestSucceeded)

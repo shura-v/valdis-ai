@@ -614,22 +614,14 @@ private extension LocalMessageFacet {
         if let local = error as? LocalMessageFacetError {
             return local
         }
-        if let inferenceError = error as? InferenceSessionsError {
-            switch inferenceError {
-            case .unsupportedCapability:
-                return .sessionUnavailable
-            case .sessionUnavailable:
-                return .sessionUnavailable
-            case .sessionNotConnected:
-                return .sessionNotConnected(.connecting)
-            case .providerUnavailable:
-                return .sessionUnavailable
-            }
-        }
         if let appError = error as? AppError {
             switch appError.code {
-            case .provider(.unavailable), .provider(.capabilityUnavailable):
+            case .provider(.unavailable), .provider(.capabilityUnavailable), .provider(.sessionUnavailable):
                 return .sessionUnavailable
+            case .provider(.sessionNotConnected):
+                let phaseRaw = appError.details?.entries["session_phase"] ?? SessionPhase.connecting.rawValue
+                let phase = SessionPhase(rawValue: phaseRaw) ?? .connecting
+                return .sessionNotConnected(phase)
             case .inference(.streamEndedEarly):
                 return nil
             default:
@@ -807,13 +799,13 @@ enum LocalMessageFacetError: LocalizedError, Equatable, Sendable {
     var errorDescription: String? {
         switch self {
         case let .serverBackedProvider(kind):
-            return "Provider \(kind.rawValue) is server-backed and cannot be used in local mode."
+            return "Provider cannot be used in local mode."
         case .missingModel:
             return "Model is required to start local inference."
         case .sessionUnavailable:
-            return "Local inference session is currently unavailable."
+            return "LLM session is currently unavailable. Check your settings."
         case let .sessionNotConnected(phase):
-            return "Local inference session is not connected (phase: \(phase.rawValue))."
+            return "LLM session is not connected (phase: \(phase.rawValue))."
         case .missingMessageText:
             return "Message text is required."
         case .messageNotFound:
