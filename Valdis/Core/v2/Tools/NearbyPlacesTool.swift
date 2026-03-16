@@ -8,6 +8,7 @@ enum NearbyPlacesTool: ClientTool {
     static var name: String { LocalToolNames.nearbyPlaces }
     static let displayName = "Nearby Places"
     static let description = "Finds nearby places using the user's current location."
+    static let isDeviceOnly = true
     static let inputSchema: JSONValue = .object([
         "type": .string("object"),
         "properties": .object([
