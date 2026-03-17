@@ -2065,7 +2065,7 @@ private struct NoopEventEmitterForEventStreamTests: RealtimeEventEmitting {
     func sendConversationStateChanged(_ dto: ConversationDTO) async {}
     func sendConversationDeleted(conversationId: UUID) async {}
     func broadcastToAllConnections(_ event: any RealtimeEvent) async {}
-    func sendError(msg: String, ws: WebSocket?, conversationId: UUID?, requestId: String?, details: [String: String]) async {}
+    func sendError(appError: AppError, ws: WebSocket?, conversationId: UUID?, requestId: String?, fallbackDetails: [String: String]) async {}
 }
 
 private actor CapturingEventEmitter: RealtimeEventEmitting {
@@ -2081,7 +2081,7 @@ private actor CapturingEventEmitter: RealtimeEventEmitting {
     func sendConversationStateChanged(_ dto: ConversationDTO) async {}
     func sendConversationDeleted(conversationId: UUID) async {}
     func broadcastToAllConnections(_ event: any RealtimeEvent) async {}
-    func sendError(msg: String, ws: WebSocket?, conversationId: UUID?, requestId: String?, details: [String: String]) async {}
+    func sendError(appError: AppError, ws: WebSocket?, conversationId: UUID?, requestId: String?, fallbackDetails: [String: String]) async {}
 
     func createdMessages() -> [MessageDTO] {
         created

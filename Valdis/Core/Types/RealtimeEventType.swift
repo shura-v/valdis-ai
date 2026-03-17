@@ -112,10 +112,6 @@ extension RealtimeErrorPayload {
     var displayMessage: String {
         SessionFailure.makeHeadline(from: message, fallback: "Unexpected error")
     }
-
-    var appError: AppError? {
-        AppError.from(realtimePayload: self)
-    }
 }
 
 struct ErrorEvent: RealtimeEvent {

@@ -98,7 +98,7 @@ internal extension ChatRootFeature {
 
 private extension ChatRootFeature {
     func titleRegenerationFailureAction(from payload: RealtimeErrorPayload) -> Action? {
-        guard let appError = payload.appError else { return nil }
+        let appError = AppError.from(realtimePayload: payload)
         switch appError.code {
         case .server(.titleGenerationInFlight), .server(.titleGenerationSkipped):
             guard let rawConversationID = payload.details["conversation_id"],

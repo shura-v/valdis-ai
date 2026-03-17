@@ -332,10 +332,7 @@ extension ChatConversationFeature {
 
                     let selectionContext = await chatSelection.llmContext()
                     guard let provider = selectionContext.provider else {
-                        let payload = RealtimeErrorPayload(
-                            message: "Missing provider snapshot"
-                        )
-                        await send(.sessionEvent(.error(payload)))
+                        await send(._localOperationFailed(AppError.llmProviderUnavailable(capability: .llm)))
                         return
                     }
 
@@ -489,8 +486,7 @@ extension ChatConversationFeature {
                                 extra: ["error": .string(String(describing: error))]
                             )
                         )
-                        let payload = RealtimeErrorPayload(message: userFacingErrorMessage(error))
-                        await send(.sessionEvent(.error(payload)))
+                        await send(._localOperationFailed(AppError.from(error)))
                     }
                 }
             )
@@ -874,6 +870,17 @@ extension ChatConversationFeature {
             state.isFlushInFlight = false
             return .cancel(id: CancelID.sessionStream)
         }
+        return .none
+
+    case let ._localOperationFailed(appError):
+        guard state.activeConversationId != nil else { return .none }
+        state.isSessionConnected = false
+        state.hasRequestedPrimarySync = false
+        state.shouldCreateServerResponseAfterHistorySync = false
+        state.presentedAppError = appError
+        state.presentedError = appError.userFacingMessage
+        state.isFlushInFlight = false
+        state.connectionState = .failed
         return .none
 
     case let .setPromptMode(mode):

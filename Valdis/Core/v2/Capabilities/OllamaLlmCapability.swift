@@ -253,7 +253,7 @@ final actor OllamaLlmCapability: ToolLoopContinuingLlmCapability {
             nextSequence: nextSequence,
             providerStepProvider: { _, _ in providerEvents },
             errorPayloadProvider: { error in
-                RealtimeErrorPayload.from(appError: self.streamAppError(from: error), fallbackDetails: errorDetails)
+                self.streamAppError(from: error).realtimePayload(extraDetails: errorDetails)
             }
         )
         return builder.streamResponseEvents(request: request, promptEnvelope: promptEnvelope)
@@ -719,7 +719,7 @@ private extension OllamaLlmCapability {
             }
         }
         let streamErrorPayloadProvider: LlmResponseEventStreamBuilder.ErrorPayloadProvider = { error in
-            RealtimeErrorPayload.from(appError: self.streamAppError(from: error), fallbackDetails: errorDetails)
+            self.streamAppError(from: error).realtimePayload(extraDetails: errorDetails)
         }
         let stream = AsyncStream<InferenceEvent> { continuation in
             let startSignal = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
@@ -789,15 +789,14 @@ private extension OllamaLlmCapability {
                 case .duplicateInFlight:
                     startSignal.continuation.finish()
                     task.cancel()
-                    let payload = RealtimeErrorPayload.from(
-                        appError: AppError(
-                            code: .inference(.concurrentRequests),
-                            details: AppErrorDetails([
-                                "provider_error": "response_already_in_flight",
-                                "response_id": request.responseID.uuidString
-                            ])
-                        ),
-                        fallbackDetails: [
+                    let payload = AppError(
+                        code: .inference(.concurrentRequests),
+                        details: AppErrorDetails([
+                            "provider_error": "response_already_in_flight",
+                            "response_id": request.responseID.uuidString
+                        ])
+                    ).realtimePayload(
+                        extraDetails: [
                             "providerKind": self.snapshot.kind.rawValue,
                             "connectionType": self.snapshot.connectionType.rawValue
                         ]

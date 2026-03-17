@@ -252,6 +252,31 @@ final class ChatConversationFeatureErrorTests: XCTestCase {
         }
     }
 
+    func testLocalOperationFailedStoresTypedAppErrorWithoutRealtimePayloadBridge() async {
+        let conversationID = UUID()
+        let appError = AppError(code: .inference(.modelSelectionMissing))
+
+        let store = TestStore(
+            initialState: ChatConversationFeature.State(
+                activeConversationId: conversationID,
+                isSessionConnected: true,
+                connectionState: .connected
+            )
+        ) {
+            ChatConversationFeature()
+        }
+
+        await store.send(._localOperationFailed(appError)) {
+            $0.isSessionConnected = false
+            $0.hasRequestedPrimarySync = false
+            $0.shouldCreateServerResponseAfterHistorySync = false
+            $0.presentedAppError = appError
+            $0.presentedError = appError.userFacingMessage
+            $0.isFlushInFlight = false
+            $0.connectionState = .failed
+        }
+    }
+
     func testResponseFailedParsesTypedAppErrorFromPayload() async {
         let conversationID = UUID()
         let responseID = UUID()

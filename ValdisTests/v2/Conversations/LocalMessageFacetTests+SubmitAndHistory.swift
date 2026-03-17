@@ -640,7 +640,7 @@ extension LocalMessageFacetTests {
             try await facet.submit(request)
             XCTFail("Expected server backed error")
         } catch {
-            XCTAssertEqual(error as? LocalMessageFacetError, .serverBackedProvider(kind: .serverBacked))
+            XCTAssertEqual((error as? AppError)?.code, .provider(.misconfigured))
         }
     }
 }

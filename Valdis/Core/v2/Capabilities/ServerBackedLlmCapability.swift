@@ -463,8 +463,7 @@ private extension ServerBackedLlmCapability {
                 )
                 await failModelRequest(
                     id: requestID,
-                    error: errorPayload.appError
-                        ?? AppError.fromUntypedRealtimePayload(errorPayload)
+                    error: AppError.from(realtimePayload: errorPayload)
                 )
                 break
             }
@@ -536,10 +535,7 @@ private extension ServerBackedLlmCapability {
             }
 
         case let .error(errorPayload):
-            await failAll(
-                error: errorPayload.appError
-                    ?? AppError.fromUntypedRealtimePayload(errorPayload)
-            )
+            await handleTopLevelRealtimeError(errorPayload)
 
         case .conversationCreated,
              .conversationUpdated,
@@ -770,6 +766,51 @@ private extension ServerBackedLlmCapability {
         return RealtimeErrorPayload(
             message: appError.userFacingMessage,
             details: details
+        )
+    }
+
+    private func handleTopLevelRealtimeError(_ errorPayload: RealtimeErrorPayload) async {
+        let appError = AppError.from(realtimePayload: errorPayload)
+
+        guard let rawRequestID = errorPayload.request_id,
+              let requestID = UUID(uuidString: rawRequestID)
+        else {
+            logger.warning(
+                "Failing all pending requests for unscoped top-level realtime error",
+                metadata: [
+                    "message": .string(errorPayload.message)
+                ]
+            )
+            await failAll(error: appError)
+            return
+        }
+
+        if modelRequests.withLock({ state in state.continuations[requestID] != nil }) {
+            await failModelRequest(id: requestID, error: appError)
+            return
+        }
+
+        guard let responseID = responseCommands.first(where: { $0.value == requestID })?.key else {
+            logger.warning(
+                "Ignoring unmatched top-level realtime error",
+                metadata: [
+                    "requestId": .string(rawRequestID),
+                    "message": .string(errorPayload.message)
+                ]
+            )
+            return
+        }
+
+        let responseContext = responseContexts[responseID]
+        await failResponse(
+            responseID: responseID,
+            error: appError,
+            context: LogMetadataContext(
+                snapshot: snapshot,
+                conversationID: responseContext?.conversationID,
+                responseID: responseID,
+                commandID: requestID
+            )
         )
     }
 

@@ -73,7 +73,7 @@ extension ChatConversationFeatureHistoryTests {
             rename: { _, _ in nil },
             delete: { _ in nil },
             markActivity: { _, _ in },
-            updateState: { _, _, _ in },
+            updateState: { _, _, _, _ in },
             setDeletionState: { _, _ in },
             deletionState: { _ in nil },
             snapshot: { id in
@@ -233,7 +233,7 @@ extension ChatConversationFeatureHistoryTests {
             rename: { _, _ in nil },
             delete: { _ in nil },
             markActivity: { _, _ in },
-            updateState: { _, _, _ in },
+            updateState: { _, _, _, _ in },
             setDeletionState: { _, _ in },
             deletionState: { _ in nil },
             snapshot: { _ in
@@ -416,7 +416,7 @@ extension ChatConversationFeatureHistoryTests {
             rename: { _, _ in nil },
             delete: { _ in nil },
             markActivity: { _, _ in },
-            updateState: { id, state, _ in
+            updateState: { id, state, _, _ in
                 XCTAssertEqual(id, conversationID)
                 _ = state
             },

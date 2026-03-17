@@ -28,11 +28,11 @@ extension LocalMessageFacetTests {
             try await facet.startResponse(request)
             XCTFail("Expected missing model error")
         } catch {
-            XCTAssertEqual(error as? LocalMessageFacetError, .missingModel)
+            XCTAssertEqual((error as? AppError)?.code, .inference(.modelSelectionMissing))
         }
     }
 
-    func testStartResponseMapsCapabilityUnavailableAppErrorToSessionUnavailable() async throws {
+    func testStartResponsePropagatesAppErrorFromInferenceSessions() async throws {
         let storage = try Valdis.Storage.makeInMemoryTestStorage()
         let conversationRepo = storage.conversations
         let messageRepo = storage.messages
@@ -79,12 +79,122 @@ extension LocalMessageFacetTests {
 
         do {
             try await facet.startResponse(request)
-            XCTFail("Expected session unavailable")
-        } catch let error as LocalMessageFacetError {
-            XCTAssertEqual(error, .sessionUnavailable)
+            XCTFail("Expected provider availability error")
         } catch {
-            XCTFail("Unexpected error: \(error)")
+            XCTAssertEqual((error as? AppError)?.code, .provider(.appleIntelligenceUnavailable))
         }
+    }
+
+    func testStartResponseDoesNotBroadcastConversationErrorForRealtimeInferenceRunFailure() async throws {
+        let storage = try Valdis.Storage.makeInMemoryTestStorage()
+        let conversationRepo = storage.conversations
+        let messageRepo = storage.messages
+        let eventEmitter = TestEventEmitter()
+        let appError = AppError(code: .provider(.operationFailed))
+        let facet = LocalMessageFacet(
+            conversationRepo: conversationRepo,
+            messageRepo: messageRepo,
+            inferenceRunner: ThrowingInferenceRunner(error: appError),
+            eventEmitter: eventEmitter,
+            runtimeStore: ConversationRuntimeStore(),
+            dateProvider: DateProvider(now: { localFacetFixedDate }),
+            inferenceSessions: makeInferenceSessionsStub(session: makeSessionState(provider: makeProviderSnapshot())),
+            locationAuthorization: .testValue
+        )
+
+        let conversationID = UUID()
+        try await conversationRepo.upsert(
+            ConversationSnapshot(
+                id: conversationID,
+                title: "Chat",
+                createdAt: localFacetFixedDate,
+                lastActivityAt: localFacetFixedDate,
+                state: .idle
+            )
+        )
+
+        let request = LocalMessageRequest(
+            session: nil,
+            conversationID: conversationID,
+            items: [],
+            model: "llama",
+            params: nil,
+            source: .realtime,
+            requestID: UUID(),
+            responseID: UUID()
+        )
+
+        do {
+            try await facet.startResponse(request)
+            XCTFail("Expected inference run failure")
+        } catch {
+            XCTAssertEqual((error as? AppError)?.code, .provider(.operationFailed))
+        }
+
+        let snapshot = try await conversationRepo.snapshot(conversationID)
+        let errors = await eventEmitter.errors
+        let stateChanges = await eventEmitter.stateChanges
+        XCTAssertEqual(snapshot?.state, .error)
+        XCTAssertEqual(snapshot?.lastErrorMessage, appError.userFacingMessage)
+        XCTAssertTrue(errors.isEmpty)
+        XCTAssertEqual(stateChanges.count, 2)
+        XCTAssertEqual(stateChanges.last?.state, .error)
+    }
+
+    func testStartResponseEmitsSingleConversationErrorForUiInferenceRunFailure() async throws {
+        let storage = try Valdis.Storage.makeInMemoryTestStorage()
+        let conversationRepo = storage.conversations
+        let messageRepo = storage.messages
+        let eventEmitter = TestEventEmitter()
+        let appError = AppError(code: .provider(.operationFailed))
+        let facet = LocalMessageFacet(
+            conversationRepo: conversationRepo,
+            messageRepo: messageRepo,
+            inferenceRunner: ThrowingInferenceRunner(error: appError),
+            eventEmitter: eventEmitter,
+            runtimeStore: ConversationRuntimeStore(),
+            dateProvider: DateProvider(now: { localFacetFixedDate }),
+            inferenceSessions: makeInferenceSessionsStub(session: makeSessionState(provider: makeProviderSnapshot())),
+            locationAuthorization: .testValue
+        )
+
+        let conversationID = UUID()
+        try await conversationRepo.upsert(
+            ConversationSnapshot(
+                id: conversationID,
+                title: "Chat",
+                createdAt: localFacetFixedDate,
+                lastActivityAt: localFacetFixedDate,
+                state: .idle
+            )
+        )
+
+        let request = LocalMessageRequest(
+            session: nil,
+            conversationID: conversationID,
+            items: [],
+            model: "llama",
+            params: nil,
+            source: .ui,
+            requestID: UUID(),
+            responseID: UUID()
+        )
+
+        do {
+            try await facet.startResponse(request)
+            XCTFail("Expected inference run failure")
+        } catch {
+            XCTAssertEqual((error as? AppError)?.code, .provider(.operationFailed))
+        }
+
+        let snapshot = try await conversationRepo.snapshot(conversationID)
+        let errors = await eventEmitter.errors
+        let stateChanges = await eventEmitter.stateChanges
+        XCTAssertEqual(snapshot?.state, .error)
+        XCTAssertEqual(snapshot?.lastErrorMessage, appError.userFacingMessage)
+        XCTAssertTrue(errors.isEmpty)
+        XCTAssertEqual(stateChanges.count, 2)
+        XCTAssertEqual(stateChanges.last?.state, .error)
     }
 
     func testStartResponseRunsInferenceAfterIngest() async throws {
@@ -973,10 +1083,8 @@ extension LocalMessageFacetTests {
         do {
             try await facet.startResponse(request)
             XCTFail("Expected session unavailable before reconnect")
-        } catch let error as LocalMessageFacetError {
-            XCTAssertEqual(error, .sessionUnavailable)
         } catch {
-            XCTFail("Unexpected error: \(error)")
+            XCTAssertEqual((error as? AppError)?.code, .provider(.sessionUnavailable))
         }
 
         try await facet.startResponse(request)

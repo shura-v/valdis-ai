@@ -30,20 +30,20 @@ extension RealtimeRoutes {
     }
 
     internal func emitError(
-        _ message: String,
+        _ appError: AppError,
         ws: WebSocket?,
         clientId: UUID?,
         conversationId: UUID? = nil,
         requestId: String? = nil,
-        details: [String: String]
+        fallbackDetails: [String: String] = [:]
     ) async {
         if let ws {
             await eventEmitter.sendError(
-                msg: message,
+                appError: appError,
                 ws: ws,
                 conversationId: conversationId,
                 requestId: requestId,
-                details: details
+                fallbackDetails: fallbackDetails
             )
             return
         }
@@ -52,21 +52,21 @@ extension RealtimeRoutes {
            let socket = await socketStore.socket(for: clientId)
         {
             await eventEmitter.sendError(
-                msg: message,
+                appError: appError,
                 ws: socket,
                 conversationId: conversationId,
                 requestId: requestId,
-                details: details
+                fallbackDetails: fallbackDetails
             )
             return
         }
 
         await eventEmitter.sendError(
-            msg: message,
+            appError: appError,
             ws: nil,
             conversationId: conversationId,
             requestId: requestId,
-            details: details
+            fallbackDetails: fallbackDetails
         )
     }
 
@@ -77,13 +77,12 @@ extension RealtimeRoutes {
         requestId: String? = nil
     ) async {
         let appError = AppError(code: .realtime(.unsupportedEvent))
-        let message = appError.userFacingMessage
         await emitError(
-            message,
+            appError,
             ws: ws,
             clientId: clientId,
             requestId: requestId,
-            details: [
+            fallbackDetails: [
                 "app_error_code": appError.code.stableCode,
                 "event_type": eventType.rawValue
             ]
@@ -98,11 +97,11 @@ extension RealtimeRoutes {
     ) async {
         let appError = AppError(code: .realtime(.unsupportedEvent))
         await emitError(
-            appError.userFacingMessage,
+            appError,
             ws: ws,
             clientId: clientId,
             requestId: requestId,
-            details: [
+            fallbackDetails: [
                 "app_error_code": appError.code.stableCode,
                 "event_type": rawType
             ]

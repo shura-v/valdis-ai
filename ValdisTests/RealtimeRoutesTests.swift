@@ -157,7 +157,7 @@ final class RealtimeRoutesTests: XCTestCase {
         )
 
         await system.selection.setProvider(kind: .ollama)
-        await system.facet.setError(LocalMessageFacetError.missingModel)
+        await system.facet.setError(AppError(code: .inference(.modelSelectionMissing)))
 
         await system.routes.handleConversationResponseCreate(event, clientId: clientId)
 

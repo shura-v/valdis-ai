@@ -177,20 +177,13 @@ private extension InferenceResponseLifecycleHandler {
     }
 
     func finalizeFailure(payload: ConversationResponseFailedEvent) async {
+        let appErrorCode = payload.error.details["app_error_code"]
+            .flatMap(AppErrorCode.init(stableCode:))
         await applyConversationState(
             payload.conversationID,
             state: .error,
             errorMessage: payload.error.message,
-            appErrorCode: payload.error.appError?.code
-        )
-        var errorDetails = payload.error.details
-        errorDetails["conversation_id"] = payload.conversationID.uuidString
-        await eventEmitter.sendError(
-            msg: payload.error.message,
-            ws: nil,
-            conversationId: payload.conversationID,
-            requestId: payload.error.request_id,
-            details: errorDetails
+            appErrorCode: appErrorCode
         )
         logger.error(
             "Inference failed",

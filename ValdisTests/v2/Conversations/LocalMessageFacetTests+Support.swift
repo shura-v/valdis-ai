@@ -165,6 +165,24 @@ actor InferenceRunnerStub: InferenceRunning {
     }
 }
 
+actor ThrowingInferenceRunner: InferenceRunning {
+    private let error: AppError
+
+    init(error: AppError) {
+        self.error = error
+    }
+
+    func run(_ request: InferenceRequest) async throws {
+        _ = request
+        throw error
+    }
+
+    func runEvents(_ request: InferenceRequest) async throws -> AsyncStream<InferenceEvent> {
+        _ = request
+        throw error
+    }
+}
+
 actor HangingInferenceRunner: InferenceRunning {
     private var recordedRequests: [InferenceRequest] = []
     private let startedPair = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
@@ -223,6 +241,7 @@ actor InferenceCancellationRecorder {
 actor TestEventEmitter: RealtimeEventEmitting {
     private(set) var createdMessages: [MessageDTO] = []
     private(set) var stateChanges: [ConversationDTO] = []
+    private(set) var errors: [String] = []
 
     func sendMessageIgnored(id _: UUID) async {}
 
@@ -260,10 +279,12 @@ actor TestEventEmitter: RealtimeEventEmitting {
     }
 
     func sendError(
-        msg _: String,
+        appError: AppError,
         ws _: WebSocket?,
         conversationId _: UUID?,
         requestId _: String?,
-        details _: [String: String]
-    ) async {}
+        fallbackDetails _: [String: String]
+    ) async {
+        errors.append(appError.userFacingMessage)
+    }
 }

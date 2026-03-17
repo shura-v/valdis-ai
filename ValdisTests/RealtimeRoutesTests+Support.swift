@@ -257,13 +257,13 @@ actor RealtimeRoutesTestEventEmitter: RealtimeEventEmitting {
     }
 
     func sendError(
-        msg: String,
+        appError: AppError,
         ws _: WebSocket?,
         conversationId _: UUID?,
         requestId _: String?,
-        details _: [String: String]
+        fallbackDetails _: [String: String]
     ) async {
-        errors.append(msg)
+        errors.append(appError.userFacingMessage)
     }
 
     func messages() -> [MessageDTO] { createdMessages }

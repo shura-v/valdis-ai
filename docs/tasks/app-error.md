@@ -183,6 +183,15 @@
 
 ### Приоритет 2. Non-server-backed source throw sites
 - [x] Довести non-server-backed LLM provider throw sites до точных `AppErrorCode`, убирая generic `operationFailed` там, где recovery различается.
+
+### План: развести каналы realtime / response / state перед следующими шагами
+- [x] Закрепить `AppError` как единственный runtime contract для realtime transport: сериализация/десериализация живёт в `AppError`, `RealtimeErrorPayload` остаётся transport DTO без собственной semantic logic.
+- [x] Закрепить `ConversationResponseFailedEvent` как terminal response-level event для конкретного `responseID`; не подменять его top-level realtime `error`.
+- [x] Закрепить `conversation.updated` как единственный persisted state-sync канал для conversation error state: все локальные failure paths пишут `lastErrorMessage` + `lastAppErrorCode`.
+- [x] Сузить top-level realtime `error` до request/protocol transport path: invalid inbound request, unsupported event, route-level failure до старта response stream, history/attachments/provider probe и похожие websocket request errors.
+- [x] Убрать broad-broadcast top-level realtime `error` из `LocalMessageFacet` и `InferenceResponseLifecycleHandler`; эти пути должны ограничиваться `conversation.updated` и, для response stream path, `ConversationResponseFailedEvent`.
+- [x] Для untyped incoming realtime payloads сохранить исходный server-supplied `message`; отсутствие `app_error_code` не должно ухудшать user-facing текст при rebroadcast/ingest.
+
 - [ ] Полностью выпилить `ProviderError` из TTS source/runtime paths: `TtsCapabilityFactory`, `AppleTtsCapability`, `waitForTtsVoiceList`, TTS provisioning/runtime flows.
 - [ ] Полностью выпилить `CapabilityError` из STT source/runtime paths: `SttCapabilityFactory`, `WhisperSttCapability`, `waitForSttModelSupport`, STT provisioning/runtime flows.
 
@@ -198,7 +207,7 @@
 - [x] Разделить `tool.execute.result` и `tool.execute.error`, оставив terminal failure вне mixed result payload.
 
 ### Приоритет 4. Conversation / facet families
-- [ ] Полностью выпилить `LocalMessageFacetError`.
+- [x] Полностью выпилить `LocalMessageFacetError`.
 - [ ] Полностью выпилить `LocalConversationsFacetError`.
 - [ ] Полностью выпилить `ServerBackedMessageFacetError`.
 
