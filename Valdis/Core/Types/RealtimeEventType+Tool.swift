@@ -178,3 +178,4 @@ struct ConversationToolsSkipEvent: RealtimeEvent {
     let conversation_id: UUID
     let response_id: UUID?
 }
+
