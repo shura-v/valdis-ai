@@ -5,6 +5,8 @@
 //  Created by super on 18.03.2026.
 //
 
+import Foundation
+
 extension UserError {
     enum Scope: String, Codable, CaseIterable, Sendable {
         case llm
@@ -12,7 +14,7 @@ extension UserError {
         case stt
         case attachments
         case storage
-        case realtime
+        case transportRealtime
 
         fileprivate var label: String {
             switch self {
@@ -26,7 +28,7 @@ extension UserError {
                 return "Attachment"
             case .storage:
                 return "Storage"
-            case .realtime:
+            case .transportRealtime:
                 return "Realtime"
             }
         }
@@ -57,5 +59,4 @@ extension UserError {
             }
         }
     }
-
 }
