@@ -182,7 +182,7 @@ private func makeCapabilitySessions(selectionHarness: SelectionHarness) -> Capab
         observeHistory: { _ in AsyncStream { $0.finish() } },
         withLlmSession: { body in
             guard let provider = await selectionHarness.currentProvider() else {
-                throw CapabilitySessionRegistryError.capabilityNotConfigured(.llm)
+                throw AppError.llmProviderUnavailable(capability: .llm)
             }
             let session = LlmSession(
                 snapshot: provider,
@@ -260,6 +260,7 @@ actor RealtimeRoutesTestEventEmitter: RealtimeEventEmitting {
         msg: String,
         ws _: WebSocket?,
         conversationId _: UUID?,
+        requestId _: String?,
         details _: [String: String]
     ) async {
         errors.append(msg)

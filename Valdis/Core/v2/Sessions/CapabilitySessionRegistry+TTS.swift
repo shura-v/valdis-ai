@@ -188,13 +188,15 @@ extension CapabilitySessionRegistry {
               entry.id == connectionID
         else { return }
         ttsConnection = nil
+        let appError = transportBoundaryAppError(for: error, snapshot: snapshot)
+        let rawMessage = rawErrorMessage(from: error)
         await sessionStateRegistry.updateState(for: .tts) { state in
             state.phase = .failed
             state.failure = SessionFailure(
                 reason: nil,
-                message: error.localizedDescription,
+                message: rawMessage,
                 occurredAt: .now,
-                appError: nil
+                appError: appError
             )
         }
         await schedulePeriodicProbe(for: .tts, immediate: false)
@@ -228,13 +230,15 @@ extension CapabilitySessionRegistry {
         }
         ttsConnection = nil
         await session.teardown()
+        let appError = transportBoundaryAppError(for: error, snapshot: snapshot)
+        let rawMessage = rawErrorMessage(from: error)
         await sessionStateRegistry.updateState(for: .tts) { state in
             state.phase = .failed
             state.failure = SessionFailure(
                 reason: .networkLost,
-                message: error.localizedDescription,
+                message: rawMessage,
                 occurredAt: .now,
-                appError: nil
+                appError: appError
             )
         }
         await schedulePeriodicProbe(for: .tts, immediate: false)
@@ -325,18 +329,33 @@ private extension CapabilitySessionRegistry {
                 return response.voices
 
             case let .error(error):
-                throw ProviderError.operationFailed(error.message)
+                throw AppError(
+                    code: .provider(.invalidResponse),
+                    details: AppErrorDetails([
+                        "provider_error": "voice_list_error",
+                        "provider_reason": error.message
+                    ])
+                )
 
             case let .disconnected(disconnection):
                 if disconnection.willRetry { continue }
-                throw ProviderError.operationFailed(
-                    disconnection.reason ?? "TTS capability disconnected"
+                throw AppError(
+                    code: .provider(.invalidResponse),
+                    details: AppErrorDetails([
+                        "provider_error": "voice_list_disconnected",
+                        "provider_reason": disconnection.reason ?? "TTS capability disconnected"
+                    ])
                 )
 
             case .amplitude, .connected, .playback:
                 continue
             }
         }
-        throw ProviderError.operationFailed("TTS voice list response missing")
+        throw AppError(
+            code: .provider(.invalidResponse),
+            details: AppErrorDetails([
+                "provider_error": "voice_list_missing"
+            ])
+        )
     }
 }

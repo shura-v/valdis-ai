@@ -328,43 +328,6 @@ struct FailingLlmCapability: LlmCapability {
     }
 }
 
-final actor WarningLlmCapability: LlmCapability, @unchecked Sendable {
-    nonisolated var modelProvisioning: ModelProvisioning? { nil }
-    nonisolated var conversationsFacet: LlmConversationsFacet? { nil }
-
-    private let models: [String]
-    private let warning: String
-    private var warnings: [UUID: String] = [:]
-
-    init(models: [String], warning: String) {
-        self.models = models
-        self.warning = warning
-    }
-
-    func listModels(_ request: LlmModelListRequest) async throws -> [LlmModel] {
-        warnings[request.requestID] = warning
-        return models.map { LlmModel(id: $0) }
-    }
-
-    func modelListError(for requestID: UUID) async -> String? {
-        warnings.removeValue(forKey: requestID)
-    }
-
-    func createResponseEvents(_ request: LlmInferenceRequest) async throws -> AsyncStream<InferenceEvent> {
-        LlmResponseResult.cancelled(
-            ConversationResponseCancelledEvent(
-                conversationID: request.conversationID,
-                responseID: request.responseID,
-                updatedAt: Date()
-            )
-        ).stream()
-    }
-
-    func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {
-        _ = cancellation
-    }
-}
-
 actor LlmHandshakeGate {
     private var continuations: [UUID: CheckedContinuation<[String], Error>] = [:]
     private var registrationWaiters: [UUID: [CheckedContinuation<Void, Never>]] = [:]
@@ -427,11 +390,6 @@ final class GatedFailingLlmCapability: LlmCapability, @unchecked Sendable {
     func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {
         _ = cancellation
     }
-
-    func modelListError(for requestID: UUID) async -> String? {
-        _ = requestID
-        return nil
-    }
 }
 
 final class InventoryReportingLlmCapability: LlmCapability, @unchecked Sendable {
@@ -480,7 +438,7 @@ final actor FlakyLlmCapability: LlmCapability, @unchecked Sendable {
         attempts += 1
         if failuresRemaining > 0 {
             failuresRemaining -= 1
-            throw ProviderError.operationFailed("handshake failed")
+            throw AppError(code: .provider(.operationFailed))
         }
         return [LlmModel(id: "llama3")]
     }

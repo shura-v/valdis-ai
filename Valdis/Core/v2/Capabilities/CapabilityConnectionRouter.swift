@@ -39,7 +39,14 @@ struct CapabilityConnectionRouter<Output> {
         }
 
         logUnsupportedCombination(storageKind, connectionType)
-        throw ProviderError.unsupportedCombination(storageKind, connectionType)
+        throw AppError(
+            code: .provider(.misconfigured),
+            details: AppErrorDetails([
+                "provider_error": "unsupported_combination",
+                "storage_kind": storageKind.rawValue,
+                "connection_type": connectionType.rawValue
+            ])
+        )
     }
 }
 

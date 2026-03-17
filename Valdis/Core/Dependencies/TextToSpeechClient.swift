@@ -397,8 +397,16 @@ private extension TextToSpeechRuntime {
         if let capabilityError = error as? CapabilityError {
             return capabilityError
         }
-        if error is CapabilitySessionRegistryError {
-            return CapabilityError(code: .capabilityUnavailable, message: "TTS capability is not configured.")
+        if let appError = error as? AppError {
+            if appError.code.isRecoverableSessionIssue
+                || appError.code == .provider(.unavailable)
+                || appError.code == .provider(.capabilityUnavailable)
+            {
+                return CapabilityError(
+                    code: .capabilityUnavailable,
+                    message: appError.userFacingMessage
+                )
+            }
         }
         return CapabilityError(code: .unknown, message: String(describing: error))
     }

@@ -33,6 +33,14 @@ extension RealtimeRoutes {
                 sessionState: sessionState
             )
         } catch {
+            let appError = AppError.from(error)
+            let payload = RealtimeErrorPayload.from(
+                appError: appError,
+                fallbackDetails: [
+                    "conversation_id": conversationId.uuidString,
+                    "type": RealtimeEventType.conversationResponseCreate.rawValue
+                ]
+            )
             logger.error(
                 "Failed to resolve LLM selection for conversation.response.create",
                 metadata: [
@@ -42,14 +50,12 @@ extension RealtimeRoutes {
                 ]
             )
             await emitError(
-                error.localizedDescription,
+                payload.message,
                 ws: nil,
                 clientId: clientId,
                 conversationId: conversationId,
-                details: [
-                    "conversation_id": conversationId.uuidString,
-                    "type": RealtimeEventType.conversationResponseCreate.rawValue
-                ]
+                requestId: event.request_id.uuidString,
+                details: payload.details
             )
             return
         }
@@ -79,6 +85,14 @@ extension RealtimeRoutes {
         do {
             try await localMessageFacet.startResponse(request)
         } catch {
+            let appError = realtimeRouteAppError(from: error)
+            let payload = RealtimeErrorPayload.from(
+                appError: appError,
+                fallbackDetails: [
+                    "conversation_id": conversationId.uuidString,
+                    "type": RealtimeEventType.conversationResponseCreate.rawValue
+                ]
+            )
             logger.error(
                 "Failed to start local inference",
                 metadata: [
@@ -88,14 +102,12 @@ extension RealtimeRoutes {
                 ]
             )
             await emitError(
-                error.localizedDescription,
+                payload.message,
                 ws: nil,
                 clientId: clientId,
                 conversationId: conversationId,
-                details: [
-                    "conversation_id": conversationId.uuidString,
-                    "type": RealtimeEventType.conversationResponseCreate.rawValue
-                ]
+                requestId: event.request_id.uuidString,
+                details: payload.details
             )
         }
     }
@@ -111,17 +123,22 @@ extension RealtimeRoutes {
         let trimmedText = event.text.trimmingCharacters(in: .whitespacesAndNewlines)
 
         guard trimmedText.isEmpty == false else {
-            await emitError(
-                "Message text is required",
-                ws: ws,
-                clientId: clientId,
-                conversationId: conversationId,
-                details: [
+            let payload = RealtimeErrorPayload.from(
+                appError: AppError(code: .inference(.invalidRequest)),
+                fallbackDetails: [
                     "conversation_id": conversationId.uuidString,
                     "message_id": messageId.uuidString,
                     "type": RealtimeEventType.conversationItemUpdateRequest.rawValue,
                     "request_id": requestId.uuidString
                 ]
+            )
+            await emitError(
+                payload.message,
+                ws: ws,
+                clientId: clientId,
+                conversationId: conversationId,
+                requestId: requestId.uuidString,
+                details: payload.details
             )
             return
         }
@@ -136,17 +153,23 @@ extension RealtimeRoutes {
         do {
             try await localMessageFacet.edit(editRequest)
         } catch {
-            await emitError(
-                error.localizedDescription,
-                ws: ws,
-                clientId: clientId,
-                conversationId: conversationId,
-                details: [
+            let appError = realtimeRouteAppError(from: error)
+            let payload = RealtimeErrorPayload.from(
+                appError: appError,
+                fallbackDetails: [
                     "conversation_id": conversationId.uuidString,
                     "message_id": messageId.uuidString,
                     "type": RealtimeEventType.conversationItemUpdateRequest.rawValue,
                     "request_id": requestId.uuidString
                 ]
+            )
+            await emitError(
+                payload.message,
+                ws: ws,
+                clientId: clientId,
+                conversationId: conversationId,
+                requestId: requestId.uuidString,
+                details: payload.details
             )
             return
         }
@@ -204,6 +227,14 @@ extension RealtimeRoutes {
                 sessionState: sessionState
             )
         } catch {
+            let appError = AppError.from(error)
+            let payload = RealtimeErrorPayload.from(
+                appError: appError,
+                fallbackDetails: [
+                    "conversation_id": conversationId.uuidString,
+                    "type": sourceEventType.rawValue
+                ]
+            )
             logger.error(
                 "Failed to resolve LLM selection for response start",
                 metadata: [
@@ -213,14 +244,12 @@ extension RealtimeRoutes {
                 ]
             )
             await emitError(
-                error.localizedDescription,
+                payload.message,
                 ws: nil,
                 clientId: clientId,
                 conversationId: conversationId,
-                details: [
-                    "conversation_id": conversationId.uuidString,
-                    "type": sourceEventType.rawValue
-                ]
+                requestId: requestId.uuidString,
+                details: payload.details
             )
             return
         }
@@ -250,6 +279,14 @@ extension RealtimeRoutes {
         do {
             try await localMessageFacet.startResponse(request)
         } catch {
+            let appError = realtimeRouteAppError(from: error)
+            let payload = RealtimeErrorPayload.from(
+                appError: appError,
+                fallbackDetails: [
+                    "conversation_id": conversationId.uuidString,
+                    "type": sourceEventType.rawValue
+                ]
+            )
             logger.error(
                 "Failed to start local inference from response envelope",
                 metadata: [
@@ -259,14 +296,12 @@ extension RealtimeRoutes {
                 ]
             )
             await emitError(
-                error.localizedDescription,
+                payload.message,
                 ws: nil,
                 clientId: clientId,
                 conversationId: conversationId,
-                details: [
-                    "conversation_id": conversationId.uuidString,
-                    "type": sourceEventType.rawValue
-                ]
+                requestId: requestId.uuidString,
+                details: payload.details
             )
         }
     }
@@ -303,5 +338,36 @@ extension RealtimeRoutes {
 
     private func clientToolsSnapshot(for clientId: UUID) async -> (toolsEnabled: Bool, tools: [ToolDefinitionDTO], useServerTools: Bool) {
         await clientHub.clientToolsSnapshot(for: clientId) ?? (toolsEnabled: false, tools: [], useServerTools: false)
+    }
+
+    private func realtimeRouteAppError(from error: Error) -> AppError {
+        if let localError = error as? LocalMessageFacetError {
+            switch localError {
+            case .missingMessageText:
+                return AppError(code: .inference(.invalidRequest))
+            case .missingModel:
+                return AppError(code: .inference(.modelSelectionMissing))
+            case .messageNotFound:
+                return AppError(code: .inference(.targetMessageNotFound))
+            case .invalidRole:
+                return AppError(code: .inference(.invalidMessageOperation))
+            case .messageOutOfConversation:
+                return AppError(code: .inference(.messageConversationMismatch))
+            case .sessionUnavailable:
+                return AppError(code: .provider(.sessionUnavailable))
+            case let .sessionNotConnected(phase):
+                return AppError(
+                    code: .provider(.sessionNotConnected),
+                    details: AppErrorDetails(["session_phase": phase.rawValue])
+                )
+            case let .serverBackedProvider(kind):
+                return AppError(
+                    code: .provider(.misconfigured),
+                    details: AppErrorDetails(["provider_kind": kind.rawValue])
+                )
+            }
+        }
+
+        return AppError.from(error)
     }
 }

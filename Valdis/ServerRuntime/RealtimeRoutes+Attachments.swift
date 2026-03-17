@@ -214,17 +214,22 @@ extension RealtimeRoutes {
                     "error": .string(String(describing: error))
                 ]
             )
-            await emitError(
-                "Failed to preflight attachments sync",
-                ws: ws,
-                clientId: nil,
-                conversationId: conversationId,
-                details: [
+            let payload = RealtimeErrorPayload.from(
+                appError: AppError(code: .attachment(.syncPreflightFailed)),
+                fallbackDetails: [
                     "conversation_id": conversationId.uuidString,
                     "type": RealtimeEventType.attachmentSyncPreflightRequest.rawValue,
                     "request_id": event.request_id.uuidString,
                     "error": String(describing: error)
                 ]
+            )
+            await emitError(
+                payload.message,
+                ws: ws,
+                clientId: nil,
+                conversationId: conversationId,
+                requestId: event.request_id.uuidString,
+                details: payload.details
             )
         }
     }

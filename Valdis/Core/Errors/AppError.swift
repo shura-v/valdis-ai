@@ -40,10 +40,96 @@ struct AppError: Error, LocalizedError, Equatable, Sendable {
         }
         return parts.isEmpty ? nil : parts.joined(separator: " ")
     }
+
+    static func from(_ error: Error, context: AppErrorContext? = nil) -> AppError {
+        if error is CancellationError {
+            return AppError(code: cancellationCode(for: context), context: context)
+        }
+
+        if var appError = error as? AppError {
+            if appError.context == nil {
+                appError.context = context
+            }
+            return appError
+        }
+
+        if var appError = (error as? any AppErrorConvertible)?.appError {
+            if appError.context == nil {
+                appError.context = context
+            }
+            return appError
+        }
+
+        let nsError = error as NSError
+        let code = mapCode(from: nsError, context: context)
+        return AppError(
+            code: code,
+            context: context,
+            details: nil,
+            underlying: AppErrorUnderlying(
+                domain: nsError.domain,
+                code: nsError.code,
+                description: nsError.localizedDescription
+            )
+        )
+    }
+
+    static func from(realtimePayload payload: RealtimeErrorPayload) -> AppError? {
+        guard let stableCode = payload.details["app_error_code"],
+              let code = AppErrorCode(stableCode: stableCode) else {
+            return nil
+        }
+
+        let context = payload.details["app_error_context"].flatMap(AppErrorContext.init(rawValue:))
+        return AppError(
+            code: code,
+            context: context,
+            details: AppErrorDetails(payload.details),
+            underlying: underlying(fromRealtimePayloadDetails: payload.details)
+        )
+    }
+
+    static func fromUntypedRealtimePayload(
+        _ payload: RealtimeErrorPayload,
+        context: AppErrorContext? = .realtimeWebSocket
+    ) -> AppError {
+        AppError(
+            code: .realtime(.serverError),
+            context: context,
+            details: AppErrorDetails(payload.details),
+            underlying: AppErrorUnderlying(
+                domain: "realtime.error",
+                code: 0,
+                description: payload.message
+            )
+        )
+    }
+
+    private static func underlying(fromRealtimePayloadDetails details: [String: String]) -> AppErrorUnderlying? {
+        guard let domain = details["underlying_domain"]?.trimmingCharacters(in: .whitespacesAndNewlines),
+              domain.isEmpty == false,
+              let rawCode = details["underlying_code"],
+              let code = Int(rawCode) else {
+            return nil
+        }
+
+        let description = details["underlying_description"] ?? ""
+        return AppErrorUnderlying(
+            domain: domain,
+            code: code,
+            description: description
+        )
+    }
 }
 
 struct AppErrorUnderlying: Equatable, Sendable {
     var domain: String
     var code: Int
     var description: String
+
+    fileprivate init(domain: String, code: Int, description: String) {
+        self.domain = domain
+        self.code = code
+        self.description = description
+    }
 }

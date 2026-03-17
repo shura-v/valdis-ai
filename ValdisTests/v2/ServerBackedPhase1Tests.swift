@@ -115,7 +115,8 @@ final class ServerBackedPhase1Tests: XCTestCase {
         let failure = RealtimeSessionFailure(error: RealtimeErrorPayload(message: "boom"))
         let providerModels = ProviderTagsResponseEvent(
             requestID: "req",
-            models: [.init(id: "gpt")]
+            models: [.init(id: "gpt")],
+            error: nil
         )
         let message = ConversationItemAddedEvent(
             conversationID: UUID(),

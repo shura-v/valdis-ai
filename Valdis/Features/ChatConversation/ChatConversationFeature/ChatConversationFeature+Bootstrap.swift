@@ -48,7 +48,7 @@ extension ChatConversationFeature {
                 try await capabilitySessions.withLlmSession { session, state in
                     if let providerID = state.provider?.id,
                        providerID != provider.id {
-                        throw ProviderError.operationFailed("Mismatched provider for lease")
+                        throw AppError(code: .provider(.sessionProviderMismatch))
                     }
 
                     if startupOperations.isEmpty == false {

@@ -1,3 +1,8 @@
+## 2026-03-17 14:30 – Tighten AppError and realtime error contracts
+- Reworked the active AppError migration across LLM, realtime, and route flows: replaced broad legacy/session mappings with scoped `AppErrorCode` cases, removed several string-only error paths, and tightened local-vs-server error semantics so local provider/session mismatches no longer surface as realtime server failures.
+- Unified more realtime failure payloads around typed `RealtimeErrorPayload`, including title-regeneration failures, provider model-list failures, and tool execution outcomes, while adding request correlation to top-level realtime errors for request/response command paths.
+- Simplified the tool execution wire contract by splitting terminal failures out of `tool.execute.result`, removing the old model-list warning side channel, and updating the app-error task checklist to reflect the completed non-server-backed LLM and realtime-contract milestones.
+
 ## 2026-03-17 01:51 – Replace inference session errors with explicit AppError semantics
 - Removed `InferenceSessionsError` from runtime flow and replaced it with explicit `AppError` session semantics split across local provider runtime, server-backed realtime session availability, and hard provider-mismatch failures.
 - Centralized recoverable session classification in `AppErrorCode` so chat resume, inference lease handling, and server-backed observation no longer drift on which disconnect/handshake/TLS failures should quietly retry.

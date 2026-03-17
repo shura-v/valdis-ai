@@ -253,10 +253,7 @@ final actor OllamaLlmCapability: ToolLoopContinuingLlmCapability {
             nextSequence: nextSequence,
             providerStepProvider: { _, _ in providerEvents },
             errorPayloadProvider: { error in
-                RealtimeErrorPayload.from(
-                    appError: AppError.from(error),
-                    fallbackDetails: errorDetails
-                )
+                RealtimeErrorPayload.from(appError: self.streamAppError(from: error), fallbackDetails: errorDetails)
             }
         )
         return builder.streamResponseEvents(request: request, promptEnvelope: promptEnvelope)
@@ -276,17 +273,39 @@ private extension OllamaLlmCapability {
             credentials: snapshot.authCredentials,
             keychain: keychain
         ) else {
-            throw URLError(.badURL)
+            throw AppError(
+                code: .provider(.invalidBaseURL),
+                details: AppErrorDetails([
+                    "provider_error": "invalid_base_url",
+                    "provider_base_url": snapshot.baseURL
+                ])
+            )
         }
 
         let (data, response) = try await networkClient.data(urlRequest)
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-            throw URLError(.badServerResponse)
+            throw AppError(
+                code: .provider(.invalidResponse),
+                details: AppErrorDetails([
+                    "provider_error": "models_invalid_response"
+                ])
+            )
         }
 
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
-        let decoded = try decoder.decode(TagsResponse.self, from: data)
+        let decoded: TagsResponse
+        do {
+            decoded = try decoder.decode(TagsResponse.self, from: data)
+        } catch {
+            throw AppError(
+                code: .provider(.invalidResponse),
+                details: AppErrorDetails([
+                    "provider_error": "models_decode_failed",
+                    "provider_reason": String(describing: error)
+                ])
+            )
+        }
         let sortedTags = decoded.models.sorted(by: { $0.name < $1.name })
         var models: [LlmModel] = []
         var supportByModelID: [String: LlmModelSupportSnapshot] = [:]
@@ -325,15 +344,39 @@ private extension OllamaLlmCapability {
             credentials: snapshot.authCredentials,
             keychain: keychain
         ) else {
-            throw URLError(.badURL)
+            throw AppError(
+                code: .provider(.invalidBaseURL),
+                details: AppErrorDetails([
+                    "provider_error": "invalid_base_url",
+                    "provider_base_url": snapshot.baseURL
+                ])
+            )
         }
         let (data, response) = try await networkClient.data(request)
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-            throw URLError(.badServerResponse)
+            throw AppError(
+                code: .provider(.invalidResponse),
+                details: AppErrorDetails([
+                    "provider_error": "model_support_invalid_response",
+                    "model_id": modelID
+                ])
+            )
         }
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
-        let show = try decoder.decode(ShowResponse.self, from: data)
+        let show: ShowResponse
+        do {
+            show = try decoder.decode(ShowResponse.self, from: data)
+        } catch {
+            throw AppError(
+                code: .provider(.invalidResponse),
+                details: AppErrorDetails([
+                    "provider_error": "model_support_decode_failed",
+                    "model_id": modelID,
+                    "provider_reason": String(describing: error)
+                ])
+            )
+        }
         guard let capabilities = show.capabilities else {
             return .unknown
         }
@@ -352,7 +395,12 @@ private extension OllamaLlmCapability {
         runtimeTools: [ChatRequest.Tool]?
     ) async throws -> OllamaChatResponse {
         guard messages.isEmpty == false else {
-            throw AppError.llmOperationFailed("Empty chat payload")
+            throw AppError(
+                code: .inference(.invalidRequest),
+                details: AppErrorDetails([
+                    "provider_error": "empty_chat_payload"
+                ])
+            )
         }
 
         let maxOutputTokens = maxOutputTokens(from: request.params)
@@ -395,14 +443,25 @@ private extension OllamaLlmCapability {
             credentials: snapshot.authCredentials,
             keychain: keychain
         ) else {
-            throw URLError(.badURL)
+            throw AppError(
+                code: .provider(.invalidBaseURL),
+                details: AppErrorDetails([
+                    "provider_error": "invalid_base_url",
+                    "provider_base_url": snapshot.baseURL
+                ])
+            )
         }
 
         try Task.checkCancellation()
 
         let (data, response) = try await networkClient.data(chatRequest)
         guard let http = response as? HTTPURLResponse else {
-            throw URLError(.badServerResponse)
+            throw AppError(
+                code: .provider(.invalidResponse),
+                details: AppErrorDetails([
+                    "provider_error": "chat_invalid_response"
+                ])
+            )
         }
         guard (200..<300).contains(http.statusCode) else {
             let bodyText = String(data: data, encoding: .utf8)?
@@ -410,7 +469,14 @@ private extension OllamaLlmCapability {
             let message = bodyText?.isEmpty == false
                 ? bodyText!
                 : "HTTP \(http.statusCode)"
-            throw AppError.llmOperationFailed(message)
+            throw AppError(
+                code: AppError.fromStatusCode(http.statusCode).code,
+                details: AppErrorDetails([
+                    "provider_error": "chat_http_error",
+                    "provider_reason": message,
+                    "status_code": String(http.statusCode)
+                ])
+            )
         }
 
         if logger.logLevel <= .debug {
@@ -425,7 +491,17 @@ private extension OllamaLlmCapability {
         }
 
         try Task.checkCancellation()
-        return try JSONDecoder().decode(OllamaChatResponse.self, from: data)
+        do {
+            return try JSONDecoder().decode(OllamaChatResponse.self, from: data)
+        } catch {
+            throw AppError(
+                code: .provider(.invalidResponse),
+                details: AppErrorDetails([
+                    "provider_error": "chat_decode_failed",
+                    "provider_reason": String(describing: error)
+                ])
+            )
+        }
     }
 
     private func displayName(for tag: TagsResponse.Tag) -> String? {
@@ -465,12 +541,24 @@ private extension OllamaLlmCapability {
             credentials: snapshot.authCredentials,
             keychain: keychain
         ) else {
-            throw URLError(.badURL)
+            throw AppError(
+                code: .provider(.invalidBaseURL),
+                details: AppErrorDetails([
+                    "provider_error": "invalid_base_url",
+                    "provider_base_url": snapshot.baseURL
+                ])
+            )
         }
 
         let (_, response) = try await networkClient.data(urlRequest)
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-            throw URLError(.badServerResponse)
+            throw AppError(
+                code: .provider(.invalidResponse),
+                details: AppErrorDetails([
+                    "provider_error": "unload_invalid_response",
+                    "model_id": modelID
+                ])
+            )
         }
 
         logger.info("Model unload completed", metadata: metadata)
@@ -480,7 +568,12 @@ private extension OllamaLlmCapability {
         try Task.checkCancellation()
 
         guard let promptEnvelope = request.promptEnvelope else {
-            throw AppError.llmOperationFailed("Prompt envelope missing")
+            throw AppError(
+                code: .inference(.invalidRequest),
+                details: AppErrorDetails([
+                    "provider_error": "missing_prompt_envelope"
+                ])
+            )
         }
         let supportSnapshot = modelSupportCache[request.modelID] ?? .unknown
         let requestContext = LogMetadataContext(
@@ -523,7 +616,12 @@ private extension OllamaLlmCapability {
                     imageBase64ByAttachmentID: imageBase64ByAttachmentID
                 )
                 guard messages.isEmpty == false else {
-                    throw AppError.llmOperationFailed("Empty chat payload")
+                    throw AppError(
+                        code: .inference(.invalidRequest),
+                        details: AppErrorDetails([
+                            "provider_error": "empty_chat_payload"
+                        ])
+                    )
                 }
 
                 let maxOutputTokens = self.maxOutputTokens(from: request.params)
@@ -555,21 +653,50 @@ private extension OllamaLlmCapability {
                     credentials: self.snapshot.authCredentials,
                     keychain: self.keychain
                 ) else {
-                    throw URLError(.badURL)
+                    throw AppError(
+                        code: .provider(.invalidBaseURL),
+                        details: AppErrorDetails([
+                            "provider_error": "invalid_base_url",
+                            "provider_base_url": self.snapshot.baseURL
+                        ])
+                    )
                 }
 
                 let (data, response) = try await self.networkClient.data(chatRequest)
                 guard let http = response as? HTTPURLResponse else {
-                    throw URLError(.badServerResponse)
+                    throw AppError(
+                        code: .provider(.invalidResponse),
+                        details: AppErrorDetails([
+                            "provider_error": "chat_invalid_response"
+                        ])
+                    )
                 }
                 guard (200..<300).contains(http.statusCode) else {
                     let bodyText = String(data: data, encoding: .utf8)?
                         .trimmingCharacters(in: .whitespacesAndNewlines)
                     let message = bodyText?.isEmpty == false ? bodyText! : "HTTP \(http.statusCode)"
-                    throw AppError.llmOperationFailed(message)
+                    throw AppError(
+                        code: AppError.fromStatusCode(http.statusCode).code,
+                        details: AppErrorDetails([
+                            "provider_error": "chat_http_error",
+                            "provider_reason": message,
+                            "status_code": String(http.statusCode)
+                        ])
+                    )
                 }
 
-                let decoded = try JSONDecoder().decode(OllamaChatResponse.self, from: data)
+                let decoded: OllamaChatResponse
+                do {
+                    decoded = try JSONDecoder().decode(OllamaChatResponse.self, from: data)
+                } catch {
+                    throw AppError(
+                        code: .provider(.invalidResponse),
+                        details: AppErrorDetails([
+                            "provider_error": "chat_decode_failed",
+                            "provider_reason": String(describing: error)
+                        ])
+                    )
+                }
                 let outputAttachmentIDs = try await Self.persistOutputImages(
                     decoded.message.images,
                     conversationID: request.conversationID,
@@ -592,10 +719,7 @@ private extension OllamaLlmCapability {
             }
         }
         let streamErrorPayloadProvider: LlmResponseEventStreamBuilder.ErrorPayloadProvider = { error in
-            RealtimeErrorPayload.from(
-                appError: AppError.from(error),
-                fallbackDetails: errorDetails
-            )
+            RealtimeErrorPayload.from(appError: self.streamAppError(from: error), fallbackDetails: errorDetails)
         }
         let stream = AsyncStream<InferenceEvent> { continuation in
             let startSignal = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
@@ -665,11 +789,15 @@ private extension OllamaLlmCapability {
                 case .duplicateInFlight:
                     startSignal.continuation.finish()
                     task.cancel()
-                    let payload = RealtimeErrorPayload(
-                        message: AppError.from(
-                            AppError.llmOperationFailed("Response already in flight for \(request.responseID)")
-                        ).userFacingMessage,
-                        details: [
+                    let payload = RealtimeErrorPayload.from(
+                        appError: AppError(
+                            code: .inference(.concurrentRequests),
+                            details: AppErrorDetails([
+                                "provider_error": "response_already_in_flight",
+                                "response_id": request.responseID.uuidString
+                            ])
+                        ),
+                        fallbackDetails: [
                             "providerKind": self.snapshot.kind.rawValue,
                             "connectionType": self.snapshot.connectionType.rawValue
                         ]
@@ -836,12 +964,23 @@ extension OllamaLlmCapability: SummarizingLlmCapability {
             credentials: snapshot.authCredentials,
             keychain: keychain
         ) else {
-            throw URLError(.badURL)
+            throw AppError(
+                code: .provider(.invalidBaseURL),
+                details: AppErrorDetails([
+                    "provider_error": "invalid_base_url",
+                    "provider_base_url": snapshot.baseURL
+                ])
+            )
         }
 
         let (data, response) = try await networkClient.data(chatRequest)
         guard let http = response as? HTTPURLResponse else {
-            throw URLError(.badServerResponse)
+            throw AppError(
+                code: .provider(.invalidResponse),
+                details: AppErrorDetails([
+                    "provider_error": "summary_invalid_response"
+                ])
+            )
         }
         guard (200..<300).contains(http.statusCode) else {
             let bodyText = String(data: data, encoding: .utf8)?
@@ -849,7 +988,14 @@ extension OllamaLlmCapability: SummarizingLlmCapability {
             let message = bodyText?.isEmpty == false
                 ? bodyText!
                 : "HTTP \(http.statusCode)"
-            throw AppError.llmOperationFailed(message)
+            throw AppError(
+                code: AppError.fromStatusCode(http.statusCode).code,
+                details: AppErrorDetails([
+                    "provider_error": "summary_http_error",
+                    "provider_reason": message,
+                    "status_code": String(http.statusCode)
+                ])
+            )
         }
 
         if logger.logLevel <= .debug {
@@ -863,10 +1009,26 @@ extension OllamaLlmCapability: SummarizingLlmCapability {
             )
         }
 
-        let decoded = try JSONDecoder().decode(OllamaChatResponse.self, from: data)
+        let decoded: OllamaChatResponse
+        do {
+            decoded = try JSONDecoder().decode(OllamaChatResponse.self, from: data)
+        } catch {
+            throw AppError(
+                code: .provider(.invalidResponse),
+                details: AppErrorDetails([
+                    "provider_error": "summary_decode_failed",
+                    "provider_reason": String(describing: error)
+                ])
+            )
+        }
         let content = decoded.message.content.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines)
         guard content.isEmpty == false else {
-            throw AppError.llmOperationFailed("Ollama summary returned empty content")
+            throw AppError(
+                code: .provider(.emptyAssistantContent),
+                details: AppErrorDetails([
+                    "provider_error": "empty_summary_content"
+                ])
+            )
         }
         logger.debug(
             "Summarization completed",
@@ -965,6 +1127,16 @@ extension OllamaLlmCapability {
         }
 
         return [fallback]
+    }
+
+    nonisolated func streamAppError(from error: Error) -> AppError {
+        if let appError = error as? AppError {
+            return appError
+        }
+        if let appError = (error as? any AppErrorConvertible)?.appError {
+            return appError
+        }
+        return AppError.from(error)
     }
 }
 

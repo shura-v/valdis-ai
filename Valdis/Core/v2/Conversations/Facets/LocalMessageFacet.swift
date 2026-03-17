@@ -648,6 +648,7 @@ private extension LocalMessageFacet {
                 msg: message,
                 ws: nil,
                 conversationId: conversationId,
+                requestId: nil,
                 details: ["conversation_id": conversationId.uuidString]
             )
         } catch {
@@ -798,7 +799,7 @@ enum LocalMessageFacetError: LocalizedError, Equatable, Sendable {
 
     var errorDescription: String? {
         switch self {
-        case let .serverBackedProvider(kind):
+        case .serverBackedProvider:
             return "Provider cannot be used in local mode."
         case .missingModel:
             return "Model is required to start local inference."

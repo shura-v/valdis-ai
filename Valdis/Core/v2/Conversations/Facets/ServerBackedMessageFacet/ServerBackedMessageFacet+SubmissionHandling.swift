@@ -330,7 +330,10 @@ extension ServerBackedMessageFacet {
                     return
                 }
                 let requestId = UUID()
-                let cancelEvent = ConversationResponseCancelRequestEvent(conversation_id: conversationId)
+                let cancelEvent = ConversationResponseCancelRequestEvent(
+                    request_id: requestId,
+                    conversation_id: conversationId
+                )
                 let envelope = try RealtimeEventEnvelope(cancelEvent)
                 let command = TransportCommand(id: requestId, payload: .realtime(envelope))
                 try await transport.send(command)

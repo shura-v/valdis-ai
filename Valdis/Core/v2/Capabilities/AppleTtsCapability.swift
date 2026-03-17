@@ -300,14 +300,20 @@ private actor AppleTtsPlaybackRegistry {
         await stopActivePlaybackIfNeeded()
 
         guard let voiceID = params?.voiceID, voiceID.isEmpty == false else {
-            throw ProviderError.operationFailed("TTS voice is missing.")
+            throw CapabilityError(
+                code: .capabilityUnavailable,
+                message: "TTS voice is missing."
+            )
         }
 
         let paused = self.isPaused
         let playback = try await MainActor.run { () throws -> AppleSynthPlayback in
             let utterance = AVSpeechUtterance(string: text)
             guard let voice = AVSpeechSynthesisVoice(identifier: voiceID) else {
-                throw ProviderError.operationFailed("TTS voice unavailable: \(voiceID)")
+                throw CapabilityError(
+                    code: .capabilityUnavailable,
+                    message: "TTS voice unavailable: \(voiceID)"
+                )
             }
             utterance.voice = voice
             if let rate = params?.rate {

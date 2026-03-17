@@ -2,10 +2,6 @@ import Foundation
 import Logging
 import XCTestDynamicOverlay
 
-enum CapabilitySessionRegistryError: Error, Equatable {
-    case capabilityNotConfigured(Capability)
-}
-
 enum CapabilitySessionRegistryEvent: Equatable, Sendable {
     case activeProviderChanged(capability: Capability, provider: ProviderSnapshot?)
     case willDisconnect(

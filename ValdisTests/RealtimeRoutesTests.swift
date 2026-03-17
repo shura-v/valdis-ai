@@ -123,6 +123,7 @@ final class RealtimeRoutesTests: XCTestCase {
             params: nil
         )
         let toolsEvent = ClientToolsUpdatedEvent(
+            request_id: UUID(),
             tools_enabled: true,
             use_server_tools: false,
             tools: [expectedNearbyPlacesTool(enabled: true)]
@@ -387,6 +388,7 @@ final class RealtimeRoutesTests: XCTestCase {
         let system = try await makeSystem()
         let clientId = await system.routes.clientHub.register()
         let event = ClientToolsUpdatedEvent(
+            request_id: UUID(),
             tools_enabled: true,
             use_server_tools: true,
             tools: [expectedNearbyPlacesTool(enabled: true)]
@@ -404,6 +406,7 @@ final class RealtimeRoutesTests: XCTestCase {
         let system = try await makeSystem()
         let clientId = await system.routes.clientHub.register()
         let event = ClientToolsUpdatedEvent(
+            request_id: UUID(),
             tools_enabled: false,
             use_server_tools: false,
             tools: [expectedNearbyPlacesTool(enabled: false)]

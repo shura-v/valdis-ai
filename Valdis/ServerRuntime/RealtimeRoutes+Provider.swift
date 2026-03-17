@@ -6,29 +6,47 @@ extension RealtimeRoutes {
     @MainActor
     internal func handleProbe(_ req: ProviderProbeRequestEvent, ws: WebSocket) async throws {
         guard let capability = Capability(rawValue: req.capability) else {
-            await emitError(
-                "Unsupported capability",
-                ws: ws,
-                clientId: nil,
-                details: [
+            let payload = RealtimeErrorPayload.from(
+                appError: AppError(code: .inference(.invalidRequest)),
+                fallbackDetails: [
                     "capability": req.capability,
                     "request_id": req.request_id
                 ]
+            )
+            await emitError(
+                payload.message,
+                ws: ws,
+                clientId: nil,
+                requestId: req.request_id,
+                details: payload.details
             )
             return
         }
 
         switch capability {
         case .llm:
-            guard let state = await fetchConnectedLlmState(), let providerSnapshot = state.provider else {
-                await emitError(
-                    "LLM provider not ready",
-                    ws: ws,
-                    clientId: nil,
-                    details: [
+            let activeStateResult = await resolveActiveLlmState(requireConnected: true)
+            guard case let .success(state) = activeStateResult, let providerSnapshot = state.provider else {
+                let routeAppError: AppError
+                switch activeStateResult {
+                case let .failure(error):
+                    routeAppError = appError(for: error)
+                case .success:
+                    routeAppError = AppError(code: .server(.localRuntimeUnavailable))
+                }
+                let payload = RealtimeErrorPayload.from(
+                    appError: routeAppError,
+                    fallbackDetails: [
                         "capability": req.capability,
                         "request_id": req.request_id
                     ]
+                )
+                await emitError(
+                    payload.message,
+                    ws: ws,
+                    clientId: nil,
+                    requestId: req.request_id,
+                    details: payload.details
                 )
                 return
             }
@@ -43,15 +61,26 @@ extension RealtimeRoutes {
                 )
                 try await ws.emit(out, logger: logger)
             } catch {
-                await emitError(
-                    "Probe failed",
-                    ws: ws,
-                    clientId: nil,
-                    details: [
+                let routeAppError: AppError
+                if let routeError = error as? RealtimeRoutesError {
+                    routeAppError = appError(for: routeError)
+                } else {
+                    routeAppError = AppError.from(error)
+                }
+                let payload = RealtimeErrorPayload.from(
+                    appError: routeAppError,
+                    fallbackDetails: [
                         "capability": req.capability,
                         "request_id": req.request_id,
                         "error": String(describing: error)
                     ]
+                )
+                await emitError(
+                    payload.message,
+                    ws: ws,
+                    clientId: nil,
+                    requestId: req.request_id,
+                    details: payload.details
                 )
             }
         case .stt, .tts:
@@ -67,38 +96,48 @@ extension RealtimeRoutes {
     @MainActor
     internal func handleTagsRequest(_ req: ProviderTagsRequestEvent, ws: WebSocket) async throws {
         let models: [LlmModel]
-        var warning: String?
+        let errorPayload: RealtimeErrorPayload?
         if let state = await fetchConnectedLlmState(), let provider = state.provider {
             let requestID = UUID(uuidString: req.request_id) ?? UUID()
             do {
-                let (fetchedModels, fetchedWarning) = try await fetchModelList(for: provider, requestID: requestID)
+                let fetchedModels = try await fetchModelList(for: provider, requestID: requestID)
                 models = fetchedModels
-                warning = fetchedWarning
+                errorPayload = nil
             } catch {
+                let routeAppError: AppError
+                if let routeError = error as? RealtimeRoutesError {
+                    routeAppError = appError(for: routeError)
+                } else {
+                    routeAppError = AppError.from(error)
+                }
                 models = []
-                warning = String(describing: error)
+                errorPayload = RealtimeErrorPayload.from(
+                    appError: routeAppError,
+                    requestID: req.request_id
+                )
                 logger.warning(
                     "Failed to load provider tags",
                     metadata: [
                         "requestId": .string(req.request_id),
-                        "error": .string(warning!)
+                        "error": .string(routeAppError.userFacingMessage)
                     ]
                 )
             }
         } else {
             models = []
+            errorPayload = nil
         }
         let out = ProviderTagsResponseEvent(
             request_id: req.request_id,
             data: models.map { TagInfo(id: $0.id) },
-            error: warning
+            error: errorPayload
         )
         var metadata: Logger.Metadata = [
             "requestId": .string(req.request_id),
             "modelCount": .stringConvertible(models.count)
         ]
-        if let warning {
-            metadata["warning"] = .string(warning)
+        if let errorPayload {
+            metadata["error"] = .string(errorPayload.message)
         }
         try await ws.emit(
             out,
@@ -142,26 +181,31 @@ extension RealtimeRoutes {
         requestId: UUID,
         responseId: UUID?
     ) async {
-        var details: [String: String] = [
+        var fallbackDetails: [String: String] = [
             "conversation_id": conversationId.uuidString,
             "type": eventType.rawValue,
             "request_id": requestId.uuidString
         ]
         if let responseId {
-            details["response_id"] = responseId.uuidString
+            fallbackDetails["response_id"] = responseId.uuidString
         }
         if case let .notReady(phase) = error {
-            details["phase"] = phase.rawValue
+            fallbackDetails["phase"] = phase.rawValue
         }
         if case let .serverBackedProvider(kind) = error {
-            details["provider_kind"] = kind.rawValue
+            fallbackDetails["provider_kind"] = kind.rawValue
         }
+        let payload = RealtimeErrorPayload.from(
+            appError: appError(for: error),
+            fallbackDetails: fallbackDetails
+        )
         await emitError(
-            error.errorDescription ?? "LLM session unavailable",
+            payload.message,
             ws: nil,
             clientId: clientId,
             conversationId: conversationId,
-            details: details
+            requestId: requestId.uuidString,
+            details: payload.details
         )
     }
 
@@ -191,7 +235,7 @@ extension RealtimeRoutes {
     internal func fetchModelList(
         for provider: ProviderSnapshot,
         requestID: UUID
-    ) async throws -> ([LlmModel], String?) {
+    ) async throws -> [LlmModel] {
         try await withCheckedThrowingContinuation { continuation in
             Task {
                 do {
@@ -212,8 +256,7 @@ extension RealtimeRoutes {
                         let models = try await session.listModels(
                             LlmModelListRequest(requestID: requestID)
                         )
-                        let warning = await session.modelListError(for: requestID)
-                        continuation.resume(returning: (models, warning))
+                        continuation.resume(returning: models)
                     }
                 } catch {
                     continuation.resume(throwing: error)
@@ -228,6 +271,30 @@ extension RealtimeRoutes {
             return nil
         }
         return state
+    }
+}
+
+private extension RealtimeRoutes {
+    func appError(for error: ActiveLlmStateError) -> AppError {
+        switch error {
+        case .notSelected:
+            return AppError(code: .server(.localRuntimeUnavailable))
+        case .notReady:
+            return AppError(code: .server(.localRuntimeNotReady))
+        case .connectionRequired:
+            return AppError(code: .server(.localRuntimeUnavailable))
+        case .serverBackedProvider:
+            return AppError(code: .server(.localRuntimeRequired))
+        }
+    }
+
+    func appError(for error: RealtimeRoutesError) -> AppError {
+        switch error {
+        case .sessionUnavailable:
+            return AppError(code: .server(.localRuntimeUnavailable))
+        case .providerMismatch:
+            return AppError(code: .realtime(.sessionProviderMismatch))
+        }
     }
 }
 

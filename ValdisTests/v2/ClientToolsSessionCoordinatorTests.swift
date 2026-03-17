@@ -348,19 +348,17 @@ final class ClientToolsSessionCoordinatorTests: XCTestCase {
         )
         await coordinator.handleToolExecuteRequest(requestEvent, context: ClientToolsTransportClient.live.executionContext(transport))
 
-        let envelope = try await waitForEnvelope(on: transport, matching: .toolExecuteResult)
-        let event = try XCTUnwrap(envelope.decode(ToolExecuteResultEvent.self))
+        let envelope = try await waitForEnvelope(on: transport, matching: .toolExecuteError)
+        let event = try XCTUnwrap(envelope.decode(ToolExecuteErrorEvent.self))
         XCTAssertEqual(event.request_id, requestEvent.request_id)
         XCTAssertEqual(event.response_id, requestEvent.response_id)
         XCTAssertEqual(event.tool_call_id, requestEvent.tool_call_id)
         XCTAssertEqual(event.tool_name, requestEvent.tool_name)
-        XCTAssertEqual(event.result_kind, .failure)
-        XCTAssertNil(event.output)
         XCTAssertEqual(
-            event.error?.details["app_error_code"],
+            event.error.details["app_error_code"],
             AppErrorCode.inference(.toolExecutionUnavailable).stableCode
         )
-        XCTAssertEqual(event.error?.details["reason"], "tool_not_advertised")
+        XCTAssertEqual(event.error.details["reason"], "tool_not_advertised")
         let didCallExecutor = await executorCalled.value
         XCTAssertFalse(didCallExecutor)
 
@@ -718,11 +716,10 @@ final class ClientToolsSessionCoordinatorTests: XCTestCase {
         )
         await coordinator.handleToolExecuteRequest(requestEvent, context: ClientToolsTransportClient.live.executionContext(transport))
 
-        let envelope = try await waitForEnvelope(on: transport, matching: .toolExecuteResult)
-        let event = try XCTUnwrap(envelope.decode(ToolExecuteResultEvent.self))
-        XCTAssertNil(event.output)
-        XCTAssertEqual(event.error?.details["app_error_code"], AppErrorCode.inference(.toolExecutionUnavailable).stableCode)
-        XCTAssertEqual(event.error?.details["app_error_context"], AppErrorContext.realtimeWebSocket.rawValue)
+        let envelope = try await waitForEnvelope(on: transport, matching: .toolExecuteError)
+        let event = try XCTUnwrap(envelope.decode(ToolExecuteErrorEvent.self))
+        XCTAssertEqual(event.error.details["app_error_code"], AppErrorCode.inference(.toolExecutionUnavailable).stableCode)
+        XCTAssertEqual(event.error.details["app_error_context"], AppErrorContext.realtimeWebSocket.rawValue)
 
         await coordinator.stop()
     }

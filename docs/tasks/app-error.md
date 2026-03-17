@@ -125,11 +125,14 @@
 - Сразу ingest в `AppError`.
 - Сохраняем `underlying` и `details` только для диагностики.
 - Не тащим raw error дальше в reducers/facets/UI.
+- `AppError.from(...)` использовать только для внешних ошибок (`URLError`, `NSError`, framework/system/server-library errors). Наши domain/runtime errors туда передавать нельзя.
+- Каждый новый call site `AppError.from(...)` требует отдельного согласования по конкретной ошибке и boundary. Использование `AppError.from(...)` “по умолчанию” запрещено.
 
 ### Что запрещено
 - строить рабочую error-semantics на `NSError`/`URLError`/custom legacy errors глубже boundary;
 - добавлять новые parallel error enums для app/runtime semantics;
 - оставлять старые domain errors как “ещё один transport format” для UI.
+- строить `underlying` вручную из наших own builders, строковых reason/message или helper-ов уровня app/runtime.
 
 ## Порядок миграции
 
@@ -158,42 +161,61 @@
 
 ## Очередь выпила non-AppError ошибок
 
+### Каскад source-first для текущего шага
+| Каскад | Path | Текущий source of truth | Что должно происходить |
+| --- | --- | --- | --- |
+| 0 | `serverBacked` realtime transport / server-backed LLM | `ServerBackedWebSocketConnection`, `ServerBackedLlmCapability` уже строят `AppError` | Не трогать как источник новой миграции; downstream должен только сохранять готовый `AppError` |
+| 1 | non-server-backed LLM provider boundaries (`ollama`, `openAICompatible`, `anthropic`, `apple`) | capability/factory throw sites уже в основном кидают `AppError`, но их нужно добить до точных code-ов без fallback в `unknown` | Идти в конкретные provider throw sites и заменять размытые `llmOperationFailed(...)` на scoped `AppErrorCode`, если recovery различается |
+| 2 | TTS source paths | `TtsCapabilityFactory`, `AppleTtsCapability`, `CapabilitySessionRegistry.waitForTtsVoiceList` всё ещё кидают `ProviderError` | Сначала перевести source throw/catch на `AppError`, затем убрать `ProviderError` из TTS runtime/session flows |
+| 3 | STT source paths | `SttCapabilityFactory`, `WhisperSttCapability`, `CapabilitySessionRegistry.waitForSttModelSupport` всё ещё кидают `CapabilityError` | Сначала перевести source throw/catch на `AppError`, затем убрать `CapabilityError` из STT runtime/session flows |
+| 4 | Session registry orchestration | `CapabilitySessionRegistry` всё ещё адаптирует/теряет semantics, потому что источники выше не доведены | Трогать только после source-side миграции соответствующего path; registry не должен угадывать code за source layer |
+| 5 | UI / feature classification | setup/chat/audio/history ещё местами живут на строках и побочных сигналах | Чистить только после того, как source и session state стабильно несут точный `AppError` |
+
 ### Приоритет 0. User-facing протечки
 - [ ] Убрать все user-facing `String(describing: error)`/`localizedDescription` из chat/setup/audio/speech/history flows.
 - [ ] Убедиться, что reducers/features передают в UI только `AppError` или derived `summary/recovery`.
 - [ ] Убрать строковые эвристики, которые выбирают текст ошибки вместо typed `AppError`.
 
-### Приоритет 1. Session / transport / inference orchestration
+### Приоритет 1. Уже готовый source layer
 - [x] Полностью выпилить `InferenceSessionsError` как отдельный runtime error type и перевести его источники/потребителей на `AppError`.
 - [x] Разнести бывшие `InferenceSessionsError` semantics по правильным namespace: transport/server availability -> `network.*` / `realtime.*`, не оставляя эти кейсы в `inference.*`.
-- [ ] Полностью выпилить `TransportError` из app/runtime contract, оставив только boundary ingest где необходимо.
-- [ ] Полностью выпилить `CapabilitySessionRegistryError` из user-facing/runtime flows.
+- [x] Полностью удалить `TransportError`: это internal legacy type, а не boundary input. Boundary ingest оставляем только для внешних transport/system errors, которые сразу превращаются в `AppError`.
+
+### Приоритет 2. Non-server-backed source throw sites
+- [x] Довести non-server-backed LLM provider throw sites до точных `AppErrorCode`, убирая generic `operationFailed` там, где recovery различается.
+- [ ] Полностью выпилить `ProviderError` из TTS source/runtime paths: `TtsCapabilityFactory`, `AppleTtsCapability`, `waitForTtsVoiceList`, TTS provisioning/runtime flows.
+- [ ] Полностью выпилить `CapabilityError` из STT source/runtime paths: `SttCapabilityFactory`, `WhisperSttCapability`, `waitForSttModelSupport`, STT provisioning/runtime flows.
+
+### Приоритет 3. Session / registry orchestration после source-side миграции
+- [x] Полностью выпилить `CapabilitySessionRegistryError` из user-facing/runtime flows.
 - [ ] Полностью выпилить `RealtimeRoutesError` из app/runtime contract.
 - [ ] Полностью выпилить `RealtimeServerError` из app/runtime contract.
 
-### Приоритет 2. Provider / capability families
-- [ ] Полностью выпилить `ProviderError` из transport/TTS/provisioning/runtime paths.
-- [ ] Полностью выпилить `CapabilityError` из UI/domain transport; если capability layer ещё временно использует его локально, он не должен пересекать boundary наружу.
+### Прогресс: realtime error contracts
+- [x] Добавить `request_id` в top-level realtime `error` и эхом возвращать его в request/response error paths.
+- [x] Перевести `conversation.title.regenerate.failed` на top-level `error` с typed `AppError`.
+- [x] Перевести `provider.tags.response.error` со строкового warning-канала на `RealtimeErrorPayload` и убрать `modelListError` side-channel.
+- [x] Разделить `tool.execute.result` и `tool.execute.error`, оставив terminal failure вне mixed result payload.
 
-### Приоритет 3. Conversation / facet families
+### Приоритет 4. Conversation / facet families
 - [ ] Полностью выпилить `LocalMessageFacetError`.
 - [ ] Полностью выпилить `LocalConversationsFacetError`.
 - [ ] Полностью выпилить `ServerBackedMessageFacetError`.
 
-### Приоритет 4. History / attachment families
+### Приоритет 5. History / attachment families
 - [ ] Полностью выпилить `SyncError` / `HistorySyncError`.
 - [ ] Полностью выпилить `AttachmentUploadClientError`.
 - [ ] Полностью выпилить `AttachmentDownloadClientError`.
 - [ ] Полностью выпилить `AttachmentBinaryResolverError`.
 - [ ] Полностью выпилить `AttachmentPayloadEncodingError`.
 
-### Приоритет 5. Setup / device-specific families
+### Приоритет 6. Setup / device-specific families
 - [ ] Полностью выпилить `ServerBackedSetupError`.
 - [ ] Полностью выпилить `RecordingPreparationError`.
 - [ ] Полностью выпилить `AttachmentIngestError`.
 - [ ] Полностью выпилить `KeychainError` из user-facing/runtime contract.
 
-### Приоритет 6. Cancellation cleanup
+### Приоритет 7. Cancellation cleanup
 - [ ] Убедиться, что raw `CancellationError` нигде не используется как user-facing/runtime contract и всегда ingestится в `AppError` на boundary.
 
 ## Рабочий чеклист для каждого legacy error type
@@ -220,66 +242,65 @@
   - handshake/TLS ошибки стали считаться recoverable в одном месте и hard failure в другом;
   - review ловил это по одному кейсу за раз, потому что generic helper скрывал различия между сценариями.
 
-### Корневая причина
-- `SessionState?`, `Error` или другой “обобщённый кусок состояния” почти никогда не содержит достаточно информации, чтобы корректно вывести user-facing/runtime semantics.
-- Как только один helper начинает сам решать:
-  - local это или remote;
-  - provider missing это или provider mismatch;
-  - runtime unavailable это или transport disconnect;
-  - recoverable это или hard failure,
-  он почти неизбежно начинает ошибаться на каких-то call sites.
+## Рабочий чеклист
 
-### Что помогло
-- Перестать делать один общий semantic mapper.
-- Ввести явные builder-ы под конкретную domain-ситуацию:
-  - local session unavailable;
-  - local session not connected;
-  - remote session unavailable;
-  - remote session not connected;
-  - remote provider mismatch.
-- Вынести recoverability в единое правило на уровне `AppErrorCode`, чтобы разные orchestration paths не держали свои расходящиеся `switch`.
-- Оставить compatibility wrappers только как временный слой для тестов/переезда, а не как целевую архитектуру.
+### Pre-Edit Gate
+- До любых правок выпиши таблицу по всем затронутым paths:
+  - `path`
+  - `источник ошибки`
+  - `boundary ingest или domain mapping`
+  - `target AppErrorCode / оставить message`
+  - `что меняется в state/UI contract`
+- Не начинай код, пока таблица не заполнена для всех paths шага.
+- Любой новый helper допустим только если:
+  - он обслуживает ровно один semantic class;
+  - он не покрывает одновременно `serverBacked`, `http` и `onDevice`;
+  - он не подменяет осмысленный `message` generic `.unknown`.
+- Перед первым edit-ом явно проверь:
+  - где `AppError` должен строиться в call site, а не через общий helper;
+  - где `appError` должен остаться `nil`;
+  - где teardown/reconnect может затереть `state.failure`.
+- Любой новый `AppError.from(...)` call site перед кодом должен быть отдельно согласован:
+  - какой внешний error ingest-ится;
+  - почему это именно boundary;
+  - какой `AppErrorCode` должен получиться;
+  - почему это нельзя выразить точным domain builder-ом.
+- Если второй review comment подряд ловит соседнюю регрессию в том же шаге:
+  - остановить правки;
+  - вернуться к path-by-path разбору;
+  - не продолжать локальные фиксы поверх текущего diff.
 
-### Обязательные инструкции для следующих подпунктов
-- Не делай “универсальный helper”, который по `Error`, `SessionState?`, `ProviderSnapshot?` или другому неполному контексту сам угадывает итоговый `AppErrorCode`.
-- Строй `AppError` в месте, где известна реальная domain-ситуация.
-- Если call site знает, что это local runtime path, он обязан строить local/provider semantics и не должен выпускать `realtime.*`.
-- Если call site знает, что это server-backed realtime path, он обязан строить `realtime.*` и не должен маскировать transport под `provider.*` или `inference.*`.
-- Provider mismatch или stale request/state нельзя объявлять recoverable transport проблемой. Это отдельный hard-failure сценарий.
-- Missing provider и provider mismatch не объединять в один `provider.unavailable`, если recovery у них разный.
-- Если один и тот же вопрос “recoverable это или нет” нужен в нескольких местах, правило должно жить в одном общем API, а не копироваться `switch`-ами.
-- Если для корректной семантики не хватает кода в `AppErrorCode`, нужно добавлять новый scoped case, а не впихивать сценарий в ближайший приблизительный код.
-- Local paths не должны возвращать `network.*` или `realtime.*`, если там физически нет transport boundary.
-- Transport/connectivity semantics не должны возвращаться как `provider.*` только потому, что сбой случился во время provider/inference flow.
+### Перед правкой
+- Выпиши отдельно все paths, которые затрагивает шаг: `serverBacked`, `http`, `onDevice`, local runtime, provider contract, transport boundary.
+- Для каждого path зафиксируй:
+  - какой user-facing signal был раньше;
+  - какой `AppError` допустим;
+  - где `appError` должен остаться `nil`, чтобы не перекрыть осмысленный `message`.
+- Разрежь legacy family по domain-сценариям, а не по старым enum cases.
 
-### Практический порядок работы для будущих шагов
-- Сначала разложить legacy family по domain-сценариям, а не по старым enum cases.
-- Затем определить, какие explicit `AppError` builder-ы реально нужны для этих сценариев.
-- Затем добавить недостающие scoped `AppErrorCode`.
-- Затем вынести общий recoverability/routing policy в одно место.
-- Только после этого переписывать throw/catch call sites.
-- И только в самом конце оставлять временные compatibility wrappers, если они нужны для поэтапного перевода тестов.
+### Во время правки
+- Не закрывай разные paths одним helper-ом только из-за одинаковой сигнатуры.
+- Строй `AppError` только в call site, где известна реальная domain-ситуация.
+- `AppError.from(...)` допустим только в real external boundary ingest. В provider/session/runtime code сначала определи domain-сценарий и создай точный `AppError` вручную.
+- `serverBacked` path может выпускать `realtime.*`.
+- Local/`http`/`onDevice` paths не должны выпускать `realtime.*`, если там нет transport boundary.
+- Transport/connectivity semantics должны идти в `network.*` или `realtime.*`, а не в `provider.*` или `inference.*`.
+- Если `AppError.from(...)` даёт только `.unknown`, не подменяй им более полезный `message`.
+- Если recovery semantics различается, добавляй scoped `AppErrorCode`, а не впихивай сценарий в ближайший код.
+- Не вводи новый parallel error channel. Используй существующий `SessionFailure` / `AppError`.
+- Не создавай `underlying` вручную. `underlying` допустим только как результат ingest внешней ошибки на boundary.
 
-### Сигналы, что шаг снова пошёл в неправильную сторону
-- Появляется helper с сигнатурой вроде `from(error)`, `from(state)`, `sessionUnavailable(state?)`, который сам решает слишком много.
-- Один и тот же `AppErrorCode` начинает означать и reconnect, и missing configuration, и stale state.
-- Для одного и того же семейства появляются разные списки “recoverable codes” в разных файлах.
-- Тесты начинают массово адаптироваться под новый generic helper вместо того, чтобы фиксировать явные domain-контракты.
-- Review comments идут серией “этот кейс починили, но сломали соседний”. Это почти всегда означает, что semantics угадываются слишком поздно и слишком общо.
+### После правки
+- Проверь, что `SessionFailure` не теряет `appError` на teardown/reconnect path.
+- Проверь, что UI не деградирует с точного сообщения до generic `.unknown`.
+- Проверь, что один и тот же `AppErrorCode` не начал означать разные сценарии.
+- Перепиши тесты на явные domain-контракты, а не на новый generic helper.
 
-## Отдельный акцент: transport и server availability
-- “Server unavailable”, “socket disconnected”, “connection refused”, “handshake failed”, “transport not ready”, “request timed out on websocket/http transport” не должны кодироваться как inference errors.
-- Если inference flow не может стартовать, потому что сервер недоступен, это всё равно transport/network failure.
-- Но это не правило “все legacy errors переводим в transport namespace”.
-- Для каждой legacy family сначала нужно отделить transport cases от provider/runtime/data/device cases.
-- Правильный ход:
-  - определить реальную причину;
-  - положить её в `network.*` или `realtime.*`;
-  - только затем сериализовать/показать через `AppError`.
-- Неправильный ход:
-  - создавать `InferenceSessionsError.sessionUnavailable`;
-  - маппить любой transport disconnect в `inference.*`;
-  - подменять transport semantics общим “provider request failed”.
+### Red Flags
+- Появился helper вида `from(error)`, `from(state)`, `sessionUnavailable(state?)`, который сам решает слишком много.
+- Один helper внезапно обслуживает `serverBacked`, `http` и `onDevice` paths одновременно.
+- Review comments идут серией “починили один кейс, сломали соседний”.
+- Приходится спасать поведение строковым матчингом после supposedly typed-миграции.
 
 ## Acceptance criteria
 - В app/runtime code `AppError` является единственным runtime/user-facing error contract.
@@ -292,4 +313,3 @@
 ## Примечания
 - Добавляем новые `AppErrorCode` cases только по реальной боли и только в правильный namespace.
 - `details` и `underlying` сохраняем для диагностики, но не делаем из них второй error contract.
-- Если в конкретном шаге выясняется, что один legacy error type на самом деле смешивает transport и inference semantics, шаг должен сначала разрезать semantics по правильным `AppErrorCode`, а уже потом удалять legacy type.

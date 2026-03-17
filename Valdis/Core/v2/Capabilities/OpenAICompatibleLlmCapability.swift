@@ -147,16 +147,13 @@ extension OpenAICompatibleLlmCapability {
             errorDetails: errorDetails,
             logger: logger
         )
-                let builder = LlmResponseEventStreamBuilder(
+        let builder = LlmResponseEventStreamBuilder(
             dateProvider: dateProvider,
             uuidProvider: uuidProvider,
             nextSequence: nextSequence,
             providerStepProvider: { _, _ in providerEvents },
             errorPayloadProvider: { error in
-                RealtimeErrorPayload.from(
-                    appError: AppError.from(error),
-                    fallbackDetails: errorDetails
-                )
+                RealtimeErrorPayload.from(appError: self.streamAppError(from: error), fallbackDetails: errorDetails)
             }
         )
         return builder.streamResponseEvents(request: request, promptEnvelope: promptEnvelope)
@@ -172,7 +169,12 @@ extension OpenAICompatibleLlmCapability {
     func performCreateResponseEvents(_ request: LlmInferenceRequest) async throws -> AsyncStream<InferenceEvent> {
         try Task.checkCancellation()
         guard let promptEnvelope = request.promptEnvelope else {
-            throw AppError.llmOperationFailed("Prompt envelope missing")
+            throw AppError(
+                code: .inference(.invalidRequest),
+                details: AppErrorDetails([
+                    "provider_error": "missing_prompt_envelope"
+                ])
+            )
         }
         let supportSnapshot = modelSupportCache[request.modelID] ?? .unknown
         let imageAttachmentCount = request.history.reduce(0) { partialResult, message in
@@ -223,10 +225,7 @@ extension OpenAICompatibleLlmCapability {
             )
         }
         let streamErrorPayloadProvider: LlmResponseEventStreamBuilder.ErrorPayloadProvider = { error in
-            RealtimeErrorPayload.from(
-                appError: AppError.from(error),
-                fallbackDetails: errorDetails
-            )
+            RealtimeErrorPayload.from(appError: self.streamAppError(from: error), fallbackDetails: errorDetails)
         }
         let stream = AsyncStream<InferenceEvent> { continuation in
             let startSignal = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
@@ -285,11 +284,15 @@ extension OpenAICompatibleLlmCapability {
                 case .duplicateInFlight:
                     startSignal.continuation.finish()
                     task.cancel()
-                    let payload = RealtimeErrorPayload(
-                        message: AppError.from(
-                            AppError.llmOperationFailed("Response already in flight for \(request.responseID)")
-                        ).userFacingMessage,
-                        details: [
+                    let payload = RealtimeErrorPayload.from(
+                        appError: AppError(
+                            code: .inference(.concurrentRequests),
+                            details: AppErrorDetails([
+                                "provider_error": "response_already_in_flight",
+                                "response_id": request.responseID.uuidString
+                            ])
+                        ),
+                        fallbackDetails: [
                             "providerKind": self.snapshot.kind.rawValue,
                             "connectionType": self.snapshot.connectionType.rawValue
                         ]
@@ -356,7 +359,12 @@ extension OpenAICompatibleLlmCapability {
     ) async throws -> ChatResult {
         try Task.checkCancellation()
         guard messages.isEmpty == false else {
-            throw AppError.llmOperationFailed("Empty chat payload")
+            throw AppError(
+                code: .inference(.invalidRequest),
+                details: AppErrorDetails([
+                    "provider_error": "empty_chat_payload"
+                ])
+            )
         }
 
         let kind = snapshot.params.openAICompatibleKind?.lowercased() ?? ""
@@ -376,12 +384,33 @@ extension OpenAICompatibleLlmCapability {
         do {
             result = try await client.chats(query: query)
         } catch {
-            let message: String
             if let decodingError = error as? DecodingError {
-                message = "Decoding chat response failed: \(describe(decodingError: decodingError))"
-            } else {
-                message = "Chat request failed: \(error.localizedDescription)"
+                let message = "Decoding chat response failed: \(describe(decodingError: decodingError))"
+                logger.error(
+                    "Chat completion failed",
+                    metadata: LogMetadataContext(
+                        snapshot: snapshot,
+                        conversationID: request.conversationID,
+                        responseID: request.responseID
+                    ).metadata([
+                        "error": .string(message)
+                    ])
+                )
+                throw AppError(
+                    code: .inference(.decodingFailure),
+                    details: AppErrorDetails([
+                        "provider_error": "chat_response_decoding_failed",
+                        "provider_reason": message
+                    ])
+                )
             }
+            if let appError = error as? AppError {
+                throw appError
+            }
+            if let appError = (error as? any AppErrorConvertible)?.appError {
+                throw appError
+            }
+            let message = "Chat request failed: \(error.localizedDescription)"
             logger.error(
                 "Chat completion failed",
                 metadata: LogMetadataContext(
@@ -392,7 +421,7 @@ extension OpenAICompatibleLlmCapability {
                     "error": .string(message)
                 ])
             )
-            throw AppError.llmOperationFailed(message)
+            throw AppError.from(error)
         }
 
         if result.choices.first?.finishReason.lowercased() == "error" {
@@ -408,7 +437,13 @@ extension OpenAICompatibleLlmCapability {
                     "error": .string(message)
                 ])
             )
-            throw AppError.llmOperationFailed(message)
+            throw AppError(
+                code: .provider(.invalidResponse),
+                details: AppErrorDetails([
+                    "provider_error": "chat_error_payload",
+                    "provider_reason": message
+                ])
+            )
         }
 
         return result
@@ -468,7 +503,12 @@ extension OpenAICompatibleLlmCapability {
         }
 
         guard answer.isEmpty == false else {
-            throw AppError.llmOperationFailed("Assistant returned empty content. Try increasing Max Response Tokens in Settings.")
+            throw AppError(
+                code: .provider(.emptyAssistantContent),
+                details: AppErrorDetails([
+                    "provider_error": "empty_assistant_content"
+                ])
+            )
         }
 
         return AsyncStream { continuation in
@@ -601,11 +641,22 @@ extension OpenAICompatibleLlmCapability {
     func makeClient() throws -> OpenAI {
         guard let kindRaw = snapshot.params.openAICompatibleKind?.lowercased(),
               kindRaw.isEmpty == false else {
-            throw AppError.llmOperationFailed("Missing OpenAI-compatible provider kind")
+            throw AppError(
+                code: .provider(.misconfigured),
+                details: AppErrorDetails([
+                    "provider_error": "missing_provider_kind"
+                ])
+            )
         }
         let baseURL = effectiveBaseURL(for: kindRaw)
         guard let components = URLComponents(string: baseURL), let host = components.host else {
-            throw URLError(.badURL)
+            throw AppError(
+                code: .provider(.invalidBaseURL),
+                details: AppErrorDetails([
+                    "provider_error": "invalid_base_url",
+                    "provider_base_url": baseURL
+                ])
+            )
         }
         let scheme = components.scheme ?? "https"
         let port = components.port ?? (scheme == "http" ? 80 : 443)
@@ -631,7 +682,7 @@ extension OpenAICompatibleLlmCapability {
         return OpenAI(configuration: configuration, middlewares: middlewares)
     }
 
-    func describe(decodingError: DecodingError) -> String {
+    nonisolated func describe(decodingError: DecodingError) -> String {
         let codingPath = decodingError.codingPathDescription
         switch decodingError {
         case let .dataCorrupted(context):
@@ -671,16 +722,45 @@ extension OpenAICompatibleLlmCapability {
         if kind.lowercased() == "lmstudio" {
             return nil
         }
-        throw AppError.llmOperationFailed("Missing API key")
+        throw AppError(
+            code: .provider(.apiKeyMissing),
+            details: AppErrorDetails([
+                "provider_error": "missing_api_key"
+            ])
+        )
     }
 }
 
 extension OpenAICompatibleLlmCapability {
     func requiredToken(for kind: String) throws -> String {
         guard let token = try resolvedToken(for: kind) else {
-            throw AppError.llmOperationFailed("Missing API key")
+            throw AppError(
+                code: .provider(.apiKeyMissing),
+                details: AppErrorDetails([
+                    "provider_error": "missing_api_key"
+                ])
+            )
         }
         return token
+    }
+
+    nonisolated func streamAppError(from error: Error) -> AppError {
+        if let appError = error as? AppError {
+            return appError
+        }
+        if let appError = (error as? any AppErrorConvertible)?.appError {
+            return appError
+        }
+        if let decodingError = error as? DecodingError {
+            return AppError(
+                code: .inference(.decodingFailure),
+                details: AppErrorDetails([
+                    "provider_error": "stream_decoding_failed",
+                    "provider_reason": describe(decodingError: decodingError)
+                ])
+            )
+        }
+        return AppError.from(error)
     }
 }
 

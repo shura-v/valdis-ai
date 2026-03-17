@@ -183,11 +183,14 @@ private extension InferenceResponseLifecycleHandler {
             errorMessage: payload.error.message,
             appErrorCode: payload.error.appError?.code
         )
+        var errorDetails = payload.error.details
+        errorDetails["conversation_id"] = payload.conversationID.uuidString
         await eventEmitter.sendError(
             msg: payload.error.message,
             ws: nil,
             conversationId: payload.conversationID,
-            details: ["conversation_id": payload.conversationID.uuidString]
+            requestId: payload.error.request_id,
+            details: errorDetails
         )
         logger.error(
             "Inference failed",

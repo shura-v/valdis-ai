@@ -3,6 +3,7 @@ import Foundation
 extension RealtimeErrorPayload {
     static func from(
         appError: AppError,
+        requestID: String? = nil,
         fallbackDetails: [String: String] = [:]
     ) -> RealtimeErrorPayload {
         var details = fallbackDetails
@@ -25,6 +26,7 @@ extension RealtimeErrorPayload {
         }
 
         return RealtimeErrorPayload(
+            request_id: requestID,
             message: appError.userFacingMessage,
             details: details
         )

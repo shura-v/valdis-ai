@@ -300,7 +300,7 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
         XCTAssertEqual(payload.request_id, identifier.uuidString)
     }
 
-    func testListModelsCapturesWarning() async throws {
+    func testListModelsFailsWhenResponseContainsErrorPayload() async throws {
         let policy = SessionPolicy(eventBufferLimit: 4)
         let transport = TestWebSocketTransport(policy: policy)
         let snapshot = makeServerBackedSnapshot()
@@ -311,25 +311,29 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
             policy: policy
         )
 
-        let warning = "upstream provider offline"
+        let appError = AppError(code: .provider(.operationFailed))
         let identifier = UUID()
         let responseEnvelope = try RealtimeEventEnvelope(
             ProviderTagsResponseEvent(
                 requestID: identifier.uuidString,
                 models: [],
-                error: warning
+                error: RealtimeErrorPayload.from(
+                    appError: appError,
+                    requestID: identifier.uuidString
+                )
             )
         )
 
-        async let list = capability.listModels(LlmModelListRequest(requestID: identifier))
+        let listTask = Task<[LlmModel], Error> {
+            try await capability.listModels(LlmModelListRequest(requestID: identifier))
+        }
         try await Task.sleep(nanoseconds: 10_000_000)
         await transport.yield(.message(responseEnvelope))
 
-        _ = try await list
-        let captured = await capability.modelListError(for: identifier)
-        XCTAssertEqual(captured, warning)
-        let cleared = await capability.modelListError(for: identifier)
-        XCTAssertNil(cleared)
+        await XCTAssertThrowsErrorAsync(try await listTask.value) { error in
+            let appError = error as? AppError
+            XCTAssertEqual(appError?.code, .provider(.operationFailed))
+        }
     }
 
     func testListModelsCancellationMapsToCancelledAppError() async throws {
