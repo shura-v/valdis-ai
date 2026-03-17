@@ -164,7 +164,14 @@ struct RealValdisApp: App {
                 },
                 serverBackedOnDevice: { snapshot in
                     assertionFailure("serverBackedOnDevice transport is not supported")
-                    throw CapabilitySessionRegistryError.capabilityNotConfigured(.llm)
+                    throw AppError(
+                        code: .provider(.capabilityUnavailable),
+                        details: AppErrorDetails([
+                            "provider_error": "capability_unavailable",
+                            "provider_kind": snapshot.kind.rawValue,
+                            "capability": snapshot.capability.rawValue
+                        ])
+                    )
                 }
             )
 
@@ -795,7 +802,7 @@ private struct AppleDefaultSummarizer: LlmSummarizer {
             history: promptEnvelope.history,
             dropLastHistoryEntry: true
         ) else {
-            throw AppError.llmOperationFailed("Failed to build transcript for default summary")
+            throw AppError(code: .inference(.invalidRequest))
         }
         return try await AppleSummarizer.defaultSummarize(
             transcript: transcript,

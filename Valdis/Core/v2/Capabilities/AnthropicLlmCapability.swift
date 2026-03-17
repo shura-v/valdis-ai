@@ -87,7 +87,12 @@ final actor AnthropicLlmCapability: ToolLoopContinuingLlmCapability {
 
     nonisolated func resumeResponseEvents(_ request: LlmResponseResumeRequest) async throws -> AsyncStream<InferenceEvent> {
         _ = request
-        throw AppError.llmOperationFailed("Response resume not supported for Anthropic")
+        throw AppError(
+            code: .inference(.resumeUnavailable),
+            details: AppErrorDetails([
+                "provider_error": "response_resume_unavailable"
+            ])
+        )
     }
 
     nonisolated func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {
@@ -180,10 +185,7 @@ private extension AnthropicLlmCapability {
             nextSequence: nextSequence,
             providerStepProvider: { _, _ in providerEvents },
             errorPayloadProvider: { error in
-                RealtimeErrorPayload.from(
-                    appError: AppError.from(error),
-                    fallbackDetails: errorDetails
-                )
+                RealtimeErrorPayload.from(appError: self.streamAppError(from: error), fallbackDetails: errorDetails)
             }
         )
         return builder.streamResponseEvents(request: request, promptEnvelope: promptEnvelope)
@@ -192,7 +194,7 @@ private extension AnthropicLlmCapability {
     func performListModels(_ request: LlmModelListRequest) async throws -> [LlmModel] {
         try Task.checkCancellation()
         guard snapshot.isVisibleInCapabilitySetup else {
-            throw AppError.llmCapabilityUnavailable("This provider isn't available in this app.")
+            throw AppError(code: .provider(.unsupportedOnIOS))
         }
 
         let logger = logger
@@ -200,7 +202,12 @@ private extension AnthropicLlmCapability {
         let basePath = snapshot.baseURL.nonEmpty ?? ProviderDefaults.LLM.Anthropic.baseURL
         let auth = try snapshot.authCredentials.resolved(using: keychain)
         guard case let .bearer(token) = auth else {
-            throw AppError.llmOperationFailed("Missing API key")
+            throw AppError(
+                code: .provider(.apiKeyMissing),
+                details: AppErrorDetails([
+                    "provider_error": "missing_api_key"
+                ])
+            )
         }
 
         do {
@@ -228,7 +235,12 @@ private extension AnthropicLlmCapability {
     func performCreateResponseEvents(_ request: LlmInferenceRequest) async throws -> AsyncStream<InferenceEvent> {
         try Task.checkCancellation()
         guard let promptEnvelope = request.promptEnvelope else {
-            throw AppError.llmOperationFailed("Prompt envelope missing")
+            throw AppError(
+                code: .inference(.invalidRequest),
+                details: AppErrorDetails([
+                    "provider_error": "missing_prompt_envelope"
+                ])
+            )
         }
 
         let errorDetails = [
@@ -253,10 +265,7 @@ private extension AnthropicLlmCapability {
             )
         }
         let streamErrorPayloadProvider: LlmResponseEventStreamBuilder.ErrorPayloadProvider = { error in
-            RealtimeErrorPayload.from(
-                appError: AppError.from(error),
-                fallbackDetails: errorDetails
-            )
+            RealtimeErrorPayload.from(appError: self.streamAppError(from: error), fallbackDetails: errorDetails)
         }
         let stream = AsyncStream<InferenceEvent> { continuation in
             let startSignal = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
@@ -315,11 +324,15 @@ private extension AnthropicLlmCapability {
                 case .duplicateInFlight:
                     startSignal.continuation.finish()
                     task.cancel()
-                    let payload = RealtimeErrorPayload(
-                        message: AppError.from(
-                            AppError.llmOperationFailed("Response already in flight for \(request.responseID)")
-                        ).userFacingMessage,
-                        details: [
+                    let payload = RealtimeErrorPayload.from(
+                        appError: AppError(
+                            code: .inference(.concurrentRequests),
+                            details: AppErrorDetails([
+                                "provider_error": "response_already_in_flight",
+                                "response_id": request.responseID.uuidString
+                            ])
+                        ),
+                        fallbackDetails: [
                             "providerKind": self.snapshot.kind.rawValue,
                             "connectionType": self.snapshot.connectionType.rawValue
                         ]
@@ -392,7 +405,12 @@ private extension AnthropicLlmCapability {
     ) async throws -> MessageResponse {
         try Task.checkCancellation()
         guard parameter.messages.isEmpty == false else {
-            throw AppError.llmOperationFailed("Empty chat payload")
+            throw AppError(
+                code: .inference(.invalidRequest),
+                details: AppErrorDetails([
+                    "provider_error": "empty_chat_payload"
+                ])
+            )
         }
 
         let service = try makeService()
@@ -400,6 +418,12 @@ private extension AnthropicLlmCapability {
         do {
             response = try await service.createMessage(parameter)
         } catch {
+            if let appError = error as? AppError {
+                throw appError
+            }
+            if let appError = (error as? any AppErrorConvertible)?.appError {
+                throw appError
+            }
             let message = describeAnthropicError(error)
             logger.error(
                 "Chat completion failed",
@@ -411,7 +435,7 @@ private extension AnthropicLlmCapability {
                     "error": .string(message)
                 ])
             )
-            throw AppError.llmOperationFailed(message)
+            throw AppError.from(error)
         }
 
         return response
@@ -621,7 +645,12 @@ private extension AnthropicLlmCapability {
     func makeService() throws -> AnthropicService {
         let resolvedAuth = try snapshot.authCredentials.resolved(using: keychain)
         guard case let .bearer(token) = resolvedAuth else {
-            throw AppError.llmOperationFailed("Missing API key")
+            throw AppError(
+                code: .provider(.apiKeyMissing),
+                details: AppErrorDetails([
+                    "provider_error": "missing_api_key"
+                ])
+            )
         }
 
         let basePath = snapshot.baseURL.nonEmpty ?? ProviderDefaults.LLM.Anthropic.baseURL
@@ -720,7 +749,13 @@ private extension AnthropicLlmCapability {
 
         for payload in encoded {
             guard let mediaType = anthropicMediaType(from: payload.mimeType) else {
-                throw AppError.llmOperationFailed("Unsupported Anthropic image MIME: \(payload.mimeType)")
+                throw AppError(
+                    code: .attachment(.corruptImageInput),
+                    details: AppErrorDetails([
+                        "provider_error": "unsupported_image_mime",
+                        "mime_type": payload.mimeType
+                    ])
+                )
             }
             sourcesByAttachmentID[payload.id] = (
                 .init(
@@ -792,7 +827,13 @@ private extension AnthropicLlmCapability {
         try Task.checkCancellation()
 
         guard let url = makeModelsURL(basePath: basePath) else {
-            throw AppError.llmOperationFailed("Invalid base URL")
+            throw AppError(
+                code: .provider(.invalidBaseURL),
+                details: AppErrorDetails([
+                    "provider_error": "invalid_base_url",
+                    "provider_base_url": basePath
+                ])
+            )
         }
 
         var request = URLRequest(url: url)
@@ -803,18 +844,41 @@ private extension AnthropicLlmCapability {
 
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let httpResponse = response as? HTTPURLResponse else {
-            throw AppError.llmOperationFailed("Invalid response")
+            throw AppError(
+                code: .provider(.invalidResponse),
+                details: AppErrorDetails([
+                    "provider_error": "models_invalid_response"
+                ])
+            )
         }
 
         guard httpResponse.statusCode == 200 else {
             let message = decodeAnthropicErrorMessage(from: data)
             let description = message ?? "Model list failed (\(httpResponse.statusCode))"
-            throw AppError.llmOperationFailed(description)
+            throw AppError(
+                code: AppError.fromStatusCode(httpResponse.statusCode).code,
+                details: AppErrorDetails([
+                    "provider_error": "models_http_error",
+                    "provider_reason": description,
+                    "status_code": String(httpResponse.statusCode)
+                ])
+            )
         }
 
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
-        let modelsResponse = try decoder.decode(AnthropicModelsResponse.self, from: data)
+        let modelsResponse: AnthropicModelsResponse
+        do {
+            modelsResponse = try decoder.decode(AnthropicModelsResponse.self, from: data)
+        } catch {
+            throw AppError(
+                code: .provider(.invalidResponse),
+                details: AppErrorDetails([
+                    "provider_error": "models_decode_failed",
+                    "provider_reason": String(describing: error)
+                ])
+            )
+        }
         return modelsResponse.data.map { model in
             LlmModel(id: model.id, displayName: model.displayName)
         }
@@ -836,6 +900,16 @@ private extension AnthropicLlmCapability {
             return nil
         }
         return errorResponse.error.message
+    }
+
+    nonisolated func streamAppError(from error: Error) -> AppError {
+        if let appError = error as? AppError {
+            return appError
+        }
+        if let appError = (error as? any AppErrorConvertible)?.appError {
+            return appError
+        }
+        return AppError.from(error)
     }
 
     func anthropicTools(from definitions: [ToolDefinitionDTO]) -> [MessageParameter.Tool]? {

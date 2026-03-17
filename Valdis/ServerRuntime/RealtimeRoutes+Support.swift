@@ -34,6 +34,7 @@ extension RealtimeRoutes {
         ws: WebSocket?,
         clientId: UUID?,
         conversationId: UUID? = nil,
+        requestId: String? = nil,
         details: [String: String]
     ) async {
         if let ws {
@@ -41,6 +42,7 @@ extension RealtimeRoutes {
                 msg: message,
                 ws: ws,
                 conversationId: conversationId,
+                requestId: requestId,
                 details: details
             )
             return
@@ -53,6 +55,7 @@ extension RealtimeRoutes {
                 msg: message,
                 ws: socket,
                 conversationId: conversationId,
+                requestId: requestId,
                 details: details
             )
             return
@@ -62,6 +65,7 @@ extension RealtimeRoutes {
             msg: message,
             ws: nil,
             conversationId: conversationId,
+            requestId: requestId,
             details: details
         )
     }
@@ -69,7 +73,8 @@ extension RealtimeRoutes {
     internal func handleUnsupportedInboundEvent(
         eventType: RealtimeEventType,
         ws: WebSocket?,
-        clientId: UUID?
+        clientId: UUID?,
+        requestId: String? = nil
     ) async {
         let appError = AppError(code: .realtime(.unsupportedEvent))
         let message = appError.userFacingMessage
@@ -77,6 +82,7 @@ extension RealtimeRoutes {
             message,
             ws: ws,
             clientId: clientId,
+            requestId: requestId,
             details: [
                 "app_error_code": appError.code.stableCode,
                 "event_type": eventType.rawValue
@@ -87,13 +93,15 @@ extension RealtimeRoutes {
     internal func handleUnknownInboundEventType(
         _ rawType: String,
         ws: WebSocket?,
-        clientId: UUID?
+        clientId: UUID?,
+        requestId: String? = nil
     ) async {
         let appError = AppError(code: .realtime(.unsupportedEvent))
         await emitError(
             appError.userFacingMessage,
             ws: ws,
             clientId: clientId,
+            requestId: requestId,
             details: [
                 "app_error_code": appError.code.stableCode,
                 "event_type": rawType
@@ -111,6 +119,37 @@ extension RealtimeRoutes {
         }
 
         return typeRaw
+    }
+
+    internal func requestIDString(from data: Data) -> String? {
+        guard
+            let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+            let payload = object["payload"] as? [String: Any],
+            let requestID = payload["request_id"]
+        else {
+            return nil
+        }
+
+        if let string = requestID as? String {
+            let normalized = string.trimmingCharacters(in: .whitespacesAndNewlines)
+            return normalized.isEmpty ? nil : normalized
+        }
+        return nil
+    }
+
+    internal func requestIDString(from event: any RealtimeEvent) -> String? {
+        let mirror = Mirror(reflecting: event)
+        for child in mirror.children {
+            guard child.label == "request_id" else { continue }
+            if let value = child.value as? UUID {
+                return value.uuidString
+            }
+            if let value = child.value as? String {
+                let normalized = value.trimmingCharacters(in: .whitespacesAndNewlines)
+                return normalized.isEmpty ? nil : normalized
+            }
+        }
+        return nil
     }
 
     internal func payloadSizeBytes<E: RealtimeEvent>(_ event: E) -> Int? {

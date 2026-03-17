@@ -48,7 +48,7 @@ extension LocalMessageFacetTests {
                 current: { _ in nil },
                 observeStream: { _, _ in AsyncStream { $0.finish() } },
                 withSession: { _, _ in
-                    throw AppError.llmCapabilityUnavailable("Apple Intelligence unavailable.")
+                    throw AppError(code: .provider(.appleIntelligenceUnavailable))
                 },
                 cancelInference: { _ in }
             ),

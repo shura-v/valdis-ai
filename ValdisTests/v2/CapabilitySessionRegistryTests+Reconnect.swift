@@ -194,7 +194,7 @@ extension CapabilitySessionRegistryTests {
         await registry.handleLlmPeriodicProbeFailure(
             session: session,
             snapshot: snapshot,
-            error: ProviderError.operationFailed("probe failed")
+            error: CapabilityError(code: .unknown, message: "probe failed")
         )
 
         let current = await sessionRegistry.currentState(for: .llm)

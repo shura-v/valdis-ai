@@ -263,6 +263,7 @@ actor TestEventEmitter: RealtimeEventEmitting {
         msg _: String,
         ws _: WebSocket?,
         conversationId _: UUID?,
+        requestId _: String?,
         details _: [String: String]
     ) async {}
 }

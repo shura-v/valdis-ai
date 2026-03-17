@@ -4,15 +4,18 @@ enum AppErrorCode: Equatable, Sendable {
     case network(Network)
     case location(Location)
     case realtime(Realtime)
+    case server(Server)
     case auth(Auth)
     case inference(Inference)
     case provider(Provider)
+    case storage(Storage)
     case attachment(Attachment)
     case unknown
 
     enum Network: String, Sendable {
         case unreachable
         case timedOut
+        case internalServerError = "internal_server_error"
         case connectionLost
         case tlsFailure
     }
@@ -26,6 +29,8 @@ enum AppErrorCode: Equatable, Sendable {
     enum Realtime: String, Sendable {
         case socketNotConnected
         case sessionUnavailable = "session_unavailable"
+        case serverError = "server_error"
+        case conversationNotFound = "conversation_not_found"
         case sessionProviderMismatch = "session_provider_mismatch"
         case handshakeBadResponse
         case connectionRefused
@@ -35,16 +40,36 @@ enum AppErrorCode: Equatable, Sendable {
         case invalidPayload
     }
 
+    enum Server: String, Sendable {
+        case localRuntimeUnavailable = "local_runtime_unavailable"
+        case localRuntimeNotReady = "local_runtime_not_ready"
+        case localRuntimeRequired = "local_runtime_required"
+        case titleGenerationInFlight = "title_generation_in_flight"
+        case titleGenerationSkipped = "title_generation_skipped"
+    }
+
     enum Auth: String, Sendable {
         case unauthorized
+        case forbidden
     }
 
     enum Inference: String, Sendable {
         case cancelled
+        case invalidRequest = "invalid_request"
+        case modelSelectionMissing = "model_selection_missing"
+        case targetMessageNotFound = "target_message_not_found"
+        case invalidMessageOperation = "invalid_message_operation"
+        case messageConversationMismatch = "message_conversation_mismatch"
+        case resumeUnavailable = "resume_unavailable"
+        case toolLoopContinuationUnavailable = "tool_loop_continuation_unavailable"
+        case summaryUnavailable = "summary_unavailable"
+        case statefulCapabilityUnavailable = "stateful_capability_unavailable"
+        case statefulSessionUnavailable = "stateful_session_unavailable"
         case toolLoopRequired = "tool_loop_required"
         case toolExecutionUnavailable = "tool_execution_unavailable"
         case toolExecutionNotReady = "tool_execution_not_ready"
         case toolExecutionFailed = "tool_execution_failed"
+        case toolExecutionEncodingFailed = "tool_execution_encoding_failed"
         case toolExecutionInvalidInput = "tool_execution_invalid_input"
         case toolExecutionTimedOut = "tool_execution_timed_out"
         case streamEndedEarly = "stream_ended_early"
@@ -60,8 +85,12 @@ enum AppErrorCode: Equatable, Sendable {
 
     enum Provider: String, Sendable {
         case unavailable
+        case unsupportedOnIOS = "unsupported_on_ios"
         case capabilityUnavailable = "capability_unavailable"
+        case appleIntelligenceUnsupportedPlatform = "apple_intelligence_unsupported_platform"
+        case appleIntelligenceUnavailable = "apple_intelligence_unavailable"
         case sessionUnavailable = "session_unavailable"
+        case sessionProviderMismatch = "session_provider_mismatch"
         case sessionNotConnected = "session_not_connected"
         case misconfigured
         case apiKeyMissing = "api_key_missing"
@@ -73,7 +102,18 @@ enum AppErrorCode: Equatable, Sendable {
         case credentialUnavailable = "credential_unavailable"
     }
 
+    enum Storage: String, Sendable {
+        case conversationListFailed = "conversation_list_failed"
+        case conversationRenameFailed = "conversation_rename_failed"
+        case conversationDeleteFailed = "conversation_delete_failed"
+        case historyLoadFailed = "history_load_failed"
+        case historySyncFailed = "history_sync_failed"
+    }
+
     enum Attachment: String, Sendable {
+        case syncPreflightFailed = "sync_preflight_failed"
+        case storageUnavailable = "storage_unavailable"
+        case writeFailed = "write_failed"
         case maxCountExceeded
         case galleryItemsSkipped
         case noValidGalleryItems
@@ -113,6 +153,9 @@ extension AppErrorCode {
         case "realtime":
             guard let code = Realtime(rawValue: rawCode) else { return nil }
             self = .realtime(code)
+        case "server":
+            guard let code = Server(rawValue: rawCode) else { return nil }
+            self = .server(code)
         case "auth":
             guard let code = Auth(rawValue: rawCode) else { return nil }
             self = .auth(code)
@@ -122,6 +165,9 @@ extension AppErrorCode {
         case "provider":
             guard let code = Provider(rawValue: rawCode) else { return nil }
             self = .provider(code)
+        case "storage":
+            guard let code = Storage(rawValue: rawCode) else { return nil }
+            self = .storage(code)
         case "attachment":
             guard let code = Attachment(rawValue: rawCode) else { return nil }
             self = .attachment(code)
@@ -138,12 +184,16 @@ extension AppErrorCode {
             return "location.\(code.rawValue)"
         case .realtime(let code):
             return "realtime.\(code.rawValue)"
+        case .server(let code):
+            return "server.\(code.rawValue)"
         case .auth(let code):
             return "auth.\(code.rawValue)"
         case .inference(let code):
             return "inference.\(code.rawValue)"
         case .provider(let code):
             return "provider.\(code.rawValue)"
+        case .storage(let code):
+            return "storage.\(code.rawValue)"
         case .attachment(let code):
             return "attachment.\(code.rawValue)"
         case .unknown:
@@ -157,6 +207,8 @@ extension AppErrorCode {
             return "Can't reach the server."
         case .network(.timedOut):
             return "The request timed out."
+        case .network(.internalServerError):
+            return "Server returned an internal error."
         case .network(.connectionLost):
             return "Connection was lost."
         case .network(.tlsFailure):
@@ -171,6 +223,10 @@ extension AppErrorCode {
             return "Can't connect to the server."
         case .realtime(.sessionUnavailable):
             return "Server session is unavailable."
+        case .realtime(.serverError):
+            return "Server reported an error."
+        case .realtime(.conversationNotFound):
+            return "The conversation could not be found."
         case .realtime(.sessionProviderMismatch):
             return "The active server session changed."
         case .realtime(.handshakeBadResponse):
@@ -185,18 +241,58 @@ extension AppErrorCode {
             return "Received an invalid realtime message."
         case .realtime(.invalidPayload):
             return "Failed to encode a realtime message."
+        case .server(.localRuntimeUnavailable):
+            return "The local runtime is unavailable."
+        case .server(.localRuntimeNotReady):
+            return "The local runtime isn't ready yet."
+        case .server(.localRuntimeRequired):
+            return "This request requires a local runtime."
+        case .server(.titleGenerationInFlight):
+            return "Title generation is already running."
+        case .server(.titleGenerationSkipped):
+            return "Title generation was skipped."
         case .provider(.unavailable):
             return "No provider is selected."
+        case .provider(.unsupportedOnIOS):
+            return "This provider isn't supported on iPhone or iPad."
         case .provider(.capabilityUnavailable):
             return "This runtime is unavailable."
+        case .provider(.appleIntelligenceUnsupportedPlatform):
+            return "Apple Intelligence requires a newer OS."
+        case .provider(.appleIntelligenceUnavailable):
+            return "Apple Intelligence is unavailable."
         case .provider(.sessionUnavailable):
             return "Inference runtime is unavailable."
+        case .provider(.sessionProviderMismatch):
+            return "The selected provider changed."
         case .provider(.sessionNotConnected):
             return "Inference runtime is not connected."
         case .auth(.unauthorized):
             return "You're not authorized."
+        case .auth(.forbidden):
+            return "Access to this resource is forbidden."
         case .inference(.cancelled):
             return "Request was cancelled."
+        case .inference(.invalidRequest):
+            return "Request payload is invalid."
+        case .inference(.modelSelectionMissing):
+            return "No model is selected for this request."
+        case .inference(.targetMessageNotFound):
+            return "The target message could not be found."
+        case .inference(.invalidMessageOperation):
+            return "This message can't be changed in that way."
+        case .inference(.messageConversationMismatch):
+            return "The message does not belong to this conversation."
+        case .inference(.resumeUnavailable):
+            return "This response can't be resumed."
+        case .inference(.toolLoopContinuationUnavailable):
+            return "This runtime can't continue after tool results."
+        case .inference(.summaryUnavailable):
+            return "This runtime can't summarize the conversation."
+        case .inference(.statefulCapabilityUnavailable):
+            return "This runtime doesn't support stateful conversations."
+        case .inference(.statefulSessionUnavailable):
+            return "Stateful conversation context is unavailable."
         case .inference(.toolLoopRequired):
             return "This response requires a tool loop."
         case .inference(.toolExecutionUnavailable):
@@ -205,6 +301,8 @@ extension AppErrorCode {
             return "This tool isn't available yet."
         case .inference(.toolExecutionFailed):
             return "Tool execution failed."
+        case .inference(.toolExecutionEncodingFailed):
+            return "Tool output couldn't be encoded."
         case .inference(.toolExecutionInvalidInput):
             return "Tool input is invalid."
         case .inference(.toolExecutionTimedOut):
@@ -243,6 +341,22 @@ extension AppErrorCode {
             return "Provider request failed."
         case .provider(.credentialUnavailable):
             return "Saved credentials couldn't be read."
+        case .storage(.conversationListFailed):
+            return "Couldn't load the conversation list."
+        case .storage(.conversationRenameFailed):
+            return "Couldn't rename the conversation."
+        case .storage(.conversationDeleteFailed):
+            return "Couldn't delete the conversation."
+        case .storage(.historyLoadFailed):
+            return "Couldn't load the conversation history."
+        case .storage(.historySyncFailed):
+            return "Couldn't sync the conversation history."
+        case .attachment(.syncPreflightFailed):
+            return "Couldn't prepare attachment sync."
+        case .attachment(.storageUnavailable):
+            return "Attachment storage is unavailable."
+        case .attachment(.writeFailed):
+            return "Couldn't save the attachment."
         case .attachment(.maxCountExceeded):
             return "We currently support only 10 attachments."
         case .attachment(.galleryItemsSkipped):
@@ -271,7 +385,12 @@ extension AppErrorCode {
     var recovery: String? {
         switch self {
         case .network:
-            return "Check your connection and try again."
+            switch self {
+            case .network(.internalServerError):
+                return "Internal server error."
+            default:
+                return "Check your connection and try again."
+            }
         case .location(.permissionDenied):
             return "Allow location access and try again."
         case .location(.unavailable):
@@ -286,15 +405,61 @@ extension AppErrorCode {
                 return "Update the Mac app and client app to the latest version, then try again."
             case .realtime(.invalidEnvelope), .realtime(.invalidPayload):
                 return "Update the Mac app and client app to the latest version, then try again."
+            case .realtime(.conversationNotFound):
+                return "Refresh the conversation list and try again."
             case .realtime(.sessionProviderMismatch):
                 return "Try the request again."
+            case .realtime(.serverError):
+                return "Try again. If it keeps happening, check the server logs."
             default:
                 return "Make sure your Mac is online, Valdis is running, and your server password matches, then retry."
             }
+        case .server:
+            switch self {
+            case .server(.localRuntimeUnavailable):
+                return "Choose a local runtime and try again."
+            case .server(.localRuntimeNotReady):
+                return "Wait for the local runtime to connect, then try again."
+            case .server(.localRuntimeRequired):
+                return "Choose a local runtime for this request and try again."
+            case .server(.titleGenerationInFlight):
+                return "Wait for the current title generation to finish and try again."
+            case .server(.titleGenerationSkipped):
+                return "Try again after the conversation becomes eligible for title generation."
+            default:
+                return "Try again."
+            }
         case .auth:
-            return "Check your credentials and try again."
+            switch self {
+            case .auth(.unauthorized):
+                return "Check your credentials and try again."
+            case .auth(.forbidden):
+                return "Check your account permissions, selected model, or plan, then try again."
+            default:
+                return "Check your credentials and try again."
+            }
         case .inference(.cancelled):
             return "Try again when you're ready."
+        case .inference(.invalidRequest):
+            return "Review the request and try again."
+        case .inference(.modelSelectionMissing):
+            return "Choose a model and try again."
+        case .inference(.targetMessageNotFound):
+            return "Refresh the conversation and try again."
+        case .inference(.invalidMessageOperation):
+            return "Choose a user message and try again."
+        case .inference(.messageConversationMismatch):
+            return "Refresh the conversation and try again."
+        case .inference(.resumeUnavailable):
+            return "Start the request again from the beginning."
+        case .inference(.toolLoopContinuationUnavailable):
+            return "Use a runtime that supports continuing after tool results, or start a new request."
+        case .inference(.summaryUnavailable):
+            return "Use a runtime that supports summarization, or continue without it."
+        case .inference(.statefulCapabilityUnavailable):
+            return "Use a runtime that supports stateful conversations, or retry without stateful mode."
+        case .inference(.statefulSessionUnavailable):
+            return "Start a new stateful conversation and try again."
         case .inference(.toolLoopRequired):
             return "Disable tools for this request or finish the tool loop implementation and try again."
         case .inference(.toolExecutionUnavailable):
@@ -303,6 +468,8 @@ extension AppErrorCode {
             return "Try again without this tool for now."
         case .inference(.toolExecutionFailed):
             return "Try again."
+        case .inference(.toolExecutionEncodingFailed):
+            return "Try again. If it keeps failing, inspect the tool output format."
         case .inference(.toolExecutionInvalidInput):
             return "Review the tool arguments and try again."
         case .inference(.toolExecutionTimedOut):
@@ -329,10 +496,18 @@ extension AppErrorCode {
             switch self {
             case .provider(.unavailable):
                 return "Choose a provider and try again."
+            case .provider(.unsupportedOnIOS):
+                return "Use this provider on macOS or choose another provider."
             case .provider(.capabilityUnavailable):
                 return "Check that the selected runtime is supported and available, then try again."
+            case .provider(.appleIntelligenceUnsupportedPlatform):
+                return "Update to a supported OS version or use another runtime."
+            case .provider(.appleIntelligenceUnavailable):
+                return "Turn on Apple Intelligence and try again."
             case .provider(.sessionUnavailable):
                 return "Check your settings and try again."
+            case .provider(.sessionProviderMismatch):
+                return "Refresh the conversation and try again."
             case .provider(.sessionNotConnected):
                 return "Wait for the runtime to connect, then try again."
             case .provider(.apiKeyMissing):
@@ -352,6 +527,27 @@ extension AppErrorCode {
             default:
                 return "Review your provider settings and try again."
             }
+        case .storage:
+            switch self {
+            case .storage(.conversationListFailed):
+                return "Refresh the conversation list and try again."
+            case .storage(.conversationRenameFailed):
+                return "Try renaming the conversation again."
+            case .storage(.conversationDeleteFailed):
+                return "Try deleting the conversation again."
+            case .storage(.historyLoadFailed):
+                return "Refresh the conversation and try again."
+            case .storage(.historySyncFailed):
+                return "Try syncing again."
+            default:
+                return "Try again."
+            }
+        case .attachment(.syncPreflightFailed):
+            return "Try syncing attachments again."
+        case .attachment(.storageUnavailable):
+            return "Make sure local attachment storage is available, then try again."
+        case .attachment(.writeFailed):
+            return "Try again. If it keeps failing, check local storage access and free space."
         case .attachment(.maxCountExceeded):
             return "Remove one or more attachments to add another."
         case .attachment(.galleryItemsSkipped), .attachment(.noValidGalleryItems):

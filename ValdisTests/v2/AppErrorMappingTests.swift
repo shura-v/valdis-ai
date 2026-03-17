@@ -58,21 +58,21 @@ final class AppErrorMappingTests: XCTestCase {
     }
 
     func testAppErrorFromPreservesProviderToolCallParseErrorMetadata() {
-        let sourceError = ProviderToolCallParseError(
-            appError: AppError(
-                code: .unknown,
-                context: nil,
-                details: AppErrorDetails([
-                    "provider": "openai_compatible",
-                    "tool_name": NearbyPlacesTool.name,
-                    "tool_call_id": "call_123"
-                ]),
-                underlying: AppErrorUnderlying(
-                    domain: "NSCocoaErrorDomain",
-                    code: 3840,
-                    description: "Malformed JSON"
-                )
+        var payloadError = AppError.from(
+            NSError(
+                domain: "NSCocoaErrorDomain",
+                code: 3840,
+                userInfo: [NSLocalizedDescriptionKey: "Malformed JSON"]
             )
+        )
+        payloadError.code = .unknown
+        payloadError.details = AppErrorDetails([
+            "provider": "openai_compatible",
+            "tool_name": NearbyPlacesTool.name,
+            "tool_call_id": "call_123"
+        ])
+        let sourceError = ProviderToolCallParseError(
+            appError: payloadError
         )
         let appError = AppError.from(sourceError)
 
@@ -130,37 +130,13 @@ final class AppErrorMappingTests: XCTestCase {
         XCTAssertEqual(appError.underlying?.description, "provider missing")
     }
 
-    func testLlmOperationFailedMapsMissingApiKeyToTypedProviderError() {
-        let appError = AppError.llmOperationFailed("Missing API key")
+    func testProviderOperationFailedMapsToTypedProviderError() {
+        let appError = AppError.from(ProviderError.operationFailed("provider request failed"))
 
-        XCTAssertEqual(appError.code, .provider(.apiKeyMissing))
+        XCTAssertEqual(appError.code, .provider(.operationFailed))
         XCTAssertEqual(appError.details?.entries["provider_error"], "operation_failed")
-        XCTAssertEqual(appError.details?.entries["provider_reason"], "Missing API key")
-    }
-
-    func testLlmOperationFailedMapsInvalidBaseURLToTypedProviderError() {
-        let appError = AppError.llmOperationFailed("Invalid base URL")
-
-        XCTAssertEqual(appError.code, .provider(.invalidBaseURL))
-        XCTAssertEqual(appError.details?.entries["provider_reason"], "Invalid base URL")
-    }
-
-    func testLlmOperationFailedMapsInvalidResponseToTypedProviderError() {
-        let appError = AppError.llmOperationFailed("Invalid response")
-
-        XCTAssertEqual(appError.code, .provider(.invalidResponse))
-    }
-
-    func testLlmOperationFailedMapsEmptyModelListToTypedProviderError() {
-        let appError = AppError.llmOperationFailed("Empty model list")
-
-        XCTAssertEqual(appError.code, .provider(.emptyModelList))
-    }
-
-    func testLlmOperationFailedMapsEmptyAssistantContentToTypedProviderError() {
-        let appError = AppError.llmOperationFailed("Assistant returned empty content. Try increasing Max Response Tokens in Settings.")
-
-        XCTAssertEqual(appError.code, .provider(.emptyAssistantContent))
+        XCTAssertEqual(appError.details?.entries["provider_reason"], "provider request failed")
+        XCTAssertEqual(appError.underlying?.description, "provider request failed")
     }
 
     func testCancellationErrorMapsToCancelledAppError() {
@@ -169,9 +145,35 @@ final class AppErrorMappingTests: XCTestCase {
         XCTAssertEqual(appError.code, .inference(.cancelled))
     }
 
+    func testHTTPStatusCodeMappingReturnsTypedAppErrors() {
+        XCTAssertEqual(AppError.fromStatusCode(400).code, .inference(.invalidRequest))
+        XCTAssertEqual(AppError.fromStatusCode(401).code, .auth(.unauthorized))
+        XCTAssertEqual(AppError.fromStatusCode(403).code, .auth(.forbidden))
+        XCTAssertEqual(AppError.fromStatusCode(429).code, .inference(.rateLimited))
+        XCTAssertEqual(AppError.fromStatusCode(504).code, .network(.timedOut))
+        XCTAssertEqual(AppError.fromStatusCode(500).code, .network(.internalServerError))
+    }
+
     func testRealtimeCancellationErrorMapsToRealtimeAppError() {
         let appError = AppError.from(CancellationError(), context: .realtimeWebSocket)
 
         XCTAssertEqual(appError.code, .realtime(.socketNotConnected))
+    }
+
+    func testUntypedRealtimePayloadMapsToServerErrorWithUnderlyingMessage() {
+        let payload = RealtimeErrorPayload(
+            message: "Failed to decode event",
+            details: [
+                "payload_bytes": "128",
+                "payload_encoding": "utf8"
+            ]
+        )
+
+        let appError = AppError.fromUntypedRealtimePayload(payload)
+
+        XCTAssertEqual(appError.code, .realtime(.serverError))
+        XCTAssertEqual(appError.context, .realtimeWebSocket)
+        XCTAssertEqual(appError.details?.entries["payload_bytes"], "128")
+        XCTAssertEqual(appError.underlying?.description, "Failed to decode event")
     }
 }

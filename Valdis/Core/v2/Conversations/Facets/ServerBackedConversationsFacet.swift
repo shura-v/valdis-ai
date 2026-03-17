@@ -33,6 +33,7 @@ struct ServerBackedConversationsFacet: LlmConversationsFacet {
     func editConversation(id: UUID, title: String?) async throws {
         let commandID = uuidProvider()
         let event = ConversationRenameRequestEvent(
+            request_id: commandID,
             conversation_id: id,
             title: title
         )
@@ -49,7 +50,10 @@ struct ServerBackedConversationsFacet: LlmConversationsFacet {
 
     func deleteConversation(id: UUID) async throws {
         let commandID = uuidProvider()
-        let event = ConversationDeleteRequestEvent(conversation_id: id)
+        let event = ConversationDeleteRequestEvent(
+            request_id: commandID,
+            conversation_id: id
+        )
         try await Self.send(
             commandID: commandID,
             conversationID: id,

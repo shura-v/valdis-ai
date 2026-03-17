@@ -26,6 +26,7 @@ protocol RealtimeEventEmitting: Sendable {
         msg: String,
         ws: WebSocket?,
         conversationId: UUID?,
+        requestId: String?,
         details: [String: String]
     ) async
 }
@@ -130,10 +131,11 @@ final class RealtimeEventEmitter: RealtimeEventEmitting {
         msg: String,
         ws: WebSocket?,
         conversationId: UUID?,
+        requestId: String?,
         details: [String: String]
     ) async {
         guard await shouldEmit() else { return }
-        let event = ErrorEvent(error: RealtimeErrorPayload(message: msg, details: details))
+        let event = ErrorEvent(error: RealtimeErrorPayload(request_id: requestId, message: msg, details: details))
         if let ws {
             try? await ws.emit(
                 event,

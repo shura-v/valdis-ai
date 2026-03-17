@@ -80,24 +80,27 @@ actor ServerBackedWebSocketConnection: WebSocketConnection {
         logCommand(command)
 
         guard let task else {
-            throw TransportError.localFailure("WebSocket connection is not established")
+            throw Self.socketNotConnectedError(
+                description: "WebSocket connection is not established"
+            )
         }
 
         switch command.payload {
         case .realtime(let envelope):
+            let (envelopes, chunkInfo): ChunkedEnvelopeResult
             do {
-                let (envelopes, chunkInfo) = try chunkedEnvelopes(for: envelope)
-                if let info = chunkInfo {
-                    await outgoingHistoryChunks.register(requestID: info.requestID, chunkCount: info.chunkCount)
-                }
-                for chunk in envelopes {
-                    try await sendRealtimeEnvelope(chunk, over: task)
-                }
+                (envelopes, chunkInfo) = try chunkedEnvelopes(for: envelope)
             } catch {
-                throw TransportError.codecFailure(String(describing: error))
+                throw Self.invalidRealtimePayloadError(description: String(describing: error))
+            }
+            if let info = chunkInfo {
+                await outgoingHistoryChunks.register(requestID: info.requestID, chunkCount: info.chunkCount)
+            }
+            for chunk in envelopes {
+                try await sendRealtimeEnvelope(chunk, over: task)
             }
         case .rest:
-            throw TransportError.invalidCommandContext(expected: "realtime")
+            throw Self.invalidCommandContextError(expected: "realtime")
         }
     }
 
@@ -214,7 +217,7 @@ actor ServerBackedWebSocketConnection: WebSocketConnection {
     }
 }
 
-private extension ServerBackedWebSocketConnection {
+extension ServerBackedWebSocketConnection {
     func connectionLoop() async {
         while shouldReconnect && Task.isCancelled == false {
             do {
@@ -293,7 +296,9 @@ private extension ServerBackedWebSocketConnection {
 
     func readLoop() async throws {
         guard let task else {
-            throw TransportError.localFailure("WebSocket connection is not established")
+            throw Self.socketNotConnectedError(
+                description: "WebSocket connection is not established"
+            )
         }
 
         logger.debug(
@@ -429,11 +434,11 @@ private extension ServerBackedWebSocketConnection {
         timeout: Duration
     ) throws -> URLRequest {
         guard let endpoint = ServerBackedEndpoint(rawValue: snapshot.baseURL) else {
-            throw ProviderError.capabilityUnavailable("Invalid base URL for WebSocket transport")
+            throw AppError(code: .provider(.invalidBaseURL))
         }
 
         guard let url = endpoint.appendingRealtimePath("/api/v1/realtime") else {
-            throw ProviderError.capabilityUnavailable("Failed to build realtime endpoint URL")
+            throw AppError(code: .provider(.invalidBaseURL))
         }
 
         var request = URLRequest(url: url)
@@ -461,6 +466,39 @@ private extension ServerBackedWebSocketConnection {
         @unknown default:
             return "unknown"
         }
+    }
+
+    static func socketNotConnectedError(description: String) -> AppError {
+        AppError(
+            code: .realtime(.socketNotConnected),
+            context: .realtimeWebSocket,
+            details: AppErrorDetails([
+                "transport_error": "socket_not_connected",
+                "transport_reason": description
+            ])
+        )
+    }
+
+    static func invalidRealtimePayloadError(description: String) -> AppError {
+        AppError(
+            code: .realtime(.invalidPayload),
+            context: .realtimeWebSocket,
+            details: AppErrorDetails([
+                "transport_error": "invalid_payload",
+                "transport_reason": description
+            ])
+        )
+    }
+
+    static func invalidCommandContextError(expected: String) -> AppError {
+        return AppError(
+            code: .realtime(.protocolMismatch),
+            context: .realtimeWebSocket,
+            details: AppErrorDetails([
+                "transport_error": "invalid_command_context",
+                "expected_command_context": expected
+            ])
+        )
     }
 }
 

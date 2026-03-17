@@ -186,3 +186,82 @@ struct ConversationDTO: Codable, Equatable, Sendable {
         )
     }
 }
+
+
+struct ToolDefinitionDTO: Codable, Equatable, Sendable {
+    let id: String
+    let name: String
+    let display_name: String
+    let description: String
+    let input_schema: JSONValue
+    let enabled: Bool
+    let execution_policy: ToolExecutionPolicyDTO
+    let system_instruction: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case name
+        case display_name
+        case description
+        case input_schema
+        case enabled
+        case execution_policy
+        case system_instruction
+    }
+
+    init(
+        id: String,
+        name: String,
+        display_name: String,
+        description: String,
+        input_schema: JSONValue,
+        enabled: Bool,
+        execution_policy: ToolExecutionPolicyDTO = .init(),
+        system_instruction: String? = nil
+    ) {
+        self.id = id
+        self.name = name
+        self.display_name = display_name
+        self.description = description
+        self.input_schema = input_schema
+        self.enabled = enabled
+        self.execution_policy = execution_policy
+        self.system_instruction = system_instruction
+    }
+
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        name = try container.decode(String.self, forKey: .name)
+        display_name = try container.decode(String.self, forKey: .display_name)
+        description = try container.decode(String.self, forKey: .description)
+        input_schema = try container.decode(JSONValue.self, forKey: .input_schema)
+        enabled = try container.decode(Bool.self, forKey: .enabled)
+        execution_policy = try container.decodeIfPresent(ToolExecutionPolicyDTO.self, forKey: .execution_policy) ?? .init()
+        system_instruction = try container.decodeIfPresent(String.self, forKey: .system_instruction)
+    }
+
+    func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(name, forKey: .name)
+        try container.encode(display_name, forKey: .display_name)
+        try container.encode(description, forKey: .description)
+        try container.encode(input_schema, forKey: .input_schema)
+        try container.encode(enabled, forKey: .enabled)
+        try container.encode(execution_policy, forKey: .execution_policy)
+        try container.encodeIfPresent(system_instruction, forKey: .system_instruction)
+    }
+}
+
+
+
+struct ToolExecutionPolicyDTO: Codable, Equatable, Sendable {
+    let timeout_seconds: Double
+
+    init(
+        timeout_seconds: Double = 5
+    ) {
+        self.timeout_seconds = timeout_seconds
+    }
+}

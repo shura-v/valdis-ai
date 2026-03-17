@@ -21,17 +21,22 @@ extension RealtimeRoutes {
                 ]
             )
         } catch {
-            await emitError(
-                "Failed to load history",
-                ws: ws,
-                clientId: nil,
-                conversationId: event.conversation_id,
-                details: [
+            let payload = RealtimeErrorPayload.from(
+                appError: AppError(code: .storage(.historyLoadFailed)),
+                fallbackDetails: [
                     "conversation_id": event.conversation_id.uuidString,
                     "since_seq": event.since_seq.map(String.init) ?? "nil",
                     "type": RealtimeEventType.conversationHistoryRequest.rawValue,
                     "request_id": event.request_id.uuidString
                 ]
+            )
+            await emitError(
+                payload.message,
+                ws: ws,
+                clientId: nil,
+                conversationId: event.conversation_id,
+                requestId: event.request_id.uuidString,
+                details: payload.details
             )
         }
     }
@@ -161,17 +166,22 @@ extension RealtimeRoutes {
                     "error": .string(String(describing: error))
                 ]
             )
-            await emitError(
-                "Failed to sync history",
-                ws: ws,
-                clientId: nil,
-                conversationId: conversationId,
-                details: [
+            let payload = RealtimeErrorPayload.from(
+                appError: AppError(code: .storage(.historySyncFailed)),
+                fallbackDetails: [
                     "conversation_id": conversationId.uuidString,
                     "type": RealtimeEventType.historySyncRequest.rawValue,
                     "request_id": event.request_id.uuidString,
                     "error": String(describing: error)
                 ]
+            )
+            await emitError(
+                payload.message,
+                ws: ws,
+                clientId: nil,
+                conversationId: conversationId,
+                requestId: event.request_id.uuidString,
+                details: payload.details
             )
         }
     }

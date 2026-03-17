@@ -626,10 +626,23 @@ extension CapabilitySessionRegistryTests {
 
         let didHandleFailure = await withTaskGroup(of: Bool.self) { group in
             group.addTask {
+                var transportError = AppError.from(
+                    NSError(
+                        domain: "Valdis.Transport",
+                        code: 0,
+                        userInfo: [NSLocalizedDescriptionKey: "WebSocket connection is not established"]
+                    ),
+                    context: .realtimeWebSocket
+                )
+                transportError.code = .realtime(.socketNotConnected)
+                transportError.details = AppErrorDetails([
+                    "transport_error": "socket_not_connected",
+                    "transport_reason": "WebSocket connection is not established"
+                ])
                 await registry.handleLlmHandshakeFailure(
                     session: session,
                     snapshot: snapshot,
-                    error: TransportError.localFailure("WebSocket connection is not established")
+                    error: transportError
                 )
                 return true
             }
@@ -652,6 +665,8 @@ extension CapabilitySessionRegistryTests {
         let state = await sessionRegistry.currentState(for: .llm)
         XCTAssertEqual(state.phase, .disconnecting)
         XCTAssertEqual(state.failure?.reason, .networkLost)
+        XCTAssertEqual(state.failure?.message, "WebSocket connection is not established")
+        XCTAssertEqual(state.failure?.appError?.code, .realtime(.socketNotConnected))
     }
 
 }

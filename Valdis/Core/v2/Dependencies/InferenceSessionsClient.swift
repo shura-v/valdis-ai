@@ -181,30 +181,6 @@ private extension InferenceSessionsClient {
                     try validate(state: state)
                     try await body(session, state)
                 }
-            } catch let registryError as CapabilitySessionRegistryError {
-                logger.warning(
-                    "Failed to acquire LLM session",
-                    metadata: [
-                        "capability": .string(capability.rawValue),
-                        "error": .string(String(describing: registryError))
-                    ]
-                )
-                let currentState = await capabilitySessions.current(capability)
-                let state = currentState ?? fallbackState
-                if let state {
-                    if let provider = state.provider {
-                        if provider.conversationAuthority.isServerBacked {
-                            throw AppError.remoteLlmSessionUnavailable(
-                                provider: provider,
-                                phase: state.phase,
-                                failure: state.failure?.appError
-                            )
-                        }
-                        throw AppError.localLlmSessionUnavailable(capability: capability)
-                    }
-                    throw AppError.llmProviderUnavailable(capability: capability)
-                }
-                throw AppError.localLlmSessionUnavailable(capability: capability)
             }
         }
 
@@ -342,12 +318,7 @@ extension AppError {
             details: AppErrorDetails([
                 "inference_session_error": "unsupported_capability",
                 "capability": capability.rawValue
-            ]),
-            underlying: AppErrorUnderlying(
-                domain: "Valdis.InferenceSessionsClient",
-                code: 0,
-                description: "Capability \(capability.rawValue) is not supported by InferenceSessionsClient."
-            )
+            ])
         )
     }
 
@@ -358,12 +329,7 @@ extension AppError {
             details: AppErrorDetails([
                 "llm_session_error": "session_unavailable",
                 "capability": capability.rawValue
-            ]),
-            underlying: AppErrorUnderlying(
-                domain: "Valdis.InferenceSessionsClient",
-                code: 1,
-                description: "Session for capability \(capability.rawValue) is unavailable."
-            )
+            ])
         )
     }
 
@@ -378,12 +344,7 @@ extension AppError {
                 "llm_session_error": "session_not_connected",
                 "capability": capability.rawValue,
                 "session_phase": phase.rawValue
-            ]),
-            underlying: AppErrorUnderlying(
-                domain: "Valdis.InferenceSessionsClient",
-                code: 4,
-                description: "Session for capability \(capability.rawValue) is not connected."
-            )
+            ])
         )
     }
 
@@ -403,12 +364,7 @@ extension AppError {
                 "capability": provider.capability.rawValue,
                 "provider_kind": provider.kind.rawValue,
                 "session_phase": phase.rawValue
-            ]),
-            underlying: AppErrorUnderlying(
-                domain: "Valdis.InferenceSessionsClient",
-                code: 2,
-                description: "Session for capability \(provider.capability.rawValue) is unavailable."
-            )
+            ])
         )
     }
 
@@ -428,12 +384,7 @@ extension AppError {
                 "capability": provider.capability.rawValue,
                 "provider_kind": provider.kind.rawValue,
                 "session_phase": phase.rawValue
-            ]),
-            underlying: AppErrorUnderlying(
-                domain: "Valdis.InferenceSessionsClient",
-                code: 3,
-                description: "Session for capability \(provider.capability.rawValue) is not connected."
-            )
+            ])
         )
     }
 
@@ -447,12 +398,7 @@ extension AppError {
                 "llm_session_error": "session_provider_mismatch",
                 "capability": provider.capability.rawValue,
                 "provider_kind": provider.kind.rawValue
-            ]),
-            underlying: AppErrorUnderlying(
-                domain: "Valdis.InferenceSessionsClient",
-                code: 5,
-                description: "Active session provider does not match the expected provider."
-            )
+            ])
         )
     }
 
@@ -463,12 +409,7 @@ extension AppError {
             details: AppErrorDetails([
                 "llm_session_error": "provider_unavailable",
                 "capability": capability.rawValue
-            ]),
-            underlying: AppErrorUnderlying(
-                domain: "Valdis.InferenceSessionsClient",
-                code: 6,
-                description: "Provider for capability \(capability.rawValue) is unavailable."
-            )
+            ])
         )
     }
 

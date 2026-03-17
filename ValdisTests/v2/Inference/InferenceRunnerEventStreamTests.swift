@@ -1152,7 +1152,7 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
                         response_id: event.response_id,
                         tool_call_id: event.tool_call_id,
                         tool_name: event.tool_name,
-                        result_kind: .success,
+                        recoverable: false,
                         output: .string("2026-03-12 15:10"),
                         error: nil
                     )
@@ -1332,7 +1332,7 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
                             response_id: event.response_id,
                             tool_call_id: event.tool_call_id,
                             tool_name: event.tool_name,
-                            result_kind: .success,
+                            recoverable: false,
                             output: .string("2026-03-12 15:10"),
                             error: nil
                         )
@@ -2065,7 +2065,7 @@ private struct NoopEventEmitterForEventStreamTests: RealtimeEventEmitting {
     func sendConversationStateChanged(_ dto: ConversationDTO) async {}
     func sendConversationDeleted(conversationId: UUID) async {}
     func broadcastToAllConnections(_ event: any RealtimeEvent) async {}
-    func sendError(msg: String, ws: WebSocket?, conversationId: UUID?, details: [String: String]) async {}
+    func sendError(msg: String, ws: WebSocket?, conversationId: UUID?, requestId: String?, details: [String: String]) async {}
 }
 
 private actor CapturingEventEmitter: RealtimeEventEmitting {
@@ -2081,7 +2081,7 @@ private actor CapturingEventEmitter: RealtimeEventEmitting {
     func sendConversationStateChanged(_ dto: ConversationDTO) async {}
     func sendConversationDeleted(conversationId: UUID) async {}
     func broadcastToAllConnections(_ event: any RealtimeEvent) async {}
-    func sendError(msg: String, ws: WebSocket?, conversationId: UUID?, details: [String: String]) async {}
+    func sendError(msg: String, ws: WebSocket?, conversationId: UUID?, requestId: String?, details: [String: String]) async {}
 
     func createdMessages() -> [MessageDTO] {
         created

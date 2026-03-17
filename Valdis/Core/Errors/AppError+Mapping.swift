@@ -5,40 +5,29 @@ protocol AppErrorConvertible: Error {
 }
 
 extension AppError {
-    static func from(_ error: Error, context: AppErrorContext? = nil) -> AppError {
-        if error is CancellationError {
-            return AppError(code: cancellationCode(for: context), context: context)
+    static func fromStatusCode(_ statusCode: Int, context: AppErrorContext? = nil) -> AppError {
+        let code: AppErrorCode
+        switch statusCode {
+        case 400:
+            code = .inference(.invalidRequest)
+        case 401:
+            code = .auth(.unauthorized)
+        case 403:
+            code = .auth(.forbidden)
+        case 500:
+            code = .network(.internalServerError)
+        case 408, 504:
+            code = .network(.timedOut)
+        case 429:
+            code = .inference(.rateLimited)
+        default:
+            code = .provider(.operationFailed)
         }
 
-        if var appError = error as? AppError {
-            if appError.context == nil {
-                appError.context = context
-            }
-            return appError
-        }
-
-        if var appError = (error as? any AppErrorConvertible)?.appError {
-            if appError.context == nil {
-                appError.context = context
-            }
-            return appError
-        }
-
-        let nsError = error as NSError
-        let code = mapCode(from: nsError, context: context)
-        return AppError(
-            code: code,
-            context: context,
-            details: nil,
-            underlying: AppErrorUnderlying(
-                domain: nsError.domain,
-                code: nsError.code,
-                description: nsError.localizedDescription
-            )
-        )
+        return AppError(code: code, context: context)
     }
 
-    private static func mapCode(from error: NSError, context: AppErrorContext?) -> AppErrorCode {
+    static func mapCode(from error: NSError, context: AppErrorContext?) -> AppErrorCode {
         switch error.domain {
         case NSPOSIXErrorDomain:
             switch error.code {
@@ -79,7 +68,7 @@ extension AppError {
         }
     }
 
-    private static func cancellationCode(for context: AppErrorContext?) -> AppErrorCode {
+    static func cancellationCode(for context: AppErrorContext?) -> AppErrorCode {
         switch context {
         case .realtimeWebSocket:
             return .realtime(.socketNotConnected)

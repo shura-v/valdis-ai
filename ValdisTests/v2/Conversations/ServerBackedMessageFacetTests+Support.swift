@@ -86,6 +86,7 @@ actor ServerBackedFacetRecordingEventEmitter: RealtimeEventEmitting {
         msg _: String,
         ws _: WebSocket?,
         conversationId _: UUID?,
+        requestId _: String?,
         details _: [String : String]
     ) async {}
 
@@ -133,6 +134,7 @@ struct ServerBackedFacetNoopEventEmitter: RealtimeEventEmitting {
         msg: String,
         ws: WebSocket?,
         conversationId _: UUID?,
+        requestId _: String?,
         details: [String : String]
     ) async {}
 }

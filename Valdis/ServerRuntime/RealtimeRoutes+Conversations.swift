@@ -33,15 +33,20 @@ extension RealtimeRoutes {
                 )
             }
         } catch {
-            await emitError(
-                "Failed to list conversations",
-                ws: ws,
-                clientId: nil,
-                details: [
+            let payload = RealtimeErrorPayload.from(
+                appError: AppError(code: .storage(.conversationListFailed)),
+                fallbackDetails: [
                     "error": String(describing: error),
                     "request_id": event.request_id.uuidString,
                     "type": RealtimeEventType.conversationListRequest.rawValue
                 ]
+            )
+            await emitError(
+                payload.message,
+                ws: ws,
+                clientId: nil,
+                requestId: event.request_id.uuidString,
+                details: payload.details
             )
         }
     }
@@ -55,27 +60,37 @@ extension RealtimeRoutes {
             let trimmed = event.title?.trimmingCharacters(in: .whitespacesAndNewlines)
             let normalized = (trimmed?.isEmpty == true) ? nil : trimmed
             guard let _ = try await storage.conversations.snapshot(event.conversation_id) else {
+                let payload = RealtimeErrorPayload.from(
+                    appError: AppError(code: .realtime(.conversationNotFound)),
+                    fallbackDetails: ["conversation_id": event.conversation_id.uuidString]
+                )
                 await emitError(
-                    "Conversation not found",
+                    payload.message,
                     ws: ws,
                     clientId: clientId,
                     conversationId: event.conversation_id,
-                    details: ["conversation_id": event.conversation_id.uuidString]
+                    requestId: event.request_id.uuidString,
+                    details: payload.details
                 )
                 return
             }
             try await localConversationsFacet.edit(event.conversation_id, normalized)
         } catch {
-            await emitError(
-                "Failed to rename conversation",
-                ws: ws,
-                clientId: clientId,
-                conversationId: event.conversation_id,
-                details: [
+            let payload = RealtimeErrorPayload.from(
+                appError: AppError(code: .storage(.conversationRenameFailed)),
+                fallbackDetails: [
                     "error": String(describing: error),
                     "conversation_id": event.conversation_id.uuidString,
                     "type": RealtimeEventType.conversationRenameRequest.rawValue
                 ]
+            )
+            await emitError(
+                payload.message,
+                ws: ws,
+                clientId: clientId,
+                conversationId: event.conversation_id,
+                requestId: event.request_id.uuidString,
+                details: payload.details
             )
         }
     }
@@ -97,25 +112,35 @@ extension RealtimeRoutes {
         } catch let error as LocalConversationsFacetError {
             switch error {
             case .conversationNotFound:
+                let payload = RealtimeErrorPayload.from(
+                    appError: AppError(code: .realtime(.conversationNotFound)),
+                    fallbackDetails: ["conversation_id": event.conversation_id.uuidString]
+                )
                 await emitError(
-                    "Conversation not found",
+                    payload.message,
                     ws: ws,
                     clientId: clientId,
                     conversationId: event.conversation_id,
-                    details: ["conversation_id": event.conversation_id.uuidString]
+                    requestId: event.request_id.uuidString,
+                    details: payload.details
                 )
             }
         } catch {
-            await emitError(
-                "Failed to delete conversation",
-                ws: ws,
-                clientId: clientId,
-                conversationId: event.conversation_id,
-                details: [
+            let payload = RealtimeErrorPayload.from(
+                appError: AppError(code: .storage(.conversationDeleteFailed)),
+                fallbackDetails: [
                     "error": String(describing: error),
                     "conversation_id": event.conversation_id.uuidString,
                     "type": RealtimeEventType.conversationDeleteRequest.rawValue
                 ]
+            )
+            await emitError(
+                payload.message,
+                ws: ws,
+                clientId: clientId,
+                conversationId: event.conversation_id,
+                requestId: event.request_id.uuidString,
+                details: payload.details
             )
         }
     }
@@ -135,15 +160,25 @@ extension RealtimeRoutes {
             await emitTitleRegenerateFailed(
                 conversationId: event.conversation_id,
                 clientId: clientId,
-                code: "in_flight",
-                message: "Title generation is already running."
+                requestId: event.request_id.uuidString,
+                appError: AppError(
+                    code: .server(.titleGenerationInFlight),
+                    details: AppErrorDetails([
+                        "conversation_id": event.conversation_id.uuidString
+                    ])
+                )
             )
         case .skipped:
             await emitTitleRegenerateFailed(
                 conversationId: event.conversation_id,
                 clientId: clientId,
-                code: "skipped",
-                message: "Title generation was skipped."
+                requestId: event.request_id.uuidString,
+                appError: AppError(
+                    code: .server(.titleGenerationSkipped),
+                    details: AppErrorDetails([
+                        "conversation_id": event.conversation_id.uuidString
+                    ])
+                )
             )
         }
     }
@@ -151,17 +186,16 @@ extension RealtimeRoutes {
     internal func emitTitleRegenerateFailed(
         conversationId: UUID,
         clientId: UUID,
-        code: String,
-        message: String
+        requestId: String,
+        appError: AppError
     ) async {
-        let failed = ConversationTitleRegenerateFailedEvent(
-            conversation_id: conversationId,
-            code: code,
-            message: message
+        let payload = RealtimeErrorPayload.from(
+            appError: appError,
+            requestID: requestId
         )
         if let socket = await socketStore.socket(for: clientId) {
             try? await socket.emit(
-                failed,
+                ErrorEvent(error: payload),
                 logger: logger,
                 metadata: [
                     "clientId": .string(clientId.uuidString),

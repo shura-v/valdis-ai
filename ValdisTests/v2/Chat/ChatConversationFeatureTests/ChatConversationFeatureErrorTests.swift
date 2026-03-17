@@ -6,8 +6,8 @@ import XCTest
 @MainActor
 final class ChatConversationFeatureErrorTests: XCTestCase {
     func testCapabilityNotConfiguredProducesFriendlyMessage() {
-        let message = userFacingErrorMessage(CapabilitySessionRegistryError.capabilityNotConfigured(.llm))
-        XCTAssertEqual(message, "Provider error. Your llama is chewing grass — check your provider settings and try again.")
+        let message = userFacingErrorMessage(AppError.llmProviderUnavailable(capability: .llm))
+        XCTAssertEqual(message, "No provider is selected. Choose a provider and try again.")
     }
 
     func testConversationCreationFailedKeepsActiveConversation() async {

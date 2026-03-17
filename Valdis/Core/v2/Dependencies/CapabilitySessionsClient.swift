@@ -59,15 +59,27 @@ extension CapabilitySessionsClient {
         },
         withLlmSession: { _ in
             XCTFail("CapabilitySessionsClient.withLlmSession is unimplemented")
-            throw CapabilitySessionRegistryError.capabilityNotConfigured(.llm)
+            throw AppError.llmProviderUnavailable(capability: .llm)
         },
         withSttSession: { _ in
             XCTFail("CapabilitySessionsClient.withSttSession is unimplemented")
-            throw CapabilitySessionRegistryError.capabilityNotConfigured(.stt)
+            throw AppError(
+                code: .provider(.unavailable),
+                details: AppErrorDetails([
+                    "session_error": "provider_unavailable",
+                    "capability": Capability.stt.rawValue
+                ])
+            )
         },
         withTtsSession: { _ in
             XCTFail("CapabilitySessionsClient.withTtsSession is unimplemented")
-            throw CapabilitySessionRegistryError.capabilityNotConfigured(.tts)
+            throw AppError(
+                code: .provider(.unavailable),
+                details: AppErrorDetails([
+                    "session_error": "provider_unavailable",
+                    "capability": Capability.tts.rawValue
+                ])
+            )
         },
         withHistorySession: { _ in
             XCTFail("CapabilitySessionsClient.withHistorySession is unimplemented")

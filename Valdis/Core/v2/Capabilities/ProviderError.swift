@@ -44,7 +44,13 @@ extension ProviderError: AppErrorConvertible {
         case let .capabilityUnavailable(reason):
             return .llmCapabilityUnavailable(reason)
         case let .operationFailed(reason):
-            return .llmOperationFailed(reason)
+            return AppError(
+                code: .provider(.operationFailed),
+                details: AppErrorDetails([
+                    "provider_error": "operation_failed",
+                    "provider_reason": reason
+                ])
+            )
         case let .unsupportedCombination(storageKind, connectionType):
             return AppError(
                 code: .provider(.misconfigured),
@@ -53,12 +59,7 @@ extension ProviderError: AppErrorConvertible {
                     "provider_error": "unsupported_combination",
                     "storage_kind": storageKind.rawValue,
                     "connection_type": connectionType.rawValue
-                ]),
-                underlying: AppErrorUnderlying(
-                    domain: "Valdis.ProviderError",
-                    code: 2,
-                    description: "Unsupported combination: storage=\(storageKind.rawValue), connection=\(connectionType.rawValue)"
-                )
+                ])
             )
         case .cancelled:
             return AppError(code: .unknown)

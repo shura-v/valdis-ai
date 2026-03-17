@@ -1386,7 +1386,7 @@ private actor CapturingEventEmitter: RealtimeEventEmitting {
     func sendConversationStateChanged(_ dto: ConversationDTO) async {}
     func sendConversationDeleted(conversationId: UUID) async {}
     func broadcastToAllConnections(_ event: any RealtimeEvent) async {}
-    func sendError(msg: String, ws: WebSocket?, conversationId: UUID?, details: [String: String]) async {}
+    func sendError(msg: String, ws: WebSocket?, conversationId: UUID?, requestId: String?, details: [String: String]) async {}
 
     func createdMessages() -> [MessageDTO] {
         created
@@ -1400,7 +1400,7 @@ private struct NoopEventEmitter: RealtimeEventEmitting {
     func sendConversationStateChanged(_ dto: ConversationDTO) async {}
     func sendConversationDeleted(conversationId: UUID) async {}
     func broadcastToAllConnections(_ event: any RealtimeEvent) async {}
-    func sendError(msg: String, ws: WebSocket?, conversationId: UUID?, details: [String: String]) async {}
+    func sendError(msg: String, ws: WebSocket?, conversationId: UUID?, requestId: String?, details: [String: String]) async {}
 }
 
 private struct TestLlmSummarizer: LlmSummarizer {
@@ -1476,21 +1476,16 @@ private final class FakeOverflowCapability: StatefulToolLoopContinuingLlmCapabil
 
     func createResponseEvents(_ request: LlmInferenceRequest) async throws -> AsyncStream<InferenceEvent> {
         _ = request
-        throw AppError.llmOperationFailed("unimplemented")
+        throw AppError(code: .provider(.operationFailed))
     }
 
     func resumeResponseEvents(_ request: LlmResponseResumeRequest) async throws -> AsyncStream<InferenceEvent> {
         _ = request
-        throw AppError.llmOperationFailed("unimplemented")
+        throw AppError(code: .provider(.operationFailed))
     }
 
     func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {
         _ = cancellation
-    }
-
-    func modelListError(for requestID: UUID) async -> String? {
-        _ = requestID
-        return nil
     }
 
     func unloadModel(_ modelID: String) async throws {
@@ -1569,7 +1564,7 @@ private final class FakeOverflowCapability: StatefulToolLoopContinuingLlmCapabil
         _ = conversationID
         _ = dropLastUser
         if failContext {
-            throw AppError.llmOperationFailed("context unavailable")
+            throw AppError(code: .inference(.statefulSessionUnavailable))
         }
         var effective = context ?? StatefulTranscriptContext(instructions: nil, history: [])
         if dropLastUser,

@@ -659,18 +659,12 @@ extension NearbyPlacesSearchClient {
             reason = "nearby_search_failed"
         }
 
-        return AppError(
-            code: code,
-            context: nil,
-            details: AppErrorDetails([
-                "reason": reason
-            ]),
-            underlying: AppErrorUnderlying(
-                domain: nsError.domain,
-                code: nsError.code,
-                description: nsError.localizedDescription
-            )
-        )
+        var appError = AppError.from(nsError)
+        appError.code = code
+        appError.details = AppErrorDetails([
+            "reason": reason
+        ])
+        return appError
     }
 }
 
