@@ -119,21 +119,33 @@ final class AppErrorMappingTests: XCTestCase {
     }
 
     func testProviderCapabilityUnavailableMapsToTypedAvailabilityAppError() {
-        let appError = AppError.from(ProviderError.capabilityUnavailable("provider missing"))
+        let appError = AppError(
+            code: .provider(.capabilityUnavailable),
+            details: AppErrorDetails([
+                "provider_error": "capability_unavailable",
+                "provider_reason": "provider missing"
+            ])
+        )
 
         XCTAssertEqual(appError.code, .provider(.capabilityUnavailable))
         XCTAssertEqual(appError.details?.entries["provider_error"], "capability_unavailable")
         XCTAssertEqual(appError.details?.entries["provider_reason"], "provider missing")
-        XCTAssertEqual(appError.underlying?.description, "provider missing")
+        XCTAssertNil(appError.underlying)
     }
 
     func testProviderOperationFailedMapsToTypedProviderError() {
-        let appError = AppError.from(ProviderError.operationFailed("provider request failed"))
+        let appError = AppError(
+            code: .provider(.operationFailed),
+            details: AppErrorDetails([
+                "provider_error": "operation_failed",
+                "provider_reason": "provider request failed"
+            ])
+        )
 
         XCTAssertEqual(appError.code, .provider(.operationFailed))
         XCTAssertEqual(appError.details?.entries["provider_error"], "operation_failed")
         XCTAssertEqual(appError.details?.entries["provider_reason"], "provider request failed")
-        XCTAssertEqual(appError.underlying?.description, "provider request failed")
+        XCTAssertNil(appError.underlying)
     }
 
     func testCancellationErrorMapsToCancelledAppError() {

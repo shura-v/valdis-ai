@@ -50,15 +50,15 @@ final class SttSessionTests: XCTestCase {
         await XCTAssertThrowsErrorAsync(
             try await session.pauseTranscribe(transcriptionID: unknownID)
         ) { error in
-            let capabilityError = error as? CapabilityError
-            XCTAssertEqual(capabilityError?.code, .transcriptionNotFound)
+            let appError = error as? AppError
+            XCTAssertEqual(appError?.code, .stt(.transcriptionNotFound))
         }
 
         await XCTAssertThrowsErrorAsync(
             try await session.resumeTranscribe(transcriptionID: unknownID)
         ) { error in
-            let capabilityError = error as? CapabilityError
-            XCTAssertEqual(capabilityError?.code, .transcriptionNotFound)
+            let appError = error as? AppError
+            XCTAssertEqual(appError?.code, .stt(.transcriptionNotFound))
         }
 
         try await session.endTranscribe(transcriptionID: activeID)
@@ -66,15 +66,15 @@ final class SttSessionTests: XCTestCase {
         await XCTAssertThrowsErrorAsync(
             try await session.pauseTranscribe(transcriptionID: activeID)
         ) { error in
-            let capabilityError = error as? CapabilityError
-            XCTAssertEqual(capabilityError?.code, .transcriptionNotFound)
+            let appError = error as? AppError
+            XCTAssertEqual(appError?.code, .stt(.transcriptionNotFound))
         }
 
         await XCTAssertThrowsErrorAsync(
             try await session.resumeTranscribe(transcriptionID: activeID)
         ) { error in
-            let capabilityError = error as? CapabilityError
-            XCTAssertEqual(capabilityError?.code, .transcriptionNotFound)
+            let appError = error as? AppError
+            XCTAssertEqual(appError?.code, .stt(.transcriptionNotFound))
         }
 
         let calls = await capability.calls()

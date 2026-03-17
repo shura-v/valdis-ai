@@ -294,21 +294,13 @@ extension ChatAudioFeature {
                         )
                     }
                 }
-            } catch let error as CapabilityError {
-                logger.error("Transcription failed", metadata: ["error": "\(error)"])
-                await send(.transcriptionEvent(.error(error)))
-            } catch let error as ProviderError {
-                logger.error("Transcription failed", metadata: ["error": "\(error)"])
-                let capabilityError = CapabilityError(providerError: error)
-                await send(.transcriptionEvent(.error(capabilityError)))
+            } catch let appError as AppError {
+                logger.error("Transcription failed", metadata: ["error": "\(appError)"])
+                await send(.transcriptionEvent(.error(appError)))
             } catch {
-                logger.error("Failed to start audio recording", metadata: ["error": "\(error)"])
-                let capabilityError = CapabilityError(
-                    code: .unknown,
-                    message: "Unable to start recording due to an unknown error.",
-                    details: ["reason": String(describing: error)]
-                )
-                await send(.transcriptionEvent(.error(capabilityError)))
+                let appError = AppError.from(error)
+                logger.error("Failed to start audio recording", metadata: ["error": "\(appError)"])
+                await send(.transcriptionEvent(.error(appError)))
             }
         }
         .cancellable(id: CancelID.transcription, cancelInFlight: true)
@@ -495,10 +487,10 @@ extension ChatAudioFeature {
     }
 
     func cleanupMissingModelEffect(
-        _ error: CapabilityError,
+        _ error: AppError,
         state: State
     ) -> Effect<Action> {
-        guard error.code == .modelNotInstalled else { return .none }
+        guard error.code == .stt(.modelNotInstalled) else { return .none }
         guard let modelID = state.sttChannel?.resourceID, modelID.isEmpty == false else {
             return .none
         }
@@ -511,8 +503,8 @@ extension ChatAudioFeature {
         }
     }
 
-    func microphonePermissionAlertEffect(_ error: CapabilityError) -> Effect<Action> {
-        guard error.code == .microphonePermissionDenied else { return .none }
+    func microphonePermissionAlertEffect(_ error: AppError) -> Effect<Action> {
+        guard error.code == .stt(.microphonePermissionDenied) else { return .none }
         return .run { [alertClient] _ in
             await alertClient.present(
                 AlertDescriptor(

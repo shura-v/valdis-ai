@@ -137,7 +137,7 @@ private final actor WhisperTranscriberRuntime {
         try Task.checkCancellation()
         activeTranscriber = nil
         guard let tokenizer = kit.tokenizer else {
-            throw CapabilityError(code: .tokenizerUnavailable)
+            throw AppError(code: .stt(.tokenizerUnavailable))
         }
 
         // Create our live transcriber
@@ -173,7 +173,7 @@ private final actor WhisperTranscriberRuntime {
                         try await transcriber.startStreamTranscription()
                     } catch is CancellationError {} catch {
                         await self.emitError(
-                            CapabilityError(code: .internalTranscriptionError)
+                            AppError(code: .stt(.transcriptionFailed))
                         )
                     }
                     await self.stopRecording()
@@ -270,7 +270,7 @@ extension WhisperTranscriberRuntime {
         return options
     }
 
-    fileprivate func emitError(_ error: CapabilityError) async {
+    fileprivate func emitError(_ error: AppError) async {
         guard let context = activeContext else { return }
         context.continuation.yield(.error(error))
         await stopRecording()
@@ -301,8 +301,8 @@ extension WhisperTranscriberRuntime {
             await stopRecording()
 
         case .error(let liveError):
-            let capabilityError = CapabilityError(liveTranscriberError: liveError)
-            context.continuation.yield(.error(capabilityError))
+            let appError = AppError.from(liveError)
+            context.continuation.yield(.error(appError))
             await stopRecording()
         }
     }
@@ -321,19 +321,22 @@ extension DependencyValues {
     }
 }
 
-extension CapabilityError {
-    fileprivate init(liveTranscriberError error: LiveAudioStreamTranscriberError) {
-        let code: CapabilityError.Code
-        switch error.code {
+extension LiveAudioStreamTranscriberError: AppErrorConvertible {
+    var appError: AppError {
+        let code: AppErrorCode
+        switch self.code {
         case .unknown:
-            code = .unknown
+            code = .stt(.transcriptionFailed)
         case .microphonePermissionDenied:
-            code = .microphonePermissionDenied
+            code = .stt(.microphonePermissionDenied)
         case .microphoneInputSilent:
-            code = .microphoneInputSilent
+            code = .stt(.microphoneInputSilent)
         case .streamingLoopFailed, .chunkTranscriptionFailed, .startFailed:
-            code = .internalTranscriptionError
+            code = .stt(.transcriptionFailed)
         }
-        self.init(code: code, message: error.message, details: error.details)
+        return AppError(
+            code: code,
+            details: details.isEmpty ? nil : AppErrorDetails(details)
+        )
     }
 }

@@ -179,9 +179,11 @@ extension WhisperSelectionFeature {
             do {
                 try await capabilitySessions.withSttSession { session, _ in
                     guard let provisioning = await session.modelProvisioning() else {
-                        throw CapabilityError(
-                            code: .capabilityUnavailable,
-                            message: "STT capability does not support provisioning"
+                        throw AppError(
+                            code: .stt(.capabilityUnavailable),
+                            details: AppErrorDetails([
+                                "stt_error": "provisioning_unavailable"
+                            ])
                         )
                     }
 
@@ -280,7 +282,8 @@ extension WhisperSelectionFeature {
             } catch is CancellationError {
                 await cancelNotifier.notify(send: send)
             } catch {
-                await send(.response(.failed(instanceId, .init(message: error.localizedDescription))))
+                let appError = AppError.from(error)
+                await send(.response(.failed(instanceId, .init(message: appError.userFacingMessage))))
                 await cancelNotifier.notify(send: send)
             }
         }
@@ -331,21 +334,25 @@ extension WhisperSelectionFeature {
                 }
             case .completed(let model):
                 guard let location = model.location else {
-                    throw CapabilityError(
-                        code: .unknown,
-                        message: "Provisioning completed without location"
+                    throw AppError(
+                        code: .stt(.provisioningIncomplete),
+                        details: AppErrorDetails([
+                            "stt_error": "missing_model_location"
+                        ])
                     )
                 }
                 return location
             case .failed(let error):
-                throw CapabilityError(providerError: error)
+                throw error
             case .cancelled:
                 throw CancellationError()
             }
         }
-        throw CapabilityError(
-            code: .unknown,
-            message: "Provisioning finished without completion"
+        throw AppError(
+            code: .stt(.provisioningIncomplete),
+            details: AppErrorDetails([
+                "stt_error": "stream_finished_without_completion"
+            ])
         )
     }
 

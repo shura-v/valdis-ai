@@ -1,3 +1,8 @@
+## 2026-03-18 02:50 – Remove legacy provider and capability error types
+- Replaced the remaining STT runtime/provisioning error paths with scoped `AppError` / `AppErrorCode.stt` semantics and deleted the legacy `CapabilityError` and `ProviderError` types.
+- Updated STT chat/setup ingestion plus registry/session boundaries to consume typed `AppError` values directly instead of bridging through legacy provider/capability wrappers.
+- Refreshed focused tests and registry support doubles to assert `AppError`-based behavior, leaving no remaining `ProviderError` / `CapabilityError` references in app or test Swift sources.
+
 ## 2026-03-18 00:05 – Migrate TTS runtime errors onto scoped AppError semantics
 - Replaced TTS `CapabilityError` / `ProviderError` flows with scoped `AppError` codes across capability factory, runtime playback, session access, and speech UI so TTS now uses typed setup/session/lifecycle failures end-to-end.
 - Split TTS setup failures from session-state failures by introducing scoped TTS setup codes plus TTS-scoped session cases, preserving typed stable-code round-tripping while avoiding misleading reconnect/outage messaging for provider misconfiguration and intentional resets.

@@ -97,24 +97,19 @@ final actor WhisperSttCapability: SttCapability {
                         continuation.yield(.completed(ProvisionedModel(location: url)))
                     } catch is CancellationError {
                         continuation.yield(.cancelled)
-                    } catch let error as ProviderError {
-                        if case .cancelled = error {
-                            continuation.yield(.cancelled)
-                        } else {
-                            continuation.yield(.failed(error))
-                        }
                     } catch {
                         if Self.isCancellationError(error) {
                             continuation.yield(.cancelled)
                         } else {
+                            let appError = AppError.from(error)
                             logger.warning(
                                 "Provisioning failed",
                                 metadata: [
                                     "operation": .string(operation.rawValue),
-                                    "error": .string(String(describing: error)),
+                                    "error": .string(String(describing: appError)),
                                 ]
                             )
-                            continuation.yield(.failed(.operationFailed(String(describing: error))))
+                            continuation.yield(.failed(appError))
                         }
                     }
                     continuation.finish()
@@ -331,13 +326,13 @@ extension WhisperSttCapability {
     fileprivate func performStartTranscribe(_ request: SttTranscriptionRequest) async throws {
         try Task.checkCancellation()
         guard activeTranscriptionID == nil else {
-            throw CapabilityError(code: .recordingAlreadyRunning)
+            throw AppError(code: .stt(.recordingAlreadyRunning))
         }
 
         let configuration = try configuration(for: request)
         let modelID = configuration.modelID
         guard let modelURL = await installables.localURL(.stt, .whisper, modelID) else {
-            throw CapabilityError(code: .modelNotInstalled)
+            throw AppError(code: .stt(.modelNotInstalled))
         }
         let modelFolder = try resolveModelFolder(modelURL, modelID: modelID)
         activeTranscriptionID = request.transcriptionID
@@ -353,7 +348,7 @@ extension WhisperSttCapability {
         do {
             try Task.checkCancellation()
             guard await AudioProcessor.requestRecordPermission() else {
-                throw CapabilityError(code: .microphonePermissionDenied)
+                throw AppError(code: .stt(.microphonePermissionDenied))
             }
             try Task.checkCancellation()
             let events = try await transcriber.startRecording(
@@ -372,53 +367,57 @@ extension WhisperSttCapability {
             transcriptionTask = nil
             await transcriber.stopRecording()
             throw CancellationError()
-        } catch let error as CapabilityError {
+        } catch let appError as AppError {
             activeTranscriptionID = nil
             transcriptionTask = nil
             await transcriber.stopRecording()
             let payload = makeErrorPayload(
-                message: error.message,
+                appError,
                 transcriptionID: request.transcriptionID,
                 extra: [
-                    "reason": String(describing: error),
-                    "code": error.code.rawValue,
+                    "reason": String(describing: appError),
+                    "app_error_code": appError.code.stableCode,
                 ]
             )
             emit(.error(payload))
-            throw error
+            throw appError
         } catch let whisperError as WhisperError {
             activeTranscriptionID = nil
             transcriptionTask = nil
             await transcriber.stopRecording()
-            let capabilityError = mapWhisperError(whisperError)
+            let appError = mapWhisperError(whisperError)
             let payload = makeErrorPayload(
-                message: capabilityError.message,
+                appError,
                 transcriptionID: request.transcriptionID,
                 extra: [
                     "reason": String(describing: whisperError),
-                    "code": capabilityError.code.rawValue,
+                    "app_error_code": appError.code.stableCode,
                 ]
             )
             emit(.error(payload))
-            throw capabilityError
+            throw appError
         } catch {
             activeTranscriptionID = nil
             transcriptionTask = nil
             await transcriber.stopRecording()
+            let appError = AppError.from(error)
             logger.error(
                 "Failed to start Whisper transcription",
                 metadata: [
                     "transcriptionId": .string(request.transcriptionID.uuidString),
-                    "error": .string(String(describing: error)),
+                    "error": .string(String(describing: appError)),
                 ]
             )
             let payload = makeErrorPayload(
-                message: "Failed to start transcription.",
+                appError,
                 transcriptionID: request.transcriptionID,
-                extra: ["reason": String(describing: error)]
+                extra: [
+                    "reason": String(describing: error),
+                    "app_error_code": appError.code.stableCode,
+                ]
             )
             emit(.error(payload))
-            throw error
+            throw appError
         }
     }
 
@@ -426,9 +425,11 @@ extension WhisperSttCapability {
         try Task.checkCancellation()
         guard let currentTranscriptionID = activeTranscriptionID else { return }
         guard currentTranscriptionID == transcriptionID else {
-            throw CapabilityError(
-                code: .transcriptionNotFound,
-                message: "No active transcription with id \(transcriptionID)."
+            throw AppError(
+                code: .stt(.transcriptionNotFound),
+                details: AppErrorDetails([
+                    "transcription_id": transcriptionID.uuidString
+                ])
             )
         }
 
@@ -445,9 +446,11 @@ extension WhisperSttCapability {
     fileprivate func performPauseTranscribe(transcriptionID: UUID) async throws {
         try Task.checkCancellation()
         guard let activeTranscriptionID, activeTranscriptionID == transcriptionID else {
-            throw CapabilityError(
-                code: .transcriptionNotFound,
-                message: "No active transcription with id \(transcriptionID)."
+            throw AppError(
+                code: .stt(.transcriptionNotFound),
+                details: AppErrorDetails([
+                    "transcription_id": transcriptionID.uuidString
+                ])
             )
         }
         logger.info(
@@ -460,9 +463,11 @@ extension WhisperSttCapability {
     fileprivate func performResumeTranscribe(transcriptionID: UUID) async throws {
         try Task.checkCancellation()
         guard let activeTranscriptionID, activeTranscriptionID == transcriptionID else {
-            throw CapabilityError(
-                code: .transcriptionNotFound,
-                message: "No active transcription with id \(transcriptionID)."
+            throw AppError(
+                code: .stt(.transcriptionNotFound),
+                details: AppErrorDetails([
+                    "transcription_id": transcriptionID.uuidString
+                ])
             )
         }
         logger.info(
@@ -507,10 +512,11 @@ extension WhisperSttCapability {
                 "Saved model path is not a directory",
                 metadata: ["savedURL": .string(url.path)]
             )
-            throw CapabilityError(
-                code: .modelNotInstalled,
-                message: "Model folder not found.",
-                details: ["savedURL": url.path]
+            throw AppError(
+                code: .stt(.modelNotInstalled),
+                details: AppErrorDetails([
+                    "saved_url": url.path
+                ])
             )
         }
 
@@ -539,13 +545,12 @@ extension WhisperSttCapability {
                 "savedURL": .string(url.path)
             ]
         )
-        throw CapabilityError(
-            code: .modelNotInstalled,
-            message: "Model folder not found.",
-            details: [
-                "savedURL": url.path,
+        throw AppError(
+            code: .stt(.modelNotInstalled),
+            details: AppErrorDetails([
+                "saved_url": url.path,
                 "candidate": candidate.path
-            ]
+            ])
         )
     }
 
@@ -604,28 +609,27 @@ extension WhisperSttCapability {
         activeTranscriptionID = nil
     }
 
-    fileprivate func mapWhisperError(_ error: WhisperError) -> CapabilityError {
+    fileprivate func mapWhisperError(_ error: WhisperError) -> AppError {
         switch error {
         case let .tokenizerUnavailable(message):
-            return CapabilityError(
-                code: .tokenizerUnavailable,
-                details: ["reason": message]
+            return AppError(
+                code: .stt(.tokenizerUnavailable),
+                details: AppErrorDetails(["reason": message])
             )
         case let .modelsUnavailable(message):
-            return CapabilityError(
-                code: .modelNotInstalled,
-                details: ["reason": message]
+            return AppError(
+                code: .stt(.modelNotInstalled),
+                details: AppErrorDetails(["reason": message])
             )
         case let .microphoneUnavailable(message):
-            return CapabilityError(
-                code: .microphoneUnavailable,
-                message: message,
-                details: ["reason": message]
+            return AppError(
+                code: .stt(.microphoneUnavailable),
+                details: AppErrorDetails(["reason": message])
             )
         case let .initializationError(message):
-            return CapabilityError(
-                code: .modelNotInstalled,
-                details: ["reason": message]
+            return AppError(
+                code: .stt(.modelNotInstalled),
+                details: AppErrorDetails(["reason": message])
             )
         case let .prefillFailed(message),
              let .audioProcessingFailed(message),
@@ -635,16 +639,15 @@ extension WhisperSttCapability {
              let .prepareDecoderInputsFailed(message),
              let .transcriptionFailed(message),
              let .decodingFailed(message):
-            return CapabilityError(
-                code: .internalTranscriptionError,
-                message: message,
-                details: ["reason": message]
+            return AppError(
+                code: .stt(.transcriptionFailed),
+                details: AppErrorDetails(["reason": message])
             )
         }
     }
 
     fileprivate func makeErrorPayload(
-        message: String,
+        _ appError: AppError,
         transcriptionID: UUID?,
         extra: [String: String] = [:]
     ) -> RealtimeErrorPayload {
@@ -656,7 +659,7 @@ extension WhisperSttCapability {
             details["transcriptionId"] = transcriptionID.uuidString
         }
         extra.forEach { details[$0.key] = $0.value }
-        return RealtimeErrorPayload(message: message, details: details)
+        return appError.realtimePayload(extraDetails: details)
     }
 
 }
