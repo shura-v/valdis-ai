@@ -579,11 +579,12 @@ private extension LocalMessageFacet {
             guard hostUseTools else { return [] }
             return localTools.filter(\.enabled)
         case .realtime:
+            let realtimeServerLocalTools = localTools.filter { !$0.is_device_only }
             return ClientHub.mergeToolCatalog(
                 clientToolsEnabled: request.toolsEnabled,
                 clientTools: request.tools,
                 includeServerLocalTools: hostUseTools && request.useServerTools,
-                serverLocalTools: localTools,
+                serverLocalTools: realtimeServerLocalTools,
                 mcpTools: []
             )
         }

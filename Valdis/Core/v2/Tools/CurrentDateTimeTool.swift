@@ -5,6 +5,7 @@ enum CurrentDateTimeTool: ClientTool {
     static var name: String { LocalToolNames.currentDateTime }
     static let displayName = "Date and Time"
     static let description = "Returns the current local date and time."
+    static let isDeviceOnly = true
     static let inputSchema: JSONValue = .object([
         "type": .string("object"),
         "properties": .object([:]),

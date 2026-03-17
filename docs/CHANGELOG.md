@@ -1,3 +1,8 @@
+## 2026-03-16 15:40 – Keep device-only tools off server-backed realtime host execution
+- Added `is_device_only` to the realtime tool-definition contract with backward-compatible codec handling and marked `current_date_time` plus `nearby_places` as device-only in the shared client-tool metadata.
+- Filtered device-only server-local tools out of all realtime/server-backed inference runtime catalogs while leaving the local flow unchanged, so host execution no longer overrides the requesting device context for date/time and location tools.
+- Added focused regression coverage for realtime filtering, continued non-device server-tool merge behavior, local-flow preservation, and `ToolDefinitionDTO.is_device_only` codec round-tripping.
+
 ## 2026-03-17 14:30 – Tighten AppError and realtime error contracts
 - Reworked the active AppError migration across LLM, realtime, and route flows: replaced broad legacy/session mappings with scoped `AppErrorCode` cases, removed several string-only error paths, and tightened local-vs-server error semantics so local provider/session mismatches no longer surface as realtime server failures.
 - Unified more realtime failure payloads around typed `RealtimeErrorPayload`, including title-regeneration failures, provider model-list failures, and tool execution outcomes, while adding request correlation to top-level realtime errors for request/response command paths.
