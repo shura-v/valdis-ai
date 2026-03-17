@@ -186,19 +186,7 @@ actor ClientToolExecutionBroker {
             return
         }
 
-        guard let appError = appError(from: event.error) else {
-            finishPending(
-                requestID: event.request_id,
-                with: .outcome(
-                    malformedOutcome(
-                        requestID: event.request_id,
-                        toolCallID: event.tool_call_id,
-                        toolName: event.tool_name
-                    )
-                )
-            )
-            return
-        }
+        let appError = appError(from: event.error)
 
         finishPending(requestID: event.request_id, with: .outcome(.failure(appError)))
     }
@@ -422,13 +410,7 @@ actor ClientToolExecutionBroker {
             return .success(result)
 
         case (true, .some(let result), .some(let payload)):
-            guard let appError = appError(from: payload) else {
-                return malformedOutcome(
-                    requestID: event.request_id,
-                    toolCallID: expectedToolCallID,
-                    toolName: expectedToolName
-                )
-            }
+            let appError = appError(from: payload)
             return .recoverable(
                 result: result,
                 appError: appError
@@ -462,11 +444,8 @@ actor ClientToolExecutionBroker {
         )
     }
 
-    private func appError(from payload: RealtimeErrorPayload) -> AppError? {
-        guard let appError = payload.appError else {
-            return nil
-        }
-        return appError
+    private func appError(from payload: RealtimeErrorPayload) -> AppError {
+        AppError.from(realtimePayload: payload)
     }
 
     private func appError(

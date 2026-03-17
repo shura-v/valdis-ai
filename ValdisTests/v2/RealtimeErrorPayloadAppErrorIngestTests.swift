@@ -24,20 +24,22 @@ final class RealtimeErrorPayloadAppErrorIngestTests: XCTestCase {
             ]
         )
 
-        let appError = payload.appError
+        let appError = AppError.from(realtimePayload: payload)
 
-        XCTAssertEqual(appError?.code, .attachment(.corruptImageInput))
-        XCTAssertEqual(appError?.context, .historySync)
-        XCTAssertEqual(appError?.details?.entries["attachment_id"], "abc")
-        XCTAssertEqual(appError?.details?.entries["app_error_code"], "attachment.corruptImageInput")
+        XCTAssertEqual(appError.code, .attachment(.corruptImageInput))
+        XCTAssertEqual(appError.context, .historySync)
+        XCTAssertEqual(appError.details?.entries["attachment_id"], "abc")
+        XCTAssertEqual(appError.details?.entries["app_error_code"], "attachment.corruptImageInput")
     }
 
-    func testRealtimeErrorPayloadWithoutAppErrorCodeDoesNotProduceTypedAppError() {
+    func testRealtimeErrorPayloadWithoutAppErrorCodeFallsBackToGenericRealtimeAppError() {
         let payload = RealtimeErrorPayload(
             message: "Failed to decode event",
             details: ["request_id": UUID().uuidString]
         )
 
-        XCTAssertNil(payload.appError)
+        let appError = AppError.from(realtimePayload: payload)
+        XCTAssertEqual(appError.code, .realtime(.serverError))
+        XCTAssertEqual(appError.underlying?.description, "Failed to decode event")
     }
 }

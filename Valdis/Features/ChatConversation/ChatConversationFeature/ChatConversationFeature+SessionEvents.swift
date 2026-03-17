@@ -53,8 +53,11 @@ extension ChatConversationFeature {
             state.isSessionConnected = false
             state.hasRequestedPrimarySync = false
             state.shouldCreateServerResponseAfterHistorySync = false
-            state.presentedAppError = payload.appError
-            state.presentedError = payload.appError?.userFacingMessage ?? errorMessage(payload)
+            let appError = AppError.from(realtimePayload: payload)
+            state.presentedAppError = appError
+            state.presentedError = payloadCarriesTypedAppError(payload)
+                ? appError.userFacingMessage
+                : errorMessage(payload)
             state.isFlushInFlight = false
             state.connectionState = .failed
             return .none
@@ -198,8 +201,11 @@ extension ChatConversationFeature {
 
         case let .responseFailed(response):
             if state.activeConversationId == response.conversationID {
-                state.presentedAppError = response.error.appError
-                state.presentedError = response.error.appError?.userFacingMessage ?? errorMessage(response.error)
+                let appError = AppError.from(realtimePayload: response.error)
+                state.presentedAppError = appError
+                state.presentedError = payloadCarriesTypedAppError(response.error)
+                    ? appError.userFacingMessage
+                    : errorMessage(response.error)
                 state.isFlushInFlight = false
             }
             var effects: [Effect<Action>] = []
@@ -231,4 +237,12 @@ extension ChatConversationFeature {
             return .none
         }
     }
+}
+
+private func payloadCarriesTypedAppError(_ payload: RealtimeErrorPayload) -> Bool {
+    guard let stableCode = payload.details["app_error_code"]?.trimmingCharacters(in: .whitespacesAndNewlines),
+          stableCode.isEmpty == false else {
+        return false
+    }
+    return AppErrorCode(stableCode: stableCode) != nil
 }

@@ -27,7 +27,12 @@ struct ConversationsClient: Sendable {
     var rename: @Sendable (_ id: UUID, _ title: String?) async throws -> ConversationSnapshot?
     var delete: @Sendable (_ id: UUID) async throws -> ConversationSnapshot?
     var markActivity: @Sendable (_ conversationId: UUID, _ date: Date) async throws -> Void
-    var updateState: @Sendable (_ conversationId: UUID, _ state: ConversationState, _ lastErrorMessage: String?) async throws -> Void
+    var updateState: @Sendable (
+        _ conversationId: UUID,
+        _ state: ConversationState,
+        _ lastErrorMessage: String?,
+        _ lastAppErrorCode: AppErrorCode?
+    ) async throws -> Void
     var setDeletionState: @Sendable (_ isDeleted: Bool, _ ids: [UUID]) async throws -> Void
     var deletionState: @Sendable (_ id: UUID) async throws -> Bool?
     var snapshot: @Sendable (_ id: UUID) async throws -> ConversationSnapshot?
@@ -65,7 +70,7 @@ extension ConversationsClient {
         markActivity: { _, _ in
             XCTFail("ConversationsClient.markActivity is unimplemented")
         },
-        updateState: { _, _, _ in
+        updateState: { _, _, _, _ in
             XCTFail("ConversationsClient.updateState is unimplemented")
         },
         setDeletionState: { _, _ in
@@ -108,7 +113,9 @@ extension ConversationsClient {
             rename: { id, title in try await client.rename(id, title) },
             delete: { id in try await client.delete(id) },
             markActivity: { id, date in try await client.markActivity(id, date) },
-            updateState: { id, state, lastError in try await client.updateState(id, state, lastError) },
+            updateState: { id, state, lastError, lastAppErrorCode in
+                try await client.updateState(id, state, lastError, lastAppErrorCode)
+            },
             setDeletionState: { isDeleted, ids in try await client.setDeletionState(isDeleted, ids) },
             deletionState: { id in try await client.deletionState(id) },
             snapshot: { id in try await client.snapshot(id) },
@@ -128,7 +135,7 @@ extension ConversationsClient {
         rename: { _, _ in nil },
         delete: { _ in nil },
         markActivity: { _, _ in },
-        updateState: { _, _, _ in },
+        updateState: { _, _, _, _ in },
         setDeletionState: { _, _ in },
         deletionState: { _ in nil },
         snapshot: { _ in nil },

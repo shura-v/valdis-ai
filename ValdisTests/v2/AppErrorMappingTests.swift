@@ -41,9 +41,8 @@ final class AppErrorMappingTests: XCTestCase {
         let attachmentID = UUID()
         let appError = AppError.from(AttachmentPayloadEncodingError.imageEncodeFailed(attachmentID))
 
-        let payload = RealtimeErrorPayload.from(
-            appError: appError,
-            fallbackDetails: [
+        let payload = appError.realtimePayload(
+            extraDetails: [
                 "providerKind": ProviderKind.ollama.rawValue,
                 "connectionType": ConnectionType.http.rawValue
             ]
@@ -76,9 +75,8 @@ final class AppErrorMappingTests: XCTestCase {
         )
         let appError = AppError.from(sourceError)
 
-        let payload = RealtimeErrorPayload.from(
-            appError: appError,
-            fallbackDetails: [
+        let payload = appError.realtimePayload(
+            extraDetails: [
                 "providerKind": ProviderKind.openAICompatible.rawValue
             ]
         )
@@ -105,9 +103,8 @@ final class AppErrorMappingTests: XCTestCase {
             underlying: nil
         )
 
-        let payload = RealtimeErrorPayload.from(
-            appError: appError,
-            fallbackDetails: [
+        let payload = appError.realtimePayload(
+            extraDetails: [
                 "providerKind": ProviderKind.apple.rawValue
             ]
         )

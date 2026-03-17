@@ -6,19 +6,15 @@ extension RealtimeRoutes {
     @MainActor
     internal func handleProbe(_ req: ProviderProbeRequestEvent, ws: WebSocket) async throws {
         guard let capability = Capability(rawValue: req.capability) else {
-            let payload = RealtimeErrorPayload.from(
-                appError: AppError(code: .inference(.invalidRequest)),
+            await emitError(
+                AppError(code: .inference(.invalidRequest)),
+                ws: ws,
+                clientId: nil,
+                requestId: req.request_id,
                 fallbackDetails: [
                     "capability": req.capability,
                     "request_id": req.request_id
                 ]
-            )
-            await emitError(
-                payload.message,
-                ws: ws,
-                clientId: nil,
-                requestId: req.request_id,
-                details: payload.details
             )
             return
         }
@@ -34,19 +30,15 @@ extension RealtimeRoutes {
                 case .success:
                     routeAppError = AppError(code: .server(.localRuntimeUnavailable))
                 }
-                let payload = RealtimeErrorPayload.from(
-                    appError: routeAppError,
+                await emitError(
+                    routeAppError,
+                    ws: ws,
+                    clientId: nil,
+                    requestId: req.request_id,
                     fallbackDetails: [
                         "capability": req.capability,
                         "request_id": req.request_id
                     ]
-                )
-                await emitError(
-                    payload.message,
-                    ws: ws,
-                    clientId: nil,
-                    requestId: req.request_id,
-                    details: payload.details
                 )
                 return
             }
@@ -67,20 +59,16 @@ extension RealtimeRoutes {
                 } else {
                     routeAppError = AppError.from(error)
                 }
-                let payload = RealtimeErrorPayload.from(
-                    appError: routeAppError,
+                await emitError(
+                    routeAppError,
+                    ws: ws,
+                    clientId: nil,
+                    requestId: req.request_id,
                     fallbackDetails: [
                         "capability": req.capability,
                         "request_id": req.request_id,
                         "error": String(describing: error)
                     ]
-                )
-                await emitError(
-                    payload.message,
-                    ws: ws,
-                    clientId: nil,
-                    requestId: req.request_id,
-                    details: payload.details
                 )
             }
         case .stt, .tts:
@@ -111,10 +99,7 @@ extension RealtimeRoutes {
                     routeAppError = AppError.from(error)
                 }
                 models = []
-                errorPayload = RealtimeErrorPayload.from(
-                    appError: routeAppError,
-                    requestID: req.request_id
-                )
+                errorPayload = routeAppError.realtimePayload(requestID: req.request_id)
                 logger.warning(
                     "Failed to load provider tags",
                     metadata: [
@@ -195,17 +180,13 @@ extension RealtimeRoutes {
         if case let .serverBackedProvider(kind) = error {
             fallbackDetails["provider_kind"] = kind.rawValue
         }
-        let payload = RealtimeErrorPayload.from(
-            appError: appError(for: error),
-            fallbackDetails: fallbackDetails
-        )
         await emitError(
-            payload.message,
+            appError(for: error),
             ws: nil,
             clientId: clientId,
             conversationId: conversationId,
             requestId: requestId.uuidString,
-            details: payload.details
+            fallbackDetails: fallbackDetails
         )
     }
 

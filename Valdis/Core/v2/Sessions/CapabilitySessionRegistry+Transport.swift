@@ -193,7 +193,7 @@ extension CapabilitySessionRegistry {
                     reason: .networkLost,
                     message: failure.error.message,
                     occurredAt: .now,
-                    appError: failure.appError ?? failure.error.appError
+                    appError: failure.appError ?? AppError.from(realtimePayload: failure.error)
                 )
             case .message:
                 break
@@ -223,10 +223,7 @@ extension CapabilitySessionRegistry {
         appError: AppError,
         fallbackDetails: [String: String] = [:]
     ) async {
-        let payload = RealtimeErrorPayload.from(
-            appError: appError,
-            fallbackDetails: fallbackDetails
-        )
+        let payload = appError.realtimePayload(extraDetails: fallbackDetails)
         let failure = RealtimeSessionFailure(error: payload, appError: appError)
         await handleTransportEvent(
             capability: capability,

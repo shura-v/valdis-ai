@@ -74,18 +74,41 @@ struct AppError: Error, LocalizedError, Equatable, Sendable {
         )
     }
 
-    static func from(realtimePayload payload: RealtimeErrorPayload) -> AppError? {
-        guard let stableCode = payload.details["app_error_code"],
-              let code = AppErrorCode(stableCode: stableCode) else {
-            return nil
+    static func from(realtimePayload payload: RealtimeErrorPayload) -> AppError {
+        if let appError = typedFrom(realtimePayload: payload) {
+            return appError
         }
 
-        let context = payload.details["app_error_context"].flatMap(AppErrorContext.init(rawValue:))
-        return AppError(
-            code: code,
-            context: context,
-            details: AppErrorDetails(payload.details),
-            underlying: underlying(fromRealtimePayloadDetails: payload.details)
+        return fromUntypedRealtimePayload(payload)
+    }
+
+    func realtimePayload(
+        requestID: String? = nil,
+        extraDetails: [String: String] = [:]
+    ) -> RealtimeErrorPayload {
+        var details = extraDetails
+        details["app_error_code"] = code.stableCode
+        if let context {
+            details["app_error_context"] = context.rawValue
+        }
+        if let appErrorDetails = detailsOrNil {
+            for entry in appErrorDetails.entries {
+                details[entry.key] = entry.value
+            }
+        }
+        if let underlying {
+            details["underlying_domain"] = underlying.domain
+            details["underlying_code"] = String(underlying.code)
+            let description = underlying.description.trimmingCharacters(in: .whitespacesAndNewlines)
+            if description.isEmpty == false {
+                details["underlying_description"] = description
+            }
+        }
+
+        return RealtimeErrorPayload(
+            request_id: requestID,
+            message: userFacingMessage,
+            details: details
         )
     }
 
@@ -119,6 +142,26 @@ struct AppError: Error, LocalizedError, Equatable, Sendable {
             code: code,
             description: description
         )
+    }
+
+    private static func typedFrom(realtimePayload payload: RealtimeErrorPayload) -> AppError? {
+        guard let stableCode = payload.details["app_error_code"],
+              let code = AppErrorCode(stableCode: stableCode) else {
+            return nil
+        }
+
+        let context = payload.details["app_error_context"].flatMap(AppErrorContext.init(rawValue:))
+        return AppError(
+            code: code,
+            context: context,
+            details: AppErrorDetails(payload.details),
+            underlying: underlying(fromRealtimePayloadDetails: payload.details)
+        )
+    }
+
+    private var detailsOrNil: AppErrorDetails? {
+        guard let details, details.isEmpty == false else { return nil }
+        return details
     }
 }
 

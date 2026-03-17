@@ -305,16 +305,6 @@ extension ServerBackedMessageFacet {
             await emitStateChange(snapshot: snapshot, source: "session_unavailable")
         }
     }
-
-    internal func submissionErrorMessage(from error: Error) -> String {
-        if let localized = (error as? LocalizedError)?.errorDescription?.trimmingCharacters(in: .whitespacesAndNewlines),
-           localized.isEmpty == false {
-            return localized
-        }
-        let fallback = String(describing: error).trimmingCharacters(in: .whitespacesAndNewlines)
-        return fallback.isEmpty ? "Provider request failed" : fallback
-    }
-
     private func sendBlindCancel(conversationId: UUID) async {
         let logger = self.logger
         let baseMetadata = conversationMetadata(conversationId)

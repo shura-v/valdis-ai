@@ -16,8 +16,3 @@ enum ServerBackedMessageFacetError: LocalizedError, Equatable, Sendable {
         }
     }
 }
-
-internal struct RemoteInferenceError: LocalizedError, Sendable {
-    internal var message: String
-    internal var errorDescription: String? { message }
-}

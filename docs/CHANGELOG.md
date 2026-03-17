@@ -1,3 +1,8 @@
+## 2026-03-17 20:25 – Tighten AppError transport and response failure contracts
+- Moved realtime error transport semantics under `AppError`, removed `RealtimeErrorPayload` semantic helpers, and switched websocket route/emitter paths to build typed error payloads directly from `AppError`.
+- Removed broad top-level realtime error broadcasts from local conversation and inference lifecycle paths, keeping response failures on `ConversationResponseFailedEvent` and persisted conversation failures on `conversation.updated` with typed state.
+- Preserved request correlation and legacy-message behavior by routing top-level server-backed transport errors by `request_id`, restoring fail-all handling for unscoped transport failures, and avoiding synthetic persisted app-error codes for untyped response failures.
+
 ## 2026-03-16 15:40 – Keep device-only tools off server-backed realtime host execution
 - Added `is_device_only` to the realtime tool-definition contract with backward-compatible codec handling and marked `current_date_time` plus `nearby_places` as device-only in the shared client-tool metadata.
 - Filtered device-only server-local tools out of all realtime/server-backed inference runtime catalogs while leaving the local flow unchanged, so host execution no longer overrides the requesting device context for date/time and location tools.

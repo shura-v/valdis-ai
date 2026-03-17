@@ -92,19 +92,20 @@ extension ServerBackedMessageFacet {
                 return
 
             case let .failed(payload):
+                let appError = AppError.from(realtimePayload: payload.error)
                 logger.error(
                     "Inference failed",
                     metadata: conversationMetadata(
                         payload.conversationID,
                         extra: [
                             "responseId": uuidMetadata(responseId),
-                            "error": .string(payload.error.message)
+                            "error": .string(appError.userFacingMessage)
                         ]
                     )
                 )
                 await handleSubmissionFailure(
                     conversationId: payload.conversationID,
-                    error: RemoteInferenceError(message: payload.error.message)
+                    error: appError
                 )
                 clearActiveInference(
                     conversationId: payload.conversationID,
@@ -159,7 +160,7 @@ extension ServerBackedMessageFacet {
         )
         await handleSubmissionFailure(
             conversationId: conversationId,
-            error: RemoteInferenceError(message: "Inference ended without a final event")
+            error: AppError(code: .inference(.streamEndedEarly))
         )
         clearActiveInference(
             conversationId: conversationId,

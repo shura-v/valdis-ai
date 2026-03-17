@@ -297,10 +297,10 @@ private struct NoopEventEmitter: RealtimeEventEmitting {
     func sendConversationDeleted(conversationId: UUID) async {}
     func broadcastToAllConnections(_ event: any RealtimeEvent) async {}
     func sendError(
-        msg: String,
+        appError: AppError,
         ws: WebSocket?,
         conversationId: UUID?,
         requestId: String?,
-        details: [String: String]
+        fallbackDetails: [String: String]
     ) async {}
 }

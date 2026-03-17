@@ -200,7 +200,7 @@ final class RealtimeRoutes: @unchecked Sendable {
                 ])
             )
             let errorEvent = ErrorEvent(
-                error: RealtimeErrorPayload.from(appError: appError, requestID: inboundRequestID)
+                error: appError.realtimePayload(requestID: inboundRequestID)
             )
             try? await ws.emit(
                 errorEvent,

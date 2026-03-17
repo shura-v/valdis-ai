@@ -91,8 +91,7 @@ extension ChatConversationFeature {
                         "error": .string(String(describing: error))
                     ]
                 )
-                let payload = RealtimeErrorPayload(message: userFacingErrorMessage(error))
-                await send(.sessionEvent(.error(payload)))
+                await send(._localOperationFailed(AppError.from(error)))
             }
         }
     }
@@ -179,8 +178,7 @@ extension ChatConversationFeature {
                         "history_resume_missing_model_selection",
                         metadata: ["conversation_id": .string(conversationId.uuidString.lowercased())]
                     )
-                    let payload = RealtimeErrorPayload(message: "Missing model selection")
-                    await send(.sessionEvent(.error(payload)))
+                    await send(._localOperationFailed(AppError(code: .inference(.modelSelectionMissing))))
                     return
                 }
                 let voiceGenderHint = await resolveVoiceGenderHint(
@@ -224,8 +222,7 @@ extension ChatConversationFeature {
                         "error": .string(String(describing: appError))
                     ]
                 )
-                let payload = RealtimeErrorPayload(message: appError.userFacingMessage)
-                await send(.sessionEvent(.error(payload)))
+                await send(._localOperationFailed(appError))
             }
         }
     }

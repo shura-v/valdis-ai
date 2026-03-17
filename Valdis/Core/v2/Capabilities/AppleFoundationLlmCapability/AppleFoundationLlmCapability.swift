@@ -837,10 +837,7 @@ extension AppleFoundationLlmCapability {
             )
         }
 
-        return RealtimeErrorPayload.from(
-            appError: AppError.from(error),
-            fallbackDetails: fallbackDetails
-        )
+        return AppError.from(error).realtimePayload(extraDetails: fallbackDetails)
     }
 
     func validateAvailability() throws {

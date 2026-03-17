@@ -21,22 +21,18 @@ extension RealtimeRoutes {
                 ]
             )
         } catch {
-            let payload = RealtimeErrorPayload.from(
-                appError: AppError(code: .storage(.historyLoadFailed)),
+            await emitError(
+                AppError(code: .storage(.historyLoadFailed)),
+                ws: ws,
+                clientId: nil,
+                conversationId: event.conversation_id,
+                requestId: event.request_id.uuidString,
                 fallbackDetails: [
                     "conversation_id": event.conversation_id.uuidString,
                     "since_seq": event.since_seq.map(String.init) ?? "nil",
                     "type": RealtimeEventType.conversationHistoryRequest.rawValue,
                     "request_id": event.request_id.uuidString
                 ]
-            )
-            await emitError(
-                payload.message,
-                ws: ws,
-                clientId: nil,
-                conversationId: event.conversation_id,
-                requestId: event.request_id.uuidString,
-                details: payload.details
             )
         }
     }
@@ -166,22 +162,18 @@ extension RealtimeRoutes {
                     "error": .string(String(describing: error))
                 ]
             )
-            let payload = RealtimeErrorPayload.from(
-                appError: AppError(code: .storage(.historySyncFailed)),
+            await emitError(
+                AppError(code: .storage(.historySyncFailed)),
+                ws: ws,
+                clientId: nil,
+                conversationId: conversationId,
+                requestId: event.request_id.uuidString,
                 fallbackDetails: [
                     "conversation_id": conversationId.uuidString,
                     "type": RealtimeEventType.historySyncRequest.rawValue,
                     "request_id": event.request_id.uuidString,
                     "error": String(describing: error)
                 ]
-            )
-            await emitError(
-                payload.message,
-                ws: ws,
-                clientId: nil,
-                conversationId: conversationId,
-                requestId: event.request_id.uuidString,
-                details: payload.details
             )
         }
     }
