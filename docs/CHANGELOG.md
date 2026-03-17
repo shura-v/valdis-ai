@@ -1,3 +1,8 @@
+## 2026-03-18 00:05 – Migrate TTS runtime errors onto scoped AppError semantics
+- Replaced TTS `CapabilityError` / `ProviderError` flows with scoped `AppError` codes across capability factory, runtime playback, session access, and speech UI so TTS now uses typed setup/session/lifecycle failures end-to-end.
+- Split TTS setup failures from session-state failures by introducing scoped TTS setup codes plus TTS-scoped session cases, preserving typed stable-code round-tripping while avoiding misleading reconnect/outage messaging for provider misconfiguration and intentional resets.
+- Added focused regression coverage for TTS playback error presentation, session-access failures, teardown event typing, and realtime stable-code ingest for the new TTS contract.
+
 ## 2026-03-17 20:25 – Tighten AppError transport and response failure contracts
 - Moved realtime error transport semantics under `AppError`, removed `RealtimeErrorPayload` semantic helpers, and switched websocket route/emitter paths to build typed error payloads directly from `AppError`.
 - Removed broad top-level realtime error broadcasts from local conversation and inference lifecycle paths, keeping response failures on `ConversationResponseFailedEvent` and persisted conversation failures on `conversation.updated` with typed state.

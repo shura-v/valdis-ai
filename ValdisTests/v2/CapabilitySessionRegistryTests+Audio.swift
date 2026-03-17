@@ -186,4 +186,40 @@ extension CapabilitySessionRegistryTests {
         let invalidationCount = await invalidations.count()
         XCTAssertEqual(invalidationCount, 1)
     }
+
+    func testWithTtsSessionWithoutActiveConnectionReturnsScopedTtsError() async throws {
+        let sessionRegistry = CapabilitySessionStateRegistry()
+        let providerStore = ProviderSnapshotStore()
+        let registry = CapabilitySessionRegistry(
+            sessionRegistry: sessionRegistry,
+            llmFactory: .unsupported,
+            sttFactory: .unsupported,
+            ttsFactory: .unsupported,
+            policy: SessionPolicy(),
+            providerInstances: .test(store: providerStore),
+            storageSelections: .noop
+        )
+
+        let snapshot = makeSnapshot(
+            capability: .tts,
+            kind: .apple,
+            baseURL: "https://example.com"
+        )
+
+        do {
+            try await applySelection(snapshot, capability: .tts, registry: registry, store: providerStore)
+            XCTFail("Expected unsupported TTS selection to fail")
+        } catch {
+            _ = error
+        }
+
+        do {
+            try await registry.withTtsSession { _, _ in }
+            XCTFail("Expected withTtsSession to fail without active connection")
+        } catch let error as AppError {
+            XCTAssertEqual(error.code, .session(.unavailable(.tts)))
+        } catch {
+            XCTFail("Expected AppError, got \(error)")
+        }
+    }
 }

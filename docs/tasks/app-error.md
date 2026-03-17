@@ -53,6 +53,12 @@
 - `localizedDescription`/`errorDescription` допускаются только на boundary ingest, где они сразу превращаются в `AppError`.
 - UI должен видеть `AppError.summary` и `AppError.recovery`, а не случайный текст исходной ошибки.
 
+### 4. Для capability-specific UX добавляем scoped `AppErrorCode`
+- Для TTS, STT и всех следующих шагов выпила legacy ошибок приоритет всегда на создание нового scoped `AppErrorCode`.
+- Переиспользовать существующий код можно только при 100% точном совпадении по узкому use case, user-facing смыслу, summary и recovery.
+- Если такого 100% совпадения нет, новый scoped `AppErrorCode` обязателен до миграции throw/catch paths.
+- Broad cases считаются отдельными кодами для своих собственных сценариев и не являются “базовыми контейнерами” для соседних use cases.
+
 ## Цель
 - Полностью перевести app/runtime code на `AppError` как единственный runtime/user-facing contract.
 - По шагам выпилить все текущие non-`AppError` error families.
@@ -166,8 +172,8 @@
 | --- | --- | --- | --- |
 | 0 | `serverBacked` realtime transport / server-backed LLM | `ServerBackedWebSocketConnection`, `ServerBackedLlmCapability` уже строят `AppError` | Не трогать как источник новой миграции; downstream должен только сохранять готовый `AppError` |
 | 1 | non-server-backed LLM provider boundaries (`ollama`, `openAICompatible`, `anthropic`, `apple`) | capability/factory throw sites уже в основном кидают `AppError`, но их нужно добить до точных code-ов без fallback в `unknown` | Идти в конкретные provider throw sites и заменять размытые `llmOperationFailed(...)` на scoped `AppErrorCode`, если recovery различается |
-| 2 | TTS source paths | `TtsCapabilityFactory`, `AppleTtsCapability`, `CapabilitySessionRegistry.waitForTtsVoiceList` всё ещё кидают `ProviderError` | Сначала перевести source throw/catch на `AppError`, затем убрать `ProviderError` из TTS runtime/session flows |
-| 3 | STT source paths | `SttCapabilityFactory`, `WhisperSttCapability`, `CapabilitySessionRegistry.waitForSttModelSupport` всё ещё кидают `CapabilityError` | Сначала перевести source throw/catch на `AppError`, затем убрать `CapabilityError` из STT runtime/session flows |
+| 2 | TTS source paths | `TtsCapabilityFactory`, `AppleTtsCapability`, `TextToSpeechClient`, `CapabilitySessionRegistry.waitForTtsVoiceList` должны нести только `AppError` в source/runtime flows | Сначала добавить scoped `AppErrorCode` для TTS-specific user-facing semantics, затем перевести source throw/catch на `AppError` и убрать legacy error contracts из TTS runtime/session flows |
+| 3 | STT source paths | `SttCapabilityFactory`, `WhisperSttCapability`, `CapabilitySessionRegistry.waitForSttModelSupport` всё ещё кидают `CapabilityError` | Сначала добавить scoped `AppErrorCode` для STT-specific user-facing semantics, затем перевести source throw/catch на `AppError` и убрать `CapabilityError` из STT runtime/session flows |
 | 4 | Session registry orchestration | `CapabilitySessionRegistry` всё ещё адаптирует/теряет semantics, потому что источники выше не доведены | Трогать только после source-side миграции соответствующего path; registry не должен угадывать code за source layer |
 | 5 | UI / feature classification | setup/chat/audio/history ещё местами живут на строках и побочных сигналах | Чистить только после того, как source и session state стабильно несут точный `AppError` |
 
@@ -192,13 +198,13 @@
 - [x] Убрать broad-broadcast top-level realtime `error` из `LocalMessageFacet` и `InferenceResponseLifecycleHandler`; эти пути должны ограничиваться `conversation.updated` и, для response stream path, `ConversationResponseFailedEvent`.
 - [x] Для untyped incoming realtime payloads сохранить исходный server-supplied `message`; отсутствие `app_error_code` не должно ухудшать user-facing текст при rebroadcast/ingest.
 
-- [ ] Полностью выпилить `ProviderError` из TTS source/runtime paths: `TtsCapabilityFactory`, `AppleTtsCapability`, `waitForTtsVoiceList`, TTS provisioning/runtime flows.
-- [ ] Полностью выпилить `CapabilityError` из STT source/runtime paths: `SttCapabilityFactory`, `WhisperSttCapability`, `waitForSttModelSupport`, STT provisioning/runtime flows.
+- [x] Полностью выпилить `ProviderError` из TTS source/runtime paths: сначала добавить scoped `AppErrorCode` для TTS-specific failures, затем перевести `TtsCapabilityFactory`, `AppleTtsCapability`, `waitForTtsVoiceList`, TTS provisioning/runtime flows на `AppError`.
+- [ ] Полностью выпилить `CapabilityError` из STT source/runtime paths: не переиспользовать чужие broad cases для STT user-facing semantics; сначала добавить scoped `AppErrorCode` для STT-specific failures, затем перевести `SttCapabilityFactory`, `WhisperSttCapability`, `waitForSttModelSupport`, STT provisioning/runtime flows на `AppError`.
 
 ### Приоритет 3. Session / registry orchestration после source-side миграции
 - [x] Полностью выпилить `CapabilitySessionRegistryError` из user-facing/runtime flows.
-- [ ] Полностью выпилить `RealtimeRoutesError` из app/runtime contract.
-- [ ] Полностью выпилить `RealtimeServerError` из app/runtime contract.
+- [ ] Полностью выпилить `RealtimeRoutesError` из app/runtime contract: не переиспользовать неточные broad cases; если текущие realtime/server/storage cases не совпадают по user-facing смыслу, сначала добавить scoped `AppErrorCode`.
+- [ ] Полностью выпилить `RealtimeServerError` из app/runtime contract: не переиспользовать неточные broad cases; если текущие realtime/server cases не совпадают по user-facing смыслу, сначала добавить scoped `AppErrorCode`.
 
 ### Прогресс: realtime error contracts
 - [x] Добавить `request_id` в top-level realtime `error` и эхом возвращать его в request/response error paths.
@@ -208,21 +214,21 @@
 
 ### Приоритет 4. Conversation / facet families
 - [x] Полностью выпилить `LocalMessageFacetError`.
-- [ ] Полностью выпилить `LocalConversationsFacetError`.
-- [ ] Полностью выпилить `ServerBackedMessageFacetError`.
+- [ ] Полностью выпилить `LocalConversationsFacetError`: не переиспользовать неточные broad cases; если текущие storage/inference/realtime cases не совпадают по user-facing смыслу, сначала добавить scoped `AppErrorCode`.
+- [ ] Полностью выпилить `ServerBackedMessageFacetError`: не переиспользовать неточные broad cases; если текущие realtime/inference/provider cases не совпадают по user-facing смыслу, сначала добавить scoped `AppErrorCode`.
 
 ### Приоритет 5. History / attachment families
-- [ ] Полностью выпилить `SyncError` / `HistorySyncError`.
-- [ ] Полностью выпилить `AttachmentUploadClientError`.
-- [ ] Полностью выпилить `AttachmentDownloadClientError`.
-- [ ] Полностью выпилить `AttachmentBinaryResolverError`.
-- [ ] Полностью выпилить `AttachmentPayloadEncodingError`.
+- [ ] Полностью выпилить `SyncError` / `HistorySyncError`: не переиспользовать неточные broad cases; если текущие storage/attachment cases не совпадают по user-facing смыслу, сначала добавить scoped `AppErrorCode`.
+- [ ] Полностью выпилить `AttachmentUploadClientError`: не переиспользовать неточные broad cases; если текущие attachment/storage cases не совпадают по user-facing смыслу, сначала добавить scoped `AppErrorCode`.
+- [ ] Полностью выпилить `AttachmentDownloadClientError`: не переиспользовать неточные broad cases; если текущие attachment/storage cases не совпадают по user-facing смыслу, сначала добавить scoped `AppErrorCode`.
+- [ ] Полностью выпилить `AttachmentBinaryResolverError`: не переиспользовать неточные broad cases; если текущие attachment/storage cases не совпадают по user-facing смыслу, сначала добавить scoped `AppErrorCode`.
+- [ ] Полностью выпилить `AttachmentPayloadEncodingError`: не переиспользовать неточные broad cases; если текущие attachment/storage cases не совпадают по user-facing смыслу, сначала добавить scoped `AppErrorCode`.
 
 ### Приоритет 6. Setup / device-specific families
-- [ ] Полностью выпилить `ServerBackedSetupError`.
-- [ ] Полностью выпилить `RecordingPreparationError`.
-- [ ] Полностью выпилить `AttachmentIngestError`.
-- [ ] Полностью выпилить `KeychainError` из user-facing/runtime contract.
+- [ ] Полностью выпилить `ServerBackedSetupError`: не переиспользовать неточные broad cases; если текущие realtime/server/auth/provider cases не совпадают по user-facing смыслу, сначала добавить scoped `AppErrorCode`.
+- [ ] Полностью выпилить `RecordingPreparationError`: не переиспользовать неточные broad cases; если текущие auth/provider/attachment cases не совпадают по user-facing смыслу, сначала добавить scoped `AppErrorCode`.
+- [ ] Полностью выпилить `AttachmentIngestError`: не переиспользовать неточные broad cases; если текущие attachment cases не совпадают по user-facing смыслу, сначала добавить scoped `AppErrorCode`.
+- [ ] Полностью выпилить `KeychainError` из user-facing/runtime contract: не переиспользовать неточные broad cases; если текущие auth/provider cases не совпадают по user-facing смыслу, сначала добавить scoped `AppErrorCode`.
 
 ### Приоритет 7. Cancellation cleanup
 - [ ] Убедиться, что raw `CancellationError` нигде не используется как user-facing/runtime contract и всегда ingestится в `AppError` на boundary.
@@ -232,7 +238,7 @@
 - [ ] Собрать все `catch LegacyError`, `as? LegacyError`, `switch` по legacy cases.
 - [ ] Собрать все места, где legacy error превращается в строку.
 - [ ] Определить корректный `AppErrorCode` namespace для каждого case.
-- [ ] Если namespace недостаточно точный, добавить scoped `AppErrorCode` case.
+- [ ] Если namespace или существующий case недостаточно точный по user-facing смыслу, добавить scoped `AppErrorCode` case.
 - [ ] Заменить throw sites на `AppError`.
 - [ ] Заменить catch/switch logic на `AppError` / `AppErrorCode`.
 - [ ] Перевести reducers/state/event payloads/storage на `AppError`.
