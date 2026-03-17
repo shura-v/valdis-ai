@@ -115,7 +115,7 @@ extension AppleTtsCapability {
                     "error": .string(String(describing: error)),
                 ]
             )
-            throw error
+            throw AppError.from(error)
         }
     }
 
@@ -134,7 +134,7 @@ extension AppleTtsCapability {
                     "synthesisID": .string(request.synthesisID.uuidString),
                 ]
             )
-            throw error
+            throw AppError.from(error)
         }
     }
 
@@ -300,19 +300,19 @@ private actor AppleTtsPlaybackRegistry {
         await stopActivePlaybackIfNeeded()
 
         guard let voiceID = params?.voiceID, voiceID.isEmpty == false else {
-            throw CapabilityError(
-                code: .capabilityUnavailable,
-                message: "TTS voice is missing."
-            )
+            throw AppError(code: .tts(.voiceNotSelected))
         }
 
         let paused = self.isPaused
         let playback = try await MainActor.run { () throws -> AppleSynthPlayback in
             let utterance = AVSpeechUtterance(string: text)
             guard let voice = AVSpeechSynthesisVoice(identifier: voiceID) else {
-                throw CapabilityError(
-                    code: .capabilityUnavailable,
-                    message: "TTS voice unavailable: \(voiceID)"
+                throw AppError(
+                    code: .tts(.voiceUnavailable),
+                    details: AppErrorDetails([
+                        "provider_error": "tts_voice_unavailable",
+                        "voice_id": voiceID
+                    ])
                 )
             }
             utterance.voice = voice

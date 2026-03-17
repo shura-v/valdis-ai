@@ -256,7 +256,7 @@ extension CapabilitySessionRegistry {
         case .llm:
             return AppError.inferenceSessionUnavailable(state, capability: capability)
 
-        case .stt, .tts:
+        case .stt:
             guard let provider = state.provider else {
                 return AppError(
                     code: .provider(.unavailable),
@@ -282,6 +282,67 @@ extension CapabilitySessionRegistry {
                     "session_error": "session_unavailable",
                     "capability": capability.rawValue,
                     "provider_kind": provider.kind.rawValue,
+                    "session_phase": state.phase.rawValue
+                ])
+            )
+
+        case .tts:
+            guard state.provider != nil else {
+                return AppError(
+                    code: .session(.unavailable(.tts)),
+                    details: AppErrorDetails([
+                        "session_error": "provider_unavailable",
+                        "capability": capability.rawValue
+                    ])
+                )
+            }
+
+            if let failure = state.failure?.appError {
+                switch failure.code {
+                case .tts(.capabilityUnavailable),
+                     .tts(.misconfigured),
+                     .tts(.selectionMissing),
+                     .tts(.voiceNotSelected),
+                     .tts(.voiceUnavailable),
+                     .tts(.sessionReset),
+                     .tts(.playbackEndedEarly):
+                    return failure
+                case .provider(.sessionUnavailable), .realtime(.sessionUnavailable):
+                    return AppError(
+                        code: .session(.unavailable(.tts)),
+                        context: failure.context,
+                        details: failure.details,
+                        underlying: failure.underlying
+                    )
+                case .provider(.sessionNotConnected):
+                    return AppError(
+                        code: .session(.notConnected(.tts)),
+                        context: failure.context,
+                        details: failure.details,
+                        underlying: failure.underlying
+                    )
+                case .provider(.sessionProviderMismatch), .realtime(.sessionProviderMismatch):
+                    return AppError(
+                        code: .session(.providerChanged(.tts)),
+                        context: failure.context,
+                        details: failure.details,
+                        underlying: failure.underlying
+                    )
+                case .session(.unavailable(.tts)),
+                     .session(.notConnected(.tts)),
+                     .session(.providerChanged(.tts)):
+                    return failure
+                default:
+                    return failure
+                }
+            }
+
+            return AppError(
+                code: .session(.unavailable(.tts)),
+                details: AppErrorDetails([
+                    "session_error": "session_unavailable",
+                    "capability": capability.rawValue,
+                    "provider_kind": state.provider?.kind.rawValue ?? "",
                     "session_phase": state.phase.rawValue
                 ])
             )

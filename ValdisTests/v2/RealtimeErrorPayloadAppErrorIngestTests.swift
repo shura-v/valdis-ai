@@ -10,6 +10,10 @@ final class RealtimeErrorPayloadAppErrorIngestTests: XCTestCase {
             .attachment(.modelDoesNotSupportAttachments)
         )
         XCTAssertEqual(AppErrorCode(stableCode: "realtime.connectionRefused"), .realtime(.connectionRefused))
+        XCTAssertEqual(AppErrorCode(stableCode: "tts.voice_not_selected"), .tts(.voiceNotSelected))
+        XCTAssertEqual(AppErrorCode(stableCode: "tts.session_unavailable"), .session(.unavailable(.tts)))
+        XCTAssertEqual(AppErrorCode(stableCode: "tts.session_not_connected"), .session(.notConnected(.tts)))
+        XCTAssertEqual(AppErrorCode(stableCode: "tts.provider_changed"), .session(.providerChanged(.tts)))
         XCTAssertEqual(AppErrorCode(stableCode: "unknown"), .unknown)
         XCTAssertNil(AppErrorCode(stableCode: "attachment.not_existing"))
     }

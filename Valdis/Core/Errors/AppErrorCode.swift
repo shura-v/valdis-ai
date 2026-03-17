@@ -3,9 +3,11 @@ import Foundation
 enum AppErrorCode: Equatable, Sendable {
     case network(Network)
     case location(Location)
+    case session(Session)
     case realtime(Realtime)
     case server(Server)
     case auth(Auth)
+    case tts(Tts)
     case inference(Inference)
     case provider(Provider)
     case storage(Storage)
@@ -24,6 +26,16 @@ enum AppErrorCode: Equatable, Sendable {
         case permissionDenied = "permission_denied"
         case unavailable
         case networkUnavailable = "network_unavailable"
+    }
+
+    enum Session: Equatable, Sendable {
+        case unavailable(SessionScope)
+        case notConnected(SessionScope)
+        case providerChanged(SessionScope)
+    }
+
+    enum SessionScope: String, Sendable {
+        case tts
     }
 
     enum Realtime: String, Sendable {
@@ -51,6 +63,18 @@ enum AppErrorCode: Equatable, Sendable {
     enum Auth: String, Sendable {
         case unauthorized
         case forbidden
+    }
+
+    enum Tts: String, Sendable {
+        case selectionMissing = "selection_missing"
+        case capabilityUnavailable = "capability_unavailable"
+        case misconfigured
+        case voiceNotSelected = "voice_not_selected"
+        case voiceUnavailable = "voice_unavailable"
+        case transportError = "transport_error"
+        case transportDisconnected = "transport_disconnected"
+        case sessionReset = "session_reset"
+        case playbackEndedEarly = "playback_ended_early"
     }
 
     enum Inference: String, Sendable {
@@ -137,6 +161,20 @@ extension AppErrorCode {
             return
         }
 
+        switch normalized {
+        case "tts.session_unavailable":
+            self = .session(.unavailable(.tts))
+            return
+        case "tts.session_not_connected":
+            self = .session(.notConnected(.tts))
+            return
+        case "tts.provider_changed":
+            self = .session(.providerChanged(.tts))
+            return
+        default:
+            break
+        }
+
         let parts = normalized.split(separator: ".", maxSplits: 1, omittingEmptySubsequences: false)
         guard parts.count == 2 else { return nil }
 
@@ -150,6 +188,17 @@ extension AppErrorCode {
         case "location":
             guard let code = Location(rawValue: rawCode) else { return nil }
             self = .location(code)
+        case "session":
+            switch rawCode {
+            case "tts_unavailable":
+                self = .session(.unavailable(.tts))
+            case "tts_not_connected":
+                self = .session(.notConnected(.tts))
+            case "tts_provider_changed":
+                self = .session(.providerChanged(.tts))
+            default:
+                return nil
+            }
         case "realtime":
             guard let code = Realtime(rawValue: rawCode) else { return nil }
             self = .realtime(code)
@@ -159,6 +208,9 @@ extension AppErrorCode {
         case "auth":
             guard let code = Auth(rawValue: rawCode) else { return nil }
             self = .auth(code)
+        case "tts":
+            guard let code = Tts(rawValue: rawCode) else { return nil }
+            self = .tts(code)
         case "inference":
             guard let code = Inference(rawValue: rawCode) else { return nil }
             self = .inference(code)
@@ -182,12 +234,23 @@ extension AppErrorCode {
             return "network.\(code.rawValue)"
         case .location(let code):
             return "location.\(code.rawValue)"
+        case .session(let code):
+            switch code {
+            case .unavailable(.tts):
+                return "tts.session_unavailable"
+            case .notConnected(.tts):
+                return "tts.session_not_connected"
+            case .providerChanged(.tts):
+                return "tts.provider_changed"
+            }
         case .realtime(let code):
             return "realtime.\(code.rawValue)"
         case .server(let code):
             return "server.\(code.rawValue)"
         case .auth(let code):
             return "auth.\(code.rawValue)"
+        case .tts(let code):
+            return "tts.\(code.rawValue)"
         case .inference(let code):
             return "inference.\(code.rawValue)"
         case .provider(let code):
@@ -219,6 +282,12 @@ extension AppErrorCode {
             return "Current location is unavailable."
         case .location(.networkUnavailable):
             return "Location services couldn't reach the network."
+        case .session(.unavailable(.tts)):
+            return "TTS session is unavailable."
+        case .session(.notConnected(.tts)):
+            return "TTS session is not connected."
+        case .session(.providerChanged(.tts)):
+            return "The selected TTS provider changed."
         case .realtime(.socketNotConnected):
             return "Can't connect to the server."
         case .realtime(.sessionUnavailable):
@@ -271,6 +340,24 @@ extension AppErrorCode {
             return "You're not authorized."
         case .auth(.forbidden):
             return "Access to this resource is forbidden."
+        case .tts(.selectionMissing):
+            return "TTS is not configured."
+        case .tts(.capabilityUnavailable):
+            return "The selected TTS provider is unavailable."
+        case .tts(.misconfigured):
+            return "The selected TTS provider is misconfigured."
+        case .tts(.voiceNotSelected):
+            return "No TTS voice is selected."
+        case .tts(.voiceUnavailable):
+            return "The selected TTS voice is unavailable."
+        case .tts(.transportError):
+            return "TTS playback failed."
+        case .tts(.transportDisconnected):
+            return "TTS playback was disconnected."
+        case .tts(.sessionReset):
+            return "The TTS session was reset."
+        case .tts(.playbackEndedEarly):
+            return "TTS playback ended unexpectedly."
         case .inference(.cancelled):
             return "Request was cancelled."
         case .inference(.invalidRequest):
@@ -397,6 +484,17 @@ extension AppErrorCode {
             return "Check location services and try again."
         case .location(.networkUnavailable):
             return "Check your connection and try again."
+        case .session:
+            switch self {
+            case .session(.unavailable(.tts)):
+                return "Reconnect TTS and try again."
+            case .session(.notConnected(.tts)):
+                return "Wait for TTS to connect, then try again."
+            case .session(.providerChanged(.tts)):
+                return "Refresh the selected TTS voice and try again."
+            default:
+                return "Check the session state and try again."
+            }
         case .realtime:
             switch self {
             case .realtime(.unsupportedEvent):
@@ -437,6 +535,27 @@ extension AppErrorCode {
                 return "Check your account permissions, selected model, or plan, then try again."
             default:
                 return "Check your credentials and try again."
+            }
+        case .tts:
+            switch self {
+            case .tts(.selectionMissing):
+                return "Choose a TTS provider and voice, then try again."
+            case .tts(.capabilityUnavailable):
+                return "Choose a different TTS provider and try again."
+            case .tts(.misconfigured):
+                return "Check the selected TTS provider configuration and try again."
+            case .tts(.voiceNotSelected):
+                return "Choose a TTS voice and try again."
+            case .tts(.voiceUnavailable):
+                return "Choose a different TTS voice and try again."
+            case .tts(.transportError), .tts(.transportDisconnected):
+                return "Try playing the message again."
+            case .tts(.sessionReset):
+                return "Start playback again."
+            case .tts(.playbackEndedEarly):
+                return "Try playing the message again."
+            default:
+                return "Check TTS setup and try again."
             }
         case .inference(.cancelled):
             return "Try again when you're ready."
@@ -579,6 +698,8 @@ extension AppErrorCode {
              .network(.connectionLost),
              .network(.timedOut),
              .network(.tlsFailure),
+             .session(.unavailable(.tts)),
+             .session(.notConnected(.tts)),
              .provider(.sessionUnavailable),
              .provider(.sessionNotConnected):
             return true

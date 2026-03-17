@@ -13,7 +13,7 @@ struct TextToSpeechClient: Sendable {
 
 enum TextToSpeechEvent: Equatable, Sendable {
     case started(UUID)
-    case failed(UUID, CapabilityError)
+    case failed(UUID, AppError)
 }
 
 extension TextToSpeechClient {
@@ -126,10 +126,10 @@ private actor TextToSpeechRuntime {
     func prepare(providerID: UUID?, voiceID: String?) async throws {
         try Task.checkCancellation()
         guard let providerID else {
-            throw CapabilityError(code: .capabilityUnavailable, message: "TTS provider is unavailable.")
+            throw AppError(code: .tts(.selectionMissing))
         }
         guard let voiceID, voiceID.isEmpty == false else {
-            throw CapabilityError(code: .capabilityUnavailable, message: "No TTS voice is selected.")
+            throw AppError(code: .tts(.voiceNotSelected))
         }
         _ = try await requireConnectedSession(expectedProviderID: providerID)
         preparedSelection = PreparedSelection(providerID: providerID, voiceID: voiceID)
@@ -220,23 +220,23 @@ private actor TextToSpeechRuntime {
 private extension TextToSpeechRuntime {
     private func requirePreparedSelection() throws -> PreparedSelection {
         guard let preparedSelection else {
-            throw CapabilityError(code: .capabilityUnavailable, message: "No TTS voice is selected.")
+            throw AppError(code: .tts(.voiceNotSelected))
         }
         return preparedSelection
     }
 
     private func requireConnectedSession(expectedProviderID: UUID) async throws -> SessionState {
         guard let state = await capabilitySessions.current(.tts) else {
-            throw CapabilityError(code: .capabilityUnavailable, message: "TTS session is unavailable.")
+            throw AppError(code: .session(.unavailable(.tts)))
         }
         guard state.phase == .connected else {
-            throw CapabilityError(code: .capabilityUnavailable, message: "TTS session is not connected.")
+            throw AppError(code: .session(.notConnected(.tts)))
         }
         guard let provider = state.provider else {
-            throw CapabilityError(code: .capabilityUnavailable, message: "TTS provider is unavailable.")
+            throw AppError(code: .session(.unavailable(.tts)))
         }
         guard provider.id == expectedProviderID else {
-            throw CapabilityError(code: .capabilityUnavailable, message: "TTS provider does not match the selection.")
+            throw AppError(code: .session(.providerChanged(.tts)))
         }
         return state
     }
@@ -265,16 +265,16 @@ private extension TextToSpeechRuntime {
                     try await session.setOutputPaused(true, synthesisID: synthesisID)
                 }
                 try await session.startSynthesis(request)
-                if let capabilityError = await forwardPlaybackEvents(
+                if let appError = await forwardPlaybackEvents(
                     stream: stream,
                     synthesisID: synthesisID,
                     continuation: continuation
                 ) {
-                    continuation.yield(.failed(synthesisID, capabilityError))
+                    continuation.yield(.failed(synthesisID, appError))
                 }
             }
         } catch {
-            let capabilityError = mapToCapabilityError(error)
+            let appError = mapToAppError(error)
             logger.warning(
                 "TTS synthesis failed",
                 metadata: [
@@ -282,7 +282,7 @@ private extension TextToSpeechRuntime {
                     "error": .string(String(describing: error))
                 ]
             )
-            continuation.yield(.failed(synthesisID, capabilityError))
+            continuation.yield(.failed(synthesisID, appError))
         }
 
         continuation.finish()
@@ -293,7 +293,7 @@ private extension TextToSpeechRuntime {
         stream: AsyncStream<TtsSessionEvent>,
         synthesisID: UUID,
         continuation: AsyncStream<TextToSpeechEvent>.Continuation
-    ) async -> CapabilityError? {
+    ) async -> AppError? {
         var iterator = stream.makeAsyncIterator()
         while let event = await iterator.next() {
             if Task.isCancelled {
@@ -309,40 +309,41 @@ private extension TextToSpeechRuntime {
                     return nil
                 }
             case let .error(error):
-                return CapabilityError(code: .unknown, message: error.message)
+                return AppError.from(realtimePayload: error)
             case let .disconnected(disconnection):
-                let message = disconnection.reason ?? "TTS capability disconnected."
-                return CapabilityError(code: .capabilityUnavailable, message: message)
+                if let appError = disconnection.appError {
+                    return appError
+                }
+                return AppError(
+                    code: .session(.unavailable(.tts)),
+                    details: AppErrorDetails([
+                        "provider_error": "tts_disconnected",
+                        "provider_reason": disconnection.reason ?? "TTS capability disconnected"
+                    ])
+                )
             case .amplitude:
                 continue
             case .connected, .voiceListResponse:
                 continue
             }
         }
-        return CapabilityError(
-            code: .capabilityUnavailable,
-            message: "TTS playback stream ended unexpectedly."
+        return AppError(
+            code: .tts(.playbackEndedEarly),
+            details: AppErrorDetails([
+                "provider_error": "tts_stream_ended_early"
+            ])
         )
     }
 
     nonisolated func validate(sessionState: SessionState, expectedProviderID: UUID) throws {
         guard sessionState.phase == .connected else {
-            throw CapabilityError(
-                code: .capabilityUnavailable,
-                message: "TTS session is not connected."
-            )
+            throw AppError(code: .session(.notConnected(.tts)))
         }
         guard let provider = sessionState.provider else {
-            throw CapabilityError(
-                code: .capabilityUnavailable,
-                message: "TTS provider is unavailable."
-            )
+            throw AppError(code: .session(.unavailable(.tts)))
         }
         guard provider.id == expectedProviderID else {
-            throw CapabilityError(
-                code: .capabilityUnavailable,
-                message: "TTS provider does not match the selection."
-            )
+            throw AppError(code: .session(.providerChanged(.tts)))
         }
     }
 
@@ -393,22 +394,11 @@ private extension TextToSpeechRuntime {
         isPaused = false
     }
 
-    func mapToCapabilityError(_ error: Error) -> CapabilityError {
-        if let capabilityError = error as? CapabilityError {
-            return capabilityError
-        }
+    func mapToAppError(_ error: Error) -> AppError {
         if let appError = error as? AppError {
-            if appError.code.isRecoverableSessionIssue
-                || appError.code == .provider(.unavailable)
-                || appError.code == .provider(.capabilityUnavailable)
-            {
-                return CapabilityError(
-                    code: .capabilityUnavailable,
-                    message: appError.userFacingMessage
-                )
-            }
+            return appError
         }
-        return CapabilityError(code: .unknown, message: String(describing: error))
+        return AppError.from(error)
     }
 }
 

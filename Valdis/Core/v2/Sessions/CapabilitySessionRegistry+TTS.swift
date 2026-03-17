@@ -166,7 +166,7 @@ extension CapabilitySessionRegistry {
 
     func finishTtsConnectionSuccess(session: TtsSession) async {
         guard var entry = ttsConnection else {
-            await session.teardown()
+            await session.teardown(reason: .explicitReset)
             return
         }
         entry.session = session
@@ -225,11 +225,11 @@ extension CapabilitySessionRegistry {
                     "error": .string(String(describing: error))
                 ]
             )
-            await session.teardown()
+            await session.teardown(reason: .networkLost)
             return
         }
         ttsConnection = nil
-        await session.teardown()
+        await session.teardown(reason: .networkLost)
         let appError = transportBoundaryAppError(for: error, snapshot: snapshot)
         let rawMessage = rawErrorMessage(from: error)
         await sessionStateRegistry.updateState(for: .tts) { state in
@@ -280,9 +280,9 @@ extension CapabilitySessionRegistry {
         ))
         entry.sessionTask.cancel()
         if let session = entry.session {
-            await session.teardown()
+            await session.teardown(reason: reason)
         } else if let session = try? await entry.sessionTask.value {
-            await session.teardown()
+            await session.teardown(reason: reason)
         }
         if transitioningToNewProvider == false {
             await sessionStateRegistry.updateState(for: .tts) { state in

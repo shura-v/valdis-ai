@@ -72,12 +72,36 @@ actor TtsSession {
         return stream
     }
 
-    func teardown() async {
-        let error = RealtimeErrorPayload(
-            message: "Session cancelled",
-            details: [
+    func teardown(reason: SessionDisconnectReason = .explicitReset) async {
+        let appError: AppError
+        switch reason {
+        case .selectionChanged:
+            appError = AppError(
+                code: .session(.providerChanged(.tts)),
+                details: AppErrorDetails([
+                    "provider_error": "tts_session_selection_changed"
+                ])
+            )
+        case .explicitReset, .idleEviction:
+            appError = AppError(
+                code: .tts(.sessionReset),
+                details: AppErrorDetails([
+                    "provider_error": "tts_session_reset"
+                ])
+            )
+        case .networkLost:
+            appError = AppError(
+                code: .session(.unavailable(.tts)),
+                details: AppErrorDetails([
+                    "provider_error": "tts_session_disconnected"
+                ])
+            )
+        }
+        let error = appError.realtimePayload(
+            extraDetails: [
                 "providerKind": snapshot.kind.rawValue,
-                "connectionType": snapshot.connectionType.rawValue
+                "connectionType": snapshot.connectionType.rawValue,
+                "disconnectReason": String(describing: reason)
             ]
         )
         await finish(with: .failed(error), alreadyDeliveredError: false)
