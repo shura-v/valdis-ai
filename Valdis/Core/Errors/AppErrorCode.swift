@@ -7,6 +7,7 @@ enum AppErrorCode: Equatable, Sendable {
     case realtime(Realtime)
     case server(Server)
     case auth(Auth)
+    case stt(Stt)
     case tts(Tts)
     case inference(Inference)
     case provider(Provider)
@@ -63,6 +64,22 @@ enum AppErrorCode: Equatable, Sendable {
     enum Auth: String, Sendable {
         case unauthorized
         case forbidden
+    }
+
+    enum Stt: String, Sendable {
+        case capabilityUnavailable = "capability_unavailable"
+        case modelSupportUnavailable = "model_support_unavailable"
+        case recordingAlreadyRunning = "recording_already_running"
+        case tokenizerUnavailable = "tokenizer_unavailable"
+        case modelNotPrepared = "model_not_prepared"
+        case modelNotInstalled = "model_not_installed"
+        case microphonePermissionDenied = "microphone_permission_denied"
+        case microphoneUnavailable = "microphone_unavailable"
+        case microphoneNotSupported = "microphone_not_supported"
+        case microphoneInputSilent = "microphone_input_silent"
+        case transcriptionFailed = "transcription_failed"
+        case transcriptionNotFound = "transcription_not_found"
+        case provisioningIncomplete = "provisioning_incomplete"
     }
 
     enum Tts: String, Sendable {
@@ -208,6 +225,9 @@ extension AppErrorCode {
         case "auth":
             guard let code = Auth(rawValue: rawCode) else { return nil }
             self = .auth(code)
+        case "stt":
+            guard let code = Stt(rawValue: rawCode) else { return nil }
+            self = .stt(code)
         case "tts":
             guard let code = Tts(rawValue: rawCode) else { return nil }
             self = .tts(code)
@@ -249,6 +269,8 @@ extension AppErrorCode {
             return "server.\(code.rawValue)"
         case .auth(let code):
             return "auth.\(code.rawValue)"
+        case .stt(let code):
+            return "stt.\(code.rawValue)"
         case .tts(let code):
             return "tts.\(code.rawValue)"
         case .inference(let code):
@@ -340,6 +362,32 @@ extension AppErrorCode {
             return "You're not authorized."
         case .auth(.forbidden):
             return "Access to this resource is forbidden."
+        case .stt(.capabilityUnavailable):
+            return "The selected speech recognition provider is unavailable."
+        case .stt(.modelSupportUnavailable):
+            return "Couldn't load available speech recognition models."
+        case .stt(.recordingAlreadyRunning):
+            return "Speech recognition is already recording."
+        case .stt(.tokenizerUnavailable):
+            return "Speech recognition tokenizer is unavailable."
+        case .stt(.modelNotPrepared):
+            return "Speech recognition model isn't ready."
+        case .stt(.modelNotInstalled):
+            return "Speech recognition model isn't installed."
+        case .stt(.microphonePermissionDenied):
+            return "Microphone access is required for speech recognition."
+        case .stt(.microphoneUnavailable):
+            return "No microphone is available."
+        case .stt(.microphoneNotSupported):
+            return "This microphone input isn't supported."
+        case .stt(.microphoneInputSilent):
+            return "Microphone input produced no audio."
+        case .stt(.transcriptionFailed):
+            return "Speech recognition failed."
+        case .stt(.transcriptionNotFound):
+            return "No active speech recognition request was found."
+        case .stt(.provisioningIncomplete):
+            return "Speech recognition model setup finished without a usable model."
         case .tts(.selectionMissing):
             return "TTS is not configured."
         case .tts(.capabilityUnavailable):
@@ -535,6 +583,33 @@ extension AppErrorCode {
                 return "Check your account permissions, selected model, or plan, then try again."
             default:
                 return "Check your credentials and try again."
+            }
+        case .stt:
+            switch self {
+            case .stt(.capabilityUnavailable):
+                return "Choose a different speech recognition provider and try again."
+            case .stt(.modelSupportUnavailable):
+                return "Reconnect speech recognition and try again."
+            case .stt(.recordingAlreadyRunning):
+                return "Stop the current recording before starting another one."
+            case .stt(.tokenizerUnavailable), .stt(.modelNotPrepared):
+                return "Reinstall the selected speech recognition model and try again."
+            case .stt(.modelNotInstalled):
+                return "Install the selected speech recognition model and try again."
+            case .stt(.microphonePermissionDenied):
+                return "Allow microphone access in System Settings and try again."
+            case .stt(.microphoneUnavailable), .stt(.microphoneNotSupported):
+                return "Connect a supported microphone and try again."
+            case .stt(.microphoneInputSilent):
+                return "Try speaking closer to the microphone and try again."
+            case .stt(.transcriptionFailed):
+                return "Try recording again."
+            case .stt(.transcriptionNotFound):
+                return "Start a new recording and try again."
+            case .stt(.provisioningIncomplete):
+                return "Retry the model download and try again."
+            default:
+                return "Check speech recognition setup and try again."
             }
         case .tts:
             switch self {

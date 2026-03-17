@@ -296,8 +296,11 @@ extension CapabilitySessionRegistryTests {
     }
 
     func testAppleHandshakeFailureSetsSessionFailed() async throws {
-        let error = ProviderError.capabilityUnavailable(
-            ProviderDefaults.LLM.Apple.unavailableErrorMessage
+        let error = AppError(
+            code: .provider(.capabilityUnavailable),
+            details: AppErrorDetails([
+                "provider_reason": ProviderDefaults.LLM.Apple.unavailableErrorMessage
+            ])
         )
         let capability = FailingLlmCapability(error: error)
         let sessionRegistry = CapabilitySessionStateRegistry()
@@ -323,7 +326,7 @@ extension CapabilitySessionRegistryTests {
         XCTAssertTrue(failed)
 
         let state = await sessionRegistry.currentState(for: .llm)
-        XCTAssertEqual(state.failure?.displayMessage, error.localizedDescription)
+        XCTAssertEqual(state.failure?.displayMessage, error.userFacingMessage)
     }
 
 }

@@ -276,8 +276,10 @@ final class ChatAudioFeatureTests: XCTestCase {
             )
         }
 
-        await store.send(.transcriptionEvent(.error(CapabilityError(code: .microphonePermissionDenied)))) {
-            $0.lifecycle = .failed(message: "Microphone access is required for transcription.")
+        await store.send(.transcriptionEvent(.error(AppError(code: .stt(.microphonePermissionDenied))))) {
+            $0.lifecycle = .failed(
+                message: AppError(code: .stt(.microphonePermissionDenied)).userFacingMessage
+            )
             $0.activeTranscriptionID = nil
             $0.pendingStartID = nil
             $0.pendingMicReconnect = false

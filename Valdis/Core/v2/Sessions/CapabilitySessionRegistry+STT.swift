@@ -285,9 +285,9 @@ private extension CapabilitySessionRegistry {
 
             case let .error(error):
                 throw AppError(
-                    code: .provider(.invalidResponse),
+                    code: .stt(.modelSupportUnavailable),
                     details: AppErrorDetails([
-                        "provider_error": "model_support_error",
+                        "stt_error": "model_support_error",
                         "provider_reason": error.message
                     ])
                 )
@@ -295,9 +295,9 @@ private extension CapabilitySessionRegistry {
             case let .disconnected(disconnection):
                 if disconnection.willRetry { continue }
                 throw AppError(
-                    code: .provider(.invalidResponse),
+                    code: .stt(.modelSupportUnavailable),
                     details: AppErrorDetails([
-                        "provider_error": "model_support_disconnected",
+                        "stt_error": "model_support_disconnected",
                         "provider_reason": disconnection.reason ?? "STT capability disconnected"
                     ])
                 )
@@ -310,9 +310,9 @@ private extension CapabilitySessionRegistry {
             }
         }
         throw AppError(
-            code: .provider(.invalidResponse),
+            code: .stt(.modelSupportUnavailable),
             details: AppErrorDetails([
-                "provider_error": "model_support_missing"
+                "stt_error": "model_support_missing"
             ])
         )
     }

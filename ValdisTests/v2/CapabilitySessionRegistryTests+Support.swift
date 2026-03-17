@@ -303,7 +303,7 @@ struct StaticModelsLlmCapability: LlmCapability {
 }
 
 struct FailingLlmCapability: LlmCapability {
-    let error: ProviderError
+    let error: AppError
 
     var modelProvisioning: ModelProvisioning? { nil }
     var conversationsFacet: LlmConversationsFacet? { nil }
@@ -483,22 +483,22 @@ final actor InventoryReportingSttCapability: SttCapability, @unchecked Sendable 
 
     nonisolated func startTranscribe(_ request: SttTranscriptionRequest) async throws {
         _ = request
-        throw ProviderError.capabilityUnavailable("not supported")
+        throw AppError(code: .stt(.capabilityUnavailable))
     }
 
     nonisolated func endTranscribe(transcriptionID: UUID) async throws {
         _ = transcriptionID
-        throw ProviderError.capabilityUnavailable("not supported")
+        throw AppError(code: .stt(.capabilityUnavailable))
     }
 
     nonisolated func pauseTranscribe(transcriptionID: UUID) async throws {
         _ = transcriptionID
-        throw ProviderError.capabilityUnavailable("not supported")
+        throw AppError(code: .stt(.capabilityUnavailable))
     }
 
     nonisolated func resumeTranscribe(transcriptionID: UUID) async throws {
         _ = transcriptionID
-        throw ProviderError.capabilityUnavailable("not supported")
+        throw AppError(code: .stt(.capabilityUnavailable))
     }
 
     nonisolated func events() -> AsyncStream<SttSessionEvent> {
@@ -682,12 +682,12 @@ final actor InventoryReportingTtsCapability: TtsCapability, @unchecked Sendable 
 
     nonisolated func startSynthesis(_ request: TtsSynthesisRequest) async throws {
         _ = request
-        throw ProviderError.capabilityUnavailable("not supported")
+        throw AppError(code: .tts(.capabilityUnavailable))
     }
 
     nonisolated func cancelSynthesis(_ cancellation: TtsSynthesisCancellation) async throws {
         _ = cancellation
-        throw ProviderError.capabilityUnavailable("not supported")
+        throw AppError(code: .tts(.capabilityUnavailable))
     }
 
     nonisolated func setOutputPaused(_ paused: Bool, synthesisID: UUID) async throws {

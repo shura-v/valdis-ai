@@ -199,7 +199,7 @@
 - [x] Для untyped incoming realtime payloads сохранить исходный server-supplied `message`; отсутствие `app_error_code` не должно ухудшать user-facing текст при rebroadcast/ingest.
 
 - [x] Полностью выпилить `ProviderError` из TTS source/runtime paths: сначала добавить scoped `AppErrorCode` для TTS-specific failures, затем перевести `TtsCapabilityFactory`, `AppleTtsCapability`, `waitForTtsVoiceList`, TTS provisioning/runtime flows на `AppError`.
-- [ ] Полностью выпилить `CapabilityError` из STT source/runtime paths: не переиспользовать чужие broad cases для STT user-facing semantics; сначала добавить scoped `AppErrorCode` для STT-specific failures, затем перевести `SttCapabilityFactory`, `WhisperSttCapability`, `waitForSttModelSupport`, STT provisioning/runtime flows на `AppError`.
+- [x] Полностью выпилить `CapabilityError` из STT source/runtime paths: не переиспользовать чужие broad cases для STT user-facing semantics; сначала добавить scoped `AppErrorCode` для STT-specific failures, затем перевести `SttCapabilityFactory`, `WhisperSttCapability`, `waitForSttModelSupport`, STT provisioning/runtime flows на `AppError`.
 
 ### Приоритет 3. Session / registry orchestration после source-side миграции
 - [x] Полностью выпилить `CapabilitySessionRegistryError` из user-facing/runtime flows.
