@@ -33,6 +33,7 @@ protocol ClientTool {
     static var displayName: String { get }
     static var description: String { get }
     static var inputSchema: JSONValue { get }
+    static var isDeviceOnly: Bool { get }
     static var executionPolicy: ToolExecutionPolicyDTO { get }
     static func systemInstruction(context: ToolSystemInstructionContext) -> String?
 
@@ -49,6 +50,8 @@ protocol ClientTool {
 }
 
 extension ClientTool {
+    static var isDeviceOnly: Bool { false }
+
     static func definition(enabled: Bool) -> ToolDefinitionDTO {
         definition(
             enabled: enabled,
@@ -67,6 +70,7 @@ extension ClientTool {
             description: description,
             input_schema: inputSchema,
             enabled: enabled,
+            is_device_only: isDeviceOnly,
             execution_policy: executionPolicy,
             system_instruction: systemInstruction(context: systemInstructionContext)
         )
