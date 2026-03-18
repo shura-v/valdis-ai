@@ -266,7 +266,8 @@ extension CapabilitySessionRegistry {
         await emitSyntheticDisconnection(
             capability: .llm,
             reason: error.localizedDescription,
-            willRetry: true
+            willRetry: true,
+            appError: AppError.from(error)
         )
 
         guard snapshot.connectionType != .serverBacked else { return }

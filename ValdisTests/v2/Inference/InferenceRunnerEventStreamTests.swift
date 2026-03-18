@@ -161,10 +161,7 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
                             details: [
                                 "app_error_code": "provider.capability_unavailable",
                                 "provider_error": "capability_unavailable",
-                                "provider_reason": "provider missing",
-                                "underlying_code": "1",
-                                "underlying_description": "provider missing",
-                                "underlying_domain": "Valdis.LlmRuntime"
+                                "provider_reason": "provider missing"
                             ]
                         ),
                         updatedAt: Date(timeIntervalSince1970: 1)

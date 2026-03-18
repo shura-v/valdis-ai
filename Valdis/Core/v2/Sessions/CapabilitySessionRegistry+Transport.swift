@@ -208,9 +208,14 @@ extension CapabilitySessionRegistry {
     internal func emitSyntheticDisconnection(
         capability: Capability,
         reason: String?,
-        willRetry: Bool
+        willRetry: Bool,
+        appError: AppError? = nil
     ) async {
-        let disconnection = RealtimeSessionDisconnection(reason: reason, willRetry: willRetry)
+        let disconnection = RealtimeSessionDisconnection(
+            reason: reason,
+            willRetry: willRetry,
+            appError: appError
+        )
         await handleTransportEvent(
             capability: capability,
             transport: NullTransportConnection.shared,

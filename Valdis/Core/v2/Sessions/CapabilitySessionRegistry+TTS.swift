@@ -17,13 +17,13 @@ extension CapabilitySessionRegistry {
                 "baseURL": .string(snapshot.baseURL)
             ])
             await teardownTtsConnection(reason: .selectionChanged, transitioningToNewProvider: true)
-            await startTtsConnection(snapshot: snapshot)
+            try await startTtsConnection(snapshot: snapshot)
         } else {
             await teardownTtsConnection(reason: .selectionChanged)
         }
     }
 
-    func startTtsConnection(snapshot: ProviderSnapshot) async {
+    func startTtsConnection(snapshot: ProviderSnapshot) async throws {
         emitEvent(.activeProviderChanged(capability: .tts, provider: snapshot))
         await sessionStateRegistry.updateState(for: .tts) { state in
             state.provider = snapshot
@@ -50,6 +50,17 @@ extension CapabilitySessionRegistry {
             session: nil
         )
 
+        do {
+            _ = try await task.value
+        } catch {
+            await finishTtsConnectionFailure(
+                snapshot: snapshot,
+                connectionID: connectionID,
+                error: error
+            )
+            throw error
+        }
+
         Task {
             do {
                 let session = try await task.value
@@ -59,15 +70,7 @@ extension CapabilitySessionRegistry {
                 ])
                 await self.finishTtsConnectionSuccess(session: session)
             } catch {
-                logger.warning("TTS session failed", metadata: [
-                    "provider": .string(snapshot.id.uuidString),
-                    "error": .string(String(describing: error))
-                ])
-                await self.finishTtsConnectionFailure(
-                    snapshot: snapshot,
-                    connectionID: connectionID,
-                    error: error
-                )
+                return
             }
         }
     }

@@ -204,7 +204,10 @@ extension CapabilitySessionRegistryTests {
 
         let current = await sessionRegistry.currentState(for: .llm)
         XCTAssertEqual(current.phase, .connecting)
-        XCTAssertEqual(current.failure?.displayMessage, "probe failed")
+        XCTAssertEqual(
+            current.failure?.displayMessage,
+            AppError(code: .provider(.operationFailed)).userFacingMessage
+        )
 
         let hasConnection = await registry._testHasActiveConnection(.llm)
         XCTAssertTrue(hasConnection)

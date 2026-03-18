@@ -89,8 +89,7 @@ final class TtsSessionTests: XCTestCase {
         let events = await session.events()
         var iterator = events.makeAsyncIterator()
 
-        _ = await iterator.next()
-        await session.teardown()
+        await session.teardown(reason: .networkLost)
 
         guard case let .error(payload)? = await iterator.next() else {
             XCTFail("Expected teardown error payload")

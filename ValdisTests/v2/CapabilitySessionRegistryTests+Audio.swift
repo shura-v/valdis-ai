@@ -209,15 +209,17 @@ extension CapabilitySessionRegistryTests {
         do {
             try await applySelection(snapshot, capability: .tts, registry: registry, store: providerStore)
             XCTFail("Expected unsupported TTS selection to fail")
+        } catch let error as AppError {
+            XCTAssertEqual(error.code, .tts(.capabilityUnavailable))
         } catch {
-            _ = error
+            XCTFail("Expected AppError, got \(error)")
         }
 
         do {
             try await registry.withTtsSession { _, _ in }
             XCTFail("Expected withTtsSession to fail without active connection")
         } catch let error as AppError {
-            XCTAssertEqual(error.code, .session(.unavailable(.tts)))
+            XCTAssertEqual(error.code, .tts(.capabilityUnavailable))
         } catch {
             XCTFail("Expected AppError, got \(error)")
         }

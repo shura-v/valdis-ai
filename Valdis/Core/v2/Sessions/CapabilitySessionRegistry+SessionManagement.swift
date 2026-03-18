@@ -225,7 +225,7 @@ extension CapabilitySessionRegistry {
             await startSttConnection(snapshot: provider)
         case .tts:
             await teardownTtsConnection(reason: .explicitReset, transitioningToNewProvider: true)
-            await startTtsConnection(snapshot: provider)
+            try? await startTtsConnection(snapshot: provider)
         }
     }
 
