@@ -1,3 +1,8 @@
+## 2026-03-18 03:45 – Remove RealtimeRoutesError and tighten registry app-error contracts
+- Removed `RealtimeRoutesError` from the app/runtime contract and switched realtime route/provider request paths to throw scoped `AppError` values directly instead of routing through a legacy enum bridge.
+- Tightened realtime tool-error ingestion so untyped `tool.execute.error` payloads are rejected as malformed protocol data, while typed payloads continue to round-trip through `AppError`.
+- Stabilized TTS/registry startup failure behavior by surfacing unsupported TTS startup errors synchronously during selection, preserving scoped typed failures across session access and reconnect/disconnection flows, and re-baselining the focused regression tests.
+
 ## 2026-03-18 02:50 – Remove legacy provider and capability error types
 - Replaced the remaining STT runtime/provisioning error paths with scoped `AppError` / `AppErrorCode.stt` semantics and deleted the legacy `CapabilityError` and `ProviderError` types.
 - Updated STT chat/setup ingestion plus registry/session boundaries to consume typed `AppError` values directly instead of bridging through legacy provider/capability wrappers.

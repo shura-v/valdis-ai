@@ -53,12 +53,7 @@ extension RealtimeRoutes {
                 )
                 try await ws.emit(out, logger: logger)
             } catch {
-                let routeAppError: AppError
-                if let routeError = error as? RealtimeRoutesError {
-                    routeAppError = appError(for: routeError)
-                } else {
-                    routeAppError = AppError.from(error)
-                }
+                let routeAppError = AppError.from(error)
                 await emitError(
                     routeAppError,
                     ws: ws,
@@ -92,12 +87,7 @@ extension RealtimeRoutes {
                 models = fetchedModels
                 errorPayload = nil
             } catch {
-                let routeAppError: AppError
-                if let routeError = error as? RealtimeRoutesError {
-                    routeAppError = appError(for: routeError)
-                } else {
-                    routeAppError = AppError.from(error)
-                }
+                let routeAppError = AppError.from(error)
                 models = []
                 errorPayload = routeAppError.realtimePayload(requestID: req.request_id)
                 logger.warning(
@@ -222,14 +212,19 @@ extension RealtimeRoutes {
                 do {
                     try await capabilitySessions.withLlmSession { session, state in
                         guard let activeProvider = state.provider else {
-                            continuation.resume(throwing: RealtimeRoutesError.sessionUnavailable)
+                            continuation.resume(
+                                throwing: AppError(code: .server(.localRuntimeUnavailable))
+                            )
                             return
                         }
                         guard activeProvider.id == provider.id else {
                             continuation.resume(
-                                throwing: RealtimeRoutesError.providerMismatch(
-                                    expected: provider.id,
-                                    actual: activeProvider.id
+                                throwing: AppError(
+                                    code: .realtime(.sessionProviderMismatch),
+                                    details: AppErrorDetails([
+                                        "expected_provider_id": provider.id.uuidString,
+                                        "actual_provider_id": activeProvider.id.uuidString
+                                    ])
                                 )
                             )
                             return
@@ -269,14 +264,6 @@ private extension RealtimeRoutes {
         }
     }
 
-    func appError(for error: RealtimeRoutesError) -> AppError {
-        switch error {
-        case .sessionUnavailable:
-            return AppError(code: .server(.localRuntimeUnavailable))
-        case .providerMismatch:
-            return AppError(code: .realtime(.sessionProviderMismatch))
-        }
-    }
 }
 
 internal enum ActiveLlmStateError: LocalizedError {
@@ -295,20 +282,6 @@ internal enum ActiveLlmStateError: LocalizedError {
             return "LLM session requires an active realtime connection."
         case let .serverBackedProvider(kind):
             return "Provider \(kind.rawValue) is server-backed and must use the remote pipeline."
-        }
-    }
-}
-
-internal enum RealtimeRoutesError: LocalizedError {
-    case sessionUnavailable
-    case providerMismatch(expected: UUID, actual: UUID)
-
-    var errorDescription: String? {
-        switch self {
-        case .sessionUnavailable:
-            return "LLM session is not available."
-        case let .providerMismatch(expected, actual):
-            return "Active LLM provider changed (expected \(expected.uuidString), received \(actual.uuidString))."
         }
     }
 }

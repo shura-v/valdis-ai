@@ -203,7 +203,7 @@
 
 ### Приоритет 3. Session / registry orchestration после source-side миграции
 - [x] Полностью выпилить `CapabilitySessionRegistryError` из user-facing/runtime flows.
-- [ ] Полностью выпилить `RealtimeRoutesError` из app/runtime contract: не переиспользовать неточные broad cases; если текущие realtime/server/storage cases не совпадают по user-facing смыслу, сначала добавить scoped `AppErrorCode`.
+- [x] Полностью выпилить `RealtimeRoutesError` из app/runtime contract: не переиспользовать неточные broad cases; если текущие realtime/server/storage cases не совпадают по user-facing смыслу, сначала добавить scoped `AppErrorCode`.
 - [ ] Полностью выпилить `RealtimeServerError` из app/runtime contract: не переиспользовать неточные broad cases; если текущие realtime/server cases не совпадают по user-facing смыслу, сначала добавить scoped `AppErrorCode`.
 
 ### Прогресс: realtime error contracts

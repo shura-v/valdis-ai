@@ -186,7 +186,21 @@ actor ClientToolExecutionBroker {
             return
         }
 
-        let appError = appError(from: event.error)
+        guard let appError = typedToolEventError(
+            from: event.error
+        ) else {
+            finishPending(
+                requestID: event.request_id,
+                with: .outcome(
+                    malformedOutcome(
+                        requestID: event.request_id,
+                        toolCallID: event.tool_call_id,
+                        toolName: event.tool_name
+                    )
+                )
+            )
+            return
+        }
 
         finishPending(requestID: event.request_id, with: .outcome(.failure(appError)))
     }
@@ -410,7 +424,13 @@ actor ClientToolExecutionBroker {
             return .success(result)
 
         case (true, .some(let result), .some(let payload)):
-            let appError = appError(from: payload)
+            guard let appError = typedToolEventError(from: payload) else {
+                return malformedOutcome(
+                    requestID: event.request_id,
+                    toolCallID: expectedToolCallID,
+                    toolName: expectedToolName
+                )
+            }
             return .recoverable(
                 result: result,
                 appError: appError
@@ -430,22 +450,42 @@ actor ClientToolExecutionBroker {
         toolCallID: UUID,
         toolName: String
     ) -> ToolExecutionOutcome {
-        .failure(
-            AppError(
-                code: .realtime(.invalidPayload),
-                context: .realtimeWebSocket,
-                details: AppErrorDetails([
-                    "request_id": requestID.uuidString,
-                    "tool_call_id": toolCallID.uuidString,
-                    "tool_name": toolName
-                ]),
-                underlying: nil
-            )
+        .failure(malformedToolEventError(
+            requestID: requestID,
+            toolCallID: toolCallID,
+            toolName: toolName
+        ))
+    }
+
+    private func malformedToolEventError(
+        requestID: UUID,
+        toolCallID: UUID,
+        toolName: String
+    ) -> AppError {
+        AppError(
+            code: .realtime(.invalidPayload),
+            context: .realtimeWebSocket,
+            details: AppErrorDetails([
+                "request_id": requestID.uuidString,
+                "tool_call_id": toolCallID.uuidString,
+                "tool_name": toolName
+            ]),
+            underlying: nil
         )
     }
 
     private func appError(from payload: RealtimeErrorPayload) -> AppError {
         AppError.from(realtimePayload: payload)
+    }
+
+    private func typedToolEventError(
+        from payload: RealtimeErrorPayload
+    ) -> AppError? {
+        guard let stableCode = payload.details["app_error_code"],
+              AppErrorCode(stableCode: stableCode) != nil else {
+            return nil
+        }
+        return appError(from: payload)
     }
 
     private func appError(

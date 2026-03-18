@@ -246,7 +246,7 @@ final class ChatConversationFeatureErrorTests: XCTestCase {
             $0.hasRequestedPrimarySync = false
             $0.shouldCreateServerResponseAfterHistorySync = false
             $0.presentedError = "Provider error. Your llama is chewing grass — check your provider settings and try again."
-            $0.presentedAppError = nil
+            $0.presentedAppError = AppError.fromUntypedRealtimePayload(payload)
             $0.isFlushInFlight = false
             $0.connectionState = .failed
         }

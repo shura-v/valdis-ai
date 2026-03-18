@@ -406,7 +406,7 @@ extension LocalMessageFacetTests {
 
         let recorded = await runner.recordedRequests()
         XCTAssertEqual(recorded.count, 1)
-        XCTAssertEqual(Set(recorded[0].tools.map(\.name)), Set(["weather", NearbyPlacesTool.name]))
+        XCTAssertEqual(recorded[0].tools.map(\.name), ["weather"])
     }
 
     func testStartResponseDoesNotMergeRealtimeServerDeviceOnlyTool() async throws {
@@ -667,7 +667,7 @@ extension LocalMessageFacetTests {
 
         let recorded = await runner.recordedRequests()
         XCTAssertEqual(recorded.count, 1)
-        XCTAssertEqual(Set(recorded[0].tools.map(\.name)), Set(["weather", NearbyPlacesTool.name]))
+        XCTAssertEqual(recorded[0].tools.map(\.name), ["weather"])
         XCTAssertFalse(recorded[0].tools.contains(where: { $0.name == CurrentDateTimeTool.name }))
     }
 

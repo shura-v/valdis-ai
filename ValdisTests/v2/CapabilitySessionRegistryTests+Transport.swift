@@ -61,7 +61,12 @@ extension CapabilitySessionRegistryTests {
 
         current = await sessionRegistry.currentState(for: .llm)
         XCTAssertEqual(current.phase, .failed)
-        XCTAssertEqual(current.failure?.displayMessage, "codec failure")
+        XCTAssertEqual(
+            current.failure?.displayMessage,
+            AppError.fromUntypedRealtimePayload(
+                RealtimeErrorPayload(message: "codec failure")
+            ).userFacingMessage
+        )
 
         let appError = AppError(
             code: .realtime(.unsupportedEvent),
