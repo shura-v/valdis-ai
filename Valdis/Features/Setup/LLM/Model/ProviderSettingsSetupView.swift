@@ -90,7 +90,7 @@ struct ProviderSettingsSetupView: View {
                 .foregroundStyle(.secondary)
             SettingsMultilineTextEditor(
                 text: $globalSystemPromptDraft,
-                minHeight: 40,
+                minHeight: 60,
                 maxHeight: 180,
                 textSize: .small,
                 maxLength: GlobalSystemPromptPolicy.maxChars
