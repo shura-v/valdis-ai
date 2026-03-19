@@ -80,7 +80,7 @@ struct ToolsSetupView: View {
                                 #if os(iOS)
                                 .buttonStyle(.borderless)
                                 #else
-                                .buttonStyle(.link)
+                                .buttonStyle(.bordered)
                                 #endif
                             }
                         }
