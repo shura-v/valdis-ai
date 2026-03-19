@@ -1,3 +1,7 @@
+### v1.6.0 (2026-03-19)
+
+- Added location-aware “what’s interesting nearby?” context, enabling the model to suggest relevant places around you based on your surroundings, date, and time.
+
 ### v1.5.0 (2026-03-07)
 
 - Added "Global System Prompt" in settings.
