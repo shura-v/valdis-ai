@@ -1,6 +1,6 @@
 ### v1.6.0 (2026-03-19)
 
-- Added location-aware “what’s interesting nearby?” context, enabling the model to suggest relevant places around you based on your surroundings, date, and time.
+- Added location-aware nearby suggestions. Ask what’s interesting nearby and get suggestions based on where you are, the current date and time.
 
 ### v1.5.0 (2026-03-07)
 
