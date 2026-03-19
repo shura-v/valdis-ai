@@ -29,8 +29,8 @@ struct ToolsSetupView: View {
                 useToolsSection
                 if store.useTools {
                     localToolsSection
-                    serverToolsSection
-                    mcpServersSection
+//                    serverToolsSection
+//                    mcpServersSection
                 }
             }
             .styledForm()
