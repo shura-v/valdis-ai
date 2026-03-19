@@ -12,9 +12,8 @@ struct LlmCapabilityFactory: Sendable {
 
 extension LlmCapabilityFactory {
     static let unsupported = Self { snapshot in
-        throw AppError.llmCapabilityUnavailable(
-            "No LLM capability registered for kind \(snapshot.kind.rawValue)"
-        )
+        _ = snapshot
+        throw AppError(code: .provider(.capabilityUnavailable))
     }
 
     static func ollamaHTTP(
@@ -25,15 +24,13 @@ extension LlmCapabilityFactory {
         uuidProvider: @escaping @Sendable () -> UUID = UUID.init,
         attachmentBinaryResolver: AttachmentBinaryResolver = .noop,
         attachmentPayloadEncoders: AttachmentPayloadEncoders = .localLlmDefaults
-    ) -> Self {
+        ) -> Self {
         Self { snapshot in
             guard snapshot.kind == .ollama else {
-                throw AppError.llmCapabilityUnavailable(
-                    "Ollama HTTP capability requires kind .ollama"
-                )
+                throw AppError(code: .provider(.capabilityUnavailable))
             }
             guard snapshot.baseURL.nonEmpty != nil else {
-                throw AppError.llmCapabilityUnavailable("Ollama base URL is missing (not configured)")
+                throw AppError(code: .provider(.invalidBaseURL))
             }
 
             let capability = OllamaLlmCapability(
@@ -102,9 +99,7 @@ extension LlmCapabilityFactory {
                     )
                     return (capability, nil)
                 default:
-                    throw AppError.llmCapabilityUnavailable(
-                        "No HTTP LLM capability registered for kind \(snapshot.kind.rawValue)"
-                    )
+                    throw AppError(code: .provider(.capabilityUnavailable))
                 }
             case .serverBacked:
                 do {
@@ -143,13 +138,9 @@ extension LlmCapabilityFactory {
                         )
                         return (capability, nil)
                     }
-                    throw AppError.llmCapabilityUnavailable(
-                        "Apple Foundation Models require iOS/macOS 26 or newer"
-                    )
+                    throw AppError(code: .provider(.appleIntelligenceUnsupportedPlatform))
                 default:
-                    throw AppError.llmCapabilityUnavailable(
-                        "No on-device LLM capability registered for kind \(snapshot.kind.rawValue)"
-                    )
+                    throw AppError(code: .provider(.capabilityUnavailable))
                 }
             }
         }

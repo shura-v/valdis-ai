@@ -95,6 +95,7 @@ extension ConversationCommandsClient {
                         let requestID = UUID()
                         let envelope = try RealtimeEventEnvelope(
                             ConversationTitleRegenerateRequestEvent(
+                                request_id: requestID,
                                 conversation_id: id,
                                 force: force
                             )

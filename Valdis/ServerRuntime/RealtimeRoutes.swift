@@ -132,6 +132,7 @@ final class RealtimeRoutes: @unchecked Sendable {
 
     func handleInbound(text: String, ws: WebSocket, clientId: UUID) async {
         let raw = Data(text.utf8)
+        let inboundRequestID = requestIDString(from: raw)
 
         if let unknownType = unknownInboundEventType(from: raw) {
             logger.info(
@@ -144,7 +145,8 @@ final class RealtimeRoutes: @unchecked Sendable {
             await handleUnknownInboundEventType(
                 unknownType,
                 ws: ws,
-                clientId: clientId
+                clientId: clientId,
+                requestId: inboundRequestID
             )
             return
         }
@@ -186,17 +188,19 @@ final class RealtimeRoutes: @unchecked Sendable {
                 payloadPrefix = ""
             }
 
+            let appError = AppError(
+                code: .realtime(.invalidPayload),
+                context: .realtimeWebSocket,
+                details: AppErrorDetails([
+                    "error": String(describing: error),
+                    "payload_bytes": "\(raw.count)",
+                    "payload_sha256": payloadHash,
+                    "payload_prefix_hex": payloadPrefix,
+                    "payload_encoding": "utf8"
+                ])
+            )
             let errorEvent = ErrorEvent(
-                error: RealtimeErrorPayload(
-                    message: "Failed to decode event",
-                    details: [
-                        "error": String(describing: error),
-                        "payload_bytes": "\(raw.count)",
-                        "payload_sha256": payloadHash,
-                        "payload_prefix_hex": payloadPrefix,
-                        "payload_encoding": "utf8"
-                    ]
-                )
+                error: appError.realtimePayload(requestID: inboundRequestID)
             )
             try? await ws.emit(
                 errorEvent,
@@ -214,6 +218,9 @@ final class RealtimeRoutes: @unchecked Sendable {
         case .toolExecuteResult:
             guard let ev = event as? ToolExecuteResultEvent else { return }
             await clientToolExecutionBroker.handleResult(clientId: clientId, event: ev)
+        case .toolExecuteError:
+            guard let ev = event as? ToolExecuteErrorEvent else { return }
+            await clientToolExecutionBroker.handleError(clientId: clientId, event: ev)
         case .conversationItemUpdateRequest:
             guard let ev = event as? ConversationItemUpdateRequestEvent else { return }
             try await handleConversationItemUpdate(ev, ws: ws, clientId: clientId)
@@ -271,7 +278,8 @@ final class RealtimeRoutes: @unchecked Sendable {
             await handleUnsupportedInboundEvent(
                 eventType: type(of: event).eventType,
                 ws: ws,
-                clientId: clientId
+                clientId: clientId,
+                requestId: requestIDString(from: event)
             )
         }
     }

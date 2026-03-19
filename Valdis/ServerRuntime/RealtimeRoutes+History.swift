@@ -22,11 +22,12 @@ extension RealtimeRoutes {
             )
         } catch {
             await emitError(
-                "Failed to load history",
+                AppError(code: .storage(.historyLoadFailed)),
                 ws: ws,
                 clientId: nil,
                 conversationId: event.conversation_id,
-                details: [
+                requestId: event.request_id.uuidString,
+                fallbackDetails: [
                     "conversation_id": event.conversation_id.uuidString,
                     "since_seq": event.since_seq.map(String.init) ?? "nil",
                     "type": RealtimeEventType.conversationHistoryRequest.rawValue,
@@ -162,11 +163,12 @@ extension RealtimeRoutes {
                 ]
             )
             await emitError(
-                "Failed to sync history",
+                AppError(code: .storage(.historySyncFailed)),
                 ws: ws,
                 clientId: nil,
                 conversationId: conversationId,
-                details: [
+                requestId: event.request_id.uuidString,
+                fallbackDetails: [
                     "conversation_id": conversationId.uuidString,
                     "type": RealtimeEventType.historySyncRequest.rawValue,
                     "request_id": event.request_id.uuidString,

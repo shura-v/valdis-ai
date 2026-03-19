@@ -303,7 +303,7 @@ struct StaticModelsLlmCapability: LlmCapability {
 }
 
 struct FailingLlmCapability: LlmCapability {
-    let error: ProviderError
+    let error: AppError
 
     var modelProvisioning: ModelProvisioning? { nil }
     var conversationsFacet: LlmConversationsFacet? { nil }
@@ -311,43 +311,6 @@ struct FailingLlmCapability: LlmCapability {
     func listModels(_ request: LlmModelListRequest) async throws -> [LlmModel] {
         _ = request
         throw error
-    }
-
-    func createResponseEvents(_ request: LlmInferenceRequest) async throws -> AsyncStream<InferenceEvent> {
-        LlmResponseResult.cancelled(
-            ConversationResponseCancelledEvent(
-                conversationID: request.conversationID,
-                responseID: request.responseID,
-                updatedAt: Date()
-            )
-        ).stream()
-    }
-
-    func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {
-        _ = cancellation
-    }
-}
-
-final actor WarningLlmCapability: LlmCapability, @unchecked Sendable {
-    nonisolated var modelProvisioning: ModelProvisioning? { nil }
-    nonisolated var conversationsFacet: LlmConversationsFacet? { nil }
-
-    private let models: [String]
-    private let warning: String
-    private var warnings: [UUID: String] = [:]
-
-    init(models: [String], warning: String) {
-        self.models = models
-        self.warning = warning
-    }
-
-    func listModels(_ request: LlmModelListRequest) async throws -> [LlmModel] {
-        warnings[request.requestID] = warning
-        return models.map { LlmModel(id: $0) }
-    }
-
-    func modelListError(for requestID: UUID) async -> String? {
-        warnings.removeValue(forKey: requestID)
     }
 
     func createResponseEvents(_ request: LlmInferenceRequest) async throws -> AsyncStream<InferenceEvent> {
@@ -427,11 +390,6 @@ final class GatedFailingLlmCapability: LlmCapability, @unchecked Sendable {
     func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {
         _ = cancellation
     }
-
-    func modelListError(for requestID: UUID) async -> String? {
-        _ = requestID
-        return nil
-    }
 }
 
 final class InventoryReportingLlmCapability: LlmCapability, @unchecked Sendable {
@@ -480,7 +438,7 @@ final actor FlakyLlmCapability: LlmCapability, @unchecked Sendable {
         attempts += 1
         if failuresRemaining > 0 {
             failuresRemaining -= 1
-            throw ProviderError.operationFailed("handshake failed")
+            throw AppError(code: .provider(.operationFailed))
         }
         return [LlmModel(id: "llama3")]
     }
@@ -525,22 +483,22 @@ final actor InventoryReportingSttCapability: SttCapability, @unchecked Sendable 
 
     nonisolated func startTranscribe(_ request: SttTranscriptionRequest) async throws {
         _ = request
-        throw ProviderError.capabilityUnavailable("not supported")
+        throw AppError(code: .stt(.capabilityUnavailable))
     }
 
     nonisolated func endTranscribe(transcriptionID: UUID) async throws {
         _ = transcriptionID
-        throw ProviderError.capabilityUnavailable("not supported")
+        throw AppError(code: .stt(.capabilityUnavailable))
     }
 
     nonisolated func pauseTranscribe(transcriptionID: UUID) async throws {
         _ = transcriptionID
-        throw ProviderError.capabilityUnavailable("not supported")
+        throw AppError(code: .stt(.capabilityUnavailable))
     }
 
     nonisolated func resumeTranscribe(transcriptionID: UUID) async throws {
         _ = transcriptionID
-        throw ProviderError.capabilityUnavailable("not supported")
+        throw AppError(code: .stt(.capabilityUnavailable))
     }
 
     nonisolated func events() -> AsyncStream<SttSessionEvent> {
@@ -724,12 +682,12 @@ final actor InventoryReportingTtsCapability: TtsCapability, @unchecked Sendable 
 
     nonisolated func startSynthesis(_ request: TtsSynthesisRequest) async throws {
         _ = request
-        throw ProviderError.capabilityUnavailable("not supported")
+        throw AppError(code: .tts(.capabilityUnavailable))
     }
 
     nonisolated func cancelSynthesis(_ cancellation: TtsSynthesisCancellation) async throws {
         _ = cancellation
-        throw ProviderError.capabilityUnavailable("not supported")
+        throw AppError(code: .tts(.capabilityUnavailable))
     }
 
     nonisolated func setOutputPaused(_ paused: Bool, synthesisID: UUID) async throws {

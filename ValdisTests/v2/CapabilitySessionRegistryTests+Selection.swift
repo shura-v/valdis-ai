@@ -309,8 +309,8 @@ extension CapabilitySessionRegistryTests {
         do {
             try await registry.withLlmSession { _, _ in }
             XCTFail("Expected withLlmSession to throw when selection is cleared")
-        } catch let error as CapabilitySessionRegistryError {
-            XCTAssertEqual(error, .capabilityNotConfigured(.llm))
+        } catch let error as AppError {
+            XCTAssertEqual(error.code, .provider(.unavailable))
         } catch {
             XCTFail("Unexpected error: \(error)")
         }

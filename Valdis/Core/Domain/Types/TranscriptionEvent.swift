@@ -3,7 +3,7 @@ import Foundation
 enum TranscriptionEvent: Equatable, Sendable {
     case started
     case transcriptedSegments(Snapshot)
-    case error(CapabilityError)
+    case error(AppError)
     case finished
 
     struct Snapshot: Equatable, Sendable {

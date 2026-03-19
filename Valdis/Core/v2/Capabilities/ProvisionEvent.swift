@@ -30,6 +30,6 @@ enum ProvisionEvent: Equatable, Sendable {
     case started
     case progress(ProvisionProgress)
     case completed(ProvisionedModel)
-    case failed(ProviderError)
+    case failed(AppError)
     case cancelled
 }

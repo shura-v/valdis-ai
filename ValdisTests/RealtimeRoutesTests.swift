@@ -123,6 +123,7 @@ final class RealtimeRoutesTests: XCTestCase {
             params: nil
         )
         let toolsEvent = ClientToolsUpdatedEvent(
+            request_id: UUID(),
             tools_enabled: true,
             use_server_tools: false,
             tools: [expectedNearbyPlacesTool(enabled: true)]
@@ -156,7 +157,7 @@ final class RealtimeRoutesTests: XCTestCase {
         )
 
         await system.selection.setProvider(kind: .ollama)
-        await system.facet.setError(LocalMessageFacetError.missingModel)
+        await system.facet.setError(AppError(code: .inference(.modelSelectionMissing)))
 
         await system.routes.handleConversationResponseCreate(event, clientId: clientId)
 
@@ -387,6 +388,7 @@ final class RealtimeRoutesTests: XCTestCase {
         let system = try await makeSystem()
         let clientId = await system.routes.clientHub.register()
         let event = ClientToolsUpdatedEvent(
+            request_id: UUID(),
             tools_enabled: true,
             use_server_tools: true,
             tools: [expectedNearbyPlacesTool(enabled: true)]
@@ -404,6 +406,7 @@ final class RealtimeRoutesTests: XCTestCase {
         let system = try await makeSystem()
         let clientId = await system.routes.clientHub.register()
         let event = ClientToolsUpdatedEvent(
+            request_id: UUID(),
             tools_enabled: false,
             use_server_tools: false,
             tools: [expectedNearbyPlacesTool(enabled: false)]

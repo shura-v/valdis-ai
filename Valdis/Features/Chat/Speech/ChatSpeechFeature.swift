@@ -58,7 +58,7 @@ struct ChatSpeechFeature {
         case stop
         case ttsEvent(TextToSpeechEvent)
         case playbackFinished(UUID?)
-        case playbackFailed(CapabilityError)
+        case playbackFailed(AppError)
         case preparedSelection(UUID, String)
         case amplitudeUpdated(Double)
         case pausePlayback
@@ -183,7 +183,7 @@ struct ChatSpeechFeature {
                 }
                 state.playbackKey = PlaybackKey()
                 state.status = .idle
-                state.errorMessage = error.message
+                state.errorMessage = error.userFacingMessage
                 state.currentAmplitude = 0
                 state.isPlaybackPaused = false
                 return .merge(
@@ -213,7 +213,7 @@ struct ChatSpeechFeature {
                 state.status = .idle
                 state.activeSynthesisID = nil
                 state.playbackKey = PlaybackKey()
-                state.errorMessage = error.message
+                state.errorMessage = error.userFacingMessage
                 state.currentAmplitude = 0
                 state.isPlaybackPaused = false
                 return .merge(
@@ -306,7 +306,7 @@ private extension ChatSpeechFeature {
                 }
 
                 guard let selection else {
-                    throw CapabilityError(code: .capabilityUnavailable, message: "TTS selection is missing.")
+                    throw AppError(code: .tts(.selectionMissing))
                 }
 
                 let providerID = selection.instanceId
@@ -340,12 +340,11 @@ private extension ChatSpeechFeature {
                 }
             } catch is CancellationError {
                 logger.debug("TTS playback cancelled")
-            } catch let error as CapabilityError {
+            } catch let error as AppError {
                 await send(.playbackFailed(error))
             } catch {
                 logger.warning("TTS playback failed", metadata: ["error": .string(String(describing: error))])
-                let capabilityError = CapabilityError(code: .capabilityUnavailable, message: String(describing: error))
-                await send(.playbackFailed(capabilityError))
+                await send(.playbackFailed(AppError.from(error)))
             }
         }
         .cancellable(id: CancelID.playback, cancelInFlight: true)

@@ -182,6 +182,58 @@ final class ChatSpeechFeatureTests: XCTestCase {
 
         await store.finish()
     }
+
+    func testPlaybackFailedUsesScopedTtsVoiceMessage() async {
+        let store = TestStore(initialState: ChatSpeechFeature.State()) {
+            ChatSpeechFeature()
+        } withDependencies: { dependencies in
+            dependencies.textToSpeech = .test()
+            dependencies.capabilitySessions = .noop
+            dependencies.capabilityStoreDependency = CapabilityStoreDependency(
+                resolve: {
+                    @MainActor in
+                    Store(initialState: CapabilityStore.State()) {
+                        Reduce { _, _ in .none }
+                    }
+                }
+            )
+        }
+
+        let error = AppError(code: .tts(.voiceNotSelected))
+        await store.send(.playbackFailed(error)) {
+            $0.status = .idle
+            $0.playbackKey = PlaybackKey()
+            $0.errorMessage = "No TTS voice is selected. Choose a TTS voice and try again."
+            $0.currentAmplitude = 0
+            $0.isPlaybackPaused = false
+        }
+    }
+
+    func testPlaybackFailedUsesScopedTtsSessionMessage() async {
+        let store = TestStore(initialState: ChatSpeechFeature.State()) {
+            ChatSpeechFeature()
+        } withDependencies: { dependencies in
+            dependencies.textToSpeech = .test()
+            dependencies.capabilitySessions = .noop
+            dependencies.capabilityStoreDependency = CapabilityStoreDependency(
+                resolve: {
+                    @MainActor in
+                    Store(initialState: CapabilityStore.State()) {
+                        Reduce { _, _ in .none }
+                    }
+                }
+            )
+        }
+
+        let error = AppError(code: .session(.unavailable(.tts)))
+        await store.send(.playbackFailed(error)) {
+            $0.status = .idle
+            $0.playbackKey = PlaybackKey()
+            $0.errorMessage = "TTS session is unavailable. Reconnect TTS and try again."
+            $0.currentAmplitude = 0
+            $0.isPlaybackPaused = false
+        }
+    }
 }
 
 private actor StopFlag {

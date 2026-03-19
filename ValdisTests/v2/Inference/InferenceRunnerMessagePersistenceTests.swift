@@ -254,6 +254,57 @@ final class InferenceRunnerMessagePersistenceTests: XCTestCase {
         let stored = try await storage.messages.getSnapshot(messageID)
         XCTAssertEqual(stored?.text, "Hello")
     }
+
+    func testLifecycleHandlerPersistsGenericAppErrorCodeForUntypedFailurePayload() async throws {
+        let storage = try Storage.makeInMemoryTestStorage()
+        let eventEmitter = CapturingEventEmitter()
+        let handler = InferenceResponseLifecycleHandler(
+            conversationRepo: storage.conversations,
+            messageRepo: storage.messages,
+            eventEmitter: eventEmitter,
+            logger: .init(label: "InferenceRunnerMessagePersistenceTests"),
+            titleGenerator: nil
+        )
+
+        let conversationID = UUID()
+        let responseID = UUID()
+        let now = Date()
+        try await storage.conversations.upsert(
+            ConversationSnapshot(
+                id: conversationID,
+                title: "Test",
+                createdAt: now,
+                lastActivityAt: now,
+                state: .streaming
+            )
+        )
+
+        let request = InferenceRequest(
+            session: SessionState(capability: .llm, provider: nil, phase: .idle),
+            conversationId: conversationID,
+            model: "test-model",
+            params: nil,
+            responseID: responseID
+        )
+
+        await handler.handle(
+            event: .failed(
+                ConversationResponseFailedEvent(
+                    conversationID: conversationID,
+                    responseID: responseID,
+                    error: RealtimeErrorPayload(message: "boom"),
+                    updatedAt: now
+                )
+            ),
+            request: request,
+            responseId: responseID
+        )
+
+        let snapshot = try await storage.conversations.snapshot(conversationID)
+        XCTAssertEqual(snapshot?.state, .error)
+        XCTAssertEqual(snapshot?.lastErrorMessage, "boom")
+        XCTAssertNil(snapshot?.lastAppErrorCode)
+    }
 }
 
 private actor CapturingEventEmitter: RealtimeEventEmitting {
@@ -269,7 +320,7 @@ private actor CapturingEventEmitter: RealtimeEventEmitting {
     func sendConversationStateChanged(_ dto: ConversationDTO) async {}
     func sendConversationDeleted(conversationId: UUID) async {}
     func broadcastToAllConnections(_ event: any RealtimeEvent) async {}
-    func sendError(msg: String, ws: WebSocket?, conversationId: UUID?, details: [String: String]) async {}
+    func sendError(appError: AppError, ws: WebSocket?, conversationId: UUID?, requestId: String?, fallbackDetails: [String: String]) async {}
 
     func createdMessages() -> [MessageDTO] {
         created

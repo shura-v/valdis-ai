@@ -648,7 +648,7 @@ private actor CapturingInferenceSessions {
             withSession: { _, body in
                 let state = await actor.sessionStateValue()
                 guard let provider = state.provider else {
-                    throw InferenceSessionsError.sessionUnavailable(.llm)
+                    throw AppError.inferenceSessionUnavailable(state, capability: .llm)
                 }
                 let session = LlmSession(
                     snapshot: provider,
@@ -659,7 +659,10 @@ private actor CapturingInferenceSessions {
                 )
                 try await body(session, state)
             },
-            resumeInferenceEvents: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
+            resumeInferenceEvents: { _ in
+                let state = await actor.sessionStateValue()
+                throw AppError.inferenceSessionUnavailable(state, capability: .llm)
+            },
             cancelInference: { _ in }
         )
     }
@@ -742,5 +745,5 @@ private struct NoopEventEmitter: RealtimeEventEmitting {
     func sendConversationStateChanged(_ dto: ConversationDTO) async {}
     func sendConversationDeleted(conversationId: UUID) async {}
     func broadcastToAllConnections(_ event: any RealtimeEvent) async {}
-    func sendError(msg: String, ws: WebSocket?, conversationId: UUID?, details: [String: String]) async {}
+    func sendError(appError: AppError, ws: WebSocket?, conversationId: UUID?, requestId: String?, fallbackDetails: [String: String]) async {}
 }

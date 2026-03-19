@@ -10,6 +10,10 @@ final class RealtimeErrorPayloadAppErrorIngestTests: XCTestCase {
             .attachment(.modelDoesNotSupportAttachments)
         )
         XCTAssertEqual(AppErrorCode(stableCode: "realtime.connectionRefused"), .realtime(.connectionRefused))
+        XCTAssertEqual(AppErrorCode(stableCode: "tts.voice_not_selected"), .tts(.voiceNotSelected))
+        XCTAssertEqual(AppErrorCode(stableCode: "tts.session_unavailable"), .session(.unavailable(.tts)))
+        XCTAssertEqual(AppErrorCode(stableCode: "tts.session_not_connected"), .session(.notConnected(.tts)))
+        XCTAssertEqual(AppErrorCode(stableCode: "tts.provider_changed"), .session(.providerChanged(.tts)))
         XCTAssertEqual(AppErrorCode(stableCode: "unknown"), .unknown)
         XCTAssertNil(AppErrorCode(stableCode: "attachment.not_existing"))
     }
@@ -24,20 +28,22 @@ final class RealtimeErrorPayloadAppErrorIngestTests: XCTestCase {
             ]
         )
 
-        let appError = payload.appError
+        let appError = AppError.from(realtimePayload: payload)
 
-        XCTAssertEqual(appError?.code, .attachment(.corruptImageInput))
-        XCTAssertEqual(appError?.context, .historySync)
-        XCTAssertEqual(appError?.details?.entries["attachment_id"], "abc")
-        XCTAssertEqual(appError?.details?.entries["app_error_code"], "attachment.corruptImageInput")
+        XCTAssertEqual(appError.code, .attachment(.corruptImageInput))
+        XCTAssertEqual(appError.context, .historySync)
+        XCTAssertEqual(appError.details?.entries["attachment_id"], "abc")
+        XCTAssertEqual(appError.details?.entries["app_error_code"], "attachment.corruptImageInput")
     }
 
-    func testRealtimeErrorPayloadWithoutAppErrorCodeDoesNotProduceTypedAppError() {
+    func testRealtimeErrorPayloadWithoutAppErrorCodeFallsBackToGenericRealtimeAppError() {
         let payload = RealtimeErrorPayload(
             message: "Failed to decode event",
             details: ["request_id": UUID().uuidString]
         )
 
-        XCTAssertNil(payload.appError)
+        let appError = AppError.from(realtimePayload: payload)
+        XCTAssertEqual(appError.code, .realtime(.serverError))
+        XCTAssertEqual(appError.underlying?.description, "Failed to decode event")
     }
 }

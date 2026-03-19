@@ -99,7 +99,7 @@ final class ClientToolExecutionBrokerTests: XCTestCase {
                         response_id: event.response_id,
                         tool_call_id: UUID(),
                         tool_name: "wrong_tool",
-                        result_kind: .success,
+                        recoverable: false,
                         output: .string("2026-03-12 15:10"),
                         error: nil
                     )
@@ -133,22 +133,20 @@ final class ClientToolExecutionBrokerTests: XCTestCase {
         XCTAssertEqual(error.details?.entries["expected_tool_name"], CurrentDateTimeTool.name)
     }
 
-    func testHandleResultPreservesPayloadMessageWithoutAppErrorCode() async {
+    func testHandleResultTreatsFailureWithoutAppErrorCodeAsMalformedPayload() async {
         let relay = ClientToolExecutionBrokerRelay()
         let clientId = UUID()
         let broker = ClientToolExecutionBroker(
             sendRequest: { clientId, event in
                 guard let broker = await relay.broker() else { return }
-                await broker.handleResult(
+                await broker.handleError(
                     clientId: clientId,
-                    event: ToolExecuteResultEvent(
+                    event: ToolExecuteErrorEvent(
                         request_id: event.request_id,
                         conversation_id: event.conversation_id,
                         response_id: event.response_id,
                         tool_call_id: event.tool_call_id,
                         tool_name: event.tool_name,
-                        result_kind: .failure,
-                        output: nil,
                         error: RealtimeErrorPayload(
                             message: "Client tool failed meaningfully",
                             details: ["extra": "value"]
@@ -179,10 +177,10 @@ final class ClientToolExecutionBrokerTests: XCTestCase {
         guard case let .failure(error) = outcome else {
             return XCTFail("Expected failure outcome")
         }
-        XCTAssertEqual(error.code, .unknown)
+        XCTAssertEqual(error.code, .realtime(.invalidPayload))
         XCTAssertEqual(error.context, .realtimeWebSocket)
-        XCTAssertEqual(error.underlying?.description, "Client tool failed meaningfully")
-        XCTAssertEqual(error.details?.entries["extra"], "value")
+        XCTAssertNil(error.underlying)
+        XCTAssertEqual(error.details?.entries["tool_name"], CurrentDateTimeTool.name)
     }
 
     func testExecuteCancelsPendingRequestWhenWaitingTaskIsCancelled() async throws {
@@ -232,7 +230,7 @@ final class ClientToolExecutionBrokerTests: XCTestCase {
                 response_id: request.response_id,
                 tool_call_id: request.tool_call_id,
                 tool_name: request.tool_name,
-                result_kind: .success,
+                recoverable: false,
                 output: .string("late result"),
                 error: nil
             )
@@ -253,7 +251,7 @@ final class ClientToolExecutionBrokerTests: XCTestCase {
                         response_id: event.response_id,
                         tool_call_id: event.tool_call_id,
                         tool_name: event.tool_name,
-                        result_kind: .recoverable,
+                        recoverable: true,
                         output: .object([
                             "status": .string("error"),
                             "error": .object([

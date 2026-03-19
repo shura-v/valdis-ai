@@ -195,6 +195,7 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
         let errorEnvelope = try RealtimeEventEnvelope(
             ErrorEvent(
                 error: RealtimeErrorPayload(
+                    request_id: request.requestID.uuidString,
                     message: "This runtime is unavailable.",
                     details: [
                         "app_error_code": AppErrorCode.provider(.capabilityUnavailable).stableCode,
@@ -212,9 +213,163 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
             XCTFail("Expected failed result, got \(outcome)")
             return
         }
-        XCTAssertEqual(payload.error.appError?.code, .provider(.capabilityUnavailable))
+        XCTAssertEqual(
+            AppError.from(realtimePayload: payload.error).code,
+            AppErrorCode.provider(.capabilityUnavailable)
+        )
         XCTAssertEqual(payload.error.details["provider_error"], "capability_unavailable")
         XCTAssertEqual(payload.error.details["provider_reason"], "Missing API key")
+    }
+
+    func testTopLevelRealtimeErrorFailsOnlyMatchingResponseRequest() async throws {
+        let policy = SessionPolicy(eventBufferLimit: 8)
+        let transport = TestWebSocketTransport(policy: policy)
+        let snapshot = makeServerBackedSnapshot()
+        let capability = try ServerBackedLlmCapability(
+            snapshot: snapshot,
+            transport: transport,
+            conversationsClient: .testValue,
+            policy: policy
+        )
+
+        let firstRequest = LlmInferenceRequest(
+            conversationID: UUID(),
+            responseID: UUID(),
+            requestID: UUID(),
+            replyToMessageID: UUID(),
+            modelID: "gpt-test"
+        )
+        let secondRequest = LlmInferenceRequest(
+            conversationID: UUID(),
+            responseID: UUID(),
+            requestID: UUID(),
+            replyToMessageID: UUID(),
+            modelID: "gpt-test"
+        )
+
+        let firstEventsTask = Task {
+            try await capability.createResponseEvents(firstRequest)
+        }
+        let secondEventsTask = Task {
+            try await capability.createResponseEvents(secondRequest)
+        }
+        try await Task.sleep(nanoseconds: 10_000_000)
+
+        let failureEnvelope = try RealtimeEventEnvelope(
+            ErrorEvent(
+                error: RealtimeErrorPayload(
+                    request_id: firstRequest.requestID.uuidString,
+                    message: "Missing API key",
+                    details: [
+                        "app_error_code": AppErrorCode.provider(.capabilityUnavailable).stableCode
+                    ]
+                )
+            )
+        )
+        await transport.yield(.message(failureEnvelope))
+
+        let completionEnvelope = try RealtimeEventEnvelope(
+            ConversationResponseCompletedEvent(
+                conversationID: secondRequest.conversationID,
+                responseID: secondRequest.responseID,
+                updatedAt: Date()
+            )
+        )
+        let messageEnvelope = try RealtimeEventEnvelope(
+            ConversationItemAddedEvent(
+                conversationID: secondRequest.conversationID,
+                messageID: UUID(),
+                seq: 0,
+                role: .assistant,
+                text: "done",
+                createdAt: Date(),
+                updatedAt: Date()
+            )
+        )
+        await transport.yield(.message(messageEnvelope))
+        await transport.yield(.message(completionEnvelope))
+
+        let firstEvents = try await firstEventsTask.value
+        let secondEvents = try await secondEventsTask.value
+        let firstCollected = await LlmResponseResult.collect(from: firstEvents)
+        let secondCollected = await LlmResponseResult.collect(from: secondEvents)
+        let firstOutcome = try XCTUnwrap(firstCollected)
+        let secondOutcome = try XCTUnwrap(secondCollected)
+
+        guard case let .failed(firstPayload) = firstOutcome else {
+            XCTFail("Expected first response to fail, got \(firstOutcome)")
+            return
+        }
+        XCTAssertEqual(firstPayload.responseID, firstRequest.responseID)
+        XCTAssertEqual(
+            AppError.from(realtimePayload: firstPayload.error).code,
+            AppErrorCode.provider(.capabilityUnavailable)
+        )
+
+        guard case let .completed(message, completion) = secondOutcome else {
+            XCTFail("Expected second response to complete, got \(secondOutcome)")
+            return
+        }
+        XCTAssertEqual(message.conversationID, secondRequest.conversationID)
+        XCTAssertEqual(completion.responseID, secondRequest.responseID)
+    }
+
+    func testUnscopedTopLevelRealtimeErrorFailsAllPendingRequests() async throws {
+        let policy = SessionPolicy(eventBufferLimit: 8)
+        let transport = TestWebSocketTransport(policy: policy)
+        let snapshot = makeServerBackedSnapshot()
+        let capability = try ServerBackedLlmCapability(
+            snapshot: snapshot,
+            transport: transport,
+            conversationsClient: .testValue,
+            policy: policy
+        )
+
+        let responseRequest = LlmInferenceRequest(
+            conversationID: UUID(),
+            responseID: UUID(),
+            requestID: UUID(),
+            replyToMessageID: UUID(),
+            modelID: "gpt-test"
+        )
+        let modelRequest = LlmModelListRequest(requestID: UUID())
+
+        let responseEventsTask = Task {
+            try await capability.createResponseEvents(responseRequest)
+        }
+        let modelsTask = Task<[LlmModel], Error> {
+            try await capability.listModels(modelRequest)
+        }
+        try await Task.sleep(nanoseconds: 10_000_000)
+
+        let envelope = try RealtimeEventEnvelope(
+            ErrorEvent(
+                error: RealtimeErrorPayload(
+                    message: "Route failed before request correlation",
+                    details: [
+                        "app_error_code": AppErrorCode.realtime(.invalidPayload).stableCode
+                    ]
+                )
+            )
+        )
+        await transport.yield(.message(envelope))
+
+        let responseEvents = try await responseEventsTask.value
+        let collectedResponse = await LlmResponseResult.collect(from: responseEvents)
+        let responseOutcome = try XCTUnwrap(collectedResponse)
+        guard case let .failed(responseFailure) = responseOutcome else {
+            XCTFail("Expected response stream to fail, got \(responseOutcome)")
+            return
+        }
+        XCTAssertEqual(
+            AppError.from(realtimePayload: responseFailure.error).code,
+            AppErrorCode.realtime(.invalidPayload)
+        )
+
+        await XCTAssertThrowsErrorAsync(try await modelsTask.value) { error in
+            let appError = error as? AppError
+            XCTAssertEqual(appError?.code, .realtime(.invalidPayload))
+        }
     }
 
     func testCancelResponseSendsTransportCancellation() async throws {
@@ -300,7 +455,7 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
         XCTAssertEqual(payload.request_id, identifier.uuidString)
     }
 
-    func testListModelsCapturesWarning() async throws {
+    func testListModelsFailsWhenResponseContainsErrorPayload() async throws {
         let policy = SessionPolicy(eventBufferLimit: 4)
         let transport = TestWebSocketTransport(policy: policy)
         let snapshot = makeServerBackedSnapshot()
@@ -311,25 +466,26 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
             policy: policy
         )
 
-        let warning = "upstream provider offline"
+        let appError = AppError(code: .provider(.operationFailed))
         let identifier = UUID()
         let responseEnvelope = try RealtimeEventEnvelope(
             ProviderTagsResponseEvent(
                 requestID: identifier.uuidString,
                 models: [],
-                error: warning
+                error: appError.realtimePayload(requestID: identifier.uuidString)
             )
         )
 
-        async let list = capability.listModels(LlmModelListRequest(requestID: identifier))
+        let listTask = Task<[LlmModel], Error> {
+            try await capability.listModels(LlmModelListRequest(requestID: identifier))
+        }
         try await Task.sleep(nanoseconds: 10_000_000)
         await transport.yield(.message(responseEnvelope))
 
-        _ = try await list
-        let captured = await capability.modelListError(for: identifier)
-        XCTAssertEqual(captured, warning)
-        let cleared = await capability.modelListError(for: identifier)
-        XCTAssertNil(cleared)
+        await XCTAssertThrowsErrorAsync(try await listTask.value) { error in
+            let appError = error as? AppError
+            XCTAssertEqual(appError?.code, .provider(.operationFailed))
+        }
     }
 
     func testListModelsCancellationMapsToCancelledAppError() async throws {

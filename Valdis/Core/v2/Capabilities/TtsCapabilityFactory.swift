@@ -10,8 +10,12 @@ struct TtsCapabilityFactory: Sendable {
 
 extension TtsCapabilityFactory {
     static let unsupported = Self { snapshot in
-        throw ProviderError.capabilityUnavailable(
-            "No TTS capability registered for kind \(snapshot.kind.rawValue)"
+        throw AppError(
+            code: .tts(.capabilityUnavailable),
+            details: AppErrorDetails([
+                "provider_error": "tts_capability_unavailable",
+                "provider_kind": snapshot.kind.rawValue
+            ])
         )
     }
 
@@ -21,8 +25,13 @@ extension TtsCapabilityFactory {
     ) -> Self {
         Self { snapshot in
             guard snapshot.kind == .apple else {
-                throw ProviderError.capabilityUnavailable(
-                    "Apple TTS capability requires kind .apple"
+                throw AppError(
+                    code: .tts(.misconfigured),
+                    details: AppErrorDetails([
+                        "provider_error": "unsupported_tts_kind",
+                        "provider_kind": snapshot.kind.rawValue,
+                        "expected_kind": ProviderKind.apple.rawValue
+                    ])
                 )
             }
 
@@ -48,8 +57,13 @@ extension TtsCapabilityFactory {
             case (.apple, .onDevice):
                 return try await apple.make(snapshot)
             default:
-                throw ProviderError.capabilityUnavailable(
-                    "No TTS capability registered for kind \(snapshot.kind.rawValue)"
+                throw AppError(
+                    code: .tts(.capabilityUnavailable),
+                    details: AppErrorDetails([
+                        "provider_error": "tts_capability_unavailable",
+                        "provider_kind": snapshot.kind.rawValue,
+                        "connection_type": snapshot.connectionType.rawValue
+                    ])
                 )
             }
         }

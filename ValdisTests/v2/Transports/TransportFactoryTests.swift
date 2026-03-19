@@ -71,8 +71,11 @@ final class TransportFactoryTests: XCTestCase {
             let snapshot = Self.makeSnapshot(kind: .serverBacked)
             _ = try factory.makeTransport(snapshot: snapshot, connectionType: .serverBacked)
             XCTFail("Expected error")
-        } catch let error as ProviderError {
-            XCTAssertEqual(error, .unsupportedCombination(.remote, .serverBacked))
+        } catch let error as AppError {
+            XCTAssertEqual(error.code, .provider(.misconfigured))
+            XCTAssertEqual(error.details?.entries["provider_error"], "unsupported_combination")
+            XCTAssertEqual(error.details?.entries["storage_kind"], StorageKind.remote.rawValue)
+            XCTAssertEqual(error.details?.entries["connection_type"], ConnectionType.serverBacked.rawValue)
         } catch {
             XCTFail("Unexpected error: \(error)")
         }
@@ -167,7 +170,13 @@ private final class TestRestConnection: RestConnection {
 
     func send(_ command: TransportCommand) async throws {
         guard case let .rest(restCommand) = command.payload else {
-            throw TransportError.invalidCommandContext(expected: "rest")
+            throw AppError(
+                code: .realtime(.protocolMismatch),
+                details: AppErrorDetails([
+                    "transport_error": "invalid_command_context",
+                    "expected_command_context": "rest"
+                ])
+            )
         }
         if let event = try await execute(restCommand) {
             eventContinuation.yield(event)
@@ -224,7 +233,13 @@ private final class TestLocalExecutor: LocalExecutor {
 
     func send(_ command: TransportCommand) async throws {
         guard case let .realtime(envelope) = command.payload else {
-            throw TransportError.invalidCommandContext(expected: "realtime")
+            throw AppError(
+                code: .realtime(.protocolMismatch),
+                details: AppErrorDetails([
+                    "transport_error": "invalid_command_context",
+                    "expected_command_context": "realtime"
+                ])
+            )
         }
         eventContinuation.yield(.message(envelope))
     }

@@ -37,7 +37,7 @@ extension OpenAICompatibleLlmCapability {
         let base = lmStudioBaseURL(from: snapshot.baseURL.nonEmpty ?? "")
         let full = appendLMStudioPath("/api/v1/models", to: base)
         guard let url = URL(string: full) else {
-            throw AppError.llmOperationFailed("Invalid base URL")
+            throw AppError(code: .provider(.invalidBaseURL))
         }
         return url
     }
@@ -72,10 +72,10 @@ extension OpenAICompatibleLlmCapability {
 
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse else {
-            throw AppError.llmOperationFailed("Invalid response")
+            throw AppError(code: .provider(.invalidResponse))
         }
         guard (200..<300).contains(http.statusCode) else {
-            throw AppError.llmOperationFailed(httpErrorMessage(statusCode: http.statusCode, data: data))
+            throw AppError.fromStatusCode(http.statusCode)
         }
 
         let decoder = JSONDecoder()
@@ -85,7 +85,7 @@ extension OpenAICompatibleLlmCapability {
         let llmEntries = decoded.all.filter { $0.type?.lowercased() == "llm" }
         let ids = llmEntries.compactMap { $0.id ?? $0.model ?? $0.key }
         guard ids.isEmpty == false else {
-            throw AppError.llmOperationFailed("Empty model list")
+            throw AppError(code: .provider(.emptyModelList))
         }
 
         let displayNames = Dictionary(
@@ -126,6 +126,7 @@ extension OpenAICompatibleLlmCapability {
         }
         return request
     }
+
 }
 
 struct OpenAICompatibleLMStudioMiddleware: OpenAIMiddleware {

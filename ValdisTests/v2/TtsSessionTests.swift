@@ -70,6 +70,36 @@ final class TtsSessionTests: XCTestCase {
         XCTAssertEqual(startReqs, [synthesis])
         XCTAssertEqual(cancelReqs, [cancellation])
     }
+
+    func testTeardownEmitsTypedTtsSessionUnavailableError() async throws {
+        let capability = TestTtsCapability()
+        let snapshot = ProviderSnapshot(
+            id: UUID(),
+            capability: .tts,
+            kind: .apple,
+            label: "Apple TTS",
+            baseURL: ""
+        )
+        let session = TtsSession(
+            snapshot: snapshot,
+            capability: capability,
+            policy: SessionPolicy(eventBufferLimit: 4)
+        )
+
+        let events = await session.events()
+        var iterator = events.makeAsyncIterator()
+
+        await session.teardown(reason: .networkLost)
+
+        guard case let .error(payload)? = await iterator.next() else {
+            XCTFail("Expected teardown error payload")
+            return
+        }
+        XCTAssertEqual(
+            payload.details["app_error_code"],
+            AppErrorCode.session(.unavailable(.tts)).stableCode
+        )
+    }
 }
 
 private final class TestTtsCapability: TtsCapability {

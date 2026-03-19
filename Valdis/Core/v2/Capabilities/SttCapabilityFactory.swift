@@ -10,9 +10,11 @@ struct SttCapabilityFactory: Sendable {
 
 extension SttCapabilityFactory {
     static let unsupported = Self { snapshot in
-        throw CapabilityError(
-            code: .capabilityUnavailable,
-            message: "No STT capability registered for kind \(snapshot.kind.rawValue)"
+        throw AppError(
+            code: .stt(.capabilityUnavailable),
+            details: AppErrorDetails([
+                "provider_kind": snapshot.kind.rawValue
+            ])
         )
     }
 
@@ -23,9 +25,12 @@ extension SttCapabilityFactory {
     ) -> Self {
         Self { snapshot in
             guard snapshot.kind == .whisper else {
-                throw CapabilityError(
-                    code: .capabilityUnavailable,
-                    message: "Whisper capability requires kind .whisper"
+                throw AppError(
+                    code: .stt(.capabilityUnavailable),
+                    details: AppErrorDetails([
+                        "provider_kind": snapshot.kind.rawValue,
+                        "expected_provider_kind": ProviderKind.whisper.rawValue
+                    ])
                 )
             }
 
@@ -54,9 +59,12 @@ extension SttCapabilityFactory {
             case (.whisper, .onDevice):
                 return try await whisper.make(snapshot)
             default:
-                throw CapabilityError(
-                    code: .capabilityUnavailable,
-                    message: "No STT capability registered for kind \(snapshot.kind.rawValue)"
+                throw AppError(
+                    code: .stt(.capabilityUnavailable),
+                    details: AppErrorDetails([
+                        "provider_kind": snapshot.kind.rawValue,
+                        "connection_type": snapshot.connectionType.rawValue
+                    ])
                 )
             }
         }

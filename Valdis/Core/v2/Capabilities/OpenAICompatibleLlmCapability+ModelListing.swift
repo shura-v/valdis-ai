@@ -5,7 +5,7 @@ import OpenAI
 extension OpenAICompatibleLlmCapability {
     func listModels(for kind: String) async throws -> [LlmModel] {
         guard snapshot.isVisibleInCapabilitySetup else {
-            throw AppError.llmCapabilityUnavailable("This provider isn't available in this app.")
+            throw AppError(code: .provider(.unsupportedOnIOS))
         }
         if kind == "lmstudio" {
             return try await performLMStudioListModels()
@@ -125,7 +125,12 @@ extension OpenAICompatibleLlmCapability {
 
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse else {
-            throw AppError.llmOperationFailed("Invalid response")
+            throw AppError(
+                code: .provider(.invalidResponse),
+                details: AppErrorDetails([
+                    "provider_error": "models_invalid_response"
+                ])
+            )
         }
 
         guard (200..<300).contains(http.statusCode) else {
@@ -136,7 +141,14 @@ extension OpenAICompatibleLlmCapability {
                     "body": .string(data.safeString)
                 ])
             )
-            throw AppError.llmOperationFailed(httpErrorMessage(statusCode: http.statusCode, data: data))
+            throw AppError(
+                code: AppError.fromStatusCode(http.statusCode).code,
+                details: AppErrorDetails([
+                    "provider_error": "models_http_error",
+                    "provider_reason": httpErrorMessage(statusCode: http.statusCode, data: data),
+                    "status_code": String(http.statusCode)
+                ])
+            )
         }
 
         do {
@@ -151,7 +163,12 @@ extension OpenAICompatibleLlmCapability {
                         "body": .string(data.safeString)
                     ])
                 )
-                throw AppError.llmOperationFailed("Empty model list")
+                throw AppError(
+                    code: .provider(.emptyModelList),
+                    details: AppErrorDetails([
+                        "provider_error": "empty_model_list"
+                    ])
+                )
             }
             let prioritized = prioritizeModels(ids.sorted())
             let displayNames = Dictionary(
@@ -173,6 +190,9 @@ extension OpenAICompatibleLlmCapability {
             )
             return models
         } catch {
+            if let appError = error as? AppError {
+                throw appError
+            }
             logger.error(
                 "grok_models_decode_failed",
                 metadata: LogMetadataContext(snapshot: snapshot).metadata([
@@ -180,7 +200,13 @@ extension OpenAICompatibleLlmCapability {
                     "body": .string(data.safeString)
                 ])
             )
-            throw error
+            throw AppError(
+                code: .provider(.invalidResponse),
+                details: AppErrorDetails([
+                    "provider_error": "models_decode_failed",
+                    "provider_reason": String(describing: error)
+                ])
+            )
         }
     }
 
@@ -195,7 +221,13 @@ extension OpenAICompatibleLlmCapability {
             trimmed.removeLast()
         }
         guard let url = URL(string: "\(trimmed)/models") else {
-            throw AppError.llmOperationFailed("Invalid base URL")
+            throw AppError(
+                code: .provider(.invalidBaseURL),
+                details: AppErrorDetails([
+                    "provider_error": "invalid_base_url",
+                    "provider_base_url": trimmed
+                ])
+            )
         }
         return url
     }
@@ -213,15 +245,38 @@ extension OpenAICompatibleLlmCapability {
 
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse else {
-            throw AppError.llmOperationFailed("Invalid response")
+            throw AppError(
+                code: .provider(.invalidResponse),
+                details: AppErrorDetails([
+                    "provider_error": "models_invalid_response"
+                ])
+            )
         }
         guard (200..<300).contains(http.statusCode) else {
-            throw AppError.llmOperationFailed(httpErrorMessage(statusCode: http.statusCode, data: data))
+            throw AppError(
+                code: AppError.fromStatusCode(http.statusCode).code,
+                details: AppErrorDetails([
+                    "provider_error": "models_http_error",
+                    "provider_reason": httpErrorMessage(statusCode: http.statusCode, data: data),
+                    "status_code": String(http.statusCode)
+                ])
+            )
         }
 
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
-        let decoded = try decoder.decode(OpenAIModelListResponse.self, from: data)
+        let decoded: OpenAIModelListResponse
+        do {
+            decoded = try decoder.decode(OpenAIModelListResponse.self, from: data)
+        } catch {
+            throw AppError(
+                code: .provider(.invalidResponse),
+                details: AppErrorDetails([
+                    "provider_error": "models_decode_failed",
+                    "provider_reason": String(describing: error)
+                ])
+            )
+        }
         return decoded.all
     }
 

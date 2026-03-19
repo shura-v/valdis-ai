@@ -59,10 +59,11 @@ final class ModelProvisioningRouterTests: XCTestCase {
                 connectionType: .serverBacked
             )
         ) { error in
-            XCTAssertEqual(
-                error as? ProviderError,
-                .unsupportedCombination(.bundled, .serverBacked)
-            )
+            let appError = error as? AppError
+            XCTAssertEqual(appError?.code, .provider(.misconfigured))
+            XCTAssertEqual(appError?.details?.entries["provider_error"], "unsupported_combination")
+            XCTAssertEqual(appError?.details?.entries["storage_kind"], StorageKind.bundled.rawValue)
+            XCTAssertEqual(appError?.details?.entries["connection_type"], ConnectionType.serverBacked.rawValue)
         }
 
         XCTAssertEqual(logged.get()?.0, .bundled)

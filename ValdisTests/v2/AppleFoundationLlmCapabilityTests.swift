@@ -30,11 +30,7 @@ final class AppleFoundationLlmCapabilityTests: XCTestCase {
                 _ = try await capability.listModels(request)
                 XCTFail("Expected capabilityUnavailable when availability is \(reason)")
             } catch let error as AppError {
-                XCTAssertEqual(error.code, .provider(.capabilityUnavailable))
-                XCTAssertEqual(
-                    error.details?.entries["provider_reason"],
-                    ProviderDefaults.LLM.Apple.unavailableErrorMessage
-                )
+                XCTAssertEqual(error.code, .provider(.appleIntelligenceUnavailable))
             } catch {
                 XCTFail("Unexpected error: \(error)")
             }

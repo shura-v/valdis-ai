@@ -189,7 +189,7 @@ final class LlmSessionTests: XCTestCase {
             observeStream: { _, _ in AsyncStream { $0.finish() } },
             observeHistory: { _ in AsyncStream { $0.finish() } },
             withLlmSession: { _ in
-                throw CapabilitySessionRegistryError.capabilityNotConfigured(.llm)
+                throw AppError.llmProviderUnavailable(capability: .llm)
             },
             withSttSession: { _ in },
             withTtsSession: { _ in },
@@ -208,10 +208,7 @@ final class LlmSessionTests: XCTestCase {
         await XCTAssertThrowsErrorAsync(
             try await commands.delete(conversationID)
         ) { error in
-            XCTAssertEqual(
-                error as? CapabilitySessionRegistryError,
-                .capabilityNotConfigured(.llm)
-            )
+            XCTAssertEqual((error as? AppError)?.code, .provider(.unavailable))
         }
 
         let conversationSnapshot = try await storage.conversations.snapshot(conversationID)
@@ -300,9 +297,10 @@ private struct NoopEventEmitter: RealtimeEventEmitting {
     func sendConversationDeleted(conversationId: UUID) async {}
     func broadcastToAllConnections(_ event: any RealtimeEvent) async {}
     func sendError(
-        msg: String,
+        appError: AppError,
         ws: WebSocket?,
         conversationId: UUID?,
-        details: [String: String]
+        requestId: String?,
+        fallbackDetails: [String: String]
     ) async {}
 }

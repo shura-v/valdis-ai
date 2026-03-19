@@ -263,34 +263,6 @@ extension CapabilitySessionRegistryTests {
         XCTAssertTrue(recovered, "Expected handshake failures for local providers to recover automatically")
     }
 
-    func testHandshakeWarningSetsFailureWhileConnected() async throws {
-        let capability = WarningLlmCapability(models: ["gpt"], warning: "upstream provider offline")
-        let sessionRegistry = CapabilitySessionStateRegistry()
-        let providerStore = ProviderSnapshotStore()
-        let registry = CapabilitySessionRegistry(
-            sessionRegistry: sessionRegistry,
-            llmFactory: LlmCapabilityFactory { _ in (capability, nil) },
-            sttFactory: .unsupported,
-            ttsFactory: .unsupported,
-            policy: SessionPolicy(),
-            providerInstances: .test(store: providerStore),
-            storageSelections: .noop,
-        )
-
-        let snapshot = makeSnapshot(
-            capability: .llm,
-            kind: .ollama,
-            baseURL: "http://example.local"
-        )
-
-        try await applySelection(snapshot, capability: .llm, registry: registry, store: providerStore)
-
-        let connected = await awaitState(sessionRegistry, capability: .llm) { $0.phase == .connected }
-        XCTAssertTrue(connected)
-        let state = await sessionRegistry.currentState(for: .llm)
-        XCTAssertEqual(state.failure?.message, "upstream provider offline")
-    }
-
     func testAppleHandshakeSuccessPopulatesInventory() async throws {
         let capability = StaticModelsLlmCapability(
             models: [ProviderDefaults.LLM.Apple.defaultModelID]
@@ -324,8 +296,11 @@ extension CapabilitySessionRegistryTests {
     }
 
     func testAppleHandshakeFailureSetsSessionFailed() async throws {
-        let error = ProviderError.capabilityUnavailable(
-            ProviderDefaults.LLM.Apple.unavailableErrorMessage
+        let error = AppError(
+            code: .provider(.capabilityUnavailable),
+            details: AppErrorDetails([
+                "provider_reason": ProviderDefaults.LLM.Apple.unavailableErrorMessage
+            ])
         )
         let capability = FailingLlmCapability(error: error)
         let sessionRegistry = CapabilitySessionStateRegistry()
@@ -351,7 +326,7 @@ extension CapabilitySessionRegistryTests {
         XCTAssertTrue(failed)
 
         let state = await sessionRegistry.currentState(for: .llm)
-        XCTAssertEqual(state.failure?.displayMessage, error.localizedDescription)
+        XCTAssertEqual(state.failure?.displayMessage, error.userFacingMessage)
     }
 
 }

@@ -30,18 +30,20 @@ extension RealtimeRoutes {
     }
 
     internal func emitError(
-        _ message: String,
+        _ appError: AppError,
         ws: WebSocket?,
         clientId: UUID?,
         conversationId: UUID? = nil,
-        details: [String: String]
+        requestId: String? = nil,
+        fallbackDetails: [String: String] = [:]
     ) async {
         if let ws {
             await eventEmitter.sendError(
-                msg: message,
+                appError: appError,
                 ws: ws,
                 conversationId: conversationId,
-                details: details
+                requestId: requestId,
+                fallbackDetails: fallbackDetails
             )
             return
         }
@@ -50,34 +52,37 @@ extension RealtimeRoutes {
            let socket = await socketStore.socket(for: clientId)
         {
             await eventEmitter.sendError(
-                msg: message,
+                appError: appError,
                 ws: socket,
                 conversationId: conversationId,
-                details: details
+                requestId: requestId,
+                fallbackDetails: fallbackDetails
             )
             return
         }
 
         await eventEmitter.sendError(
-            msg: message,
+            appError: appError,
             ws: nil,
             conversationId: conversationId,
-            details: details
+            requestId: requestId,
+            fallbackDetails: fallbackDetails
         )
     }
 
     internal func handleUnsupportedInboundEvent(
         eventType: RealtimeEventType,
         ws: WebSocket?,
-        clientId: UUID?
+        clientId: UUID?,
+        requestId: String? = nil
     ) async {
         let appError = AppError(code: .realtime(.unsupportedEvent))
-        let message = appError.userFacingMessage
         await emitError(
-            message,
+            appError,
             ws: ws,
             clientId: clientId,
-            details: [
+            requestId: requestId,
+            fallbackDetails: [
                 "app_error_code": appError.code.stableCode,
                 "event_type": eventType.rawValue
             ]
@@ -87,14 +92,16 @@ extension RealtimeRoutes {
     internal func handleUnknownInboundEventType(
         _ rawType: String,
         ws: WebSocket?,
-        clientId: UUID?
+        clientId: UUID?,
+        requestId: String? = nil
     ) async {
         let appError = AppError(code: .realtime(.unsupportedEvent))
         await emitError(
-            appError.userFacingMessage,
+            appError,
             ws: ws,
             clientId: clientId,
-            details: [
+            requestId: requestId,
+            fallbackDetails: [
                 "app_error_code": appError.code.stableCode,
                 "event_type": rawType
             ]
@@ -111,6 +118,37 @@ extension RealtimeRoutes {
         }
 
         return typeRaw
+    }
+
+    internal func requestIDString(from data: Data) -> String? {
+        guard
+            let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+            let payload = object["payload"] as? [String: Any],
+            let requestID = payload["request_id"]
+        else {
+            return nil
+        }
+
+        if let string = requestID as? String {
+            let normalized = string.trimmingCharacters(in: .whitespacesAndNewlines)
+            return normalized.isEmpty ? nil : normalized
+        }
+        return nil
+    }
+
+    internal func requestIDString(from event: any RealtimeEvent) -> String? {
+        let mirror = Mirror(reflecting: event)
+        for child in mirror.children {
+            guard child.label == "request_id" else { continue }
+            if let value = child.value as? UUID {
+                return value.uuidString
+            }
+            if let value = child.value as? String {
+                let normalized = value.trimmingCharacters(in: .whitespacesAndNewlines)
+                return normalized.isEmpty ? nil : normalized
+            }
+        }
+        return nil
     }
 
     internal func payloadSizeBytes<E: RealtimeEvent>(_ event: E) -> Int? {
