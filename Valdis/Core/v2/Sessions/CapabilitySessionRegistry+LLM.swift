@@ -142,7 +142,6 @@ extension CapabilitySessionRegistry {
         do {
             resolvedAuth = try provider.authCredentials.resolved(using: keychain)
         } catch {
-            let mappedError = AppError.from(error)
             return .failure(
                 SessionFailure(
                     reason: nil,
@@ -150,9 +149,10 @@ extension CapabilitySessionRegistry {
                     occurredAt: .now,
                     appError: AppError(
                         code: .provider(.credentialUnavailable),
-                        context: mappedError.context,
-                        details: mappedError.details,
-                        underlying: mappedError.underlying
+                        details: AppErrorDetails([
+                            "provider_error": "credential_unavailable",
+                            "provider_kind": provider.kind.rawValue
+                        ])
                     )
                 )
             )
@@ -174,7 +174,6 @@ extension CapabilitySessionRegistry {
                 metadata: ["providerID": .string(snapshot.id.uuidString)]
             )
             let models = try await session.listModels(LlmModelListRequest(requestID: requestID))
-            let warning = await session.modelListError(for: requestID)
             logger.info(
                 "LLM handshake models received",
                 metadata: [
@@ -214,16 +213,6 @@ extension CapabilitySessionRegistry {
                 state.inventory = inventory
             }
             await markConnectionReady(capability: .llm)
-            if let warning {
-                await sessionStateRegistry.updateState(for: .llm) { state in
-                    state.failure = SessionFailure(
-                        reason: nil,
-                        message: warning,
-                        occurredAt: .now,
-                        appError: nil
-                    )
-                }
-            }
         } catch {
             await handleLlmHandshakeFailure(
                 session: session,
@@ -277,7 +266,8 @@ extension CapabilitySessionRegistry {
         await emitSyntheticDisconnection(
             capability: .llm,
             reason: error.localizedDescription,
-            willRetry: true
+            willRetry: true,
+            appError: AppError.from(error)
         )
 
         guard snapshot.connectionType != .serverBacked else { return }
@@ -354,9 +344,10 @@ extension CapabilitySessionRegistry {
             )
             return
         }
+        let appError = transportBoundaryAppError(for: error, snapshot: snapshot)
         await emitSyntheticFailure(
             capability: .llm,
-            message: error.localizedDescription
+            appError: appError
         )
 
         logger.error("Failed to start LLM session", metadata: [
@@ -364,7 +355,12 @@ extension CapabilitySessionRegistry {
         ])
 
         if snapshot.connectionType == .serverBacked {
-            await teardownLlmConnection(reason: .networkLost, transitioningToNewProvider: true)
+            await teardownLlmConnection(
+                reason: .networkLost,
+                transitioningToNewProvider: true,
+                failureMessage: rawErrorMessage(from: error),
+                failureAppError: appError
+            )
             let delay = policy.reconnectDelay
             if delay > .zero {
                 try? await Task.sleep(for: delay)
@@ -397,16 +393,22 @@ extension CapabilitySessionRegistry {
             )
             return
         }
+        let appError = transportBoundaryAppError(for: error, snapshot: snapshot)
         await emitSyntheticFailure(
             capability: .llm,
-            message: error.localizedDescription
+            appError: appError
         )
         logger.error("Failed to establish LLM session handshake", metadata: [
             "providerID": .string(snapshot.id.uuidString)
         ])
 
         if snapshot.connectionType == .serverBacked {
-            await teardownLlmConnection(reason: .networkLost, transitioningToNewProvider: true)
+            await teardownLlmConnection(
+                reason: .networkLost,
+                transitioningToNewProvider: true,
+                failureMessage: rawErrorMessage(from: error),
+                failureAppError: appError
+            )
             let delay = policy.reconnectDelay
             if delay > .zero {
                 try? await Task.sleep(for: delay)
@@ -418,13 +420,14 @@ extension CapabilitySessionRegistry {
         stopTransportObserver(for: .llm)
         llmConnection = nil
         await session.teardown()
+        let rawMessage = rawErrorMessage(from: error)
         await sessionStateRegistry.updateState(for: .llm) { state in
             state.phase = .failed
             state.failure = SessionFailure(
                 reason: .networkLost,
-                message: error.localizedDescription,
+                message: rawMessage,
                 occurredAt: .now,
-                appError: nil
+                appError: appError
             )
         }
         await schedulePeriodicProbe(for: .llm, immediate: false)
@@ -432,7 +435,9 @@ extension CapabilitySessionRegistry {
 
     func teardownLlmConnection(
         reason: SessionDisconnectReason,
-        transitioningToNewProvider: Bool = false
+        transitioningToNewProvider: Bool = false,
+        failureMessage: String? = nil,
+        failureAppError: AppError? = nil
     ) async {
         guard let entry = llmConnection else { return }
         stopTransportObserver(for: .llm)
@@ -447,9 +452,9 @@ extension CapabilitySessionRegistry {
             state.phase = .disconnecting
             state.failure = SessionFailure(
                 reason: reason,
-                message: nil,
+                message: failureMessage,
                 occurredAt: .now,
-                appError: nil
+                appError: failureAppError
             )
         }
         emitEvent(.willDisconnect(

@@ -17,8 +17,7 @@ extension ChatConversationFeature {
                 )
             } else {
                 guard Task.isCancelled == false else { return }
-                let payload = RealtimeErrorPayload(message: "Missing provider snapshot")
-                await send(.sessionEvent(.error(payload)))
+                await send(._localOperationFailed(AppError.llmProviderUnavailable(capability: .llm)))
             }
         }
     }
@@ -48,7 +47,7 @@ extension ChatConversationFeature {
                 try await capabilitySessions.withLlmSession { session, state in
                     if let providerID = state.provider?.id,
                        providerID != provider.id {
-                        throw ProviderError.operationFailed("Mismatched provider for lease")
+                        throw AppError(code: .provider(.sessionProviderMismatch))
                     }
 
                     if startupOperations.isEmpty == false {
@@ -85,8 +84,7 @@ extension ChatConversationFeature {
                         )
                     )
                 } else {
-                    let payload = RealtimeErrorPayload(message: message)
-                    await send(.sessionEvent(.error(payload)))
+                    await send(._localOperationFailed(AppError.from(error)))
                 }
                 return
             }

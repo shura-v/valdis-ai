@@ -168,72 +168,7 @@ actor ClientToolExecutionBroker {
     }
 
     func handleResult(clientId: UUID, event: ToolExecuteResultEvent) {
-        guard let pending = pendingByRequestID[event.request_id] else {
-            logger.warning(
-                "Ignoring unexpected tool execution result",
-                metadata: [
-                    "clientId": .string(clientId.uuidString),
-                    "requestId": .string(event.request_id.uuidString),
-                    "toolCallId": .string(event.tool_call_id.uuidString),
-                    "toolName": .string(event.tool_name)
-                ]
-            )
-            return
-        }
-
-        guard pending.clientId == clientId else {
-            finishPending(
-                requestID: event.request_id,
-                with: .outcome(
-                    .failure(
-                    AppError(
-                        code: .realtime(.socketNotConnected),
-                        context: .realtimeWebSocket,
-                        details: AppErrorDetails([
-                            "expected_client_id": pending.clientId.uuidString,
-                            "actual_client_id": clientId.uuidString,
-                            "request_id": event.request_id.uuidString
-                        ]),
-                        underlying: nil
-                    )
-                    )
-                )
-            )
-            return
-        }
-
-        guard pending.expectedToolCallID == event.tool_call_id,
-              pending.expectedToolName == event.tool_name else {
-            finishPending(
-                requestID: event.request_id,
-                with: .outcome(
-                    .failure(
-                    AppError(
-                        code: .realtime(.protocolMismatch),
-                        context: .realtimeWebSocket,
-                        details: AppErrorDetails([
-                            "request_id": event.request_id.uuidString,
-                            "expected_tool_call_id": pending.expectedToolCallID.uuidString,
-                            "actual_tool_call_id": event.tool_call_id.uuidString,
-                            "expected_tool_name": pending.expectedToolName,
-                            "actual_tool_name": event.tool_name
-                        ]),
-                        underlying: nil
-                    )
-                    )
-                )
-            )
-            logger.warning(
-                "Rejecting mismatched tool execution result",
-                metadata: [
-                    "clientId": .string(clientId.uuidString),
-                    "requestId": .string(event.request_id.uuidString),
-                    "expectedToolCallId": .string(pending.expectedToolCallID.uuidString),
-                    "actualToolCallId": .string(event.tool_call_id.uuidString),
-                    "expectedToolName": .string(pending.expectedToolName),
-                    "actualToolName": .string(event.tool_name)
-                ]
-            )
+        guard let pending = pending(for: clientId, requestID: event.request_id, toolCallID: event.tool_call_id, toolName: event.tool_name, allowFinishOnMismatch: true) else {
             return
         }
 
@@ -244,6 +179,112 @@ actor ClientToolExecutionBroker {
         )
 
         finishPending(requestID: event.request_id, with: .outcome(outcome))
+    }
+
+    func handleError(clientId: UUID, event: ToolExecuteErrorEvent) {
+        guard pending(for: clientId, requestID: event.request_id, toolCallID: event.tool_call_id, toolName: event.tool_name, allowFinishOnMismatch: true) != nil else {
+            return
+        }
+
+        guard let appError = typedToolEventError(
+            from: event.error
+        ) else {
+            finishPending(
+                requestID: event.request_id,
+                with: .outcome(
+                    malformedOutcome(
+                        requestID: event.request_id,
+                        toolCallID: event.tool_call_id,
+                        toolName: event.tool_name
+                    )
+                )
+            )
+            return
+        }
+
+        finishPending(requestID: event.request_id, with: .outcome(.failure(appError)))
+    }
+
+    private func pending(
+        for clientId: UUID,
+        requestID: UUID,
+        toolCallID: UUID,
+        toolName: String,
+        allowFinishOnMismatch: Bool
+    ) -> PendingExecution? {
+        guard let pending = pendingByRequestID[requestID] else {
+            logger.warning(
+                "Ignoring unexpected tool execution result",
+                metadata: [
+                    "clientId": .string(clientId.uuidString),
+                    "requestId": .string(requestID.uuidString),
+                    "toolCallId": .string(toolCallID.uuidString),
+                    "toolName": .string(toolName)
+                ]
+            )
+            return nil
+        }
+
+        guard pending.clientId == clientId else {
+            if allowFinishOnMismatch {
+                finishPending(
+                    requestID: requestID,
+                    with: .outcome(
+                        .failure(
+                            AppError(
+                                code: .realtime(.socketNotConnected),
+                                context: .realtimeWebSocket,
+                                details: AppErrorDetails([
+                                    "expected_client_id": pending.clientId.uuidString,
+                                    "actual_client_id": clientId.uuidString,
+                                    "request_id": requestID.uuidString
+                                ]),
+                                underlying: nil
+                            )
+                        )
+                    )
+                )
+            }
+            return nil
+        }
+
+        guard pending.expectedToolCallID == toolCallID,
+              pending.expectedToolName == toolName else {
+            if allowFinishOnMismatch {
+                finishPending(
+                    requestID: requestID,
+                    with: .outcome(
+                        .failure(
+                            AppError(
+                                code: .realtime(.protocolMismatch),
+                                context: .realtimeWebSocket,
+                                details: AppErrorDetails([
+                                    "request_id": requestID.uuidString,
+                                    "expected_tool_call_id": pending.expectedToolCallID.uuidString,
+                                    "actual_tool_call_id": toolCallID.uuidString,
+                                    "expected_tool_name": pending.expectedToolName,
+                                    "actual_tool_name": toolName
+                                ]),
+                                underlying: nil
+                            )
+                        )
+                    )
+                )
+            }
+            logger.warning(
+                "Rejecting mismatched tool execution result",
+                metadata: [
+                    "clientId": .string(clientId.uuidString),
+                    "requestId": .string(requestID.uuidString),
+                    "expectedToolCallId": .string(pending.expectedToolCallID.uuidString),
+                    "actualToolCallId": .string(toolCallID.uuidString),
+                    "expectedToolName": .string(pending.expectedToolName),
+                    "actualToolName": .string(toolName)
+                ]
+            )
+            return nil
+        }
+        return pending
     }
 
     func cancelPending(for clientId: UUID) {
@@ -378,19 +419,12 @@ actor ClientToolExecutionBroker {
             )
         }
 
-        switch event.result_kind {
-        case .success:
-            guard let result else {
-                return malformedOutcome(
-                    requestID: event.request_id,
-                    toolCallID: expectedToolCallID,
-                    toolName: expectedToolName
-                )
-            }
+        switch (event.recoverable, result, event.error) {
+        case (false, .some(let result), nil):
             return .success(result)
 
-        case .recoverable:
-            guard let result, let payload = event.error else {
+        case (true, .some(let result), .some(let payload)):
+            guard let appError = typedToolEventError(from: payload) else {
                 return malformedOutcome(
                     requestID: event.request_id,
                     toolCallID: expectedToolCallID,
@@ -399,18 +433,15 @@ actor ClientToolExecutionBroker {
             }
             return .recoverable(
                 result: result,
-                appError: appError(from: payload)
+                appError: appError
             )
 
-        case .failure:
-            guard let payload = event.error else {
-                return malformedOutcome(
-                    requestID: event.request_id,
-                    toolCallID: expectedToolCallID,
-                    toolName: expectedToolName
-                )
-            }
-            return .failure(appError(from: payload))
+        default:
+            return malformedOutcome(
+                requestID: event.request_id,
+                toolCallID: expectedToolCallID,
+                toolName: expectedToolName
+            )
         }
     }
 
@@ -419,32 +450,42 @@ actor ClientToolExecutionBroker {
         toolCallID: UUID,
         toolName: String
     ) -> ToolExecutionOutcome {
-        .failure(
-            AppError(
-                code: .inference(.streamEndedEarly),
-                context: .realtimeWebSocket,
-                details: AppErrorDetails([
-                    "request_id": requestID.uuidString,
-                    "tool_call_id": toolCallID.uuidString,
-                    "tool_name": toolName
-                ]),
-                underlying: nil
-            )
+        .failure(malformedToolEventError(
+            requestID: requestID,
+            toolCallID: toolCallID,
+            toolName: toolName
+        ))
+    }
+
+    private func malformedToolEventError(
+        requestID: UUID,
+        toolCallID: UUID,
+        toolName: String
+    ) -> AppError {
+        AppError(
+            code: .realtime(.invalidPayload),
+            context: .realtimeWebSocket,
+            details: AppErrorDetails([
+                "request_id": requestID.uuidString,
+                "tool_call_id": toolCallID.uuidString,
+                "tool_name": toolName
+            ]),
+            underlying: nil
         )
     }
 
     private func appError(from payload: RealtimeErrorPayload) -> AppError {
-        return payload.appError
-            ?? AppError(
-                code: .unknown,
-                context: .realtimeWebSocket,
-                details: AppErrorDetails(payload.details),
-                underlying: AppErrorUnderlying(
-                    domain: "RealtimeToolExecution",
-                    code: 0,
-                    description: payload.message
-                )
-            )
+        AppError.from(realtimePayload: payload)
+    }
+
+    private func typedToolEventError(
+        from payload: RealtimeErrorPayload
+    ) -> AppError? {
+        guard let stableCode = payload.details["app_error_code"],
+              AppErrorCode(stableCode: stableCode) != nil else {
+            return nil
+        }
+        return appError(from: payload)
     }
 
     private func appError(

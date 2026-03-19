@@ -58,10 +58,11 @@ final class CapabilityConnectionRouterTests: XCTestCase {
         XCTAssertThrowsError(
             try router.route(storageKind: .remote, connectionType: .serverBacked)
         ) { error in
-            XCTAssertEqual(
-                error as? ProviderError,
-                .unsupportedCombination(.remote, .serverBacked)
-            )
+            let appError = error as? AppError
+            XCTAssertEqual(appError?.code, .provider(.misconfigured))
+            XCTAssertEqual(appError?.details?.entries["provider_error"], "unsupported_combination")
+            XCTAssertEqual(appError?.details?.entries["storage_kind"], StorageKind.remote.rawValue)
+            XCTAssertEqual(appError?.details?.entries["connection_type"], ConnectionType.serverBacked.rawValue)
         }
 
         // Wait briefly for the log to be recorded if the closure is invoked asynchronously
@@ -86,4 +87,3 @@ final class CapabilityConnectionRouterTests: XCTestCase {
         wait(for: [expectation], timeout: 1.0)
     }
 }
-

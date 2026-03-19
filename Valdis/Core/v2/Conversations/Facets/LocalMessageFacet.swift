@@ -114,20 +114,20 @@ actor LocalMessageFacet {
     func edit(_ request: LocalMessageEditRequest) async throws {
         let trimmedText = request.text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmedText.isEmpty == false else {
-            throw LocalMessageFacetError.missingMessageText
+            throw AppError(code: .inference(.invalidRequest))
         }
 
         await cancelActiveInferenceIfNeeded(for: request.conversationID)
 
         let now = dateProvider.now()
         guard let snapshot = try await messageRepo.snapshot(request.messageID) else {
-            throw LocalMessageFacetError.messageNotFound
+            throw AppError(code: .inference(.targetMessageNotFound))
         }
         guard snapshot.conversationId == request.conversationID else {
-            throw LocalMessageFacetError.messageOutOfConversation
+            throw AppError(code: .inference(.messageConversationMismatch))
         }
         guard snapshot.role == .user else {
-            throw LocalMessageFacetError.invalidRole
+            throw AppError(code: .inference(.invalidMessageOperation))
         }
 
         logger.info(
@@ -145,7 +145,7 @@ actor LocalMessageFacet {
             attachmentIDs: request.attachmentIDs,
             updatedAt: now
         ) else {
-            throw LocalMessageFacetError.messageNotFound
+            throw AppError(code: .inference(.targetMessageNotFound))
         }
 
         let deleted = try await messageRepo.markDeletedAfter(
@@ -221,7 +221,7 @@ actor LocalMessageFacet {
         let enrichedRequest = enrichRequestIdentifiers(request)
 
         guard let model = enrichedRequest.model, model.isEmpty == false else {
-            throw LocalMessageFacetError.missingModel
+            throw AppError(code: .inference(.modelSelectionMissing))
         }
 
         let history = try await messageRepo.orderedMessages(
@@ -243,21 +243,22 @@ actor LocalMessageFacet {
                 )
             }
         } catch {
-            guard let mappedError = mapToLocalError(error) else {
-                throw error
+            if let handled = error as? HandledConversationStateError {
+                throw handled.appError
             }
+            guard let appError = appErrorForConversationState(from: error) else { throw error }
             logger.error(
                 "Failed to start local inference",
                 metadata: [
                     "conversationId": .string(enrichedRequest.conversationID.uuidString),
-                    "error": .string(String(describing: mappedError))
+                    "error": .string(String(describing: appError))
                 ]
             )
             await applyErrorState(
                 conversationId: enrichedRequest.conversationID,
-                message: mappedError.localizedDescription
+                appError: appError
             )
-            throw mappedError
+            throw appError
         }
     }
 
@@ -480,7 +481,7 @@ private extension LocalMessageFacet {
                 "Missing response identifier for inference",
                 metadata: ["conversationId": .string(conversationId.uuidString)]
             )
-            throw LocalMessageFacetError.missingModel
+            throw AppError(code: .inference(.invalidRequest))
         }
 
         activeInferences[conversationId] = ActiveInference(
@@ -526,18 +527,19 @@ private extension LocalMessageFacet {
                 responseId: responseID
             )
         } catch {
+            guard let appError = appErrorForConversationState(from: error) else { throw error }
             logger.error(
                 "Inference runner failed",
                 metadata: [
                     "conversationId": .string(enrichedRequest.conversationID.uuidString),
-                    "error": .string(String(describing: error))
+                    "error": .string(String(describing: appError))
                 ]
             )
             await applyErrorState(
                 conversationId: enrichedRequest.conversationID,
-                message: error.localizedDescription
+                appError: appError
             )
-            throw error
+            throw HandledConversationStateError(appError: appError)
         }
     }
 
@@ -552,19 +554,25 @@ private extension LocalMessageFacet {
 
     func validate(state: SessionState) throws {
         guard state.capability == .llm else {
-            throw LocalMessageFacetError.sessionUnavailable
+            throw AppError.localLlmSessionUnavailable(capability: .llm)
         }
 
         guard let sessionProvider = state.provider else {
-            throw LocalMessageFacetError.sessionUnavailable
+            throw AppError.localLlmSessionUnavailable(capability: .llm)
         }
 
         if sessionProvider.conversationAuthority.isServerBacked {
-            throw LocalMessageFacetError.serverBackedProvider(kind: sessionProvider.kind)
+            throw AppError(
+                code: .provider(.misconfigured),
+                details: AppErrorDetails(["provider_kind": sessionProvider.kind.rawValue])
+            )
         }
 
         guard state.phase == .connected else {
-            throw LocalMessageFacetError.sessionNotConnected(state.phase)
+            throw AppError.localLlmSessionNotConnected(
+                capability: .llm,
+                phase: state.phase
+            )
         }
 
     }
@@ -611,54 +619,26 @@ private extension LocalMessageFacet {
         }
     }
 
-    func mapToLocalError(_ error: Error) -> LocalMessageFacetError? {
-        if let local = error as? LocalMessageFacetError {
-            return local
-        }
-        if let inferenceError = error as? InferenceSessionsError {
-            switch inferenceError {
-            case .unsupportedCapability:
-                return .sessionUnavailable
-            case .sessionUnavailable:
-                return .sessionUnavailable
-            case .sessionNotConnected:
-                return .sessionNotConnected(.connecting)
-            case .providerUnavailable:
-                return .sessionUnavailable
-            }
-        }
-        if let appError = error as? AppError {
-            switch appError.code {
-            case .provider(.unavailable), .provider(.capabilityUnavailable):
-                return .sessionUnavailable
-            case .inference(.streamEndedEarly):
-                return nil
-            default:
-                break
-            }
-        }
-        return nil
+    func appErrorForConversationState(from error: Error) -> AppError? {
+        guard let appError = error as? AppError else { return nil }
+        guard appError.code != .inference(.streamEndedEarly) else { return nil }
+        return appError
     }
 
     private func applyErrorState(
         conversationId: UUID,
-        message: String
+        appError: AppError
     ) async {
         do {
             try await conversationRepo.updateState(
                 conversationId: conversationId,
                 state: .error,
-                lastErrorMessage: message
+                lastErrorMessage: appError.userFacingMessage,
+                lastAppErrorCode: appError.code
             )
             if let snapshot = try await conversationRepo.snapshot(conversationId) {
                 await eventEmitter.sendConversationStateChanged(ConversationDTO(snapshot: snapshot))
             }
-            await eventEmitter.sendError(
-                msg: message,
-                ws: nil,
-                conversationId: conversationId,
-                details: ["conversation_id": conversationId.uuidString]
-            )
         } catch {
             logger.error(
                 "Failed to apply error state",
@@ -795,34 +775,6 @@ private extension MessageSnapshot {
     }
 }
 
-enum LocalMessageFacetError: LocalizedError, Equatable, Sendable {
-    case serverBackedProvider(kind: ProviderKind)
-    case missingModel
-    case sessionUnavailable
-    case sessionNotConnected(SessionPhase)
-    case missingMessageText
-    case messageNotFound
-    case invalidRole
-    case messageOutOfConversation
-
-    var errorDescription: String? {
-        switch self {
-        case let .serverBackedProvider(kind):
-            return "Provider \(kind.rawValue) is server-backed and cannot be used in local mode."
-        case .missingModel:
-            return "Model is required to start local inference."
-        case .sessionUnavailable:
-            return "Local inference session is currently unavailable."
-        case let .sessionNotConnected(phase):
-            return "Local inference session is not connected (phase: \(phase.rawValue))."
-        case .missingMessageText:
-            return "Message text is required."
-        case .messageNotFound:
-            return "Message not found."
-        case .invalidRole:
-            return "Only user messages can be edited."
-        case .messageOutOfConversation:
-            return "Message does not belong to the active conversation."
-        }
-    }
+private struct HandledConversationStateError: Error, Sendable {
+    let appError: AppError
 }

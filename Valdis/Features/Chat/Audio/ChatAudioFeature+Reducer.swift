@@ -239,13 +239,13 @@ extension ChatAudioFeature {
             case let .transcriptionEvent(.error(error)):
                 logger.warning(
                     "Transcription error event",
-                    metadata: recordingMetadata(state: state, reason: "error", error: error.message)
+                    metadata: recordingMetadata(state: state, reason: "error", error: error.userFacingMessage)
                 )
                 let modelCleanupEffect = cleanupMissingModelEffect(error, state: state)
                 let microphonePermissionAlertEffect = microphonePermissionAlertEffect(error)
                 let previousIntentID = state.recordingIntentID
                 state.recordingIntentID = nil
-                state.lifecycle = .failed(message: error.message)
+                state.lifecycle = .failed(message: error.userFacingMessage)
                 state.activeTranscriptionID = nil
                 state.pendingStartID = nil
                 state.pendingMicReconnect = false

@@ -17,13 +17,13 @@ extension CapabilitySessionRegistry {
                 "baseURL": .string(snapshot.baseURL)
             ])
             await teardownTtsConnection(reason: .selectionChanged, transitioningToNewProvider: true)
-            await startTtsConnection(snapshot: snapshot)
+            try await startTtsConnection(snapshot: snapshot)
         } else {
             await teardownTtsConnection(reason: .selectionChanged)
         }
     }
 
-    func startTtsConnection(snapshot: ProviderSnapshot) async {
+    func startTtsConnection(snapshot: ProviderSnapshot) async throws {
         emitEvent(.activeProviderChanged(capability: .tts, provider: snapshot))
         await sessionStateRegistry.updateState(for: .tts) { state in
             state.provider = snapshot
@@ -50,6 +50,17 @@ extension CapabilitySessionRegistry {
             session: nil
         )
 
+        do {
+            _ = try await task.value
+        } catch {
+            await finishTtsConnectionFailure(
+                snapshot: snapshot,
+                connectionID: connectionID,
+                error: error
+            )
+            throw error
+        }
+
         Task {
             do {
                 let session = try await task.value
@@ -59,15 +70,7 @@ extension CapabilitySessionRegistry {
                 ])
                 await self.finishTtsConnectionSuccess(session: session)
             } catch {
-                logger.warning("TTS session failed", metadata: [
-                    "provider": .string(snapshot.id.uuidString),
-                    "error": .string(String(describing: error))
-                ])
-                await self.finishTtsConnectionFailure(
-                    snapshot: snapshot,
-                    connectionID: connectionID,
-                    error: error
-                )
+                return
             }
         }
     }
@@ -166,7 +169,7 @@ extension CapabilitySessionRegistry {
 
     func finishTtsConnectionSuccess(session: TtsSession) async {
         guard var entry = ttsConnection else {
-            await session.teardown()
+            await session.teardown(reason: .explicitReset)
             return
         }
         entry.session = session
@@ -188,13 +191,15 @@ extension CapabilitySessionRegistry {
               entry.id == connectionID
         else { return }
         ttsConnection = nil
+        let appError = transportBoundaryAppError(for: error, snapshot: snapshot)
+        let rawMessage = rawErrorMessage(from: error)
         await sessionStateRegistry.updateState(for: .tts) { state in
             state.phase = .failed
             state.failure = SessionFailure(
                 reason: nil,
-                message: error.localizedDescription,
+                message: rawMessage,
                 occurredAt: .now,
-                appError: nil
+                appError: appError
             )
         }
         await schedulePeriodicProbe(for: .tts, immediate: false)
@@ -223,18 +228,20 @@ extension CapabilitySessionRegistry {
                     "error": .string(String(describing: error))
                 ]
             )
-            await session.teardown()
+            await session.teardown(reason: .networkLost)
             return
         }
         ttsConnection = nil
-        await session.teardown()
+        await session.teardown(reason: .networkLost)
+        let appError = transportBoundaryAppError(for: error, snapshot: snapshot)
+        let rawMessage = rawErrorMessage(from: error)
         await sessionStateRegistry.updateState(for: .tts) { state in
             state.phase = .failed
             state.failure = SessionFailure(
                 reason: .networkLost,
-                message: error.localizedDescription,
+                message: rawMessage,
                 occurredAt: .now,
-                appError: nil
+                appError: appError
             )
         }
         await schedulePeriodicProbe(for: .tts, immediate: false)
@@ -276,9 +283,9 @@ extension CapabilitySessionRegistry {
         ))
         entry.sessionTask.cancel()
         if let session = entry.session {
-            await session.teardown()
+            await session.teardown(reason: reason)
         } else if let session = try? await entry.sessionTask.value {
-            await session.teardown()
+            await session.teardown(reason: reason)
         }
         if transitioningToNewProvider == false {
             await sessionStateRegistry.updateState(for: .tts) { state in
@@ -325,18 +332,33 @@ private extension CapabilitySessionRegistry {
                 return response.voices
 
             case let .error(error):
-                throw ProviderError.operationFailed(error.message)
+                throw AppError(
+                    code: .provider(.invalidResponse),
+                    details: AppErrorDetails([
+                        "provider_error": "voice_list_error",
+                        "provider_reason": error.message
+                    ])
+                )
 
             case let .disconnected(disconnection):
                 if disconnection.willRetry { continue }
-                throw ProviderError.operationFailed(
-                    disconnection.reason ?? "TTS capability disconnected"
+                throw AppError(
+                    code: .provider(.invalidResponse),
+                    details: AppErrorDetails([
+                        "provider_error": "voice_list_disconnected",
+                        "provider_reason": disconnection.reason ?? "TTS capability disconnected"
+                    ])
                 )
 
             case .amplitude, .connected, .playback:
                 continue
             }
         }
-        throw ProviderError.operationFailed("TTS voice list response missing")
+        throw AppError(
+            code: .provider(.invalidResponse),
+            details: AppErrorDetails([
+                "provider_error": "voice_list_missing"
+            ])
+        )
     }
 }

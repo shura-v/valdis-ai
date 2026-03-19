@@ -86,7 +86,7 @@ final actor AppleFoundationLlmCapability: StatefulToolLoopContinuingLlmCapabilit
 
     func createResponseEvents(_ request: LlmInferenceRequest) async throws -> AsyncStream<InferenceEvent> {
         guard request.promptMode == .title else {
-            throw AppError.llmOperationFailed("Use ensureSession/sendTurn for Apple stateful provider")
+            throw AppError(code: .inference(.invalidRequest))
         }
 
         try validateAvailability()
@@ -98,7 +98,7 @@ final actor AppleFoundationLlmCapability: StatefulToolLoopContinuingLlmCapabilit
         guard let envelope = request.promptEnvelope,
               let latestUser = envelope.history.last(where: { $0.role == .user })
         else {
-            throw AppError.llmOperationFailed("Missing prompt envelope for stateless request")
+            throw AppError(code: .inference(.invalidRequest))
         }
 
         let now = dateProvider()
@@ -118,7 +118,7 @@ final actor AppleFoundationLlmCapability: StatefulToolLoopContinuingLlmCapabilit
             dropLastHistoryEntry: false,
             tools: request.tools
         ) else {
-            throw AppError.llmOperationFailed("Failed to build transcript for stateless request")
+            throw AppError(code: .inference(.invalidRequest))
         }
 
         let session = LanguageModelSession(
@@ -174,7 +174,7 @@ final actor AppleFoundationLlmCapability: StatefulToolLoopContinuingLlmCapabilit
                     }
 
                     guard text.isEmpty == false else {
-                        throw AppError.llmOperationFailed("Response stream returned no content")
+                        throw AppError(code: .provider(.emptyAssistantContent))
                     }
                     let seq = nextSequence(for: request.conversationID)
                     continuation.yield(
@@ -248,8 +248,8 @@ final actor AppleFoundationLlmCapability: StatefulToolLoopContinuingLlmCapabilit
             history: history,
             tools: tools
         ) else {
-                throw AppError.llmOperationFailed("Failed to build transcript for stateful session")
-            }
+            throw AppError(code: .inference(.invalidRequest))
+        }
         logger.debug(
             "(Inference) (stateful-init) ensureSession",
             metadata: [
@@ -283,7 +283,7 @@ final actor AppleFoundationLlmCapability: StatefulToolLoopContinuingLlmCapabilit
             runtimeStore: runtimeStore,
             conversationID: conversationID
         ) else {
-            throw AppError.llmOperationFailed("Missing stateful session")
+            throw AppError(code: .inference(.statefulSessionUnavailable))
         }
         let extracted = extractContext(from: session, dropLastUser: dropLastUser)
         return extracted
@@ -302,7 +302,7 @@ final actor AppleFoundationLlmCapability: StatefulToolLoopContinuingLlmCapabilit
             runtimeStore: runtimeStore,
             conversationID: conversationID
         ) else {
-            throw AppError.llmOperationFailed("Missing stateful session")
+            throw AppError(code: .inference(.statefulSessionUnavailable))
         }
 
         let promptText = userText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -346,14 +346,14 @@ final actor AppleFoundationLlmCapability: StatefulToolLoopContinuingLlmCapabilit
     ) async throws -> AsyncStream<InferenceEvent> {
         try validateAvailability()
         guard let latestRound = rounds.last else {
-            throw AppError.llmOperationFailed("Missing tool execution round")
+            throw AppError(code: .inference(.invalidRequest))
         }
 
         guard let sessionBox = await Self.getConversationSessionBox(
             runtimeStore: runtimeStore,
             conversationID: conversationID
         ) else {
-            throw AppError.llmOperationFailed("Missing stateful session")
+            throw AppError(code: .inference(.statefulSessionUnavailable))
         }
         let session = sessionBox.session
 
@@ -399,7 +399,7 @@ final actor AppleFoundationLlmCapability: StatefulToolLoopContinuingLlmCapabilit
         try validateAvailability()
 
         guard let prompt = promptEnvelope.history.last(where: { $0.role == .user }) else {
-            throw AppError.llmOperationFailed("Missing summary prompt")
+            throw AppError(code: .inference(.invalidRequest))
         }
 
         guard let transcript = AppleTranscriptUtils().transcript(
@@ -408,7 +408,7 @@ final actor AppleFoundationLlmCapability: StatefulToolLoopContinuingLlmCapabilit
             dropLastHistoryEntry: false,
             tools: request.tools
         ) else {
-            throw AppError.llmOperationFailed("Failed to build transcript for summary request")
+            throw AppError(code: .inference(.invalidRequest))
         }
 
         let session = LanguageModelSession(
@@ -444,7 +444,7 @@ final actor AppleFoundationLlmCapability: StatefulToolLoopContinuingLlmCapabilit
             }
             let trimmed = latestContent.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines)
             guard trimmed.isEmpty == false else {
-                throw AppError.llmOperationFailed("Summary stream returned no content")
+                throw AppError(code: .provider(.emptyAssistantContent))
             }
             return trimmed
         } catch {
@@ -509,7 +509,7 @@ extension AppleFoundationLlmCapability {
                     "reason": .string(description)
                 ])
             )
-            throw AppError.llmCapabilityUnavailable(ProviderDefaults.LLM.Apple.unavailableErrorMessage)
+            throw AppError(code: .provider(.appleIntelligenceUnavailable))
         }
     }
 
@@ -610,7 +610,7 @@ extension AppleFoundationLlmCapability {
                     }
 
                     guard text.isEmpty == false else {
-                        throw AppError.llmOperationFailed("Response stream returned no content")
+                        throw AppError(code: .provider(.emptyAssistantContent))
                     }
                     let seq = nextSequence(for: conversationID)
                     continuation.yield(
@@ -837,10 +837,7 @@ extension AppleFoundationLlmCapability {
             )
         }
 
-        return RealtimeErrorPayload.from(
-            appError: AppError.from(error),
-            fallbackDetails: fallbackDetails
-        )
+        return AppError.from(error).realtimePayload(extraDetails: fallbackDetails)
     }
 
     func validateAvailability() throws {
@@ -855,7 +852,7 @@ extension AppleFoundationLlmCapability {
                     "reason": .string(String(describing: reason))
                 ]
             )
-            throw AppError.llmCapabilityUnavailable(ProviderDefaults.LLM.Apple.unavailableErrorMessage)
+            throw AppError(code: .provider(.appleIntelligenceUnavailable))
         }
     }
 

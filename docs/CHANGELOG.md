@@ -1,7 +1,37 @@
+## 2026-03-18 03:45 – Remove RealtimeRoutesError and tighten registry app-error contracts
+- Removed `RealtimeRoutesError` from the app/runtime contract and switched realtime route/provider request paths to throw scoped `AppError` values directly instead of routing through a legacy enum bridge.
+- Tightened realtime tool-error ingestion so untyped `tool.execute.error` payloads are rejected as malformed protocol data, while typed payloads continue to round-trip through `AppError`.
+- Stabilized TTS/registry startup failure behavior by surfacing unsupported TTS startup errors synchronously during selection, preserving scoped typed failures across session access and reconnect/disconnection flows, and re-baselining the focused regression tests.
+
+## 2026-03-18 02:50 – Remove legacy provider and capability error types
+- Replaced the remaining STT runtime/provisioning error paths with scoped `AppError` / `AppErrorCode.stt` semantics and deleted the legacy `CapabilityError` and `ProviderError` types.
+- Updated STT chat/setup ingestion plus registry/session boundaries to consume typed `AppError` values directly instead of bridging through legacy provider/capability wrappers.
+- Refreshed focused tests and registry support doubles to assert `AppError`-based behavior, leaving no remaining `ProviderError` / `CapabilityError` references in app or test Swift sources.
+
+## 2026-03-18 00:05 – Migrate TTS runtime errors onto scoped AppError semantics
+- Replaced TTS `CapabilityError` / `ProviderError` flows with scoped `AppError` codes across capability factory, runtime playback, session access, and speech UI so TTS now uses typed setup/session/lifecycle failures end-to-end.
+- Split TTS setup failures from session-state failures by introducing scoped TTS setup codes plus TTS-scoped session cases, preserving typed stable-code round-tripping while avoiding misleading reconnect/outage messaging for provider misconfiguration and intentional resets.
+- Added focused regression coverage for TTS playback error presentation, session-access failures, teardown event typing, and realtime stable-code ingest for the new TTS contract.
+
+## 2026-03-17 20:25 – Tighten AppError transport and response failure contracts
+- Moved realtime error transport semantics under `AppError`, removed `RealtimeErrorPayload` semantic helpers, and switched websocket route/emitter paths to build typed error payloads directly from `AppError`.
+- Removed broad top-level realtime error broadcasts from local conversation and inference lifecycle paths, keeping response failures on `ConversationResponseFailedEvent` and persisted conversation failures on `conversation.updated` with typed state.
+- Preserved request correlation and legacy-message behavior by routing top-level server-backed transport errors by `request_id`, restoring fail-all handling for unscoped transport failures, and avoiding synthetic persisted app-error codes for untyped response failures.
+
 ## 2026-03-16 15:40 – Keep device-only tools off server-backed realtime host execution
 - Added `is_device_only` to the realtime tool-definition contract with backward-compatible codec handling and marked `current_date_time` plus `nearby_places` as device-only in the shared client-tool metadata.
 - Filtered device-only server-local tools out of all realtime/server-backed inference runtime catalogs while leaving the local flow unchanged, so host execution no longer overrides the requesting device context for date/time and location tools.
 - Added focused regression coverage for realtime filtering, continued non-device server-tool merge behavior, local-flow preservation, and `ToolDefinitionDTO.is_device_only` codec round-tripping.
+
+## 2026-03-17 14:30 – Tighten AppError and realtime error contracts
+- Reworked the active AppError migration across LLM, realtime, and route flows: replaced broad legacy/session mappings with scoped `AppErrorCode` cases, removed several string-only error paths, and tightened local-vs-server error semantics so local provider/session mismatches no longer surface as realtime server failures.
+- Unified more realtime failure payloads around typed `RealtimeErrorPayload`, including title-regeneration failures, provider model-list failures, and tool execution outcomes, while adding request correlation to top-level realtime errors for request/response command paths.
+- Simplified the tool execution wire contract by splitting terminal failures out of `tool.execute.result`, removing the old model-list warning side channel, and updating the app-error task checklist to reflect the completed non-server-backed LLM and realtime-contract milestones.
+
+## 2026-03-17 01:51 – Replace inference session errors with explicit AppError semantics
+- Removed `InferenceSessionsError` from runtime flow and replaced it with explicit `AppError` session semantics split across local provider runtime, server-backed realtime session availability, and hard provider-mismatch failures.
+- Centralized recoverable session classification in `AppErrorCode` so chat resume, inference lease handling, and server-backed observation no longer drift on which disconnect/handshake/TLS failures should quietly retry.
+- Expanded `docs/tasks/app-error.md` into the active migration plan and documented the failure modes from this iteration, including the rule to avoid generic error mappers that guess semantics from partial session context.
 
 ## 2026-03-16 14:45 – Narrow iOS App Store provider surface
 - Hid cloud API-key LLM providers from the iOS setup flow while keeping LM Studio visible, stopped seeding those cloud providers on iOS, and treated hidden providers as unavailable when listing models.

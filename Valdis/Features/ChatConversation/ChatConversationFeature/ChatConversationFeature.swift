@@ -151,6 +151,7 @@ struct ChatConversationFeature {
         case _editValidationFailed(String)
         case _editRequestSucceeded
         case _editRequestFailed(String)
+        case _localOperationFailed(AppError)
         case _conversationCreationFailed(UUID, String)
         case sessionConnectivityChanged(SessionState)
         case setPromptMode(PromptMode)

@@ -87,20 +87,25 @@ func makeTestLlmSession(for state: SessionState) -> LlmSession {
 actor ReconnectLeaseSource {
     private var states: [SessionState]
     private var failuresRemaining: Int
+    private let fallbackState: SessionState
 
     init(states: [SessionState], failures: Int) {
         self.states = states
         self.failuresRemaining = failures
+        self.fallbackState = states.first ?? makeSessionState(
+            provider: makeProviderSnapshot(),
+            phase: .connecting
+        )
     }
 
     func nextSession() throws -> (LlmSession, SessionState) {
         if failuresRemaining > 0 {
             failuresRemaining -= 1
-            throw InferenceSessionsError.sessionUnavailable(.llm)
+            throw AppError.inferenceSessionUnavailable(fallbackState, capability: .llm)
         }
 
         guard states.isEmpty == false else {
-            throw InferenceSessionsError.sessionUnavailable(.llm)
+            throw AppError.inferenceSessionUnavailable(fallbackState, capability: .llm)
         }
 
         let state = states.removeFirst()
@@ -157,6 +162,24 @@ actor InferenceRunnerStub: InferenceRunning {
 
     func recordedRequests() -> [InferenceRequest] {
         recorded
+    }
+}
+
+actor ThrowingInferenceRunner: InferenceRunning {
+    private let error: AppError
+
+    init(error: AppError) {
+        self.error = error
+    }
+
+    func run(_ request: InferenceRequest) async throws {
+        _ = request
+        throw error
+    }
+
+    func runEvents(_ request: InferenceRequest) async throws -> AsyncStream<InferenceEvent> {
+        _ = request
+        throw error
     }
 }
 
@@ -218,6 +241,7 @@ actor InferenceCancellationRecorder {
 actor TestEventEmitter: RealtimeEventEmitting {
     private(set) var createdMessages: [MessageDTO] = []
     private(set) var stateChanges: [ConversationDTO] = []
+    private(set) var errors: [String] = []
 
     func sendMessageIgnored(id _: UUID) async {}
 
@@ -255,9 +279,12 @@ actor TestEventEmitter: RealtimeEventEmitting {
     }
 
     func sendError(
-        msg _: String,
+        appError: AppError,
         ws _: WebSocket?,
         conversationId _: UUID?,
-        details _: [String: String]
-    ) async {}
+        requestId _: String?,
+        fallbackDetails _: [String: String]
+    ) async {
+        errors.append(appError.userFacingMessage)
+    }
 }

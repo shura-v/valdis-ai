@@ -31,7 +31,6 @@ private typealias MetadataValue = Logging.Logger.MetadataValue
 final actor ServerBackedLlmCapability: LlmCapability {
     private struct ModelRequestState {
         var continuations: [UUID: CheckedContinuation<[LlmModel], Error>] = [:]
-        var errors: [UUID: String?] = [:]
         var dispatchTasks: [UUID: Task<Void, Never>] = [:]
         var cancelledRequestIDs: Set<UUID> = []
     }
@@ -145,12 +144,6 @@ final actor ServerBackedLlmCapability: LlmCapability {
         try await performCancelResponse(cancellation)
     }
 
-    nonisolated func modelListError(for requestID: UUID) async -> String? {
-        modelRequests.withLock { state in
-            state.errors.removeValue(forKey: requestID) ?? nil
-        }
-    }
-
 }
 
 private extension ServerBackedLlmCapability {
@@ -160,7 +153,7 @@ private extension ServerBackedLlmCapability {
         if modelRequests.withLock({ state in
             state.continuations[request.requestID] != nil
         }) {
-            throw AppError.llmOperationFailed("Model list already pending for \(request.requestID)")
+            throw AppError(code: .inference(.concurrentRequests))
         }
 
         let context = LogMetadataContext(snapshot: snapshot, commandID: request.requestID)
@@ -211,9 +204,9 @@ private extension ServerBackedLlmCapability {
                         )
                         await self.failModelRequest(
                             id: requestID,
-                            error: AppError.llmOperationFailed("Model list timed out")
+                            error: AppError(code: .network(.timedOut))
                         )
-                        throw AppError.llmOperationFailed("Model list timed out")
+                        throw AppError(code: .network(.timedOut))
                     }
 
                     guard let result = try await group.next() else {
@@ -250,7 +243,7 @@ private extension ServerBackedLlmCapability {
                 "Duplicate response creation requested",
                 metadata: context.metadata()
             )
-            throw AppError.llmOperationFailed("Response already pending for \(request.responseID)")
+            throw AppError(code: .inference(.concurrentRequests))
         }
 
         responseCommands[request.responseID] = request.requestID
@@ -290,7 +283,7 @@ private extension ServerBackedLlmCapability {
                 "Duplicate response resume requested",
                 metadata: context.metadata()
             )
-            throw AppError.llmOperationFailed("Response already pending for \(request.responseID)")
+            throw AppError(code: .inference(.concurrentRequests))
         }
 
         responseCommands[request.responseID] = request.requestID
@@ -337,6 +330,7 @@ private extension ServerBackedLlmCapability {
         }
 
         let cancelEvent = ConversationResponseCancelRequestEvent(
+            request_id: cancellationCommandID,
             conversation_id: cancellation.conversationID
         )
         try await sendCommand(
@@ -357,7 +351,7 @@ private extension ServerBackedLlmCapability {
         for await event in events {
             await handle(sessionEvent: event)
         }
-        await failAll(error: AppError.llmOperationFailed("Session disconnected"))
+        await failAll(error: AppError(code: .realtime(.sessionUnavailable)))
     }
 
     private func dispatchModelList(
@@ -452,16 +446,28 @@ private extension ServerBackedLlmCapability {
             break
 
         case .disconnected(let disconnection):
-            let trimmed = disconnection.reason?.trimmingCharacters(in: .whitespacesAndNewlines)
-            let reason = (trimmed?.isEmpty == false)
-                ? "Provider disconnected: \(trimmed ?? "")"
-                : "Provider disconnected"
-            await failAll(error: AppError.llmOperationFailed(reason))
+            await failAll(
+                error: disconnection.appError
+                    ?? AppError(code: .realtime(.sessionUnavailable))
+            )
 
         case let .providerTagsResponse(response):
             guard let requestID = UUID(uuidString: response.requestID) else { return }
+            if let errorPayload = response.error {
+                logger.warning(
+                    "server_backed_tags_response_failed",
+                    metadata: [
+                        "requestId": .string(requestID.uuidString),
+                        "error": .string(errorPayload.message)
+                    ]
+                )
+                await failModelRequest(
+                    id: requestID,
+                    error: AppError.from(realtimePayload: errorPayload)
+                )
+                break
+            }
             let continuation = modelRequests.withLock { state in
-                state.errors[requestID] = response.warningMessage
                 state.dispatchTasks.removeValue(forKey: requestID)
                 return state.continuations.removeValue(forKey: requestID)
             }
@@ -469,8 +475,7 @@ private extension ServerBackedLlmCapability {
                 "server_backed_tags_response_received",
                 metadata: [
                     "requestId": .string(requestID.uuidString),
-                    "modelCount": .stringConvertible(response.models.count),
-                    "warning": .string(response.warningMessage ?? "")
+                    "modelCount": .stringConvertible(response.models.count)
                 ]
             )
             if let continuation {
@@ -514,7 +519,7 @@ private extension ServerBackedLlmCapability {
             finishResponse(responseID: completion.responseID) { context in
                 let message = context?.message
                 guard let message else {
-                    throw AppError.llmOperationFailed("Assistant response missing for \(completion.responseID)")
+                    throw AppError(code: .provider(.invalidResponse))
                 }
                 return .completed(message: message, completion: completion)
             }
@@ -530,10 +535,7 @@ private extension ServerBackedLlmCapability {
             }
 
         case let .error(errorPayload):
-            await failAll(
-                error: errorPayload.appError
-                    ?? AppError.llmOperationFailed(errorPayload.message)
-            )
+            await handleTopLevelRealtimeError(errorPayload)
 
         case .conversationCreated,
              .conversationUpdated,
@@ -716,6 +718,7 @@ private extension ServerBackedLlmCapability {
 
         do {
             let cancelEvent = ConversationResponseCancelRequestEvent(
+                request_id: cancellationCommandID,
                 conversation_id: responseContext.conversationID
             )
             try await sendCommand(
@@ -763,6 +766,51 @@ private extension ServerBackedLlmCapability {
         return RealtimeErrorPayload(
             message: appError.userFacingMessage,
             details: details
+        )
+    }
+
+    private func handleTopLevelRealtimeError(_ errorPayload: RealtimeErrorPayload) async {
+        let appError = AppError.from(realtimePayload: errorPayload)
+
+        guard let rawRequestID = errorPayload.request_id,
+              let requestID = UUID(uuidString: rawRequestID)
+        else {
+            logger.warning(
+                "Failing all pending requests for unscoped top-level realtime error",
+                metadata: [
+                    "message": .string(errorPayload.message)
+                ]
+            )
+            await failAll(error: appError)
+            return
+        }
+
+        if modelRequests.withLock({ state in state.continuations[requestID] != nil }) {
+            await failModelRequest(id: requestID, error: appError)
+            return
+        }
+
+        guard let responseID = responseCommands.first(where: { $0.value == requestID })?.key else {
+            logger.warning(
+                "Ignoring unmatched top-level realtime error",
+                metadata: [
+                    "requestId": .string(rawRequestID),
+                    "message": .string(errorPayload.message)
+                ]
+            )
+            return
+        }
+
+        let responseContext = responseContexts[responseID]
+        await failResponse(
+            responseID: responseID,
+            error: appError,
+            context: LogMetadataContext(
+                snapshot: snapshot,
+                conversationID: responseContext?.conversationID,
+                responseID: responseID,
+                commandID: requestID
+            )
         )
     }
 

@@ -193,7 +193,7 @@ extension CapabilitySessionRegistry {
                     reason: .networkLost,
                     message: failure.error.message,
                     occurredAt: .now,
-                    appError: failure.appError ?? failure.error.appError
+                    appError: failure.appError ?? AppError.from(realtimePayload: failure.error)
                 )
             case .message:
                 break
@@ -208,9 +208,14 @@ extension CapabilitySessionRegistry {
     internal func emitSyntheticDisconnection(
         capability: Capability,
         reason: String?,
-        willRetry: Bool
+        willRetry: Bool,
+        appError: AppError? = nil
     ) async {
-        let disconnection = RealtimeSessionDisconnection(reason: reason, willRetry: willRetry)
+        let disconnection = RealtimeSessionDisconnection(
+            reason: reason,
+            willRetry: willRetry,
+            appError: appError
+        )
         await handleTransportEvent(
             capability: capability,
             transport: NullTransportConnection.shared,
@@ -220,11 +225,11 @@ extension CapabilitySessionRegistry {
 
     internal func emitSyntheticFailure(
         capability: Capability,
-        message: String,
-        details: [String: String] = [:]
+        appError: AppError,
+        fallbackDetails: [String: String] = [:]
     ) async {
-        let payload = RealtimeErrorPayload(message: message, details: details)
-        let failure = RealtimeSessionFailure(error: payload, appError: payload.appError)
+        let payload = appError.realtimePayload(extraDetails: fallbackDetails)
+        let failure = RealtimeSessionFailure(error: payload, appError: appError)
         await handleTransportEvent(
             capability: capability,
             transport: NullTransportConnection.shared,
@@ -254,7 +259,7 @@ private actor NullTransportConnection: TransportConnection {
 
     func send(_ command: TransportCommand) async throws {
         _ = command
-        throw ProviderError.operationFailed("Null transport cannot send commands")
+        throw AppError(code: .realtime(.sessionUnavailable))
     }
 
     func shutdown() async {}

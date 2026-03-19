@@ -194,12 +194,20 @@ extension CapabilitySessionRegistryTests {
         await registry.handleLlmPeriodicProbeFailure(
             session: session,
             snapshot: snapshot,
-            error: ProviderError.operationFailed("probe failed")
+            error: AppError(
+                code: .provider(.operationFailed),
+                details: AppErrorDetails([
+                    "provider_reason": "probe failed"
+                ])
+            )
         )
 
         let current = await sessionRegistry.currentState(for: .llm)
         XCTAssertEqual(current.phase, .connecting)
-        XCTAssertEqual(current.failure?.displayMessage, "probe failed")
+        XCTAssertEqual(
+            current.failure?.displayMessage,
+            AppError(code: .provider(.operationFailed)).userFacingMessage
+        )
 
         let hasConnection = await registry._testHasActiveConnection(.llm)
         XCTAssertTrue(hasConnection)

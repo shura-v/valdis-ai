@@ -162,7 +162,6 @@ protocol LlmCapability: Sendable {
     func createResponseEvents(_ request: LlmInferenceRequest) async throws -> AsyncStream<InferenceEvent>
     func resumeResponseEvents(_ request: LlmResponseResumeRequest) async throws -> AsyncStream<InferenceEvent>
     func cancelResponse(_ cancellation: LlmResponseCancellation) async throws
-    func modelListError(for requestID: UUID) async -> String?
     func unloadModel(_ modelID: String) async throws
 }
 
@@ -214,10 +213,9 @@ protocol StatefulToolLoopContinuingLlmCapability: StatefulLlmCapability {
 
 extension LlmCapability {
     var transportConnection: (any TransportConnection)? { nil }
-    func modelListError(for requestID: UUID) async -> String? { nil }
     func resumeResponseEvents(_ request: LlmResponseResumeRequest) async throws -> AsyncStream<InferenceEvent> {
         _ = request
-        throw AppError.llmOperationFailed("Response resume not supported")
+        throw AppError(code: .inference(.resumeUnavailable))
     }
     func unloadModel(_ modelID: String) async throws {
         _ = modelID
@@ -233,7 +231,7 @@ extension ToolLoopContinuingLlmCapability {
         _ = request
         _ = promptEnvelope
         _ = rounds
-        throw AppError.llmOperationFailed("Tool loop continuation not supported")
+        throw AppError(code: .inference(.toolLoopContinuationUnavailable))
     }
 }
 
@@ -248,6 +246,6 @@ extension StatefulToolLoopContinuingLlmCapability {
         _ = responseID
         _ = params
         _ = rounds
-        throw AppError.llmOperationFailed("Tool loop continuation not supported")
+        throw AppError(code: .inference(.toolLoopContinuationUnavailable))
     }
 }

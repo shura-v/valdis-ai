@@ -332,10 +332,7 @@ extension ChatConversationFeature {
 
                     let selectionContext = await chatSelection.llmContext()
                     guard let provider = selectionContext.provider else {
-                        let payload = RealtimeErrorPayload(
-                            message: "Missing provider snapshot"
-                        )
-                        await send(.sessionEvent(.error(payload)))
+                        await send(._localOperationFailed(AppError.llmProviderUnavailable(capability: .llm)))
                         return
                     }
 
@@ -387,7 +384,7 @@ extension ChatConversationFeature {
                                 await send(
                                     ._conversationCreationFailed(
                                         createdConversationID,
-                                        String(describing: error)
+                                        userFacingErrorMessage(error)
                                     )
                                 )
                             }
@@ -489,8 +486,7 @@ extension ChatConversationFeature {
                                 extra: ["error": .string(String(describing: error))]
                             )
                         )
-                        let payload = RealtimeErrorPayload(message: userFacingErrorMessage(error))
-                        await send(.sessionEvent(.error(payload)))
+                        await send(._localOperationFailed(AppError.from(error)))
                     }
                 }
             )
@@ -589,7 +585,7 @@ extension ChatConversationFeature {
                         )
                         try await serverBackedMessageFacet.edit(request)
                     } catch {
-                        await send(._editRequestFailed(String(describing: error)))
+                        await send(._editRequestFailed(userFacingErrorMessage(error)))
                         return
                     }
                     await send(._editRequestSucceeded)
@@ -606,7 +602,7 @@ extension ChatConversationFeature {
                     )
                     try await localMessageFacet.edit(editRequest)
                 } catch {
-                    await send(._editRequestFailed(String(describing: error)))
+                    await send(._editRequestFailed(userFacingErrorMessage(error)))
                     return
                 }
 
@@ -660,7 +656,7 @@ extension ChatConversationFeature {
                             ]
                         )
                     )
-                    await send(._editRequestFailed(String(describing: error)))
+                    await send(._editRequestFailed(userFacingErrorMessage(error)))
                     return
                 }
                 await send(._editRequestSucceeded)
@@ -874,6 +870,17 @@ extension ChatConversationFeature {
             state.isFlushInFlight = false
             return .cancel(id: CancelID.sessionStream)
         }
+        return .none
+
+    case let ._localOperationFailed(appError):
+        guard state.activeConversationId != nil else { return .none }
+        state.isSessionConnected = false
+        state.hasRequestedPrimarySync = false
+        state.shouldCreateServerResponseAfterHistorySync = false
+        state.presentedAppError = appError
+        state.presentedError = appError.userFacingMessage
+        state.isFlushInFlight = false
+        state.connectionState = .failed
         return .none
 
     case let .setPromptMode(mode):

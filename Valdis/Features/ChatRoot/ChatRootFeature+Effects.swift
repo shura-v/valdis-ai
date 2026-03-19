@@ -60,18 +60,6 @@ internal extension ChatRootFeature {
     }
 
     func handleRealtimeEvent(_ envelope: RealtimeEventEnvelope) -> Effect<Action> {
-        if envelope.type == .conversationTitleRegenerateFailed,
-           let event = envelope.decode(ConversationTitleRegenerateFailedEvent.self) {
-            return .send(
-                .list(
-                    .titleRegenerationFailed(
-                        id: event.conversation_id,
-                        message: event.message
-                    )
-                )
-            )
-        }
-
         let sessionEvent = RealtimeSessionEvent.message(envelope)
         let llmEvent = LlmSessionEvent(sessionEvent: sessionEvent)
         switch llmEvent {
@@ -94,11 +82,38 @@ internal extension ChatRootFeature {
 
         case .connected,
              .disconnected,
-             .error,
              .providerTagsResponse,
              .toolsSkipped,
              .unknown:
             return .none
+
+        case let .error(payload):
+            if let action = titleRegenerationFailureAction(from: payload) {
+                return .send(action)
+            }
+            return .none
+        }
+    }
+}
+
+private extension ChatRootFeature {
+    func titleRegenerationFailureAction(from payload: RealtimeErrorPayload) -> Action? {
+        let appError = AppError.from(realtimePayload: payload)
+        switch appError.code {
+        case .server(.titleGenerationInFlight), .server(.titleGenerationSkipped):
+            guard let rawConversationID = payload.details["conversation_id"],
+                  let conversationID = UUID(uuidString: rawConversationID)
+            else {
+                return nil
+            }
+            return .list(
+                .titleRegenerationFailed(
+                    id: conversationID,
+                    message: appError.userFacingMessage
+                )
+            )
+        default:
+            return nil
         }
     }
 }

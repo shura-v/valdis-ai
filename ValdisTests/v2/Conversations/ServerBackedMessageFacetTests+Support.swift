@@ -83,10 +83,11 @@ actor ServerBackedFacetRecordingEventEmitter: RealtimeEventEmitting {
     }
 
     func sendError(
-        msg _: String,
+        appError _: AppError,
         ws _: WebSocket?,
         conversationId _: UUID?,
-        details _: [String : String]
+        requestId _: String?,
+        fallbackDetails _: [String : String]
     ) async {}
 
     func createdMessageCount() async -> Int {
@@ -130,10 +131,11 @@ struct ServerBackedFacetNoopEventEmitter: RealtimeEventEmitting {
     ) async {}
 
     func sendError(
-        msg: String,
+        appError: AppError,
         ws: WebSocket?,
         conversationId _: UUID?,
-        details: [String : String]
+        requestId _: String?,
+        fallbackDetails: [String : String]
     ) async {}
 }
 

@@ -215,11 +215,12 @@ extension RealtimeRoutes {
                 ]
             )
             await emitError(
-                "Failed to preflight attachments sync",
+                AppError(code: .attachment(.syncPreflightFailed)),
                 ws: ws,
                 clientId: nil,
                 conversationId: conversationId,
-                details: [
+                requestId: event.request_id.uuidString,
+                fallbackDetails: [
                     "conversation_id": conversationId.uuidString,
                     "type": RealtimeEventType.attachmentSyncPreflightRequest.rawValue,
                     "request_id": event.request_id.uuidString,

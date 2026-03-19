@@ -161,10 +161,7 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
                             details: [
                                 "app_error_code": "provider.capability_unavailable",
                                 "provider_error": "capability_unavailable",
-                                "provider_reason": "provider missing",
-                                "underlying_code": "1",
-                                "underlying_description": "provider missing",
-                                "underlying_domain": "Valdis.LlmRuntime"
+                                "provider_reason": "provider missing"
                             ]
                         ),
                         updatedAt: Date(timeIntervalSince1970: 1)
@@ -1152,7 +1149,7 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
                         response_id: event.response_id,
                         tool_call_id: event.tool_call_id,
                         tool_name: event.tool_name,
-                        result_kind: .success,
+                        recoverable: false,
                         output: .string("2026-03-12 15:10"),
                         error: nil
                     )
@@ -1332,7 +1329,7 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
                             response_id: event.response_id,
                             tool_call_id: event.tool_call_id,
                             tool_name: event.tool_name,
-                            result_kind: .success,
+                            recoverable: false,
                             output: .string("2026-03-12 15:10"),
                             error: nil
                         )
@@ -1988,8 +1985,14 @@ private actor MultiRoundToolLoopInferenceSessions {
                 let state = await actor.sessionStateValue()
                 try await body(session, state)
             },
-            runInferenceEvents: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
-            resumeInferenceEvents: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
+            runInferenceEvents: { _ in
+                let state = await actor.sessionStateValue()
+                throw AppError.inferenceSessionUnavailable(state, capability: .llm)
+            },
+            resumeInferenceEvents: { _ in
+                let state = await actor.sessionStateValue()
+                throw AppError.inferenceSessionUnavailable(state, capability: .llm)
+            },
             cancelInference: { _ in }
         )
     }
@@ -2032,8 +2035,8 @@ private actor ToolLoopInferenceSessions {
                 let state = await actor.sessionStateValue()
                 try await body(session, state)
             },
-            runInferenceEvents: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
-            resumeInferenceEvents: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
+            runInferenceEvents: { _ in throw AppError.inferenceSessionUnavailable(nil, capability: .llm) },
+            resumeInferenceEvents: { _ in throw AppError.inferenceSessionUnavailable(nil, capability: .llm) },
             cancelInference: { _ in }
         )
     }
@@ -2059,7 +2062,7 @@ private struct NoopEventEmitterForEventStreamTests: RealtimeEventEmitting {
     func sendConversationStateChanged(_ dto: ConversationDTO) async {}
     func sendConversationDeleted(conversationId: UUID) async {}
     func broadcastToAllConnections(_ event: any RealtimeEvent) async {}
-    func sendError(msg: String, ws: WebSocket?, conversationId: UUID?, details: [String: String]) async {}
+    func sendError(appError: AppError, ws: WebSocket?, conversationId: UUID?, requestId: String?, fallbackDetails: [String: String]) async {}
 }
 
 private actor CapturingEventEmitter: RealtimeEventEmitting {
@@ -2075,7 +2078,7 @@ private actor CapturingEventEmitter: RealtimeEventEmitting {
     func sendConversationStateChanged(_ dto: ConversationDTO) async {}
     func sendConversationDeleted(conversationId: UUID) async {}
     func broadcastToAllConnections(_ event: any RealtimeEvent) async {}
-    func sendError(msg: String, ws: WebSocket?, conversationId: UUID?, details: [String: String]) async {}
+    func sendError(appError: AppError, ws: WebSocket?, conversationId: UUID?, requestId: String?, fallbackDetails: [String: String]) async {}
 
     func createdMessages() -> [MessageDTO] {
         created
@@ -2122,8 +2125,8 @@ private actor EventStreamInferenceSessions {
                 let state = await actor.sessionStateValue()
                 try await body(session, state)
             },
-            runInferenceEvents: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
-            resumeInferenceEvents: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
+            runInferenceEvents: { _ in throw AppError.inferenceSessionUnavailable(nil, capability: .llm) },
+            resumeInferenceEvents: { _ in throw AppError.inferenceSessionUnavailable(nil, capability: .llm) },
             cancelInference: { _ in }
         )
     }
@@ -2171,8 +2174,8 @@ private actor CancellableInferenceSessions {
                 let state = await actor.sessionStateValue()
                 try await body(session, state)
             },
-            runInferenceEvents: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
-            resumeInferenceEvents: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
+            runInferenceEvents: { _ in throw AppError.inferenceSessionUnavailable(nil, capability: .llm) },
+            resumeInferenceEvents: { _ in throw AppError.inferenceSessionUnavailable(nil, capability: .llm) },
             cancelInference: { _ in }
         )
     }

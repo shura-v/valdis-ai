@@ -26,21 +26,15 @@ enum ProviderToolCallParser {
         do {
             return try JSONValue(data: Data(json.utf8))
         } catch {
+            var appError = AppError.from(error)
+            appError.code = .unknown
+            appError.details = AppErrorDetails([
+                "provider": provider,
+                "tool_name": toolName,
+                "tool_call_id": toolCallID
+            ])
             throw ProviderToolCallParseError(
-                appError: AppError(
-                    code: .unknown,
-                    context: nil,
-                    details: AppErrorDetails([
-                        "provider": provider,
-                        "tool_name": toolName,
-                        "tool_call_id": toolCallID
-                    ]),
-                    underlying: AppErrorUnderlying(
-                        domain: (error as NSError).domain,
-                        code: (error as NSError).code,
-                        description: error.localizedDescription
-                    )
-                )
+                appError: appError
             )
         }
     }

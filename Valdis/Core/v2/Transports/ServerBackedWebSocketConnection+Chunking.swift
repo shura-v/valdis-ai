@@ -26,12 +26,18 @@ extension ServerBackedWebSocketConnection {
         over task: URLSessionWebSocketTask
     ) async throws {
         logOutbound(envelope)
-        let data = try encodeEnvelope(envelope)
-        if let string = String(data: data, encoding: .utf8) {
-            try await task.send(.string(string))
-        } else {
-            try await task.send(.data(data))
+        let message: URLSessionWebSocketTask.Message
+        do {
+            let data = try encodeEnvelope(envelope)
+            if let string = String(data: data, encoding: .utf8) {
+                message = .string(string)
+            } else {
+                message = .data(data)
+            }
+        } catch {
+            throw Self.invalidRealtimePayloadError(description: String(describing: error))
         }
+        try await task.send(message)
     }
 
     internal func processInboundEnvelope(_ envelope: RealtimeEventEnvelope) async -> RealtimeEventEnvelope? {

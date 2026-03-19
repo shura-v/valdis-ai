@@ -92,19 +92,20 @@ extension ServerBackedMessageFacet {
                 return
 
             case let .failed(payload):
+                let appError = AppError.from(realtimePayload: payload.error)
                 logger.error(
                     "Inference failed",
                     metadata: conversationMetadata(
                         payload.conversationID,
                         extra: [
                             "responseId": uuidMetadata(responseId),
-                            "error": .string(payload.error.message)
+                            "error": .string(appError.userFacingMessage)
                         ]
                     )
                 )
                 await handleSubmissionFailure(
                     conversationId: payload.conversationID,
-                    error: RemoteInferenceError(message: payload.error.message)
+                    error: appError
                 )
                 clearActiveInference(
                     conversationId: payload.conversationID,
@@ -159,7 +160,7 @@ extension ServerBackedMessageFacet {
         )
         await handleSubmissionFailure(
             conversationId: conversationId,
-            error: RemoteInferenceError(message: "Inference ended without a final event")
+            error: AppError(code: .inference(.streamEndedEarly))
         )
         clearActiveInference(
             conversationId: conversationId,
@@ -207,19 +208,27 @@ extension ServerBackedMessageFacet {
         conversationId: UUID
     ) async throws -> SessionState {
         guard let state = await inferenceSessions.current(.llm) else {
-            throw InferenceSessionsError.sessionUnavailable(.llm)
+            throw AppError.remoteLlmSessionUnavailable(
+                provider: provider,
+                phase: .connecting,
+                failure: nil
+            )
         }
 
         guard let sessionProvider = state.provider else {
-            throw InferenceSessionsError.providerUnavailable(.llm)
+            throw AppError.remoteLlmSessionProviderMismatch(provider: provider)
         }
 
         guard sessionProvider.id == provider.id else {
-            throw InferenceSessionsError.providerUnavailable(.llm)
+            throw AppError.remoteLlmSessionProviderMismatch(provider: provider)
         }
 
         guard state.phase == .connected else {
-            throw InferenceSessionsError.sessionNotConnected(.llm)
+            throw AppError.remoteLlmSessionNotConnected(
+                provider: provider,
+                phase: state.phase,
+                failure: state.failure?.appError
+            )
         }
 
         return state
@@ -229,16 +238,11 @@ extension ServerBackedMessageFacet {
         conversationId: UUID,
         error: Error
     ) async {
-        guard let inferenceError = error as? InferenceSessionsError else {
-            await handleSubmissionFailure(conversationId: conversationId, error: error)
+        let appError = AppError.from(error)
+        if appError.code.isRecoverableSessionIssue {
+            await handleSessionUnavailable(conversationId: conversationId)
             return
         }
-
-        switch inferenceError {
-        case .sessionUnavailable, .sessionNotConnected:
-            await handleSessionUnavailable(conversationId: conversationId)
-        case .providerUnavailable, .unsupportedCapability:
-            await handleSubmissionFailure(conversationId: conversationId, error: inferenceError)
-        }
+        await handleSubmissionFailure(conversationId: conversationId, error: appError)
     }
 }

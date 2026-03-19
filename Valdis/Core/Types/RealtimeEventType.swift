@@ -10,6 +10,7 @@ enum RealtimeEventType: String, Codable {
     // inbound (client → server)
     case clientToolsUpdated = "client.tools.updated"
     case toolExecuteResult = "tool.execute.result"
+    case toolExecuteError = "tool.execute.error"
     case conversationItemUpdateRequest = "conversation.item.update.request"
     case conversationHistoryRequest = "conversation.history.request"
     case historySyncRequest = "history.sync.request"
@@ -29,8 +30,6 @@ enum RealtimeEventType: String, Codable {
     case error = "error"
     case toolExecuteRequest = "tool.execute.request"
     case toolExecuteAbort = "tool.execute.abort"
-    case conversationTitleRegenerateFailed = "conversation.title.regenerate.failed"
-
     case conversationCreated = "conversation.created"
     case conversationUpdated = "conversation.updated"
     case conversationDeleted = "conversation.deleted"
@@ -52,16 +51,19 @@ enum RealtimeEventType: String, Codable {
 }
 
 struct RealtimeErrorPayload: Codable, Equatable, Sendable {
+    let request_id: String?
     let message: String
     let details: [String: String]
 
     private enum CodingKeys: String, CodingKey {
+        case request_id
         case message
         case details
         case error
     }
 
-    init(message: String, details: [String: String] = [:]) {
+    init(request_id: String? = nil, message: String, details: [String: String] = [:]) {
+        self.request_id = request_id
         self.message = message
         self.details = details
     }
@@ -70,9 +72,11 @@ struct RealtimeErrorPayload: Codable, Equatable, Sendable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         if container.contains(.error) {
             let nested = try container.nestedContainer(keyedBy: CodingKeys.self, forKey: .error)
+            self.request_id = try nested.decodeIfPresent(String.self, forKey: .request_id)
             self.message = try nested.decode(String.self, forKey: .message)
             self.details = try nested.decodeIfPresent([String: String].self, forKey: .details) ?? [:]
         } else {
+            self.request_id = try container.decodeIfPresent(String.self, forKey: .request_id)
             self.message = try container.decode(String.self, forKey: .message)
             self.details = try container.decodeIfPresent([String: String].self, forKey: .details) ?? [:]
         }
@@ -81,6 +85,7 @@ struct RealtimeErrorPayload: Codable, Equatable, Sendable {
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         var nested = container.nestedContainer(keyedBy: CodingKeys.self, forKey: .error)
+        try nested.encodeIfPresent(request_id, forKey: .request_id)
         try nested.encode(message, forKey: .message)
         if details.isEmpty == false {
             try nested.encode(details, forKey: .details)
@@ -107,21 +112,6 @@ extension RealtimeErrorPayload {
     var displayMessage: String {
         SessionFailure.makeHeadline(from: message, fallback: "Unexpected error")
     }
-
-    var appError: AppError? {
-        guard let stableCode = details["app_error_code"],
-              let code = AppErrorCode(stableCode: stableCode) else {
-            return nil
-        }
-
-        let context = details["app_error_context"].flatMap(AppErrorContext.init(rawValue:))
-        return AppError(
-            code: code,
-            context: context,
-            details: AppErrorDetails(details),
-            underlying: nil
-        )
-    }
 }
 
 struct ErrorEvent: RealtimeEvent {
@@ -141,86 +131,6 @@ struct ToolExecutionPolicyDTO: Codable, Equatable, Sendable {
     ) {
         self.timeout_seconds = timeout_seconds
     }
-}
-
-struct ToolDefinitionDTO: Codable, Equatable, Sendable {
-    let id: String
-    let name: String
-    let display_name: String
-    let description: String
-    let input_schema: JSONValue
-    let enabled: Bool
-    let is_device_only: Bool
-    let execution_policy: ToolExecutionPolicyDTO
-    let system_instruction: String?
-
-    private enum CodingKeys: String, CodingKey {
-        case id
-        case name
-        case display_name
-        case description
-        case input_schema
-        case enabled
-        case is_device_only
-        case execution_policy
-        case system_instruction
-    }
-
-    init(
-        id: String,
-        name: String,
-        display_name: String,
-        description: String,
-        input_schema: JSONValue,
-        enabled: Bool,
-        is_device_only: Bool = false,
-        execution_policy: ToolExecutionPolicyDTO = .init(),
-        system_instruction: String? = nil
-    ) {
-        self.id = id
-        self.name = name
-        self.display_name = display_name
-        self.description = description
-        self.input_schema = input_schema
-        self.enabled = enabled
-        self.is_device_only = is_device_only
-        self.execution_policy = execution_policy
-        self.system_instruction = system_instruction
-    }
-
-    init(from decoder: any Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        id = try container.decode(String.self, forKey: .id)
-        name = try container.decode(String.self, forKey: .name)
-        display_name = try container.decode(String.self, forKey: .display_name)
-        description = try container.decode(String.self, forKey: .description)
-        input_schema = try container.decode(JSONValue.self, forKey: .input_schema)
-        enabled = try container.decode(Bool.self, forKey: .enabled)
-        is_device_only = try container.decodeIfPresent(Bool.self, forKey: .is_device_only) ?? false
-        execution_policy = try container.decodeIfPresent(ToolExecutionPolicyDTO.self, forKey: .execution_policy) ?? .init()
-        system_instruction = try container.decodeIfPresent(String.self, forKey: .system_instruction)
-    }
-
-    func encode(to encoder: any Encoder) throws {
-        var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(id, forKey: .id)
-        try container.encode(name, forKey: .name)
-        try container.encode(display_name, forKey: .display_name)
-        try container.encode(description, forKey: .description)
-        try container.encode(input_schema, forKey: .input_schema)
-        try container.encode(enabled, forKey: .enabled)
-        try container.encode(is_device_only, forKey: .is_device_only)
-        try container.encode(execution_policy, forKey: .execution_policy)
-        try container.encodeIfPresent(system_instruction, forKey: .system_instruction)
-    }
-}
-
-struct ClientToolsUpdatedEvent: RealtimeEvent {
-    static let eventType = RealtimeEventType.clientToolsUpdated
-
-    let tools_enabled: Bool
-    let use_server_tools: Bool
-    let tools: [ToolDefinitionDTO]
 }
 
 protocol RealtimeEvent: Codable, Equatable, Sendable {

@@ -25,10 +25,10 @@ struct InferenceSessionsClient: Sendable {
             _ body: @Sendable @escaping (LlmSession, SessionState) async throws -> Void
         ) async throws -> Void = { _, _ in },
         runInferenceEvents: @escaping @Sendable (_ command: InferenceCommand) async throws -> AsyncStream<InferenceEvent> = { _ in
-            throw InferenceSessionsError.sessionUnavailable(.llm)
+            throw AppError.localLlmSessionUnavailable(capability: .llm)
         },
         resumeInferenceEvents: @escaping @Sendable (_ command: InferenceResumeCommand) async throws -> AsyncStream<InferenceEvent> = { _ in
-            throw InferenceSessionsError.sessionUnavailable(.llm)
+            throw AppError.localLlmSessionUnavailable(capability: .llm)
         },
         cancelInference: @escaping @Sendable (_ cancellation: InferenceCancellation) async throws -> Void = { _ in }
     ) {
@@ -72,7 +72,8 @@ extension InferenceSessionsClient {
                 try await body(state)
             }
         }
-        return try await box.resolve(capability: capability)
+        let fallbackState = await current(capability)
+        return try await box.resolve(capability: capability, fallbackState: fallbackState)
     }
 
     func withActiveLlmSession(
@@ -94,7 +95,8 @@ extension InferenceSessionsClient {
                 try await body(session)
             }
         }
-        return try await box.resolve(capability: capability)
+        let fallbackState = await current(capability)
+        return try await box.resolve(capability: capability, fallbackState: fallbackState)
     }
 }
 
@@ -110,15 +112,15 @@ extension InferenceSessionsClient {
         },
         withSession: { capability, _ in
             XCTFail("InferenceSessionsClient.withSession(\(capability)) is unimplemented")
-            throw InferenceSessionsError.sessionUnavailable(capability)
+            throw AppError.localLlmSessionUnavailable(capability: capability)
         },
         runInferenceEvents: { _ in
             XCTFail("InferenceSessionsClient.runInferenceEvents is unimplemented")
-            throw InferenceSessionsError.sessionUnavailable(.llm)
+            throw AppError.localLlmSessionUnavailable(capability: .llm)
         },
         resumeInferenceEvents: { _ in
             XCTFail("InferenceSessionsClient.resumeInferenceEvents is unimplemented")
-            throw InferenceSessionsError.sessionUnavailable(.llm)
+            throw AppError.localLlmSessionUnavailable(capability: .llm)
         },
         cancelInference: { _ in
             XCTFail("InferenceSessionsClient.cancelInference is unimplemented")
@@ -167,10 +169,11 @@ private extension InferenceSessionsClient {
 
         func withSession(
             capability: Capability,
+            fallbackState: SessionState? = nil,
             body: @Sendable @escaping (LlmSession, SessionState) async throws -> Void
         ) async throws {
             guard capability == .llm else {
-                throw InferenceSessionsError.unsupportedCapability(capability)
+                throw AppError.inferenceUnsupportedCapability(capability)
             }
 
             do {
@@ -178,21 +181,15 @@ private extension InferenceSessionsClient {
                     try validate(state: state)
                     try await body(session, state)
                 }
-            } catch let registryError as CapabilitySessionRegistryError {
-                logger.warning(
-                    "Failed to acquire LLM session",
-                    metadata: [
-                        "capability": .string(capability.rawValue),
-                        "error": .string(String(describing: registryError))
-                    ]
-                )
-                throw InferenceSessionsError.sessionUnavailable(capability)
             }
         }
 
         func runEvents(command: InferenceCommand) async throws -> AsyncStream<InferenceEvent> {
             try validate(state: command.sessionState)
-            return try await withActiveEventsSession(command.sessionState.capability) { session, state in
+            return try await withActiveEventsSession(
+                command.sessionState.capability,
+                fallbackState: command.sessionState
+            ) { session, state in
                 try validate(state: state)
                 return try await session.createResponseEvents(command.request)
             }
@@ -200,7 +197,10 @@ private extension InferenceSessionsClient {
 
         func resumeEvents(command: InferenceResumeCommand) async throws -> AsyncStream<InferenceEvent> {
             try validate(state: command.sessionState)
-            return try await withActiveEventsSession(command.sessionState.capability) { session, state in
+            return try await withActiveEventsSession(
+                command.sessionState.capability,
+                fallbackState: command.sessionState
+            ) { session, state in
                 try validate(state: state)
                 return try await session.resumeResponseEvents(command.request)
             }
@@ -209,7 +209,8 @@ private extension InferenceSessionsClient {
         func cancel(cancellation: InferenceCancellation) async throws {
             try validate(state: cancellation.sessionState)
             try await withSession(
-                capability: cancellation.sessionState.capability
+                capability: cancellation.sessionState.capability,
+                fallbackState: cancellation.sessionState
             ) { session, state in
                 try validate(state: state)
                 try await session.cancelResponse(
@@ -223,30 +224,44 @@ private extension InferenceSessionsClient {
 
         func validate(state: SessionState) throws {
             guard state.capability == .llm else {
-                throw InferenceSessionsError.unsupportedCapability(state.capability)
+                throw AppError.inferenceUnsupportedCapability(state.capability)
             }
 
             guard state.provider != nil else {
-                throw InferenceSessionsError.providerUnavailable(state.capability)
+                throw AppError.llmProviderUnavailable(capability: state.capability)
             }
 
             guard state.phase == .connected else {
-                throw InferenceSessionsError.sessionNotConnected(state.capability)
+                guard let provider = state.provider else {
+                    throw AppError.llmProviderUnavailable(capability: state.capability)
+                }
+                if provider.conversationAuthority.isServerBacked {
+                    throw AppError.remoteLlmSessionNotConnected(
+                        provider: provider,
+                        phase: state.phase,
+                        failure: state.failure?.appError
+                    )
+                }
+                throw AppError.localLlmSessionNotConnected(
+                    capability: state.capability,
+                    phase: state.phase
+                )
             }
 
         }
 
         private func withActiveEventsSession(
             _ capability: Capability,
+            fallbackState: SessionState? = nil,
             body: @Sendable @escaping (LlmSession, SessionState) async throws -> AsyncStream<InferenceEvent>
         ) async throws -> AsyncStream<InferenceEvent> {
             let box = InferenceSessionResultBox<AsyncStream<InferenceEvent>>()
-            try await withSession(capability: capability) { session, state in
+            try await withSession(capability: capability, fallbackState: fallbackState) { session, state in
                 await box.run {
                     try await body(session, state)
                 }
             }
-            return try await box.resolve(capability: capability)
+            return try await box.resolve(capability: capability, fallbackState: fallbackState)
         }
     }
 }
@@ -265,9 +280,25 @@ actor InferenceSessionResultBox<R: Sendable> {
         }
     }
 
-    func resolve(capability: Capability) throws -> R {
+    func resolve(
+        capability: Capability,
+        fallbackState: SessionState? = nil
+    ) throws -> R {
         guard invoked else {
-            throw InferenceSessionsError.sessionUnavailable(capability)
+            if let fallbackState {
+                if let provider = fallbackState.provider {
+                    if provider.conversationAuthority.isServerBacked {
+                        throw AppError.remoteLlmSessionUnavailable(
+                            provider: provider,
+                            phase: fallbackState.phase,
+                            failure: fallbackState.failure?.appError
+                        )
+                    }
+                    throw AppError.localLlmSessionUnavailable(capability: capability)
+                }
+                throw AppError.llmProviderUnavailable(capability: capability)
+            }
+            throw AppError.localLlmSessionUnavailable(capability: capability)
         }
         if let error {
             throw error
@@ -279,23 +310,144 @@ actor InferenceSessionResultBox<R: Sendable> {
     }
 }
 
-enum InferenceSessionsError: Error, LocalizedError, Equatable, Sendable {
-    case unsupportedCapability(Capability)
-    case sessionUnavailable(Capability)
-    case sessionNotConnected(Capability)
-    case providerUnavailable(Capability)
+extension AppError {
+    static func inferenceUnsupportedCapability(_ capability: Capability) -> AppError {
+        AppError(
+            code: .provider(.capabilityUnavailable),
+            context: nil,
+            details: AppErrorDetails([
+                "inference_session_error": "unsupported_capability",
+                "capability": capability.rawValue
+            ])
+        )
+    }
 
-    var errorDescription: String? {
-        switch self {
-        case let .unsupportedCapability(capability):
-            return "Capability \(capability.rawValue) is not supported by InferenceSessionsClient."
-        case let .sessionUnavailable(capability):
-            return "Session for capability \(capability.rawValue) is unavailable."
-        case let .sessionNotConnected(capability):
-            return "Session for capability \(capability.rawValue) is not connected."
-        case let .providerUnavailable(capability):
-            return "Provider for capability \(capability.rawValue) is unavailable."
+    static func localLlmSessionUnavailable(capability: Capability) -> AppError {
+        AppError(
+            code: .provider(.sessionUnavailable),
+            context: nil,
+            details: AppErrorDetails([
+                "llm_session_error": "session_unavailable",
+                "capability": capability.rawValue
+            ])
+        )
+    }
+
+    static func localLlmSessionNotConnected(
+        capability: Capability,
+        phase: SessionPhase
+    ) -> AppError {
+        AppError(
+            code: .provider(.sessionNotConnected),
+            context: nil,
+            details: AppErrorDetails([
+                "llm_session_error": "session_not_connected",
+                "capability": capability.rawValue,
+                "session_phase": phase.rawValue
+            ])
+        )
+    }
+
+    static func remoteLlmSessionUnavailable(
+        provider: ProviderSnapshot,
+        phase: SessionPhase,
+        failure: AppError?
+    ) -> AppError {
+        if let failure, failure.code.isRecoverableSessionIssue {
+            return failure
         }
+        return AppError(
+            code: .realtime(.sessionUnavailable),
+            context: nil,
+            details: AppErrorDetails([
+                "llm_session_error": "session_unavailable",
+                "capability": provider.capability.rawValue,
+                "provider_kind": provider.kind.rawValue,
+                "session_phase": phase.rawValue
+            ])
+        )
+    }
+
+    static func remoteLlmSessionNotConnected(
+        provider: ProviderSnapshot,
+        phase: SessionPhase,
+        failure: AppError?
+    ) -> AppError {
+        if let failure, failure.code.isRecoverableSessionIssue {
+            return failure
+        }
+        return AppError(
+            code: .realtime(.sessionUnavailable),
+            context: nil,
+            details: AppErrorDetails([
+                "llm_session_error": "session_not_connected",
+                "capability": provider.capability.rawValue,
+                "provider_kind": provider.kind.rawValue,
+                "session_phase": phase.rawValue
+            ])
+        )
+    }
+
+    static func remoteLlmSessionProviderMismatch(
+        provider: ProviderSnapshot
+    ) -> AppError {
+        AppError(
+            code: .realtime(.sessionProviderMismatch),
+            context: nil,
+            details: AppErrorDetails([
+                "llm_session_error": "session_provider_mismatch",
+                "capability": provider.capability.rawValue,
+                "provider_kind": provider.kind.rawValue
+            ])
+        )
+    }
+
+    static func llmProviderUnavailable(capability: Capability) -> AppError {
+        AppError(
+            code: .provider(.unavailable),
+            context: nil,
+            details: AppErrorDetails([
+                "llm_session_error": "provider_unavailable",
+                "capability": capability.rawValue
+            ])
+        )
+    }
+
+    static func inferenceSessionUnavailable(
+        _ state: SessionState?,
+        capability: Capability
+    ) -> AppError {
+        if let state, let provider = state.provider {
+            if provider.conversationAuthority.isServerBacked {
+                return remoteLlmSessionUnavailable(
+                    provider: provider,
+                    phase: state.phase,
+                    failure: state.failure?.appError
+                )
+            }
+            return localLlmSessionUnavailable(capability: capability)
+        }
+        if let state, state.provider == nil {
+            return llmProviderUnavailable(capability: capability)
+        }
+        return localLlmSessionUnavailable(capability: capability)
+    }
+
+    static func inferenceSessionNotConnected(_ state: SessionState) -> AppError {
+        guard let provider = state.provider else {
+            return llmProviderUnavailable(capability: state.capability)
+        }
+        if provider.conversationAuthority.isServerBacked {
+            return remoteLlmSessionNotConnected(
+                provider: provider,
+                phase: state.phase,
+                failure: state.failure?.appError
+            )
+        }
+        return localLlmSessionNotConnected(
+            capability: state.capability,
+            phase: state.phase
+        )
     }
 }
 

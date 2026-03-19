@@ -27,16 +27,10 @@ enum RealtimeEventCodec {
         } catch let appError as AppError {
             throw appError
         } catch {
-            throw AppError(
-                code: .realtime(.invalidEnvelope),
-                context: .realtimeWebSocket,
-                details: AppErrorDetails(["reason": "invalid_json"]),
-                underlying: AppErrorUnderlying(
-                    domain: (error as NSError).domain,
-                    code: (error as NSError).code,
-                    description: error.localizedDescription
-                )
-            )
+            var appError = AppError.from(error, context: .realtimeWebSocket)
+            appError.code = .realtime(.invalidEnvelope)
+            appError.details = AppErrorDetails(["reason": "invalid_json"])
+            throw appError
         }
 
         guard let typeRaw = object["type"] as? String else {
@@ -75,6 +69,7 @@ enum RealtimeEventCodec {
         case .error: return try ErrorEvent.fromJSON(payloadData)
         case .clientToolsUpdated: return try ClientToolsUpdatedEvent.fromJSON(payloadData)
         case .toolExecuteResult: return try ToolExecuteResultEvent.fromJSON(payloadData)
+        case .toolExecuteError: return try ToolExecuteErrorEvent.fromJSON(payloadData)
         case .conversationItemUpdateRequest: return try ConversationItemUpdateRequestEvent.fromJSON(payloadData)
         case .conversationResponseCreate: return try ConversationResponseCreateEvent.fromJSON(payloadData)
         case .conversationResponseCancel: return try ConversationResponseCancelRequestEvent.fromJSON(payloadData)
@@ -89,7 +84,6 @@ enum RealtimeEventCodec {
         case .conversationDeleteRequest: return try ConversationDeleteRequestEvent.fromJSON(payloadData)
         case .providerProbeRequest: return try ProviderProbeRequestEvent.fromJSON(payloadData)
         case .providerTagsRequest: return try ProviderTagsRequestEvent.fromJSON(payloadData)
-        case .conversationTitleRegenerateFailed: return try ConversationTitleRegenerateFailedEvent.fromJSON(payloadData)
         case .conversationCreated: return try ConversationCreatedEvent.fromJSON(payloadData)
         case .conversationUpdated: return try ConversationUpdatedEvent.fromJSON(payloadData)
         case .conversationDeleted: return try ConversationDeletedEvent.fromJSON(payloadData)

@@ -128,12 +128,12 @@ extension ChatConversationFeatureHistoryTests {
             $0.isSending = false
             $0.shouldCreateServerResponseAfterHistorySync = false
         }
-        await store.receive(.sessionEvent(.error(.init(message: "Missing model selection")))) {
+        await store.receive(._localOperationFailed(AppError(code: .inference(.modelSelectionMissing)))) {
             $0.isSessionConnected = false
             $0.hasRequestedPrimarySync = false
             $0.shouldCreateServerResponseAfterHistorySync = false
-            $0.presentedAppError = nil
-            $0.presentedError = "Missing model selection."
+            $0.presentedAppError = AppError(code: .inference(.modelSelectionMissing))
+            $0.presentedError = AppError(code: .inference(.modelSelectionMissing)).userFacingMessage
             $0.isFlushInFlight = false
             $0.connectionState = .failed
         }
@@ -191,7 +191,7 @@ private extension ChatConversationFeatureHistoryTests {
             rename: { _, _ in nil },
             delete: { _ in nil },
             markActivity: { _, _ in },
-            updateState: { _, _, _ in },
+            updateState: { _, _, _, _ in },
             setDeletionState: { _, _ in },
             deletionState: { _ in nil },
             snapshot: { _ in

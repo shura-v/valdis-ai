@@ -168,13 +168,15 @@ extension CapabilitySessionRegistry {
               entry.id == connectionID
         else { return }
         sttConnection = nil
+        let appError = transportBoundaryAppError(for: error, snapshot: snapshot)
+        let rawMessage = rawErrorMessage(from: error)
         await sessionStateRegistry.updateState(for: .stt) { state in
             state.phase = .failed
             state.failure = SessionFailure(
                 reason: nil,
-                message: error.localizedDescription,
+                message: rawMessage,
                 occurredAt: .now,
-                appError: nil
+                appError: appError
             )
         }
         await schedulePeriodicProbe(for: .stt, immediate: false)
@@ -208,13 +210,15 @@ extension CapabilitySessionRegistry {
         }
         sttConnection = nil
         await session.teardown()
+        let appError = transportBoundaryAppError(for: error, snapshot: snapshot)
+        let rawMessage = rawErrorMessage(from: error)
         await sessionStateRegistry.updateState(for: .stt) { state in
             state.phase = .failed
             state.failure = SessionFailure(
                 reason: .networkLost,
-                message: error.localizedDescription,
+                message: rawMessage,
                 occurredAt: .now,
-                appError: nil
+                appError: appError
             )
         }
         await schedulePeriodicProbe(for: .stt, immediate: false)
@@ -280,13 +284,22 @@ private extension CapabilitySessionRegistry {
                 return response.support
 
             case let .error(error):
-                throw CapabilityError(code: .unknown, message: error.message)
+                throw AppError(
+                    code: .stt(.modelSupportUnavailable),
+                    details: AppErrorDetails([
+                        "stt_error": "model_support_error",
+                        "provider_reason": error.message
+                    ])
+                )
 
             case let .disconnected(disconnection):
                 if disconnection.willRetry { continue }
-                throw CapabilityError(
-                    code: .unknown,
-                    message: disconnection.reason ?? "STT capability disconnected"
+                throw AppError(
+                    code: .stt(.modelSupportUnavailable),
+                    details: AppErrorDetails([
+                        "stt_error": "model_support_disconnected",
+                        "provider_reason": disconnection.reason ?? "STT capability disconnected"
+                    ])
                 )
 
             case .connected:
@@ -296,9 +309,11 @@ private extension CapabilitySessionRegistry {
                 continue
             }
         }
-        throw CapabilityError(
-            code: .unknown,
-            message: "STT model support response missing"
+        throw AppError(
+            code: .stt(.modelSupportUnavailable),
+            details: AppErrorDetails([
+                "stt_error": "model_support_missing"
+            ])
         )
     }
 }

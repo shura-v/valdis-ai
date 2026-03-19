@@ -430,8 +430,8 @@ extension ServerBackedMessageFacetTests {
                 )
             )
             XCTFail("Expected session unavailable error")
-        } catch InferenceSessionsError.sessionUnavailable {
-            // Expected
+        } catch let error as AppError {
+            XCTAssertEqual(error.code, .realtime(.sessionUnavailable))
         } catch {
             XCTFail("Unexpected error: \(error)")
         }
@@ -515,8 +515,8 @@ extension ServerBackedMessageFacetTests {
                 )
             )
             XCTFail("Expected session not connected error")
-        } catch InferenceSessionsError.sessionNotConnected {
-            // expected
+        } catch let error as AppError {
+            XCTAssertEqual(error.code, .realtime(.sessionUnavailable))
         } catch {
             XCTFail("Unexpected error: \(error)")
         }

@@ -23,10 +23,11 @@ protocol RealtimeEventEmitting: Sendable {
         _ event: any RealtimeEvent
     ) async
     func sendError(
-        msg: String,
+        appError: AppError,
         ws: WebSocket?,
         conversationId: UUID?,
-        details: [String: String]
+        requestId: String?,
+        fallbackDetails: [String: String]
     ) async
 }
 
@@ -127,18 +128,23 @@ final class RealtimeEventEmitter: RealtimeEventEmitting {
     }
 
     func sendError(
-        msg: String,
+        appError: AppError,
         ws: WebSocket?,
         conversationId: UUID?,
-        details: [String: String]
+        requestId: String?,
+        fallbackDetails: [String: String]
     ) async {
         guard await shouldEmit() else { return }
-        let event = ErrorEvent(error: RealtimeErrorPayload(message: msg, details: details))
+        let payload = appError.realtimePayload(
+            requestID: requestId,
+            extraDetails: fallbackDetails
+        )
+        let event = ErrorEvent(error: payload)
         if let ws {
             try? await ws.emit(
                 event,
                 logger: logger,
-                metadata: ["message": .string(msg)]
+                metadata: ["message": .string(payload.message)]
             )
             return
         }
@@ -147,8 +153,8 @@ final class RealtimeEventEmitter: RealtimeEventEmitting {
             logger.warning(
                 "Dropped realtime error event without target",
                 metadata: [
-                    "message": .string(msg),
-                    "details": .string(String(describing: details))
+                    "message": .string(payload.message),
+                    "details": .string(String(describing: payload.details))
                 ]
             )
             return
@@ -164,7 +170,7 @@ final class RealtimeEventEmitter: RealtimeEventEmitting {
                     event,
                     logger: logger,
                     metadata: [
-                        "message": .string(msg),
+                        "message": .string(payload.message),
                         "clientId": .string(clientId.uuidString),
                         "conversationId": .string(conversationId.uuidString)
                     ]

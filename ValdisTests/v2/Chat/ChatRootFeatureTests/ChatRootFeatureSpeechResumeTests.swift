@@ -11,10 +11,10 @@ final class ChatRootFeatureSpeechResumeTests: XCTestCase {
 
         let store = makeChatRootFeatureTestStore(initialState: initialState)
         let synthesisID = UUID()
-        let error = CapabilityError(code: .unknown, message: "failure")
+        let error = AppError(code: .provider(.operationFailed))
 
         await store.send(.speech(.ttsEvent(.failed(synthesisID, error)))) {
-            $0.speech.errorMessage = error.message
+            $0.speech.errorMessage = error.userFacingMessage
             $0.speech.status = .idle
             $0.speech.playbackKey = PlaybackKey()
             $0.speech.activeSynthesisID = nil
@@ -47,10 +47,10 @@ final class ChatRootFeatureSpeechResumeTests: XCTestCase {
         initialState.audio.isSuppressed = true
 
         let store = makeChatRootFeatureTestStore(initialState: initialState)
-        let error = CapabilityError(code: .unknown, message: "failed")
+        let error = AppError(code: .provider(.operationFailed))
 
         await store.send(.speech(.playbackFailed(error))) {
-            $0.speech.errorMessage = error.message
+            $0.speech.errorMessage = error.userFacingMessage
             $0.speech.status = .idle
             $0.speech.activeSynthesisID = nil
             $0.speech.playbackKey = PlaybackKey()

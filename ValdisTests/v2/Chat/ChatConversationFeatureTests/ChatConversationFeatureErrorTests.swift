@@ -6,8 +6,8 @@ import XCTest
 @MainActor
 final class ChatConversationFeatureErrorTests: XCTestCase {
     func testCapabilityNotConfiguredProducesFriendlyMessage() {
-        let message = userFacingErrorMessage(CapabilitySessionRegistryError.capabilityNotConfigured(.llm))
-        XCTAssertEqual(message, "Provider error. Your llama is chewing grass — check your provider settings and try again.")
+        let message = userFacingErrorMessage(AppError.llmProviderUnavailable(capability: .llm))
+        XCTAssertEqual(message, "No provider is selected. Choose a provider and try again.")
     }
 
     func testConversationCreationFailedKeepsActiveConversation() async {
@@ -220,6 +220,58 @@ final class ChatConversationFeatureErrorTests: XCTestCase {
                 ]),
                 underlying: nil
             )
+            $0.isFlushInFlight = false
+            $0.connectionState = .failed
+        }
+    }
+
+    func testSessionErrorKeepsFullUntypedProviderMessage() async {
+        let conversationID = UUID()
+        let payload = RealtimeErrorPayload(
+            message: "Provider error. Your llama is chewing grass — check your provider settings and try again."
+        )
+
+        let store = TestStore(
+            initialState: ChatConversationFeature.State(
+                activeConversationId: conversationID,
+                isSessionConnected: true,
+                connectionState: .connected
+            )
+        ) {
+            ChatConversationFeature()
+        }
+
+        await store.send(ChatConversationFeature.Action.sessionEvent(.error(payload))) {
+            $0.isSessionConnected = false
+            $0.hasRequestedPrimarySync = false
+            $0.shouldCreateServerResponseAfterHistorySync = false
+            $0.presentedError = "Provider error. Your llama is chewing grass — check your provider settings and try again."
+            $0.presentedAppError = AppError.fromUntypedRealtimePayload(payload)
+            $0.isFlushInFlight = false
+            $0.connectionState = .failed
+        }
+    }
+
+    func testLocalOperationFailedStoresTypedAppErrorWithoutRealtimePayloadBridge() async {
+        let conversationID = UUID()
+        let appError = AppError(code: .inference(.modelSelectionMissing))
+
+        let store = TestStore(
+            initialState: ChatConversationFeature.State(
+                activeConversationId: conversationID,
+                isSessionConnected: true,
+                connectionState: .connected
+            )
+        ) {
+            ChatConversationFeature()
+        }
+
+        await store.send(._localOperationFailed(appError)) {
+            $0.isSessionConnected = false
+            $0.hasRequestedPrimarySync = false
+            $0.shouldCreateServerResponseAfterHistorySync = false
+            $0.presentedAppError = appError
+            $0.presentedError = appError.userFacingMessage
             $0.isFlushInFlight = false
             $0.connectionState = .failed
         }

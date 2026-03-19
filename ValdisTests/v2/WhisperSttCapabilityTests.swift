@@ -315,7 +315,7 @@ final class WhisperSttCapabilityTests: XCTestCase {
         )
 
         stream.continuation.yield(
-            .error(CapabilityError(code: .unknown, message: "mic issue"))
+            .error(AppError(code: .stt(.transcriptionFailed)))
         )
         stream.continuation.finish()
         let events = await collector.value
@@ -327,7 +327,7 @@ final class WhisperSttCapabilityTests: XCTestCase {
         XCTAssertTrue(events.contains { event in
             if case let .transcription(streamEvent) = event,
                case let .error(error) = streamEvent.event {
-                return error.message == "mic issue"
+                return error.code == .stt(.transcriptionFailed)
             }
             return false
         })
@@ -337,7 +337,7 @@ final class WhisperSttCapabilityTests: XCTestCase {
         enum TestError: Error { case failure }
         let transcriber = WhisperTranscriberClient.test(
             startRecording: { _ in
-                throw CapabilityError(code: .microphonePermissionDenied)
+                throw AppError(code: .stt(.microphonePermissionDenied))
             }
         )
 
@@ -425,14 +425,14 @@ final class WhisperSttCapabilityTests: XCTestCase {
                 )
             )
         ) { error in
-            let capabilityError = error as? CapabilityError
-            XCTAssertEqual(capabilityError?.code, .modelNotInstalled)
+            let appError = error as? AppError
+            XCTAssertEqual(appError?.code, .stt(.modelNotInstalled))
         }
 
         let events = await iteratorTask.value
         XCTAssertTrue(events.contains { event in
             if case let .error(payload) = event {
-                return payload.details["code"] == CapabilityError.Code.modelNotInstalled.rawValue
+                return payload.details["app_error_code"] == AppErrorCode.stt(.modelNotInstalled).stableCode
             }
             return false
         })
@@ -599,15 +599,15 @@ final class WhisperSttCapabilityTests: XCTestCase {
         await XCTAssertThrowsErrorAsync(
             try await capability.pauseTranscribe(transcriptionID: unknownID)
         ) { error in
-            let capabilityError = error as? CapabilityError
-            XCTAssertEqual(capabilityError?.code, .transcriptionNotFound)
+            let appError = error as? AppError
+            XCTAssertEqual(appError?.code, .stt(.transcriptionNotFound))
         }
 
         await XCTAssertThrowsErrorAsync(
             try await capability.resumeTranscribe(transcriptionID: unknownID)
         ) { error in
-            let capabilityError = error as? CapabilityError
-            XCTAssertEqual(capabilityError?.code, .transcriptionNotFound)
+            let appError = error as? AppError
+            XCTAssertEqual(appError?.code, .stt(.transcriptionNotFound))
         }
 
         let counts = await recorder.counts()

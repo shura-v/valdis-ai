@@ -466,20 +466,14 @@ enum NearbyPlacesTool: ClientTool {
             reason = "location_unavailable"
         }
 
-        return AppError(
-            code: code,
-            context: nil,
-            details: AppErrorDetails([
-                "tool_call_id": toolCallID.uuidString,
-                "tool_name": name,
-                "reason": reason
-            ]),
-            underlying: AppErrorUnderlying(
-                domain: String(describing: CLError.self),
-                code: error.errorCode,
-                description: error.localizedDescription
-            )
-        )
+        var appError = AppError.from(error)
+        appError.code = code
+        appError.details = AppErrorDetails([
+            "tool_call_id": toolCallID.uuidString,
+            "tool_name": name,
+            "reason": reason
+        ])
+        return appError
     }
 
     private static func successOutputSchema(statusValues: [JSONValue]) -> JSONValue {

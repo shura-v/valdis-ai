@@ -63,6 +63,7 @@ extension ClientToolsTransportClient {
                 guard let transport = await session.transportConnection() else { return }
 
                 let event = ClientToolsUpdatedEvent(
+                    request_id: UUID(),
                     tools_enabled: snapshot.toolsEnabled,
                     use_server_tools: snapshot.useServerTools,
                     tools: snapshot.tools
@@ -77,61 +78,61 @@ extension ClientToolsTransportClient {
             }
         },
         sendExecutionResult: { outcome, request, context in
-            let resultEvent: ToolExecuteResultEvent
             switch outcome {
             case let .success(result):
-                resultEvent = ToolExecuteResultEvent(
+                let resultEvent = ToolExecuteResultEvent(
                     request_id: request.request_id,
                     conversation_id: request.conversation_id,
                     response_id: request.response_id,
                     tool_call_id: result.toolCallID,
                     tool_name: result.toolName,
-                    result_kind: .success,
+                    recoverable: false,
                     output: result.output,
                     error: nil
                 )
+                let envelope = try RealtimeEventEnvelope(resultEvent)
+                try await context.send(id: request.request_id, envelope: envelope)
             case let .recoverable(result, appError):
                 var details = appError.details?.entries ?? [:]
                 details["app_error_code"] = appError.code.stableCode
                 if let contextValue = appError.context {
                     details["app_error_context"] = contextValue.rawValue
                 }
-                resultEvent = ToolExecuteResultEvent(
+                let resultEvent = ToolExecuteResultEvent(
                     request_id: request.request_id,
                     conversation_id: request.conversation_id,
                     response_id: request.response_id,
                     tool_call_id: result.toolCallID,
                     tool_name: result.toolName,
-                    result_kind: .recoverable,
+                    recoverable: true,
                     output: result.output,
                     error: RealtimeErrorPayload(
                         message: appError.userFacingMessage,
                         details: details
                     )
                 )
+                let envelope = try RealtimeEventEnvelope(resultEvent)
+                try await context.send(id: request.request_id, envelope: envelope)
             case let .failure(appError):
                 var details = appError.details?.entries ?? [:]
                 details["app_error_code"] = appError.code.stableCode
                 if let contextValue = appError.context {
                     details["app_error_context"] = contextValue.rawValue
                 }
-                resultEvent = ToolExecuteResultEvent(
+                let errorEvent = ToolExecuteErrorEvent(
                     request_id: request.request_id,
                     conversation_id: request.conversation_id,
                     response_id: request.response_id,
                     tool_call_id: request.tool_call_id,
                     tool_name: request.tool_name,
-                    result_kind: .failure,
-                    output: nil,
                     error: RealtimeErrorPayload(
                         message: appError.userFacingMessage,
                         details: details
                     )
                 )
+                let envelope = try RealtimeEventEnvelope(errorEvent)
+                try await context.send(id: request.request_id, envelope: envelope)
             }
-
-            let envelope = try RealtimeEventEnvelope(resultEvent)
-            try await context.send(id: request.request_id, envelope: envelope)
         }
     )
 }

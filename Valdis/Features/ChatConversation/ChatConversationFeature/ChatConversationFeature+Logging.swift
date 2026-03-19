@@ -18,11 +18,14 @@ func sendMetadata(
 }
 
 func errorMessage(_ payload: RealtimeErrorPayload) -> String {
-    let headline = payload.displayMessage
-    if headline.hasSuffix(".") {
-        return headline
+    let message = payload.message.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard message.isEmpty == false else {
+        return "Unexpected error."
     }
-    return "\(headline)."
+    if message.hasSuffix(".") {
+        return message
+    }
+    return "\(message)."
 }
 
 func sessionFailureDisplayMessage(
@@ -45,17 +48,6 @@ extension Logger.MetadataValue {
 }
 
 func userFacingErrorMessage(_ error: Error) -> String {
-    if let registryError = error as? CapabilitySessionRegistryError {
-        switch registryError {
-        case .capabilityNotConfigured(.llm):
-            return "Provider error. Your llama is chewing grass — check your provider settings and try again."
-        case .capabilityNotConfigured(.stt):
-            return "Speech-to-Text isn’t set up yet. Check your STT settings ☝️"
-        case .capabilityNotConfigured(.tts):
-            return "Text-to-Speech isn’t set up yet. Pick a voice in Settings and try again."
-        }
-    }
-
     if let localized = (error as? LocalizedError)?
         .errorDescription?
         .trimmingCharacters(in: .whitespacesAndNewlines),

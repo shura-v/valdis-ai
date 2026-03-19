@@ -26,7 +26,7 @@ extension InferenceRunner {
             inferenceId: inferenceId
         )
         guard let statefulPrompt else {
-            throw AppError.llmOperationFailed("Missing stateful prompt")
+            throw AppError(code: .inference(.invalidRequest))
         }
 
         guard

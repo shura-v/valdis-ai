@@ -33,6 +33,7 @@ extension RealtimeRoutes {
                 sessionState: sessionState
             )
         } catch {
+            let appError = AppError.from(error)
             logger.error(
                 "Failed to resolve LLM selection for conversation.response.create",
                 metadata: [
@@ -42,11 +43,12 @@ extension RealtimeRoutes {
                 ]
             )
             await emitError(
-                error.localizedDescription,
+                appError,
                 ws: nil,
                 clientId: clientId,
                 conversationId: conversationId,
-                details: [
+                requestId: event.request_id.uuidString,
+                fallbackDetails: [
                     "conversation_id": conversationId.uuidString,
                     "type": RealtimeEventType.conversationResponseCreate.rawValue
                 ]
@@ -79,6 +81,7 @@ extension RealtimeRoutes {
         do {
             try await localMessageFacet.startResponse(request)
         } catch {
+            let appError = realtimeRouteAppError(from: error)
             logger.error(
                 "Failed to start local inference",
                 metadata: [
@@ -88,11 +91,12 @@ extension RealtimeRoutes {
                 ]
             )
             await emitError(
-                error.localizedDescription,
+                appError,
                 ws: nil,
                 clientId: clientId,
                 conversationId: conversationId,
-                details: [
+                requestId: event.request_id.uuidString,
+                fallbackDetails: [
                     "conversation_id": conversationId.uuidString,
                     "type": RealtimeEventType.conversationResponseCreate.rawValue
                 ]
@@ -112,11 +116,12 @@ extension RealtimeRoutes {
 
         guard trimmedText.isEmpty == false else {
             await emitError(
-                "Message text is required",
+                AppError(code: .inference(.invalidRequest)),
                 ws: ws,
                 clientId: clientId,
                 conversationId: conversationId,
-                details: [
+                requestId: requestId.uuidString,
+                fallbackDetails: [
                     "conversation_id": conversationId.uuidString,
                     "message_id": messageId.uuidString,
                     "type": RealtimeEventType.conversationItemUpdateRequest.rawValue,
@@ -136,12 +141,14 @@ extension RealtimeRoutes {
         do {
             try await localMessageFacet.edit(editRequest)
         } catch {
+            let appError = realtimeRouteAppError(from: error)
             await emitError(
-                error.localizedDescription,
+                appError,
                 ws: ws,
                 clientId: clientId,
                 conversationId: conversationId,
-                details: [
+                requestId: requestId.uuidString,
+                fallbackDetails: [
                     "conversation_id": conversationId.uuidString,
                     "message_id": messageId.uuidString,
                     "type": RealtimeEventType.conversationItemUpdateRequest.rawValue,
@@ -204,6 +211,7 @@ extension RealtimeRoutes {
                 sessionState: sessionState
             )
         } catch {
+            let appError = AppError.from(error)
             logger.error(
                 "Failed to resolve LLM selection for response start",
                 metadata: [
@@ -213,11 +221,12 @@ extension RealtimeRoutes {
                 ]
             )
             await emitError(
-                error.localizedDescription,
+                appError,
                 ws: nil,
                 clientId: clientId,
                 conversationId: conversationId,
-                details: [
+                requestId: requestId.uuidString,
+                fallbackDetails: [
                     "conversation_id": conversationId.uuidString,
                     "type": sourceEventType.rawValue
                 ]
@@ -250,6 +259,7 @@ extension RealtimeRoutes {
         do {
             try await localMessageFacet.startResponse(request)
         } catch {
+            let appError = realtimeRouteAppError(from: error)
             logger.error(
                 "Failed to start local inference from response envelope",
                 metadata: [
@@ -259,11 +269,12 @@ extension RealtimeRoutes {
                 ]
             )
             await emitError(
-                error.localizedDescription,
+                appError,
                 ws: nil,
                 clientId: clientId,
                 conversationId: conversationId,
-                details: [
+                requestId: requestId.uuidString,
+                fallbackDetails: [
                     "conversation_id": conversationId.uuidString,
                     "type": sourceEventType.rawValue
                 ]
@@ -303,5 +314,13 @@ extension RealtimeRoutes {
 
     private func clientToolsSnapshot(for clientId: UUID) async -> (toolsEnabled: Bool, tools: [ToolDefinitionDTO], useServerTools: Bool) {
         await clientHub.clientToolsSnapshot(for: clientId) ?? (toolsEnabled: false, tools: [], useServerTools: false)
+    }
+
+    private func realtimeRouteAppError(from error: Error) -> AppError {
+        if let appError = error as? AppError {
+            return appError
+        }
+
+        return AppError.from(error)
     }
 }
