@@ -1,3 +1,8 @@
+## 2026-03-21 22:45 – Simplify tools health-check copy and icon
+- Replaced the tools row health-check symbol with `hammer.fill` so the status reads as a general tools check instead of a location-specific badge.
+- Simplified the healthy tools copy to `Tools are ready.` while keeping the existing location-permission error text for cases where `nearby_places` still needs access.
+- Updated focused setup-health tests to match the new tools row presentation contract.
+
 ## 2026-03-18 03:45 – Remove RealtimeRoutesError and tighten registry app-error contracts
 - Removed `RealtimeRoutesError` from the app/runtime contract and switched realtime route/provider request paths to throw scoped `AppError` values directly instead of routing through a legacy enum bridge.
 - Tightened realtime tool-error ingestion so untyped `tool.execute.error` payloads are rejected as malformed protocol data, while typed payloads continue to round-trip through `AppError`.
