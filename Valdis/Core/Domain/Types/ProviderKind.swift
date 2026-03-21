@@ -22,7 +22,7 @@ enum ProviderKind: String, Codable, Hashable, Sendable, CaseIterable {
         case .openAICompatible: return "OpenAI-compatible"
         case .anthropic: return "Anthropic (Claude)"
         case .apple:        return "Apple"
-        case .whisper:      return "Whisper"
+        case .whisper:      return "WhisperKit"
         }
     }
 
