@@ -513,11 +513,11 @@ extension CapabilitySetupView {
     fileprivate var whisperFooter: some View {
         setupFooterContainer {
             SetupFooterText(
-                "Explore the official guide with models, their memory needs, speed trade-offs, and language support — so you can pick the perfect fit."
+                "WhisperKit is an awesome open source library for on-device speech to text."
             )
             SetupFooterLink(
-                title: "OpenAI Whisper – models & languages",
-                url: URL(string: "https://github.com/openai/whisper#available-models-and-languages")!
+                title: "Check out WhisperKit on GitHub",
+                url: URL(string: "https://github.com/argmaxinc/WhisperKit")!
             )
         }
     }

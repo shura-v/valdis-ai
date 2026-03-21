@@ -1,5 +1,5 @@
 {
-  "originHash" : "16ff9aebf3310a88f3821718fe61b9aebe0cf8bdd4112fe681551a28861f28f5",
+  "originHash" : "136183190e7d3e1e5fb3401a0f72df1bcbec8c98ced0c00b545ba87b9d2ff501",
   "pins" : [
     {
       "identity" : "async-http-client",
@@ -474,8 +474,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/argmaxinc/WhisperKit.git",
       "state" : {
-        "branch" : "main",
-        "revision" : "2870b46b92ebd522c094e4c2da77ba3c415138d8"
+        "revision" : "26577ce3017aae8c9edfd9a0dd17851bd248c731",
+        "version" : "0.17.0"
       }
     },
     {
