@@ -230,7 +230,7 @@ final class SetupHealthCheckFeatureTests: XCTestCase {
             $0.toolsItem = .init(
                 id: .tools,
                 title: "Tools",
-                symbolSystemName: "location.fill",
+                symbolSystemName: "hammer.fill",
                 status: .error("Location access denied. Allow it in Settings."),
                 detail: "Location access denied. Allow it in Settings."
             )
@@ -245,7 +245,7 @@ final class SetupHealthCheckFeatureTests: XCTestCase {
             $0.toolsItem = .init(
                 id: .tools,
                 title: "Tools",
-                symbolSystemName: "location.fill",
+                symbolSystemName: "hammer.fill",
                 status: .error("Location access denied. Allow it in Settings."),
                 detail: "Location access denied. Allow it in Settings."
             )
@@ -263,7 +263,7 @@ final class SetupHealthCheckFeatureTests: XCTestCase {
             $0.enabledLocalToolIDs = ["current_date_time"]
         }
         XCTAssertEqual(store.state.toolsItem?.status, .ok)
-        XCTAssertEqual(store.state.toolsItem?.detail, "Tools ready")
+        XCTAssertEqual(store.state.toolsItem?.detail, "Tools are ready.")
     }
 
     func testHealthCheckDeniedBlocksSuccess() async {
@@ -279,7 +279,7 @@ final class SetupHealthCheckFeatureTests: XCTestCase {
             $0.toolsItem = .init(
                 id: .tools,
                 title: "Tools",
-                symbolSystemName: "location.fill",
+                symbolSystemName: "hammer.fill",
                 status: .error("Location access denied. Allow it in Settings."),
                 detail: "Location access denied. Allow it in Settings."
             )
@@ -310,7 +310,7 @@ final class SetupHealthCheckFeatureTests: XCTestCase {
             $0.toolsItem = .init(
                 id: .tools,
                 title: "Tools",
-                symbolSystemName: "location.fill",
+                symbolSystemName: "hammer.fill",
                 status: .error("Location access denied. Allow it in Settings."),
                 detail: "Location access denied. Allow it in Settings."
             )
@@ -331,7 +331,7 @@ final class SetupHealthCheckFeatureTests: XCTestCase {
             $0.toolsItem = .init(
                 id: .tools,
                 title: "Tools",
-                symbolSystemName: "location.fill",
+                symbolSystemName: "hammer.fill",
                 status: .error("Location access denied. Allow it in Settings."),
                 detail: "Location access denied. Allow it in Settings."
             )
