@@ -203,9 +203,9 @@ private extension SetupHealthCheckFeature.State {
         Item(
             id: .tools,
             title: "Tools",
-            symbolSystemName: "location.fill",
+            symbolSystemName: "hammer.fill",
             status: .ok,
-            detail: "Tools ready"
+            detail: "Tools are ready."
         )
     }
 }
@@ -238,12 +238,12 @@ private extension SetupHealthCheckFeature {
             state.toolsItem = nil
             return
         } else if state.enabledLocalToolIDs.contains(ClientToolRegistry.nearbyPlaces.id) == false {
-            detail = "Tools ready"
+            detail = "Tools are ready."
             status = .ok
         } else {
             switch state.locationAuthorizationStatus {
             case .authorized:
-                detail = "Location access ready"
+                detail = "Tools are ready."
                 status = .ok
             case .denied:
                 detail = "Location access denied. Allow it in Settings."
@@ -254,7 +254,7 @@ private extension SetupHealthCheckFeature {
         state.toolsItem = State.Item(
             id: .tools,
             title: "Tools",
-            symbolSystemName: "location.fill",
+            symbolSystemName: "hammer.fill",
             status: status,
             detail: detail
         )
