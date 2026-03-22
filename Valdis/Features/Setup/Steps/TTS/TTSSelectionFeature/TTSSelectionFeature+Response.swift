@@ -42,26 +42,31 @@ extension TTSSelectionFeature.Action {
 
     struct ProvisioningEvaluated: Equatable {
         var instanceId: UUID
+        var modelId: String?
         var installedSize: Int64
         var isComplete: Bool
     }
 
     struct DownloadStarted: Equatable {
         var instanceId: UUID
+        var modelId: String
     }
 
     struct DownloadProgress: Equatable {
         var instanceId: UUID
+        var modelId: String
         var fraction: Double
     }
 
     struct DownloadFinished: Equatable {
         var instanceId: UUID
+        var modelId: String
         var installedSize: Int64
     }
 
     struct DownloadCancelled: Equatable {
         var instanceId: UUID
+        var modelId: String
     }
 
     struct ModelDeleted: Equatable {

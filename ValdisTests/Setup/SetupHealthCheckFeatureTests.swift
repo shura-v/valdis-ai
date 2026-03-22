@@ -553,14 +553,15 @@ final class SetupHealthCheckFeatureTests: XCTestCase {
 
     func testSetupAggregatorShowsSupportedLanguagesForUnsupportedTtsKitLanguage() async {
         let provider = makeProvider(.tts, .ttsKit, "TTSKit")
-        let voice = TTSVoice(id: "ryan|en", name: "Ryan", language: "en")
+        let voice = TTSVoice(id: "ryan", name: "Ryan", language: "")
+        let modelID = "0.6b"
         let modelURL = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString, isDirectory: false)
         try? Data("test".utf8).write(to: modelURL)
         let selection = RoleSelectionRecord(
             capability: .tts,
             instanceId: provider.id,
-            resourceID: voice.id,
+            resourceID: modelID,
             paramsJSON: TTSParams(voiceID: voice.id).toData() ?? Data(),
             updatedAt: Date()
         )
@@ -621,7 +622,7 @@ final class SetupHealthCheckFeatureTests: XCTestCase {
         )
 
         await aggregator.start()
-        let expected = "TTSKit does not support Dutch. Supported languages: English, Japanese, Russian :("
+        let expected = "TTSKit does not support Dutch 😔. Supported languages: English, Japanese, Russian"
         let snapshot = await waitForSnapshot(
             from: aggregator,
             where: { snapshot in
@@ -632,6 +633,184 @@ final class SetupHealthCheckFeatureTests: XCTestCase {
         XCTAssertEqual(
             snapshot.channels[SetupHealthCheckKind.tts]?.resource,
             .languageMismatch(expected)
+        )
+    }
+
+    func testSetupAggregatorTreatsIncompleteTtsKitInstallableAsMissing() async {
+        let provider = makeProvider(.tts, .ttsKit, "TTSKit")
+        let modelID = "0.6b"
+        let selection = RoleSelectionRecord(
+            capability: .tts,
+            instanceId: provider.id,
+            resourceID: modelID,
+            paramsJSON: TTSParams(voiceID: "serena").toData() ?? Data(),
+            updatedAt: Date()
+        )
+        let session = makeSession(
+            capability: .tts,
+            provider: provider,
+            inventory: [.ttsVoice(TTSVoice(id: "serena", name: "Serena", language: ""))]
+        )
+        let capabilityStore = Store(
+            initialState: CapabilityStore.State(
+                entries: [
+                    .tts: .init(
+                        selection: selection,
+                        provider: provider
+                    )
+                ]
+            )
+        ) {
+            Reduce<CapabilityStore.State, CapabilityStore.Action> { _, _ in .none }
+        }
+        let tempURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: false)
+        try? Data("partial".utf8).write(to: tempURL)
+        let snapshot = InstallableResourceSnapshot(
+            id: UUID(),
+            capability: .tts,
+            providerKind: .ttsKit,
+            resourceID: modelID,
+            localPath: tempURL.path,
+            sizeBytes: 7,
+            isComplete: false,
+            updatedAt: Date()
+        )
+        let installables = StorageInstallablesClient(
+            edit: { _ in },
+            delete: { _ in false },
+            localURL: { _, _, _ in tempURL },
+            snapshot: { _, _, _ in snapshot },
+            markIncomplete: { _, _, _, _ in },
+            observe: { _, _ in AsyncStream { $0.finish() } }
+        )
+        let aggregator = SetupAggregator(
+            capabilitySessions: .init(
+                current: { capability in
+                    capability == .tts ? session : nil
+                },
+                observeStream: { _, _ in AsyncStream { $0.finish() } },
+                observeHistory: { _ in AsyncStream { $0.finish() } },
+                withLlmSession: { _ in },
+                withSttSession: { _ in },
+                withTtsSession: { _ in },
+                withHistorySession: { _ in },
+                historySessionSnapshot: { nil },
+                updateInventory: { _, _ in },
+                refreshInventory: { _ in },
+                ensurePersistentConnections: {}
+            ),
+            capabilityStore: capabilityStore,
+            capabilityEvents: .noop,
+            installables: installables,
+            languageSource: .init(
+                current: { "en" },
+                updates: { AsyncStream { $0.finish() } }
+            ),
+            serverInferenceSettingsSource: .init(
+                current: { true },
+                updates: { AsyncStream { $0.finish() } }
+            )
+        )
+
+        await aggregator.start()
+        let result = await waitForSnapshot(
+            from: aggregator,
+            where: { $0.channels[SetupHealthCheckKind.tts]?.resource == .missing("TTS model not installed.") }
+        )
+
+        XCTAssertEqual(
+            result.channels[SetupHealthCheckKind.tts]?.resource,
+            .missing("TTS model not installed.")
+        )
+    }
+
+    func testSetupAggregatorTreatsMissingTtsKitPayloadOnDiskAsMissing() async {
+        let provider = makeProvider(.tts, .ttsKit, "TTSKit")
+        let modelID = "0.6b"
+        let selection = RoleSelectionRecord(
+            capability: .tts,
+            instanceId: provider.id,
+            resourceID: modelID,
+            paramsJSON: TTSParams(voiceID: "serena").toData() ?? Data(),
+            updatedAt: Date()
+        )
+        let session = makeSession(
+            capability: .tts,
+            provider: provider,
+            inventory: [.ttsVoice(TTSVoice(id: "serena", name: "Serena", language: ""))]
+        )
+        let capabilityStore = Store(
+            initialState: CapabilityStore.State(
+                entries: [
+                    .tts: .init(
+                        selection: selection,
+                        provider: provider
+                    )
+                ]
+            )
+        ) {
+            Reduce<CapabilityStore.State, CapabilityStore.Action> { _, _ in .none }
+        }
+        let missingURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: false)
+        try? FileManager.default.removeItem(at: missingURL)
+        let snapshot = InstallableResourceSnapshot(
+            id: UUID(),
+            capability: .tts,
+            providerKind: .ttsKit,
+            resourceID: modelID,
+            localPath: missingURL.path,
+            sizeBytes: 7,
+            isComplete: true,
+            updatedAt: Date()
+        )
+        let installables = StorageInstallablesClient(
+            edit: { _ in },
+            delete: { _ in false },
+            localURL: { _, _, _ in missingURL },
+            snapshot: { _, _, _ in snapshot },
+            markIncomplete: { _, _, _, _ in },
+            observe: { _, _ in AsyncStream { $0.finish() } }
+        )
+        let aggregator = SetupAggregator(
+            capabilitySessions: .init(
+                current: { capability in
+                    capability == .tts ? session : nil
+                },
+                observeStream: { _, _ in AsyncStream { $0.finish() } },
+                observeHistory: { _ in AsyncStream { $0.finish() } },
+                withLlmSession: { _ in },
+                withSttSession: { _ in },
+                withTtsSession: { _ in },
+                withHistorySession: { _ in },
+                historySessionSnapshot: { nil },
+                updateInventory: { _, _ in },
+                refreshInventory: { _ in },
+                ensurePersistentConnections: {}
+            ),
+            capabilityStore: capabilityStore,
+            capabilityEvents: .noop,
+            installables: installables,
+            languageSource: .init(
+                current: { "en" },
+                updates: { AsyncStream { $0.finish() } }
+            ),
+            serverInferenceSettingsSource: .init(
+                current: { true },
+                updates: { AsyncStream { $0.finish() } }
+            )
+        )
+
+        await aggregator.start()
+        let result = await waitForSnapshot(
+            from: aggregator,
+            where: { $0.channels[SetupHealthCheckKind.tts]?.resource == .missing("TTS model not installed.") }
+        )
+
+        XCTAssertEqual(
+            result.channels[SetupHealthCheckKind.tts]?.resource,
+            .missing("TTS model not installed.")
         )
     }
 }

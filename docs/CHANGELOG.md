@@ -1,3 +1,8 @@
+## 2026-03-22 10:30 – Harden TTS setup hydration and provisioning state
+- Removed hot-loop avatar speak-level logging, kept the avatar speech path lightweight, and taught the setup UI to auto-select the first available voice/model option whenever a picker is rendered with an empty or invalid selection.
+- Hardened TTSKit provisioning state against model switches by tagging download/provisioning responses with `modelId`, ignoring stale responses from the previous model, and routing model-switch cancellation through the normal download registry so incomplete payload bookkeeping still runs.
+- Tightened TTS setup health checks to require both a complete installable snapshot and a real payload still present on disk before treating a TTSKit model as installed, with focused regression coverage for stale payloads and cross-model download races.
+
 ## 2026-03-22 09:25 – Tighten TTSKit selection, setup validation, and avatar speech flow
 - Reworked the `TTSKit` selection contract so model identity lives in `resourceID`, voice identity stays in `TTSParams`, provider switching restores the right remembered resource, and TTS setup no longer flashes download state when only the voice changes.
 - Moved TTS language support to the capability/session contract instead of inferring it from `TTSVoice.language`, surfaced unsupported TTSKit app languages directly in TTS setup with a jump back to the LLM language setting, and kept setup-health copy aligned with the new validation flow.

@@ -238,6 +238,7 @@ extension TTSSelectionFeature {
             guard state.isTtsKitProvider else { return .none }
             let normalizedModelID = modelID?.nonEmpty
             guard normalizedModelID != state.selectedModelID else { return .none }
+            let previousDownload = state.activeDownload
             state.selectedModelID = normalizedModelID
             state.installedSize = 0
             state.isSelectionComplete = false
@@ -250,20 +251,32 @@ extension TTSSelectionFeature {
                 return .send(.validateSelection)
             }
 
-            return .merge(
+            var effects: [Effect<Action>] = []
+            if let previousDownload, previousDownload.modelId != state.modelID {
+                effects.append(
+                    runCancelDownload(
+                        instanceId: previousDownload.instanceId,
+                        modelId: previousDownload.modelId
+                    )
+                )
+            }
+            effects.append(
                 runApplySelection(
                     instanceId: instanceId,
                     providerKind: provider.kind,
                     voiceID: state.selectedVoiceID,
                     modelID: state.modelID
-                ),
+                )
+            )
+            effects.append(
                 runEvaluateProvisioning(
                     instanceId: instanceId,
                     providerKind: provider.kind,
                     modelId: state.modelID
-                ),
-                .send(.validateSelection)
+                )
             )
+            effects.append(.send(.validateSelection))
+            return .merge(effects)
     
         case .selectVoice(let voiceID):
             state.selectedVoiceID = voiceID?.nonEmpty
@@ -407,6 +420,7 @@ extension TTSSelectionFeature {
 
             case let .provisioningEvaluated(provisioning):
                 guard state.instanceId == provisioning.instanceId else { return .none }
+                guard provisioning.modelId == nil || provisioning.modelId == state.modelID else { return .none }
                 state.installedSize = provisioning.installedSize
                 state.isSelectionComplete = provisioning.isComplete
                 if provisioning.isComplete == false {
@@ -416,20 +430,23 @@ extension TTSSelectionFeature {
 
             case let .downloadStarted(download):
                 guard state.instanceId == download.instanceId else { return .none }
+                guard download.modelId == state.modelID else { return .none }
                 state.isDownloading = true
                 state.downloadFraction = 0
-                state.activeDownload = .init(instanceId: download.instanceId, modelId: state.modelID)
+                state.activeDownload = .init(instanceId: download.instanceId, modelId: download.modelId)
                 state.error = nil
                 return .none
 
             case let .downloadProgress(progress):
                 guard state.instanceId == progress.instanceId else { return .none }
+                guard progress.modelId == state.modelID else { return .none }
                 state.isDownloading = true
                 state.downloadFraction = progress.fraction
                 return .none
 
             case let .downloadFinished(download):
                 guard state.instanceId == download.instanceId else { return .none }
+                guard download.modelId == state.modelID else { return .none }
                 state.isDownloading = false
                 state.downloadFraction = nil
                 state.activeDownload = nil
@@ -439,6 +456,7 @@ extension TTSSelectionFeature {
 
             case let .downloadCancelled(cancel):
                 guard state.instanceId == cancel.instanceId else { return .none }
+                guard cancel.modelId == state.modelID || state.activeDownload?.modelId == cancel.modelId else { return .none }
                 state.isDownloading = false
                 state.downloadFraction = nil
                 state.activeDownload = nil
