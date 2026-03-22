@@ -36,10 +36,33 @@ struct AppleTTSSetupView: View {
             .task(id: sharedLanguage) {
                 await store.send(.sharedLanguageUpdated(sharedLanguage)).finish()
             }
+            .alert(
+                "Delete model files?",
+                isPresented: Binding(
+                    get: { store.showDeleteConfirmation },
+                    set: { store.send(.setDeleteConfirmation($0)) }
+                )
+            ) {
+                Button("Delete", role: .destructive) {
+                    store.send(.deleteModel)
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("This will remove \(formatBytes(store.installedSize)) used by \"\(store.modelDisplayName)\" from your device.")
+            }
     }
 
     @ViewBuilder
     private var content: some View {
+        if store.provider?.kind == .ttsKit {
+            ttsKitContent
+        } else {
+            appleContent
+        }
+    }
+
+    @ViewBuilder
+    private var appleContent: some View {
         Group {
             voiceSelection
             if let mismatch = store.languageMismatchMessage {
@@ -58,15 +81,28 @@ struct AppleTTSSetupView: View {
     }
 
     @ViewBuilder
+    private var ttsKitContent: some View {
+        Group {
+            ttsKitModelSection
+            voiceSelection
+            if let error = store.error {
+                Text(error)
+                    .foregroundStyle(.red)
+                    .textSelection(.enabled)
+            }
+        }
+    }
+
+    @ViewBuilder
     private var voiceSelection: some View {
         let pickerVoices = makePickerVoices(from: store.voicesForSelectedLanguage)
 
         Group {
             if pickerVoices.isEmpty {
-                Text(
-                    "No enhanced or premium voices installed. See info below."
-                )
-                .foregroundStyle(.secondary)
+                Text(store.provider?.kind == .ttsKit
+                    ? "Download the model to unlock on-device voices."
+                    : "No enhanced or premium voices installed. See info below.")
+                    .foregroundStyle(.secondary)
             } else {
                 Picker(
                     "Voice",
@@ -80,14 +116,17 @@ struct AppleTTSSetupView: View {
                     }
                 }
                 .pickerStyle(.menu)
-                .disabled(store.provider == nil)
+                .disabled(store.provider == nil || (store.isTtsKitProvider && store.isModelInstalled == false))
             }
 
             HStack {
-                Button("Refresh Voices") {
+                Button(store.provider?.kind == .ttsKit ? "Reload Voices" : "Refresh Voices") {
+                    if store.provider?.kind == .ttsKit, store.isModelInstalled == false {
+                        return
+                    }
                     store.send(.refreshVoices)
                 }
-                .disabled(store.provider == nil)
+                .disabled(store.provider == nil || (store.isTtsKitProvider && store.isModelInstalled == false))
 
                 if store.state.isBusy {
                     HStack(spacing: 8) {
@@ -98,6 +137,65 @@ struct AppleTTSSetupView: View {
                 }
             }
         }
+    }
+
+    @ViewBuilder
+    private var ttsKitModelSection: some View {
+        HStack(alignment: .center) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(store.modelDisplayName)
+                Text(modelStatusText)
+                    .foregroundStyle(.secondary)
+            }
+
+            Spacer(minLength: 8)
+
+            if store.isModelInstalled {
+                Button {
+                    store.send(.setDeleteConfirmation(true))
+                } label: {
+                    Image(systemName: "trash")
+                }
+                .controlSize(.small)
+                .help("Delete downloaded file for this model")
+                .disabled(store.isDownloading || store.provider == nil)
+            }
+        }
+
+        if store.isDownloading {
+            ProgressView(value: store.downloadFraction ?? 0) {
+                Text("Downloading \(store.percentText)").monospaced()
+            }
+            Text("Please keep this screen open while the model is downloading.")
+                .foregroundStyle(.secondary)
+            Button("Cancel download") {
+                store.send(.cancelDownload)
+            }
+            .buttonStyle(.bordered)
+        } else if store.isModelInstalled == false {
+            Button(store.hasIncompleteDownload ? "Resume download" : "Download model") {
+                store.send(.downloadModel)
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(store.provider == nil)
+        }
+    }
+
+    private var modelStatusText: String {
+        if store.isDownloading {
+            return "Downloading..."
+        }
+        if store.isModelInstalled {
+            return "Installed • \(formatBytes(store.installedSize))"
+        }
+        if store.hasIncompleteDownload {
+            return "Partial download • \(formatBytes(store.installedSize))"
+        }
+        return "Not installed"
+    }
+
+    private func formatBytes(_ bytes: Int64) -> String {
+        ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
     }
 
     var footerContent: some View {

@@ -71,7 +71,7 @@ actor SelectionBootstrapper {
                     label: "Apple Foundation"
                 )
                 appleInstanceIds.append(appleId)
-            case .whisper:
+            case .whisper, .ttsKit:
                 break
             }
         }
@@ -117,11 +117,21 @@ actor SelectionBootstrapper {
     private func ensureTTSProviders() async {
         let existing = await storage.providerInstances.list(capability: .tts)
         let hasApple = existing.contains(where: { $0.kind == .apple })
-        guard hasApple == false else { return }
-        _ = await storage.providerInstances.create(
-            capability: .tts,
-            providerKind: .apple
-        )
+        let hasTtsKit = existing.contains(where: { $0.kind == .ttsKit })
+
+        if hasApple == false {
+            _ = await storage.providerInstances.create(
+                capability: .tts,
+                providerKind: .apple
+            )
+        }
+
+        if hasTtsKit == false {
+            _ = await storage.providerInstances.create(
+                capability: .tts,
+                providerKind: .ttsKit
+            )
+        }
     }
 
     private func ensureLLMSelection() async {
@@ -201,15 +211,23 @@ actor SelectionBootstrapper {
         let ttsId: UUID
         if let existingId = await providerInstanceId(capability: .tts, kind: .apple) {
             ttsId = existingId
+        } else if let fallbackId = await providerInstanceId(capability: .tts, kind: .ttsKit) {
+            ttsId = fallbackId
         } else {
             ttsId = await storage.providerInstances.create(
                 capability: .tts,
                 providerKind: .apple
             )
         }
+        let providerKind: ProviderKind = if let appleId = await providerInstanceId(capability: .tts, kind: .apple),
+            appleId == ttsId {
+            .apple
+        } else {
+            .ttsKit
+        }
         await storage.applySelection(
             capability: .tts,
-            providerKind: .apple,
+            providerKind: providerKind,
             instanceId: ttsId
         )
     }

@@ -256,6 +256,11 @@ extension CapabilitySetupView {
             if let providerStore = modeStore.scope(state: \.whisper, action: \.whisper) {
                 WhisperProviderSection(isConfigured: providerStore.state.isValid)
             }
+
+        case .ttsKit:
+            if let providerStore = modeStore.scope(state: \.ttsKit, action: \.ttsKit) {
+                TtsKitProviderSection(isConfigured: providerStore.state.isValid)
+            }
         }
     }
 }
@@ -359,6 +364,8 @@ extension CapabilitySetupView {
             appleLlmFooter
         case (.stt, _):
             whisperFooter
+        case (.tts, .ttsKit):
+            ttsKitFooter
         case (.tts, _):
             appleFooter
         default:
@@ -374,7 +381,8 @@ extension CapabilitySetupView {
             (.llm, .serverBacked),
             (.llm, .apple),
             (.stt, _),
-            (.tts, _):
+            (.tts, .apple),
+            (.tts, .ttsKit):
             return true
         default:
             return false
@@ -407,6 +415,8 @@ extension CapabilitySetupView {
             switch providerKind {
             case .apple:
                 return "Let it speak for you"
+            case .ttsKit:
+                return "Download its voice"
             default:
                 return ""
             }
@@ -537,6 +547,18 @@ extension CapabilitySetupView {
         }
     }
 
+    fileprivate var ttsKitFooter: some View {
+        setupFooterContainer {
+            SetupFooterText(
+                "TTSKit is an awesome open source library for on-device text to speech."
+            )
+            SetupFooterLink(
+                title: "Check out WhisperKit on GitHub",
+                url: URL(string: "https://github.com/argmaxinc/WhisperKit")!
+            )
+        }
+    }
+
     fileprivate var appleLlmFooter: some View {
         setupFooterContainer {
             SetupFooterText("Apple Foundation Models support in Valdis is beta.")
@@ -603,6 +625,19 @@ private struct WhisperProviderSection: View {
             Text("On-device Whisper is ready 🤫")
         } else {
             Text("No Whisper provider found")
+                .foregroundStyle(.secondary)
+        }
+    }
+}
+
+private struct TtsKitProviderSection: View {
+    var isConfigured: Bool
+
+    var body: some View {
+        if isConfigured {
+            Text("TTSKit is ready to speak.")
+        } else {
+            Text("TTSKit needs its model setup before it can speak.")
                 .foregroundStyle(.secondary)
         }
     }

@@ -72,6 +72,7 @@ struct ChatComposerTCARenderer: View {
     @Query private var attachments: [Attachment]
     @State private var speechStatusValue: ChatSpeechFeature.State.Status
     @State private var isSpeechPausedValue: Bool
+    @State private var isSpeechPauseSupportedValue: Bool
     @State private var audioIsRecordingValue: Bool
     @State private var audioIsStartingValue: Bool
     @State private var audioIsStoppingValue: Bool
@@ -102,6 +103,7 @@ struct ChatComposerTCARenderer: View {
         self.onToggleAudio = onToggleAudio
         self._speechStatusValue = State(initialValue: speechStore.withState(\.status))
         self._isSpeechPausedValue = State(initialValue: speechStore.withState(\.isPlaybackPaused))
+        self._isSpeechPauseSupportedValue = State(initialValue: speechStore.withState(\.isPauseSupported))
         self._audioIsRecordingValue = State(initialValue: audioStore.withState(\.isRecording))
         self._audioIsStartingValue = State(initialValue: audioStore.withState(\.isStarting))
         self._audioIsStoppingValue = State(initialValue: audioStore.withState(\.isStopping))
@@ -124,7 +126,7 @@ struct ChatComposerTCARenderer: View {
             text: draftBinding,
             interaction: $surface,
             isStopInferenceEnabled: isStopEnabled,
-            isPauseEnabled: speechStatusValue == .speaking,
+            isPauseEnabled: speechStatusValue == .speaking && isSpeechPauseSupportedValue,
             isEditing: isEditing,
             onSend: sendMessage,
             onStopInference: stopInference,
@@ -202,6 +204,11 @@ struct ChatComposerTCARenderer: View {
         .onReceive(speechStore.publisher.isPlaybackPaused.removeDuplicates()) { paused in
             withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
                 isSpeechPausedValue = paused
+            }
+        }
+        .onReceive(speechStore.publisher.isPauseSupported.removeDuplicates()) { isSupported in
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
+                isSpeechPauseSupportedValue = isSupported
             }
         }
         .onReceive(audioStore.publisher.isRecording.removeDuplicates()) { isRecording in

@@ -52,40 +52,40 @@
 
 ### Phase 1 — Dependency and provider wiring
 
-- [ ] Зафиксировать зависимость `WhisperKit` на релизный тег `v0.17.0` вместо `branch: "main"`.
-- [ ] Подключить product `TTSKit` в package/project.
-- [ ] Добавить новый `ProviderKind` для `TTSKit`.
-- [ ] Обновить bootstrap TTS providers и default selection strategy.
+- [x] Зафиксировать зависимость `WhisperKit` на релизный тег `v0.17.0` вместо `branch: "main"`.
+- [x] Подключить product `TTSKit` в package/project.
+- [x] Добавить новый `ProviderKind` для `TTSKit`.
+- [x] Обновить bootstrap TTS providers и default selection strategy.
 
 ### Phase 2 — Capability surface
 
-- [ ] Реализовать новый `TtsCapability` поверх `TTSKit`.
-- [ ] Подключить его в `TtsCapabilityFactory`.
-- [ ] Оставить `TextToSpeechClient` и `ChatSpeechFeature` работающими через текущий session contract без UI bypass.
-- [ ] Привести provider/session errors к `AppError`.
+- [x] Реализовать новый `TtsCapability` поверх `TTSKit`.
+- [x] Подключить его в `TtsCapabilityFactory`.
+- [x] Оставить `TextToSpeechClient` и `ChatSpeechFeature` работающими через текущий session contract без UI bypass.
+- [x] Привести provider/session errors к `AppError`.
 
 ### Phase 3 — Voice and language inventory
 
-- [ ] Зафиксировать mapping `speaker -> TTSVoice.name`.
-- [ ] Зафиксировать encoding `speaker + language -> TTSVoice.id`.
-- [ ] Подготовить inventory комбинаций `speaker + language` как selection surface.
-- [ ] Проверить совместимость с текущей language validation в Setup.
-- [ ] Добавить `TTSKit`-specific language validation в `SetupAggregator`: если язык из `AppSettings` не поддерживается, channel status должен явно сообщать об этом и перечислять поддерживаемые языки через запятую, с грустным смайликом; UI только отображает готовый status.
+- [x] Зафиксировать mapping `speaker -> TTSVoice.name`.
+- [x] Зафиксировать encoding `speaker + language -> TTSVoice.id`.
+- [x] Подготовить inventory комбинаций `speaker + language` как selection surface.
+- [x] Проверить совместимость с текущей language validation в Setup.
+- [x] Добавить `TTSKit`-specific language validation в `SetupAggregator`: если язык из `AppSettings` не поддерживается, channel status должен явно сообщать об этом и перечислять поддерживаемые языки через запятую, с грустным смайликом; UI только отображает готовый status.
 
 ### Phase 4 — Model provisioning
 
-- [ ] Добавить для `TTSKit` явный provisioning flow по аналогии с Whisper STT.
-- [ ] Поддержать download, progress, cancel, completion, remove.
-- [ ] Сохранять локальные model artifacts через `installables`.
-- [ ] Поддержать prewarm/load semantics для уменьшения first-run latency.
+- [x] Добавить для `TTSKit` явный provisioning flow по аналогии с Whisper STT.
+- [x] Поддержать download, progress, cancel, completion, remove.
+- [x] Сохранять локальные model artifacts через `installables`.
+- [x] Вынести prewarm/load semantics в отдельную общую задачу [audio-prewarm.md](/Users/super/git/valdis-swift/docs/tasks/audio-prewarm.md); не реализовывать это в Setup.
 
 ### Phase 5 — Setup UX
 
-- [ ] Убрать Apple-only assumptions из TTS setup flow и copy там, где это мешает новому provider.
-- [ ] Для `TTSKit` download/provisioning UI в Setup сделать по тому же UX-паттерну, что и у `Whisper` STT: состояния, прогресс, cancel/remove и общая композиция экрана.
-- [ ] Добавить для `TTSKit` отдельный footer в Setup со ссылкой по аналогии с `WhisperKit` в STT Setup.
+- [x] Убрать Apple-only assumptions из TTS setup flow и copy там, где это мешает новому provider.
+- [x] Для `TTSKit` download/provisioning UI в Setup сделать по тому же UX-паттерну, что и у `Whisper` STT: состояния, прогресс, cancel/remove и общая композиция экрана.
+- [x] Добавить для `TTSKit` отдельный footer в Setup со ссылкой по аналогии с `WhisperKit` в STT Setup.
 - [ ] Показать состояние модели: not installed / downloading / installed / ready.
-- [ ] Показать выбор доступных голосов для выбранной модели/provider.
+- [x] Показать выбор доступных голосов для выбранной модели/provider.
 - [ ] Не добавлять silent fallback при невалидной конфигурации.
 
 ### Phase 6 — Verification

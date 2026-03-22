@@ -16,6 +16,7 @@ struct ChatAvatarSurfaceView: View {
     var conversationAppErrorCode: AppErrorCode?
     var isAssistantSpeaking: Bool
     var isPlaybackPaused: Bool
+    var isPauseSupported: Bool
     var speakAmplitude: Double
     var onToggleRecording: () -> Void
     var onStopInference: () -> Void
@@ -50,6 +51,7 @@ struct ChatAvatarSurfaceView: View {
                     isInferenceRunning: conversationState == .streaming,
                     isAssistantSpeaking: isAssistantSpeaking,
                     isPlaybackPaused: isPlaybackPaused,
+                    isPauseSupported: isPauseSupported,
                     onToggleRecording: onToggleRecording,
                     onStopInference: onStopInference,
                     onToggleMute: onToggleMute,
@@ -129,6 +131,7 @@ private struct ChatAvatarControls: View {
     var isInferenceRunning: Bool
     var isAssistantSpeaking: Bool
     var isPlaybackPaused: Bool
+    var isPauseSupported: Bool
     var onToggleRecording: () -> Void
     var onStopInference: () -> Void
     var onToggleMute: () -> Void
@@ -141,7 +144,7 @@ private struct ChatAvatarControls: View {
                 if isInferenceRunning || isAssistantSpeaking {
                     stopButton
                 }
-                if isAssistantSpeaking {
+                if isAssistantSpeaking && isPauseSupported {
                     muteButton
                 }
                 closeButton

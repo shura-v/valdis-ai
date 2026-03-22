@@ -1,5 +1,6 @@
 import ComposableArchitecture
 import Foundation
+import TTSKit
 
 actor SetupAggregator {
     struct Snapshot: Equatable, Sendable {
@@ -281,10 +282,11 @@ private extension SetupAggregator {
                 installables: installables
             )
         case .tts:
-            computation = deriveTTSStatus(
+            computation = await deriveTTSStatus(
                 entry: entry,
                 session: session,
-                languageCode: normalizedLanguage
+                languageCode: normalizedLanguage,
+                installables: installables
             )
         }
 
@@ -422,8 +424,9 @@ private extension SetupAggregator {
     private static func deriveTTSStatus(
         entry: CapabilityStore.State.Entry,
         session: SessionState?,
-        languageCode: String?
-    ) -> ChannelComputation {
+        languageCode: String?,
+        installables: StorageInstallablesClient
+    ) async -> ChannelComputation {
         guard let selection = entry.selection else {
             return (.missing("Voice not selected"), nil)
         }
@@ -431,7 +434,7 @@ private extension SetupAggregator {
         guard let resolvedVoiceID = params?.voiceID?.nonEmpty else {
             return (.missing("Voice not selected"), nil)
         }
-        guard entry.provider != nil else {
+        guard let provider = entry.provider else {
             return (.missing("Provider unavailable"), resolvedVoiceID)
         }
         if let session, session.phase == .failed {
@@ -454,14 +457,23 @@ private extension SetupAggregator {
         guard let voice = voice(withID: resolvedVoiceID, in: session.inventory) else {
             return (.missing("Voice unavailable"), resolvedVoiceID)
         }
-        if let mismatch = languageMismatchStatus(
-            languageCode: languageCode,
-            supportedLanguages: session.supportedLanguages,
-            normalizedCode: {
-                AppLanguage.normalizedSettingsLanguageIdentifier($0) ?? $0.lowercased()
-            },
-            format: { "\($0.uppercased()) is not supported for text-to-speech" }
-        ) {
+        let mismatch: ChannelStatus?
+        if provider.kind == .ttsKit {
+            mismatch = ttsKitLanguageMismatchStatus(
+                languageCode: languageCode,
+                supportedLanguages: session.supportedLanguages
+            )
+        } else {
+            mismatch = languageMismatchStatus(
+                languageCode: languageCode,
+                supportedLanguages: session.supportedLanguages,
+                normalizedCode: {
+                    AppLanguage.normalizedSettingsLanguageIdentifier($0) ?? $0.lowercased()
+                },
+                format: { "\($0.uppercased()) is not supported for text-to-speech" }
+            )
+        }
+        if let mismatch {
             return (mismatch, resolvedVoiceID)
         }
         if let languageCode,
@@ -480,6 +492,15 @@ private extension SetupAggregator {
                 ),
                 resolvedVoiceID
             )
+        }
+        if provider.kind == .ttsKit {
+            let installed = await hasInstalledTTSModel(
+                installables: installables,
+                modelID: TTSModelVariant.defaultForCurrentPlatform.rawValue
+            )
+            if installed == false {
+                return (.missing("TTS model not installed."), resolvedVoiceID)
+            }
         }
         return (.ok, resolvedVoiceID)
     }
@@ -510,6 +531,19 @@ private extension SetupAggregator {
     ) async -> Bool {
         guard
             let url = await installables.localURL(.stt, providerKind, resourceID),
+            url.size() > 0
+        else {
+            return false
+        }
+        return true
+    }
+
+    private static func hasInstalledTTSModel(
+        installables: StorageInstallablesClient,
+        modelID: String
+    ) async -> Bool {
+        guard
+            let url = await installables.localURL(.tts, .ttsKit, modelID),
             url.size() > 0
         else {
             return false
@@ -553,6 +587,31 @@ private extension SetupAggregator {
                 AppLanguage.normalizedSettingsLanguageIdentifier($0) ?? $0.lowercased()
             },
             format: { "\($0.uppercased()) is not supported for this model" }
+        )
+    }
+
+    private static func ttsKitLanguageMismatchStatus(
+        languageCode: String?,
+        supportedLanguages: [String]?
+    ) -> ChannelStatus? {
+        guard let languageCode, languageCode.isEmpty == false else { return nil }
+        guard let supportedLanguages, supportedLanguages.isEmpty == false else { return nil }
+        let normalized = AppLanguage.normalizedSettingsLanguageIdentifier(languageCode) ?? languageCode.lowercased()
+        let isSupported = supportedLanguages.contains { supportedLanguage in
+            AppLanguage.matchesNormalizedLanguageIdentifier(
+                normalized,
+                supportedLanguageCode: supportedLanguage
+            )
+        }
+        guard isSupported == false else { return nil }
+
+        let supportedList = supportedLanguages
+            .map { AppLanguage.displayName(for: $0) }
+            .sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+            .joined(separator: ", ")
+        let selectedLanguage = AppLanguage.displayName(for: normalized)
+        return .languageMismatch(
+            "TTSKit does not support \(selectedLanguage). Supported languages: \(supportedList) :("
         )
     }
 }

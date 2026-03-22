@@ -14,6 +14,7 @@ enum ProviderKind: String, Codable, Hashable, Sendable, CaseIterable {
     case anthropic
     case apple
     case whisper
+    case ttsKit
 
     var label: String {
         switch self {
@@ -23,6 +24,7 @@ enum ProviderKind: String, Codable, Hashable, Sendable, CaseIterable {
         case .anthropic: return "Anthropic (Claude)"
         case .apple:        return "Apple"
         case .whisper:      return "WhisperKit"
+        case .ttsKit:       return "TTSKit"
         }
     }
 
@@ -34,7 +36,7 @@ enum ProviderKind: String, Codable, Hashable, Sendable, CaseIterable {
             return .http
         case .openAICompatible, .anthropic:
             return .http
-        case .apple, .whisper:
+        case .apple, .whisper, .ttsKit:
             return .onDevice
         }
     }
@@ -49,7 +51,7 @@ enum ProviderKind: String, Codable, Hashable, Sendable, CaseIterable {
             return .remote
         case .apple:
             return .system
-        case .whisper:
+        case .whisper, .ttsKit:
             return .appSupport
         }
     }

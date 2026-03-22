@@ -234,6 +234,54 @@ final class ChatSpeechFeatureTests: XCTestCase {
             $0.isPlaybackPaused = false
         }
     }
+
+    func testConnectedSessionWithoutPauseSupportDisablesPause() async {
+        let provider = ProviderSnapshot(
+            id: UUID(),
+            capability: .tts,
+            kind: .ttsKit,
+            label: "TTSKit",
+            baseURL: ""
+        )
+        let sessionState = SessionState(
+            capability: .tts,
+            provider: provider,
+            phase: .connected,
+            failure: nil
+        )
+
+        var textToSpeech = TextToSpeechClient.test()
+        textToSpeech.supportsPause = { false }
+
+        let store = TestStore(
+            initialState: ChatSpeechFeature.State(
+                status: .speaking,
+                isPlaybackPaused: true,
+                isPauseSupported: true
+            )
+        ) {
+            ChatSpeechFeature()
+        } withDependencies: { dependencies in
+            dependencies.textToSpeech = textToSpeech
+            dependencies.capabilitySessions = .noop
+            dependencies.capabilityStoreDependency = CapabilityStoreDependency(
+                resolve: {
+                    @MainActor in
+                    Store(initialState: CapabilityStore.State()) {
+                        Reduce { _, _ in .none }
+                    }
+                }
+            )
+        }
+
+        await store.send(.sessionStateUpdated(sessionState)) {
+            $0.sessionState = sessionState
+        }
+        await store.receive(.pauseSupportUpdated(false)) {
+            $0.isPauseSupported = false
+            $0.isPlaybackPaused = false
+        }
+    }
 }
 
 private actor StopFlag {

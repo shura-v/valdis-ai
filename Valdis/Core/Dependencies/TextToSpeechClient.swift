@@ -9,6 +9,7 @@ struct TextToSpeechClient: Sendable {
     var stop: @Sendable () async -> Void
     var amplitudeStream: @Sendable () -> AsyncStream<Double>
     var setPaused: @Sendable (_ isPaused: Bool) async -> Void
+    var supportsPause: @Sendable () async -> Bool
 }
 
 enum TextToSpeechEvent: Equatable, Sendable {
@@ -41,6 +42,9 @@ extension TextToSpeechClient {
             },
             setPaused: { isPaused in
                 await runtime.setPaused(isPaused)
+            },
+            supportsPause: {
+                await runtime.supportsPause()
             }
         )
     }
@@ -58,14 +62,16 @@ extension TextToSpeechClient {
                 continuation.finish()
             }
         },
-        setPaused: @escaping @Sendable (_ isPaused: Bool) async -> Void = { _ in }
+        setPaused: @escaping @Sendable (_ isPaused: Bool) async -> Void = { _ in },
+        supportsPause: @escaping @Sendable () async -> Bool = { true }
     ) -> Self {
         Self(
             prepare: prepare,
             speak: speak,
             stop: stop,
             amplitudeStream: amplitudeStream,
-            setPaused: setPaused
+            setPaused: setPaused,
+            supportsPause: supportsPause
         )
     }
 
@@ -74,7 +80,8 @@ extension TextToSpeechClient {
         speak: { _ in AsyncStream { $0.finish() } },
         stop: {},
         amplitudeStream: { AsyncStream { $0.finish() } },
-        setPaused: { _ in }
+        setPaused: { _ in },
+        supportsPause: { true }
     )
 
     static let unimplemented = Self(
@@ -98,6 +105,10 @@ extension TextToSpeechClient {
         },
         setPaused: { _ in
             XCTFail("TextToSpeechClient.setPaused is unimplemented")
+        },
+        supportsPause: {
+            XCTFail("TextToSpeechClient.supportsPause is unimplemented")
+            return false
         }
     )
 }
@@ -214,6 +225,10 @@ private actor TextToSpeechRuntime {
         isPaused = paused
         guard let synthesisID = activeSynthesisID else { return }
         await updatePauseState(synthesisID: synthesisID, paused: paused)
+    }
+
+    func supportsPause() async -> Bool {
+        await capabilitySessions.ttsSupportsPause()
     }
 }
 

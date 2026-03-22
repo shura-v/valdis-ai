@@ -107,6 +107,7 @@ private final class TestTtsCapability: TtsCapability {
         get { nil }
         set { /* ignored in tests */ }
     }
+    let supportsPause: Bool
 
     private let stream: AsyncStream<TtsSessionEvent>
     private let continuation: AsyncStream<TtsSessionEvent>.Continuation
@@ -127,7 +128,8 @@ private final class TestTtsCapability: TtsCapability {
 
     private let state = State()
 
-    init() {
+    init(supportsPause: Bool = true) {
+        self.supportsPause = supportsPause
         let pair = AsyncStream<TtsSessionEvent>.makeStream(bufferingPolicy: .unbounded)
         stream = pair.stream
         continuation = pair.continuation

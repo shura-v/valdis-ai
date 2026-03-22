@@ -480,6 +480,160 @@ final class SetupHealthCheckFeatureTests: XCTestCase {
             .languageMismatch("FR is not supported for this model")
         )
     }
+
+    func testSetupAggregatorMarksTtsKitModelMissingBeforePlayback() async {
+        let provider = makeProvider(.tts, .ttsKit, "TTSKit")
+        let voice = TTSVoice(id: "ryan|en", name: "Ryan", language: "en")
+        let selection = RoleSelectionRecord(
+            capability: .tts,
+            instanceId: provider.id,
+            resourceID: voice.id,
+            paramsJSON: TTSParams(voiceID: voice.id).toData() ?? Data(),
+            updatedAt: Date()
+        )
+        let session = makeSession(
+            capability: .tts,
+            provider: provider,
+            inventory: [.ttsVoice(voice)]
+        )
+        let capabilityStore = Store(
+            initialState: CapabilityStore.State(
+                entries: [
+                    .tts: .init(
+                        selection: selection,
+                        provider: provider
+                    )
+                ]
+            )
+        ) {
+            Reduce<CapabilityStore.State, CapabilityStore.Action> { _, _ in .none }
+        }
+        let aggregator = SetupAggregator(
+            capabilitySessions: .init(
+                current: { capability in
+                    capability == .tts ? session : nil
+                },
+                observeStream: { _, _ in AsyncStream { $0.finish() } },
+                observeHistory: { _ in AsyncStream { $0.finish() } },
+                withLlmSession: { _ in },
+                withSttSession: { _ in },
+                withTtsSession: { _ in },
+                withHistorySession: { _ in },
+                historySessionSnapshot: { nil },
+                updateInventory: { _, _ in },
+                refreshInventory: { _ in },
+                ensurePersistentConnections: {}
+            ),
+            capabilityStore: capabilityStore,
+            capabilityEvents: .noop,
+            installables: .noop,
+            languageSource: .init(
+                current: { "en" },
+                updates: { AsyncStream { $0.finish() } }
+            ),
+            serverInferenceSettingsSource: .init(
+                current: { true },
+                updates: { AsyncStream { $0.finish() } }
+            )
+        )
+
+        await aggregator.start()
+        let snapshot = await waitForSnapshot(
+            from: aggregator,
+            where: { snapshot in
+                snapshot.channels[SetupHealthCheckKind.tts]?.resource == .missing("TTS model not installed.")
+            }
+        )
+
+        XCTAssertEqual(
+            snapshot.channels[SetupHealthCheckKind.tts]?.resource,
+            .missing("TTS model not installed.")
+        )
+    }
+
+    func testSetupAggregatorShowsSupportedLanguagesForUnsupportedTtsKitLanguage() async {
+        let provider = makeProvider(.tts, .ttsKit, "TTSKit")
+        let voice = TTSVoice(id: "ryan|en", name: "Ryan", language: "en")
+        let modelURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: false)
+        try? Data("test".utf8).write(to: modelURL)
+        let selection = RoleSelectionRecord(
+            capability: .tts,
+            instanceId: provider.id,
+            resourceID: voice.id,
+            paramsJSON: TTSParams(voiceID: voice.id).toData() ?? Data(),
+            updatedAt: Date()
+        )
+        var mutableSession = makeSession(
+            capability: .tts,
+            provider: provider,
+            inventory: [.ttsVoice(voice)]
+        )
+        mutableSession.supportedLanguages = ["en", "ja", "ru"]
+        let session = mutableSession
+        let capabilityStore = Store(
+            initialState: CapabilityStore.State(
+                entries: [
+                    .tts: .init(
+                        selection: selection,
+                        provider: provider
+                    )
+                ]
+            )
+        ) {
+            Reduce<CapabilityStore.State, CapabilityStore.Action> { _, _ in .none }
+        }
+        let installables = StorageInstallablesClient(
+            edit: { _ in },
+            delete: { _ in false },
+            localURL: { _, _, _ in modelURL },
+            snapshot: { _, _, _ in nil },
+            markIncomplete: { _, _, _, _ in },
+            observe: { _, _ in AsyncStream { $0.finish() } }
+        )
+        let aggregator = SetupAggregator(
+            capabilitySessions: .init(
+                current: { capability in
+                    capability == .tts ? session : nil
+                },
+                observeStream: { _, _ in AsyncStream { $0.finish() } },
+                observeHistory: { _ in AsyncStream { $0.finish() } },
+                withLlmSession: { _ in },
+                withSttSession: { _ in },
+                withTtsSession: { _ in },
+                withHistorySession: { _ in },
+                historySessionSnapshot: { nil },
+                updateInventory: { _, _ in },
+                refreshInventory: { _ in },
+                ensurePersistentConnections: {}
+            ),
+            capabilityStore: capabilityStore,
+            capabilityEvents: .noop,
+            installables: installables,
+            languageSource: .init(
+                current: { "nl" },
+                updates: { AsyncStream { $0.finish() } }
+            ),
+            serverInferenceSettingsSource: .init(
+                current: { true },
+                updates: { AsyncStream { $0.finish() } }
+            )
+        )
+
+        await aggregator.start()
+        let expected = "TTSKit does not support Dutch. Supported languages: English, Japanese, Russian :("
+        let snapshot = await waitForSnapshot(
+            from: aggregator,
+            where: { snapshot in
+                snapshot.channels[SetupHealthCheckKind.tts]?.resource == .languageMismatch(expected)
+            }
+        )
+
+        XCTAssertEqual(
+            snapshot.channels[SetupHealthCheckKind.tts]?.resource,
+            .languageMismatch(expected)
+        )
+    }
 }
 
 @MainActor
