@@ -775,7 +775,7 @@ final class TTSSelectionFeatureTests: XCTestCase {
         await store.receive(
             .response(
                 .provisioningEvaluated(
-                    .init(instanceId: instanceId, installedSize: 0, isComplete: false)
+                    .init(instanceId: instanceId, modelId: modelID, installedSize: 0, isComplete: false)
                 )
             )
         ) { state in
@@ -939,6 +939,100 @@ final class TTSSelectionFeatureTests: XCTestCase {
         XCTAssertEqual(writes.first?.kind, .ttsKit)
         XCTAssertEqual(writes.first?.resourceID, TTSModelVariant.defaultForCurrentPlatform.rawValue)
         try? FileManager.default.removeItem(at: tempDirectory)
+    }
+
+    func testTtsKitIgnoresProvisioningResponsesFromPreviousModel() async {
+        let instanceId = UUID()
+        let provider = ProviderSnapshot(
+            id: instanceId,
+            capability: .tts,
+            kind: .ttsKit,
+            label: "TTSKit",
+            baseURL: "",
+            authKind: .none
+        )
+        let oldModel = "0.6b"
+        let newModel = "1.7b"
+
+        let store = TestStore(
+            initialState: TTSSelectionFeature.State(
+                instanceId: instanceId,
+                provider: provider,
+                selectedModelID: oldModel,
+                selectedVoiceID: "serena",
+                isDownloading: true,
+                downloadFraction: 0.4,
+                activeDownload: .init(instanceId: instanceId, modelId: oldModel)
+            )
+        ) {
+            TTSSelectionFeature()
+        }
+        store.exhaustivity = .off
+        store.dependencies.capabilitySessions = .noop
+        store.dependencies.storageClient = StorageClient(
+            selections: .init(
+                apply: { _ in },
+                snapshot: { _ in nil },
+                observe: { _, _ in AsyncStream { $0.finish() } }
+            ),
+            providerInstances: .unimplemented,
+            installables: .init(
+                edit: { _ in },
+                delete: { _ in false },
+                localURL: { _, _, _ in nil },
+                snapshot: { _, _, _ in nil },
+                markIncomplete: { _, _, _, _ in },
+                observe: { _, _ in AsyncStream { $0.finish() } }
+            ),
+            conversations: .unimplemented,
+            lastResource: .init(snapshot: { _ in nil })
+        )
+
+        await store.send(.selectModel(newModel)) { state in
+            state.selectedModelID = newModel
+            state.installedSize = 0
+            state.isSelectionComplete = false
+            state.isDownloading = false
+            state.downloadFraction = nil
+            state.activeDownload = nil
+            state.error = nil
+        }
+
+        await store.receive(.validateSelection)
+        await store.receive(
+            .response(
+                .provisioningEvaluated(
+                    .init(instanceId: instanceId, modelId: newModel, installedSize: 0, isComplete: false)
+                )
+            )
+        ) {
+            $0.installedSize = 0
+            $0.isSelectionComplete = false
+        }
+        await store.receive(
+            .response(.validationUpdated(.init(instanceId: instanceId, isValid: false)))
+        )
+
+        await store.send(
+            .response(
+                .downloadFinished(
+                    .init(instanceId: instanceId, modelId: oldModel, installedSize: 123)
+                )
+            )
+        )
+        await store.send(
+            .response(
+                .provisioningEvaluated(
+                    .init(instanceId: instanceId, modelId: oldModel, installedSize: 123, isComplete: true)
+                )
+            )
+        )
+
+        XCTAssertEqual(store.state.selectedModelID, newModel)
+        XCTAssertEqual(store.state.installedSize, 0)
+        XCTAssertFalse(store.state.isSelectionComplete)
+        XCTAssertNil(store.state.activeDownload)
+        XCTAssertFalse(store.state.isDownloading)
     }
 }
 

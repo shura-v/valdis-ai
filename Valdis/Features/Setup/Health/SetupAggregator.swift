@@ -548,6 +548,8 @@ private extension SetupAggregator {
         modelID: String
     ) async -> Bool {
         guard
+            let snapshot = await installables.snapshot(.tts, .ttsKit, modelID),
+            snapshot.isComplete,
             let url = await installables.localURL(.tts, .ttsKit, modelID),
             url.size() > 0
         else {

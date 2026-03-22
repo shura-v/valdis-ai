@@ -97,10 +97,10 @@
 
 ### Phase 7 — Site copy
 
-- [ ] Обновить `../valdis-site/app/privacy/privacyContent.tsx`, где сейчас сказано, что text-to-speech uses Apple system voices.
-- [ ] Пересмотреть TTS/STT product copy в `../valdis-site/components/feature276.tsx`.
-- [ ] Пересмотреть roadmap/capability copy в `../valdis-site/components/faq16.tsx`.
-- [ ] Проверить маркетинговые упоминания voice chat / spoken replies в `../valdis-site/components/pricing7.tsx`, `../valdis-site/components/download2.tsx`, `../valdis-site/components/cta13.tsx`.
+- [x] Обновить `../valdis-site/app/privacy/privacyContent.tsx`, где сейчас сказано, что text-to-speech uses Apple system voices.
+- [x] Пересмотреть TTS/STT product copy в `../valdis-site/components/feature276.tsx`.
+- [x] Пересмотреть roadmap/capability copy в `../valdis-site/components/faq16.tsx`.
+- [x] Проверить маркетинговые упоминания voice chat / spoken replies в `../valdis-site/components/pricing7.tsx`, `../valdis-site/components/download2.tsx`, `../valdis-site/components/cta13.tsx`.
 
 ## Acceptance
 

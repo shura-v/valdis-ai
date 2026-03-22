@@ -34,7 +34,6 @@ final class AvatarControl: ObservableObject, AvatarControlling, @unchecked Senda
     private var blendShapeTargets: [BlendShapeTarget] = []
     private var availableAnimations: [AnimationResource] = []
     private var didLogMissingTargets = false
-    private var lastLoggedSpeakLevel: Float = -1
 
     func configure(with root: Entity, transformTarget: Entity, profile: AvatarBlendProfile = .default) {
         self.root = root
@@ -85,13 +84,11 @@ final class AvatarControl: ObservableObject, AvatarControlling, @unchecked Senda
             guard speakLevel != 0 else { return }
             speakLevel = 0
             applyBlendShapes()
-            logSpeakLevelIfNeeded(input: level, processed: speakLevel)
             return
         }
         guard processed != speakLevel else { return }
         speakLevel = processed
         applyBlendShapes()
-        logSpeakLevelIfNeeded(input: level, processed: processed)
     }
 
     func setSmile(level: Float) {
@@ -191,20 +188,6 @@ final class AvatarControl: ObservableObject, AvatarControlling, @unchecked Senda
 
     private func processSpeakLevel(_ input: Float) -> Float {
         input * 10
-    }
-
-    private func logSpeakLevelIfNeeded(input: Float, processed: Float) {
-        let delta = abs(processed - lastLoggedSpeakLevel)
-        if lastLoggedSpeakLevel < 0 || delta >= 0 {
-            lastLoggedSpeakLevel = processed
-            logger.debug(
-                "Avatar speak level updated",
-                metadata: [
-                    "input": "\(input)",
-                    "processed": "\(processed)"
-                ]
-            )
-        }
     }
 
     private func applyBaseTransform(for timeline: LibraryAnimation) {

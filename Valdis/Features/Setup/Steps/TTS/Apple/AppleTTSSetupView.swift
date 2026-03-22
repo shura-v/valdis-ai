@@ -135,6 +135,11 @@ struct AppleTTSSetupView: View {
                     }
                     .pickerStyle(.menu)
                     .disabled(store.provider == nil || (store.isTtsKitProvider && store.isModelInstalled == false))
+                    .task(id: voicePickerSelectionKey(for: pickerVoices)) {
+                        guard let firstVoice = pickerVoices.first?.voice.id else { return }
+                        guard pickerVoices.contains(where: { $0.voice.id == store.selectedVoiceID }) == false else { return }
+                        await store.send(.selectVoice(firstVoice)).finish()
+                    }
 
                     Spacer(minLength: 8)
 
@@ -176,6 +181,11 @@ struct AppleTTSSetupView: View {
             }
             .pickerStyle(.menu)
             .disabled(store.isDownloading || store.provider == nil)
+            .task(id: modelPickerSelectionKey) {
+                guard let firstModel = store.supportedModels.first?.rawValue else { return }
+                guard store.supportedModels.contains(where: { $0.rawValue == store.selectedModelID }) == false else { return }
+                await store.send(.selectModel(firstModel)).finish()
+            }
 
             Spacer(minLength: 8)
 
@@ -235,6 +245,16 @@ struct AppleTTSSetupView: View {
 
     private func formatBytes(_ bytes: Int64) -> String {
         ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+    }
+
+    private func voicePickerSelectionKey(for voices: [ApplePickerVoice]) -> String {
+        let voiceIDs = voices.map(\.voice.id).joined(separator: ",")
+        return "\(store.provider?.id.uuidString ?? "nil")|\(store.selectedVoiceID ?? "")|\(voiceIDs)"
+    }
+
+    private var modelPickerSelectionKey: String {
+        let modelIDs = store.supportedModels.map(\.rawValue).joined(separator: ",")
+        return "\(store.provider?.id.uuidString ?? "nil")|\(store.selectedModelID ?? "")|\(modelIDs)"
     }
 
     var footerContent: some View {

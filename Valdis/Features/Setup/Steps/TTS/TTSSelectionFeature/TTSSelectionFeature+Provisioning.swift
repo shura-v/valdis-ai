@@ -51,16 +51,18 @@ extension TTSSelectionFeature {
 
     private actor CancelNotifier {
         private let instanceId: UUID
+        private let modelId: String
         private var didNotify = false
 
-        init(instanceId: UUID) {
+        init(instanceId: UUID, modelId: String) {
             self.instanceId = instanceId
+            self.modelId = modelId
         }
 
         func notify(send: Send<TTSSelectionFeature.Action>) async {
             guard didNotify == false else { return }
             didNotify = true
-            await send(.response(.downloadCancelled(.init(instanceId: instanceId))))
+            await send(.response(.downloadCancelled(.init(instanceId: instanceId, modelId: modelId))))
         }
     }
 
@@ -81,6 +83,7 @@ extension TTSSelectionFeature {
                         .provisioningEvaluated(
                             .init(
                                 instanceId: instanceId,
+                                modelId: modelId,
                                 installedSize: size,
                                 isComplete: snapshot?.isComplete == true && size > 0
                             )
@@ -93,6 +96,7 @@ extension TTSSelectionFeature {
                         .provisioningEvaluated(
                             .init(
                                 instanceId: instanceId,
+                                modelId: modelId,
                                 installedSize: snapshotSize,
                                 isComplete: false
                             )
@@ -108,7 +112,7 @@ extension TTSSelectionFeature {
             let key = DownloadKey(instanceId: instanceId, modelId: modelId)
             let didCancel = await Self.downloadCancelRegistry.requestCancel(key)
             if didCancel {
-                await send(.response(.downloadCancelled(.init(instanceId: instanceId))))
+                await send(.response(.downloadCancelled(.init(instanceId: instanceId, modelId: modelId))))
             }
         }
     }
@@ -119,9 +123,9 @@ extension TTSSelectionFeature {
         modelId: String
     ) -> Effect<Action> {
         .run { [capabilitySessions, logger, storageClient] send in
-            let cancelNotifier = CancelNotifier(instanceId: instanceId)
+            let cancelNotifier = CancelNotifier(instanceId: instanceId, modelId: modelId)
             let downloadKey = DownloadKey(instanceId: instanceId, modelId: modelId)
-            await send(.response(.downloadStarted(.init(instanceId: instanceId))))
+            await send(.response(.downloadStarted(.init(instanceId: instanceId, modelId: modelId))))
 
             do {
                 try await capabilitySessions.withTtsSession { session, _ in
@@ -167,7 +171,7 @@ extension TTSSelectionFeature {
                                     await send(
                                         .response(
                                             .downloadProgress(
-                                                .init(instanceId: instanceId, fraction: fraction)
+                                                .init(instanceId: instanceId, modelId: modelId, fraction: fraction)
                                             )
                                         )
                                     )
@@ -205,7 +209,7 @@ extension TTSSelectionFeature {
                     await send(
                         .response(
                             .downloadFinished(
-                                .init(instanceId: instanceId, installedSize: size)
+                                .init(instanceId: instanceId, modelId: modelId, installedSize: size)
                             )
                         )
                     )
@@ -214,6 +218,7 @@ extension TTSSelectionFeature {
                             .provisioningEvaluated(
                                 .init(
                                     instanceId: instanceId,
+                                    modelId: modelId,
                                     installedSize: size,
                                     isComplete: true
                                 )
@@ -261,6 +266,7 @@ extension TTSSelectionFeature {
                     .provisioningEvaluated(
                         .init(
                             instanceId: instanceId,
+                            modelId: modelId,
                             installedSize: 0,
                             isComplete: false
                         )
