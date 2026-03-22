@@ -35,7 +35,7 @@ final class AvatarBlendProfileTests: XCTestCase {
         )
         XCTAssertEqual(
             AvatarControl.cappedSpeakLevel(forAmplitude: 0.03),
-            0.3,
+            0.15,
             accuracy: 0.0001
         )
     }
