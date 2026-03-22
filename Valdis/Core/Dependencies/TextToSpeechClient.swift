@@ -4,11 +4,12 @@ import Logging
 import XCTestDynamicOverlay
 
 struct TextToSpeechClient: Sendable {
-    var prepare: @Sendable (_ providerID: UUID?, _ voiceID: String?) async throws -> Void
+    var prepare: @Sendable (_ providerID: UUID?, _ resourceID: String?, _ params: TTSParams?) async throws -> Void
     var speak: @Sendable (_ text: String) async throws -> AsyncStream<TextToSpeechEvent>
     var stop: @Sendable () async -> Void
     var amplitudeStream: @Sendable () -> AsyncStream<Double>
     var setPaused: @Sendable (_ isPaused: Bool) async -> Void
+    var supportsPause: @Sendable () async -> Bool
 }
 
 enum TextToSpeechEvent: Equatable, Sendable {
@@ -19,16 +20,18 @@ enum TextToSpeechEvent: Equatable, Sendable {
 extension TextToSpeechClient {
     static func live(
         capabilitySessions: CapabilitySessionsClient,
+        defaults: DefaultsClient = .live(),
         logger: Logger = Logger(label: "Dependencies.TextToSpeechClient")
     ) -> Self {
         let runtime = TextToSpeechRuntime(
             capabilitySessions: capabilitySessions,
+            defaults: defaults,
             logger: logger
         )
 
         return Self(
-            prepare: { providerID, voiceID in
-                try await runtime.prepare(providerID: providerID, voiceID: voiceID)
+            prepare: { providerID, resourceID, params in
+                try await runtime.prepare(providerID: providerID, resourceID: resourceID, params: params)
             },
             speak: { text in
                 try await runtime.speak(text: text)
@@ -41,12 +44,15 @@ extension TextToSpeechClient {
             },
             setPaused: { isPaused in
                 await runtime.setPaused(isPaused)
+            },
+            supportsPause: {
+                await runtime.supportsPause()
             }
         )
     }
 
     static func test(
-        prepare: @escaping @Sendable (_ providerID: UUID?, _ voiceID: String?) async throws -> Void = { _, _ in },
+        prepare: @escaping @Sendable (_ providerID: UUID?, _ resourceID: String?, _ params: TTSParams?) async throws -> Void = { _, _, _ in },
         speak: @escaping @Sendable (_ text: String) async throws -> AsyncStream<TextToSpeechEvent> = { _ in
             AsyncStream { continuation in
                 continuation.finish()
@@ -58,27 +64,30 @@ extension TextToSpeechClient {
                 continuation.finish()
             }
         },
-        setPaused: @escaping @Sendable (_ isPaused: Bool) async -> Void = { _ in }
+        setPaused: @escaping @Sendable (_ isPaused: Bool) async -> Void = { _ in },
+        supportsPause: @escaping @Sendable () async -> Bool = { true }
     ) -> Self {
         Self(
             prepare: prepare,
             speak: speak,
             stop: stop,
             amplitudeStream: amplitudeStream,
-            setPaused: setPaused
+            setPaused: setPaused,
+            supportsPause: supportsPause
         )
     }
 
     static let noop = Self(
-        prepare: { _, _ in },
+        prepare: { _, _, _ in },
         speak: { _ in AsyncStream { $0.finish() } },
         stop: {},
         amplitudeStream: { AsyncStream { $0.finish() } },
-        setPaused: { _ in }
+        setPaused: { _ in },
+        supportsPause: { true }
     )
 
     static let unimplemented = Self(
-        prepare: { _, _ in
+        prepare: { _, _, _ in
             XCTFail("TextToSpeechClient.prepare is unimplemented")
         },
         speak: { _ in
@@ -98,6 +107,10 @@ extension TextToSpeechClient {
         },
         setPaused: { _ in
             XCTFail("TextToSpeechClient.setPaused is unimplemented")
+        },
+        supportsPause: {
+            XCTFail("TextToSpeechClient.supportsPause is unimplemented")
+            return false
         }
     )
 }
@@ -105,10 +118,12 @@ extension TextToSpeechClient {
 private actor TextToSpeechRuntime {
     private struct PreparedSelection: Equatable, Sendable {
         var providerID: UUID
-        var voiceID: String
+        var modelID: String
+        var params: TTSParams
     }
 
     private let capabilitySessions: CapabilitySessionsClient
+    private let defaults: DefaultsClient
     private let logger: Logger
 
     private var preparedSelection: PreparedSelection?
@@ -117,22 +132,28 @@ private actor TextToSpeechRuntime {
 
     init(
         capabilitySessions: CapabilitySessionsClient,
+        defaults: DefaultsClient,
         logger: Logger
     ) {
         self.capabilitySessions = capabilitySessions
+        self.defaults = defaults
         self.logger = logger
     }
 
-    func prepare(providerID: UUID?, voiceID: String?) async throws {
+    func prepare(providerID: UUID?, resourceID: String?, params: TTSParams?) async throws {
         try Task.checkCancellation()
         guard let providerID else {
             throw AppError(code: .tts(.selectionMissing))
         }
-        guard let voiceID, voiceID.isEmpty == false else {
+        guard let modelID = resourceID?.nonEmpty else {
+            throw AppError(code: .tts(.selectionMissing))
+        }
+        guard let params, let voiceID = params.voiceID, voiceID.isEmpty == false else {
             throw AppError(code: .tts(.voiceNotSelected))
         }
         _ = try await requireConnectedSession(expectedProviderID: providerID)
-        preparedSelection = PreparedSelection(providerID: providerID, voiceID: voiceID)
+        _ = voiceID
+        preparedSelection = PreparedSelection(providerID: providerID, modelID: modelID, params: params)
     }
 
     func speak(text: String) async throws -> AsyncStream<TextToSpeechEvent> {
@@ -155,7 +176,8 @@ private actor TextToSpeechRuntime {
                 await self.startSynthesis(
                     synthesisID: synthesisID,
                     text: text,
-                    voiceID: preparedSelection.voiceID,
+                    modelID: preparedSelection.modelID,
+                    params: preparedSelection.params,
                     expectedProviderID: preparedSelection.providerID,
                     continuation: continuation
                 )
@@ -215,6 +237,10 @@ private actor TextToSpeechRuntime {
         guard let synthesisID = activeSynthesisID else { return }
         await updatePauseState(synthesisID: synthesisID, paused: paused)
     }
+
+    func supportsPause() async -> Bool {
+        await capabilitySessions.ttsSupportsPause()
+    }
 }
 
 private extension TextToSpeechRuntime {
@@ -244,7 +270,8 @@ private extension TextToSpeechRuntime {
     func startSynthesis(
         synthesisID: UUID,
         text: String,
-        voiceID: String,
+        modelID: String,
+        params: TTSParams,
         expectedProviderID: UUID,
         continuation: AsyncStream<TextToSpeechEvent>.Continuation
     ) async {
@@ -252,12 +279,11 @@ private extension TextToSpeechRuntime {
         do {
             try await capabilitySessions.withTtsSession { session, state in
                 try validate(sessionState: state, expectedProviderID: expectedProviderID)
-                var params = TTSParams()
-                params.voiceID = voiceID
                 let request = TtsSynthesisRequest(
                     synthesisID: synthesisID,
                     text: text,
-                    modelID: voiceID,
+                    modelID: modelID,
+                    languageCode: defaults.getString(.languageCode)?.nonEmpty ?? AppSettingsFeature.defaultLanguageCode(),
                     params: params
                 )
                 let stream = await session.events()

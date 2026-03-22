@@ -200,7 +200,8 @@ struct RealValdisApp: App {
                 installables: storageClient.installables
             )
             let ttsCapabilityFactory = TtsCapabilityFactory.live(
-                eventBufferLimit: sessionPolicy.eventBufferLimit
+                eventBufferLimit: sessionPolicy.eventBufferLimit,
+                installables: storageClient.installables
             )
             let capabilitySessionStateRegistry = CapabilitySessionStateRegistry()
             let clientToolsCoordinatorRelay = ClientToolsSessionCoordinatorRelay()
@@ -416,6 +417,7 @@ struct RealValdisApp: App {
             )
             let textToSpeechClient = TextToSpeechClient.live(
                 capabilitySessions: capabilitySessionsClient,
+                defaults: .live(),
                 logger: Logger(label: "App.TextToSpeechClient")
             )
             let whisperTranscriberClient = WhisperTranscriberClient.live(

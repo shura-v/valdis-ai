@@ -136,6 +136,44 @@ extension CapabilitySessionRegistryTests {
         XCTAssertEqual(current.inventory, expectedInventory)
     }
 
+    func testTtsHandshakeUsesCapabilitySupportedLanguages() async throws {
+        let voices = [
+            TTSVoice(id: "serena", name: "Serena", language: ""),
+            TTSVoice(id: "ryan", name: "Ryan", language: "")
+        ]
+        let capability = InventoryReportingTtsCapability(
+            voices: voices,
+            supportedLanguages: ["en", "ru"]
+        )
+        let sessionRegistry = CapabilitySessionStateRegistry()
+        let providerStore = ProviderSnapshotStore()
+        let registry = CapabilitySessionRegistry(
+            sessionRegistry: sessionRegistry,
+            llmFactory: .unsupported,
+            sttFactory: .unsupported,
+            ttsFactory: TtsCapabilityFactory { _ in capability },
+            policy: SessionPolicy(),
+            providerInstances: .test(store: providerStore),
+            storageSelections: .noop,
+        )
+
+        let snapshot = makeSnapshot(
+            capability: .tts,
+            kind: .ttsKit,
+            baseURL: ""
+        )
+
+        try await applySelection(snapshot, capability: .tts, registry: registry, store: providerStore)
+
+        let populated = await awaitState(sessionRegistry, capability: .tts) { state in
+            state.phase == .connected && state.supportedLanguages == ["en", "ru"]
+        }
+        XCTAssertTrue(populated, "Expected TTS handshake to use capability supported languages")
+
+        let current = await sessionRegistry.currentState(for: .tts)
+        XCTAssertEqual(current.supportedLanguages, ["en", "ru"])
+    }
+
     func testTtsRefreshUsesUpdatedVoicesAfterInvalidation() async throws {
         let initialVoices = [
             TTSVoice(id: "ava", name: "Ava", language: "en-US")

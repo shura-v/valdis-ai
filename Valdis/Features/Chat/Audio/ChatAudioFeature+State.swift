@@ -91,17 +91,43 @@ extension ChatAudioFeature {
 }
 
 extension ChatAudioFeature.State {
+    private static let setupLoadingMessage = "Speech setup is still loading."
+
+    private func statusCountsAsIssue(_ status: SetupAggregator.ChannelStatus) -> Bool {
+        switch status {
+        case .missing, .unavailable, .languageMismatch:
+            return true
+        case .notApplicable, .ok:
+            return false
+        }
+    }
 
     var sttChannel: SetupAggregator.CapabilityChannels? {
         sttSnapshot.channels[.stt]
     }
 
-    var hasSetupIssue: Bool {
+    var ttsChannel: SetupAggregator.CapabilityChannels? {
+        sttSnapshot.channels[.tts]
+    }
+
+    var hasSttSetupIssue: Bool {
         guard let channel = sttChannel else { return true }
-        return channel.resource != .ok
+        return statusCountsAsIssue(channel.resource) || statusCountsAsIssue(channel.params)
+    }
+
+    var hasTtsSetupIssue: Bool {
+        guard let channel = ttsChannel else { return true }
+        return statusCountsAsIssue(channel.resource) || statusCountsAsIssue(channel.params)
+    }
+
+    var hasSetupIssue: Bool {
+        hasSttSetupIssue || hasTtsSetupIssue
     }
 
     var setupIssueMessage: String? {
-        sttChannel?.issueMessage
+        guard sttChannel != nil, ttsChannel != nil else {
+            return Self.setupLoadingMessage
+        }
+        return sttChannel?.issueMessage ?? ttsChannel?.issueMessage
     }
 }

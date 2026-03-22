@@ -1,8 +1,26 @@
 import Foundation
+import Logging
 
 actor TtsSession {
     private struct Subscriber {
         var continuation: AsyncStream<TtsSessionEvent>.Continuation
+    }
+
+    private struct ActivePlaybackMetrics {
+        var synthesisID: UUID
+        var voiceID: String
+        var meanAmplitudeSum: Double = 0
+        var sampleCount: Int = 0
+
+        mutating func record(level: Double) {
+            meanAmplitudeSum += level
+            sampleCount += 1
+        }
+
+        var averageAmplitude: Double {
+            guard sampleCount > 0 else { return 0 }
+            return meanAmplitudeSum / Double(sampleCount)
+        }
     }
 
     private enum TerminationOutcome {
@@ -13,10 +31,13 @@ actor TtsSession {
     private let snapshot: ProviderSnapshot
     private let capability: TtsCapability
     private let policy: SessionPolicy
+    private let logger = Logger(label: "Sessions.TtsSession")
 
     private var subscribers: [UUID: Subscriber] = [:]
     private var outcome: TerminationOutcome?
     private var eventTask: Task<Void, Never>?
+    private var activePlaybackMetrics: ActivePlaybackMetrics?
+    private var voiceNamesByID: [String: String] = [:]
 
     init(
         snapshot: ProviderSnapshot,
@@ -39,7 +60,17 @@ actor TtsSession {
 
     func startSynthesis(_ request: TtsSynthesisRequest) async throws {
         try Task.checkCancellation()
-        try await capability.startSynthesis(request)
+        let voiceID = request.params?.voiceID?.nonEmpty ?? request.modelID
+        activePlaybackMetrics = ActivePlaybackMetrics(
+            synthesisID: request.synthesisID,
+            voiceID: voiceID
+        )
+        do {
+            try await capability.startSynthesis(request)
+        } catch {
+            activePlaybackMetrics = nil
+            throw error
+        }
     }
 
     func cancelSynthesis(_ cancellation: TtsSynthesisCancellation) async throws {
@@ -50,6 +81,18 @@ actor TtsSession {
     func setOutputPaused(_ paused: Bool, synthesisID: UUID) async throws {
         try Task.checkCancellation()
         try await capability.setOutputPaused(paused, synthesisID: synthesisID)
+    }
+
+    func supportsPause() -> Bool {
+        capability.supportsPause
+    }
+
+    func modelProvisioning() -> ModelProvisioning? {
+        capability.modelProvisioning
+    }
+
+    func supportedLanguages() async -> [String]? {
+        await capability.supportedLanguages()
     }
 
     func events() -> AsyncStream<TtsSessionEvent> {
@@ -131,6 +174,8 @@ private extension TtsSession {
     func broadcast(_ event: TtsSessionEvent) async {
         guard outcome == nil else { return }
 
+        handleMetrics(event)
+
         for id in subscribers.keys {
             subscribers[id]?.continuation.yield(event)
         }
@@ -154,6 +199,38 @@ private extension TtsSession {
 
     func removeSubscriber(id: UUID) async {
         subscribers.removeValue(forKey: id)
+    }
+
+    func handleMetrics(_ event: TtsSessionEvent) {
+        switch event {
+        case let .voiceListResponse(response):
+            for voice in response.voices {
+                voiceNamesByID[voice.id] = voice.name
+            }
+
+        case let .amplitude(level):
+            activePlaybackMetrics?.record(level: level)
+
+        case let .playback(playbackEvent):
+            guard playbackEvent.event == .finished || playbackEvent.event == .cancelled else { return }
+            guard let metrics = activePlaybackMetrics, metrics.synthesisID == playbackEvent.synthesisID else { return }
+            let voiceName = voiceNamesByID[metrics.voiceID] ?? metrics.voiceID
+            logger.debug(
+                "[TTS_METRICS] playback summary",
+                metadata: [
+                    "providerKind": .string(snapshot.kind.rawValue),
+                    "voice": .string(voiceName),
+                    "averageAmplitude": .stringConvertible(metrics.averageAmplitude)
+                ]
+            )
+            activePlaybackMetrics = nil
+
+        case .error:
+            activePlaybackMetrics = nil
+
+        default:
+            break
+        }
     }
 
     private func finish(

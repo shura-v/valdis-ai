@@ -119,8 +119,12 @@ struct ChatInterfaceView: View {
                         isAudioStopping: isAudioStopping,
                         isAudioRecording: isAudioRecording,
                         isAssistantSpeaking: isAssistantSpeaking,
-                        onDismissAudioError: audioError == nil ? nil : {
-                            audioStore.send(.dismissError)
+                        onDismissAudioError: {
+                            if audioError != nil {
+                                audioStore.send(.dismissError)
+                            } else if speechError != nil {
+                                speechStore.send(.dismissError)
+                            }
                         },
                         activeToolDisplayNames: []
                     )

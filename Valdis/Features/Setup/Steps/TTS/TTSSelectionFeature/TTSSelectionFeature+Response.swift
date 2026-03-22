@@ -7,6 +7,12 @@ extension TTSSelectionFeature.Action {
         case voicesUpdated(VoicesUpdated)
         case voicePersisted(VoicePersisted)
         case validationUpdated(ValidationUpdated)
+        case provisioningEvaluated(ProvisioningEvaluated)
+        case downloadStarted(DownloadStarted)
+        case downloadProgress(DownloadProgress)
+        case downloadFinished(DownloadFinished)
+        case downloadCancelled(DownloadCancelled)
+        case modelDeleted(ModelDeleted)
     }
 
     struct Progress: Equatable {
@@ -32,5 +38,38 @@ extension TTSSelectionFeature.Action {
     struct ValidationUpdated: Equatable {
         var instanceId: UUID
         var isValid: Bool
+    }
+
+    struct ProvisioningEvaluated: Equatable {
+        var instanceId: UUID
+        var modelId: String?
+        var installedSize: Int64
+        var isComplete: Bool
+    }
+
+    struct DownloadStarted: Equatable {
+        var instanceId: UUID
+        var modelId: String
+    }
+
+    struct DownloadProgress: Equatable {
+        var instanceId: UUID
+        var modelId: String
+        var fraction: Double
+    }
+
+    struct DownloadFinished: Equatable {
+        var instanceId: UUID
+        var modelId: String
+        var installedSize: Int64
+    }
+
+    struct DownloadCancelled: Equatable {
+        var instanceId: UUID
+        var modelId: String
+    }
+
+    struct ModelDeleted: Equatable {
+        var instanceId: UUID
     }
 }

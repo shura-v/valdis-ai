@@ -44,7 +44,7 @@ final class TextToSpeechClientTests: XCTestCase {
         )
 
         let client = TextToSpeechClient.live(capabilitySessions: sessions)
-        try await client.prepare(provider.id, "voice-1")
+        try await client.prepare(provider.id, "voice-1", TTSParams(voiceID: "voice-1"))
         let stream = try await client.speak("Hello")
 
         let expectedError = AppError(code: .session(.providerChanged(.tts)))
@@ -65,15 +65,65 @@ final class TextToSpeechClientTests: XCTestCase {
         }
         XCTAssertEqual(error, expectedError)
     }
+
+    func testSupportsPauseReflectsCapabilitySupport() async {
+        let provider = ProviderSnapshot(
+            id: UUID(),
+            capability: .tts,
+            kind: .ttsKit,
+            label: "TTSKit",
+            baseURL: ""
+        )
+        let state = SessionState(
+            capability: .tts,
+            provider: provider,
+            phase: .connected,
+            failure: nil
+        )
+
+        let capability = TestRuntimeTtsCapability(supportsPause: false)
+        let session = TtsSession(
+            snapshot: provider,
+            capability: capability,
+            policy: SessionPolicy(eventBufferLimit: 4)
+        )
+
+        let sessions = CapabilitySessionsClient(
+            current: { capability in
+                capability == .tts ? state : nil
+            },
+            observeStream: { _, _ in AsyncStream { $0.finish() } },
+            observeHistory: { _ in AsyncStream { $0.finish() } },
+            withLlmSession: { _ in },
+            withSttSession: { _ in },
+            withTtsSession: { body in
+                try await body(session, state)
+            },
+            withHistorySession: { _ in },
+            historySessionSnapshot: { nil },
+            updateInventory: { _, _ in },
+            refreshInventory: { _ in },
+            ensurePersistentConnections: {}
+        )
+
+        let client = TextToSpeechClient.live(capabilitySessions: sessions)
+        let supportsPause = await client.supportsPause()
+
+        XCTAssertFalse(supportsPause)
+    }
 }
 
 private final class TestRuntimeTtsCapability: TtsCapability {
     var modelProvisioning: ModelProvisioning? { nil }
+    var supportsPause: Bool { supportsPauseValue }
+    func supportedLanguages() async -> [String]? { nil }
 
     private let stream: AsyncStream<TtsSessionEvent>
     private let continuation: AsyncStream<TtsSessionEvent>.Continuation
+    private let supportsPauseValue: Bool
 
-    init() {
+    init(supportsPause: Bool = true) {
+        self.supportsPauseValue = supportsPause
         let pair = AsyncStream<TtsSessionEvent>.makeStream(bufferingPolicy: .unbounded)
         stream = pair.stream
         continuation = pair.continuation

@@ -74,6 +74,9 @@ struct CapabilitySetupFeature {
                 if case .apple(let childState) = mode {
                     return childState.isValid
                 }
+                if case .ttsKit(let childState) = mode {
+                    return childState.isValid
+                }
                 return false
             }
         }
@@ -87,6 +90,7 @@ struct CapabilitySetupFeature {
         case serverBacked(ServerBackedSetupFeature.InitialPayload)
         case apple(UUID?)
         case whisper(UUID?)
+        case ttsKit(UUID?)
     }
 
     enum LanguagesResponse: Equatable {
@@ -198,6 +202,11 @@ struct CapabilitySetupFeature {
                     state.providerKind = .whisper
                     state.mode = .whisper(WhisperProviderSetupFeature.State())
                     return .send(.mode(.whisper(.loadInitial(instanceId))))
+
+                case .ttsKit(let instanceId):
+                    state.providerKind = .ttsKit
+                    state.mode = .ttsKit(TtsKitProviderSetupFeature.State())
+                    return .send(.mode(.ttsKit(.loadInitial(instanceId))))
                 }
 
             case .mode:
@@ -337,7 +346,12 @@ extension CapabilitySetupFeature {
             return .whisper(snapshot?.id)
 
         case .tts:
-            return .apple(snapshot?.id)
+            switch snapshot?.kind {
+            case .ttsKit:
+                return .ttsKit(snapshot?.id)
+            default:
+                return .apple(snapshot?.id)
+            }
         }
     }
 
@@ -381,15 +395,14 @@ extension CapabilitySetupFeature {
             )
 
         case .tts:
-            let rememberedParams = remembered?.decodeParams(TTSParams.self)
-            let voiceId = rememberedParams?.voiceID?.nonEmpty ?? ""
+            let rememberedResourceID = remembered?.resourceID.nonEmpty ?? ""
             let voiceParams = remembered?.decodeParams(TTSParams.self)
             let params: StorageSelectionParams = .ttsVoice(voiceParams ?? TTSParams())
             return StorageSelectionWrite(
                 capability: capability,
                 providerKind: providerKind,
                 instanceId: instanceId,
-                resourceID: voiceId,
+                resourceID: rememberedResourceID,
                 params: params,
                 clearParams: false
             )
@@ -423,6 +436,7 @@ struct ModeReducer {
         case serverBacked(ServerBackedSetupFeature.State)
         case apple(AppleProviderSetupFeature.State)
         case whisper(WhisperProviderSetupFeature.State)
+        case ttsKit(TtsKitProviderSetupFeature.State)
     }
 
     @CasePathable
@@ -433,6 +447,7 @@ struct ModeReducer {
         case serverBacked(ServerBackedSetupFeature.Action)
         case apple(AppleProviderSetupFeature.Action)
         case whisper(WhisperProviderSetupFeature.Action)
+        case ttsKit(TtsKitProviderSetupFeature.Action)
     }
 
     var body: some ReducerOf<Self> {
@@ -458,6 +473,10 @@ struct ModeReducer {
 
         Scope(state: \.whisper, action: \.whisper) {
             WhisperProviderSetupFeature()
+        }
+
+        Scope(state: \.ttsKit, action: \.ttsKit) {
+            TtsKitProviderSetupFeature()
         }
     }
 }

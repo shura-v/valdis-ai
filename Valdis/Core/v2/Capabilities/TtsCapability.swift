@@ -12,17 +12,20 @@ struct TtsSynthesisRequest: Equatable, Sendable {
     var synthesisID: UUID
     var text: String
     var modelID: String
+    var languageCode: String?
     var params: TTSParams?
 
     init(
         synthesisID: UUID,
         text: String,
         modelID: String,
+        languageCode: String? = nil,
         params: TTSParams? = nil
     ) {
         self.synthesisID = synthesisID
         self.text = text
         self.modelID = modelID
+        self.languageCode = languageCode
         self.params = params
     }
 }
@@ -37,7 +40,9 @@ struct TtsSynthesisCancellation: Equatable, Sendable {
 
 protocol TtsCapability: Sendable {
     var modelProvisioning: ModelProvisioning? { get }
+    var supportsPause: Bool { get }
 
+    func supportedLanguages() async -> [String]?
     func listModels(_ request: TtsModelListRequest) async throws
     func startSynthesis(_ request: TtsSynthesisRequest) async throws
     func cancelSynthesis(_ cancellation: TtsSynthesisCancellation) async throws

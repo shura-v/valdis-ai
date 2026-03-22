@@ -107,7 +107,7 @@ extension CapabilitySessionRegistry {
                 return
             }
             let inventory = voices.map { CapabilityInventoryItem.ttsVoice($0) }
-            let supportedLanguages = Self.makeSupportedLanguages(from: voices)
+            let supportedLanguages = await session.supportedLanguages()
             await sessionStateRegistry.updateState(for: .tts) { state in
                 state.inventory = inventory
                 state.supportedLanguages = supportedLanguages
@@ -303,18 +303,6 @@ extension CapabilitySessionRegistry {
                 "transitioning": .stringConvertible(transitioningToNewProvider)
             ]
         )
-    }
-}
-
-private extension CapabilitySessionRegistry {
-    static func makeSupportedLanguages(from voices: [TTSVoice]) -> [String]? {
-        let codes = voices.reduce(into: Set<String>()) { result, voice in
-            if let code = AppLanguage.normalizedSettingsLanguageIdentifier(voice.language) {
-                result.insert(code)
-            }
-        }
-        guard codes.isEmpty == false else { return [] }
-        return Array(codes)
     }
 }
 

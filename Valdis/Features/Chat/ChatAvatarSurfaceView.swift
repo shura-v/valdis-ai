@@ -16,6 +16,7 @@ struct ChatAvatarSurfaceView: View {
     var conversationAppErrorCode: AppErrorCode?
     var isAssistantSpeaking: Bool
     var isPlaybackPaused: Bool
+    var isPauseSupported: Bool
     var speakAmplitude: Double
     var onToggleRecording: () -> Void
     var onStopInference: () -> Void
@@ -50,6 +51,7 @@ struct ChatAvatarSurfaceView: View {
                     isInferenceRunning: conversationState == .streaming,
                     isAssistantSpeaking: isAssistantSpeaking,
                     isPlaybackPaused: isPlaybackPaused,
+                    isPauseSupported: isPauseSupported,
                     onToggleRecording: onToggleRecording,
                     onStopInference: onStopInference,
                     onToggleMute: onToggleMute,
@@ -88,7 +90,7 @@ struct ChatAvatarSurfaceView: View {
     private var avatarLayer: some View {
         AvatarView(
             gender: avatarGender,
-            speakLevel: clampedSpeakLevel,
+            speakLevel: Float(speakAmplitude),
             control: avatarControl,
             lightIntensityMultiplier: colorScheme == .dark ? 2.5 : 4
         )
@@ -96,11 +98,6 @@ struct ChatAvatarSurfaceView: View {
 
     private var trimmedError: String? {
         errorMessage?.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty
-    }
-
-    private var clampedSpeakLevel: Float {
-        let level = speakAmplitude
-        return Float(min(1, max(0, level)))
     }
 
     private var bannerContent: ChatBannerContent? {
@@ -129,6 +126,7 @@ private struct ChatAvatarControls: View {
     var isInferenceRunning: Bool
     var isAssistantSpeaking: Bool
     var isPlaybackPaused: Bool
+    var isPauseSupported: Bool
     var onToggleRecording: () -> Void
     var onStopInference: () -> Void
     var onToggleMute: () -> Void
@@ -141,7 +139,7 @@ private struct ChatAvatarControls: View {
                 if isInferenceRunning || isAssistantSpeaking {
                     stopButton
                 }
-                if isAssistantSpeaking {
+                if isAssistantSpeaking && isPauseSupported {
                     muteButton
                 }
                 closeButton

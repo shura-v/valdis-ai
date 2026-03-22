@@ -232,6 +232,73 @@ final class CapabilitySetupFeatureTests: XCTestCase {
     }
 
     @MainActor
+    func testTtsKitProviderHydratesDedicatedSetupMode() async throws {
+        let provider = ProviderSnapshot(
+            id: UUID(),
+            capability: .tts,
+            kind: .ttsKit,
+            label: "TTSKit",
+            baseURL: ""
+        )
+        let selectionRecord = RoleSelectionRecord(
+            capability: .tts,
+            instanceId: provider.id,
+            resourceID: "",
+            paramsJSON: Data(),
+            updatedAt: Date()
+        )
+        let entry = CapabilityStore.State.Entry(
+            selection: selectionRecord,
+            provider: provider,
+            providers: [provider]
+        )
+        let hydrationPayload = CapabilitySetupFeature.ProviderHydration.ttsKit(provider.id)
+
+        let store = TestStore(
+            initialState: CapabilitySetupFeature.State(
+                capability: .tts
+            )
+        ) {
+            CapabilitySetupFeature()
+        }
+
+        await store.send(.capabilityEntryUpdated(entry)) { state in
+            state.capabilityEntry = entry
+            state.pendingProviderId = nil
+            state.selectedProviderId = provider.id
+            state.lastHydration = hydrationPayload
+        }
+
+        await store.receive(.hydrate(hydrationPayload)) { state in
+            state.providerKind = .ttsKit
+            state.mode = .ttsKit(TtsKitProviderSetupFeature.State())
+        }
+
+        await store.receive(.mode(.ttsKit(.loadInitial(provider.id)))) { state in
+            guard case var .ttsKit(childState) = state.mode else {
+                return XCTFail("Expected TTSKit child state")
+            }
+            childState.instanceId = provider.id
+            childState.isValid = true
+            state.mode = .ttsKit(childState)
+        }
+
+        await store.finish()
+    }
+
+    func testIsProviderConfiguredReturnsTrueForTtsKitWhenProviderExists() {
+        var state = CapabilitySetupFeature.State(
+            capability: .tts
+        )
+        var child = TtsKitProviderSetupFeature.State()
+        child.instanceId = UUID()
+        child.isValid = true
+        state.mode = .ttsKit(child)
+
+        XCTAssertTrue(state.isProviderConfigured(sessionState: nil))
+    }
+
+    @MainActor
     func testLanguagesResponsePersistsDefaultWhenMissingSelection() async throws {
         let provider = ProviderSnapshot(
             id: UUID(),

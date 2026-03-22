@@ -1,4 +1,5 @@
 import Foundation
+import TTSKit
 
 struct TtsCapabilityFactory: Sendable {
     var make: @Sendable (_ snapshot: ProviderSnapshot) async throws -> TtsCapability
@@ -43,19 +44,52 @@ extension TtsCapabilityFactory {
         }
     }
 
+    static func ttsKitOnDevice(
+        eventBufferLimit: Int = SessionPolicy().eventBufferLimit,
+        installables: StorageInstallablesClient,
+        playbackStrategy: PlaybackStrategy = .auto
+    ) -> Self {
+        Self { snapshot in
+            guard snapshot.kind == .ttsKit else {
+                throw AppError(
+                    code: .tts(.misconfigured),
+                    details: AppErrorDetails([
+                        "provider_error": "unsupported_tts_kind",
+                        "provider_kind": snapshot.kind.rawValue,
+                        "expected_kind": ProviderKind.ttsKit.rawValue
+                    ])
+                )
+            }
+
+            return TtsKitCapability(
+                snapshot: snapshot,
+                eventBufferLimit: eventBufferLimit,
+                installables: installables,
+                playbackStrategy: playbackStrategy
+            )
+        }
+    }
+
     static func live(
         eventBufferLimit: Int = SessionPolicy().eventBufferLimit,
+        installables: StorageInstallablesClient,
         service: AppleTtsCapability.SpeechService = .live
     ) -> Self {
         let apple = Self.appleOnDevice(
             eventBufferLimit: eventBufferLimit,
             service: service
         )
+        let ttsKit = Self.ttsKitOnDevice(
+            eventBufferLimit: eventBufferLimit,
+            installables: installables
+        )
 
         return Self { snapshot in
             switch (snapshot.kind, snapshot.connectionType) {
             case (.apple, .onDevice):
                 return try await apple.make(snapshot)
+            case (.ttsKit, .onDevice):
+                return try await ttsKit.make(snapshot)
             default:
                 throw AppError(
                     code: .tts(.capabilityUnavailable),

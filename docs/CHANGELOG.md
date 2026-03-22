@@ -1,3 +1,18 @@
+## 2026-03-22 10:30 – Harden TTS setup hydration and provisioning state
+- Removed hot-loop avatar speak-level logging, kept the avatar speech path lightweight, and taught the setup UI to auto-select the first available voice/model option whenever a picker is rendered with an empty or invalid selection.
+- Hardened TTSKit provisioning state against model switches by tagging download/provisioning responses with `modelId`, ignoring stale responses from the previous model, and routing model-switch cancellation through the normal download registry so incomplete payload bookkeeping still runs.
+- Tightened TTS setup health checks to require both a complete installable snapshot and a real payload still present on disk before treating a TTSKit model as installed, with focused regression coverage for stale payloads and cross-model download races.
+
+## 2026-03-22 09:25 – Tighten TTSKit selection, setup validation, and avatar speech flow
+- Reworked the `TTSKit` selection contract so model identity lives in `resourceID`, voice identity stays in `TTSParams`, provider switching restores the right remembered resource, and TTS setup no longer flashes download state when only the voice changes.
+- Moved TTS language support to the capability/session contract instead of inferring it from `TTSVoice.language`, surfaced unsupported TTSKit app languages directly in TTS setup with a jump back to the LLM language setting, and kept setup-health copy aligned with the new validation flow.
+- Switched `TTSKit` speech amplitude to playback-aligned chunks from the WhisperKit fork, unified amplitude summary logging in `TtsSession`, simplified the avatar speech path to consume raw amplitude in one place, and refreshed focused TTS setup/session/chat regression coverage.
+
+## 2026-03-22 02:35 – Add initial TTSKit setup and provisioning flow
+- Added the first on-device `TTSKit` provider wiring on top of WhisperKit 0.17.0, including capability/session integration, voice inventory mapping, real amplitude streaming, pause-support gating, and typed `AppError` handling so TTS clients continue to work through the existing contract without provider-specific UI bypasses.
+- Split TTS setup handling so `TTSKit` no longer falls into the Apple Spoken Content path, added provider-specific setup copy/footer, taught setup health to surface missing TTS models plus unsupported app languages through the shared `ChannelStatus` contract, and added Whisper-style TTS model download/cancel/remove wiring in the existing TTS setup flow.
+- Added focused regression coverage for TTSKit capability startup, bootstrap/setup hydration, pause support propagation, setup-health validation, and TTS provisioning behavior; also moved future STT/TTS warm-up work into a separate `audio-prewarm` task instead of treating prewarm as part of Setup.
+
 ## 2026-03-21 22:45 – Simplify tools health-check copy and icon
 - Replaced the tools row health-check symbol with `hammer.fill` so the status reads as a general tools check instead of a location-specific badge.
 - Simplified the healthy tools copy to `Tools are ready.` while keeping the existing location-permission error text for cases where `nearby_places` still needs access.
