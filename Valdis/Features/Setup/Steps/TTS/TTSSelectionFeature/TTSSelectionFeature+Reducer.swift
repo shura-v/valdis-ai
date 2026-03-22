@@ -1,6 +1,7 @@
 import ComposableArchitecture
 import Foundation
 import Logging
+import TTSKit
 
 extension TTSSelectionFeature {
     func reduce(into state: inout State, action: Action) -> Effect<Action> {
@@ -73,6 +74,7 @@ extension TTSSelectionFeature {
     
         case let .capabilityEntryUpdated(entry):
             let previousInstanceId = state.instanceId
+            let previousModelID = state.selectedModelID
             let selection = entry.selection
             let nextInstanceId = selection?.instanceId
             let previousDownload = state.activeDownload
@@ -88,18 +90,27 @@ extension TTSSelectionFeature {
                 )
                 state.updateSelection(from: snapshot)
             } else {
+                state.selectedModelID = nil
                 state.selectedVoiceID = nil
+            }
+            if state.isTtsKitProvider == false {
+                state.selectedModelID = nil
+            } else if state.selectedModelID?.nonEmpty == nil {
+                state.selectedModelID = TTSModelVariant.defaultForCurrentPlatform.rawValue
             }
 
             state.error = nil
             if previousInstanceId != nextInstanceId {
                 state.voices = []
             }
-            state.installedSize = 0
-            state.isSelectionComplete = false
-            state.isDownloading = false
-            state.downloadFraction = nil
-            state.activeDownload = nil
+            let didModelChange = previousModelID != state.selectedModelID
+            if previousInstanceId != nextInstanceId || didModelChange {
+                state.installedSize = 0
+                state.isSelectionComplete = false
+                state.isDownloading = false
+                state.downloadFraction = nil
+                state.activeDownload = nil
+            }
             state.showDeleteConfirmation = false
     
             if let nextInstanceId {
@@ -211,7 +222,8 @@ extension TTSSelectionFeature {
                 runApplySelection(
                     instanceId: instanceId,
                     providerKind: provider.kind,
-                    voiceID: voiceId
+                    voiceID: voiceId,
+                    modelID: state.isTtsKitProvider ? state.modelID : nil
                 )
             )
             return .merge(effects)
@@ -221,6 +233,37 @@ extension TTSSelectionFeature {
             state.error = nil
             state.isBusy = true
             return requestVoiceRefresh(instanceId: instanceId)
+
+        case let .selectModel(modelID):
+            guard state.isTtsKitProvider else { return .none }
+            let normalizedModelID = modelID?.nonEmpty
+            guard normalizedModelID != state.selectedModelID else { return .none }
+            state.selectedModelID = normalizedModelID
+            state.installedSize = 0
+            state.isSelectionComplete = false
+            state.isDownloading = false
+            state.downloadFraction = nil
+            state.activeDownload = nil
+            state.error = nil
+
+            guard let instanceId = state.instanceId, let provider = state.provider else {
+                return .send(.validateSelection)
+            }
+
+            return .merge(
+                runApplySelection(
+                    instanceId: instanceId,
+                    providerKind: provider.kind,
+                    voiceID: state.selectedVoiceID,
+                    modelID: state.modelID
+                ),
+                runEvaluateProvisioning(
+                    instanceId: instanceId,
+                    providerKind: provider.kind,
+                    modelId: state.modelID
+                ),
+                .send(.validateSelection)
+            )
     
         case .selectVoice(let voiceID):
             state.selectedVoiceID = voiceID?.nonEmpty
@@ -233,7 +276,8 @@ extension TTSSelectionFeature {
                 runSelectVoice(
                     instanceId: instanceId,
                     providerKind: provider.kind,
-                    voiceID: selectedVoiceID
+                    voiceID: selectedVoiceID,
+                    modelID: state.isTtsKitProvider ? state.modelID : nil
                 ),
                 .send(.validateSelection)
             )
@@ -262,7 +306,8 @@ extension TTSSelectionFeature {
             return runApplySelection(
                 instanceId: instanceId,
                 providerKind: provider.kind,
-                voiceID: selectedVoiceID
+                voiceID: selectedVoiceID,
+                modelID: state.isTtsKitProvider ? state.modelID : nil
             )
 
         case .downloadModel:

@@ -84,16 +84,16 @@
 - [x] Убрать Apple-only assumptions из TTS setup flow и copy там, где это мешает новому provider.
 - [x] Для `TTSKit` download/provisioning UI в Setup сделать по тому же UX-паттерну, что и у `Whisper` STT: состояния, прогресс, cancel/remove и общая композиция экрана.
 - [x] Добавить для `TTSKit` отдельный footer в Setup со ссылкой по аналогии с `WhisperKit` в STT Setup.
-- [ ] Показать состояние модели: not installed / downloading / installed / ready.
+- [x] Показать состояние модели: not installed / downloading / installed / ready.
 - [x] Показать выбор доступных голосов для выбранной модели/provider.
-- [ ] Не добавлять silent fallback при невалидной конфигурации.
+- [x] Не добавлять silent fallback при невалидной конфигурации.
 
 ### Phase 6 — Verification
 
-- [ ] Тесты на factory/provider wiring.
-- [ ] Тесты на inventory и selection mapping `speaker + language`.
-- [ ] Тесты на provisioning lifecycle и installables persistence.
-- [ ] Тесты на playback/session behavior через существующий TTS contract.
+- [x] Тесты на factory/provider wiring.
+- [x] Тесты на inventory и selection mapping `speaker + language`.
+- [x] Тесты на provisioning lifecycle и installables persistence.
+- [x] Тесты на playback/session behavior через существующий TTS contract.
 
 ### Phase 7 — Site copy
 

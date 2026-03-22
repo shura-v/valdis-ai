@@ -22,6 +22,7 @@ final class AvatarControl: ObservableObject, AvatarControlling, @unchecked Senda
     }
 
     private let logger = Logger(label: "Avatar.Control")
+    private let smileLevel: Float = 0.12
 
     @Published private(set) var avatarName: String?
 
@@ -29,9 +30,6 @@ final class AvatarControl: ObservableObject, AvatarControlling, @unchecked Senda
     private var transformTarget: Entity?
     private var profile: AvatarBlendProfile = .default
     private var speakLevel: Float = 0
-    private var defaultSmileLevel: Float = Constants.defaultSmileLevel
-    private var speakingSmileLevel: Float = Constants.speakingSmileLevel
-    private var smileLevel: Float = Constants.defaultSmileLevel
     private var animations: [AvatarAnimation: LibraryAnimation] = [:]
     private var blendShapeTargets: [BlendShapeTarget] = []
     private var availableAnimations: [AnimationResource] = []
@@ -82,31 +80,22 @@ final class AvatarControl: ObservableObject, AvatarControlling, @unchecked Senda
     }
 
     func setSpeak(level: Float) {
-        let clamped = clamp(level)
-        let targetSmileLevel: Float = clamped == 0
-            ? defaultSmileLevel
-            : speakingSmileLevel
-        if clamped == 0 {
+        let processed = processSpeakLevel(level)
+        if processed == 0 {
             guard speakLevel != 0 else { return }
             speakLevel = 0
-            smileLevel = targetSmileLevel
             applyBlendShapes()
-            logSpeakLevelIfNeeded(input: clamped, smoothed: speakLevel)
+            logSpeakLevelIfNeeded(input: level, processed: speakLevel)
             return
         }
-        let smoothed = smooth(current: speakLevel, target: clamped, factor: Constants.speakSmoothingFactor)
-        guard smoothed != speakLevel else { return }
-        speakLevel = smoothed
-        smileLevel = targetSmileLevel
+        guard processed != speakLevel else { return }
+        speakLevel = processed
         applyBlendShapes()
-        logSpeakLevelIfNeeded(input: clamped, smoothed: smoothed)
+        logSpeakLevelIfNeeded(input: level, processed: processed)
     }
 
     func setSmile(level: Float) {
-        let clamped = clamp(level)
-        guard clamped != smileLevel else { return }
-        smileLevel = clamped
-        applyBlendShapes()
+        _ = level
     }
 
     func setRandomAvatar(for gender: AvatarGender) {
@@ -119,10 +108,7 @@ final class AvatarControl: ObservableObject, AvatarControlling, @unchecked Senda
 
     func applyDefaults(for avatarName: String) {
         guard let defaults = Self.defaults(for: avatarName) else { return }
-        defaultSmileLevel = defaults.smileIdle
-        speakingSmileLevel = defaults.smileSpeaking
         animations = defaults.animations
-        smileLevel = speakLevel == 0 ? defaultSmileLevel : speakingSmileLevel
         applyBlendShapes()
     }
 
@@ -174,9 +160,6 @@ final class AvatarControl: ObservableObject, AvatarControlling, @unchecked Senda
     private func applyBlendShapes() {
         guard !blendShapeTargets.isEmpty else { return }
 
-        let scaledSpeakLevel = clamp(speakLevel * Constants.speakLevelMultiplier)
-        let adjustedMouthSpeakLevel = adjustMouthSpeakLevel(scaledSpeakLevel)
-        let baseSmileLevel = clamp(smileLevel)
         let grouped = Dictionary(grouping: blendShapeTargets, by: { ObjectIdentifier($0.entity) })
 
         for group in grouped.values {
@@ -192,18 +175,10 @@ final class AvatarControl: ObservableObject, AvatarControlling, @unchecked Senda
 
                 var weights = component.weightSet[setIndex].weights
                 for target in targets where target.weightIndex < weights.count {
-                    let isTeeth = Constants.teethBlendShapeNames.contains(target.name)
-                    let isMouthOpen = Constants.mouthOpenBlendShapeNames.contains(target.name)
-                    let effectiveSpeakLevel = isTeeth
-                        ? clamp(scaledSpeakLevel * Constants.teethLevelMultiplier)
-                        : (isMouthOpen ? adjustedMouthSpeakLevel : scaledSpeakLevel)
-                    let effectiveSmileLevel = isTeeth
-                        ? clamp(baseSmileLevel * Constants.teethLevelMultiplier)
-                        : baseSmileLevel
                     weights[target.weightIndex] = profile.finalWeight(
                         for: target.name,
-                        speakLevel: effectiveSpeakLevel,
-                        smileLevel: effectiveSmileLevel
+                        speakLevel: speakLevel,
+                        smileLevel: smileLevel
                     )
                 }
 
@@ -214,41 +189,22 @@ final class AvatarControl: ObservableObject, AvatarControlling, @unchecked Senda
         }
     }
 
-    private func clamp(_ value: Float) -> Float {
-        Swift.max(0, Swift.min(1, value))
+    private func processSpeakLevel(_ input: Float) -> Float {
+        input * 10
     }
 
-    private func smooth(current: Float, target: Float, factor: Float) -> Float {
-        let clampedFactor = clamp(factor)
-        return current + (target - current) * (1 - clampedFactor)
-    }
-
-    private func logSpeakLevelIfNeeded(input: Float, smoothed: Float) {
-        let delta = abs(smoothed - lastLoggedSpeakLevel)
-        if lastLoggedSpeakLevel < 0 || delta >= Constants.speakLogThreshold {
-            lastLoggedSpeakLevel = smoothed
-            let scaled = clamp(smoothed * Constants.speakLevelMultiplier)
-            let mouthAdjusted = adjustMouthSpeakLevel(scaled)
+    private func logSpeakLevelIfNeeded(input: Float, processed: Float) {
+        let delta = abs(processed - lastLoggedSpeakLevel)
+        if lastLoggedSpeakLevel < 0 || delta >= 0 {
+            lastLoggedSpeakLevel = processed
             logger.debug(
                 "Avatar speak level updated",
                 metadata: [
                     "input": "\(input)",
-                    "smoothed": "\(smoothed)",
-                    "scaled": "\(scaled)",
-                    "mouthAdjusted": "\(mouthAdjusted)"
+                    "processed": "\(processed)"
                 ]
             )
         }
-    }
-
-    private func adjustMouthSpeakLevel(_ level: Float) -> Float {
-        let center = Constants.speakSensitivityCenter
-        let delta = Constants.speakSensitivityReferenceDelta
-        guard delta > 0 else { return level }
-        let sensitivity = Swift.max(0, Swift.min(Constants.speakMouthSensitivity, center))
-        let scale = (center - sensitivity) / delta
-        let adjusted = center + (level - center) * scale
-        return clamp(adjusted)
     }
 
     private func applyBaseTransform(for timeline: LibraryAnimation) {

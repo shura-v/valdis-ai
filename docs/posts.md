@@ -53,7 +53,7 @@ Download: [https://valdis.app](https://valdis.app)
 
 
 
-## Built-in tools: current date/time and nearby suggestions
+## Cross-device tool runtime, starting with date/time and nearby suggestions
 
 This update introduces built-in tools and the underlying infrastructure behind them, designed to be easy to extend over time. The first tools include current date and time, plus location-aware nearby suggestions. Ask what’s interesting nearby and get suggestions based on your location, the current date, and the current time.
 
@@ -66,54 +66,3 @@ Next on the roadmap:
 
 Download: https://valdis.app/download
 
-
-
-
-
-## X launch draft: introduce Valdis
-
-I built Valdis because I wanted a local-first AI assistant that feels more like a companion than a chat box.
-
-It runs natively on macOS + iPhone/iPad, can use local models on your Mac (`Ollama`, `LM Studio`, Apple Foundation Models), syncs conversations between devices in real time, supports full voice chat, and now has nearby-aware replies based on your location, date, and time.
-
-It’s also fully free: no subscriptions, no in-app purchases.
-
-Also: 3D avatars.
-
-That last part matters more than it sounds. The big AI apps still mostly give you text, voice, and a generic UI shell. I wanted something that feels more alive, more personal, and more native to Apple platforms.
-
-Valdis is:
-
-* local-first by default
-* native Swift on macOS + iOS
-* fully free
-* no Electron / no WebViews
-* no telemetry
-* Mac-hosted AI for your iPhone over LAN / VPN / Tailscale
-* voice pipeline: STT -> LLM -> TTS
-* real-time iPhone <-> Mac sync
-* built-in nearby-aware replies
-* RealityKit avatars with lip-sync
-
-Download: https://valdis.app
-
-If this sounds interesting, I’d love feedback. MCP, MLX, and Hugging Face model downloads are next.
-
-
-## X launch draft: shorter version
-
-I built Valdis: a local-first AI companion for macOS + iPhone/iPad.
-
-- local models on your Mac via Ollama / LM Studio / Apple Foundation Models
-- real-time iPhone <-> Mac sync
-- full voice chat
-- nearby-aware replies
-- 3D avatars
-- fully free
-- native Swift, no Electron, no telemetry
-
-Most AI apps still don’t feel like real companion software. I wanted to build one that does.
-
-https://valdis.app
-
-MCP, MLX, and Hugging Face downloads are next.

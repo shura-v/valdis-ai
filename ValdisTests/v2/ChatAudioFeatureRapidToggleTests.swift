@@ -125,6 +125,13 @@ private extension ChatAudioFeatureRapidToggleTests {
                     resourceID: "preferred",
                     resource: .ok,
                     params: .ok
+                ),
+                .tts: SetupAggregator.CapabilityChannels(
+                    kind: .tts,
+                    session: nil,
+                    resourceID: "voice",
+                    resource: .ok,
+                    params: .ok
                 )
             ]
         )
@@ -212,6 +219,13 @@ private extension ChatAudioFeatureRapidToggleTests {
                     kind: .stt,
                     session: sessionState,
                     resourceID: "preferred",
+                    resource: .ok,
+                    params: .ok
+                ),
+                .tts: SetupAggregator.CapabilityChannels(
+                    kind: .tts,
+                    session: nil,
+                    resourceID: "voice",
                     resource: .ok,
                     params: .ok
                 )

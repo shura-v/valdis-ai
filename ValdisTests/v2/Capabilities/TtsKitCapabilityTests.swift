@@ -26,7 +26,6 @@ final class TtsKitCapabilityTests: XCTestCase {
         let capability = TtsKitCapability(
             snapshot: snapshot,
             installables: .noop,
-            modelVariant: .defaultForCurrentPlatform,
             service: service
         )
 
@@ -43,7 +42,10 @@ final class TtsKitCapabilityTests: XCTestCase {
         )
         var iterator = handle.stream.makeAsyncIterator()
         let started = await iterator.next()
-        XCTAssertEqual(started, .started)
+        if case .started? = started {
+        } else {
+            XCTFail("Expected started event")
+        }
 
         if case let .progress(progress)? = await iterator.next() {
             XCTAssertEqual(progress.fractionCompleted, progressValues[0])
@@ -83,17 +85,15 @@ final class TtsKitCapabilityTests: XCTestCase {
         )
         let capability = TtsKitCapability(
             snapshot: snapshot,
-            installables: .noop,
-            modelVariant: .defaultForCurrentPlatform
+            installables: .noop
         )
-        let voiceID = TtsKitVoiceCatalog.makeVoiceID(
-            speaker: .ryan,
-            language: .english
-        )
+        let voiceID = Qwen3Speaker.ryan.rawValue
         let request = TtsSynthesisRequest(
             synthesisID: UUID(),
             text: "Hello",
-            modelID: voiceID
+            modelID: TTSModelVariant.defaultForCurrentPlatform.rawValue,
+            languageCode: "en",
+            params: TTSParams(voiceID: voiceID)
         )
 
         do {
@@ -101,6 +101,59 @@ final class TtsKitCapabilityTests: XCTestCase {
             XCTFail("Expected modelNotInstalled error")
         } catch let error as AppError {
             XCTAssertEqual(error.code, .tts(.modelNotInstalled))
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
+    }
+
+    func testStartSynthesisUsesModelIDInsteadOfModelFolderName() async throws {
+        let snapshot = ProviderSnapshot(
+            id: UUID(),
+            capability: .tts,
+            kind: .ttsKit,
+            label: "TTSKit",
+            baseURL: ""
+        )
+        let modelID = TTSModelVariant.defaultForCurrentPlatform.rawValue
+        let modelRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+            .appendingPathComponent("ttskit-coreml", isDirectory: true)
+        try FileManager.default.createDirectory(at: modelRoot, withIntermediateDirectories: true)
+        let installables = StorageInstallablesClient(
+            edit: { _ in },
+            delete: { _ in false },
+            localURL: { capability, kind, resourceID in
+                XCTAssertEqual(capability, .tts)
+                XCTAssertEqual(kind, .ttsKit)
+                XCTAssertEqual(resourceID, modelID)
+                return modelRoot
+            },
+            snapshot: { _, _, _ in nil },
+            markIncomplete: { _, _, _, _ in },
+            observe: { _, _ in AsyncStream { $0.finish() } }
+        )
+        let capability = TtsKitCapability(
+            snapshot: snapshot,
+            installables: installables
+        )
+        let request = TtsSynthesisRequest(
+            synthesisID: UUID(),
+            text: "Hello",
+            modelID: modelID,
+            languageCode: "en",
+            params: TTSParams(voiceID: Qwen3Speaker.ryan.rawValue)
+        )
+
+        do {
+            try await capability.startSynthesis(request)
+            XCTFail("Expected playback startup to fail for the fake test model contents")
+        } catch let error as AppError {
+            XCTAssertEqual(error.code, .tts(.transportError))
+            XCTAssertNotEqual(
+                error.details?.entries["provider_error"],
+                "ttskit_model_variant_invalid"
+            )
+            XCTAssertEqual(error.underlying?.domain, "TTSKit.TTSError")
         } catch {
             XCTFail("Unexpected error: \(error)")
         }

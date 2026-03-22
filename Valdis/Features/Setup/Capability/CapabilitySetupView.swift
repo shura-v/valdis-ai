@@ -416,7 +416,7 @@ extension CapabilitySetupView {
             case .apple:
                 return "Let it speak for you"
             case .ttsKit:
-                return "Download its voice"
+                return "Make it speak"
             default:
                 return ""
             }
@@ -635,7 +635,7 @@ private struct TtsKitProviderSection: View {
 
     var body: some View {
         if isConfigured {
-            Text("TTSKit is ready to speak.")
+            Text("TTSKit is ready to speak 🗣️")
         } else {
             Text("TTSKit needs its model setup before it can speak.")
                 .foregroundStyle(.secondary)

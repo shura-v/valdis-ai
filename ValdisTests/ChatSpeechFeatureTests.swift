@@ -235,6 +235,31 @@ final class ChatSpeechFeatureTests: XCTestCase {
         }
     }
 
+    func testDismissErrorClearsSpeechError() async {
+        let store = TestStore(
+            initialState: ChatSpeechFeature.State(
+                errorMessage: "The selected TTS provider is misconfigured. Check the selected TTS provider configuration and try again."
+            )
+        ) {
+            ChatSpeechFeature()
+        } withDependencies: { dependencies in
+            dependencies.textToSpeech = .test()
+            dependencies.capabilitySessions = .noop
+            dependencies.capabilityStoreDependency = CapabilityStoreDependency(
+                resolve: {
+                    @MainActor in
+                    Store(initialState: CapabilityStore.State()) {
+                        Reduce { _, _ in .none }
+                    }
+                }
+            )
+        }
+
+        await store.send(.dismissError) {
+            $0.errorMessage = nil
+        }
+    }
+
     func testConnectedSessionWithoutPauseSupportDisablesPause() async {
         let provider = ProviderSnapshot(
             id: UUID(),

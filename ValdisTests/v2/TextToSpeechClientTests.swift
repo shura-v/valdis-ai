@@ -44,7 +44,7 @@ final class TextToSpeechClientTests: XCTestCase {
         )
 
         let client = TextToSpeechClient.live(capabilitySessions: sessions)
-        try await client.prepare(provider.id, "voice-1")
+        try await client.prepare(provider.id, "voice-1", TTSParams(voiceID: "voice-1"))
         let stream = try await client.speak("Hello")
 
         let expectedError = AppError(code: .session(.providerChanged(.tts)))
@@ -116,6 +116,7 @@ final class TextToSpeechClientTests: XCTestCase {
 private final class TestRuntimeTtsCapability: TtsCapability {
     var modelProvisioning: ModelProvisioning? { nil }
     var supportsPause: Bool { supportsPauseValue }
+    func supportedLanguages() async -> [String]? { nil }
 
     private let stream: AsyncStream<TtsSessionEvent>
     private let continuation: AsyncStream<TtsSessionEvent>.Continuation

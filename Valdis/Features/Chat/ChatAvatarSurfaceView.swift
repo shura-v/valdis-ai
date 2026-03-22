@@ -90,7 +90,7 @@ struct ChatAvatarSurfaceView: View {
     private var avatarLayer: some View {
         AvatarView(
             gender: avatarGender,
-            speakLevel: clampedSpeakLevel,
+            speakLevel: Float(speakAmplitude),
             control: avatarControl,
             lightIntensityMultiplier: colorScheme == .dark ? 2.5 : 4
         )
@@ -98,11 +98,6 @@ struct ChatAvatarSurfaceView: View {
 
     private var trimmedError: String? {
         errorMessage?.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty
-    }
-
-    private var clampedSpeakLevel: Float {
-        let level = speakAmplitude
-        return Float(min(1, max(0, level)))
     }
 
     private var bannerContent: ChatBannerContent? {

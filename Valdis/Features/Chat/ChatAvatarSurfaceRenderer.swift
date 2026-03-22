@@ -122,7 +122,7 @@ struct ChatAvatarSurfaceRenderer: View {
         }
         .onReceive(
             capabilityStore.publisher
-                .map { $0.selection(for: .tts)?.resourceID }
+                .map { TTSParams.from(data: $0.selection(for: .tts)?.paramsJSON)?.voiceID }
                 .removeDuplicates()
         ) { _ in
             updateAvatarForVoice()
@@ -151,14 +151,8 @@ struct ChatAvatarSurfaceRenderer: View {
         let selection = capabilityStore.withState { $0.selection(for: .tts) }
         let preparedVoiceID = speechStore.withState(\.preparedVoiceID)
         let inventory = speechStore.withState { $0.sessionState?.inventory ?? [] }
-        let resolvedVoiceID: String?
-        if let selectionID = selection?.resourceID, selectionID.isEmpty == false {
-            resolvedVoiceID = selectionID
-        } else if let preparedID = preparedVoiceID, preparedID.isEmpty == false {
-            resolvedVoiceID = preparedID
-        } else {
-            resolvedVoiceID = nil
-        }
+        let selectionVoiceID = TTSParams.from(data: selection?.paramsJSON)?.voiceID?.nonEmpty
+        let resolvedVoiceID = selectionVoiceID ?? preparedVoiceID?.nonEmpty
         let voiceGender = CapabilityInventoryItem.voiceGender(forVoiceID: resolvedVoiceID, in: inventory)
         let resolvedGender = voiceGender?.avatarGender ?? .unknown
         guard resolvedVoiceID != avatarVoiceID || resolvedGender != avatarGender else { return }

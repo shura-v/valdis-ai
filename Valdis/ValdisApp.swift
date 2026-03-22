@@ -417,6 +417,7 @@ struct RealValdisApp: App {
             )
             let textToSpeechClient = TextToSpeechClient.live(
                 capabilitySessions: capabilitySessionsClient,
+                defaults: .live(),
                 logger: Logger(label: "App.TextToSpeechClient")
             )
             let whisperTranscriberClient = WhisperTranscriberClient.live(

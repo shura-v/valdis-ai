@@ -47,7 +47,6 @@ extension TtsCapabilityFactory {
     static func ttsKitOnDevice(
         eventBufferLimit: Int = SessionPolicy().eventBufferLimit,
         installables: StorageInstallablesClient,
-        modelVariant: TTSModelVariant = .defaultForCurrentPlatform,
         playbackStrategy: PlaybackStrategy = .auto
     ) -> Self {
         Self { snapshot in
@@ -66,7 +65,6 @@ extension TtsCapabilityFactory {
                 snapshot: snapshot,
                 eventBufferLimit: eventBufferLimit,
                 installables: installables,
-                modelVariant: modelVariant,
                 playbackStrategy: playbackStrategy
             )
         }

@@ -13,28 +13,30 @@ struct TtsKitVoiceCatalogTests {
     }
 
     @Test
-    func voiceIDRoundTripsSpeakerAndLanguage() {
-        let voiceID = TtsKitVoiceCatalog.makeVoiceID(
-            speaker: .onoAnna,
-            language: .japanese
-        )
+    func voiceIDRoundTripsSpeaker() {
+        let voiceID = Qwen3Speaker.onoAnna.rawValue
 
         let resolved = TtsKitVoiceCatalog.resolveVoiceID(voiceID)
 
-        #expect(resolved?.speaker == .onoAnna)
-        #expect(resolved?.language == .japanese)
+        #expect(resolved == .onoAnna)
     }
 
     @Test
-    func voicesExposeCrossProductInventory() {
-        #expect(TtsKitVoiceCatalog.voices.count == 90)
+    func voicesExposeSpeakerInventory() {
+        #expect(TtsKitVoiceCatalog.voices.count == Qwen3Speaker.allCases.count)
 
-        let japaneseOnoAnna = TtsKitVoiceCatalog.voices.first {
-            $0.id == "ono-anna|japanese"
+        let onoAnna = TtsKitVoiceCatalog.voices.first {
+            $0.id == Qwen3Speaker.onoAnna.rawValue
         }
 
-        #expect(japaneseOnoAnna?.name == "Ono Anna")
-        #expect(japaneseOnoAnna?.language == "ja")
-        #expect(japaneseOnoAnna?.gender == .female)
+        #expect(onoAnna?.name == "Ono Anna")
+        #expect(onoAnna?.language == "")
+        #expect(onoAnna?.gender == .female)
+    }
+
+    @Test
+    func resolveLanguageCodeUsesAppLanguageCodes() {
+        #expect(TtsKitVoiceCatalog.resolveLanguageCode("ru-RU") == .russian)
+        #expect(TtsKitVoiceCatalog.resolveLanguageCode("en") == .english)
     }
 }
