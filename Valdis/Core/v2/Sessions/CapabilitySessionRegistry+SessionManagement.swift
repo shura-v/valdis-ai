@@ -2,6 +2,21 @@ import Foundation
 import Logging
 
 extension CapabilitySessionRegistry {
+    func prewarmTtsForAudioInteraction() async {
+        let ttsEntry = ttsConnection
+        let ttsSelection = selectionRecords[.tts] ?? nil
+        let ttsSession: TtsSession? = if let ttsEntry {
+            await resolveSession(from: ttsEntry)
+        } else {
+            nil
+        }
+
+        await prewarmTtsAudioInteraction(
+            session: ttsSession,
+            selection: ttsSelection
+        )
+    }
+
     internal func selectedProvider(for capability: Capability) -> ProviderSnapshot? {
         switch capability {
         case .llm:
@@ -372,6 +387,26 @@ extension CapabilitySessionRegistry {
             return false
         }
         return entry.snapshot == snapshot
+    }
+
+    private func prewarmTtsAudioInteraction(
+        session: TtsSession?,
+        selection: RoleSelectionRecord?
+    ) async {
+        guard let session,
+              let modelID = selection?.resourceID.nonEmpty else { return }
+        do {
+            try await session.prewarm(TtsPrewarmRequest(modelID: modelID))
+        } catch {
+            let appError = AppError.from(error)
+            logger.warning(
+                "tts_prewarm_failed",
+                metadata: [
+                    "modelID": .string(modelID),
+                    "error": .string(String(describing: appError))
+                ]
+            )
+        }
     }
 
 }

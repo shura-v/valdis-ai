@@ -26,4 +26,17 @@ final class AvatarBlendProfileTests: XCTestCase {
         let weight = profile.finalWeight(for: "mouthopen2", speakLevel: 0.4, smileLevel: 0)
         XCTAssertEqual(weight, 0)
     }
+
+    func testAvatarControlCapsSpeakLevelAtHalf() {
+        XCTAssertEqual(
+            AvatarControl.cappedSpeakLevel(forAmplitude: 1),
+            0.5,
+            accuracy: 0.0001
+        )
+        XCTAssertEqual(
+            AvatarControl.cappedSpeakLevel(forAmplitude: 0.03),
+            0.15,
+            accuracy: 0.0001
+        )
+    }
 }

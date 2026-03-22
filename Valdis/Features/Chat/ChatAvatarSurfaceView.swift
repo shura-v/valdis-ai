@@ -136,11 +136,11 @@ private struct ChatAvatarControls: View {
         VStack {
             HStack(spacing: 12) {
                 micButton
-                if isInferenceRunning || isAssistantSpeaking {
-                    stopButton
-                }
                 if isAssistantSpeaking && isPauseSupported {
                     muteButton
+                }
+                if isInferenceRunning || isAssistantSpeaking {
+                    stopButton
                 }
                 closeButton
             }

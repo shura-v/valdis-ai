@@ -14,6 +14,8 @@ protocol AvatarControlling: AnyObject, Sendable {
 
 @MainActor
 final class AvatarControl: ObservableObject, AvatarControlling, @unchecked Sendable {
+    nonisolated static let maximumSpeakLevel: Float = 0.5
+
     private struct BlendShapeTarget {
         let entity: ModelEntity
         let weightSetIndex: Int
@@ -22,7 +24,7 @@ final class AvatarControl: ObservableObject, AvatarControlling, @unchecked Senda
     }
 
     private let logger = Logger(label: "Avatar.Control")
-    private let smileLevel: Float = 0.12
+    private let smileLevel: Float = 0.18
 
     @Published private(set) var avatarName: String?
 
@@ -80,12 +82,6 @@ final class AvatarControl: ObservableObject, AvatarControlling, @unchecked Senda
 
     func setSpeak(level: Float) {
         let processed = processSpeakLevel(level)
-        if processed == 0 {
-            guard speakLevel != 0 else { return }
-            speakLevel = 0
-            applyBlendShapes()
-            return
-        }
         guard processed != speakLevel else { return }
         speakLevel = processed
         applyBlendShapes()
@@ -187,7 +183,11 @@ final class AvatarControl: ObservableObject, AvatarControlling, @unchecked Senda
     }
 
     private func processSpeakLevel(_ input: Float) -> Float {
-        input * 10
+        Self.cappedSpeakLevel(forAmplitude: input)
+    }
+
+    nonisolated static func cappedSpeakLevel(forAmplitude input: Float) -> Float {
+        Swift.min(Swift.max(0, input * 5), maximumSpeakLevel)
     }
 
     private func applyBaseTransform(for timeline: LibraryAnimation) {

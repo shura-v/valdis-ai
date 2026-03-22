@@ -2,6 +2,35 @@ import XCTest
 @testable import Valdis
 
 final class AppleTtsCapabilityTests: XCTestCase {
+    func testPrewarmIsNoOp() async throws {
+        let service = AppleTtsCapability.SpeechService(
+            listVoices: {
+                XCTFail("Listing voices should not be required for prewarm")
+                return []
+            },
+            startSynthesis: { _ in
+                XCTFail("Synthesis should not be started for prewarm")
+            },
+            cancelSynthesis: { _ in
+                XCTFail("Cancellation should not be triggered for prewarm")
+            }
+        )
+
+        let capability = AppleTtsCapability(
+            snapshot: ProviderSnapshot(
+                id: UUID(),
+                capability: .tts,
+                kind: .apple,
+                label: "Apple TTS",
+                baseURL: ""
+            ),
+            eventBufferLimit: 4,
+            service: service
+        )
+
+        try await capability.prewarm(TtsPrewarmRequest(modelID: "voice-1"))
+    }
+
     func testListModelsEmitsVoiceListEvent() async throws {
         let voices = [
             TTSVoice(id: "voice-1", name: "Voice 1", language: "en-US"),
@@ -202,5 +231,22 @@ final class AppleTtsCapabilityTests: XCTestCase {
 
         let missing = CapabilityInventoryItem.voiceGender(forVoiceID: "missing", in: inventory)
         XCTAssertNil(missing)
+    }
+
+    func testSyntheticAmplitudeProfileClosesMouthInsideDeadZone() {
+        XCTAssertEqual(SyntheticAmplitudeProfile.articulatedLevel(0.01), 0)
+        XCTAssertEqual(SyntheticAmplitudeProfile.articulatedLevel(0.016), 0)
+    }
+
+    func testSyntheticAmplitudeProfileBoostsAccentsOverSoftSpeech() {
+        var profile = SyntheticAmplitudeProfile()
+
+        let firstAccent = profile.nextSample(bucket: 0.95, targetRandom: 1)
+        let secondAccent = profile.nextSample(bucket: 0.95, targetRandom: 1)
+        let soft = profile.nextSample(bucket: 0.35, targetRandom: 0)
+
+        XCTAssertGreaterThan(firstAccent, 0)
+        XCTAssertGreaterThan(secondAccent, firstAccent)
+        XCTAssertLessThan(soft, secondAccent)
     }
 }

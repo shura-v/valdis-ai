@@ -86,6 +86,7 @@ enum AppErrorCode: Equatable, Sendable {
         case selectionMissing = "selection_missing"
         case capabilityUnavailable = "capability_unavailable"
         case misconfigured
+        case prewarmFailed = "prewarm_failed"
         case modelNotInstalled = "model_not_installed"
         case voiceNotSelected = "voice_not_selected"
         case voiceUnavailable = "voice_unavailable"
@@ -395,6 +396,8 @@ extension AppErrorCode {
             return "The selected TTS provider is unavailable."
         case .tts(.misconfigured):
             return "The selected TTS provider is misconfigured."
+        case .tts(.prewarmFailed):
+            return "TTS warm-up failed."
         case .tts(.modelNotInstalled):
             return "TTS model isn't installed."
         case .tts(.voiceNotSelected):
@@ -622,6 +625,8 @@ extension AppErrorCode {
                 return "Choose a different TTS provider and try again."
             case .tts(.misconfigured):
                 return "Check the selected TTS provider configuration and try again."
+            case .tts(.prewarmFailed):
+                return "Try voice playback again."
             case .tts(.modelNotInstalled):
                 return "Install the selected TTS model in Setup and try again."
             case .tts(.voiceNotSelected):

@@ -38,14 +38,27 @@ struct TtsSynthesisCancellation: Equatable, Sendable {
     }
 }
 
+struct TtsPrewarmRequest: Equatable, Sendable {
+    var modelID: String
+
+    init(modelID: String) {
+        self.modelID = modelID
+    }
+}
+
 protocol TtsCapability: Sendable {
     var modelProvisioning: ModelProvisioning? { get }
     var supportsPause: Bool { get }
 
     func supportedLanguages() async -> [String]?
     func listModels(_ request: TtsModelListRequest) async throws
+    func prewarm(_ request: TtsPrewarmRequest) async throws
     func startSynthesis(_ request: TtsSynthesisRequest) async throws
     func cancelSynthesis(_ cancellation: TtsSynthesisCancellation) async throws
     func setOutputPaused(_ paused: Bool, synthesisID: UUID) async throws
     func events() -> AsyncStream<TtsSessionEvent>
+}
+
+extension TtsCapability {
+    func prewarm(_ request: TtsPrewarmRequest) async throws {}
 }
