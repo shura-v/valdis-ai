@@ -58,6 +58,11 @@ actor TtsSession {
         try await capability.listModels(request)
     }
 
+    func prewarm(_ request: TtsPrewarmRequest) async throws {
+        try Task.checkCancellation()
+        try await capability.prewarm(request)
+    }
+
     func startSynthesis(_ request: TtsSynthesisRequest) async throws {
         try Task.checkCancellation()
         let voiceID = request.params?.voiceID?.nonEmpty ?? request.modelID

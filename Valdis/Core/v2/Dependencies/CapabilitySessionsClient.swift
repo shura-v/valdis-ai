@@ -13,6 +13,7 @@ struct CapabilitySessionsClient: Sendable {
     var withTtsSession:
         @Sendable (_ body: @Sendable (TtsSession, SessionState) async throws -> Void) async throws -> Void
     var ttsSupportsPause: @Sendable () async -> Bool
+    var prewarmTtsForAudioInteraction: @Sendable () async -> Void
     var withHistorySession: @Sendable (_ body: @Sendable (HistorySession) async -> Void) async -> Void
     var historySessionSnapshot: @Sendable () async -> HistorySession?
     var updateInventory: @Sendable (_ capability: Capability, _ inventory: [CapabilityInventoryItem]) async -> Void
@@ -27,6 +28,7 @@ struct CapabilitySessionsClient: Sendable {
         withSttSession: @escaping @Sendable (_ body: @Sendable (SttSession, SessionState) async throws -> Void) async throws -> Void,
         withTtsSession: @escaping @Sendable (_ body: @Sendable (TtsSession, SessionState) async throws -> Void) async throws -> Void,
         ttsSupportsPause: @escaping @Sendable () async -> Bool = { false },
+        prewarmTtsForAudioInteraction: @escaping @Sendable () async -> Void = {},
         withHistorySession: @escaping @Sendable (_ body: @Sendable (HistorySession) async -> Void) async -> Void,
         historySessionSnapshot: @escaping @Sendable () async -> HistorySession?,
         updateInventory: @escaping @Sendable (_ capability: Capability, _ inventory: [CapabilityInventoryItem]) async -> Void,
@@ -40,6 +42,7 @@ struct CapabilitySessionsClient: Sendable {
         self.withSttSession = withSttSession
         self.withTtsSession = withTtsSession
         self.ttsSupportsPause = ttsSupportsPause
+        self.prewarmTtsForAudioInteraction = prewarmTtsForAudioInteraction
         self.withHistorySession = withHistorySession
         self.historySessionSnapshot = historySessionSnapshot
         self.updateInventory = updateInventory
@@ -63,6 +66,7 @@ extension CapabilitySessionsClient {
         withSttSession: { _ in },
         withTtsSession: { _ in },
         ttsSupportsPause: { false },
+        prewarmTtsForAudioInteraction: {},
         withHistorySession: { _ in },
         historySessionSnapshot: { nil },
         updateInventory: { _, _ in },
@@ -115,6 +119,9 @@ extension CapabilitySessionsClient {
             XCTFail("CapabilitySessionsClient.ttsSupportsPause is unimplemented")
             return false
         },
+        prewarmTtsForAudioInteraction: {
+            XCTFail("CapabilitySessionsClient.prewarmTtsForAudioInteraction is unimplemented")
+        },
         withHistorySession: { _ in
             XCTFail("CapabilitySessionsClient.withHistorySession is unimplemented")
         },
@@ -161,6 +168,9 @@ extension CapabilitySessionsClient {
                     return false
                 }
                 return await session.supportsPause()
+            },
+            prewarmTtsForAudioInteraction: {
+                await registry.prewarmTtsForAudioInteraction()
             },
             withHistorySession: { body in
                 await registry.withHistorySession(body)
