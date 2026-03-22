@@ -21,6 +21,7 @@ struct ChatAvatarSurfaceRenderer: View {
     @Query private var conversation: [Conversation]
     @State private var speechStatus: ChatSpeechFeature.State.Status
     @State private var isSpeechPaused: Bool
+    @State private var isSpeechPauseSupported: Bool
     @State private var speakAmplitude: Double
     @State private var avatarVoiceID: String? = nil
     @State private var avatarGender: AvatarGender = .unknown
@@ -44,6 +45,7 @@ struct ChatAvatarSurfaceRenderer: View {
         self.onToggleRecording = onToggleRecording
         self._speechStatus = State(initialValue: speechStore.withState(\.status))
         self._isSpeechPaused = State(initialValue: speechStore.withState(\.isPlaybackPaused))
+        self._isSpeechPauseSupported = State(initialValue: speechStore.withState(\.isPauseSupported))
         self._speakAmplitude = State(initialValue: speechStore.withState(\.currentAmplitude))
         self._avatarControl = StateObject(wrappedValue: AvatarControl())
 
@@ -73,6 +75,7 @@ struct ChatAvatarSurfaceRenderer: View {
             conversationAppErrorCode: currentConversationAppErrorCode,
             isAssistantSpeaking: speechStatus == .speaking,
             isPlaybackPaused: isSpeechPaused,
+            isPauseSupported: isSpeechPauseSupported,
             speakAmplitude: speakAmplitude,
             onToggleRecording: {
                 onToggleRecording()
@@ -111,12 +114,15 @@ struct ChatAvatarSurfaceRenderer: View {
         .onReceive(speechStore.publisher.isPlaybackPaused.removeDuplicates()) { paused in
             isSpeechPaused = paused
         }
+        .onReceive(speechStore.publisher.isPauseSupported.removeDuplicates()) { isSupported in
+            isSpeechPauseSupported = isSupported
+        }
         .onReceive(speechStore.publisher.currentAmplitude.removeDuplicates()) { amplitude in
             speakAmplitude = amplitude
         }
         .onReceive(
             capabilityStore.publisher
-                .map { $0.selection(for: .tts)?.resourceID }
+                .map { TTSParams.from(data: $0.selection(for: .tts)?.paramsJSON)?.voiceID }
                 .removeDuplicates()
         ) { _ in
             updateAvatarForVoice()
@@ -145,14 +151,8 @@ struct ChatAvatarSurfaceRenderer: View {
         let selection = capabilityStore.withState { $0.selection(for: .tts) }
         let preparedVoiceID = speechStore.withState(\.preparedVoiceID)
         let inventory = speechStore.withState { $0.sessionState?.inventory ?? [] }
-        let resolvedVoiceID: String?
-        if let selectionID = selection?.resourceID, selectionID.isEmpty == false {
-            resolvedVoiceID = selectionID
-        } else if let preparedID = preparedVoiceID, preparedID.isEmpty == false {
-            resolvedVoiceID = preparedID
-        } else {
-            resolvedVoiceID = nil
-        }
+        let selectionVoiceID = TTSParams.from(data: selection?.paramsJSON)?.voiceID?.nonEmpty
+        let resolvedVoiceID = selectionVoiceID ?? preparedVoiceID?.nonEmpty
         let voiceGender = CapabilityInventoryItem.voiceGender(forVoiceID: resolvedVoiceID, in: inventory)
         let resolvedGender = voiceGender?.avatarGender ?? .unknown
         guard resolvedVoiceID != avatarVoiceID || resolvedGender != avatarGender else { return }

@@ -46,6 +46,7 @@ struct SetupTabsView: View {
                     tab(.llm, title: "LLM", systemImage: "brain") {
                         CapabilitySetupView(store: capabilitySetupStores.llm)
                             .environmentObject(appSettingsStore)
+                            .environmentObject(store)
                             .setupTitle()
                     }
                 }
@@ -53,6 +54,7 @@ struct SetupTabsView: View {
                     tab(.stt, title: "STT", systemImage: "waveform") {
                         CapabilitySetupView(store: capabilitySetupStores.stt)
                             .environmentObject(appSettingsStore)
+                            .environmentObject(store)
                             .setupTitle()
                     }
                 }
@@ -60,6 +62,7 @@ struct SetupTabsView: View {
                     tab(.tts, title: "TTS", systemImage: "mouth.fill") {
                         CapabilitySetupView(store: capabilitySetupStores.tts)
                             .environmentObject(appSettingsStore)
+                            .environmentObject(store)
                             .setupTitle()
                     }
                 }

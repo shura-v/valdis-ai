@@ -14,7 +14,7 @@ private enum SttCapabilityFactoryKey: DependencyKey {
 }
 
 private enum TtsCapabilityFactoryKey: DependencyKey {
-    static let liveValue: TtsCapabilityFactory = .live()
+    static let liveValue: TtsCapabilityFactory = .live(installables: .unimplemented)
     static let testValue: TtsCapabilityFactory = .unsupported
     static let previewValue: TtsCapabilityFactory = .unsupported
 }

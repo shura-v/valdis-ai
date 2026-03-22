@@ -1,5 +1,6 @@
 @testable import Valdis
 import ComposableArchitecture
+import TTSKit
 import XCTest
 
 @MainActor
@@ -70,7 +71,7 @@ final class TTSSelectionFeatureTests: XCTestCase {
         await store.receive(
             .response(
                 .validationUpdated(
-                    .init(instanceId: instanceId, isValid: true)
+                    .init(instanceId: instanceId, isValid: false)
                 )
             )
         )
@@ -277,6 +278,35 @@ final class TTSSelectionFeatureTests: XCTestCase {
         await store.finish()
     }
 
+    func testTtsKitModelReadyWhenInstalledAndSessionConnected() {
+        let instanceId = UUID()
+        let provider = ProviderSnapshot(
+            id: instanceId,
+            capability: .tts,
+            kind: .ttsKit,
+            label: "TTSKit",
+            baseURL: "",
+            authKind: .none
+        )
+        let sessionState = SessionState(
+            capability: .tts,
+            provider: provider,
+            phase: .connected,
+            failure: nil
+        )
+
+        let state = TTSSelectionFeature.State(
+            instanceId: instanceId,
+            provider: provider,
+            sessionState: sessionState,
+            installedSize: 1_024,
+            isSelectionComplete: true
+        )
+
+        XCTAssertTrue(state.isModelInstalled)
+        XCTAssertTrue(state.isModelReady)
+    }
+
     func testCapabilityEntryAndSessionUpdates() async {
         let instanceId = UUID()
         let provider = ProviderSnapshot(
@@ -376,6 +406,38 @@ final class TTSSelectionFeatureTests: XCTestCase {
         XCTAssertEqual(
             state.languageMismatchMessage,
             "Voice language French does not match English"
+        )
+    }
+
+    func testTtsKitUnsupportedLanguageMessageUsesSupportedLanguages() {
+        let instanceId = UUID()
+        let provider = ProviderSnapshot(
+            id: instanceId,
+            capability: .tts,
+            kind: .ttsKit,
+            label: "TTSKit",
+            baseURL: "",
+            authKind: .none
+        )
+        let sessionState = SessionState(
+            capability: .tts,
+            provider: provider,
+            phase: .connected,
+            failure: nil,
+            inventory: [],
+            supportedLanguages: ["en", "ru"]
+        )
+
+        let state = TTSSelectionFeature.State(
+            instanceId: instanceId,
+            provider: provider,
+            sessionState: sessionState,
+            languageCode: "ta"
+        )
+
+        XCTAssertEqual(
+            state.ttsKitUnsupportedLanguageMessage,
+            "TTSKit does not support Tamil 😔. Supported languages: English, Russian"
         )
     }
 
@@ -656,6 +718,322 @@ final class TTSSelectionFeatureTests: XCTestCase {
         await store.finish()
         XCTAssertEqual(refreshCalls.value, [.tts])
     }
+
+    func testTtsKitEntryEvaluatesProvisioningAndKeepsSelectionInvalidWithoutModel() async {
+        let instanceId = UUID()
+        let provider = ProviderSnapshot(
+            id: instanceId,
+            capability: .tts,
+            kind: .ttsKit,
+            label: "TTSKit",
+            baseURL: "",
+            authKind: .none
+        )
+        let voiceID = TtsKitVoiceCatalog.voices.first!.id
+        let modelID = TTSModelVariant.defaultForCurrentPlatform.rawValue
+        let entry = CapabilityStore.State.Entry(
+            selection: RoleSelectionRecord(
+                capability: .tts,
+                instanceId: instanceId,
+                resourceID: modelID,
+                paramsJSON: TTSParams(voiceID: voiceID).toData() ?? Data(),
+                updatedAt: Date()
+            ),
+            provider: provider,
+            providers: [provider]
+        )
+
+        let store = TestStore(initialState: TTSSelectionFeature.State()) {
+            TTSSelectionFeature()
+        }
+        store.exhaustivity = .off
+        store.dependencies.capabilitySessions = .noop
+        store.dependencies.storageClient = StorageClient(
+            selections: .init(
+                apply: { _ in },
+                snapshot: { _ in nil },
+                observe: { _, _ in AsyncStream { $0.finish() } }
+            ),
+            providerInstances: .unimplemented,
+            installables: .noop,
+            conversations: .unimplemented,
+            lastResource: .init(snapshot: { _ in nil })
+        )
+
+        await store.send(.capabilityEntryUpdated(entry)) { state in
+            state.instanceId = instanceId
+            state.provider = provider
+            state.selectedModelID = modelID
+            state.selectedVoiceID = voiceID
+            state.isBusy = true
+        }
+
+        await store.receive(.validateSelection)
+        await store.receive(
+            .response(.validationUpdated(.init(instanceId: instanceId, isValid: false)))
+        )
+        await store.receive(
+            .response(
+                .provisioningEvaluated(
+                    .init(instanceId: instanceId, modelId: modelID, installedSize: 0, isComplete: false)
+                )
+            )
+        ) { state in
+            state.installedSize = 0
+            state.isSelectionComplete = false
+        }
+        await store.receive(.validateSelection)
+        await store.receive(
+            .response(.validationUpdated(.init(instanceId: instanceId, isValid: false)))
+        )
+
+        XCTAssertFalse(store.state.isSelectionValid)
+        XCTAssertFalse(store.state.isModelInstalled)
+    }
+
+    func testTtsKitVoiceChangeDoesNotResetProvisioningState() async {
+        let instanceId = UUID()
+        let provider = ProviderSnapshot(
+            id: instanceId,
+            capability: .tts,
+            kind: .ttsKit,
+            label: "TTSKit",
+            baseURL: "",
+            authKind: .none
+        )
+        let voices = Array(TtsKitVoiceCatalog.voices.prefix(2))
+        let modelID = TTSModelVariant.defaultForCurrentPlatform.rawValue
+
+        let updatedSelection = RoleSelectionRecord(
+            capability: .tts,
+            instanceId: instanceId,
+            resourceID: modelID,
+            paramsJSON: TTSParams(voiceID: voices[1].id).toData() ?? Data(),
+            updatedAt: Date()
+        )
+
+        let store = TestStore(
+            initialState: TTSSelectionFeature.State(
+                instanceId: instanceId,
+                provider: provider,
+                voices: voices,
+                selectedModelID: modelID,
+                selectedVoiceID: voices[0].id,
+                installedSize: 1_024,
+                isSelectionComplete: true,
+                isSelectionValid: true
+            )
+        ) {
+            TTSSelectionFeature()
+        }
+        store.exhaustivity = .off
+        store.dependencies.capabilitySessions = .noop
+        store.dependencies.storageClient = .testNoop
+
+        let entry = CapabilityStore.State.Entry(
+            selection: updatedSelection,
+            provider: provider,
+            providers: [provider]
+        )
+
+        await store.send(.capabilityEntryUpdated(entry)) { state in
+            state.instanceId = instanceId
+            state.provider = provider
+            state.voices = voices
+            state.selectedModelID = modelID
+            state.selectedVoiceID = voices[1].id
+            state.installedSize = 1_024
+            state.isSelectionComplete = true
+            state.isSelectionValid = true
+            state.error = nil
+            state.isBusy = false
+        }
+
+        await store.receive(.validateSelection)
+        await store.receive(
+            .response(.validationUpdated(.init(instanceId: instanceId, isValid: true)))
+        )
+    }
+
+    func testTtsKitDownloadPersistsInstallableAndValidatesSelection() async throws {
+        let instanceId = UUID()
+        let provider = ProviderSnapshot(
+            id: instanceId,
+            capability: .tts,
+            kind: .ttsKit,
+            label: "TTSKit",
+            baseURL: "",
+            authKind: .none
+        )
+        let voice = TtsKitVoiceCatalog.voices.first!
+        let tempDirectory = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try? FileManager.default.removeItem(at: tempDirectory)
+        try FileManager.default.createDirectory(at: tempDirectory, withIntermediateDirectories: true)
+        let markerFile = tempDirectory.appendingPathComponent("marker.bin")
+        try Data(repeating: 1, count: 1024).write(to: markerFile)
+        let installEdits = InstallableEditRecorder()
+        let provisioning = TestProvisioning(
+            resultURL: tempDirectory,
+            progress: [0.4, 1.0]
+        )
+        let capability = TestProvisioningTtsCapability(modelProvisioning: provisioning)
+        let session = TtsSession(
+            snapshot: provider,
+            capability: capability,
+            policy: SessionPolicy(eventBufferLimit: 4)
+        )
+        let sessionState = SessionState(
+            capability: .tts,
+            provider: provider,
+            phase: .connected
+        )
+
+        var capabilitySessions = CapabilitySessionsClient.noop
+        capabilitySessions.withTtsSession = { body in
+            try await body(session, sessionState)
+        }
+
+        let store = TestStore(
+            initialState: TTSSelectionFeature.State(
+                instanceId: instanceId,
+                provider: provider,
+                voices: [voice],
+                languageCode: "en",
+                selectedModelID: TTSModelVariant.defaultForCurrentPlatform.rawValue,
+                selectedVoiceID: voice.id,
+                isSelectionValid: false
+            )
+        ) {
+            TTSSelectionFeature()
+        }
+        store.exhaustivity = .off
+        store.dependencies.capabilitySessions = capabilitySessions
+        store.dependencies.storageClient = StorageClient(
+            selections: .init(
+                apply: { _ in },
+                snapshot: { _ in nil },
+                observe: { _, _ in AsyncStream { $0.finish() } }
+            ),
+            providerInstances: .unimplemented,
+            installables: .init(
+                edit: { edit in
+                    await installEdits.record(edit)
+                },
+                delete: { _ in false },
+                localURL: { _, _, _ in nil },
+                snapshot: { _, _, _ in nil },
+                markIncomplete: { _, _, _, _ in },
+                observe: { _, _ in AsyncStream { $0.finish() } }
+            ),
+            conversations: .unimplemented,
+            lastResource: .init(snapshot: { _ in nil })
+        )
+
+        await store.send(.downloadModel)
+        await store.finish()
+
+        let writes = await installEdits.snapshot()
+        XCTAssertEqual(writes.count, 1)
+        XCTAssertEqual(writes.first?.capability, .tts)
+        XCTAssertEqual(writes.first?.kind, .ttsKit)
+        XCTAssertEqual(writes.first?.resourceID, TTSModelVariant.defaultForCurrentPlatform.rawValue)
+        try? FileManager.default.removeItem(at: tempDirectory)
+    }
+
+    func testTtsKitIgnoresProvisioningResponsesFromPreviousModel() async {
+        let instanceId = UUID()
+        let provider = ProviderSnapshot(
+            id: instanceId,
+            capability: .tts,
+            kind: .ttsKit,
+            label: "TTSKit",
+            baseURL: "",
+            authKind: .none
+        )
+        let oldModel = "0.6b"
+        let newModel = "1.7b"
+
+        let store = TestStore(
+            initialState: TTSSelectionFeature.State(
+                instanceId: instanceId,
+                provider: provider,
+                selectedModelID: oldModel,
+                selectedVoiceID: "serena",
+                isDownloading: true,
+                downloadFraction: 0.4,
+                activeDownload: .init(instanceId: instanceId, modelId: oldModel)
+            )
+        ) {
+            TTSSelectionFeature()
+        }
+        store.exhaustivity = .off
+        store.dependencies.capabilitySessions = .noop
+        store.dependencies.storageClient = StorageClient(
+            selections: .init(
+                apply: { _ in },
+                snapshot: { _ in nil },
+                observe: { _, _ in AsyncStream { $0.finish() } }
+            ),
+            providerInstances: .unimplemented,
+            installables: .init(
+                edit: { _ in },
+                delete: { _ in false },
+                localURL: { _, _, _ in nil },
+                snapshot: { _, _, _ in nil },
+                markIncomplete: { _, _, _, _ in },
+                observe: { _, _ in AsyncStream { $0.finish() } }
+            ),
+            conversations: .unimplemented,
+            lastResource: .init(snapshot: { _ in nil })
+        )
+
+        await store.send(.selectModel(newModel)) { state in
+            state.selectedModelID = newModel
+            state.installedSize = 0
+            state.isSelectionComplete = false
+            state.isDownloading = false
+            state.downloadFraction = nil
+            state.activeDownload = nil
+            state.error = nil
+        }
+
+        await store.receive(.validateSelection)
+        await store.receive(
+            .response(
+                .provisioningEvaluated(
+                    .init(instanceId: instanceId, modelId: newModel, installedSize: 0, isComplete: false)
+                )
+            )
+        ) {
+            $0.installedSize = 0
+            $0.isSelectionComplete = false
+        }
+        await store.receive(
+            .response(.validationUpdated(.init(instanceId: instanceId, isValid: false)))
+        )
+
+        await store.send(
+            .response(
+                .downloadFinished(
+                    .init(instanceId: instanceId, modelId: oldModel, installedSize: 123)
+                )
+            )
+        )
+        await store.send(
+            .response(
+                .provisioningEvaluated(
+                    .init(instanceId: instanceId, modelId: oldModel, installedSize: 123, isComplete: true)
+                )
+            )
+        )
+
+        XCTAssertEqual(store.state.selectedModelID, newModel)
+        XCTAssertEqual(store.state.installedSize, 0)
+        XCTAssertFalse(store.state.isSelectionComplete)
+        XCTAssertNil(store.state.activeDownload)
+        XCTAssertFalse(store.state.isDownloading)
+    }
 }
 
 private actor SelectionWriteRecorder {
@@ -668,4 +1046,61 @@ private actor SelectionWriteRecorder {
     func snapshot() -> [StorageSelectionWrite] {
         writes
     }
+}
+
+private actor InstallableEditRecorder {
+    private var edits: [StorageInstallableEdit] = []
+
+    func record(_ edit: StorageInstallableEdit) {
+        edits.append(edit)
+    }
+
+    func snapshot() -> [StorageInstallableEdit] {
+        edits
+    }
+}
+
+private struct TestProvisioning: ModelProvisioning, Sendable {
+    let resultURL: URL
+    let progress: [Double]
+
+    func downloadModel(_ request: ModelProvisioningRequest) -> ModelProvisioningHandle {
+        handle()
+    }
+
+    func ensureModelAvailable(_ request: ModelProvisioningRequest) -> ModelProvisioningHandle {
+        handle()
+    }
+
+    func pullModel(_ request: ModelProvisioningRequest) -> ModelProvisioningHandle {
+        handle()
+    }
+
+    private func handle() -> ModelProvisioningHandle {
+        let stream = AsyncStream<ProvisionEvent> { continuation in
+            continuation.yield(.started)
+            for value in progress {
+                continuation.yield(.progress(.init(fractionCompleted: value)))
+            }
+            continuation.yield(.completed(.init(location: resultURL)))
+            continuation.finish()
+        }
+        return ModelProvisioningHandle(stream: stream, cancel: {})
+    }
+}
+
+private final class TestProvisioningTtsCapability: TtsCapability {
+    let modelProvisioning: ModelProvisioning?
+    let supportsPause: Bool = false
+    func supportedLanguages() async -> [String]? { nil }
+
+    init(modelProvisioning: ModelProvisioning?) {
+        self.modelProvisioning = modelProvisioning
+    }
+
+    func listModels(_ request: TtsModelListRequest) async throws {}
+    func startSynthesis(_ request: TtsSynthesisRequest) async throws {}
+    func cancelSynthesis(_ cancellation: TtsSynthesisCancellation) async throws {}
+    func setOutputPaused(_ paused: Bool, synthesisID: UUID) async throws {}
+    func events() -> AsyncStream<TtsSessionEvent> { AsyncStream { $0.finish() } }
 }

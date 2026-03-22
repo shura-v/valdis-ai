@@ -12,11 +12,40 @@ struct CapabilitySessionsClient: Sendable {
         @Sendable (_ body: @Sendable (SttSession, SessionState) async throws -> Void) async throws -> Void
     var withTtsSession:
         @Sendable (_ body: @Sendable (TtsSession, SessionState) async throws -> Void) async throws -> Void
+    var ttsSupportsPause: @Sendable () async -> Bool
     var withHistorySession: @Sendable (_ body: @Sendable (HistorySession) async -> Void) async -> Void
     var historySessionSnapshot: @Sendable () async -> HistorySession?
     var updateInventory: @Sendable (_ capability: Capability, _ inventory: [CapabilityInventoryItem]) async -> Void
     var refreshInventory: @Sendable (_ capability: Capability) async -> Void
     var ensurePersistentConnections: @Sendable () async -> Void
+
+    init(
+        current: @escaping @Sendable (_ capability: Capability) async -> SessionState?,
+        observeStream: @escaping @Sendable (_ capability: Capability, _ replayCurrent: Bool) -> AsyncStream<SessionState>,
+        observeHistory: @escaping @Sendable (_ replayCurrent: Bool) -> AsyncStream<SessionState>,
+        withLlmSession: @escaping @Sendable (_ body: @Sendable (LlmSession, SessionState) async throws -> Void) async throws -> Void,
+        withSttSession: @escaping @Sendable (_ body: @Sendable (SttSession, SessionState) async throws -> Void) async throws -> Void,
+        withTtsSession: @escaping @Sendable (_ body: @Sendable (TtsSession, SessionState) async throws -> Void) async throws -> Void,
+        ttsSupportsPause: @escaping @Sendable () async -> Bool = { false },
+        withHistorySession: @escaping @Sendable (_ body: @Sendable (HistorySession) async -> Void) async -> Void,
+        historySessionSnapshot: @escaping @Sendable () async -> HistorySession?,
+        updateInventory: @escaping @Sendable (_ capability: Capability, _ inventory: [CapabilityInventoryItem]) async -> Void,
+        refreshInventory: @escaping @Sendable (_ capability: Capability) async -> Void,
+        ensurePersistentConnections: @escaping @Sendable () async -> Void
+    ) {
+        self.current = current
+        self.observeStream = observeStream
+        self.observeHistory = observeHistory
+        self.withLlmSession = withLlmSession
+        self.withSttSession = withSttSession
+        self.withTtsSession = withTtsSession
+        self.ttsSupportsPause = ttsSupportsPause
+        self.withHistorySession = withHistorySession
+        self.historySessionSnapshot = historySessionSnapshot
+        self.updateInventory = updateInventory
+        self.refreshInventory = refreshInventory
+        self.ensurePersistentConnections = ensurePersistentConnections
+    }
 }
 
 extension CapabilitySessionsClient {
@@ -33,6 +62,7 @@ extension CapabilitySessionsClient {
         withLlmSession: { _ in },
         withSttSession: { _ in },
         withTtsSession: { _ in },
+        ttsSupportsPause: { false },
         withHistorySession: { _ in },
         historySessionSnapshot: { nil },
         updateInventory: { _, _ in },
@@ -81,6 +111,10 @@ extension CapabilitySessionsClient {
                 ])
             )
         },
+        ttsSupportsPause: {
+            XCTFail("CapabilitySessionsClient.ttsSupportsPause is unimplemented")
+            return false
+        },
         withHistorySession: { _ in
             XCTFail("CapabilitySessionsClient.withHistorySession is unimplemented")
         },
@@ -121,6 +155,12 @@ extension CapabilitySessionsClient {
             },
             withTtsSession: { body in
                 try await registry.withTtsSession(body)
+            },
+            ttsSupportsPause: {
+                guard let session = await registry.sessionForTts() else {
+                    return false
+                }
+                return await session.supportsPause()
             },
             withHistorySession: { body in
                 await registry.withHistorySession(body)

@@ -651,15 +651,18 @@ final actor PauseResumeTrackingSttCapability: SttCapability, @unchecked Sendable
 
 final actor InventoryReportingTtsCapability: TtsCapability, @unchecked Sendable {
     nonisolated var modelProvisioning: ModelProvisioning? { nil }
+    nonisolated var supportsPause: Bool { true }
 
     private var voices: [TTSVoice]
+    private let supportedLanguageCodes: [String]?
     private var cachedVoices: [TTSVoice]?
     private let bufferLimit: Int
     private var continuation: AsyncStream<TtsSessionEvent>.Continuation?
     private var pending: [TtsSessionEvent] = []
 
-    init(voices: [TTSVoice], bufferLimit: Int = 8) {
+    init(voices: [TTSVoice], supportedLanguages: [String]? = nil, bufferLimit: Int = 8) {
         self.voices = voices
+        self.supportedLanguageCodes = supportedLanguages
         self.bufferLimit = bufferLimit
     }
 
@@ -669,6 +672,19 @@ final actor InventoryReportingTtsCapability: TtsCapability, @unchecked Sendable 
 
     func invalidateCache() {
         cachedVoices = nil
+    }
+
+    nonisolated func supportedLanguages() async -> [String]? {
+        if let supportedLanguageCodes {
+            return supportedLanguageCodes
+        }
+        let voices = await loadVoices()
+        let codes = voices.reduce(into: Set<String>()) { result, voice in
+            if let code = AppLanguage.normalizedSettingsLanguageIdentifier(voice.language) {
+                result.insert(code)
+            }
+        }
+        return codes.isEmpty ? [] : Array(codes)
     }
 
     nonisolated func listModels(_ request: TtsModelListRequest) async throws {
@@ -780,6 +796,8 @@ struct CapabilityRegistryTestSttCapability: SttCapability {
 
 struct CapabilityRegistryTestTtsCapability: TtsCapability {
     var modelProvisioning: ModelProvisioning? { nil }
+    var supportsPause: Bool { true }
+    func supportedLanguages() async -> [String]? { nil }
 
     func listModels(_ request: TtsModelListRequest) async throws {}
     func startSynthesis(_ request: TtsSynthesisRequest) async throws {}
