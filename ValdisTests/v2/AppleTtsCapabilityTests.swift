@@ -232,4 +232,21 @@ final class AppleTtsCapabilityTests: XCTestCase {
         let missing = CapabilityInventoryItem.voiceGender(forVoiceID: "missing", in: inventory)
         XCTAssertNil(missing)
     }
+
+    func testSyntheticAmplitudeProfileClosesMouthInsideDeadZone() {
+        XCTAssertEqual(SyntheticAmplitudeProfile.articulatedLevel(0.01), 0)
+        XCTAssertEqual(SyntheticAmplitudeProfile.articulatedLevel(0.016), 0)
+    }
+
+    func testSyntheticAmplitudeProfileBoostsAccentsOverSoftSpeech() {
+        var profile = SyntheticAmplitudeProfile()
+
+        let firstAccent = profile.nextSample(bucket: 0.95, targetRandom: 1)
+        let secondAccent = profile.nextSample(bucket: 0.95, targetRandom: 1)
+        let soft = profile.nextSample(bucket: 0.35, targetRandom: 0)
+
+        XCTAssertGreaterThan(firstAccent, 0)
+        XCTAssertGreaterThan(secondAccent, firstAccent)
+        XCTAssertLessThan(soft, secondAccent)
+    }
 }

@@ -263,4 +263,12 @@ final class TtsKitCapabilityTests: XCTestCase {
             XCTFail("Unexpected error: \(error)")
         }
     }
+
+    func testNormalizedAmplitudeAppliesTtsKitMultiplier() {
+        let samples: [Float] = [0.1, -0.3, 0.5]
+
+        let amplitude = TtsKitPlaybackController.normalizedAmplitude(for: samples)
+
+        XCTAssertEqual(amplitude, 0.24, accuracy: 0.0001)
+    }
 }

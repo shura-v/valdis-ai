@@ -1,3 +1,8 @@
+## 2026-03-23 00:20 – Tighten avatar mouth caps and articulate Apple TTS lip sync
+- Reworked `Apple TTS` synthetic amplitude into a more articulated envelope with clearer closed/open/accent segments so lip sync reads less like a constantly half-open mouth and more like speech-shaped motion.
+- Capped avatar speech mouth opening at `0.5`, reduced the avatar speech amplitude remap to `input * 5`, and raised the default teeth/smile blend weights so lip and teeth motion stay visible without over-opening the jaw.
+- Split `TtsKitPlaybackController` into its own file, kept the TTSKit amplitude helper explicit, and refreshed focused regression coverage for Apple TTS articulation, TTSKit amplitude scaling, and avatar mouth caps.
+
 ## 2026-03-22 19:45 – Add TTS runtime prewarm on audio entry
 - Added a best-effort `TTS` prewarm path at audio-interaction entry, routed through the existing TTS session/runtime contract instead of Setup, with `Apple TTS` as an explicit no-op and typed `AppError` handling for `TTSKit` warm-up failures.
 - Hardened `TTSKit` warm-up against real interaction races by avoiding active-playback engine replacement, deduplicating in-flight model loads, preserving cancellation semantics for shared loads, and taking the TTS session/selection snapshot atomically before prewarming.
