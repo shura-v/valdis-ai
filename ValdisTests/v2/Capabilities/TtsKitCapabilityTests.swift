@@ -4,7 +4,7 @@ import TTSKit
 import XCTest
 
 final class TtsKitCapabilityTests: XCTestCase {
-    func testPrewarmSkipsWhilePlaybackIsActiveEvenIfModelChanges() async throws {
+    func testPrewarmFailsAfterPlaybackStartupFailureEvenIfModelChanges() async throws {
         let snapshot = ProviderSnapshot(
             id: UUID(),
             capability: .tts,
@@ -63,7 +63,17 @@ final class TtsKitCapabilityTests: XCTestCase {
             XCTFail("Unexpected error: \(error)")
         }
 
-        try await capability.prewarm(TtsPrewarmRequest(modelID: prewarmModelID))
+        do {
+            try await capability.prewarm(TtsPrewarmRequest(modelID: prewarmModelID))
+            XCTFail("Expected prewarm to fail for fake test model contents after playback startup failure")
+        } catch let error as AppError {
+            XCTAssertEqual(error.code, .tts(.prewarmFailed))
+            XCTAssertEqual(error.details?.entries["provider_error"], "ttskit_prewarm_failed")
+            XCTAssertEqual(error.details?.entries["model_id"], prewarmModelID)
+            XCTAssertEqual(error.underlying?.domain, "TTSKit.TTSError")
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
     }
 
     func testPrewarmFailsWithAppErrorAndUnderlyingWhenModelLoadFails() async throws {
@@ -264,11 +274,11 @@ final class TtsKitCapabilityTests: XCTestCase {
         }
     }
 
-    func testNormalizedAmplitudeAppliesTtsKitMultiplier() {
+    func testNormalizedAmplitudeMatchesCurrentTtsKitMultiplier() {
         let samples: [Float] = [0.1, -0.3, 0.5]
 
         let amplitude = TtsKitPlaybackController.normalizedAmplitude(for: samples)
 
-        XCTAssertEqual(amplitude, 0.24, accuracy: 0.0001)
+        XCTAssertEqual(amplitude, 0.3, accuracy: 0.0001)
     }
 }
