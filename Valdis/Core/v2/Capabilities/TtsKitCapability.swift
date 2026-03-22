@@ -25,16 +25,13 @@ final actor TtsKitCapability: TtsCapability {
 
     private struct TtsKitModelProvisioning: ModelProvisioning, Sendable {
         private let service: ModelService
-        private let variant: TTSModelVariant
         private let logger: Logger
 
         init(
             service: ModelService,
-            variant: TTSModelVariant,
             logger: Logger
         ) {
             self.service = service
-            self.variant = variant
             self.logger = logger
         }
 
@@ -73,6 +70,15 @@ final actor TtsKitCapability: TtsCapability {
                 let downloadTask = Task<Void, Never> {
                     continuation.yield(.started)
                     do {
+                        guard let variant = Self.resolveVariant(from: request) else {
+                            throw AppError(
+                                code: .tts(.misconfigured),
+                                details: AppErrorDetails([
+                                    "provider_error": "ttskit_model_variant_invalid",
+                                    "model_id": request.modelID
+                                ])
+                            )
+                        }
                         let useBackground = Self.useBackgroundFlag(from: request.metadata)
                         let localURL = try await service.download(variant, useBackground) { fraction in
                             continuation.yield(
@@ -144,12 +150,19 @@ final actor TtsKitCapability: TtsCapability {
                 return false
             }
         }
+
+        private static func resolveVariant(from request: ModelProvisioningRequest) -> TTSModelVariant? {
+            if let variant = request.variant?.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty,
+               let resolved = TTSModelVariant(rawValue: variant) {
+                return resolved
+            }
+            return TTSModelVariant(rawValue: request.modelID)
+        }
     }
 
     private let snapshot: ProviderSnapshot
     private let eventBufferLimit: Int
     private let installables: StorageInstallablesClient
-    private let modelVariant: TTSModelVariant
     private let logger = Logger(label: "Capabilities.TtsKitCapability")
     private let provisioning: TtsKitModelProvisioning
     private let playback: TtsKitPlaybackController
@@ -163,27 +176,24 @@ final actor TtsKitCapability: TtsCapability {
         snapshot: ProviderSnapshot,
         eventBufferLimit: Int = SessionPolicy().eventBufferLimit,
         installables: StorageInstallablesClient,
-        modelVariant: TTSModelVariant = .defaultForCurrentPlatform,
         service: ModelService = .live,
         playbackStrategy: PlaybackStrategy = .auto
     ) {
         self.snapshot = snapshot
         self.eventBufferLimit = eventBufferLimit
         self.installables = installables
-        self.modelVariant = modelVariant
         self.provisioning = TtsKitModelProvisioning(
             service: service,
-            variant: modelVariant,
             logger: logger
         )
         self.playback = TtsKitPlaybackController(
-            modelVariant: modelVariant,
             playbackStrategy: playbackStrategy
         )
     }
 
     nonisolated var modelProvisioning: ModelProvisioning? { provisioning }
     nonisolated var supportsPause: Bool { false }
+    nonisolated func supportedLanguages() async -> [String]? { TtsKitVoiceCatalog.supportedLanguages }
 
     nonisolated func listModels(_ request: TtsModelListRequest) async throws {
         try await performListVoices(request)
@@ -244,7 +254,7 @@ extension TtsKitCapability {
         guard let voiceID else {
             throw AppError(code: .tts(.voiceNotSelected))
         }
-        guard let selection = TtsKitVoiceCatalog.resolveVoiceID(voiceID) else {
+        guard let speaker = TtsKitVoiceCatalog.resolveVoiceID(voiceID) else {
             throw AppError(
                 code: .tts(.voiceUnavailable),
                 details: AppErrorDetails([
@@ -254,18 +264,29 @@ extension TtsKitCapability {
                 ])
             )
         }
+        guard let language = TtsKitVoiceCatalog.resolveLanguageCode(request.languageCode) else {
+            throw AppError(
+                code: .tts(.misconfigured),
+                details: AppErrorDetails([
+                    "provider_error": "ttskit_language_invalid",
+                    "provider_kind": snapshot.kind.rawValue,
+                    "language_code": request.languageCode ?? "nil"
+                ])
+            )
+        }
 
         let eventHandler = makePlaybackEventHandler()
         let amplitudeHandler = makeAmplitudeHandler()
-        let modelFolder = try await requireInstalledModelFolder()
+        let modelFolder = try await requireInstalledModelFolder(modelID: request.modelID.nonEmpty)
 
         do {
             try await playback.start(
                 id: request.synthesisID,
+                modelID: request.modelID,
                 modelFolder: modelFolder,
                 text: request.text,
-                speaker: selection.speaker,
-                language: selection.language,
+                speaker: speaker,
+                language: language,
                 onEvent: eventHandler,
                 onAmplitude: amplitudeHandler,
                 onFailure: makeFailureHandler(voiceID: voiceID)
@@ -392,18 +413,28 @@ extension TtsKitCapability {
             )
         }
 
-        return AppError(
-            code: .tts(.transportError),
-            details: AppErrorDetails([
-                "provider_error": "ttskit_playback_failed",
-                "provider_kind": snapshot.kind.rawValue,
-                "voice_id": voiceID
-            ])
-        )
+        var appError = AppError.from(error)
+        appError.code = .tts(.transportError)
+        appError.details = AppErrorDetails([
+            "provider_error": "ttskit_playback_failed",
+            "provider_kind": snapshot.kind.rawValue,
+            "voice_id": voiceID
+        ])
+        return appError
     }
 
-    fileprivate func requireInstalledModelFolder() async throws -> URL {
-        let modelID = modelVariant.rawValue
+    fileprivate func requireInstalledModelFolder(modelID: String?) async throws -> URL {
+        let modelID = modelID?.nonEmpty ?? TTSModelVariant.defaultForCurrentPlatform.rawValue
+        guard TTSModelVariant(rawValue: modelID) != nil else {
+            throw AppError(
+                code: .tts(.misconfigured),
+                details: AppErrorDetails([
+                    "provider_error": "ttskit_model_variant_invalid",
+                    "provider_kind": snapshot.kind.rawValue,
+                    "model_id": modelID
+                ])
+            )
+        }
         guard let modelURL = await installables.localURL(.tts, .ttsKit, modelID) else {
             throw AppError(
                 code: .tts(.modelNotInstalled),
@@ -438,7 +469,6 @@ extension TtsKitCapability {
 }
 
 private actor TtsKitPlaybackController {
-    private let modelVariant: TTSModelVariant
     private let playbackStrategy: PlaybackStrategy
     private let logger = Logger(label: "Capabilities.TtsKitPlaybackController")
 
@@ -447,15 +477,14 @@ private actor TtsKitPlaybackController {
     private var activeTask: Task<Void, Never>?
 
     init(
-        modelVariant: TTSModelVariant,
         playbackStrategy: PlaybackStrategy
     ) {
-        self.modelVariant = modelVariant
         self.playbackStrategy = playbackStrategy
     }
 
     func start(
         id: UUID,
+        modelID: String,
         modelFolder: URL,
         text: String,
         speaker: Qwen3Speaker,
@@ -468,7 +497,7 @@ private actor TtsKitPlaybackController {
         activeSynthesisID = id
         let tts: TTSKit
         do {
-            tts = try await loadTtsIfNeeded(modelFolder: modelFolder)
+            tts = try await loadTtsIfNeeded(modelID: modelID, modelFolder: modelFolder)
         } catch {
             activeSynthesisID = nil
             throw error
@@ -484,15 +513,18 @@ private actor TtsKitPlaybackController {
                     text: text,
                     speaker: speaker,
                     language: language,
-                    playbackStrategy: playbackStrategy
-                ) { progress in
-                    if Task.isCancelled {
-                        return false
+                    options: GenerationOptions(),
+                    playbackStrategy: playbackStrategy,
+                    callback: { progress in
+                        if Task.isCancelled {
+                            return false
+                        }
+                        return true
+                    },
+                    playbackCallback: { samples in
+                        onAmplitude(Self.normalizedAmplitude(for: samples))
                     }
-
-                    onAmplitude(Self.normalizedAmplitude(for: progress.audio))
-                    return true
-                }
+                )
 
                 await self?.finishIfCurrent(
                     id: id,
@@ -535,13 +567,24 @@ private actor TtsKitPlaybackController {
 }
 
 private extension TtsKitPlaybackController {
-    func loadTtsIfNeeded(modelFolder: URL) async throws -> TTSKit {
+    func loadTtsIfNeeded(modelID: String, modelFolder: URL) async throws -> TTSKit {
         if let tts, tts.config.modelFolder == modelFolder {
             return tts
         }
 
         if tts != nil {
             self.tts = nil
+        }
+
+        guard let modelVariant = TTSModelVariant(rawValue: modelID) else {
+            throw AppError(
+                code: .tts(.misconfigured),
+                details: AppErrorDetails([
+                    "provider_error": "ttskit_model_variant_invalid",
+                    "model_folder": modelFolder.path,
+                    "model_id": modelID
+                ])
+            )
         }
 
         let config = TTSKitConfig(
@@ -568,7 +611,7 @@ private extension TtsKitPlaybackController {
         await activeTask.value
     }
 
-    func finishIfCurrent(
+    private func finishIfCurrent(
         id: UUID,
         event: TtsPlaybackStreamEvent.Event,
         onEvent: @escaping @Sendable (TtsPlaybackStreamEvent) -> Void,
@@ -581,7 +624,7 @@ private extension TtsKitPlaybackController {
         onEvent(TtsPlaybackStreamEvent(synthesisID: id, event: event))
     }
 
-    func failIfCurrent(
+    private func failIfCurrent(
         id: UUID,
         error: Error,
         onAmplitude: @escaping @Sendable (Double) -> Void,
@@ -602,12 +645,15 @@ private extension TtsKitPlaybackController {
     }
 
     static func normalizedAmplitude(for samples: [Float]) -> Double {
+        Double(meanAbsolute(for: samples))
+    }
+
+    static func meanAbsolute(for samples: [Float]) -> Float {
         guard samples.isEmpty == false else { return 0 }
 
         let sum = samples.reduce(Float.zero) { partialResult, sample in
-            partialResult + sample * sample
+            partialResult + abs(sample)
         }
-        let rms = sqrt(sum / Float(samples.count))
-        return min(max(Double(rms) * 4.0, 0), 1)
+        return sum / Float(samples.count)
     }
 }

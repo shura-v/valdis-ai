@@ -278,6 +278,35 @@ final class TTSSelectionFeatureTests: XCTestCase {
         await store.finish()
     }
 
+    func testTtsKitModelReadyWhenInstalledAndSessionConnected() {
+        let instanceId = UUID()
+        let provider = ProviderSnapshot(
+            id: instanceId,
+            capability: .tts,
+            kind: .ttsKit,
+            label: "TTSKit",
+            baseURL: "",
+            authKind: .none
+        )
+        let sessionState = SessionState(
+            capability: .tts,
+            provider: provider,
+            phase: .connected,
+            failure: nil
+        )
+
+        let state = TTSSelectionFeature.State(
+            instanceId: instanceId,
+            provider: provider,
+            sessionState: sessionState,
+            installedSize: 1_024,
+            isSelectionComplete: true
+        )
+
+        XCTAssertTrue(state.isModelInstalled)
+        XCTAssertTrue(state.isModelReady)
+    }
+
     func testCapabilityEntryAndSessionUpdates() async {
         let instanceId = UUID()
         let provider = ProviderSnapshot(
@@ -377,6 +406,38 @@ final class TTSSelectionFeatureTests: XCTestCase {
         XCTAssertEqual(
             state.languageMismatchMessage,
             "Voice language French does not match English"
+        )
+    }
+
+    func testTtsKitUnsupportedLanguageMessageUsesSupportedLanguages() {
+        let instanceId = UUID()
+        let provider = ProviderSnapshot(
+            id: instanceId,
+            capability: .tts,
+            kind: .ttsKit,
+            label: "TTSKit",
+            baseURL: "",
+            authKind: .none
+        )
+        let sessionState = SessionState(
+            capability: .tts,
+            provider: provider,
+            phase: .connected,
+            failure: nil,
+            inventory: [],
+            supportedLanguages: ["en", "ru"]
+        )
+
+        let state = TTSSelectionFeature.State(
+            instanceId: instanceId,
+            provider: provider,
+            sessionState: sessionState,
+            languageCode: "ta"
+        )
+
+        XCTAssertEqual(
+            state.ttsKitUnsupportedLanguageMessage,
+            "TTSKit does not support Tamil 😔. Supported languages: English, Russian"
         )
     }
 
@@ -669,11 +730,12 @@ final class TTSSelectionFeatureTests: XCTestCase {
             authKind: .none
         )
         let voiceID = TtsKitVoiceCatalog.voices.first!.id
+        let modelID = TTSModelVariant.defaultForCurrentPlatform.rawValue
         let entry = CapabilityStore.State.Entry(
             selection: RoleSelectionRecord(
                 capability: .tts,
                 instanceId: instanceId,
-                resourceID: voiceID,
+                resourceID: modelID,
                 paramsJSON: TTSParams(voiceID: voiceID).toData() ?? Data(),
                 updatedAt: Date()
             ),
@@ -701,6 +763,7 @@ final class TTSSelectionFeatureTests: XCTestCase {
         await store.send(.capabilityEntryUpdated(entry)) { state in
             state.instanceId = instanceId
             state.provider = provider
+            state.selectedModelID = modelID
             state.selectedVoiceID = voiceID
             state.isBusy = true
         }
@@ -728,6 +791,70 @@ final class TTSSelectionFeatureTests: XCTestCase {
         XCTAssertFalse(store.state.isModelInstalled)
     }
 
+    func testTtsKitVoiceChangeDoesNotResetProvisioningState() async {
+        let instanceId = UUID()
+        let provider = ProviderSnapshot(
+            id: instanceId,
+            capability: .tts,
+            kind: .ttsKit,
+            label: "TTSKit",
+            baseURL: "",
+            authKind: .none
+        )
+        let voices = Array(TtsKitVoiceCatalog.voices.prefix(2))
+        let modelID = TTSModelVariant.defaultForCurrentPlatform.rawValue
+
+        let updatedSelection = RoleSelectionRecord(
+            capability: .tts,
+            instanceId: instanceId,
+            resourceID: modelID,
+            paramsJSON: TTSParams(voiceID: voices[1].id).toData() ?? Data(),
+            updatedAt: Date()
+        )
+
+        let store = TestStore(
+            initialState: TTSSelectionFeature.State(
+                instanceId: instanceId,
+                provider: provider,
+                voices: voices,
+                selectedModelID: modelID,
+                selectedVoiceID: voices[0].id,
+                installedSize: 1_024,
+                isSelectionComplete: true,
+                isSelectionValid: true
+            )
+        ) {
+            TTSSelectionFeature()
+        }
+        store.exhaustivity = .off
+        store.dependencies.capabilitySessions = .noop
+        store.dependencies.storageClient = .testNoop
+
+        let entry = CapabilityStore.State.Entry(
+            selection: updatedSelection,
+            provider: provider,
+            providers: [provider]
+        )
+
+        await store.send(.capabilityEntryUpdated(entry)) { state in
+            state.instanceId = instanceId
+            state.provider = provider
+            state.voices = voices
+            state.selectedModelID = modelID
+            state.selectedVoiceID = voices[1].id
+            state.installedSize = 1_024
+            state.isSelectionComplete = true
+            state.isSelectionValid = true
+            state.error = nil
+            state.isBusy = false
+        }
+
+        await store.receive(.validateSelection)
+        await store.receive(
+            .response(.validationUpdated(.init(instanceId: instanceId, isValid: true)))
+        )
+    }
+
     func testTtsKitDownloadPersistsInstallableAndValidatesSelection() async throws {
         let instanceId = UUID()
         let provider = ProviderSnapshot(
@@ -745,7 +872,6 @@ final class TTSSelectionFeatureTests: XCTestCase {
         try FileManager.default.createDirectory(at: tempDirectory, withIntermediateDirectories: true)
         let markerFile = tempDirectory.appendingPathComponent("marker.bin")
         try Data(repeating: 1, count: 1024).write(to: markerFile)
-        let installedSize = tempDirectory.size()
         let installEdits = InstallableEditRecorder()
         let provisioning = TestProvisioning(
             resultURL: tempDirectory,
@@ -773,7 +899,8 @@ final class TTSSelectionFeatureTests: XCTestCase {
                 instanceId: instanceId,
                 provider: provider,
                 voices: [voice],
-                languageCode: voice.language,
+                languageCode: "en",
+                selectedModelID: TTSModelVariant.defaultForCurrentPlatform.rawValue,
                 selectedVoiceID: voice.id,
                 isSelectionValid: false
             )
@@ -871,6 +998,7 @@ private struct TestProvisioning: ModelProvisioning, Sendable {
 private final class TestProvisioningTtsCapability: TtsCapability {
     let modelProvisioning: ModelProvisioning?
     let supportsPause: Bool = false
+    func supportedLanguages() async -> [String]? { nil }
 
     init(modelProvisioning: ModelProvisioning?) {
         self.modelProvisioning = modelProvisioning

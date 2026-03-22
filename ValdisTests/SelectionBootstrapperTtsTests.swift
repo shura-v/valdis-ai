@@ -15,7 +15,7 @@ final class SelectionBootstrapperTtsTests: XCTestCase {
         XCTAssertTrue(kinds.contains(.ttsKit))
     }
 
-    func testDefaultsTtsSelectionToAppleWhenAvailable() async throws {
+    func testDefaultsTtsSelectionToTtsKitWhenAvailable() async throws {
         let storage = try Storage.makeInMemoryTestStorage()
         let bootstrapper = SelectionBootstrapper(storage: storage)
 
@@ -26,7 +26,7 @@ final class SelectionBootstrapperTtsTests: XCTestCase {
         let snapshot = await storage.providerInstances.snapshot(id: instanceID)
         let instance = try XCTUnwrap(snapshot)
 
-        XCTAssertEqual(instance.kind, .apple)
+        XCTAssertEqual(instance.kind, .ttsKit)
         XCTAssertEqual(selection?.capability, .tts)
     }
 }

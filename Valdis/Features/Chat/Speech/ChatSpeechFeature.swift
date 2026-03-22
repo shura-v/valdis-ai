@@ -17,6 +17,7 @@ struct ChatSpeechFeature {
         var playbackKey = PlaybackKey()
         var activeSynthesisID: UUID?
         var preparedProviderID: UUID?
+        var preparedResourceID: String?
         var preparedVoiceID: String?
         var errorMessage: String?
         var isObservingSession = false
@@ -30,6 +31,7 @@ struct ChatSpeechFeature {
             playbackKey: PlaybackKey = .init(),
             activeSynthesisID: UUID? = nil,
             preparedProviderID: UUID? = nil,
+            preparedResourceID: String? = nil,
             preparedVoiceID: String? = nil,
             errorMessage: String? = nil,
             isObservingSession: Bool = false,
@@ -42,6 +44,7 @@ struct ChatSpeechFeature {
             self.playbackKey = playbackKey
             self.activeSynthesisID = activeSynthesisID
             self.preparedProviderID = preparedProviderID
+            self.preparedResourceID = preparedResourceID
             self.preparedVoiceID = preparedVoiceID
             self.errorMessage = errorMessage
             self.isObservingSession = isObservingSession
@@ -55,6 +58,7 @@ struct ChatSpeechFeature {
     enum Action: Equatable {
         case onAppear
         case onDisappear
+        case dismissError
         case sessionStateUpdated(SessionState)
         case setPlaybackKey(PlaybackKey)
         case ttsSelectionUpdated(RoleSelectionRecord?)
@@ -62,7 +66,7 @@ struct ChatSpeechFeature {
         case ttsEvent(TextToSpeechEvent)
         case playbackFinished(UUID?)
         case playbackFailed(AppError)
-        case preparedSelection(UUID, String)
+        case preparedSelection(UUID, String, String?)
         case amplitudeUpdated(Double)
         case pauseSupportUpdated(Bool)
         case pausePlayback
@@ -99,6 +103,10 @@ struct ChatSpeechFeature {
                     .cancel(id: CancelID.session),
                     .cancel(id: CancelID.selection)
                 )
+
+            case .dismissError:
+                state.errorMessage = nil
+                return .none
 
             case let .sessionStateUpdated(sessionState):
                 state.sessionState = sessionState
@@ -147,8 +155,9 @@ struct ChatSpeechFeature {
             case let .ttsSelectionUpdated(selection):
                 guard state.status != .idle else { return .none }
                 let providerMatches = selection?.instanceId == state.preparedProviderID
-                let voiceMatches = selection?.resourceID == state.preparedVoiceID
-                guard providerMatches, voiceMatches else {
+                let resourceMatches = selection?.resourceID == state.preparedResourceID
+                let voiceMatches = TTSParams.from(data: selection?.paramsJSON)?.voiceID == state.preparedVoiceID
+                guard providerMatches, resourceMatches, voiceMatches else {
                     state.status = .idle
                     state.activeSynthesisID = nil
                     state.playbackKey = PlaybackKey()
@@ -196,8 +205,9 @@ struct ChatSpeechFeature {
                     setPauseState(isPaused: false)
                 )
 
-            case let .preparedSelection(providerID, voiceID):
+            case let .preparedSelection(providerID, resourceID, voiceID):
                 state.preparedProviderID = providerID
+                state.preparedResourceID = resourceID
                 state.preparedVoiceID = voiceID
                 return .none
 
@@ -227,7 +237,7 @@ struct ChatSpeechFeature {
                 )
 
             case let .amplitudeUpdated(amplitude):
-                state.currentAmplitude = Self.clampAmplitude(amplitude)
+                state.currentAmplitude = amplitude
                 return .none
 
             case let .pauseSupportUpdated(isSupported):
@@ -252,10 +262,6 @@ struct ChatSpeechFeature {
 }
 
 private extension ChatSpeechFeature {
-    static func clampAmplitude(_ amplitude: Double) -> Double {
-        min(1, max(0, amplitude))
-    }
-
     func observeSessionState() -> Effect<Action> {
         .run { [capabilitySessions] send in
             let stream = capabilitySessions.observe(.tts, replayCurrent: true)
@@ -320,18 +326,23 @@ private extension ChatSpeechFeature {
             do {
                 await textToSpeech.setPaused(false)
                 let selection = await MainActor.run {
-                    capabilityStore().withState { $0.entry(for: .tts).selection }
+                    capabilityStore().withState { $0.entry(for: .tts) }
                 }
 
-                guard let selection else {
+                guard let selectionRecord = selection.selection else {
                     throw AppError(code: .tts(.selectionMissing))
                 }
 
-                let providerID = selection.instanceId
-                let voiceID = selection.resourceID
+                let providerID = selectionRecord.instanceId
+                let params = TTSParams.from(data: selectionRecord.paramsJSON)
+                    ?? (selection.provider?.kind == .ttsKit
+                        ? TTSParams()
+                        : TTSParams(voiceID: selectionRecord.resourceID))
+                let voiceID = params.voiceID
+                    ?? (selection.provider?.kind == .ttsKit ? nil : selectionRecord.resourceID)
 
-                try await textToSpeech.prepare(providerID, voiceID)
-                await send(.preparedSelection(providerID, voiceID))
+                try await textToSpeech.prepare(providerID, selectionRecord.resourceID, params)
+                await send(.preparedSelection(providerID, selectionRecord.resourceID, voiceID))
 
                 let sanitized = text.sanitizedForTTS()
                 guard sanitized.isEmpty == false else {

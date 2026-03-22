@@ -1,3 +1,8 @@
+## 2026-03-22 09:25 – Tighten TTSKit selection, setup validation, and avatar speech flow
+- Reworked the `TTSKit` selection contract so model identity lives in `resourceID`, voice identity stays in `TTSParams`, provider switching restores the right remembered resource, and TTS setup no longer flashes download state when only the voice changes.
+- Moved TTS language support to the capability/session contract instead of inferring it from `TTSVoice.language`, surfaced unsupported TTSKit app languages directly in TTS setup with a jump back to the LLM language setting, and kept setup-health copy aligned with the new validation flow.
+- Switched `TTSKit` speech amplitude to playback-aligned chunks from the WhisperKit fork, unified amplitude summary logging in `TtsSession`, simplified the avatar speech path to consume raw amplitude in one place, and refreshed focused TTS setup/session/chat regression coverage.
+
 ## 2026-03-22 02:35 – Add initial TTSKit setup and provisioning flow
 - Added the first on-device `TTSKit` provider wiring on top of WhisperKit 0.17.0, including capability/session integration, voice inventory mapping, real amplitude streaming, pause-support gating, and typed `AppError` handling so TTS clients continue to work through the existing contract without provider-specific UI bypasses.
 - Split TTS setup handling so `TTSKit` no longer falls into the Apple Spoken Content path, added provider-specific setup copy/footer, taught setup health to surface missing TTS models plus unsupported app languages through the shared `ChannelStatus` contract, and added Whisper-style TTS model download/cancel/remove wiring in the existing TTS setup flow.

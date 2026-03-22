@@ -375,6 +375,8 @@ extension ChatAudioFeature {
             "providerKind": .string(state.sessionState?.provider?.kind.label ?? "nil"),
             "sttResource": .string(state.sttChannel?.resource.issueMessage ?? "ok"),
             "sttResourceId": .string(state.sttChannel?.resourceID ?? "nil"),
+            "ttsResource": .string(state.ttsChannel?.resource.issueMessage ?? "ok"),
+            "ttsResourceId": .string(state.ttsChannel?.resourceID ?? "nil"),
             "language": .string(state.languageCode?.nonEmpty ?? "nil"),
             "recordingKey": .string(state.recordingKey == nil ? "nil" : "set")
         ]

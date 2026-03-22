@@ -108,6 +108,7 @@ private final class TestTtsCapability: TtsCapability {
         set { /* ignored in tests */ }
     }
     let supportsPause: Bool
+    func supportedLanguages() async -> [String]? { nil }
 
     private let stream: AsyncStream<TtsSessionEvent>
     private let continuation: AsyncStream<TtsSessionEvent>.Continuation

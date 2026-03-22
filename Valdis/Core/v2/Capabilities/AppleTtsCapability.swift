@@ -73,6 +73,9 @@ final actor AppleTtsCapability: TtsCapability {
 
     nonisolated var modelProvisioning: ModelProvisioning? { nil }
     nonisolated var supportsPause: Bool { true }
+    nonisolated func supportedLanguages() async -> [String]? {
+        await performSupportedLanguages()
+    }
 
     nonisolated func listModels(_ request: TtsModelListRequest) async throws {
         try await performListVoices(request)
@@ -102,6 +105,27 @@ final actor AppleTtsCapability: TtsCapability {
 }
 
 extension AppleTtsCapability {
+    fileprivate func performSupportedLanguages() async -> [String]? {
+        do {
+            let voices = try await service.listVoices()
+            let codes = voices.reduce(into: Set<String>()) { result, voice in
+                if let code = AppLanguage.normalizedSettingsLanguageIdentifier(voice.language) {
+                    result.insert(code)
+                }
+            }
+            return codes.isEmpty ? [] : Array(codes)
+        } catch {
+            logger.warning(
+                "Failed to resolve Apple TTS supported languages",
+                metadata: [
+                    "providerKind": .string(snapshot.kind.rawValue),
+                    "error": .string(String(describing: error))
+                ]
+            )
+            return nil
+        }
+    }
+
     fileprivate func performListVoices(_ request: TtsModelListRequest) async throws {
         try Task.checkCancellation()
         do {
@@ -232,14 +256,22 @@ extension AppleTtsCapability {
     fileprivate func startAmplitudePump() {
         amplitudeTask?.cancel()
         amplitudeTask = Task { [weak self] in
-            var level: Double = 0.5
-            var target: Double = 0.5
+            var meanLevel: Double = 0
+            var targetMean: Double = 0
 
             while Task.isCancelled == false {
-                target = Double.random(in: 0.25...0.9)
-                level = 0.6 * level + 0.4 * target
+                let bucket = Double.random(in: 0...1)
+                switch bucket {
+                case ..<0.18:
+                    targetMean = Double.random(in: 0.003...0.01)
+                case ..<0.82:
+                    targetMean = Double.random(in: 0.035...0.07)
+                default:
+                    targetMean = Double.random(in: 0.07...0.1)
+                }
+                meanLevel = 0.68 * meanLevel + 0.32 * targetMean
 
-                await self?.emit(.amplitude(level))
+                await self?.emit(.amplitude(meanLevel))
 
                 try? await Task.sleep(nanoseconds: 50_000_000)
             }

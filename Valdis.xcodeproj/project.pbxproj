@@ -657,10 +657,10 @@
 		};
 		BF54344C2F6F46990072F16C /* XCRemoteSwiftPackageReference "WhisperKit" */ = {
 			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/argmaxinc/WhisperKit";
+			repositoryURL = "https://github.com/shura-v/WhisperKit";
 			requirement = {
-				kind = exactVersion;
-				version = 0.17.0;
+				branch = "add-playback-callback";
+				kind = branch;
 			};
 		};
 		BF65B3FD2F234AD400F91E7D /* XCRemoteSwiftPackageReference "swift-markdown-ui" */ = {

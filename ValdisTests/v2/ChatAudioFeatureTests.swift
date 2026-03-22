@@ -291,6 +291,79 @@ final class ChatAudioFeatureTests: XCTestCase {
         XCTAssertEqual(descriptor?.primaryAction?.title, "Open Settings")
         XCTAssertEqual(descriptor?.primaryAction?.intent, .openMicrophoneSettings)
     }
+
+    func testRecordButtonBlockedWhenTtsSetupHasIssue() async throws {
+        let transcriptionID = UUID()
+        let (store, capability) = try await makeStore(
+            transcriptionID: transcriptionID,
+            isPaused: false,
+            isRecording: false
+        )
+        store.exhaustivity = .off
+
+        await store.send(
+            .setupSnapshotUpdated(
+                SetupAggregator.Snapshot(
+                    channels: [
+                        .stt: SetupAggregator.CapabilityChannels(
+                            kind: .stt,
+                            session: store.state.sessionState,
+                            resourceID: "preferred",
+                            resource: .ok,
+                            params: .ok
+                        ),
+                        .tts: SetupAggregator.CapabilityChannels(
+                            kind: .tts,
+                            session: nil,
+                            resourceID: "tts-model",
+                            resource: .missing("TTS model not installed."),
+                            params: .ok
+                        )
+                    ]
+                )
+            )
+        )
+
+        await store.send(.recordButtonTapped)
+        XCTAssertEqual(store.state.lifecycle, .failed(message: "TTS model not installed."))
+
+        await store.finish()
+        let calls = await capability.calls()
+        XCTAssertEqual(calls.startIDs, [transcriptionID])
+    }
+
+    func testRecordButtonBlockedWhileSpeechSetupSnapshotIsStillLoading() async throws {
+        let transcriptionID = UUID()
+        let (store, capability) = try await makeStore(
+            transcriptionID: transcriptionID,
+            isPaused: false,
+            isRecording: false
+        )
+        store.exhaustivity = .off
+
+        await store.send(
+            .setupSnapshotUpdated(
+                SetupAggregator.Snapshot(
+                    channels: [
+                        .stt: SetupAggregator.CapabilityChannels(
+                            kind: .stt,
+                            session: store.state.sessionState,
+                            resourceID: "preferred",
+                            resource: .ok,
+                            params: .ok
+                        )
+                    ]
+                )
+            )
+        )
+
+        await store.send(.recordButtonTapped)
+        XCTAssertEqual(store.state.lifecycle, .failed(message: "Speech setup is still loading."))
+
+        await store.finish()
+        let calls = await capability.calls()
+        XCTAssertEqual(calls.startIDs, [transcriptionID])
+    }
 }
 
 private extension ChatAudioFeatureTests {
@@ -331,6 +404,13 @@ private extension ChatAudioFeatureTests {
                     kind: .stt,
                     session: sessionState,
                     resourceID: "preferred",
+                    resource: .ok,
+                    params: .ok
+                ),
+                .tts: SetupAggregator.CapabilityChannels(
+                    kind: .tts,
+                    session: nil,
+                    resourceID: "voice",
                     resource: .ok,
                     params: .ok
                 )
@@ -440,6 +520,13 @@ private extension ChatAudioFeatureTests {
                     kind: .stt,
                     session: sessionState,
                     resourceID: "preferred",
+                    resource: .ok,
+                    params: .ok
+                ),
+                .tts: SetupAggregator.CapabilityChannels(
+                    kind: .tts,
+                    session: nil,
+                    resourceID: "voice",
                     resource: .ok,
                     params: .ok
                 )

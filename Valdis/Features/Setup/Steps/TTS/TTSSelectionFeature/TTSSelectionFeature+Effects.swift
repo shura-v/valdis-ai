@@ -57,15 +57,17 @@ extension TTSSelectionFeature {
     func runSelectVoice(
         instanceId: UUID,
         providerKind: ProviderKind,
-        voiceID: String?
+        voiceID: String?,
+        modelID: String?
     ) -> Effect<Action> {
         .run { [logger, storageClient] send in
+            let resolvedResourceID = providerKind == .ttsKit ? modelID : voiceID
             logger.info(
                 "selection_apply_requested",
                 metadata: [
                     "capability": .string("tts"),
                     "instanceId": .string(instanceId.uuidString),
-                    "resourceId": .string(voiceID ?? "nil"),
+                    "resourceId": .string(resolvedResourceID ?? "nil"),
                     "scope": .string("voice")
                 ]
             )
@@ -73,7 +75,7 @@ extension TTSSelectionFeature {
                 capability: .tts,
                 providerKind: providerKind,
                 instanceId: instanceId,
-                resourceID: voiceID,
+                resourceID: resolvedResourceID,
                 params: .ttsVoice(TTSParams(voiceID: voiceID)),
                 clearParams: false
             )
@@ -84,7 +86,7 @@ extension TTSSelectionFeature {
                 metadata: [
                     "capability": .string("tts"),
                     "instanceId": .string(instanceId.uuidString),
-                    "resourceId": .string(voiceID ?? "nil"),
+                    "resourceId": .string(resolvedResourceID ?? "nil"),
                     "scope": .string("voice")
                 ]
             )
@@ -102,15 +104,17 @@ extension TTSSelectionFeature {
     func runApplySelection(
         instanceId: UUID,
         providerKind: ProviderKind,
-        voiceID: String?
+        voiceID: String?,
+        modelID: String?
     ) -> Effect<Action> {
         .run { [logger, storageClient] send in
+            let resolvedResourceID = providerKind == .ttsKit ? modelID : voiceID
             logger.info(
                 "selection_apply_requested",
                 metadata: [
                     "capability": .string("tts"),
                     "instanceId": .string(instanceId.uuidString),
-                    "resourceId": .string(voiceID ?? "nil"),
+                    "resourceId": .string(resolvedResourceID ?? "nil"),
                     "voiceId": .string(voiceID ?? "nil"),
                     "scope": .string("voice")
                 ]
@@ -120,7 +124,7 @@ extension TTSSelectionFeature {
                     capability: .tts,
                     providerKind: providerKind,
                     instanceId: instanceId,
-                    resourceID: voiceID,
+                    resourceID: resolvedResourceID,
                     params: .ttsVoice(TTSParams(voiceID: voiceID)),
                     clearParams: false
                 )
@@ -130,7 +134,7 @@ extension TTSSelectionFeature {
                 metadata: [
                     "capability": .string("tts"),
                     "instanceId": .string(instanceId.uuidString),
-                    "resourceId": .string(voiceID ?? "nil"),
+                    "resourceId": .string(resolvedResourceID ?? "nil"),
                     "voiceId": .string(voiceID ?? "nil"),
                     "scope": .string("voice")
                 ]

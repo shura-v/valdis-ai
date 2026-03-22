@@ -14,6 +14,7 @@ struct AppleTTSSetupView: View {
     @EnvironmentObject private var capabilityStore: StoreOf<CapabilityStore>
     @EnvironmentObject private var sessionStateStore: StoreOf<SessionStateFeature>
     @EnvironmentObject private var appSettingsStore: StoreOf<AppSettingsFeature>
+    @EnvironmentObject private var setupTabsStore: StoreOf<SetupTabsFeature>
     @Dependency(\.systemSettingsClient) private var systemSettingsClient
 
     init(store: StoreOf<TTSSelectionFeature>) {
@@ -83,8 +84,24 @@ struct AppleTTSSetupView: View {
     @ViewBuilder
     private var ttsKitContent: some View {
         Group {
-            ttsKitModelSection
-            voiceSelection
+            if let languageMessage = store.ttsKitUnsupportedLanguageMessage {
+                VStack(alignment: .leading, spacing: 8) {
+                    Label(languageMessage, systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.red)
+                    Button("Open language setting") {
+                        setupTabsStore.send(.setSelected(.llm))
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+            }
+            ttsKitModelSelection
+            if store.isModelInstalled == false || store.hasIncompleteDownload || store.isDownloading {
+                ttsKitDownloadSection
+            }
+            if store.isModelInstalled {
+                voiceSelection
+            }
             if let error = store.error {
                 Text(error)
                     .foregroundStyle(.red)
@@ -104,32 +121,36 @@ struct AppleTTSSetupView: View {
                     : "No enhanced or premium voices installed. See info below.")
                     .foregroundStyle(.secondary)
             } else {
-                Picker(
-                    "Voice",
-                    selection: Binding(
-                        get: { store.selectedVoiceID ?? "" },
-                        set: { store.send(.selectVoice($0.isEmpty ? nil : $0)) }
-                    )
-                ) {
-                    ForEach(pickerVoices) { voice in
-                        Text(voice.displayName).tag(voice.voice.id)
+                HStack(alignment: .firstTextBaseline) {
+                    Picker(
+                        "Voice",
+                        selection: Binding(
+                            get: { store.selectedVoiceID ?? "" },
+                            set: { store.send(.selectVoice($0.isEmpty ? nil : $0)) }
+                        )
+                    ) {
+                        ForEach(pickerVoices) { voice in
+                            Text(voice.displayName).tag(voice.voice.id)
+                        }
                     }
-                }
-                .pickerStyle(.menu)
-                .disabled(store.provider == nil || (store.isTtsKitProvider && store.isModelInstalled == false))
-            }
+                    .pickerStyle(.menu)
+                    .disabled(store.provider == nil || (store.isTtsKitProvider && store.isModelInstalled == false))
 
-            HStack {
-                Button(store.provider?.kind == .ttsKit ? "Reload Voices" : "Refresh Voices") {
-                    if store.provider?.kind == .ttsKit, store.isModelInstalled == false {
-                        return
+                    Spacer(minLength: 8)
+
+                    Button(action: {
+                        if store.provider?.kind == .ttsKit, store.isModelInstalled == false {
+                            return
+                        }
+                        store.send(.refreshVoices)
+                    }) {
+                        Image(systemName: "arrow.clockwise")
                     }
-                    store.send(.refreshVoices)
-                }
-                .disabled(store.provider == nil || (store.isTtsKitProvider && store.isModelInstalled == false))
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .disabled(store.provider == nil || (store.isTtsKitProvider && store.isModelInstalled == false))
 
-                if store.state.isBusy {
-                    HStack(spacing: 8) {
+                    if store.state.isBusy {
                         ProgressView()
                             .progressViewStyle(.circular)
                             .controlSize(.small)
@@ -140,13 +161,21 @@ struct AppleTTSSetupView: View {
     }
 
     @ViewBuilder
-    private var ttsKitModelSection: some View {
-        HStack(alignment: .center) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(store.modelDisplayName)
-                Text(modelStatusText)
-                    .foregroundStyle(.secondary)
+    private var ttsKitModelSelection: some View {
+        HStack(alignment: .firstTextBaseline) {
+            Picker(
+                "Model",
+                selection: Binding(
+                    get: { store.selectedModelID ?? "" },
+                    set: { store.send(.selectModel($0.isEmpty ? nil : $0)) }
+                )
+            ) {
+                ForEach(store.supportedModels, id: \.rawValue) { model in
+                    Text(model.displayName).tag(model.rawValue)
+                }
             }
+            .pickerStyle(.menu)
+            .disabled(store.isDownloading || store.provider == nil)
 
             Spacer(minLength: 8)
 
@@ -161,7 +190,11 @@ struct AppleTTSSetupView: View {
                 .disabled(store.isDownloading || store.provider == nil)
             }
         }
+    }
 
+    @ViewBuilder
+    private var ttsKitDownloadSection: some View {
+        VStack {
         if store.isDownloading {
             ProgressView(value: store.downloadFraction ?? 0) {
                 Text("Downloading \(store.percentText)").monospaced()
@@ -172,18 +205,24 @@ struct AppleTTSSetupView: View {
                 store.send(.cancelDownload)
             }
             .buttonStyle(.bordered)
-        } else if store.isModelInstalled == false {
-            Button(store.hasIncompleteDownload ? "Resume download" : "Download model") {
+            .frame(maxWidth: .infinity, alignment: .center)
+        } else {
+            Button(store.hasIncompleteDownload ? "Resume" : "Download") {
                 store.send(.downloadModel)
             }
             .buttonStyle(.borderedProminent)
             .disabled(store.provider == nil)
         }
+        }
+        .frame(maxWidth: .infinity, alignment: .center)
     }
 
     private var modelStatusText: String {
         if store.isDownloading {
             return "Downloading..."
+        }
+        if store.isModelReady {
+            return "Ready • \(formatBytes(store.installedSize))"
         }
         if store.isModelInstalled {
             return "Installed • \(formatBytes(store.installedSize))"
