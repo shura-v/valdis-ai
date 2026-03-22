@@ -199,6 +199,10 @@ final actor TtsKitCapability: TtsCapability {
         try await performListVoices(request)
     }
 
+    nonisolated func prewarm(_ request: TtsPrewarmRequest) async throws {
+        try await performPrewarm(request)
+    }
+
     nonisolated func startSynthesis(_ request: TtsSynthesisRequest) async throws {
         try await performStartSynthesis(request)
     }
@@ -246,6 +250,20 @@ extension TtsKitCapability {
                 )
             )
         )
+    }
+
+    fileprivate func performPrewarm(_ request: TtsPrewarmRequest) async throws {
+        try Task.checkCancellation()
+        guard let modelURL = await installables.localURL(.tts, .ttsKit, request.modelID) else {
+            return
+        }
+
+        let modelFolder = try resolveModelFolder(modelURL, modelID: request.modelID)
+        do {
+            try await playback.prewarm(modelID: request.modelID, modelFolder: modelFolder)
+        } catch {
+            throw mapPrewarmError(error, modelID: request.modelID)
+        }
     }
 
     fileprivate func performStartSynthesis(_ request: TtsSynthesisRequest) async throws {
@@ -423,6 +441,21 @@ extension TtsKitCapability {
         return appError
     }
 
+    fileprivate func mapPrewarmError(_ error: Error, modelID: String) -> AppError {
+        if let appError = error as? AppError {
+            return appError
+        }
+
+        var appError = AppError.from(error)
+        appError.code = .tts(.prewarmFailed)
+        appError.details = AppErrorDetails([
+            "provider_error": "ttskit_prewarm_failed",
+            "provider_kind": snapshot.kind.rawValue,
+            "model_id": modelID
+        ])
+        return appError
+    }
+
     fileprivate func requireInstalledModelFolder(modelID: String?) async throws -> URL {
         let modelID = modelID?.nonEmpty ?? TTSModelVariant.defaultForCurrentPlatform.rawValue
         guard TTSModelVariant(rawValue: modelID) != nil else {
@@ -473,6 +506,10 @@ private actor TtsKitPlaybackController {
     private let logger = Logger(label: "Capabilities.TtsKitPlaybackController")
 
     private var tts: TTSKit?
+    private var loadingTask: Task<TTSKit, Error>?
+    private var loadingModelFolder: URL?
+    private var loadingToken: UUID?
+    private var loadingWaiterCount = 0
     private var activeSynthesisID: UUID?
     private var activeTask: Task<Void, Never>?
 
@@ -567,13 +604,28 @@ private actor TtsKitPlaybackController {
 }
 
 private extension TtsKitPlaybackController {
+    func prewarm(modelID: String, modelFolder: URL) async throws {
+        guard activeSynthesisID == nil else { return }
+        _ = try await loadTtsIfNeeded(modelID: modelID, modelFolder: modelFolder)
+    }
+
     func loadTtsIfNeeded(modelID: String, modelFolder: URL) async throws -> TTSKit {
         if let tts, tts.config.modelFolder == modelFolder {
             return tts
         }
 
-        if tts != nil {
-            self.tts = nil
+        if let loadingTask,
+           loadingModelFolder == modelFolder,
+           let loadingToken {
+            loadingWaiterCount += 1
+            do {
+                let loaded = try await loadingTask.value
+                finishLoadingIfCurrent(token: loadingToken, loaded: loaded)
+                return loaded
+            } catch {
+                handleLoadingWaitFinished(token: loadingToken, error: error)
+                throw error
+            }
         }
 
         guard let modelVariant = TTSModelVariant(rawValue: modelID) else {
@@ -587,17 +639,59 @@ private extension TtsKitPlaybackController {
             )
         }
 
-        let config = TTSKitConfig(
-            model: modelVariant,
-            modelFolder: modelFolder,
-            download: false,
-            load: true
-        )
-        config.verbose = false
+        let token = UUID()
+        let task = Task<TTSKit, Error> {
+            let config = TTSKitConfig(
+                model: modelVariant,
+                modelFolder: modelFolder,
+                download: false,
+                load: true
+            )
+            config.verbose = false
+            return try await TTSKit(config)
+        }
+        loadingTask = task
+        loadingModelFolder = modelFolder
+        loadingToken = token
+        loadingWaiterCount = 1
 
-        let tts = try await TTSKit(config)
-        self.tts = tts
-        return tts
+        do {
+            let loaded = try await task.value
+            finishLoadingIfCurrent(token: token, loaded: loaded)
+            return loaded
+        } catch {
+            handleLoadingWaitFinished(token: token, error: error)
+            throw error
+        }
+    }
+
+    private func finishLoadingIfCurrent(token: UUID, loaded: TTSKit) {
+        guard loadingToken == token else { return }
+        tts = loaded
+        loadingTask = nil
+        loadingModelFolder = nil
+        loadingToken = nil
+        loadingWaiterCount = 0
+    }
+
+    private func handleLoadingWaitFinished(token: UUID, error: Error) {
+        guard loadingToken == token else { return }
+
+        if error is CancellationError {
+            loadingWaiterCount = max(loadingWaiterCount - 1, 0)
+            if loadingWaiterCount == 0 {
+                loadingTask?.cancel()
+                loadingTask = nil
+                loadingModelFolder = nil
+                loadingToken = nil
+            }
+            return
+        }
+
+        loadingTask = nil
+        loadingModelFolder = nil
+        loadingToken = nil
+        loadingWaiterCount = 0
     }
 
     func stopActivePlaybackIfNeeded() async {

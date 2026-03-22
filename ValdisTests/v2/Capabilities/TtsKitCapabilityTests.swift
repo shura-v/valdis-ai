@@ -4,6 +4,111 @@ import TTSKit
 import XCTest
 
 final class TtsKitCapabilityTests: XCTestCase {
+    func testPrewarmSkipsWhilePlaybackIsActiveEvenIfModelChanges() async throws {
+        let snapshot = ProviderSnapshot(
+            id: UUID(),
+            capability: .tts,
+            kind: .ttsKit,
+            label: "TTSKit",
+            baseURL: ""
+        )
+        let activeModelID = TTSModelVariant.defaultForCurrentPlatform.rawValue
+        let activeModelRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+            .appendingPathComponent("active-ttskit-coreml", isDirectory: true)
+        let prewarmModelID = TTSModelVariant.allCases.first(where: { $0.rawValue != activeModelID })?.rawValue
+            ?? activeModelID
+        let prewarmModelRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+            .appendingPathComponent("prewarm-ttskit-coreml", isDirectory: true)
+        try FileManager.default.createDirectory(at: activeModelRoot, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: prewarmModelRoot, withIntermediateDirectories: true)
+        let installables = StorageInstallablesClient(
+            edit: { _ in },
+            delete: { _ in false },
+            localURL: { capability, kind, resourceID in
+                XCTAssertEqual(capability, .tts)
+                XCTAssertEqual(kind, .ttsKit)
+                if resourceID == activeModelID {
+                    return activeModelRoot
+                }
+                if resourceID == prewarmModelID {
+                    return prewarmModelRoot
+                }
+                return nil
+            },
+            snapshot: { _, _, _ in nil },
+            markIncomplete: { _, _, _, _ in },
+            observe: { _, _ in AsyncStream { $0.finish() } }
+        )
+        let capability = TtsKitCapability(
+            snapshot: snapshot,
+            installables: installables
+        )
+
+        let request = TtsSynthesisRequest(
+            synthesisID: UUID(),
+            text: "Hello",
+            modelID: activeModelID,
+            languageCode: "en",
+            params: TTSParams(voiceID: Qwen3Speaker.ryan.rawValue)
+        )
+
+        do {
+            try await capability.startSynthesis(request)
+            XCTFail("Expected playback startup to fail for the fake test model contents")
+        } catch let error as AppError {
+            XCTAssertEqual(error.code, .tts(.transportError))
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
+
+        try await capability.prewarm(TtsPrewarmRequest(modelID: prewarmModelID))
+    }
+
+    func testPrewarmFailsWithAppErrorAndUnderlyingWhenModelLoadFails() async throws {
+        let snapshot = ProviderSnapshot(
+            id: UUID(),
+            capability: .tts,
+            kind: .ttsKit,
+            label: "TTSKit",
+            baseURL: ""
+        )
+        let modelID = TTSModelVariant.defaultForCurrentPlatform.rawValue
+        let modelRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+            .appendingPathComponent("ttskit-coreml", isDirectory: true)
+        try FileManager.default.createDirectory(at: modelRoot, withIntermediateDirectories: true)
+        let installables = StorageInstallablesClient(
+            edit: { _ in },
+            delete: { _ in false },
+            localURL: { capability, kind, resourceID in
+                XCTAssertEqual(capability, .tts)
+                XCTAssertEqual(kind, .ttsKit)
+                XCTAssertEqual(resourceID, modelID)
+                return modelRoot
+            },
+            snapshot: { _, _, _ in nil },
+            markIncomplete: { _, _, _, _ in },
+            observe: { _, _ in AsyncStream { $0.finish() } }
+        )
+        let capability = TtsKitCapability(
+            snapshot: snapshot,
+            installables: installables
+        )
+
+        do {
+            try await capability.prewarm(TtsPrewarmRequest(modelID: modelID))
+            XCTFail("Expected prewarm to fail for fake test model contents")
+        } catch let error as AppError {
+            XCTAssertEqual(error.code, .tts(.prewarmFailed))
+            XCTAssertEqual(error.details?.entries["provider_error"], "ttskit_prewarm_failed")
+            XCTAssertEqual(error.underlying?.domain, "TTSKit.TTSError")
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
+    }
+
     func testProvisioningDownloadEmitsProgressAndCompletion() async throws {
         let snapshot = ProviderSnapshot(
             id: UUID(),
