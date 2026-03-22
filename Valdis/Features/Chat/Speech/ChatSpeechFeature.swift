@@ -22,6 +22,7 @@ struct ChatSpeechFeature {
         var isObservingSession = false
         var currentAmplitude: Double = 0
         var isPlaybackPaused = false
+        var isPauseSupported = true
 
         init(
             status: Status = .idle,
@@ -33,7 +34,8 @@ struct ChatSpeechFeature {
             errorMessage: String? = nil,
             isObservingSession: Bool = false,
             currentAmplitude: Double = 0,
-            isPlaybackPaused: Bool = false
+            isPlaybackPaused: Bool = false,
+            isPauseSupported: Bool = true
         ) {
             self.status = status
             self.sessionState = sessionState
@@ -45,6 +47,7 @@ struct ChatSpeechFeature {
             self.isObservingSession = isObservingSession
             self.currentAmplitude = currentAmplitude
             self.isPlaybackPaused = isPlaybackPaused
+            self.isPauseSupported = isPauseSupported
         }
     }
 
@@ -61,6 +64,7 @@ struct ChatSpeechFeature {
         case playbackFailed(AppError)
         case preparedSelection(UUID, String)
         case amplitudeUpdated(Double)
+        case pauseSupportUpdated(Bool)
         case pausePlayback
         case resumePlayback
     }
@@ -104,6 +108,7 @@ struct ChatSpeechFeature {
                     state.playbackKey = PlaybackKey()
                     state.currentAmplitude = 0
                     state.isPlaybackPaused = false
+                    state.isPauseSupported = false
                     return .merge(
                         .cancel(id: CancelID.playback),
                         .cancel(id: CancelID.amplitude),
@@ -111,7 +116,7 @@ struct ChatSpeechFeature {
                         setPauseState(isPaused: false)
                     )
                 }
-                return .none
+                return refreshPauseSupport()
 
             case let .setPlaybackKey(key):
                 if key == state.playbackKey {
@@ -225,13 +230,20 @@ struct ChatSpeechFeature {
                 state.currentAmplitude = Self.clampAmplitude(amplitude)
                 return .none
 
+            case let .pauseSupportUpdated(isSupported):
+                state.isPauseSupported = isSupported
+                if isSupported == false {
+                    state.isPlaybackPaused = false
+                }
+                return .none
+
             case .pausePlayback:
-                guard state.status == .speaking, state.isPlaybackPaused == false else { return .none }
+                guard state.isPauseSupported, state.status == .speaking, state.isPlaybackPaused == false else { return .none }
                 state.isPlaybackPaused = true
                 return setPauseState(isPaused: true)
 
             case .resumePlayback:
-                guard state.status == .speaking, state.isPlaybackPaused else { return .none }
+                guard state.isPauseSupported, state.status == .speaking, state.isPlaybackPaused else { return .none }
                 state.isPlaybackPaused = false
                 return setPauseState(isPaused: false)
             }
@@ -294,6 +306,12 @@ private extension ChatSpeechFeature {
     func setPauseState(isPaused: Bool) -> Effect<Action> {
         .run { [textToSpeech] _ in
             await textToSpeech.setPaused(isPaused)
+        }
+    }
+
+    func refreshPauseSupport() -> Effect<Action> {
+        .run { [textToSpeech] send in
+            await send(.pauseSupportUpdated(await textToSpeech.supportsPause()))
         }
     }
 

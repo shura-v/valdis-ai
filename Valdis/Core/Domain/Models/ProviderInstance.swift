@@ -141,7 +141,7 @@ struct ProviderSnapshot: Identifiable, Equatable, Sendable {
         switch kind {
         case .serverBacked:
             return .remote
-        case .ollama, .openAICompatible, .anthropic, .apple, .whisper:
+        case .ollama, .openAICompatible, .anthropic, .apple, .whisper, .ttsKit:
             return .local
         }
     }
@@ -154,7 +154,7 @@ struct ProviderSnapshot: Identifiable, Equatable, Sendable {
             return params.openAICompatibleKind?.lowercased() != "lmstudio"
         case .anthropic:
             return true
-        case .ollama, .serverBacked, .apple, .whisper:
+        case .ollama, .serverBacked, .apple, .whisper, .ttsKit:
             return false
         }
     }
@@ -187,7 +187,7 @@ struct ProviderSnapshot: Identifiable, Equatable, Sendable {
                 return false
             case .openAICompatible:
                 return params.openAICompatibleKind?.lowercased() == "lmstudio"
-            case .serverBacked, .ollama, .apple, .whisper:
+            case .serverBacked, .ollama, .apple, .whisper, .ttsKit:
                 return true
             }
         #else

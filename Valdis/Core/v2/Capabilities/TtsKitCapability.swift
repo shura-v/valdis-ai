@@ -1,0 +1,613 @@
+import Foundation
+import Logging
+import TTSKit
+
+final actor TtsKitCapability: TtsCapability {
+    struct ModelService: Sendable {
+        var download:
+            @Sendable (
+                _ variant: TTSModelVariant,
+                _ useBackgroundSession: Bool,
+                _ progress: @escaping @Sendable (Double) -> Void
+            ) async throws -> URL
+
+        init(
+            download:
+                @escaping @Sendable (
+                    _ variant: TTSModelVariant,
+                    _ useBackgroundSession: Bool,
+                    _ progress: @escaping @Sendable (Double) -> Void
+                ) async throws -> URL
+        ) {
+            self.download = download
+        }
+    }
+
+    private struct TtsKitModelProvisioning: ModelProvisioning, Sendable {
+        private let service: ModelService
+        private let variant: TTSModelVariant
+        private let logger: Logger
+
+        init(
+            service: ModelService,
+            variant: TTSModelVariant,
+            logger: Logger
+        ) {
+            self.service = service
+            self.variant = variant
+            self.logger = logger
+        }
+
+        func downloadModel(_ request: ModelProvisioningRequest) -> ModelProvisioningHandle {
+            stream(for: request, operation: .download)
+        }
+
+        func ensureModelAvailable(_ request: ModelProvisioningRequest) -> ModelProvisioningHandle {
+            stream(for: request, operation: .ensure)
+        }
+
+        func pullModel(_ request: ModelProvisioningRequest) -> ModelProvisioningHandle {
+            stream(for: request, operation: .pull)
+        }
+
+        private enum Operation: String { case download, ensure, pull }
+
+        private actor TaskHolder {
+            private var task: Task<Void, Never>?
+
+            func set(_ task: Task<Void, Never>) {
+                self.task = task
+            }
+
+            func cancel() {
+                task?.cancel()
+            }
+        }
+
+        private func stream(
+            for request: ModelProvisioningRequest,
+            operation: Operation
+        ) -> ModelProvisioningHandle {
+            let taskHolder = TaskHolder()
+            let stream = AsyncStream<ProvisionEvent> { continuation in
+                let downloadTask = Task<Void, Never> {
+                    continuation.yield(.started)
+                    do {
+                        let useBackground = Self.useBackgroundFlag(from: request.metadata)
+                        let localURL = try await service.download(variant, useBackground) { fraction in
+                            continuation.yield(
+                                .progress(
+                                    ProvisionProgress(fractionCompleted: fraction)
+                                )
+                            )
+                        }
+                        continuation.yield(.completed(ProvisionedModel(location: localURL)))
+                    } catch is CancellationError {
+                        continuation.yield(.cancelled)
+                    } catch {
+                        if Self.isCancellationError(error) {
+                            continuation.yield(.cancelled)
+                        } else {
+                            let appError = AppError.from(error)
+                            logger.warning(
+                                "TTS provisioning failed",
+                                metadata: [
+                                    "operation": .string(operation.rawValue),
+                                    "error": .string(String(describing: appError))
+                                ]
+                            )
+                            continuation.yield(.failed(appError))
+                        }
+                    }
+                    continuation.finish()
+                }
+                Task {
+                    await taskHolder.set(downloadTask)
+                }
+
+                continuation.onTermination = { _ in
+                    Task {
+                        await taskHolder.cancel()
+                    }
+                }
+            }
+
+            return ModelProvisioningHandle(
+                stream: stream,
+                cancel: {
+                    Task {
+                        await taskHolder.cancel()
+                    }
+                }
+            )
+        }
+
+        private static func isCancellationError(_ error: Error) -> Bool {
+            if error is CancellationError {
+                return true
+            }
+            if let urlError = error as? URLError, urlError.code == .cancelled {
+                return true
+            }
+            let nsError = error as NSError
+            return nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled
+        }
+
+        private static func useBackgroundFlag(from metadata: [String: JSONValue]) -> Bool {
+            guard let value = metadata["useBackgroundSession"] else { return false }
+            switch value {
+            case .bool(let flag):
+                return flag
+            case .string(let string):
+                return (string as NSString).boolValue
+            default:
+                return false
+            }
+        }
+    }
+
+    private let snapshot: ProviderSnapshot
+    private let eventBufferLimit: Int
+    private let installables: StorageInstallablesClient
+    private let modelVariant: TTSModelVariant
+    private let logger = Logger(label: "Capabilities.TtsKitCapability")
+    private let provisioning: TtsKitModelProvisioning
+    private let playback: TtsKitPlaybackController
+
+    private var continuation: AsyncStream<TtsSessionEvent>.Continuation?
+    private var continuationToken: UUID?
+    private var hasEmittedConnected = false
+    private var pendingEvents: [TtsSessionEvent] = []
+
+    init(
+        snapshot: ProviderSnapshot,
+        eventBufferLimit: Int = SessionPolicy().eventBufferLimit,
+        installables: StorageInstallablesClient,
+        modelVariant: TTSModelVariant = .defaultForCurrentPlatform,
+        service: ModelService = .live,
+        playbackStrategy: PlaybackStrategy = .auto
+    ) {
+        self.snapshot = snapshot
+        self.eventBufferLimit = eventBufferLimit
+        self.installables = installables
+        self.modelVariant = modelVariant
+        self.provisioning = TtsKitModelProvisioning(
+            service: service,
+            variant: modelVariant,
+            logger: logger
+        )
+        self.playback = TtsKitPlaybackController(
+            modelVariant: modelVariant,
+            playbackStrategy: playbackStrategy
+        )
+    }
+
+    nonisolated var modelProvisioning: ModelProvisioning? { provisioning }
+    nonisolated var supportsPause: Bool { false }
+
+    nonisolated func listModels(_ request: TtsModelListRequest) async throws {
+        try await performListVoices(request)
+    }
+
+    nonisolated func startSynthesis(_ request: TtsSynthesisRequest) async throws {
+        try await performStartSynthesis(request)
+    }
+
+    nonisolated func cancelSynthesis(_ cancellation: TtsSynthesisCancellation) async throws {
+        try await performCancelSynthesis(cancellation)
+    }
+
+    nonisolated func setOutputPaused(_ paused: Bool, synthesisID: UUID) async throws {
+        try await performSetPaused(paused, synthesisID: synthesisID)
+    }
+
+    nonisolated func events() -> AsyncStream<TtsSessionEvent> {
+        AsyncStream(
+            bufferingPolicy: .bufferingOldest(eventBufferLimit)
+        ) { continuation in
+            Task<Void, Never> { [weak self, continuation] in
+                await self?.install(continuation: continuation)
+            }
+        }
+    }
+}
+
+extension TtsKitCapability.ModelService {
+    static let live = Self(
+        download: { variant, useBackgroundSession, progress in
+            try await TTSKit.download(
+                variant: variant,
+                useBackgroundSession: useBackgroundSession
+            ) { downloadProgress in
+                progress(downloadProgress.fractionCompleted)
+            }
+        }
+    )
+}
+
+extension TtsKitCapability {
+    fileprivate func performListVoices(_ request: TtsModelListRequest) async throws {
+        try Task.checkCancellation()
+        emit(
+            .voiceListResponse(
+                TtsVoiceListResponseEvent(
+                    requestID: request.requestID,
+                    voices: TtsKitVoiceCatalog.voices
+                )
+            )
+        )
+    }
+
+    fileprivate func performStartSynthesis(_ request: TtsSynthesisRequest) async throws {
+        try Task.checkCancellation()
+        let voiceID = request.params?.voiceID?.nonEmpty ?? request.modelID.nonEmpty
+        guard let voiceID else {
+            throw AppError(code: .tts(.voiceNotSelected))
+        }
+        guard let selection = TtsKitVoiceCatalog.resolveVoiceID(voiceID) else {
+            throw AppError(
+                code: .tts(.voiceUnavailable),
+                details: AppErrorDetails([
+                    "provider_error": "ttskit_voice_unavailable",
+                    "provider_kind": snapshot.kind.rawValue,
+                    "voice_id": voiceID
+                ])
+            )
+        }
+
+        let eventHandler = makePlaybackEventHandler()
+        let amplitudeHandler = makeAmplitudeHandler()
+        let modelFolder = try await requireInstalledModelFolder()
+
+        do {
+            try await playback.start(
+                id: request.synthesisID,
+                modelFolder: modelFolder,
+                text: request.text,
+                speaker: selection.speaker,
+                language: selection.language,
+                onEvent: eventHandler,
+                onAmplitude: amplitudeHandler,
+                onFailure: makeFailureHandler(voiceID: voiceID)
+            )
+        } catch {
+            logger.error(
+                "Failed to start TTSKit synthesis",
+                metadata: [
+                    "providerKind": .string(snapshot.kind.rawValue),
+                    "synthesisID": .string(request.synthesisID.uuidString),
+                    "voiceID": .string(voiceID),
+                    "error": .string(String(describing: error))
+                ]
+            )
+            throw mapPlaybackError(error, voiceID: voiceID)
+        }
+    }
+
+    fileprivate func performCancelSynthesis(_ cancellation: TtsSynthesisCancellation) async throws {
+        try Task.checkCancellation()
+        await playback.cancel(id: cancellation.synthesisID)
+    }
+
+    fileprivate func performSetPaused(_ paused: Bool, synthesisID: UUID) async throws {
+        try Task.checkCancellation()
+        await playback.setPaused(paused, synthesisID: synthesisID)
+    }
+
+    fileprivate func install(continuation: AsyncStream<TtsSessionEvent>.Continuation) {
+        let token = UUID()
+        continuationToken = token
+        self.continuation = continuation
+        continuation.onTermination = { [weak self, token] _ in
+            guard let self else { return }
+            Task {
+                await handleTermination(for: token)
+            }
+        }
+
+        if hasEmittedConnected == false {
+            continuation.yield(.connected)
+            hasEmittedConnected = true
+        }
+
+        if pendingEvents.isEmpty == false {
+            let events = pendingEvents
+            pendingEvents.removeAll(keepingCapacity: true)
+            for event in events {
+                continuation.yield(event)
+            }
+        }
+    }
+
+    fileprivate func emit(_ event: TtsSessionEvent) {
+        if let continuation {
+            continuation.yield(event)
+            return
+        }
+
+        pendingEvents.append(event)
+        if pendingEvents.count > eventBufferLimit {
+            pendingEvents.removeFirst(pendingEvents.count - eventBufferLimit)
+        }
+    }
+
+    fileprivate func handleTermination(for token: UUID) {
+        guard token == continuationToken else { return }
+        continuation = nil
+        continuationToken = nil
+        hasEmittedConnected = false
+        pendingEvents.removeAll(keepingCapacity: true)
+    }
+
+    fileprivate func makePlaybackEventHandler() -> @Sendable (TtsPlaybackStreamEvent) -> Void {
+        { [weak self] event in
+            Task { [weak self] in
+                await self?.emit(.playback(event))
+            }
+        }
+    }
+
+    fileprivate func makeAmplitudeHandler() -> @Sendable (Double) -> Void {
+        { [weak self] level in
+            Task { [weak self] in
+                await self?.emit(.amplitude(level))
+            }
+        }
+    }
+
+    fileprivate func makeFailureHandler(
+        voiceID: String
+    ) -> @Sendable (Error) -> Void {
+        { [weak self] error in
+            Task { [weak self] in
+                guard let self else { return }
+                let appError = await self.mapPlaybackError(error, voiceID: voiceID)
+                await self.emit(
+                    .error(
+                        appError.realtimePayload(
+                            extraDetails: [
+                                "providerKind": self.snapshot.kind.rawValue,
+                                "voiceID": voiceID
+                            ]
+                        )
+                    )
+                )
+            }
+        }
+    }
+
+    fileprivate func mapPlaybackError(_ error: Error, voiceID: String) -> AppError {
+        if let appError = error as? AppError {
+            return appError
+        }
+
+        if error is CancellationError {
+            return AppError(
+                code: .tts(.transportDisconnected),
+                details: AppErrorDetails([
+                    "provider_error": "ttskit_playback_cancelled",
+                    "provider_kind": snapshot.kind.rawValue,
+                    "voice_id": voiceID
+                ])
+            )
+        }
+
+        return AppError(
+            code: .tts(.transportError),
+            details: AppErrorDetails([
+                "provider_error": "ttskit_playback_failed",
+                "provider_kind": snapshot.kind.rawValue,
+                "voice_id": voiceID
+            ])
+        )
+    }
+
+    fileprivate func requireInstalledModelFolder() async throws -> URL {
+        let modelID = modelVariant.rawValue
+        guard let modelURL = await installables.localURL(.tts, .ttsKit, modelID) else {
+            throw AppError(
+                code: .tts(.modelNotInstalled),
+                details: AppErrorDetails([
+                    "provider_error": "ttskit_model_not_installed",
+                    "provider_kind": snapshot.kind.rawValue,
+                    "model_id": modelID
+                ])
+            )
+        }
+
+        return try resolveModelFolder(modelURL, modelID: modelID)
+    }
+
+    fileprivate func resolveModelFolder(_ localURL: URL, modelID: String) throws -> URL {
+        let candidateURL = localURL.standardizedFileURL.resolvingSymlinksInPath()
+        let values = try candidateURL.resourceValues(forKeys: [.isDirectoryKey])
+        guard values.isDirectory == true else {
+            throw AppError(
+                code: .tts(.modelNotInstalled),
+                details: AppErrorDetails([
+                    "provider_error": "ttskit_model_path_invalid",
+                    "provider_kind": snapshot.kind.rawValue,
+                    "model_id": modelID,
+                    "path": candidateURL.path
+                ])
+            )
+        }
+
+        return candidateURL
+    }
+}
+
+private actor TtsKitPlaybackController {
+    private let modelVariant: TTSModelVariant
+    private let playbackStrategy: PlaybackStrategy
+    private let logger = Logger(label: "Capabilities.TtsKitPlaybackController")
+
+    private var tts: TTSKit?
+    private var activeSynthesisID: UUID?
+    private var activeTask: Task<Void, Never>?
+
+    init(
+        modelVariant: TTSModelVariant,
+        playbackStrategy: PlaybackStrategy
+    ) {
+        self.modelVariant = modelVariant
+        self.playbackStrategy = playbackStrategy
+    }
+
+    func start(
+        id: UUID,
+        modelFolder: URL,
+        text: String,
+        speaker: Qwen3Speaker,
+        language: Qwen3Language,
+        onEvent: @escaping @Sendable (TtsPlaybackStreamEvent) -> Void,
+        onAmplitude: @escaping @Sendable (Double) -> Void,
+        onFailure: @escaping @Sendable (Error) -> Void
+    ) async throws {
+        await stopActivePlaybackIfNeeded()
+        activeSynthesisID = id
+        let tts: TTSKit
+        do {
+            tts = try await loadTtsIfNeeded(modelFolder: modelFolder)
+        } catch {
+            activeSynthesisID = nil
+            throw error
+        }
+
+        let playbackStrategy = self.playbackStrategy
+
+        activeTask = Task<Void, Never> { [weak self] in
+            onEvent(TtsPlaybackStreamEvent(synthesisID: id, event: .started))
+
+            do {
+                _ = try await tts.play(
+                    text: text,
+                    speaker: speaker,
+                    language: language,
+                    playbackStrategy: playbackStrategy
+                ) { progress in
+                    if Task.isCancelled {
+                        return false
+                    }
+
+                    onAmplitude(Self.normalizedAmplitude(for: progress.audio))
+                    return true
+                }
+
+                await self?.finishIfCurrent(
+                    id: id,
+                    event: .finished,
+                    onEvent: onEvent,
+                    onAmplitude: onAmplitude
+                )
+            } catch is CancellationError {
+                await self?.finishIfCurrent(
+                    id: id,
+                    event: .cancelled,
+                    onEvent: onEvent,
+                    onAmplitude: onAmplitude
+                )
+            } catch {
+                await self?.failIfCurrent(
+                    id: id,
+                    error: error,
+                    onAmplitude: onAmplitude,
+                    onFailure: onFailure
+                )
+            }
+        }
+    }
+
+    func cancel(id: UUID) async {
+        guard activeSynthesisID == id else { return }
+        await stopActivePlaybackIfNeeded()
+    }
+
+    func setPaused(_ paused: Bool, synthesisID: UUID) async {
+        guard activeSynthesisID == synthesisID else { return }
+        if paused {
+            logger.debug(
+                "TTSKit pause requested but not yet supported by underlying playback engine",
+                metadata: ["synthesisID": .string(synthesisID.uuidString)]
+            )
+        }
+    }
+}
+
+private extension TtsKitPlaybackController {
+    func loadTtsIfNeeded(modelFolder: URL) async throws -> TTSKit {
+        if let tts, tts.config.modelFolder == modelFolder {
+            return tts
+        }
+
+        if tts != nil {
+            self.tts = nil
+        }
+
+        let config = TTSKitConfig(
+            model: modelVariant,
+            modelFolder: modelFolder,
+            download: false,
+            load: true
+        )
+        config.verbose = false
+
+        let tts = try await TTSKit(config)
+        self.tts = tts
+        return tts
+    }
+
+    func stopActivePlaybackIfNeeded() async {
+        guard let activeTask else { return }
+        self.activeTask = nil
+
+        activeTask.cancel()
+        if let tts {
+            await tts.audioOutput.stopPlayback(waitForCompletion: false)
+        }
+        await activeTask.value
+    }
+
+    func finishIfCurrent(
+        id: UUID,
+        event: TtsPlaybackStreamEvent.Event,
+        onEvent: @escaping @Sendable (TtsPlaybackStreamEvent) -> Void,
+        onAmplitude: @escaping @Sendable (Double) -> Void
+    ) async {
+        guard activeSynthesisID == id else { return }
+        activeSynthesisID = nil
+        activeTask = nil
+        onAmplitude(0)
+        onEvent(TtsPlaybackStreamEvent(synthesisID: id, event: event))
+    }
+
+    func failIfCurrent(
+        id: UUID,
+        error: Error,
+        onAmplitude: @escaping @Sendable (Double) -> Void,
+        onFailure: @escaping @Sendable (Error) -> Void
+    ) async {
+        guard activeSynthesisID == id else { return }
+        logger.error(
+            "TTSKit playback failed",
+            metadata: [
+                "synthesisID": .string(id.uuidString),
+                "error": .string(String(describing: error))
+            ]
+        )
+        activeSynthesisID = nil
+        activeTask = nil
+        onAmplitude(0)
+        onFailure(error)
+    }
+
+    static func normalizedAmplitude(for samples: [Float]) -> Double {
+        guard samples.isEmpty == false else { return 0 }
+
+        let sum = samples.reduce(Float.zero) { partialResult, sample in
+            partialResult + sample * sample
+        }
+        let rms = sqrt(sum / Float(samples.count))
+        return min(max(Double(rms) * 4.0, 0), 1)
+    }
+}

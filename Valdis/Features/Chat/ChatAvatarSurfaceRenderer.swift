@@ -21,6 +21,7 @@ struct ChatAvatarSurfaceRenderer: View {
     @Query private var conversation: [Conversation]
     @State private var speechStatus: ChatSpeechFeature.State.Status
     @State private var isSpeechPaused: Bool
+    @State private var isSpeechPauseSupported: Bool
     @State private var speakAmplitude: Double
     @State private var avatarVoiceID: String? = nil
     @State private var avatarGender: AvatarGender = .unknown
@@ -44,6 +45,7 @@ struct ChatAvatarSurfaceRenderer: View {
         self.onToggleRecording = onToggleRecording
         self._speechStatus = State(initialValue: speechStore.withState(\.status))
         self._isSpeechPaused = State(initialValue: speechStore.withState(\.isPlaybackPaused))
+        self._isSpeechPauseSupported = State(initialValue: speechStore.withState(\.isPauseSupported))
         self._speakAmplitude = State(initialValue: speechStore.withState(\.currentAmplitude))
         self._avatarControl = StateObject(wrappedValue: AvatarControl())
 
@@ -73,6 +75,7 @@ struct ChatAvatarSurfaceRenderer: View {
             conversationAppErrorCode: currentConversationAppErrorCode,
             isAssistantSpeaking: speechStatus == .speaking,
             isPlaybackPaused: isSpeechPaused,
+            isPauseSupported: isSpeechPauseSupported,
             speakAmplitude: speakAmplitude,
             onToggleRecording: {
                 onToggleRecording()
@@ -110,6 +113,9 @@ struct ChatAvatarSurfaceRenderer: View {
         }
         .onReceive(speechStore.publisher.isPlaybackPaused.removeDuplicates()) { paused in
             isSpeechPaused = paused
+        }
+        .onReceive(speechStore.publisher.isPauseSupported.removeDuplicates()) { isSupported in
+            isSpeechPauseSupported = isSupported
         }
         .onReceive(speechStore.publisher.currentAmplitude.removeDuplicates()) { amplitude in
             speakAmplitude = amplitude

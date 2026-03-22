@@ -75,8 +75,8 @@ extension TTSSelectionFeature {
             let previousInstanceId = state.instanceId
             let selection = entry.selection
             let nextInstanceId = selection?.instanceId
-            let postSelectionEffects: [Effect<Action>] = []
-    
+            let previousDownload = state.activeDownload
+
             state.provider = entry.provider
             state.instanceId = nextInstanceId
             if let selection {
@@ -95,6 +95,12 @@ extension TTSSelectionFeature {
             if previousInstanceId != nextInstanceId {
                 state.voices = []
             }
+            state.installedSize = 0
+            state.isSelectionComplete = false
+            state.isDownloading = false
+            state.downloadFraction = nil
+            state.activeDownload = nil
+            state.showDeleteConfirmation = false
     
             if let nextInstanceId {
                 logger.debug(
@@ -117,26 +123,54 @@ extension TTSSelectionFeature {
                 state.voices = []
                 state.isBusy = false
                 state.isSelectionValid = false
-    
+                state.installedSize = 0
+                state.isSelectionComplete = false
+                state.isDownloading = false
+                state.downloadFraction = nil
+
                 var effects: [Effect<Action>] = [.send(.validateSelection)]
                 if let previousInstanceId {
                     effects.append(.cancel(id: CancelID.ttsVoices(previousInstanceId)))
                 }
+                if let previousDownload {
+                    effects.append(
+                        runCancelDownload(
+                            instanceId: previousDownload.instanceId,
+                            modelId: previousDownload.modelId
+                        )
+                    )
+                }
                 return .merge(effects)
             }
-    
+
             state.isBusy = state.voices.isEmpty
-    
+
             var effects: [Effect<Action>] = [
                 .send(.validateSelection)
             ]
-            effects.append(contentsOf: postSelectionEffects)
             if let replayEffect = replayVoicesIfAvailable(state: &state) {
                 effects.append(replayEffect)
+            }
+            if state.isTtsKitProvider, let provider = state.provider {
+                effects.append(
+                    runEvaluateProvisioning(
+                        instanceId: nextInstanceId!,
+                        providerKind: provider.kind,
+                        modelId: state.modelID
+                    )
+                )
             }
 
             if let previousInstanceId, previousInstanceId != nextInstanceId {
                 effects.append(.cancel(id: CancelID.ttsVoices(previousInstanceId)))
+            }
+            if let previousDownload, previousInstanceId != nextInstanceId {
+                effects.append(
+                    runCancelDownload(
+                        instanceId: previousDownload.instanceId,
+                        modelId: previousDownload.modelId
+                    )
+                )
             }
 
             if let unsupported = state.unsupportedLanguageError {
@@ -205,7 +239,8 @@ extension TTSSelectionFeature {
             )
     
         case .validateSelection:
-            state.isSelectionValid = state.hasValidSelection
+            let isValid = state.hasValidSelection && (state.isTtsKitProvider == false || state.isModelInstalled)
+            state.isSelectionValid = isValid
     
             guard let instanceId = state.instanceId else { return .none }
     
@@ -214,7 +249,7 @@ extension TTSSelectionFeature {
                     .validationUpdated(
                         .init(
                             instanceId: instanceId,
-                            isValid: Self.validate(voiceID: state.selectedVoiceID)
+                            isValid: isValid
                         )
                     )
                 )
@@ -229,6 +264,38 @@ extension TTSSelectionFeature {
                 providerKind: provider.kind,
                 voiceID: selectedVoiceID
             )
+
+        case .downloadModel:
+            guard state.isTtsKitProvider else { return .none }
+            guard let instanceId = state.instanceId, let provider = state.provider else { return .none }
+            state.error = nil
+            return runDownloadModel(
+                instanceId: instanceId,
+                provider: provider,
+                modelId: state.modelID
+            )
+
+        case .cancelDownload:
+            guard state.isTtsKitProvider else { return .none }
+            guard let activeDownload = state.activeDownload else { return .none }
+            return runCancelDownload(
+                instanceId: activeDownload.instanceId,
+                modelId: activeDownload.modelId
+            )
+
+        case .deleteModel:
+            guard state.isTtsKitProvider else { return .none }
+            guard let instanceId = state.instanceId, let provider = state.provider else { return .none }
+            state.showDeleteConfirmation = false
+            return runDeleteModel(
+                instanceId: instanceId,
+                providerKind: provider.kind,
+                modelId: state.modelID
+            )
+
+        case .setDeleteConfirmation(let isPresented):
+            state.showDeleteConfirmation = isPresented
+            return .none
     
         case let .response(response):
             switch response {
@@ -292,6 +359,53 @@ extension TTSSelectionFeature {
                 guard state.instanceId == validation.instanceId else { return .none }
                 state.isSelectionValid = validation.isValid
                 return .none
+
+            case let .provisioningEvaluated(provisioning):
+                guard state.instanceId == provisioning.instanceId else { return .none }
+                state.installedSize = provisioning.installedSize
+                state.isSelectionComplete = provisioning.isComplete
+                if provisioning.isComplete == false {
+                    state.downloadFraction = nil
+                }
+                return .send(.validateSelection)
+
+            case let .downloadStarted(download):
+                guard state.instanceId == download.instanceId else { return .none }
+                state.isDownloading = true
+                state.downloadFraction = 0
+                state.activeDownload = .init(instanceId: download.instanceId, modelId: state.modelID)
+                state.error = nil
+                return .none
+
+            case let .downloadProgress(progress):
+                guard state.instanceId == progress.instanceId else { return .none }
+                state.isDownloading = true
+                state.downloadFraction = progress.fraction
+                return .none
+
+            case let .downloadFinished(download):
+                guard state.instanceId == download.instanceId else { return .none }
+                state.isDownloading = false
+                state.downloadFraction = nil
+                state.activeDownload = nil
+                state.installedSize = download.installedSize
+                state.error = nil
+                return .none
+
+            case let .downloadCancelled(cancel):
+                guard state.instanceId == cancel.instanceId else { return .none }
+                state.isDownloading = false
+                state.downloadFraction = nil
+                state.activeDownload = nil
+                return .none
+
+            case let .modelDeleted(deleted):
+                guard state.instanceId == deleted.instanceId else { return .none }
+                state.installedSize = 0
+                state.isSelectionComplete = false
+                state.downloadFraction = nil
+                state.activeDownload = nil
+                return .send(.validateSelection)
             }
         }
     }

@@ -1,11 +1,17 @@
 import ComposableArchitecture
 import Foundation
 import Logging
+import TTSKit
 
 @Reducer
 struct TTSSelectionFeature {
     @ObservableState
     struct State: Equatable {
+        struct DownloadContext: Equatable {
+            var instanceId: UUID
+            var modelId: String
+        }
+
         var instanceId: UUID?
         var provider: ProviderSnapshot?
         var sessionState: SessionState?
@@ -13,9 +19,26 @@ struct TTSSelectionFeature {
         var languageCode: String?
         var selectedVoiceID: String?
         var isBusy: Bool = false
+        var installedSize: Int64 = 0
+        var isSelectionComplete: Bool = false
+        var isDownloading: Bool = false
+        var downloadFraction: Double?
+        var activeDownload: DownloadContext?
+        var showDeleteConfirmation: Bool = false
         var error: String?
         var isSelectionValid: Bool = false
+        var isTtsKitProvider: Bool { provider?.kind == .ttsKit }
+        var modelID: String { TTSModelVariant.defaultForCurrentPlatform.rawValue }
+        var modelDisplayName: String { TTSModelVariant.defaultForCurrentPlatform.displayName }
+        var isModelInstalled: Bool { installedSize > 0 && isSelectionComplete }
+        var hasIncompleteDownload: Bool { installedSize > 0 && isSelectionComplete == false }
+        var percentText: String {
+            guard let fraction = downloadFraction else { return "0%" }
+            return "\(Int((fraction * 100).rounded()))%"
+        }
+
         var languageMismatchMessage: String? {
+            guard isTtsKitProvider == false else { return nil }
             guard let languageCode = languageCode?.nonEmpty else { return nil }
             guard let selectedVoiceID,
                   let selectedVoice = voices.first(where: { $0.id == selectedVoiceID })
@@ -34,6 +57,7 @@ struct TTSSelectionFeature {
             """
         }
         var unsupportedLanguageError: String? {
+            guard isTtsKitProvider == false else { return nil }
             guard let languageCode else { return nil }
             let hasMatch = voices.contains {
                 AppLanguage.matchesAppleTTSVoiceLanguage(
@@ -48,16 +72,26 @@ struct TTSSelectionFeature {
             guard let language = languageCode?.nonEmpty else {
                 return voices
             }
-            var filtered = voices.filter {
-                AppLanguage.matchesAppleTTSVoiceLanguage(
-                    settingsLanguageCode: language,
-                    voiceLanguage: $0.language
-                )
+            let filtered: [TTSVoice]
+            if isTtsKitProvider {
+                let normalizedLanguage = AppLanguage.normalizedSettingsLanguageIdentifier(language) ?? language.lowercased()
+                filtered = voices.filter { voice in
+                    let normalizedVoiceLanguage = AppLanguage.normalizedSettingsLanguageIdentifier(voice.language)
+                        ?? voice.language.lowercased()
+                    return normalizedVoiceLanguage == normalizedLanguage
+                }
+            } else {
+                filtered = voices.filter {
+                    AppLanguage.matchesAppleTTSVoiceLanguage(
+                        settingsLanguageCode: language,
+                        voiceLanguage: $0.language
+                    )
+                }
             }
             if let selectedVoiceID,
                let selectedVoice = voices.first(where: { $0.id == selectedVoiceID }),
                filtered.contains(where: { $0.id == selectedVoiceID }) == false {
-                filtered.insert(selectedVoice, at: 0)
+                return [selectedVoice] + filtered
             }
             return filtered
         }
@@ -86,6 +120,10 @@ struct TTSSelectionFeature {
         case selectVoice(String?)
         case validateSelection
         case applySelection
+        case downloadModel
+        case cancelDownload
+        case deleteModel
+        case setDeleteConfirmation(Bool)
         case response(Response)
     }
 
@@ -95,6 +133,7 @@ struct TTSSelectionFeature {
 
     enum CancelID: Hashable {
         case ttsVoices(UUID)
+        case ttsDownload(UUID, String)
     }
 
     var body: some ReducerOf<Self> {

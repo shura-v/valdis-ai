@@ -41,7 +41,7 @@ extension InferenceRunner {
                 inferenceId: inferenceId,
                 currentState: currentState
             )
-        case .serverBacked, .whisper:
+        case .serverBacked, .whisper, .ttsKit:
             logger.error(
                 "Unsupported provider for proactive summary",
                 metadata: [
@@ -382,7 +382,7 @@ extension InferenceRunner {
                 inferenceId: inferenceId,
                 currentState: currentState
             )
-        case .serverBacked, .whisper:
+        case .serverBacked, .whisper, .ttsKit:
             logger.error(
                 "Unsupported provider for proactive summary",
                 metadata: [
@@ -493,7 +493,7 @@ extension InferenceRunner {
                 isProviderFallback: logProviderFallback,
                 inferenceId: inferenceId
             )
-        case .serverBacked, .whisper:
+        case .serverBacked, .whisper, .ttsKit:
             return nil
         }
     }

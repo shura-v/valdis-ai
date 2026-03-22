@@ -72,6 +72,7 @@ final actor AppleTtsCapability: TtsCapability {
     }
 
     nonisolated var modelProvisioning: ModelProvisioning? { nil }
+    nonisolated var supportsPause: Bool { true }
 
     nonisolated func listModels(_ request: TtsModelListRequest) async throws {
         try await performListVoices(request)

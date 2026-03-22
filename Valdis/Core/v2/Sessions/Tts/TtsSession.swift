@@ -52,6 +52,14 @@ actor TtsSession {
         try await capability.setOutputPaused(paused, synthesisID: synthesisID)
     }
 
+    func supportsPause() -> Bool {
+        capability.supportsPause
+    }
+
+    func modelProvisioning() -> ModelProvisioning? {
+        capability.modelProvisioning
+    }
+
     func events() -> AsyncStream<TtsSessionEvent> {
         let identifier = UUID()
         let (stream, continuation) = AsyncStream.makeStream(

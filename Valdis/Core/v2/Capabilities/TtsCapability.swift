@@ -37,6 +37,7 @@ struct TtsSynthesisCancellation: Equatable, Sendable {
 
 protocol TtsCapability: Sendable {
     var modelProvisioning: ModelProvisioning? { get }
+    var supportsPause: Bool { get }
 
     func listModels(_ request: TtsModelListRequest) async throws
     func startSynthesis(_ request: TtsSynthesisRequest) async throws

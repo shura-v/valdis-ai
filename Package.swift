@@ -29,6 +29,7 @@ let package = Package(
                 .product(name: "ComposableArchitecture", package: "swift-composable-architecture"),
                 .product(name: "MarkdownUI", package: "MarkdownUI"),
                 .product(name: "Vapor", package: "vapor"),
+                .product(name: "TTSKit", package: "whisperkit"),
                 .product(name: "WhisperKit", package: "whisperkit"),
                 .product(name: "TikTokenSwift", package: "tiktokenswift"),
                 .product(name: "Textual", package: "textual"),

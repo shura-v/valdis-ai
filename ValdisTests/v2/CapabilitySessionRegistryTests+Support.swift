@@ -651,6 +651,7 @@ final actor PauseResumeTrackingSttCapability: SttCapability, @unchecked Sendable
 
 final actor InventoryReportingTtsCapability: TtsCapability, @unchecked Sendable {
     nonisolated var modelProvisioning: ModelProvisioning? { nil }
+    nonisolated var supportsPause: Bool { true }
 
     private var voices: [TTSVoice]
     private var cachedVoices: [TTSVoice]?
@@ -780,6 +781,7 @@ struct CapabilityRegistryTestSttCapability: SttCapability {
 
 struct CapabilityRegistryTestTtsCapability: TtsCapability {
     var modelProvisioning: ModelProvisioning? { nil }
+    var supportsPause: Bool { true }
 
     func listModels(_ request: TtsModelListRequest) async throws {}
     func startSynthesis(_ request: TtsSynthesisRequest) async throws {}
