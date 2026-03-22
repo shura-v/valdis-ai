@@ -81,6 +81,8 @@ final actor AppleTtsCapability: TtsCapability {
         try await performListVoices(request)
     }
 
+    nonisolated func prewarm(_ request: TtsPrewarmRequest) async throws {}
+
     nonisolated func startSynthesis(_ request: TtsSynthesisRequest) async throws {
         try await performStartSynthesis(request)
     }

@@ -83,6 +83,12 @@ extension ChatAudioFeature {
         .cancellable(id: CancelID.audioInputEvents, cancelInFlight: true)
     }
 
+    func prewarmTtsForAudioInteraction() -> Effect<Action> {
+        .run { [capabilitySessions] _ in
+            await capabilitySessions.prewarmTtsForAudioInteraction()
+        }
+    }
+
     func updateRecordingKeyIfNeeded(
         _ state: inout State,
         allowRestart: Bool = true

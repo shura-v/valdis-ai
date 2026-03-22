@@ -5,6 +5,120 @@ import XCTest
 
 @MainActor
 final class ChatAudioFeatureTests: XCTestCase {
+    func testRecordButtonStartsPrewarmAndRecording() async throws {
+        let prewarmCalls = LockIsolated(0)
+        let snapshot = ProviderSnapshot(
+            id: UUID(),
+            capability: .stt,
+            kind: .whisper,
+            label: "Whisper",
+            baseURL: "",
+            authKind: .none,
+            keychainRef: "",
+            credentials: nil,
+            updatedAt: Date(),
+            params: .default
+        )
+        let sessionState = SessionState(
+            capability: .stt,
+            provider: snapshot,
+            phase: .connected,
+            failure: nil
+        )
+        let capability = RecordingSttCapability()
+        let sttSession = SttSession(
+            snapshot: snapshot,
+            capability: capability,
+            policy: SessionPolicy(eventBufferLimit: 4)
+        )
+        var state = ChatAudioFeature.State()
+        state.sessionState = sessionState
+        state.sttSnapshot = SetupAggregator.Snapshot(
+            channels: [
+                .stt: SetupAggregator.CapabilityChannels(
+                    kind: .stt,
+                    session: sessionState,
+                    resourceID: "preferred",
+                    resource: .ok,
+                    params: .ok
+                ),
+                .tts: SetupAggregator.CapabilityChannels(
+                    kind: .tts,
+                    session: nil,
+                    resourceID: "voice",
+                    resource: .ok,
+                    params: .ok
+                )
+            ]
+        )
+
+        var capabilityStoreState = CapabilityStore.State()
+        let selection = RoleSelectionRecord(
+            capability: .stt,
+            instanceId: snapshot.id,
+            resourceID: "preferred",
+            paramsJSON: Data(),
+            updatedAt: Date()
+        )
+        capabilityStoreState.setSelection(selection, for: .stt)
+        capabilityStoreState.setProviders([snapshot], for: .stt)
+
+        let store = TestStore(initialState: state) {
+            ChatAudioFeature()
+        } withDependencies: { dependencies in
+            dependencies.setupAggregator = .test()
+            dependencies.capabilitySessions = CapabilitySessionsClient(
+                current: { _ in sessionState },
+                observeStream: { _, _ in AsyncStream { $0.finish() } },
+                observeHistory: { _ in AsyncStream { $0.finish() } },
+                withLlmSession: { _ in },
+                withSttSession: { body in
+                    try await body(sttSession, sessionState)
+                },
+                withTtsSession: { _ in },
+                ttsSupportsPause: { false },
+                prewarmTtsForAudioInteraction: {
+                    prewarmCalls.withValue { $0 += 1 }
+                },
+                withHistorySession: { _ in },
+                historySessionSnapshot: { nil },
+                updateInventory: { _, _ in },
+                refreshInventory: { _ in },
+                ensurePersistentConnections: { }
+            )
+            dependencies.capabilityStoreDependency = CapabilityStoreDependency(
+                resolve: {
+                    @MainActor in
+                    Store(initialState: capabilityStoreState) {
+                        Reduce { _, _ in .none }
+                    }
+                }
+            )
+            dependencies.defaults = .testValue
+            dependencies.uuid = .constant(UUID(uuidString: "00000000-0000-0000-0000-000000000001")!)
+        }
+
+        await store.send(.recordButtonTapped) {
+            let intentID = UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
+            let sttChannel = $0.sttSnapshot.channels[.stt]
+            $0.recordingIntentID = intentID
+            $0.recordingKey = ChatAudioFeature.RecordingKey(
+                intentID: intentID,
+                sttChannel: sttChannel,
+                languageCode: $0.languageCode?.nonEmpty,
+                conversationID: nil
+            )
+            $0.lifecycle = .starting
+            $0.pendingMicReconnect = false
+            $0.activeTranscriptionID = intentID
+            $0.pendingStartID = intentID
+        }
+
+        XCTAssertEqual(prewarmCalls.value, 1)
+        let calls = await capability.calls()
+        XCTAssertEqual(calls.startIDs, [UUID(uuidString: "00000000-0000-0000-0000-000000000001")!])
+    }
+
     func testPauseForPlaybackPausesActiveTranscription() async throws {
         let transcriptionID = UUID()
         let (store, capability) = try await makeStore(
@@ -225,11 +339,13 @@ final class ChatAudioFeatureTests: XCTestCase {
     }
 
     func testAudioInputAvailableRestartsWhenPendingIntent() async throws {
+        let prewarmCalls = LockIsolated(0)
         let transcriptionID = UUID(uuidString: "00000000-0000-0000-0000-000000000002")!
         let (store, capability) = try await makeStore(
             transcriptionID: transcriptionID,
             isPaused: false,
-            isRecording: true
+            isRecording: true,
+            prewarmCalls: prewarmCalls
         )
 
         await store.send(.pauseForPlayback) {
@@ -255,6 +371,7 @@ final class ChatAudioFeatureTests: XCTestCase {
         XCTAssertNotEqual(newTranscriptionID, transcriptionID)
         XCTAssertEqual(store.state.pendingStartID, newTranscriptionID)
         XCTAssertFalse(store.state.pendingMicReconnect)
+        XCTAssertEqual(prewarmCalls.value, 1)
 
         await store.finish()
         let calls = await capability.calls()
@@ -466,7 +583,8 @@ private extension ChatAudioFeatureTests {
     func makeStore(
         transcriptionID: UUID,
         isPaused: Bool,
-        isRecording: Bool
+        isRecording: Bool,
+        prewarmCalls: LockIsolated<Int>? = nil
     ) async throws -> (TestStore<ChatAudioFeature.State, ChatAudioFeature.Action>, RecordingSttCapability) {
         let snapshot = ProviderSnapshot(
             id: UUID(),
@@ -557,6 +675,10 @@ private extension ChatAudioFeatureTests {
                     try await body(sttSession, sessionState)
                 },
                 withTtsSession: { _ in },
+                ttsSupportsPause: { false },
+                prewarmTtsForAudioInteraction: {
+                    prewarmCalls?.withValue { $0 += 1 }
+                },
                 withHistorySession: { _ in },
                 historySessionSnapshot: { nil },
                 updateInventory: { _, _ in },

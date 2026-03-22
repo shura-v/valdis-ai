@@ -2,6 +2,35 @@ import XCTest
 @testable import Valdis
 
 final class AppleTtsCapabilityTests: XCTestCase {
+    func testPrewarmIsNoOp() async throws {
+        let service = AppleTtsCapability.SpeechService(
+            listVoices: {
+                XCTFail("Listing voices should not be required for prewarm")
+                return []
+            },
+            startSynthesis: { _ in
+                XCTFail("Synthesis should not be started for prewarm")
+            },
+            cancelSynthesis: { _ in
+                XCTFail("Cancellation should not be triggered for prewarm")
+            }
+        )
+
+        let capability = AppleTtsCapability(
+            snapshot: ProviderSnapshot(
+                id: UUID(),
+                capability: .tts,
+                kind: .apple,
+                label: "Apple TTS",
+                baseURL: ""
+            ),
+            eventBufferLimit: 4,
+            service: service
+        )
+
+        try await capability.prewarm(TtsPrewarmRequest(modelID: "voice-1"))
+    }
+
     func testListModelsEmitsVoiceListEvent() async throws {
         let voices = [
             TTSVoice(id: "voice-1", name: "Voice 1", language: "en-US"),

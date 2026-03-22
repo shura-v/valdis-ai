@@ -1,3 +1,8 @@
+## 2026-03-22 19:45 – Add TTS runtime prewarm on audio entry
+- Added a best-effort `TTS` prewarm path at audio-interaction entry, routed through the existing TTS session/runtime contract instead of Setup, with `Apple TTS` as an explicit no-op and typed `AppError` handling for `TTSKit` warm-up failures.
+- Hardened `TTSKit` warm-up against real interaction races by avoiding active-playback engine replacement, deduplicating in-flight model loads, preserving cancellation semantics for shared loads, and taking the TTS session/selection snapshot atomically before prewarming.
+- Extended focused regression coverage for chat audio entry, delayed microphone-reconnect starts, `TTSKit` warm-up/load behavior, and `Apple TTS` no-op prewarm semantics.
+
 ## 2026-03-22 10:30 – Harden TTS setup hydration and provisioning state
 - Removed hot-loop avatar speak-level logging, kept the avatar speech path lightweight, and taught the setup UI to auto-select the first available voice/model option whenever a picker is rendered with an empty or invalid selection.
 - Hardened TTSKit provisioning state against model switches by tagging download/provisioning responses with `modelId`, ignoring stale responses from the previous model, and routing model-switch cancellation through the normal download registry so incomplete payload bookkeeping still runs.

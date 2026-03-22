@@ -83,6 +83,7 @@ extension ChatAudioFeature {
                         state.activeTranscriptionID = transcriptionID
                         state.pendingStartID = transcriptionID
                         return .merge(
+                            prewarmTtsForAudioInteraction(),
                             updateInputSuppression(isSuppressedByTts: state.isSuppressed),
                             startRecording(
                                 sessionState: sessionState,
@@ -136,6 +137,7 @@ extension ChatAudioFeature {
                 state.pendingStartID = transcriptionID
                 let language = state.languageCode?.nonEmpty
                 return .merge(
+                    prewarmTtsForAudioInteraction(),
                     updateAudioSessionForIntentChange(
                         previousIntentID: previousIntentID,
                         currentIntentID: state.recordingIntentID
