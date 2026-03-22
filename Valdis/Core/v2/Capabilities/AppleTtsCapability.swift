@@ -59,6 +59,7 @@ final actor AppleTtsCapability: TtsCapability {
     private var hasEmittedConnected = false
     private var pendingEvents: [TtsSessionEvent] = []
     private var amplitudeTask: Task<Void, Never>?
+    private var amplitudeProfile = SyntheticAmplitudeProfile()
     private var isPaused = false
 
     init(
@@ -258,22 +259,10 @@ extension AppleTtsCapability {
     fileprivate func startAmplitudePump() {
         amplitudeTask?.cancel()
         amplitudeTask = Task { [weak self] in
-            var meanLevel: Double = 0
-            var targetMean: Double = 0
-
             while Task.isCancelled == false {
-                let bucket = Double.random(in: 0...1)
-                switch bucket {
-                case ..<0.18:
-                    targetMean = Double.random(in: 0.003...0.01)
-                case ..<0.82:
-                    targetMean = Double.random(in: 0.035...0.07)
-                default:
-                    targetMean = Double.random(in: 0.07...0.1)
-                }
-                meanLevel = 0.68 * meanLevel + 0.32 * targetMean
-
-                await self?.emit(.amplitude(meanLevel))
+                guard let self else { return }
+                let meanLevel = await self.nextAmplitudeSample()
+                await self.emit(.amplitude(meanLevel))
 
                 try? await Task.sleep(nanoseconds: 50_000_000)
             }
@@ -283,8 +272,82 @@ extension AppleTtsCapability {
     fileprivate func stopAmplitudePump(sendTrailingZero: Bool) {
         amplitudeTask?.cancel()
         amplitudeTask = nil
+        amplitudeProfile.reset()
         guard sendTrailingZero else { return }
         emit(.amplitude(0))
+    }
+
+    fileprivate func nextAmplitudeSample() -> Double {
+        amplitudeProfile.nextSample()
+    }
+}
+
+struct SyntheticAmplitudeProfile: Sendable {
+    private static let closedHoldFrames = 3
+    private static let softHoldFrames = 2
+    private static let openHoldFrames = 2
+    private static let accentHoldFrames = 1
+    private static let targetMax = 0.14
+    private static let outputMax = 0.18
+    private static let deadZone = 0.018
+    private static let contrastExponent = 1.2
+    private static let attackBlend = 0.58
+    private static let releaseBlend = 0.2
+
+    private var currentLevel: Double = 0
+    private var currentTarget: Double = 0
+    private var holdFramesRemaining = 0
+
+    mutating func nextSample(
+        bucket: Double = Double.random(in: 0...1),
+        targetRandom: Double = Double.random(in: 0...1)
+    ) -> Double {
+        if holdFramesRemaining <= 0 {
+            let nextSegment = segment(for: bucket, targetRandom: targetRandom)
+            currentTarget = nextSegment.target
+            holdFramesRemaining = nextSegment.holdFrames
+        }
+
+        holdFramesRemaining -= 1
+
+        let blend = currentTarget > currentLevel
+            ? Self.attackBlend
+            : Self.releaseBlend
+        currentLevel += (currentTarget - currentLevel) * blend
+        return Self.articulatedLevel(currentLevel)
+    }
+
+    mutating func reset() {
+        currentLevel = 0
+        currentTarget = 0
+        holdFramesRemaining = 0
+    }
+
+    static func articulatedLevel(_ level: Double) -> Double {
+        guard level > deadZone else { return 0 }
+        let normalized = clamp((level - deadZone) / (targetMax - deadZone))
+        return outputMax * pow(normalized, contrastExponent)
+    }
+
+    private func segment(for bucket: Double, targetRandom: Double) -> (target: Double, holdFrames: Int) {
+        switch bucket {
+        case ..<0.24:
+            return (0, Self.closedHoldFrames)
+        case ..<0.54:
+            return (interpolate(0.014, 0.032, targetRandom), Self.softHoldFrames)
+        case ..<0.88:
+            return (interpolate(0.05, 0.085, targetRandom), Self.openHoldFrames)
+        default:
+            return (interpolate(0.1, Self.targetMax, targetRandom), Self.accentHoldFrames)
+        }
+    }
+
+    private func interpolate(_ minValue: Double, _ maxValue: Double, _ amount: Double) -> Double {
+        minValue + (maxValue - minValue) * Self.clamp(amount)
+    }
+
+    private static func clamp(_ value: Double) -> Double {
+        Swift.max(0, Swift.min(1, value))
     }
 }
 

@@ -45,7 +45,7 @@ extension AvatarBlendProfile {
             "mouthOpen": 1, // EyeLeft/EyeLeft-0
             "mouthOpen2": 1, // EyeRight/EyeRight-0
             "mouthOpen3": 1, // Wolf3D_Head/Wolf3D_Head-0
-            "mouthOpen4": 0.7, // Wolf3D_Teeth/Wolf3D_Teeth-0
+            "mouthOpen4": 1, // Wolf3D_Teeth/Wolf3D_Teeth-0
             "viseme_aa": 1,
             "viseme_ih": 1,
             "viseme_oh": 1,
@@ -54,7 +54,7 @@ extension AvatarBlendProfile {
             "mouthSmile": 1, // EyeLeft/EyeLeft-0
             "mouthSmile2": 1, // EyeRight/EyeRight-0
             "mouthSmile3": 1, // Wolf3D_Head/Wolf3D_Head-0
-            "mouthSmile4": 0.3, // Wolf3D_Teeth/Wolf3D_Teeth-0
+            "mouthSmile4": 1, // Wolf3D_Teeth/Wolf3D_Teeth-0
         ]
     )
 }
