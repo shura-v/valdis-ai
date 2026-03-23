@@ -1,3 +1,7 @@
+### v1.7.0 (2026-03-23)
+
+- Added a new on-device `TTSKit` text-to-speech provider with downloadable models and more natural, richer voices alongside Apple system voices.
+
 ### v1.6.0 (2026-03-19)
 
 - Added location-aware nearby suggestions. Ask what’s interesting nearby and get suggestions based on where you are, the current date and time.
