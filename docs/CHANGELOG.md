@@ -1,3 +1,7 @@
+## 2026-03-24 19:40 – Default to Apple TTS during iOS bootstrap
+- Switched the TTS selection bootstrap to choose `Apple TTS` by default on iOS while keeping `TTSKit` as the default on macOS.
+- Updated focused bootstrap regression coverage so the TTS default-selection test now asserts the platform-specific provider.
+
 ## 2026-03-23 00:20 – Tighten avatar mouth caps and articulate Apple TTS lip sync
 - Reworked `Apple TTS` synthetic amplitude into a more articulated envelope with clearer closed/open/accent segments so lip sync reads less like a constantly half-open mouth and more like speech-shaped motion.
 - Capped avatar speech mouth opening at `0.5`, reduced the avatar speech amplitude remap to `input * 5`, and raised the default teeth/smile blend weights so lip and teeth motion stay visible without over-opening the jaw.
