@@ -15,6 +15,37 @@ struct CurrentLocationClient: Sendable {
 }
 
 extension CurrentLocationClient {
+    static func liveRequestOneShotFix(
+        arguments: [String]
+    ) async throws -> CurrentLocationFix {
+        switch DemoCurrentLocationOverride.resolve(arguments: arguments) {
+        case let .valid(override):
+            DemoCurrentLocationOverride.logger.info(
+                "Using demo current location override",
+                metadata: [
+                    "latitude": .stringConvertible(override.latitude),
+                    "longitude": .stringConvertible(override.longitude),
+                    "horizontalAccuracy": .stringConvertible(override.horizontalAccuracy)
+                ]
+            )
+            return override
+        case let .invalid(rawValue):
+            DemoCurrentLocationOverride.logger.error(
+                "Rejecting invalid demo current location override",
+                metadata: ["value": .string(rawValue)]
+            )
+            throw AppError(
+                code: .location(.unavailable),
+                details: AppErrorDetails([
+                    "reason": "demo_location_override_invalid",
+                    "demo_location_override": rawValue
+                ])
+            )
+        case .absent:
+            return try await OneShotLocationFixRequester.request()
+        }
+    }
+
     static let unimplemented = Self(
         requestOneShotFix: {
             XCTFail("CurrentLocationClient.requestOneShotFix is unimplemented")
@@ -24,7 +55,7 @@ extension CurrentLocationClient {
 
     static let live = Self(
         requestOneShotFix: {
-            try await OneShotLocationFixRequester.request()
+            try await liveRequestOneShotFix(arguments: CommandLine.arguments)
         }
     )
 }
@@ -39,6 +70,89 @@ extension DependencyValues {
     var currentLocation: CurrentLocationClient {
         get { self[CurrentLocationClientKey.self] }
         set { self[CurrentLocationClientKey.self] = newValue }
+    }
+}
+
+enum DemoCurrentLocationOverride: Equatable {
+    case absent
+    case valid(CurrentLocationFix)
+    case invalid(String)
+
+    static let logger = Logger(label: "CurrentLocationOverride")
+
+    static func resolve(
+        arguments: [String]
+    ) -> Self {
+        if let argumentValue = arguments.first(where: { $0.hasPrefix("--demo-location=") }) {
+            let rawValue = String(argumentValue.dropFirst("--demo-location=".count))
+            return parse(rawValue, source: "launch_argument")
+        }
+
+        return .absent
+    }
+
+    var forcesLocationAuthorization: Bool {
+        switch self {
+        case .absent:
+            return false
+        case .valid, .invalid:
+            return true
+        }
+    }
+
+    private static func parse(
+        _ rawValue: String,
+        source: String
+    ) -> Self {
+        let trimmed = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        let components = trimmed
+            .split(separator: ",", omittingEmptySubsequences: false)
+            .map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) }
+
+        guard components.count == 2 || components.count == 3 else {
+            return invalidOverride(rawValue, source: source)
+        }
+
+        guard
+            let latitude = Double(components[0]),
+            let longitude = Double(components[1]),
+            (-90.0 ... 90.0).contains(latitude),
+            (-180.0 ... 180.0).contains(longitude)
+        else {
+            return invalidOverride(rawValue, source: source)
+        }
+
+        let horizontalAccuracy: Double
+        if components.count == 3 {
+            guard let parsedAccuracy = Double(components[2]), parsedAccuracy >= 0 else {
+                return invalidOverride(rawValue, source: source)
+            }
+            horizontalAccuracy = parsedAccuracy
+        } else {
+            horizontalAccuracy = 15
+        }
+
+        return .valid(
+            CurrentLocationFix(
+                latitude: latitude,
+                longitude: longitude,
+                horizontalAccuracy: horizontalAccuracy
+            )
+        )
+    }
+
+    private static func invalidOverride(
+        _ rawValue: String,
+        source: String
+    ) -> Self {
+        logger.warning(
+            "Ignoring invalid demo current location override",
+            metadata: [
+                "source": .string(source),
+                "value": .string(rawValue)
+            ]
+        )
+        return .invalid(rawValue)
     }
 }
 
