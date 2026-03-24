@@ -104,14 +104,24 @@ https://www.reddit.com/r/macapps/comments/1rfbvqe/valdis_added_image_input_cross
 
 I’m building Valdis, a native macOS + iOS assistant focused on local-first AI, realtime cross-device sync, and full voice interaction.
 
-The goal is simple: chat on Mac at home, then continue the same conversation on iPhone while walking outside.
+Problem:
+I wanted a local-first, cross-device assistant with a full voice pipeline (STT → LLM → TTS) and realtime sync, so I can chat on Mac at home and keep the same conversation going on iPhone while walking.
 
-Valdis can run local models on your Mac via Ollama, LM Studio, or Apple Foundation Models, then sync chats to iPhone/iPad over local network or Tailscale/VPN with realtime updates. No required cloud account, no subscriptions, no in-app purchases, and zero telemetry.
+Comparison:
+Unlike ChatGPT/Claude-style apps, Valdis can run local models on your Mac (Ollama, LM Studio, or Apple Foundation Models) and sync to iPhone/iPad over your local network or Tailscale/VPN with realtime updates — no manual refresh, no reopening the app, and no required cloud account or telemetry.
+
+Unlike LM Studio or Ollama, it is an end-user assistant app with built-in STT + TTS (“Walk & Talk”) and cross-device chat sync. It also has a RealityKit 3D avatar UI with lip-sync and animations for a more companion-like feel.
+
+Pricing:
+Free on macOS and iOS. No subscriptions. No in-app purchases.
+
+Available on the Mac App Store:
+[https://valdis.app](https://valdis.app)
 
 This update adds built-in tools plus the runtime/infrastructure behind them. The first tools are:
 
-* current date/time
-* location-aware nearby suggestions
+- current date/time
+- location-aware nearby suggestions
 
 So now you can ask what’s interesting nearby and get answers based on your location, date, and time.
 
@@ -119,10 +129,10 @@ I also upgraded the voice stack with TTSKit and new Qwen-based TTS models, which
 
 Valdis also has:
 
-* built-in STT + TTS
-* “Walk & Talk” voice mode
-* cross-device chat sync
-* RealityKit 3D avatar with lip-sync and animations
+- built-in STT + TTS
+- “Walk & Talk” voice mode
+- cross-device chat sync
+- RealityKit 3D avatar with lip-sync and animations
 
 Under the hood, the new tool system is built with Swift 6, async/await, CoreLocation, MapKit / Apple Maps, and structured LLM tool calling on top of the existing inference pipeline.
 
@@ -130,12 +140,10 @@ Current backends include Apple Foundation Models, Ollama, LM Studio, OpenAI-comp
 
 Roadmap:
 
-* MCP server tools via `mcp.json`
-* Hugging Face model downloads and management for MLX runtimes
-* `llama.cpp` backend
-
-Valdis is free on macOS and iOS:
-[https://valdis.app](https://valdis.app)
+- MCP server tools via `mcp.json`
+- Hugging Face model downloads and management for MLX runtimes
+- `llama.cpp` backend
 
 Previous post for context:
+
 [https://www.reddit.com/r/macapps/comments/1rfbvqe/valdis_added_image_input_crossdevice_image_sync/](https://www.reddit.com/r/macapps/comments/1rfbvqe/valdis_added_image_input_crossdevice_image_sync/)
