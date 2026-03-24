@@ -208,26 +208,16 @@ actor SelectionBootstrapper {
 
         guard hasProvider == false else { return }
 
-        let ttsId: UUID
-        if let existingId = await providerInstanceId(capability: .tts, kind: .ttsKit) {
-            ttsId = existingId
-        } else if let fallbackId = await providerInstanceId(capability: .tts, kind: .apple) {
-            ttsId = fallbackId
-        } else {
-            ttsId = await storage.providerInstances.create(
-                capability: .tts,
-                providerKind: .ttsKit
-            )
-        }
-        let providerKind: ProviderKind = if let ttsKitId = await providerInstanceId(capability: .tts, kind: .ttsKit),
-            ttsKitId == ttsId {
-            .ttsKit
-        } else {
-            .apple
-        }
+        #if os(iOS)
+            let preferredKind: ProviderKind = .apple
+        #else
+            let preferredKind: ProviderKind = .ttsKit
+        #endif
+
+        guard let ttsId = await providerInstanceId(capability: .tts, kind: preferredKind) else { return }
         await storage.applySelection(
             capability: .tts,
-            providerKind: providerKind,
+            providerKind: preferredKind,
             instanceId: ttsId
         )
     }
