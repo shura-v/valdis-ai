@@ -4,6 +4,78 @@ import XCTest
 
 @MainActor
 final class CurrentLocationClientTests: XCTestCase {
+    func testDemoLocationOverridePrefersLaunchArgumentAndParsesAccuracy() throws {
+        let resolved = DemoCurrentLocationOverride.resolve(
+            arguments: ["Valdis", "--demo-location=-33.8568,151.2153,42"]
+        )
+        guard case let .valid(override) = resolved else {
+            return XCTFail("Expected valid demo location override, got \(resolved)")
+        }
+
+        XCTAssertEqual(override.latitude, -33.8568, accuracy: 0.000001)
+        XCTAssertEqual(override.longitude, 151.2153, accuracy: 0.000001)
+        XCTAssertEqual(override.horizontalAccuracy, 42, accuracy: 0.000001)
+    }
+
+    func testDemoLocationOverrideUsesDefaultAccuracyWhenOmitted() throws {
+        let resolved = DemoCurrentLocationOverride.resolve(
+            arguments: ["Valdis", "--demo-location=-16.5004,-151.7415"]
+        )
+        guard case let .valid(override) = resolved else {
+            return XCTFail("Expected valid demo location override, got \(resolved)")
+        }
+
+        XCTAssertEqual(override.latitude, -16.5004, accuracy: 0.000001)
+        XCTAssertEqual(override.longitude, -151.7415, accuracy: 0.000001)
+        XCTAssertEqual(override.horizontalAccuracy, 15, accuracy: 0.000001)
+    }
+
+    func testDemoLocationOverrideForcesLocationAvailabilityWhenPresent() {
+        XCTAssertTrue(
+            DemoCurrentLocationOverride.resolve(
+                arguments: ["Valdis", "--demo-location=-16.5004,-151.7415"]
+            ).forcesLocationAuthorization
+        )
+        XCTAssertTrue(
+            DemoCurrentLocationOverride.resolve(
+                arguments: ["Valdis", "--demo-location=beach-mode"]
+            ).forcesLocationAuthorization
+        )
+        XCTAssertFalse(
+            DemoCurrentLocationOverride.resolve(arguments: ["Valdis"]).forcesLocationAuthorization
+        )
+    }
+
+    func testDemoLocationOverrideRejectsInvalidValues() {
+        XCTAssertEqual(
+            DemoCurrentLocationOverride.resolve(
+                arguments: ["Valdis", "--demo-location=91,10"]
+            ),
+            .invalid("91,10")
+        )
+        XCTAssertEqual(
+            DemoCurrentLocationOverride.resolve(
+                arguments: ["Valdis", "--demo-location=beach-mode"]
+            ),
+            .invalid("beach-mode")
+        )
+    }
+
+    func testLiveCurrentLocationClientRejectsInvalidDemoOverrideWithoutFallingBackToGPS() async throws {
+        do {
+            _ = try await CurrentLocationClient.liveRequestOneShotFix(
+                arguments: ["Valdis", "--demo-location=beach-mode"]
+            )
+            XCTFail("Expected invalid demo override to fail")
+        } catch let error as AppError {
+            XCTAssertEqual(error.code, .location(.unavailable))
+            XCTAssertEqual(error.details?.entries["reason"], "demo_location_override_invalid")
+            XCTAssertEqual(error.details?.entries["demo_location_override"], "beach-mode")
+        } catch {
+            XCTFail("Expected AppError, got \(error)")
+        }
+    }
+
     func testRequestFailsWhenLocationUnknownIsReported() async throws {
         let manager = MockOneShotLocationManager()
         let recorder = LocationRequestResultRecorder()

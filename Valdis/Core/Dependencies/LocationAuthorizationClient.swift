@@ -37,12 +37,21 @@ extension LocationAuthorizationClient {
 
     static let live = Self(
         current: {
-            await MainActor.run {
+            if DemoCurrentLocationOverride.resolve(arguments: CommandLine.arguments).forcesLocationAuthorization {
+                return .authorized
+            }
+            return await MainActor.run {
                 LocationAuthorizationMonitor.shared.currentStatus()
             }
         },
         observe: {
-            AsyncStream { continuation in
+            if DemoCurrentLocationOverride.resolve(arguments: CommandLine.arguments).forcesLocationAuthorization {
+                return AsyncStream { continuation in
+                    continuation.yield(.authorized)
+                    continuation.finish()
+                }
+            }
+            return AsyncStream { continuation in
                 let observerID = UUID()
                 let addTask = Task { @MainActor in
                     LocationAuthorizationMonitor.shared.addObserver(
@@ -59,6 +68,9 @@ extension LocationAuthorizationClient {
             }
         },
         requestAuthorization: {
+            if DemoCurrentLocationOverride.resolve(arguments: CommandLine.arguments).forcesLocationAuthorization {
+                return
+            }
             await MainActor.run {
                 LocationAuthorizationMonitor.shared.requestAuthorization()
             }
