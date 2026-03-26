@@ -121,7 +121,6 @@ private final class TestRuntimeTtsCapability: TtsCapability {
     private let stream: AsyncStream<TtsSessionEvent>
     private let continuation: AsyncStream<TtsSessionEvent>.Continuation
     private let supportsPauseValue: Bool
-
     init(supportsPause: Bool = true) {
         self.supportsPauseValue = supportsPause
         let pair = AsyncStream<TtsSessionEvent>.makeStream(bufferingPolicy: .unbounded)

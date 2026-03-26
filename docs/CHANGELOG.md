@@ -1,3 +1,8 @@
+## 2026-03-26 06:14 – Tighten Ollama empty-response diagnostics and TTSKit replay cancellation
+- Taught the Ollama capability to decode `thinking` and `done_reason`, log structured diagnostics for truly empty assistant content, and surface a specific `thinking_without_final_answer` error only when the provider explicitly reports a non-`length` stop reason.
+- Hardened TTS replay behavior by cancelling any in-flight synthesis before a new `speak` request and by ignoring stale `TTSKit` playback callbacks after stop/restart without breaking the normal `.cancelled` terminal event contract.
+- Added focused regression coverage for the new Ollama empty-thinking response handling and revalidated focused TTS client behavior after the replay cancellation fix.
+
 ## 2026-03-24 19:40 – Default to Apple TTS during iOS bootstrap
 - Switched the TTS selection bootstrap to choose `Apple TTS` by default on iOS while keeping `TTSKit` as the default on macOS.
 - Updated focused bootstrap regression coverage so the TTS default-selection test now asserts the platform-specific provider.
