@@ -141,6 +141,7 @@ enum AppErrorCode: Equatable, Sendable {
         case invalidResponse = "invalid_response"
         case emptyModelList = "empty_model_list"
         case emptyAssistantContent = "empty_assistant_content"
+        case thinkingWithoutFinalAnswer = "thinking_without_final_answer"
         case operationFailed = "operation_failed"
         case credentialUnavailable = "credential_unavailable"
     }
@@ -478,6 +479,8 @@ extension AppErrorCode {
             return "Provider returned no models."
         case .provider(.emptyAssistantContent):
             return "Assistant returned no content."
+        case .provider(.thinkingWithoutFinalAnswer):
+            return "Model returned thinking without a final answer."
         case .provider(.operationFailed):
             return "Provider request failed."
         case .provider(.credentialUnavailable):
@@ -724,6 +727,8 @@ extension AppErrorCode {
                 return "Refresh the provider or check whether models are available."
             case .provider(.emptyAssistantContent):
                 return "Try again or increase the response token limit."
+            case .provider(.thinkingWithoutFinalAnswer):
+                return "Disable thinking for this model or choose another model, then try again."
             case .provider(.operationFailed):
                 return "Try again or review your provider settings."
             case .provider(.credentialUnavailable):

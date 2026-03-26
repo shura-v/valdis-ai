@@ -1022,11 +1022,9 @@ extension OllamaLlmCapability: SummarizingLlmCapability {
         }
         let content = decoded.message.content.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines)
         guard content.isEmpty == false else {
-            throw AppError(
-                code: .provider(.emptyAssistantContent),
-                details: AppErrorDetails([
-                    "provider_error": "empty_summary_content"
-                ])
+            throw emptyAssistantContentError(
+                response: decoded,
+                providerError: "empty_summary_content"
             )
         }
         logger.debug(
@@ -1060,7 +1058,9 @@ extension OllamaLlmCapability {
             ).metadata([
                 "tokenCount": MetadataValue.stringConvertible(response.evalCount ?? 0),
                 "outputImageCount": MetadataValue.stringConvertible(outputAttachmentIDs.count),
-                "toolCallCount": MetadataValue.stringConvertible(parsedToolCalls.count)
+                "toolCallCount": MetadataValue.stringConvertible(parsedToolCalls.count),
+                "doneReason": .string(response.doneReason ?? ""),
+                "hasThinking": .string(response.message.thinking.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "false" : "true")
             ])
         )
 
@@ -1078,15 +1078,29 @@ extension OllamaLlmCapability {
         }
 
         guard content.isEmpty == false || outputAttachmentIDs.isEmpty == false else {
+            let diagnostics = emptyContentDiagnostics(for: response.message.content)
+            logger.error(
+                "Ollama returned empty assistant content",
+                metadata: LogMetadataContext(
+                    snapshot: snapshot,
+                    conversationID: request.conversationID,
+                    responseID: request.responseID
+                ).metadata([
+                    "doneReason": .string(response.doneReason ?? ""),
+                    "rawContentLength": MetadataValue.stringConvertible(diagnostics.rawLength),
+                    "trimmedContentLength": MetadataValue.stringConvertible(diagnostics.trimmedLength),
+                    "containsAlphanumerics": .string(diagnostics.containsAlphanumerics ? "true" : "false"),
+                    "scalarPreview": .string(diagnostics.scalarPreview),
+                    "escapedPreview": .string(diagnostics.escapedPreview)
+                ])
+            )
+            let failurePayload = emptyAssistantContentPayload(
+                response: response,
+                providerError: "empty_response_content",
+                extraDetails: errorDetails
+            )
             return AsyncStream { continuation in
-                continuation.yield(
-                    .failed(
-                        RealtimeErrorPayload(
-                            message: "Assistant returned empty content. Try increasing Max Response Tokens in Settings.",
-                            details: errorDetails
-                        )
-                    )
-                )
+                continuation.yield(.failed(failurePayload))
                 continuation.finish()
             }
         }
@@ -1137,9 +1151,104 @@ extension OllamaLlmCapability {
         }
         return AppError.from(error)
     }
+
+    func emptyAssistantContentError(
+        response: OllamaChatResponse,
+        providerError: String
+    ) -> AppError {
+        let thinking = response.message.thinking.trimmingCharacters(in: .whitespacesAndNewlines)
+        let doneReason = response.doneReason?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let code: AppErrorCode = thinking.isEmpty == false
+            && doneReason?.isEmpty == false
+            && doneReason?.caseInsensitiveCompare("length") != .orderedSame
+            ? .provider(.thinkingWithoutFinalAnswer)
+            : .provider(.emptyAssistantContent)
+
+        var details: [String: String] = [
+            "provider_error": providerError
+        ]
+        if let doneReason, doneReason.isEmpty == false {
+            details["provider_done_reason"] = doneReason
+        }
+        if thinking.isEmpty == false {
+            details["provider_has_thinking"] = "true"
+        }
+
+        return AppError(
+            code: code,
+            details: AppErrorDetails(details)
+        )
+    }
+
+    func emptyAssistantContentPayload(
+        response: OllamaChatResponse,
+        providerError: String,
+        extraDetails: [String: String]
+    ) -> RealtimeErrorPayload {
+        let appError = emptyAssistantContentError(
+            response: response,
+            providerError: providerError
+        )
+        guard appError.code == .provider(.emptyAssistantContent) else {
+            return appError.realtimePayload(extraDetails: extraDetails)
+        }
+
+        var details = extraDetails
+        details["app_error_code"] = appError.code.stableCode
+        if let appErrorDetails = appError.details {
+            for entry in appErrorDetails.entries {
+                details[entry.key] = entry.value
+            }
+        }
+        return RealtimeErrorPayload(
+            message: "Assistant returned empty content. Try increasing Max Response Tokens in Settings.",
+            details: details
+        )
+    }
 }
 
 private extension OllamaLlmCapability {
+    struct EmptyContentDiagnostics: Sendable {
+        let rawLength: Int
+        let trimmedLength: Int
+        let containsAlphanumerics: Bool
+        let scalarPreview: String
+        let escapedPreview: String
+    }
+
+    func emptyContentDiagnostics(for content: String) -> EmptyContentDiagnostics {
+        let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
+        let scalars = Array(content.unicodeScalars.prefix(12))
+        let scalarPreview = scalars.isEmpty
+            ? "<empty>"
+            : scalars
+                .map { String(format: "U+%04X", $0.value) }
+                .joined(separator: ",")
+        let escapedPreview = content.prefix(24).unicodeScalars.map { scalar in
+            switch scalar {
+            case "\n":
+                return "\\n"
+            case "\r":
+                return "\\r"
+            case "\t":
+                return "\\t"
+            default:
+                if CharacterSet.controlCharacters.contains(scalar) {
+                    return String(format: "\\u{%04X}", scalar.value)
+                }
+                return String(scalar)
+            }
+        }.joined()
+
+        return EmptyContentDiagnostics(
+            rawLength: content.count,
+            trimmedLength: trimmed.count,
+            containsAlphanumerics: content.unicodeScalars.contains { CharacterSet.alphanumerics.contains($0) },
+            scalarPreview: scalarPreview,
+            escapedPreview: escapedPreview.isEmpty ? "<empty>" : escapedPreview
+        )
+    }
+
     func textualToolCall(
         from content: String,
         enabledTools: [ToolDefinitionDTO]

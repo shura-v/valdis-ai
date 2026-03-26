@@ -11,6 +11,23 @@ import TTSKit
 
 
 actor TtsKitPlaybackController {
+    final class PlaybackRunState: @unchecked Sendable {
+        private let lock = NSLock()
+        private var active = true
+
+        func deactivate() {
+            lock.lock()
+            active = false
+            lock.unlock()
+        }
+
+        func isActive() -> Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            return active
+        }
+    }
+
     nonisolated static let amplitudeMultiplier: Double = 1
     private let playbackStrategy: PlaybackStrategy
     private let logger = Logger(label: "Capabilities.TtsKitPlaybackController")
@@ -22,6 +39,7 @@ actor TtsKitPlaybackController {
     private var loadingWaiterCount = 0
     private var activeSynthesisID: UUID?
     private var activeTask: Task<Void, Never>?
+    private var activeRunState: PlaybackRunState?
 
     init(
         playbackStrategy: PlaybackStrategy
@@ -42,11 +60,14 @@ actor TtsKitPlaybackController {
     ) async throws {
         await stopActivePlaybackIfNeeded()
         activeSynthesisID = id
+        let runState = PlaybackRunState()
+        activeRunState = runState
         let tts: TTSKit
         do {
             tts = try await loadTtsIfNeeded(modelID: modelID, modelFolder: modelFolder)
         } catch {
             activeSynthesisID = nil
+            activeRunState = nil
             throw error
         }
 
@@ -63,12 +84,11 @@ actor TtsKitPlaybackController {
                     options: GenerationOptions(),
                     playbackStrategy: playbackStrategy,
                     callback: { progress in
-                        if Task.isCancelled {
-                            return false
-                        }
-                        return true
+                        _ = progress
+                        return Task.isCancelled == false
                     },
                     playbackCallback: { samples in
+                        guard runState.isActive() else { return }
                         onAmplitude(Self.normalizedAmplitude(for: samples))
                     }
                 )
@@ -207,6 +227,8 @@ extension TtsKitPlaybackController {
     func stopActivePlaybackIfNeeded() async {
         guard let activeTask else { return }
         self.activeTask = nil
+        activeRunState?.deactivate()
+        activeRunState = nil
 
         activeTask.cancel()
         if let tts {
@@ -224,6 +246,7 @@ extension TtsKitPlaybackController {
         guard activeSynthesisID == id else { return }
         activeSynthesisID = nil
         activeTask = nil
+        activeRunState = nil
         onAmplitude(0)
         onEvent(TtsPlaybackStreamEvent(synthesisID: id, event: event))
     }
@@ -244,6 +267,7 @@ extension TtsKitPlaybackController {
         )
         activeSynthesisID = nil
         activeTask = nil
+        activeRunState = nil
         onAmplitude(0)
         onFailure(error)
     }
