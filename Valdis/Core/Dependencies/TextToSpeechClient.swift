@@ -161,6 +161,10 @@ private actor TextToSpeechRuntime {
         let preparedSelection = try requirePreparedSelection()
         _ = try await requireConnectedSession(expectedProviderID: preparedSelection.providerID)
 
+        if let activeSynthesisID {
+            isPaused = false
+            await cancel(synthesisID: activeSynthesisID)
+        }
         let synthesisID = UUID()
         activeSynthesisID = synthesisID
 
