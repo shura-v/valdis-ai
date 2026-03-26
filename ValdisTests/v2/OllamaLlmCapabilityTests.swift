@@ -97,6 +97,22 @@ final class OllamaLlmCapabilityTests: XCTestCase {
         ])
     }
 
+    func testOllamaChatResponseDecodesThinkingAndDoneReason() throws {
+        let response = try JSONDecoder().decode(OllamaChatResponse.self, from: Data("""
+        {
+          "message": {
+            "content": "",
+            "thinking": "Let me think"
+          },
+          "done_reason": "stop",
+          "eval_count": 2
+        }
+        """.utf8))
+
+        XCTAssertEqual(response.message.thinking, "Let me think")
+        XCTAssertEqual(response.doneReason, "stop")
+    }
+
     func testToolCallsParsesExactJsonToolCallFromMessageContentForEnabledTool() async throws {
         let capability = OllamaLlmCapability(
             snapshot: ProviderSnapshot(
@@ -660,7 +676,105 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             payload.error.message,
             "Assistant returned empty content. Try increasing Max Response Tokens in Settings."
         )
-        XCTAssertNil(payload.error.details["app_error_code"])
+        XCTAssertEqual(
+            payload.error.details["app_error_code"],
+            AppErrorCode.provider(.emptyAssistantContent).stableCode
+        )
+    }
+
+    func testCreateResponseFailsWhenModelReturnsThinkingWithoutFinalAnswer() async throws {
+        let snapshot = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .ollama,
+            label: "Test Ollama",
+            baseURL: "http://localhost"
+        )
+        let responsePayload = """
+        {"message":{"content":"","thinking":"I should answer briefly."},"done_reason":"stop","eval_count":1000}
+        """.data(using: .utf8)!
+        let conversationID = UUID()
+        let messageID = UUID()
+
+        let envelope = PromptEnvelope(
+            mode: .text,
+            language: .appPreferred,
+            systemPrompts: [
+                PromptChunk(role: .system, content: "GLOBAL_PROMPT")
+            ],
+            history: [
+                PromptChunk(role: .user, content: "Hi")
+            ],
+            numKeepTokens: 128
+        )
+        let capability = OllamaLlmCapability(
+            snapshot: snapshot,
+            networkClient: .init(
+                data: { request in
+                    XCTAssertEqual(request.url?.path, "/api/chat")
+                    let response = HTTPURLResponse(
+                        url: request.url!,
+                        statusCode: 200,
+                        httpVersion: nil,
+                        headerFields: nil
+                    )!
+                    return (responsePayload, response)
+                },
+                stream: { _ in
+                    XCTFail("Stream should not be requested for chat completions")
+                    let response = HTTPURLResponse(
+                        url: URL(string: "http://localhost")!,
+                        statusCode: 500,
+                        httpVersion: nil,
+                        headerFields: nil
+                    )!
+                    let stream = AsyncThrowingStream<Data, Error> { continuation in
+                        continuation.finish()
+                    }
+                    return (stream, response)
+                }
+            )
+        )
+
+        let request = LlmInferenceRequest(
+            conversationID: conversationID,
+            responseID: UUID(),
+            requestID: UUID(),
+            replyToMessageID: messageID,
+            modelID: "llama",
+            history: [
+                MessageSnapshot(
+                    id: messageID,
+                    conversationId: conversationID,
+                    seq: 0,
+                    isDeleted: false,
+                    role: .user,
+                    text: "Hi",
+                    createdAt: Date(),
+                    updatedAt: Date()
+                )
+            ],
+            promptEnvelope: envelope
+        )
+
+        let events = try await capability.createResponseEvents(request)
+        let collected = await LlmResponseResult.collect(from: events)
+        let result = try XCTUnwrap(collected)
+        guard case let .failed(payload) = result else {
+            XCTFail("Expected failed result, got \(result)")
+            return
+        }
+
+        XCTAssertEqual(
+            payload.error.message,
+            "Model returned thinking without a final answer. Disable thinking for this model or choose another model, then try again."
+        )
+        XCTAssertEqual(
+            payload.error.details["app_error_code"],
+            AppErrorCode.provider(.thinkingWithoutFinalAnswer).stableCode
+        )
+        XCTAssertEqual(payload.error.details["provider_done_reason"], "stop")
+        XCTAssertEqual(payload.error.details["provider_has_thinking"], "true")
     }
 
     func testCreateResponsePersistsOutputImagesAndPropagatesAttachmentIDs() async throws {
