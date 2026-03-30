@@ -130,12 +130,7 @@ struct ChatMessageRowView: View {
             MarkdownText(message.text)
                 .padding(.vertical, 10)
                 .padding(.horizontal, 16)
-                .background(
-                    GeometryReader { proxy in
-                        Color.clear
-                            .preference(key: UserMessageSizePreferenceKey.self, value: proxy.size)
-                    }
-                )
+                .background(heightCalculator)
                 .modifier(
                     UserHeightLimitModifier(isLimited: isUserHeightLimited, maxHeight: userMessageMaxHeight)
                 )
@@ -183,6 +178,13 @@ struct ChatMessageRowView: View {
             let next = nextValue()
             value.width = max(value.width, next.width)
             value.height = max(value.height, next.height)
+        }
+    }
+    
+    private var heightCalculator: some View {
+        GeometryReader { proxy in
+            Color.clear
+                .preference(key: UserMessageSizePreferenceKey.self, value: proxy.size)
         }
     }
 
