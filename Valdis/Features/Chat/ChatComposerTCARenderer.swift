@@ -65,17 +65,10 @@ struct ChatComposerTCARenderer: View {
     let conversationId: UUID?
     let onStopInference: () -> Void
     let onToggleMute: () -> Void
-    let onToggleAudio: () -> Void
     @EnvironmentObject private var capabilityStore: StoreOf<CapabilityStore>
 
     @Query private var conversation: [Conversation]
     @Query private var attachments: [Attachment]
-    @State private var speechStatusValue: ChatSpeechFeature.State.Status
-    @State private var isSpeechPausedValue: Bool
-    @State private var isSpeechPauseSupportedValue: Bool
-    @State private var audioIsRecordingValue: Bool
-    @State private var audioIsStartingValue: Bool
-    @State private var audioIsStoppingValue: Bool
     @State private var selectedPhotoItems: [PhotosPickerItem]
     @State private var selectedLlmModelID: String?
 
@@ -88,8 +81,7 @@ struct ChatComposerTCARenderer: View {
         speechStore: StoreOf<ChatSpeechFeature>,
         conversationId: UUID?,
         onStopInference: @escaping () -> Void,
-        onToggleMute: @escaping () -> Void,
-        onToggleAudio: @escaping () -> Void
+        onToggleMute: @escaping () -> Void
     ) {
         self.conversationStore = conversationStore
         self.draftStore = draftStore
@@ -100,13 +92,6 @@ struct ChatComposerTCARenderer: View {
         self.conversationId = conversationId
         self.onStopInference = onStopInference
         self.onToggleMute = onToggleMute
-        self.onToggleAudio = onToggleAudio
-        self._speechStatusValue = State(initialValue: speechStore.withState(\.status))
-        self._isSpeechPausedValue = State(initialValue: speechStore.withState(\.isPlaybackPaused))
-        self._isSpeechPauseSupportedValue = State(initialValue: speechStore.withState(\.isPauseSupported))
-        self._audioIsRecordingValue = State(initialValue: audioStore.withState(\.isRecording))
-        self._audioIsStartingValue = State(initialValue: audioStore.withState(\.isStarting))
-        self._audioIsStoppingValue = State(initialValue: audioStore.withState(\.isStopping))
         self._selectedPhotoItems = State(initialValue: [])
         self._selectedLlmModelID = State(initialValue: nil)
 
@@ -126,19 +111,19 @@ struct ChatComposerTCARenderer: View {
             text: draftBinding,
             interaction: $surface,
             isStopInferenceEnabled: isStopEnabled,
-            isPauseEnabled: speechStatusValue == .speaking && isSpeechPauseSupportedValue,
+            isPauseEnabled: speechStore.status == .speaking && speechStore.isPauseSupported,
             isEditing: isEditing,
             onSend: sendMessage,
             onStopInference: stopInference,
             onToggleMute: toggleMute,
             onCancel: cancelEdit,
-            isAudioRecording: audioIsRecordingValue,
-            isAudioStarting: audioIsStartingValue,
-            isAudioStopping: audioIsStoppingValue,
+            isAudioRecording: audioStore.isRecording,
+            isAudioStarting: audioStore.isStarting,
+            isAudioStopping: audioStore.isStopping,
             onStartAudio: startAudioRecording,
             onStopAudio: stopAudioRecording,
-            speechStatus: speechStatusValue,
-            isSpeechPaused: isSpeechPausedValue,
+            speechStatus: speechStore.status,
+            isSpeechPaused: speechStore.isPlaybackPaused,
             attachmentPreviewItems: composerAttachmentPreviewItems,
             remainingAttachmentSlots: remainingAttachmentSlots,
             isAttachmentIntakeInFlight: isAttachmentIntakeInFlight,
@@ -191,40 +176,8 @@ struct ChatComposerTCARenderer: View {
             loadSelectedPhotoItems(items)
         }
         .onAppear {
-            let entry = capabilityStore.withState { state in
-                state.entry(for: .llm)
-            }
+            let entry = capabilityStore.state.entry(for: .llm)
             selectedLlmModelID = entry.selection?.resourceID
-        }
-        .onReceive(speechStore.publisher.status.removeDuplicates()) { status in
-            withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
-                speechStatusValue = status
-            }
-        }
-        .onReceive(speechStore.publisher.isPlaybackPaused.removeDuplicates()) { paused in
-            withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
-                isSpeechPausedValue = paused
-            }
-        }
-        .onReceive(speechStore.publisher.isPauseSupported.removeDuplicates()) { isSupported in
-            withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
-                isSpeechPauseSupportedValue = isSupported
-            }
-        }
-        .onReceive(audioStore.publisher.isRecording.removeDuplicates()) { isRecording in
-            withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
-                audioIsRecordingValue = isRecording
-            }
-        }
-        .onReceive(audioStore.publisher.isStarting.removeDuplicates()) { isStarting in
-            withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
-                audioIsStartingValue = isStarting
-            }
-        }
-        .onReceive(audioStore.publisher.isStopping.removeDuplicates()) { isStopping in
-            withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
-                audioIsStoppingValue = isStopping
-            }
         }
         .onReceive(
             capabilityStore.publisher
@@ -238,7 +191,7 @@ struct ChatComposerTCARenderer: View {
     private var draftBinding: Binding<String> {
         Binding(
             get: {
-                draftStore.withState(\.currentDraft)
+                draftStore.currentDraft
             },
             set: {
                 draftStore.send(.updateDraft($0))
@@ -247,7 +200,7 @@ struct ChatComposerTCARenderer: View {
     }
 
     private var composerAttachmentPreviewItems: [AttachmentPreviewItem] {
-        let attachmentIDs = draftStore.withState(\.currentComposerDraft).attachments.map(\.id)
+        let attachmentIDs = draftStore.currentComposerDraft.attachments.map(\.id)
         guard attachmentIDs.isEmpty == false,
               let rootURL = AttachmentFileCleanup.attachmentsRootURL(createIfMissing: false)
         else {
@@ -261,7 +214,7 @@ struct ChatComposerTCARenderer: View {
     }
 
     private var remainingAttachmentSlots: Int {
-        let count = draftStore.withState(\.currentComposerDraft).attachments.count
+        let count = draftStore.currentComposerDraft.attachments.count
         return max(0, ComposerDraft.maxAttachmentCount - count)
     }
 
@@ -300,11 +253,11 @@ struct ChatComposerTCARenderer: View {
     private func sendMessage() {
         guard isAttachmentIntakeInFlight == false else { return }
         let message = draftBinding.wrappedValue
-        let isEditing = conversationStore.withState(\.isEditing)
+        let isEditing = conversationStore.isEditing
         if isEditing {
             let normalized = message.trimmingCharacters(in: .whitespacesAndNewlines)
             guard normalized.isEmpty == false else { return }
-            let attachmentIDs = draftStore.withState(\.currentComposerDraft).attachments.map(\.id)
+            let attachmentIDs = draftStore.currentComposerDraft.attachments.map(\.id)
             conversationStore.send(.submitEdit(text: message, attachmentIDs: attachmentIDs))
             return
         }
@@ -328,11 +281,11 @@ struct ChatComposerTCARenderer: View {
     }
 
     private func startAudioRecording() {
-        onToggleAudio()
+        audioStore.send(.recordButtonTapped)
     }
 
     private func stopAudioRecording() {
-        onToggleAudio()
+        audioStore.send(.stopTapped)
     }
 
     private func removeAttachment(_ attachmentID: UUID) {
@@ -673,7 +626,7 @@ struct ChatComposerTCARenderer: View {
     private var cameraPickerPresentedBinding: Binding<Bool> {
         Binding(
             get: {
-                attachmentIntakeStore.withState(\.isCameraPickerPresented)
+                attachmentIntakeStore.isCameraPickerPresented
             },
             set: { isPresented in
                 attachmentIntakeStore.send(.setCameraPickerPresented(isPresented))
@@ -684,7 +637,7 @@ struct ChatComposerTCARenderer: View {
     private var galleryPickerPresentedBinding: Binding<Bool> {
         Binding(
             get: {
-                attachmentIntakeStore.withState(\.isGalleryPickerPresented)
+                attachmentIntakeStore.isGalleryPickerPresented
             },
             set: { isPresented in
                 attachmentIntakeStore.send(.setGalleryPickerPresented(isPresented))
@@ -695,7 +648,7 @@ struct ChatComposerTCARenderer: View {
     private var fileImporterPresentedBinding: Binding<Bool> {
         Binding(
             get: {
-                attachmentIntakeStore.withState(\.isFileImporterPresented)
+                attachmentIntakeStore.isFileImporterPresented
             },
             set: { isPresented in
                 attachmentIntakeStore.send(.setFileImporterPresented(isPresented))
@@ -712,23 +665,23 @@ struct ChatComposerTCARenderer: View {
     }
 
     private var isStopEnabled: Bool {
-        isInferenceRunning || speechStatusValue == .speaking
+        isInferenceRunning || speechStore.status == .speaking
     }
 
     private var isEditing: Bool {
-        conversationStore.withState(\.isEditing)
+        conversationStore.isEditing
     }
 
     private var isAttachmentIntakeInFlight: Bool {
-        attachmentIntakeStore.withState(\.isAttachmentIntakeInFlight)
+        attachmentIntakeStore.isAttachmentIntakeInFlight
     }
 
     private var isDraftMutationLocked: Bool {
-        conversationStore.withState(\.isDraftMutationLocked)
+        conversationStore.isDraftMutationLocked
     }
 
     private var isSpeechPausedState: Bool {
-        isSpeechPausedValue
+        speechStore.isPlaybackPaused
     }
 
     @MainActor
@@ -745,9 +698,7 @@ struct ChatComposerTCARenderer: View {
 
     @MainActor
     private var selectedModelImageSupportState: LlmModalitySupportState {
-        let inventory = conversationStore.withState { state in
-            state.sessionState?.inventory ?? []
-        }
+        let inventory = conversationStore.state.sessionState?.inventory ?? []
         return Self.resolveImageSupportState(
             selectedModelID: selectedLlmModelID,
             inventory: inventory

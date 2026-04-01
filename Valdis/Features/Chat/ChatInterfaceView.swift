@@ -30,31 +30,31 @@ struct ChatInterfaceView: View {
         let conversationStore = store.scope(state: \.conversation, action: \.conversation)
         let draftStore = store.scope(state: \.draftSession, action: \.draftSession)
         let attachmentIntakeStore = store.scope(state: \.attachmentIntake, action: \.attachmentIntake)
-        let activeConversationId = conversationStore.withState(\.activeConversationId)
+        let activeConversationId = conversationStore.activeConversationId
         /// TTS playback state/actions.
         let speechStore = store.scope(state: \.speech, action: \.speech)
         let audioStore = self.audioStore
 
         return VStack(spacing: 12) {
             if let conversationId = activeConversationId {
-                let errorMessage = conversationStore.withState(\.presentedError)
-                let isAwaitingResponse = conversationStore.withState { state in
+                let errorMessage = conversationStore.presentedError
+                let isAwaitingResponse = {
+                    let state = conversationStore.state
                     guard state.activeConversationId == conversationId else { return false }
                     return state.isSending
-                }
-                let historyPhase = conversationStore.withState(\.historyPhase)
-                let isSessionConnected = conversationStore.withState(\.isSessionConnected)
-                let activeToolDisplayNames = conversationStore.withState(\.activeToolDisplayNames)
-                let allowRetryAction = conversationStore.withState { state -> Bool in
+                }()
+                let historyPhase = conversationStore.historyPhase
+                let isSessionConnected = conversationStore.isSessionConnected
+                let activeToolDisplayNames = conversationStore.activeToolDisplayNames
+                let allowRetryAction = { () -> Bool in
+                    let state = conversationStore.state
                     guard state.activeConversationId != nil else { return false }
                     guard state.historyPhase == .idle else { return false }
                     guard state.isFlushInFlight == false else { return false }
                     return state.provider != nil
-                }
-                let editingMessageId = conversationStore.withState(\.editingMessageId)
-                let isEditEnabled = conversationStore.withState { state in
-                    state.editSubmissionPhase == .idle
-                }
+                }()
+                let editingMessageId = conversationStore.editingMessageId
+                let isEditEnabled = conversationStore.editSubmissionPhase == .idle
                 let speechStore = store.scope(state: \.speech, action: \.speech)
                 GeometryReader { geometry in
                     ChatConversationTCARenderer(
@@ -74,7 +74,7 @@ struct ChatInterfaceView: View {
                             conversationStore.send(
                                 .beginEdit(
                                     messageId: message.id,
-                                    draftBackup: draftStore.withState(\.currentDraft),
+                                    draftBackup: draftStore.currentDraft,
                                     draft: message.text,
                                     attachmentIDs: message.attachmentIDs
                                 )
@@ -85,14 +85,14 @@ struct ChatInterfaceView: View {
                     )
                 }
             } else {
-                let speechState = speechStore.withState { ($0.status, $0.errorMessage) }
+                let speechState = (speechStore.status, speechStore.errorMessage)
                 let isAssistantSpeaking = speechState.0 == .speaking
-                let audioError = audioStore.withState(\.error)
+                let audioError = audioStore.error
                 let speechError = speechState.1
-                let audioStatusMessage = audioStore.withState(\.microphoneStatusMessage)
-                let isAudioStarting = audioStore.withState(\.isStarting)
-                let isAudioStopping = audioStore.withState(\.isStopping)
-                let isAudioRecording = audioStore.withState(\.isRecording)
+                let audioStatusMessage = audioStore.microphoneStatusMessage
+                let isAudioStarting = audioStore.isStarting
+                let isAudioStopping = audioStore.isStopping
+                let isAudioRecording = audioStore.isRecording
                 GeometryReader { geometry in
                     ChatConversationView(
                         conversationId: IdGenerator.null,
@@ -142,8 +142,7 @@ struct ChatInterfaceView: View {
                 speechStore: speechStore,
                 conversationId: activeConversationId,
                 onStopInference: { store.send(.stopInferenceTapped) },
-                onToggleMute: { store.send(.togglePauseTapped) },
-                onToggleAudio: { store.send(.micToggleTapped) }
+                onToggleMute: { store.send(.togglePauseTapped) }
             )
             #if os(iOS)
                 .ignoresSafeArea(edges: .bottom)
@@ -153,7 +152,7 @@ struct ChatInterfaceView: View {
     }
 
     private var avatarSurfaceView: some View {
-        let conversationId = store.withState { $0.conversation.activeConversationId }
+        let conversationId = store.conversation.activeConversationId
         let speechStore = store.scope(state: \.speech, action: \.speech)
         return ChatAvatarSurfaceRenderer(
             audioStore: audioStore,
@@ -161,8 +160,7 @@ struct ChatInterfaceView: View {
             surface: $surface,
             conversationId: conversationId,
             onStopInference: { store.send(.stopInferenceTapped) },
-            onToggleMute: { store.send(.togglePauseTapped) },
-            onToggleRecording: { store.send(.micToggleTapped) }
+            onToggleMute: { store.send(.togglePauseTapped) }
         )
     }
 }

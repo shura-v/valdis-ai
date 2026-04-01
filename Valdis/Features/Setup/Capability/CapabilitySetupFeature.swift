@@ -127,7 +127,7 @@ struct CapabilitySetupFeature {
                 guard state.capability == .llm else { return .none }
                 let hydrateLanguage: Effect<Action> = .run { [appSettings] send in
                     let code = await MainActor.run {
-                        appSettings().withState { $0.languageCode }
+                        appSettings().languageCode
                     }
                     await send(.setLanguageFromSettings(code))
                 }
@@ -451,32 +451,27 @@ struct ModeReducer {
     }
 
     var body: some ReducerOf<Self> {
-        Scope(state: \.ollama, action: \.ollama) {
-            OllamaSetupFeature()
-        }
-
-        Scope(state: \.openAICompatible, action: \.openAICompatible) {
-            OpenAICompatibleSetupFeature()
-        }
-
-        Scope(state: \.anthropic, action: \.anthropic) {
-            AnthropicSetupFeature()
-        }
-
-        Scope(state: \.serverBacked, action: \.serverBacked) {
-            ServerBackedSetupFeature()
-        }
-
-        Scope(state: \.apple, action: \.apple) {
-            AppleProviderSetupFeature()
-        }
-
-        Scope(state: \.whisper, action: \.whisper) {
-            WhisperProviderSetupFeature()
-        }
-
-        Scope(state: \.ttsKit, action: \.ttsKit) {
-            TtsKitProviderSetupFeature()
-        }
+        EmptyReducer()
+            .ifCaseLet(\.ollama, action: \.ollama) {
+                OllamaSetupFeature()
+            }
+            .ifCaseLet(\.openAICompatible, action: \.openAICompatible) {
+                OpenAICompatibleSetupFeature()
+            }
+            .ifCaseLet(\.anthropic, action: \.anthropic) {
+                AnthropicSetupFeature()
+            }
+            .ifCaseLet(\.serverBacked, action: \.serverBacked) {
+                ServerBackedSetupFeature()
+            }
+            .ifCaseLet(\.apple, action: \.apple) {
+                AppleProviderSetupFeature()
+            }
+            .ifCaseLet(\.whisper, action: \.whisper) {
+                WhisperProviderSetupFeature()
+            }
+            .ifCaseLet(\.ttsKit, action: \.ttsKit) {
+                TtsKitProviderSetupFeature()
+            }
     }
 }

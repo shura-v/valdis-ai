@@ -56,7 +56,7 @@ struct AboutView: View {
                 Toggle(
                     "Debug logging",
                     isOn: Binding(
-                        get: { appSettingsStore.withState(\.isDebugLoggingEnabled) },
+                        get: { appSettingsStore.isDebugLoggingEnabled },
                         set: { newValue in
                             appSettingsStore.send(.setDebugLoggingEnabled(newValue))
                         }

@@ -180,8 +180,9 @@ struct LLMSelectionFeature {
         case inventoryRefresh(UUID)
     }
 
-    func reduce(into state: inout State, action: Action) -> Effect<Action> {
-        switch action {
+    var body: some ReducerOf<Self> {
+        Reduce { state, action in
+            switch action {
         case .task:
             return .none
 
@@ -513,6 +514,7 @@ struct LLMSelectionFeature {
                 state.missingPreviouslySelectedModel = nil
                 state.errorMessage = nil
                 return .send(.validateSelection)
+            }
             }
         }
     }

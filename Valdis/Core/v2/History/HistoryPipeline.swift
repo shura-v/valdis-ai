@@ -175,7 +175,7 @@ private actor HistoryPipelineActor {
 
     private func shouldProcessSyncs() async -> Bool {
         await MainActor.run {
-            appSettings().withState(\.isLocalRealtimeServerEnabled) == false
+            appSettings().isLocalRealtimeServerEnabled == false
         }
     }
 

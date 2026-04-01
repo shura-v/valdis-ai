@@ -9,7 +9,7 @@ extension ChatConversationFeature {
             return .unknown
         }
         let selectedVoiceID = await MainActor.run {
-            capabilityStore().withState { $0.selection(for: .tts)?.resourceID.nonEmpty }
+            capabilityStore().state.selection(for: .tts)?.resourceID.nonEmpty
         }
         return CapabilityInventoryItem.voiceGender(
             forVoiceID: selectedVoiceID,

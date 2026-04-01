@@ -141,12 +141,11 @@ extension ChatConversationFeature {
                 let selectionContext = await chatSelection.llmContext()
                 let orchestrator = PromptOrchestrator(promptTemplates: promptTemplates)
                 let appSettingsSnapshot = await MainActor.run {
-                    appSettings().withState { state in
-                        (
-                            globalSystemPrompt: state.globalSystemPrompt,
-                            useServerInferenceSettings: state.useMacInferenceSettingsForServerBacked
-                        )
-                    }
+                    let settingsStore = appSettings()
+                    return (
+                        globalSystemPrompt: settingsStore.globalSystemPrompt,
+                        useServerInferenceSettings: settingsStore.useMacInferenceSettingsForServerBacked
+                    )
                 }
                 let usesHostPrompt =
                     selectionContext.provider?.conversationAuthority.isServerBacked == true
@@ -225,12 +224,11 @@ extension ChatConversationFeature {
                 let selectionContext = await chatSelection.llmContext()
                 let orchestrator = PromptOrchestrator(promptTemplates: promptTemplates)
                 let appSettingsSnapshot = await MainActor.run {
-                    appSettings().withState { state in
-                        (
-                            globalSystemPrompt: state.globalSystemPrompt,
-                            useServerInferenceSettings: state.useMacInferenceSettingsForServerBacked
-                        )
-                    }
+                    let settingsStore = appSettings()
+                    return (
+                        globalSystemPrompt: settingsStore.globalSystemPrompt,
+                        useServerInferenceSettings: settingsStore.useMacInferenceSettingsForServerBacked
+                    )
                 }
                 let usesHostPrompt =
                     selectionContext.provider?.conversationAuthority.isServerBacked == true
@@ -338,7 +336,7 @@ extension ChatConversationFeature {
 
                     let selection = selectionContext.selection
                     let globalSystemPrompt = await MainActor.run {
-                        appSettings().withState(\.globalSystemPrompt)
+                        appSettings().globalSystemPrompt
                     }
                     let authority = provider.conversationAuthority
                     let voiceGenderHint = await resolveVoiceGenderHint(
@@ -536,7 +534,7 @@ extension ChatConversationFeature {
                     capabilitySessions: capabilitySessions
                 )
                 let globalSystemPrompt = await MainActor.run {
-                    appSettings().withState(\.globalSystemPrompt)
+                    appSettings().globalSystemPrompt
                 }
                 if isServerBacked {
                     do {
@@ -563,7 +561,7 @@ extension ChatConversationFeature {
                             return
                         }
                         let languageCode = await MainActor.run {
-                            appSettings().withState { $0.languageCode }
+                            appSettings().languageCode
                         }
                         let responseEnvelope = ConversationResponseEnvelope(
                             response_id: uuid.next(),

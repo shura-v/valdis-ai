@@ -11,16 +11,16 @@ struct ToolsSetupView: View {
     }
 
     @EnvironmentObject private var capabilityStore: StoreOf<CapabilityStore>
-    @ObservedObject private var appSettingsStore: StoreOf<AppSettingsFeature>
-    @ObservedObject private var store: StoreOf<ToolsSettingsFeature>
+    private let appSettingsStore: StoreOf<AppSettingsFeature>
+    private let store: StoreOf<ToolsSettingsFeature>
     @Dependency(\.systemSettingsClient) private var systemSettingsClient
 
     init(
         appSettingsStore: StoreOf<AppSettingsFeature>,
         store: StoreOf<ToolsSettingsFeature>
     ) {
-        self._appSettingsStore = ObservedObject(wrappedValue: appSettingsStore)
-        self._store = ObservedObject(wrappedValue: store)
+        self.appSettingsStore = appSettingsStore
+        self.store = store
     }
 
     var body: some View {
@@ -156,9 +156,7 @@ struct ToolsSetupView: View {
     }
 
     private var isServerToolsToggleEnabled: Bool {
-        capabilityStore.withState { state in
-            state.entry(for: .llm).provider?.kind == .serverBacked
-        }
+        capabilityStore.state.entry(for: .llm).provider?.kind == .serverBacked
     }
 
     private var usesServerToolsInCurrentContext: Bool {
@@ -166,14 +164,12 @@ struct ToolsSetupView: View {
     }
 
     private var appSettingsSnapshot: ToolsSettingsFeature.AppSettingsSnapshot {
-        appSettingsStore.withState {
-            ToolsSettingsFeature.AppSettingsSnapshot(
-                useTools: $0.useTools,
-                enabledLocalTools: $0.enabledLocalTools,
-                useServerTools: $0.useServerTools,
-                mcpServersJSON: $0.mcpServersJSON
-            )
-        }
+        ToolsSettingsFeature.AppSettingsSnapshot(
+            useTools: appSettingsStore.useTools,
+            enabledLocalTools: appSettingsStore.enabledLocalTools,
+            useServerTools: appSettingsStore.useServerTools,
+            mcpServersJSON: appSettingsStore.mcpServersJSON
+        )
     }
 
     private var localTools: [LocalTool] {
