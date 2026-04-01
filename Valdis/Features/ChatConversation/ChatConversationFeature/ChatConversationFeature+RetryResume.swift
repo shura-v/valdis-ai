@@ -65,7 +65,7 @@ extension ChatConversationFeature {
                 let requestID = uuid.next()
                 let responseID = uuid.next()
                 let globalSystemPrompt = await MainActor.run {
-                    appSettings().withState(\.globalSystemPrompt)
+                    appSettings().globalSystemPrompt
                 }
 
                 let request = LocalMessageRequest(
@@ -170,7 +170,7 @@ extension ChatConversationFeature {
                     selection: selection,
                     useMacInferenceSettings: useMacInferenceSettings,
                     globalSystemPrompt: await MainActor.run {
-                        appSettings().withState(\.globalSystemPrompt)
+                        appSettings().globalSystemPrompt
                     }
                 )
                 if useMacInferenceSettings == false, overrides.model == nil {
@@ -189,7 +189,7 @@ extension ChatConversationFeature {
                 let responseID = uuid.next()
 
                 let languageCode = await MainActor.run {
-                    appSettings().withState { $0.languageCode }
+                    appSettings().languageCode
                 }
                 let resumeRequest = ServerBackedResponseResumeRequest(
                     provider: provider,

@@ -48,13 +48,13 @@ extension ChatSettingsClient {
     static func live(store: StoreOf<AppSettingsFeature>) -> Self {
         Self(
             activeConversationId: {
-                store.withState(\.activeConversationId)
+                store.activeConversationId
             },
             setActiveConversationId: { id in
                 store.send(.setActiveConversationId(id))
             },
             isAvatarSurfaceActive: {
-                store.withState(\.isAvatarSurfaceActive)
+                store.isAvatarSurfaceActive
             },
             setAvatarActive: { enabled in
                 store.send(.setAvatarActive(enabled))

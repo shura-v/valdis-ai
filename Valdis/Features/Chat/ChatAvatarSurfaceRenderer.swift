@@ -14,7 +14,6 @@ struct ChatAvatarSurfaceRenderer: View {
     let conversationId: UUID?
     let onStopInference: () -> Void
     let onToggleMute: () -> Void
-    let onToggleRecording: () -> Void
 
     @EnvironmentObject private var capabilityStore: StoreOf<CapabilityStore>
 
@@ -33,8 +32,7 @@ struct ChatAvatarSurfaceRenderer: View {
         surface: Binding<ChatSurface>,
         conversationId: UUID?,
         onStopInference: @escaping () -> Void,
-        onToggleMute: @escaping () -> Void,
-        onToggleRecording: @escaping () -> Void
+        onToggleMute: @escaping () -> Void
     ) {
         self.audioStore = audioStore
         self.speechStore = speechStore
@@ -42,11 +40,10 @@ struct ChatAvatarSurfaceRenderer: View {
         self.conversationId = conversationId
         self.onStopInference = onStopInference
         self.onToggleMute = onToggleMute
-        self.onToggleRecording = onToggleRecording
-        self._speechStatus = State(initialValue: speechStore.withState(\.status))
-        self._isSpeechPaused = State(initialValue: speechStore.withState(\.isPlaybackPaused))
-        self._isSpeechPauseSupported = State(initialValue: speechStore.withState(\.isPauseSupported))
-        self._speakAmplitude = State(initialValue: speechStore.withState(\.currentAmplitude))
+        self._speechStatus = State(initialValue: speechStore.status)
+        self._isSpeechPaused = State(initialValue: speechStore.isPlaybackPaused)
+        self._isSpeechPauseSupported = State(initialValue: speechStore.isPauseSupported)
+        self._speakAmplitude = State(initialValue: speechStore.currentAmplitude)
         self._avatarControl = StateObject(wrappedValue: AvatarControl())
 
         if let conversationId {
@@ -78,7 +75,11 @@ struct ChatAvatarSurfaceRenderer: View {
             isPauseSupported: isSpeechPauseSupported,
             speakAmplitude: speakAmplitude,
             onToggleRecording: {
-                onToggleRecording()
+                if audioStore.isRecording {
+                    audioStore.send(.stopTapped)
+                } else {
+                    audioStore.send(.recordButtonTapped)
+                }
             },
             onStopInference: {
                 onStopInference()
@@ -87,10 +88,10 @@ struct ChatAvatarSurfaceRenderer: View {
                 onToggleMute()
             },
             onCancelTap: {
-                if audioStore.withState(\.isRecording) {
+                if audioStore.isRecording {
                     audioStore.send(.stopTapped)
                 }
-                if speechStore.withState(\.status) == .speaking {
+                if speechStore.status == .speaking {
                     speechStore.send(.stop)
                 }
                 surface = .messages
@@ -103,7 +104,7 @@ struct ChatAvatarSurfaceRenderer: View {
         .onAppear {
             audioStore.send(.onAppear)
             updateAvatarForVoice()
-            applyAvatarAnimation(isPreparing: audioStore.withState(\.isPreparing))
+            applyAvatarAnimation(isPreparing: audioStore.isPreparing)
         }
         .onReceive(audioStore.publisher.isPreparing.removeDuplicates()) { isPreparing in
             applyAvatarAnimation(isPreparing: isPreparing)
@@ -148,9 +149,9 @@ struct ChatAvatarSurfaceRenderer: View {
     }
 
     private func updateAvatarForVoice() {
-        let selection = capabilityStore.withState { $0.selection(for: .tts) }
-        let preparedVoiceID = speechStore.withState(\.preparedVoiceID)
-        let inventory = speechStore.withState { $0.sessionState?.inventory ?? [] }
+        let selection = capabilityStore.state.selection(for: .tts)
+        let preparedVoiceID = speechStore.preparedVoiceID
+        let inventory = speechStore.sessionState?.inventory ?? []
         let selectionVoiceID = TTSParams.from(data: selection?.paramsJSON)?.voiceID?.nonEmpty
         let resolvedVoiceID = selectionVoiceID ?? preparedVoiceID?.nonEmpty
         let voiceGender = CapabilityInventoryItem.voiceGender(forVoiceID: resolvedVoiceID, in: inventory)

@@ -59,8 +59,9 @@ struct OllamaSetupFeature {
     @Dependency(\.capabilitySessions) var capabilitySessions
     private let logger = Logger(label: "Setup.OllamaSetupFeature")
 
-    func reduce(into state: inout State, action: Action) -> Effect<Action> {
-        switch action {
+    var body: some ReducerOf<Self> {
+        Reduce { state, action in
+            switch action {
         case .reset:
             state = State()
             return .merge(
@@ -284,6 +285,7 @@ struct OllamaSetupFeature {
                 state.bearer = ""
                 state.isChecking = false
                 return .none
+            }
             }
         }
     }

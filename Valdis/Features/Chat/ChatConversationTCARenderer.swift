@@ -125,14 +125,14 @@ struct ChatConversationTCARenderer: View {
             )
         }()
         let durableIds = Set(messages.map(\.id))
-        let speechState = speechStore.withState { ($0.status, $0.errorMessage) }
+        let speechState = (speechStore.status, speechStore.errorMessage)
         let isAssistantSpeaking = speechState.0 == .speaking
-        let audioError = audioStore.withState(\.error)
+        let audioError = audioStore.error
         let speechError = speechState.1
-        let audioStatusMessage = audioStore.withState(\.microphoneStatusMessage)
-        let isAudioStarting = audioStore.withState(\.isStarting)
-        let isAudioStopping = audioStore.withState(\.isStopping)
-        let isAudioRecording = audioStore.withState(\.isRecording)
+        let audioStatusMessage = audioStore.microphoneStatusMessage
+        let isAudioStarting = audioStore.isStarting
+        let isAudioStopping = audioStore.isStopping
+        let isAudioRecording = audioStore.isRecording
 
         return ChatConversationView(
             conversationId: conversationId,
@@ -217,9 +217,7 @@ struct ChatConversationTCARenderer: View {
     }
 
     private func isSpeaking(_ messageID: UUID) -> Bool {
-        speechStore.withState { state in
-            state.playbackKey.messageID == messageID && state.status != .idle
-        }
+        speechStore.playbackKey.messageID == messageID && speechStore.status != .idle
     }
 
     private func toggleSpeech(_ message: MessageSnapshot) {

@@ -114,76 +114,78 @@ struct SetupHealthCheckFeature {
         case locationAuthorizationObservation
     }
 
-    func reduce(into state: inout State, action: Action) -> Effect<Action> {
-        switch action {
-        case .start:
-            state.items = State.makeDefaultItems()
-            state.didAnnounceSuccess = false
-            return .merge(
-                .cancel(id: CancelID.successDelay),
-                .run { [setupAggregator] send in
-                    await setupAggregator.start()
-                    let stream = await setupAggregator.subscribe()
-                    for await snapshot in stream {
-                        guard Task.isCancelled == false else { break }
-                        await send(.snapshotUpdated(snapshot))
+    var body: some ReducerOf<Self> {
+        Reduce { state, action in
+            switch action {
+            case .start:
+                state.items = State.makeDefaultItems()
+                state.didAnnounceSuccess = false
+                return .merge(
+                    .cancel(id: CancelID.successDelay),
+                    .run { [setupAggregator] send in
+                        await setupAggregator.start()
+                        let stream = await setupAggregator.subscribe()
+                        for await snapshot in stream {
+                            guard Task.isCancelled == false else { break }
+                            await send(.snapshotUpdated(snapshot))
+                        }
                     }
-                }
-                .cancellable(id: CancelID.snapshotObservation, cancelInFlight: true),
-                .run { [defaults] send in
-                    for await value in defaults.observeBool(.useTools) {
-                        guard Task.isCancelled == false else { break }
-                        await send(.useToolsChanged(value ?? true))
+                    .cancellable(id: CancelID.snapshotObservation, cancelInFlight: true),
+                    .run { [defaults] send in
+                        for await value in defaults.observeBool(.useTools) {
+                            guard Task.isCancelled == false else { break }
+                            await send(.useToolsChanged(value ?? true))
+                        }
                     }
-                }
-                .cancellable(id: CancelID.useToolsObservation, cancelInFlight: true),
-                .run { [defaults] send in
-                    for await value in defaults.observeStringArray(.enabledLocalTools) {
-                        guard Task.isCancelled == false else { break }
-                        await send(.enabledLocalToolsChanged(value ?? []))
+                    .cancellable(id: CancelID.useToolsObservation, cancelInFlight: true),
+                    .run { [defaults] send in
+                        for await value in defaults.observeStringArray(.enabledLocalTools) {
+                            guard Task.isCancelled == false else { break }
+                            await send(.enabledLocalToolsChanged(value ?? []))
+                        }
                     }
-                }
-                .cancellable(id: CancelID.enabledLocalToolsObservation, cancelInFlight: true),
-                .run { [locationAuthorization] send in
-                    for await status in locationAuthorization.observe() {
-                        guard Task.isCancelled == false else { break }
-                        await send(.locationAuthorizationChanged(status))
+                    .cancellable(id: CancelID.enabledLocalToolsObservation, cancelInFlight: true),
+                    .run { [locationAuthorization] send in
+                        for await status in locationAuthorization.observe() {
+                            guard Task.isCancelled == false else { break }
+                            await send(.locationAuthorizationChanged(status))
+                        }
                     }
-                }
-                .cancellable(id: CancelID.locationAuthorizationObservation, cancelInFlight: true)
-            )
+                    .cancellable(id: CancelID.locationAuthorizationObservation, cancelInFlight: true)
+                )
 
-        case .cancel:
-            state.didAnnounceSuccess = false
-            return .merge(
-                .cancel(id: CancelID.successDelay),
-                .cancel(id: CancelID.snapshotObservation),
-                .cancel(id: CancelID.useToolsObservation),
-                .cancel(id: CancelID.enabledLocalToolsObservation),
-                .cancel(id: CancelID.locationAuthorizationObservation),
-                .run { [setupAggregator] _ in await setupAggregator.stop() }
-            )
+            case .cancel:
+                state.didAnnounceSuccess = false
+                return .merge(
+                    .cancel(id: CancelID.successDelay),
+                    .cancel(id: CancelID.snapshotObservation),
+                    .cancel(id: CancelID.useToolsObservation),
+                    .cancel(id: CancelID.enabledLocalToolsObservation),
+                    .cancel(id: CancelID.locationAuthorizationObservation),
+                    .run { [setupAggregator] _ in await setupAggregator.stop() }
+                )
 
-        case let .snapshotUpdated(snapshot):
-            return update(&state, with: snapshot)
+            case let .snapshotUpdated(snapshot):
+                return update(&state, with: snapshot)
 
-        case let .useToolsChanged(value):
-            state.useTools = value
-            refreshToolsItem(&state)
-            return updateSuccessStateIfNeeded(&state)
+            case let .useToolsChanged(value):
+                state.useTools = value
+                refreshToolsItem(&state)
+                return updateSuccessStateIfNeeded(&state)
 
-        case let .enabledLocalToolsChanged(ids):
-            state.enabledLocalToolIDs = Set(ids)
-            refreshToolsItem(&state)
-            return updateSuccessStateIfNeeded(&state)
+            case let .enabledLocalToolsChanged(ids):
+                state.enabledLocalToolIDs = Set(ids)
+                refreshToolsItem(&state)
+                return updateSuccessStateIfNeeded(&state)
 
-        case let .locationAuthorizationChanged(status):
-            state.locationAuthorizationStatus = status
-            refreshToolsItem(&state)
-            return updateSuccessStateIfNeeded(&state)
+            case let .locationAuthorizationChanged(status):
+                state.locationAuthorizationStatus = status
+                refreshToolsItem(&state)
+                return updateSuccessStateIfNeeded(&state)
 
-        case .delegate:
-            return .none
+            case .delegate:
+                return .none
+            }
         }
     }
 }

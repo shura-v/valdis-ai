@@ -208,6 +208,6 @@ extension ChatConversationFeature {
 
     @MainActor
     func usesMacInferenceSettingsForServerBacked() -> Bool {
-        appSettings().withState(\.useMacInferenceSettingsForServerBacked)
+        appSettings().useMacInferenceSettingsForServerBacked
     }
 }

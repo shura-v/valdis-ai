@@ -142,8 +142,9 @@ struct ServerBackedSetupFeature {
 
     private let logger = Logger(label: "ServerBackedSetupFeature")
 
-    func reduce(into state: inout State, action: Action) -> Effect<Action> {
-        switch action {
+    var body: some ReducerOf<Self> {
+        Reduce { state, action in
+            switch action {
         case .reset:
             state = State()
             return .merge(
@@ -412,6 +413,7 @@ struct ServerBackedSetupFeature {
                     state.password = ""
                 }
                 return .none
+            }
             }
         }
     }

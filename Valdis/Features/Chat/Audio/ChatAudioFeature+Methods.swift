@@ -228,7 +228,7 @@ extension ChatAudioFeature {
         return .run { [capabilityStore, capabilitySessions, logger, languageCode] send in
             do {
                 let sttEntry = await MainActor.run {
-                    capabilityStore().withState { $0.entry(for: .stt) }
+                    capabilityStore().state.entry(for: .stt)
                 }
 
                 guard let resolvedModelID = sttEntry.selection?.resourceID.nonEmpty else {
@@ -240,6 +240,14 @@ extension ChatAudioFeature {
                 logger.debug(
                     "Starting STT transcription",
                     metadata: [
+                        "modelID": .string(resolvedModelID),
+                        "language": .string(languageCode ?? "nil")
+                    ]
+                )
+                logger.info(
+                    "Opening STT session for transcription",
+                    metadata: [
+                        "transcriptionId": .string(transcriptionID.uuidString),
                         "modelID": .string(resolvedModelID),
                         "language": .string(languageCode ?? "nil")
                     ]

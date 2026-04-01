@@ -49,9 +49,9 @@ struct WhisperSetupView: View {
     }
 
     var body: some View {
-        let capabilityEntry = capabilityStore.withState { $0.entry(for: .stt) }
-        let sessionState = sessionStateStore.withState { $0.sessionState(for: .stt) }
-        let sharedLanguage = appSettingsStore.withState { $0.languageCode }
+        let capabilityEntry = capabilityStore.state.entry(for: .stt)
+        let sessionState = sessionStateStore.state.sessionState(for: .stt)
+        let sharedLanguage = appSettingsStore.languageCode
         let sessionTaskID = SessionTaskKey(
             providerID: sessionState?.provider?.id,
             phase: sessionState?.phase ?? .idle
