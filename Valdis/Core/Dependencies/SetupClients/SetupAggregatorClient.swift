@@ -22,14 +22,14 @@ extension SetupAggregatorClient {
             current: {
                 await MainActor.run {
                     let store = appSettings()
-                    return store.withState { $0.languageCode }
+                    return store.languageCode
                 }
             },
             updates: {
                 AsyncStream { continuation in
                     let task = Task { @MainActor in
                         let store = appSettings()
-                        var previous = store.withState { $0.languageCode }
+                        var previous = store.languageCode
                         for await state in AsyncPublisher(store.publisher) {
                             guard Task.isCancelled == false else { break }
                             let next = state.languageCode
@@ -50,14 +50,14 @@ extension SetupAggregatorClient {
             current: {
                 await MainActor.run {
                     let store = appSettings()
-                    return store.withState { $0.useMacInferenceSettingsForServerBacked }
+                    return store.useMacInferenceSettingsForServerBacked
                 }
             },
             updates: {
                 AsyncStream { continuation in
                     let task = Task { @MainActor in
                         let store = appSettings()
-                        var previous = store.withState { $0.useMacInferenceSettingsForServerBacked }
+                        var previous = store.useMacInferenceSettingsForServerBacked
                         for await state in AsyncPublisher(store.publisher) {
                             guard Task.isCancelled == false else { break }
                             let next = state.useMacInferenceSettingsForServerBacked

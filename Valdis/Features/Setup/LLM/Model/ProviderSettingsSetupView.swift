@@ -31,9 +31,9 @@ struct ProviderSettingsSetupView: View {
     }
 
     var body: some View {
-        let capabilityEntry = capabilityStore.withState { $0.entry(for: .llm) }
-        let sessionState = sessionStateStore.withState { $0.sessionState(for: .llm) }
-        let sharedLanguage = appSettingsStore.withState(\.languageCode)
+        let capabilityEntry = capabilityStore.state.entry(for: .llm)
+        let sessionState = sessionStateStore.state.sessionState(for: .llm)
+        let sharedLanguage = appSettingsStore.languageCode
         let sessionTaskID = SessionTaskKey(
             providerID: sessionState?.provider?.id,
             phase: sessionState?.phase ?? .idle,
@@ -311,7 +311,7 @@ struct ProviderSettingsSetupView: View {
     }
 
     private var usesMacInferenceSettingsForServerBacked: Bool {
-        appSettingsStore.withState(\.useMacInferenceSettingsForServerBacked)
+        appSettingsStore.useMacInferenceSettingsForServerBacked
     }
 
     private var usesMacInferenceSettingsBinding: Binding<Bool> {
@@ -322,7 +322,7 @@ struct ProviderSettingsSetupView: View {
     }
 
     private var globalSystemPromptSettingValue: String {
-        appSettingsStore.withState(\.globalSystemPrompt)
+        appSettingsStore.globalSystemPrompt
     }
 
     private var showsAppleIntelligenceHelp: Bool {

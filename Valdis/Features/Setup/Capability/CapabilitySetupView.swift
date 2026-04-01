@@ -22,15 +22,15 @@ struct CapabilitySetupView: View {
     }
 
     var body: some View {
-        let capabilityEntry = capabilityStore.withState { $0.entry(for: store.capability) }
+        let capabilityEntry = capabilityStore.state.entry(for: store.capability)
         let availableProviders = capabilityEntry.providers.filter(\.isVisibleInCapabilitySetup)
         let sessionState = activeSessionState()
         let selectedProvider = availableProviders.first { $0.id == store.selectedProviderId }
         let visibleProviderKind = selectedProvider?.kind
         let providerConfigured = selectedProvider == nil
             ? false
-            : store.withState { $0.isProviderConfigured(sessionState: sessionState) }
-        let sharedLanguage = appSettingsStore.withState { $0.languageCode }
+            : store.state.isProviderConfigured(sessionState: sessionState)
+        let sharedLanguage = appSettingsStore.languageCode
 
         return SetupContainerView(title: title(for: store.capability, providerKind: visibleProviderKind)) {
             Form {
@@ -313,7 +313,7 @@ extension CapabilitySetupView {
     }
 
     private func activeSessionState() -> SessionState? {
-        sessionStateFeatureStore.withState { $0.sessionState(for: store.capability) }
+        sessionStateFeatureStore.state.sessionState(for: store.capability)
     }
 
     fileprivate func title(for capability: Capability, providerKind: ProviderKind?) -> String {

@@ -20,16 +20,18 @@ struct TtsKitProviderSetupFeature {
         case reset
     }
 
-    func reduce(into state: inout State, action: Action) -> Effect<Action> {
-        switch action {
-        case let .loadInitial(instanceId):
-            state.instanceId = instanceId
-            state.isValid = instanceId != nil
-            return .none
+    var body: some ReducerOf<Self> {
+        Reduce { state, action in
+            switch action {
+            case let .loadInitial(instanceId):
+                state.instanceId = instanceId
+                state.isValid = instanceId != nil
+                return .none
 
-        case .reset:
-            state = State()
-            return .none
+            case .reset:
+                state = State()
+                return .none
+            }
         }
     }
 }

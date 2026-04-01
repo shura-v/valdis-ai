@@ -114,7 +114,7 @@ final class AppSettingsFeatureTests: XCTestCase {
         let client = AppSettingsClient.live(store: store)
         await client.setLanguageCode("fr")
 
-        let language = store.withState(\.languageCode)
+        let language = store.languageCode
         XCTAssertEqual(language, "fr")
     }
 

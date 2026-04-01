@@ -57,4 +57,10 @@ struct ChatAudioFeature {
         case audioInputEvents
         case inputSuppression
     }
+
+    var body: some ReducerOf<Self> {
+        Reduce { state, action in
+            reduce(into: &state, action: action)
+        }
+    }
 }

@@ -22,9 +22,9 @@ struct AppleTTSSetupView: View {
     }
 
     var body: some View {
-        let capabilityEntry = capabilityStore.withState { $0.entry(for: .tts) }
-        let sessionState = sessionStateStore.withState { $0.sessionState(for: .tts) }
-        let sharedLanguage = appSettingsStore.withState { $0.languageCode }
+        let capabilityEntry = capabilityStore.state.entry(for: .tts)
+        let sessionState = sessionStateStore.state.sessionState(for: .tts)
+        let sharedLanguage = appSettingsStore.languageCode
 
         return content
             .task(id: capabilityEntry) {

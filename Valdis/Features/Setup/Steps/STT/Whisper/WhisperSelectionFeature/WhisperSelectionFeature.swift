@@ -93,59 +93,60 @@ struct WhisperSelectionFeature {
         case sttDownload(UUID, String)
     }
 
-    func reduce(into state: inout State, action: Action) -> Effect<Action> {
-        switch action {
-        case .task:
-            return .none
+    var body: some ReducerOf<Self> {
+        Reduce { state, action in
+            switch action {
+            case .task:
+                return .none
 
-        case let .sessionStateUpdated(sessionState):
-            state.sessionState = sessionState
-            var effects: [Effect<Action>] = []
-            let supportFromInventory = Self.support(from: sessionState.inventory)
-            let providerMatches = state.provider?.id == sessionState.provider?.id
+            case let .sessionStateUpdated(sessionState):
+                state.sessionState = sessionState
+                var effects: [Effect<Action>] = []
+                let supportFromInventory = Self.support(from: sessionState.inventory)
+                let providerMatches = state.provider?.id == sessionState.provider?.id
 
-            if
-                providerMatches,
-                sessionState.phase == .failed,
-                let instanceId = state.instanceId
-            {
-                let message = sessionState.failure?.displayMessage ?? "Failed to load Whisper models"
-                effects.append(
-                    .send(
-                        .response(
-                            .failed(
-                                instanceId,
-                                .init(message: message)
+                if
+                    providerMatches,
+                    sessionState.phase == .failed,
+                    let instanceId = state.instanceId
+                {
+                    let message = sessionState.failure?.displayMessage ?? "Failed to load Whisper models"
+                    effects.append(
+                        .send(
+                            .response(
+                                .failed(
+                                    instanceId,
+                                    .init(message: message)
+                                )
                             )
                         )
                     )
-                )
-            } else if providerMatches, sessionState.phase == .connected {
-                state.errorMessage = nil
-            }
+                } else if providerMatches, sessionState.phase == .connected {
+                    state.errorMessage = nil
+                }
 
-            if
-                sessionState.phase == .connected,
-                let supportFromInventory,
-                providerMatches,
-                let instanceId = state.instanceId,
-                supportFromInventory != state.modelSupport
-            {
-                effects.append(
-                    .send(
-                        .response(
-                            .supportLoaded(
-                                instanceId,
-                                .init(value: supportFromInventory)
+                if
+                    sessionState.phase == .connected,
+                    let supportFromInventory,
+                    providerMatches,
+                    let instanceId = state.instanceId,
+                    supportFromInventory != state.modelSupport
+                {
+                    effects.append(
+                        .send(
+                            .response(
+                                .supportLoaded(
+                                    instanceId,
+                                    .init(value: supportFromInventory)
+                                )
                             )
                         )
                     )
-                )
-            }
+                }
 
-            return effects.isEmpty ? .none : .merge(effects)
+                return effects.isEmpty ? .none : .merge(effects)
 
-        case let .capabilityEntryUpdated(entry):
+            case let .capabilityEntryUpdated(entry):
             let previousInstance = state.instanceId
             let selection = entry.selection
             let nextInstance = selection?.instanceId
@@ -174,9 +175,9 @@ struct WhisperSelectionFeature {
                 return .none
             }
 
-            if previousInstance != nextInstance {
-                state.modelSupport = .empty
-            }
+                if previousInstance != nextInstance {
+                    state.modelSupport = .empty
+                }
 
             guard let nextInstance else {
                 state.isLoadingSupport = false
@@ -411,6 +412,7 @@ struct WhisperSelectionFeature {
                 state.isSelectionValid = false
                 state.statusText = "Idle"
                 return .none
+            }
             }
         }
     }

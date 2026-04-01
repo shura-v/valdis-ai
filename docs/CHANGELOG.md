@@ -1,3 +1,8 @@
+## 2026-04-01 08:30 – Complete TCA deprecation migration and restore chat audio reducer wiring
+- Removed the remaining `withState` usage across app code and tests, migrated the affected setup reducers onto `body` + `Reduce`, and finished the TCA 1.7+ observation cleanup in the main/chat/setup surfaces.
+- Restored functional chat audio behavior after the migration by wiring `ChatAudioFeature` through an explicit reducer `body` and simplifying composer audio/speech observation so microphone actions flow through the feature again.
+- Kept the non-OpenAI `max_tokens` fallback for chat-completions compatibility, replaced the deprecated App Store receipt lookup, and closed the `tca-migration` task after build and focused xcodebuild test verification.
+
 ## 2026-03-26 06:14 – Tighten Ollama empty-response diagnostics and TTSKit replay cancellation
 - Taught the Ollama capability to decode `thinking` and `done_reason`, log structured diagnostics for truly empty assistant content, and surface a specific `thinking_without_final_answer` error only when the provider explicitly reports a non-`length` stop reason.
 - Hardened TTS replay behavior by cancelling any in-flight synthesis before a new `speak` request and by ignoring stale `TTSKit` playback callbacks after stop/restart without breaking the normal `.cancelled` terminal event contract.
