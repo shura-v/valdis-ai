@@ -248,7 +248,7 @@ private extension SetupAggregator {
 
     func entry(for capability: Capability) async -> CapabilityStore.State.Entry {
         await MainActor.run {
-            capabilityStore.withState { $0.entry(for: capability) }
+            capabilityStore.state.entry(for: capability)
         }
     }
 

@@ -18,11 +18,9 @@ struct MainView: View {
     @EnvironmentObject private var appSettingsStore: StoreOf<AppSettingsFeature>
 
     private let store: StoreOf<MainFeature>
-    @ObservedObject private var viewStore: ViewStoreOf<MainFeature>
 
     init(store: StoreOf<MainFeature>) {
         self.store = store
-        self.viewStore = ViewStore(store, observe: { $0 })
     }
 
     var body: some View {
@@ -33,7 +31,7 @@ struct MainView: View {
                 regularLayout
             }
             #if os(iOS)
-                if viewStore.isSidebarPresented {
+                if store.isSidebarPresented {
                     KeyboardSuspendRestore()
                 }
             #endif
@@ -42,7 +40,7 @@ struct MainView: View {
         .onAppear {
             store.send(.setHealthCheckPresented(true))
             store.send(.configureInitialVisibility(horizontalSizeClass))
-            let conversationId = chatRootStore.withState { $0.conversation.activeConversationId }
+            let conversationId = chatRootStore.conversation.activeConversationId
             chatRootStore.send(.audio(.activeConversationChanged(conversationId)))
         }
         .onChange(of: horizontalSizeClass) { _, newValue in
@@ -84,11 +82,11 @@ struct MainView: View {
                 }
                 .overlay {
                     Color.gray
-                        .opacity(viewStore.isSidebarPresented ? 0.3 : 0)
+                        .opacity(store.isSidebarPresented ? 0.3 : 0)
                         .ignoresSafeArea()
-                        .offset(x: viewStore.isSidebarPresented ? 0 : -sidebarWidth)
+                        .offset(x: store.isSidebarPresented ? 0 : -sidebarWidth)
                         .contentShape(Rectangle())
-                        .allowsHitTesting(viewStore.isSidebarPresented)
+                        .allowsHitTesting(store.isSidebarPresented)
                         .onTapGesture {
                             setSidebarPresented(false)
                         }
@@ -100,7 +98,7 @@ struct MainView: View {
                 )
             }
             .frame(height: geometry.size.height, alignment: .top)
-            .offset(x: viewStore.isSidebarPresented ? 0 : -sidebarWidth)
+            .offset(x: store.isSidebarPresented ? 0 : -sidebarWidth)
             .gesture(sidebarDragGesture)
         }
     }
@@ -132,9 +130,9 @@ struct MainView: View {
         DragGesture()
             .onEnded { value in
                 let threshold: CGFloat = 50
-                if !viewStore.isSidebarPresented && value.translation.width > threshold && value.startLocation.x < 30 {
+                if !store.isSidebarPresented && value.translation.width > threshold && value.startLocation.x < 30 {
                     setSidebarPresented(true)
-                } else if viewStore.isSidebarPresented && value.translation.width < -threshold {
+                } else if store.isSidebarPresented && value.translation.width < -threshold {
                     setSidebarPresented(false)
                 }
             }
@@ -175,7 +173,7 @@ struct MainView: View {
                 }
             #endif
 
-            if appSettingsStore.withState(\.isDebugLoggingEffective) {
+            if appSettingsStore.isDebugLoggingEffective {
                 ToolbarItem(placement: .principal) {
                     copyLogsButton
                 }
@@ -223,9 +221,7 @@ struct MainView: View {
     // MARK: - Computed Properties
 
     private var hasActiveConversation: Bool {
-        chatRootStore.withState { state in
-            state.conversation.activeConversationId != nil
-        }
+        chatRootStore.conversation.activeConversationId != nil
     }
 
     private var shouldShowHealthSpinner: Bool {
@@ -233,10 +229,8 @@ struct MainView: View {
     }
 
     private var shouldShowServerSyncIndicator: Bool {
-        chatRootStore.withState { state in
-            guard state.conversation.historyPhase == .syncing else { return false }
-            return state.conversation.provider?.conversationAuthority.isServerBacked == true
-        }
+        guard chatRootStore.conversation.historyPhase == .syncing else { return false }
+        return chatRootStore.conversation.provider?.conversationAuthority.isServerBacked == true
     }
 
     private var shouldShowNavigationSpinner: Bool {
@@ -244,15 +238,13 @@ struct MainView: View {
     }
 
     private var hasSetupIssues: Bool {
-        healthCheckStore.withState { state in
-            state.visibleItems.contains { item in
-                if case .error = item.status { true } else { false }
-            }
+        healthCheckStore.visibleItems.contains { item in
+            if case .error = item.status { true } else { false }
         }
     }
 
     private var llmSessionState: SessionState? {
-        sessionStateFeatureStore.withState { $0.sessionState(for: .llm) }
+        sessionStateFeatureStore.state.sessionState(for: .llm)
     }
 
     private var activeConversationPublisher: AnyPublisher<UUID?, Never> {
@@ -288,28 +280,28 @@ struct MainView: View {
 
     private var columnVisibilityBinding: Binding<NavigationSplitViewVisibility> {
         Binding(
-            get: { viewStore.columnVisibility },
+            get: { store.columnVisibility },
             set: { store.send(.setColumnVisibility($0)) }
         )
     }
 
     private var sidebarBinding: Binding<Bool> {
         Binding(
-            get: { viewStore.isSidebarPresented },
+            get: { store.isSidebarPresented },
             set: { store.send(.setSidebarPresented($0)) }
         )
     }
 
     private var healthCheckBinding: Binding<Bool> {
         Binding(
-            get: { viewStore.isHealthCheckPresented },
+            get: { store.isHealthCheckPresented },
             set: { store.send(.setHealthCheckPresented($0)) }
         )
     }
 
     private var chatSurfaceBinding: Binding<ChatSurface> {
         Binding(
-            get: { chatRootStore.withState(\.surface) },
+            get: { chatRootStore.surface },
             set: { chatRootStore.send(.setSurface($0)) }
         )
     }

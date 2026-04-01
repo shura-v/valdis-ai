@@ -280,9 +280,7 @@ private extension ChatSpeechFeature {
                 guard Task.isCancelled == false else { break }
                 guard case .roleSelectionUpdated(.tts) = event else { continue }
                 let selection = await MainActor.run {
-                    capabilityStore().withState { state in
-                        state.entry(for: .tts).selection
-                    }
+                    capabilityStore().state.entry(for: .tts).selection
                 }
                 await send(.ttsSelectionUpdated(selection))
             }
@@ -326,7 +324,7 @@ private extension ChatSpeechFeature {
             do {
                 await textToSpeech.setPaused(false)
                 let selection = await MainActor.run {
-                    capabilityStore().withState { $0.entry(for: .tts) }
+                    capabilityStore().state.entry(for: .tts)
                 }
 
                 guard let selectionRecord = selection.selection else {

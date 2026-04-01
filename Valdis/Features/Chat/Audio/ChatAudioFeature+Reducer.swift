@@ -100,6 +100,10 @@ extension ChatAudioFeature {
                 return updateInputSuppression(isSuppressedByTts: state.isSuppressed)
 
             case .recordButtonTapped:
+                logger.info(
+                    "Record tap received",
+                    metadata: recordingMetadata(state: state, reason: "recordButtonTapped")
+                )
                 guard state.isPreparing == false else {
                     logger.debug(
                         "Ignoring record tap while preparing",
@@ -109,20 +113,52 @@ extension ChatAudioFeature {
                 }
                 guard state.isRecording == false else { return .none }
                 guard state.hasSetupIssue == false else {
+                    logger.warning(
+                        "Blocking record tap because speech setup is not ready",
+                        metadata: recordingMetadata(
+                            state: state,
+                            reason: "setupIssue",
+                            error: state.setupIssueMessage ?? "Configure speech recognition in Setup."
+                        )
+                    )
                     state.lifecycle = .failed(
                         message: state.setupIssueMessage ?? "Configure speech recognition in Setup."
                     )
                     return .none
                 }
                 guard let sessionState = state.sessionState else {
+                    logger.warning(
+                        "Blocking record tap because speech session is unavailable",
+                        metadata: recordingMetadata(
+                            state: state,
+                            reason: "missingSession",
+                            error: "Speech session unavailable."
+                        )
+                    )
                     state.lifecycle = .failed(message: "Speech session unavailable.")
                     return .none
                 }
                 guard sessionState.phase == .connected else {
+                    logger.warning(
+                        "Blocking record tap because speech session is not connected",
+                        metadata: recordingMetadata(
+                            state: state,
+                            reason: "sessionNotConnected",
+                            error: "Speech session is not connected."
+                        )
+                    )
                     state.lifecycle = .failed(message: "Speech session is not connected.")
                     return .none
                 }
                 guard sessionState.provider?.kind == .whisper else {
+                    logger.warning(
+                        "Blocking record tap because STT provider is unsupported",
+                        metadata: recordingMetadata(
+                            state: state,
+                            reason: "unsupportedProvider",
+                            error: "Unsupported STT provider."
+                        )
+                    )
                     state.lifecycle = .failed(message: "Unsupported STT provider.")
                     return .none
                 }
@@ -136,6 +172,10 @@ extension ChatAudioFeature {
                 state.activeTranscriptionID = transcriptionID
                 state.pendingStartID = transcriptionID
                 let language = state.languageCode?.nonEmpty
+                logger.info(
+                    "Record tap accepted; starting transcription",
+                    metadata: recordingMetadata(state: state, reason: "startingTranscription")
+                )
                 return .merge(
                     prewarmTtsForAudioInteraction(),
                     updateAudioSessionForIntentChange(

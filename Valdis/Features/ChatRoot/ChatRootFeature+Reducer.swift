@@ -608,6 +608,14 @@ extension ChatRootFeature {
 
             case .micToggleTapped:
                 let isRecording = state.audio.isRecording
+                Self.logger.info(
+                    isRecording ? "Mic toggle tapped while recording" : "Mic toggle tapped while idle",
+                    metadata: [
+                        "audioLifecycle": .string(String(describing: state.audio.lifecycle)),
+                        "audioError": .string(state.audio.error ?? "nil"),
+                        "surface": .string(String(describing: state.surface))
+                    ]
+                )
                 if isRecording {
                     return .send(.audio(.stopTapped))
                 } else {

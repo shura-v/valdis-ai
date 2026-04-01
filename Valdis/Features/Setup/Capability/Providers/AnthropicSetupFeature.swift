@@ -69,8 +69,9 @@ struct AnthropicSetupFeature {
     @Dependency(\.capabilitySessions) var capabilitySessions
     private let logger = Logger(label: "Setup.AnthropicSetupFeature")
 
-    func reduce(into state: inout State, action: Action) -> Effect<Action> {
-        switch action {
+    var body: some ReducerOf<Self> {
+        Reduce { state, action in
+            switch action {
         case .reset:
             state = State()
             return .cancel(id: CancelID.configure)
@@ -267,6 +268,7 @@ struct AnthropicSetupFeature {
             state.bearer = ""
             state.maxPromptTokens = payload.maxPromptTokens
             return .none
+            }
         }
     }
 

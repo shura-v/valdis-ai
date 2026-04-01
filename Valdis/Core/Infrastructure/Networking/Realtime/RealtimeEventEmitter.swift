@@ -185,7 +185,7 @@ final class RealtimeEventEmitter: RealtimeEventEmitting {
 
     private func shouldEmit() async -> Bool {
         await MainActor.run {
-            settingsStore.withState(\.isLocalRealtimeServerEnabled)
+            settingsStore.isLocalRealtimeServerEnabled
         }
     }
 

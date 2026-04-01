@@ -166,10 +166,10 @@ private struct ChatListTCARenderer: View {
         .listStyle(.plain)
     #endif
         .onAppear {
-            selection = conversationStore.withState(\.activeConversationId)
+            selection = conversationStore.activeConversationId
         }
         .onChange(of: selection) { _, newValue in
-            let activeConversationId = conversationStore.withState(\.activeConversationId)
+            let activeConversationId = conversationStore.activeConversationId
             guard newValue != activeConversationId else { return }
             conversationStore.send(.setActiveConversation(newValue))
             #if os(iOS)

@@ -5,6 +5,7 @@
 //  Created by super on 17.01.2026.
 //
 import Foundation
+import StoreKit
 import SwiftUI
 
 
@@ -113,11 +114,10 @@ private enum AppDistribution {
             #elseif targetEnvironment(simulator)
                 return .sandbox
             #else
-                let receiptFileName = Bundle.main.appStoreReceiptURL?.lastPathComponent
-                if receiptFileName == "sandboxReceipt" {
-                    return .sandbox
-                }
-                return .appStore
+                return await resolveStoreKitDistribution(
+                    production: .appStore,
+                    fallback: .direct
+                )
             #endif
         #endif
     }
@@ -125,17 +125,33 @@ private enum AppDistribution {
     #if os(macOS)
         @MainActor
         private static func resolveMacDistribution() async -> AppDistribution {
-            guard let receiptURL = Bundle.main.appStoreReceiptURL else {
-                return .direct
-            }
-
-            let receiptFileName = receiptURL.lastPathComponent
-            if receiptFileName == "sandboxReceipt" {
-                return .sandbox
-            }
-
-            let hasReceipt = FileManager.default.fileExists(atPath: receiptURL.path)
-            return hasReceipt ? .macAppStore : .direct
+            await resolveStoreKitDistribution(
+                production: .macAppStore,
+                fallback: .direct
+            )
         }
     #endif
+
+    @MainActor
+    private static func resolveStoreKitDistribution(
+        production: AppDistribution,
+        fallback: AppDistribution
+    ) async -> AppDistribution {
+        guard let result = try? await AppTransaction.shared else {
+            return fallback
+        }
+        switch result {
+        case let .verified(transaction):
+            switch transaction.environment {
+            case .sandbox, .xcode:
+                return .sandbox
+            case .production:
+                return production
+            default:
+                return fallback
+            }
+        case .unverified:
+            return fallback
+        }
+    }
 }
