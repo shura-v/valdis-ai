@@ -40,7 +40,7 @@ final class SelectionBootstrapperOpenAICompatibleTests: XCTestCase {
         let storage = try Storage.makeInMemoryTestStorage()
         let bootstrapper = SelectionBootstrapper(
             storage: storage,
-            isProductionAppStoreBuild: { true }
+            isCloudProviderBootstrapEnabled: { false }
         )
 
         await bootstrapper.bootstrapSelectionsIfNeeded()
@@ -91,7 +91,7 @@ final class SelectionBootstrapperOpenAICompatibleTests: XCTestCase {
         let storage = try Storage.makeInMemoryTestStorage()
         let bootstrapper = SelectionBootstrapper(
             storage: storage,
-            isProductionAppStoreBuild: { false }
+            isCloudProviderBootstrapEnabled: { true }
         )
 
         await bootstrapper.bootstrapSelectionsIfNeeded()
@@ -113,7 +113,7 @@ final class SelectionBootstrapperOpenAICompatibleTests: XCTestCase {
         let storage = try Storage.makeInMemoryTestStorage()
         let bootstrapper = SelectionBootstrapper(
             storage: storage,
-            isProductionAppStoreBuild: { true },
+            isCloudProviderBootstrapEnabled: { false },
             canPreferAppleFoundationDefaultOnMac: { true }
         )
 
@@ -136,7 +136,7 @@ final class SelectionBootstrapperOpenAICompatibleTests: XCTestCase {
         let storage = try Storage.makeInMemoryTestStorage()
         let bootstrapper = SelectionBootstrapper(
             storage: storage,
-            isProductionAppStoreBuild: { true },
+            isCloudProviderBootstrapEnabled: { false },
             canPreferAppleFoundationDefaultOnMac: { false }
         )
 
