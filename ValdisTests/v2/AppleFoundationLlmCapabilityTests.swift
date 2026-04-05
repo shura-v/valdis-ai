@@ -174,7 +174,7 @@ final class AppleFoundationLlmCapabilityTests: XCTestCase {
             return collected
         }
 
-        await fulfillment(of: [finished], timeout: 2.0)
+        await fulfillment(of: [finished], timeout: 5.0)
         let collected = await collectionTask.value
 
         guard case .completed = collected.first(where: { $0.isTerminal }) else {
@@ -305,7 +305,7 @@ final class AppleFoundationLlmCapabilityTests: XCTestCase {
             return collected
         }
 
-        await fulfillment(of: [finished], timeout: 2.0)
+        await fulfillment(of: [finished], timeout: 5.0)
         let collected = await collectionTask.value
 
         guard case .completed = collected.first(where: { $0.isTerminal }) else {

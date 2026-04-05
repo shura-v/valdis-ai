@@ -185,8 +185,9 @@ final actor WhisperSttCapability: SttCapability {
     private var continuationToken: UUID?
     private var hasEmittedConnected = false
     private var pendingEvents: [SttSessionEvent] = []
-    private var activeTranscriptionID: UUID?
+    private var isTranscribing = false
     private var transcriptionTask: Task<Void, Never>?
+    private var transcriptionGeneration: UInt64 = 0
 
     init(
         snapshot: ProviderSnapshot,
@@ -215,20 +216,20 @@ final actor WhisperSttCapability: SttCapability {
         try await performListModels(request)
     }
 
-    nonisolated func startTranscribe(_ request: SttTranscriptionRequest) async throws {
-        try await performStartTranscribe(request)
+    nonisolated func startTranscribe(_ command: SttStartCommand) async throws {
+        try await performStartTranscribe(command)
     }
 
-    nonisolated func endTranscribe(transcriptionID: UUID) async throws {
-        try await performEndTranscribe(transcriptionID: transcriptionID)
+    nonisolated func endTranscribe() async {
+        await performEndTranscribe()
     }
 
-    nonisolated func pauseTranscribe(transcriptionID: UUID) async throws {
-        try await performPauseTranscribe(transcriptionID: transcriptionID)
+    nonisolated func pauseTranscribe() async throws {
+        try await performPauseTranscribe()
     }
 
-    nonisolated func resumeTranscribe(transcriptionID: UUID) async throws {
-        try await performResumeTranscribe(transcriptionID: transcriptionID)
+    nonisolated func resumeTranscribe() async throws {
+        try await performResumeTranscribe()
     }
 
     nonisolated func setInputSuppressed(_ isSuppressed: Bool) async {
@@ -323,23 +324,26 @@ extension WhisperSttCapability {
         pendingEvents.removeAll(keepingCapacity: true)
     }
 
-    fileprivate func performStartTranscribe(_ request: SttTranscriptionRequest) async throws {
+    fileprivate func performStartTranscribe(_ command: SttStartCommand) async throws {
         try Task.checkCancellation()
-        guard activeTranscriptionID == nil else {
+        guard isTranscribing == false else {
             throw AppError(code: .stt(.recordingAlreadyRunning))
         }
 
+        let request = command.request
         let configuration = try configuration(for: request)
         let modelID = configuration.modelID
         guard let modelURL = await installables.localURL(.stt, .whisper, modelID) else {
             throw AppError(code: .stt(.modelNotInstalled))
         }
         let modelFolder = try resolveModelFolder(modelURL, modelID: modelID)
-        activeTranscriptionID = request.transcriptionID
+        let generation = command.generation
+        var transcriberToken: UUID?
+        transcriptionGeneration = generation
+        isTranscribing = true
         logger.info(
             "Starting Whisper transcription",
             metadata: [
-                "transcriptionId": .string(request.transcriptionID.uuidString),
                 "modelID": .string(modelID),
                 "language": .string(configuration.languageCode ?? "auto"),
             ]
@@ -351,29 +355,43 @@ extension WhisperSttCapability {
                 throw AppError(code: .stt(.microphonePermissionDenied))
             }
             try Task.checkCancellation()
-            let events = try await transcriber.startRecording(
+            guard generation == transcriptionGeneration else {
+                throw CancellationError()
+            }
+            let session = try await transcriber.startRecording(
                 WhisperTranscriberClient.Configuration(
                     modelID: modelID,
                     languageCode: configuration.languageCode,
                     modelFolder: modelFolder
                 )
             )
+            transcriberToken = session.token
             try Task.checkCancellation()
+            guard generation == transcriptionGeneration else {
+                throw CancellationError()
+            }
             transcriptionTask = Task<Void, Never> { [weak self] in
-                await self?.consumeTranscription(events: events, transcriptionID: request.transcriptionID)
+                await self?.consumeTranscription(events: session.events, generation: generation)
             }
         } catch is CancellationError {
-            activeTranscriptionID = nil
-            transcriptionTask = nil
-            await transcriber.stopRecording()
+            if generation == transcriptionGeneration {
+                isTranscribing = false
+                transcriptionTask = nil
+                await transcriber.stopRecording(nil)
+            } else if let transcriberToken {
+                await transcriber.stopRecording(transcriberToken)
+            }
             throw CancellationError()
         } catch let appError as AppError {
-            activeTranscriptionID = nil
-            transcriptionTask = nil
-            await transcriber.stopRecording()
+            if generation == transcriptionGeneration {
+                isTranscribing = false
+                transcriptionTask = nil
+                await transcriber.stopRecording(nil)
+            } else if let transcriberToken {
+                await transcriber.stopRecording(transcriberToken)
+            }
             let payload = makeErrorPayload(
                 appError,
-                transcriptionID: request.transcriptionID,
                 extra: [
                     "reason": String(describing: appError),
                     "app_error_code": appError.code.stableCode,
@@ -382,13 +400,16 @@ extension WhisperSttCapability {
             emit(.error(payload))
             throw appError
         } catch let whisperError as WhisperError {
-            activeTranscriptionID = nil
-            transcriptionTask = nil
-            await transcriber.stopRecording()
+            if generation == transcriptionGeneration {
+                isTranscribing = false
+                transcriptionTask = nil
+                await transcriber.stopRecording(nil)
+            } else if let transcriberToken {
+                await transcriber.stopRecording(transcriberToken)
+            }
             let appError = mapWhisperError(whisperError)
             let payload = makeErrorPayload(
                 appError,
-                transcriptionID: request.transcriptionID,
                 extra: [
                     "reason": String(describing: whisperError),
                     "app_error_code": appError.code.stableCode,
@@ -397,20 +418,22 @@ extension WhisperSttCapability {
             emit(.error(payload))
             throw appError
         } catch {
-            activeTranscriptionID = nil
-            transcriptionTask = nil
-            await transcriber.stopRecording()
+            if generation == transcriptionGeneration {
+                isTranscribing = false
+                transcriptionTask = nil
+                await transcriber.stopRecording(nil)
+            } else if let transcriberToken {
+                await transcriber.stopRecording(transcriberToken)
+            }
             let appError = AppError.from(error)
             logger.error(
                 "Failed to start Whisper transcription",
                 metadata: [
-                    "transcriptionId": .string(request.transcriptionID.uuidString),
                     "error": .string(String(describing: appError)),
                 ]
             )
             let payload = makeErrorPayload(
                 appError,
-                transcriptionID: request.transcriptionID,
                 extra: [
                     "reason": String(describing: error),
                     "app_error_code": appError.code.stableCode,
@@ -421,59 +444,34 @@ extension WhisperSttCapability {
         }
     }
 
-    fileprivate func performEndTranscribe(transcriptionID: UUID) async throws {
-        try Task.checkCancellation()
-        guard let currentTranscriptionID = activeTranscriptionID else { return }
-        guard currentTranscriptionID == transcriptionID else {
-            throw AppError(
-                code: .stt(.transcriptionNotFound),
-                details: AppErrorDetails([
-                    "transcription_id": transcriptionID.uuidString
-                ])
-            )
-        }
+    fileprivate func performEndTranscribe() async {
+        guard isTranscribing else { return }
 
-        logger.info(
-            "Stopping Whisper transcription",
-            metadata: ["transcriptionId": .string(transcriptionID.uuidString)]
-        )
-        transcriptionTask?.cancel()
+        logger.info("Stopping Whisper transcription")
+        transcriptionGeneration &+= 1
+        let currentTask = transcriptionTask
+        currentTask?.cancel()
+        await transcriber.stopRecording(nil)
+        await currentTask?.value
         transcriptionTask = nil
-        activeTranscriptionID = nil
-        await transcriber.stopRecording()
+        isTranscribing = false
     }
 
-    fileprivate func performPauseTranscribe(transcriptionID: UUID) async throws {
+    fileprivate func performPauseTranscribe() async throws {
         try Task.checkCancellation()
-        guard let activeTranscriptionID, activeTranscriptionID == transcriptionID else {
-            throw AppError(
-                code: .stt(.transcriptionNotFound),
-                details: AppErrorDetails([
-                    "transcription_id": transcriptionID.uuidString
-                ])
-            )
+        guard isTranscribing else {
+            throw AppError(code: .stt(.transcriptionNotFound))
         }
-        logger.info(
-            "Pausing Whisper transcription",
-            metadata: ["transcriptionId": .string(transcriptionID.uuidString)]
-        )
+        logger.info("Pausing Whisper transcription")
         await transcriber.pauseRecording()
     }
 
-    fileprivate func performResumeTranscribe(transcriptionID: UUID) async throws {
+    fileprivate func performResumeTranscribe() async throws {
         try Task.checkCancellation()
-        guard let activeTranscriptionID, activeTranscriptionID == transcriptionID else {
-            throw AppError(
-                code: .stt(.transcriptionNotFound),
-                details: AppErrorDetails([
-                    "transcription_id": transcriptionID.uuidString
-                ])
-            )
+        guard isTranscribing else {
+            throw AppError(code: .stt(.transcriptionNotFound))
         }
-        logger.info(
-            "Resuming Whisper transcription",
-            metadata: ["transcriptionId": .string(transcriptionID.uuidString)]
-        )
+        logger.info("Resuming Whisper transcription")
         try await transcriber.resumeRecording()
     }
 
@@ -556,57 +554,43 @@ extension WhisperSttCapability {
 
     fileprivate func consumeTranscription(
         events: AsyncStream<TranscriptionEvent>,
-        transcriptionID: UUID
+        generation: UInt64
     ) async {
         for await event in events {
             guard Task.isCancelled == false else { break }
-            let shouldContinue = await handleTranscriptionEvent(event, transcriptionID: transcriptionID)
+            let shouldContinue = await handleTranscriptionEvent(event, generation: generation)
             if shouldContinue == false {
                 break
             }
         }
-        await finalizeTranscription(id: transcriptionID)
+        await finalizeTranscription(generation: generation)
     }
 
     @discardableResult
     fileprivate func handleTranscriptionEvent(
         _ event: TranscriptionEvent,
-        transcriptionID: UUID
+        generation: UInt64
     ) async -> Bool {
         switch event {
         case .transcriptedSegments:
-            let payload = SttTranscriptionStreamEvent(
-                transcriptionID: transcriptionID,
-                event: event
-            )
-            emit(.transcription(payload))
+            emit(.transcription(SttTranscriptionStreamEvent(generation: generation, payload: event)))
             return true
         case .error(let error):
-            let payload = SttTranscriptionStreamEvent(
-                transcriptionID: transcriptionID,
-                event: .error(error)
-            )
-            emit(.transcription(payload))
-            await transcriber.stopRecording()
+            emit(.transcription(SttTranscriptionStreamEvent(generation: generation, payload: .error(error))))
+            await transcriber.stopRecording(nil)
             return false
         default:
-            let payload = SttTranscriptionStreamEvent(
-                transcriptionID: transcriptionID,
-                event: event
-            )
-            emit(.transcription(payload))
+            emit(.transcription(SttTranscriptionStreamEvent(generation: generation, payload: event)))
             return true
         }
     }
 
-    fileprivate func finalizeTranscription(id: UUID) async {
-        guard activeTranscriptionID == id else { return }
-        logger.info(
-            "Whisper transcription finished",
-            metadata: ["transcriptionId": .string(id.uuidString)]
-        )
+    fileprivate func finalizeTranscription(generation: UInt64) async {
+        guard generation == transcriptionGeneration else { return }
+        guard isTranscribing || transcriptionTask != nil else { return }
+        logger.info("Whisper transcription finished")
         transcriptionTask = nil
-        activeTranscriptionID = nil
+        isTranscribing = false
     }
 
     fileprivate func mapWhisperError(_ error: WhisperError) -> AppError {
@@ -648,16 +632,12 @@ extension WhisperSttCapability {
 
     fileprivate func makeErrorPayload(
         _ appError: AppError,
-        transcriptionID: UUID?,
         extra: [String: String] = [:]
     ) -> RealtimeErrorPayload {
         var details: [String: String] = [
             "providerId": snapshot.id.uuidString,
             "providerKind": snapshot.kind.rawValue,
         ]
-        if let transcriptionID {
-            details["transcriptionId"] = transcriptionID.uuidString
-        }
         extra.forEach { details[$0.key] = $0.value }
         return appError.realtimePayload(extraDetails: details)
     }
