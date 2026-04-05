@@ -12,21 +12,21 @@ import FoundationModels
 
 actor SelectionBootstrapper {
     private let storage: Storage
-    private let isProductionAppStoreBuild: @Sendable () async -> Bool
+    private let isCloudProviderBootstrapEnabled: @Sendable () async -> Bool
     private let canPreferAppleFoundationDefaultOnMac: @Sendable () async -> Bool
     private let log = Logger(label: "SelectionBootstrapper")
 
     init(
         storage: Storage,
-        isProductionAppStoreBuild: @escaping @Sendable () async -> Bool = {
-            await AppDistribution.isProductionAppStoreBuild()
+        isCloudProviderBootstrapEnabled: @escaping @Sendable () async -> Bool = {
+            SelectionBootstrapper.cloudProviderBootstrapEnabledByBuildFlag()
         },
         canPreferAppleFoundationDefaultOnMac: @escaping @Sendable () async -> Bool = {
             await SelectionBootstrapper.appleFoundationDefaultAvailability()
         }
     ) {
         self.storage = storage
-        self.isProductionAppStoreBuild = isProductionAppStoreBuild
+        self.isCloudProviderBootstrapEnabled = isCloudProviderBootstrapEnabled
         self.canPreferAppleFoundationDefaultOnMac = canPreferAppleFoundationDefaultOnMac
     }
 
@@ -43,7 +43,7 @@ actor SelectionBootstrapper {
     private func ensureLLMProviders() async {
         let existing = await storage.providerInstances.list(capability: .llm)
         let existingKinds = Set(existing.map(\.kind))
-        let shouldSeedCloudProviders = await isProductionAppStoreBuild() == false
+        let shouldSeedCloudProviders = await isCloudProviderBootstrapEnabled()
         var appleInstanceIds = existing.compactMap { snapshot in
             snapshot.kind == .apple ? snapshot.id : nil
         }
@@ -163,7 +163,8 @@ actor SelectionBootstrapper {
 
         #if os(macOS)
             let preferredKind: ProviderKind
-            if await isProductionAppStoreBuild(), await canPreferAppleFoundationDefaultOnMac() {
+            if await isCloudProviderBootstrapEnabled() == false,
+               await canPreferAppleFoundationDefaultOnMac() {
                 preferredKind = .apple
             } else {
                 preferredKind = .ollama
@@ -198,6 +199,14 @@ actor SelectionBootstrapper {
                     maxOutputTokens: LLMParams.defaultMaxOutputTokens
                 )
             )
+        #endif
+    }
+
+    private static func cloudProviderBootstrapEnabledByBuildFlag() -> Bool {
+        #if ENABLE_CLOUD_BOOTSTRAP
+            return true
+        #else
+            return false
         #endif
     }
 

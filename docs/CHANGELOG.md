@@ -1,7 +1,7 @@
 ## 2026-04-05 10:30 – Adjust App Store LLM bootstrap defaults
-- Stopped the LLM bootstrapper from seeding cloud API-key providers in production App Store builds while still keeping `LM Studio`, `Ollama`, `Apple Foundation`, and server-backed seeds available.
-- Updated production Mac App Store default LLM selection to prefer `Apple Foundation` only when Foundation Models are actually available, otherwise falling back to `Ollama`.
-- Added focused bootstrap coverage for the production App Store seeding branch and the macOS default-selection fallback behavior.
+- Moved the App Store bootstrap policy from runtime distribution detection to the compile-time `ENABLE_CLOUD_BOOTSTRAP` flag so cloud provider seeding is explicit per build flavor.
+- Kept direct/dev builds on cloud bootstrap by default, while App Store-style builds can compile without that flag and skip seeding cloud API-key providers.
+- Updated macOS bootstrap defaults so App Store-style builds prefer `Apple Foundation` only when Foundation Models are actually available, otherwise falling back to `Ollama`, and added focused bootstrap coverage for both branches.
 
 ## 2026-04-05 04:15 – Refactor chat audio runtime ownership and STT session lifecycle
 - Reworked chat audio around a shared `ChatAudioRuntime` ownership model, moved lifecycle/config/session orchestration out of the reducer, and tightened repeated attach/detach, queued restart, suppression, and transcript-observation behavior around the new runtime-owned state machine.
