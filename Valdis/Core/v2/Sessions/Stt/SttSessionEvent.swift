@@ -11,12 +11,12 @@ struct SttModelSupportResponseEvent: Equatable, Sendable {
 }
 
 struct SttTranscriptionStreamEvent: Equatable, Sendable {
-    var transcriptionID: UUID
-    var event: TranscriptionEvent
+    var generation: UInt64
+    var payload: TranscriptionEvent
 
-    init(transcriptionID: UUID, event: TranscriptionEvent) {
-        self.transcriptionID = transcriptionID
-        self.event = event
+    init(generation: UInt64, payload: TranscriptionEvent) {
+        self.generation = generation
+        self.payload = payload
     }
 }
 

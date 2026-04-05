@@ -3,53 +3,78 @@ import Foundation
 
 extension ChatRootFeature {
     func reducerBody() -> some ReducerOf<Self> {
-        CombineReducers {
+        return CombineReducers {
             Scope(state: \.audio, action: \.audio) {
-                ChatAudioFeature()
+                ChatAudioFeature(runtimeOwnership: audioRuntimeOwnership)
             }
-            Reduce { state, action in
-            switch action {
-            case .onAppear:
-                return .merge(
-                    .send(.list(.onAppear)),
-                    .run { [chatSettings] send in
-                        let activeConversationId = await MainActor.run {
-                            chatSettings.activeConversationId()
-                        }
-                        await send(.conversation(.setActiveConversation(activeConversationId)))
-                    },
-                    .send(.audio(.onAppear)),
-                    .run { [chatSettings] send in
-                        let isAvatarSurfaceActive = await MainActor.run {
-                            chatSettings.isAvatarSurfaceActive()
-                        }
-                        let surface: ChatSurface = isAvatarSurfaceActive ? .avatar : .messages
-                        await send(.setSurface(surface))
-                    },
-                    .send(.session(.bootstrap(conversationID: nil))),
-                    .send(.realtimeObserver(.start)),
-                    .send(.speech(.onAppear)),
-                    historyPipelineEffect(),
-                    sessionStateObservationEffect(),
-                    ttsSelectionObservationEffect(),
-                    captureIdleTimerBaseline()
-                )
+            Reduce(coreReduce)
 
-            case .onDisappear:
-                Self.logger.info("Stopping playback on disappear")
-                return .merge(
-                    .send(.session(.detach)),
-                    .send(.realtimeObserver(.stop)),
-                    .send(.audio(.stopTapped)),
-                    .send(.speech(.stop)),
-                    .send(.speech(.onDisappear)),
-                    .send(.audio(.onDisappear)),
-                    .cancel(id: CancelID.conversationObservation),
-                    .cancel(id: CancelID.historyPipeline),
-                    .cancel(id: CancelID.sessionState),
-                    .cancel(id: CancelID.ttsSelection),
-                    restoreIdleTimer(state: state)
-                )
+            Scope(state: \.list, action: \.list) {
+                ChatListFeature()
+            }
+            Scope(state: \.conversation, action: \.conversation) {
+                ChatConversationFeature()
+            }
+            Scope(state: \.draftSession, action: \.draftSession) {
+                DraftSessionFeature()
+            }
+            Scope(state: \.attachmentIntake, action: \.attachmentIntake) {
+                AttachmentIntakeFeature()
+            }
+            Scope(state: \.session, action: \.session) {
+                SessionCoordinator()
+            }
+            Scope(state: \.speech, action: \.speech) {
+                ChatSpeechFeature()
+            }
+            Scope(state: \.realtimeObserver, action: \.realtimeObserver) {
+                RealtimeObserverFeature()
+            }
+        }
+    }
+
+    private func coreReduce(into state: inout State, action: Action) -> Effect<Action> {
+        switch action {
+                case .onAppear:
+                    return .merge(
+                        .send(.list(.onAppear)),
+                        .run { [chatSettings] send in
+                            let activeConversationId = await MainActor.run {
+                                chatSettings.activeConversationId()
+                            }
+                            await send(.conversation(.setActiveConversation(activeConversationId)))
+                        },
+                        .send(.audio(.onAppear)),
+                        .run { [chatSettings] send in
+                            let isAvatarSurfaceActive = await MainActor.run {
+                                chatSettings.isAvatarSurfaceActive()
+                            }
+                            let surface: ChatSurface = isAvatarSurfaceActive ? .avatar : .messages
+                            await send(.setSurface(surface))
+                        },
+                        .send(.session(.bootstrap(conversationID: nil))),
+                        .send(.realtimeObserver(.start)),
+                        .send(.speech(.onAppear)),
+                        historyPipelineEffect(),
+                        sessionStateObservationEffect(),
+                        ttsSelectionObservationEffect(),
+                        captureIdleTimerBaseline()
+                    )
+
+                case .onDisappear:
+                    Self.logger.info("Stopping playback on disappear")
+                    return .merge(
+                        .send(.session(.detach)),
+                        .send(.realtimeObserver(.stop)),
+                        .send(.speech(.stop)),
+                        .send(.speech(.onDisappear)),
+                        .send(.audio(.onDisappear)),
+                        .cancel(id: CancelID.conversationObservation),
+                        .cancel(id: CancelID.historyPipeline),
+                        .cancel(id: CancelID.sessionState),
+                        .cancel(id: CancelID.ttsSelection),
+                        restoreIdleTimer(state: state)
+                    )
 
             case .conversation(.requestHistory(shouldFlush: _)):
                 return .send(
@@ -538,7 +563,8 @@ extension ChatRootFeature {
                 if sttDeafDuringPlaybackEnabled,
                    state.speech.status == .speaking,
                    state.audio.isSuppressed == false,
-                   case .transcriptionEvent(.started) = audioAction {
+                   case let .runtimeViewStateUpdated(runtimeState) = audioAction,
+                   runtimeState.lifecycle == .recording {
                     playbackEffect = .send(.audio(.pauseForPlayback))
                 } else {
                     playbackEffect = .none
@@ -621,30 +647,6 @@ extension ChatRootFeature {
                 } else {
                     return .send(.audio(.recordButtonTapped))
                 }
-            }
-        }
-
-            Scope(state: \.list, action: \.list) {
-                ChatListFeature()
-            }
-            Scope(state: \.conversation, action: \.conversation) {
-                ChatConversationFeature()
-            }
-            Scope(state: \.draftSession, action: \.draftSession) {
-                DraftSessionFeature()
-            }
-            Scope(state: \.attachmentIntake, action: \.attachmentIntake) {
-                AttachmentIntakeFeature()
-            }
-            Scope(state: \.session, action: \.session) {
-                SessionCoordinator()
-            }
-            Scope(state: \.speech, action: \.speech) {
-                ChatSpeechFeature()
-            }
-            Scope(state: \.realtimeObserver, action: \.realtimeObserver) {
-                RealtimeObserverFeature()
-            }
         }
     }
 }

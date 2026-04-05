@@ -4,57 +4,57 @@ import Logging
 
 @Reducer
 struct ChatAudioFeature {
+    let runtimeOwnership: ChatAudioRuntime.Ownership
+
+    init(runtimeOwnership: ChatAudioRuntime.Ownership = .init()) {
+        self.runtimeOwnership = runtimeOwnership
+    }
+
     enum DelegateAction: Equatable {
         case sendMessage(String)
+    }
+
+    struct RuntimeViewState: Equatable, Sendable {
+        var hasActiveRecording: Bool
+        var microphoneStatus: State.MicrophoneStatus
+        var lifecycle: State.Lifecycle
+    }
+
+    struct RuntimeSeedState: Equatable, Sendable {
+        var viewState: RuntimeViewState
+        var activeConversationID: UUID?
+        var isSuppressed: Bool
     }
 
     @CasePathable
     enum Action: Equatable {
         case onAppear
         case onDisappear
-        case setupSnapshotUpdated(SetupAggregator.Snapshot)
-        case sttSessionUpdated(SessionState)
-        case languageUpdated(String?)
-        case audioInputEvent(AudioInputAvailability)
         case recordButtonTapped
         case stopTapped
-        case stopCompleted
-        case transcriptionEvent(TranscriptionEvent)
+        case runtimeViewStateUpdated(RuntimeViewState)
+        case runtimeTranscriptReady(String)
+        case runtimeRecordingError(AppError, modelID: String?)
         case dismissError
-        case appWillResignActive
-        case appDidBecomeActive
         case delegate(DelegateAction)
         case activeConversationChanged(UUID?)
         case pauseForPlayback
         case resumeForPlayback
     }
 
-    struct RecordingKey: Equatable, Sendable {
-        var intentID: UUID
-        var sttChannel: SetupAggregator.CapabilityChannels?
-        var languageCode: String?
-        var conversationID: UUID?
-    }
-
     @Dependency(\.setupAggregator) var setupAggregator
     @Dependency(\.capabilitySessions) var capabilitySessions
-    @Dependency(\.capabilityStoreDependency) var capabilityStore
     @Dependency(\.defaults) var defaults
     @Dependency(\.storageClient) var storageClient
     @Dependency(\.capabilityEvents) var capabilityEvents
-    @Dependency(\.uuid) var uuid
     @Dependency(\.audioInputAvailability) var audioInputAvailability
     @Dependency(\.alertClient) var alertClient
     let logger = Logger(label: "Chat.AudioFeature")
     let microphoneUnavailableMessage = "Microphone not available. Please enable a microphone."
 
     enum CancelID: Hashable {
-        case setupSnapshot
-        case session
-        case transcription
-        case language
-        case appLifecycle
-        case audioInputEvents
+        case observation
+        case startRecording
         case inputSuppression
     }
 

@@ -139,9 +139,12 @@ final class WhisperSttCapabilityTests: XCTestCase {
         let stream = AsyncStream<TranscriptionEvent>.makeStream()
         let transcriber = WhisperTranscriberClient.test(
             startRecording: { _ in
-                stream.stream
+                WhisperTranscriberClient.RecordingSession(
+                    token: UUID(),
+                    events: stream.stream
+                )
             },
-            stopRecording: {
+            stopRecording: { _ in
                 stream.continuation.finish()
             }
         )
@@ -169,7 +172,7 @@ final class WhisperSttCapabilityTests: XCTestCase {
                 events.append(event)
                 if case let .transcription(streamEvent) = event {
                     expectation.fulfill()
-                    if case .finished = streamEvent.event {
+                    if case .finished = streamEvent.payload {
                         break
                     }
                 }
@@ -177,10 +180,8 @@ final class WhisperSttCapabilityTests: XCTestCase {
             return events
         }
 
-        let transcriptionID = UUID()
         try await capability.startTranscribe(
             SttTranscriptionRequest(
-                transcriptionID: transcriptionID,
                 modelID: "preferred",
                 params: STTParams()
             )
@@ -199,7 +200,7 @@ final class WhisperSttCapabilityTests: XCTestCase {
         let events = await collector.value
         XCTAssertTrue(events.contains { event in
             if case let .transcription(streamEvent) = event,
-               case .transcriptedSegments = streamEvent.event {
+               case .transcriptedSegments = streamEvent.payload {
                 return true
             }
             return false
@@ -210,9 +211,12 @@ final class WhisperSttCapabilityTests: XCTestCase {
         let stream = AsyncStream<TranscriptionEvent>.makeStream()
         let transcriber = WhisperTranscriberClient.test(
             startRecording: { _ in
-                stream.stream
+                WhisperTranscriberClient.RecordingSession(
+                    token: UUID(),
+                    events: stream.stream
+                )
             },
-            stopRecording: {
+            stopRecording: { _ in
                 stream.continuation.finish()
             }
         )
@@ -236,17 +240,15 @@ final class WhisperSttCapabilityTests: XCTestCase {
             for await event in capability.events() {
                 events.append(event)
                 if case let .transcription(streamEvent) = event,
-                   case .finished = streamEvent.event {
+                   case .finished = streamEvent.payload {
                     break
                 }
             }
             return events
         }
 
-        let transcriptionID = UUID()
         try await capability.startTranscribe(
             SttTranscriptionRequest(
-                transcriptionID: transcriptionID,
                 modelID: "preferred",
                 params: STTParams()
             )
@@ -261,7 +263,7 @@ final class WhisperSttCapabilityTests: XCTestCase {
         let events = await collector.value
         XCTAssertTrue(events.contains { event in
             if case let .transcription(streamEvent) = event,
-               case .transcriptedSegments = streamEvent.event {
+               case .transcriptedSegments = streamEvent.payload {
                 return true
             }
             return false
@@ -272,9 +274,12 @@ final class WhisperSttCapabilityTests: XCTestCase {
         let stream = AsyncStream<TranscriptionEvent>.makeStream()
         let transcriber = WhisperTranscriberClient.test(
             startRecording: { _ in
-                stream.stream
+                WhisperTranscriberClient.RecordingSession(
+                    token: UUID(),
+                    events: stream.stream
+                )
             },
-            stopRecording: {
+            stopRecording: { _ in
                 stream.continuation.finish()
             }
         )
@@ -298,17 +303,15 @@ final class WhisperSttCapabilityTests: XCTestCase {
             for await event in capability.events() {
                 collected.append(event)
                 if case let .transcription(streamEvent) = event,
-                   case .error = streamEvent.event {
+                   case .error = streamEvent.payload {
                     break
                 }
             }
             return collected
         }
 
-        let transcriptionID = UUID()
         try await capability.startTranscribe(
             SttTranscriptionRequest(
-                transcriptionID: transcriptionID,
                 modelID: "preferred",
                 params: STTParams()
             )
@@ -326,7 +329,7 @@ final class WhisperSttCapabilityTests: XCTestCase {
         })
         XCTAssertTrue(events.contains { event in
             if case let .transcription(streamEvent) = event,
-               case let .error(error) = streamEvent.event {
+               case let .error(error) = streamEvent.payload {
                 return error.code == .stt(.transcriptionFailed)
             }
             return false
@@ -371,7 +374,6 @@ final class WhisperSttCapabilityTests: XCTestCase {
         await XCTAssertThrowsErrorAsync(
             try await capability.startTranscribe(
                 SttTranscriptionRequest(
-                    transcriptionID: UUID(),
                     modelID: "preferred",
                     params: STTParams()
                 )
@@ -419,7 +421,6 @@ final class WhisperSttCapabilityTests: XCTestCase {
         await XCTAssertThrowsErrorAsync(
             try await capability.startTranscribe(
                 SttTranscriptionRequest(
-                    transcriptionID: UUID(),
                     modelID: "preferred",
                     params: STTParams()
                 )
@@ -443,9 +444,12 @@ final class WhisperSttCapabilityTests: XCTestCase {
         let stopFlag = Flag()
         let transcriber = WhisperTranscriberClient.test(
             startRecording: { _ in
-                stream.stream
+                WhisperTranscriberClient.RecordingSession(
+                    token: UUID(),
+                    events: stream.stream
+                )
             },
-            stopRecording: {
+            stopRecording: { _ in
                 await stopFlag.mark()
                 stream.continuation.finish()
             }
@@ -465,15 +469,13 @@ final class WhisperSttCapabilityTests: XCTestCase {
             installables: WhisperInstallablesStub.stub()
         )
 
-        let transcriptionID = UUID()
         try await capability.startTranscribe(
             SttTranscriptionRequest(
-                transcriptionID: transcriptionID,
                 modelID: "preferred",
                 params: STTParams()
             )
         )
-        try await capability.endTranscribe(transcriptionID: transcriptionID)
+        await capability.endTranscribe()
         let stopDidRun = await stopFlag.isSet()
         XCTAssertTrue(stopDidRun)
     }
@@ -483,9 +485,12 @@ final class WhisperSttCapabilityTests: XCTestCase {
         let recorder = TranscriberRecorder()
         let transcriber = WhisperTranscriberClient.test(
             startRecording: { _ in
-                stream.stream
+                WhisperTranscriberClient.RecordingSession(
+                    token: UUID(),
+                    events: stream.stream
+                )
             },
-            stopRecording: {
+            stopRecording: { _ in
                 stream.continuation.finish()
             },
             pauseRecording: {
@@ -515,23 +520,21 @@ final class WhisperSttCapabilityTests: XCTestCase {
             for await event in capability.events() {
                 collected.append(event)
                 if case let .transcription(streamEvent) = event,
-                   case .finished = streamEvent.event {
+                   case .finished = streamEvent.payload {
                     break
                 }
             }
             return collected
         }
 
-        let transcriptionID = UUID()
         try await capability.startTranscribe(
             SttTranscriptionRequest(
-                transcriptionID: transcriptionID,
                 modelID: "preferred",
                 params: STTParams()
             )
         )
-        try await capability.pauseTranscribe(transcriptionID: transcriptionID)
-        try await capability.resumeTranscribe(transcriptionID: transcriptionID)
+        try await capability.pauseTranscribe()
+        try await capability.resumeTranscribe()
 
         let snapshot = TranscriptionEvent.Snapshot(
             transcripts: [],
@@ -547,21 +550,24 @@ final class WhisperSttCapabilityTests: XCTestCase {
         XCTAssertEqual(counts.resume, 1)
         XCTAssertTrue(events.contains { event in
             if case let .transcription(streamEvent) = event,
-               case .transcriptedSegments = streamEvent.event {
+               case .transcriptedSegments = streamEvent.payload {
                 return true
             }
             return false
         })
     }
 
-    func testPauseOrResumeWithUnknownTranscriptionIDThrows() async throws {
+    func testPauseAndResumeUseActiveTranscription() async throws {
         let stream = AsyncStream<TranscriptionEvent>.makeStream()
         let recorder = TranscriberRecorder()
         let transcriber = WhisperTranscriberClient.test(
             startRecording: { _ in
-                stream.stream
+                WhisperTranscriberClient.RecordingSession(
+                    token: UUID(),
+                    events: stream.stream
+                )
             },
-            stopRecording: {
+            stopRecording: { _ in
                 stream.continuation.finish()
             },
             pauseRecording: {
@@ -586,35 +592,64 @@ final class WhisperSttCapabilityTests: XCTestCase {
             installables: WhisperInstallablesStub.stub()
         )
 
-        let activeTranscriptionID = UUID()
         try await capability.startTranscribe(
             SttTranscriptionRequest(
-                transcriptionID: activeTranscriptionID,
                 modelID: "preferred",
                 params: STTParams()
             )
         )
 
-        let unknownID = UUID()
-        await XCTAssertThrowsErrorAsync(
-            try await capability.pauseTranscribe(transcriptionID: unknownID)
-        ) { error in
-            let appError = error as? AppError
-            XCTAssertEqual(appError?.code, .stt(.transcriptionNotFound))
-        }
-
-        await XCTAssertThrowsErrorAsync(
-            try await capability.resumeTranscribe(transcriptionID: unknownID)
-        ) { error in
-            let appError = error as? AppError
-            XCTAssertEqual(appError?.code, .stt(.transcriptionNotFound))
-        }
+        try await capability.pauseTranscribe()
+        try await capability.resumeTranscribe()
 
         let counts = await recorder.counts()
-        XCTAssertEqual(counts.pause, 0)
-        XCTAssertEqual(counts.resume, 0)
+        XCTAssertEqual(counts.pause, 1)
+        XCTAssertEqual(counts.resume, 1)
 
-        try await capability.endTranscribe(transcriptionID: activeTranscriptionID)
+        await capability.endTranscribe()
+    }
+
+    func testEndStopsActiveTranscription() async throws {
+        let stream = AsyncStream<TranscriptionEvent>.makeStream()
+        let recorder = TranscriberRecorder()
+        let transcriber = WhisperTranscriberClient.test(
+            startRecording: { _ in
+                WhisperTranscriberClient.RecordingSession(
+                    token: UUID(),
+                    events: stream.stream
+                )
+            },
+            stopRecording: { _ in
+                stream.continuation.finish()
+                await recorder.recordStop()
+            }
+        )
+
+        let capability = WhisperSttCapability(
+            snapshot: ProviderSnapshot(
+                id: UUID(),
+                capability: .stt,
+                kind: .whisper,
+                label: "Whisper",
+                baseURL: ""
+            ),
+            eventBufferLimit: 4,
+            service: .live,
+            transcriber: transcriber,
+            installables: WhisperInstallablesStub.stub()
+        )
+
+        try await capability.startTranscribe(
+            SttTranscriptionRequest(
+                modelID: "preferred",
+                params: STTParams()
+            )
+        )
+
+        await capability.endTranscribe()
+
+        let counts = await recorder.counts()
+        XCTAssertEqual(counts.stop, 1)
     }
 
     func testConcurrentStartRejectedWhilePreparing() async throws {
@@ -624,9 +659,12 @@ final class WhisperSttCapabilityTests: XCTestCase {
             startRecording: { _ in
                 await startFlag.mark()
                 try? await Task.sleep(nanoseconds: 50_000_000)
-                return stream.stream
+                return WhisperTranscriberClient.RecordingSession(
+                    token: UUID(),
+                    events: stream.stream
+                )
             },
-            stopRecording: {
+            stopRecording: { _ in
                 stream.continuation.finish()
             }
         )
@@ -646,28 +684,200 @@ final class WhisperSttCapabilityTests: XCTestCase {
         )
 
         let firstRequest = SttTranscriptionRequest(
-            transcriptionID: UUID(),
             modelID: "preferred",
             params: STTParams()
         )
         let secondRequest = SttTranscriptionRequest(
-            transcriptionID: UUID(),
             modelID: "preferred",
             params: STTParams()
         )
 
-        async let firstStart: Void = capability.startTranscribe(firstRequest)
+        let firstStart = Task<Void, Error> {
+            try await capability.startTranscribe(firstRequest, generation: 1)
+        }
         await startFlag.waitUntilSet()
         await XCTAssertThrowsErrorAsync(
-            try await capability.startTranscribe(secondRequest)
+            try await capability.startTranscribe(secondRequest, generation: 2)
         )
-        try await capability.endTranscribe(transcriptionID: firstRequest.transcriptionID)
+        await capability.endTranscribe()
         stream.continuation.finish()
-        try await firstStart
+        await XCTAssertThrowsErrorAsync(
+            try await firstStart.value
+        ) { error in
+            XCTAssertTrue(error is CancellationError)
+        }
+    }
+
+    func testEndDuringSlowStartInvalidatesPendingGeneration() async throws {
+        let startEntered = Flag()
+        let allowStartToReturn = Flag()
+        let stream = AsyncStream<TranscriptionEvent>.makeStream()
+        let transcriber = WhisperTranscriberClient.test(
+            startRecording: { _ in
+                await startEntered.mark()
+                await allowStartToReturn.waitUntilSet()
+                return WhisperTranscriberClient.RecordingSession(
+                    token: UUID(),
+                    events: stream.stream
+                )
+            },
+            stopRecording: { _ in
+                await allowStartToReturn.mark()
+                stream.continuation.finish()
+            }
+        )
+
+        let capability = WhisperSttCapability(
+            snapshot: ProviderSnapshot(
+                id: UUID(),
+                capability: .stt,
+                kind: .whisper,
+                label: "Whisper",
+                baseURL: ""
+            ),
+            eventBufferLimit: 4,
+            service: .live,
+            transcriber: transcriber,
+            installables: WhisperInstallablesStub.stub()
+        )
+
+        let noTranscriptionEvents = expectation(description: "No stale transcription events")
+        noTranscriptionEvents.isInverted = true
+
+        let collector = Task<Void, Never> {
+            for await event in capability.events() {
+                if case .transcription = event {
+                    noTranscriptionEvents.fulfill()
+                    break
+                }
+            }
+        }
+
+        let startTask = Task<Void, Error> {
+            try await capability.startTranscribe(
+                SttTranscriptionRequest(
+                    modelID: "preferred",
+                    params: STTParams()
+                ),
+                generation: 1
+            )
+        }
+
+        await startEntered.waitUntilSet()
+        await capability.endTranscribe()
+        stream.continuation.yield(.started)
+        stream.continuation.yield(.transcriptedSegments(makeSnapshot("stale")))
+        stream.continuation.yield(.finished)
+        stream.continuation.finish()
+
+        do {
+            try await startTask.value
+            XCTFail("Expected start to be cancelled after stop invalidated the pending generation")
+        } catch is CancellationError {
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
+
+        await fulfillment(of: [noTranscriptionEvents], timeout: 0.1)
+        collector.cancel()
+        _ = await collector.result
+    }
+
+    func testStaleSlowStartDoesNotStopNewActiveGeneration() async throws {
+        let firstStartEntered = Flag()
+        let allowFirstStartToReturn = Flag()
+        let secondStartEntered = Flag()
+        let stopRecorder = StopTokenRecorder()
+        let secondStream = AsyncStream<TranscriptionEvent>.makeStream()
+        let startCounter = Counter()
+        let firstToken = UUID()
+        let secondToken = UUID()
+
+        let transcriber = WhisperTranscriberClient.test(
+            startRecording: { _ in
+                let callIndex = await startCounter.increment()
+                if callIndex == 1 {
+                    await firstStartEntered.mark()
+                    await allowFirstStartToReturn.waitUntilSet()
+                    return WhisperTranscriberClient.RecordingSession(
+                        token: firstToken,
+                        events: AsyncStream { _ in }
+                    )
+                }
+                await secondStartEntered.mark()
+                return WhisperTranscriberClient.RecordingSession(
+                    token: secondToken,
+                    events: secondStream.stream
+                )
+            },
+            stopRecording: { token in
+                await stopRecorder.recordStop(token)
+                if token == nil || token == secondToken {
+                    secondStream.continuation.finish()
+                }
+            }
+        )
+
+        let capability = WhisperSttCapability(
+            snapshot: ProviderSnapshot(
+                id: UUID(),
+                capability: .stt,
+                kind: .whisper,
+                label: "Whisper",
+                baseURL: ""
+            ),
+            eventBufferLimit: 4,
+            service: .live,
+            transcriber: transcriber,
+            installables: WhisperInstallablesStub.stub()
+        )
+
+        let request = SttTranscriptionRequest(
+            modelID: "preferred",
+            params: STTParams()
+        )
+
+        let firstStart = Task<Void, Error> {
+            try await capability.startTranscribe(request, generation: 1)
+        }
+
+        await firstStartEntered.waitUntilSet()
+        await capability.endTranscribe()
+        let secondStart = Task<Void, Error> {
+            try await capability.startTranscribe(request, generation: 3)
+        }
+        await secondStartEntered.waitUntilSet()
+
+        await allowFirstStartToReturn.mark()
+
+        do {
+            try await firstStart.value
+            XCTFail("Expected stale first start to be cancelled")
+        } catch is CancellationError {
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
+
+        try await secondStart.value
+
+        let recordedTokens = await stopRecorder.tokens()
+        XCTAssertTrue(recordedTokens.contains(firstToken))
+        XCTAssertFalse(recordedTokens.contains(secondToken))
+        XCTAssertTrue(recordedTokens.contains(nil))
     }
 }
 
 private extension WhisperSttCapabilityTests {
+    func startCommand(
+        _ request: SttTranscriptionRequest,
+        generation: UInt64 = 1
+    ) -> SttStartCommand {
+        SttStartCommand(
+            request: request,
+            generation: generation
+        )
+    }
+
     func makeSnapshot(_ text: String) -> TranscriptionEvent.Snapshot {
         TranscriptionEvent.Snapshot(
             transcripts: [TranscriptionEvent.Segment(text: text)],
@@ -676,9 +886,24 @@ private extension WhisperSttCapabilityTests {
     }
 }
 
+private extension WhisperSttCapability {
+    func startTranscribe(
+        _ request: SttTranscriptionRequest,
+        generation: UInt64 = 1
+    ) async throws {
+        try await startTranscribe(
+            SttStartCommand(
+                request: request,
+                generation: generation
+            )
+        )
+    }
+}
+
 private final actor TranscriberRecorder {
     private(set) var pauseCount: Int = 0
     private(set) var resumeCount: Int = 0
+    private(set) var stopCount: Int = 0
 
     func recordPause() {
         pauseCount += 1
@@ -688,8 +913,24 @@ private final actor TranscriberRecorder {
         resumeCount += 1
     }
 
-    func counts() -> (pause: Int, resume: Int) {
-        (pauseCount, resumeCount)
+    func recordStop() {
+        stopCount += 1
+    }
+
+    func counts() -> (pause: Int, resume: Int, stop: Int) {
+        (pauseCount, resumeCount, stopCount)
+    }
+}
+
+private final actor StopTokenRecorder {
+    private var recordedTokens: [UUID?] = []
+
+    func recordStop(_ token: UUID?) {
+        recordedTokens.append(token)
+    }
+
+    func tokens() -> [UUID?] {
+        recordedTokens
     }
 }
 
@@ -718,5 +959,14 @@ private actor Flag {
         await withCheckedContinuation { continuation in
             waiters.append(continuation)
         }
+    }
+}
+
+private actor Counter {
+    private var value = 0
+
+    func increment() -> Int {
+        value += 1
+        return value
     }
 }

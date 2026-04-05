@@ -1,3 +1,8 @@
+## 2026-04-05 04:15 – Refactor chat audio runtime ownership and STT session lifecycle
+- Reworked chat audio around a shared `ChatAudioRuntime` ownership model, moved lifecycle/config/session orchestration out of the reducer, and tightened repeated attach/detach, queued restart, suppression, and transcript-observation behavior around the new runtime-owned state machine.
+- Hardened STT lifecycle boundaries across `SttSession`, `WhisperSttCapability`, and `WhisperTranscriberClient`, including generation-scoped terminal filtering, stale-start cleanup, token-aware recorder teardown, and non-throwing stop semantics for the current Whisper stop path.
+- Expanded focused audio/STT regression coverage, documented the Whisper stop contract in architecture notes, and added a separate follow-up task for iOS interruption recovery semantics that should not reopen generic app-lifecycle-driven audio control flow.
+
 ## 2026-04-01 08:30 – Complete TCA deprecation migration and restore chat audio reducer wiring
 - Removed the remaining `withState` usage across app code and tests, migrated the affected setup reducers onto `body` + `Reduce`, and finished the TCA 1.7+ observation cleanup in the main/chat/setup surfaces.
 - Restored functional chat audio behavior after the migration by wiring `ChatAudioFeature` through an explicit reducer `body` and simplifying composer audio/speech observation so microphone actions flow through the feature again.
