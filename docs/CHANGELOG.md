@@ -1,3 +1,7 @@
+## 2026-04-05 13:02 – Refresh button replaced with chat-list empty-state artwork
+- Replaced the empty chat list `Refresh` button with a lightweight illustrated empty state built from an accented SF Symbol, so the first-run screen reads as welcoming UI instead of a manual recovery action.
+- Simplified the empty-state copy to describe the expected chat-list behavior without suggesting a manual refresh step.
+
 ## 2026-04-05 10:30 – Adjust App Store LLM bootstrap defaults
 - Moved the App Store bootstrap policy from runtime distribution detection to the compile-time `ENABLE_CLOUD_BOOTSTRAP` flag so cloud provider seeding is explicit per build flavor.
 - Kept direct/dev builds on cloud bootstrap by default, while App Store-style builds can compile without that flag and skip seeding cloud API-key providers.
