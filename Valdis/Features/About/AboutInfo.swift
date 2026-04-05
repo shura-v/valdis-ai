@@ -82,7 +82,7 @@ struct AboutInfo {
     #endif
 }
 
-private enum AppDistribution {
+enum AppDistribution {
     case appStore
     case macAppStore
     case sandbox
@@ -120,6 +120,16 @@ private enum AppDistribution {
                 )
             #endif
         #endif
+    }
+
+    @MainActor
+    static func isProductionAppStoreBuild() async -> Bool {
+        switch await resolve() {
+        case .appStore, .macAppStore:
+            return true
+        case .sandbox, .direct, .development:
+            return false
+        }
     }
 
     #if os(macOS)
