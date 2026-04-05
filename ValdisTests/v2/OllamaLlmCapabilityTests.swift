@@ -327,6 +327,58 @@ final class OllamaLlmCapabilityTests: XCTestCase {
         XCTAssertEqual(models.first?.supportedInputs.image, .supported)
     }
 
+    func testListModelsHidesCloudTagsWhenCloudBootstrapDisabled() async throws {
+        let modelsPayload = """
+        {"models":[{"name":"qwen3.5:cloud"},{"name":"qwen3.5:latest"},{"name":"gemma4:31b"}]}
+        """.data(using: .utf8)!
+        let showPayload = """
+        {"capabilities":["completion"]}
+        """.data(using: .utf8)!
+
+        let capability = OllamaLlmCapability(
+            snapshot: ProviderSnapshot(
+                id: UUID(),
+                capability: .llm,
+                kind: .ollama,
+                label: "Test Ollama",
+                baseURL: "http://localhost"
+            ),
+            networkClient: .init(
+                data: { request in
+                    let path = request.url?.path
+                    XCTAssertTrue(path == "/api/tags" || path == "/api/show")
+                    let response = HTTPURLResponse(
+                        url: request.url!,
+                        statusCode: 200,
+                        httpVersion: nil,
+                        headerFields: nil
+                    )!
+                    if path == "/api/tags" {
+                        return (modelsPayload, response)
+                    }
+                    return (showPayload, response)
+                },
+                stream: { _ in
+                    XCTFail("Stream should not be requested for listModels")
+                    let response = HTTPURLResponse(
+                        url: URL(string: "http://localhost")!,
+                        statusCode: 500,
+                        httpVersion: nil,
+                        headerFields: nil
+                    )!
+                    let stream = AsyncThrowingStream<Data, Error> { continuation in
+                        continuation.finish()
+                    }
+                    return (stream, response)
+                }
+            ),
+            isCloudProviderBootstrapEnabled: { false }
+        )
+
+        let models = try await capability.listModels(LlmModelListRequest(requestID: UUID()))
+        XCTAssertEqual(models.map(\.id), ["gemma4:31b", "qwen3.5:latest"])
+    }
+
     func testCreateResponseReturnsCompletedResult() async throws {
         let snapshot = ProviderSnapshot(
             id: UUID(),

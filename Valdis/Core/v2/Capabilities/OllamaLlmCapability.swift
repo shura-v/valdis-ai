@@ -135,6 +135,7 @@ final actor OllamaLlmCapability: ToolLoopContinuingLlmCapability {
     private let storageAttachments: StorageAttachmentsClient
     private let attachmentBinaryResolver: AttachmentBinaryResolver
     private let attachmentPayloadEncoders: AttachmentPayloadEncoders
+    private let isCloudProviderBootstrapEnabled: @Sendable () -> Bool
 
     private var conversationSequences: [UUID: Int] = [:]
     private var responseEventTasks: [UUID: Task<Void, Never>] = [:]
@@ -150,7 +151,10 @@ final actor OllamaLlmCapability: ToolLoopContinuingLlmCapability {
         promptBuilder: OllamaPromptBuilder = .init(),
         storageAttachments: StorageAttachmentsClient = .unimplemented,
         attachmentBinaryResolver: AttachmentBinaryResolver = .noop,
-        attachmentPayloadEncoders: AttachmentPayloadEncoders = .localLlmDefaults
+        attachmentPayloadEncoders: AttachmentPayloadEncoders = .localLlmDefaults,
+        isCloudProviderBootstrapEnabled: @escaping @Sendable () -> Bool = {
+            OllamaLlmCapability.cloudProviderBootstrapEnabledByBuildFlag()
+        }
     ) {
         self.snapshot = snapshot
         self.keychain = keychain
@@ -161,6 +165,7 @@ final actor OllamaLlmCapability: ToolLoopContinuingLlmCapability {
         self.storageAttachments = storageAttachments
         self.attachmentBinaryResolver = attachmentBinaryResolver
         self.attachmentPayloadEncoders = attachmentPayloadEncoders
+        self.isCloudProviderBootstrapEnabled = isCloudProviderBootstrapEnabled
     }
 
     nonisolated var modelProvisioning: ModelProvisioning? { nil }
@@ -306,7 +311,7 @@ private extension OllamaLlmCapability {
                 ])
             )
         }
-        let sortedTags = decoded.models.sorted(by: { $0.name < $1.name })
+        let sortedTags = filteredVisibleTags(decoded.models).sorted(by: { $0.name < $1.name })
         var models: [LlmModel] = []
         var supportByModelID: [String: LlmModelSupportSnapshot] = [:]
         models.reserveCapacity(sortedTags.count)
@@ -330,6 +335,11 @@ private extension OllamaLlmCapability {
             ])
         )
         return models
+    }
+
+    private func filteredVisibleTags(_ tags: [TagsResponse.Tag]) -> [TagsResponse.Tag] {
+        guard isCloudProviderBootstrapEnabled() == false else { return tags }
+        return tags.filter { $0.name.hasSuffix(":cloud") == false }
     }
 
     func fetchModelSupport(modelID: String) async throws -> LlmModelSupportSnapshot {
@@ -1421,6 +1431,14 @@ private extension OllamaLlmCapability {
         } catch {
             return nil
         }
+    }
+
+    static func cloudProviderBootstrapEnabledByBuildFlag() -> Bool {
+        #if ENABLE_CLOUD_BOOTSTRAP
+            return true
+        #else
+            return false
+        #endif
     }
 }
 
