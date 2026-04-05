@@ -481,23 +481,19 @@ final actor InventoryReportingSttCapability: SttCapability, @unchecked Sendable 
         await emit(.modelSupportResponse(response))
     }
 
-    nonisolated func startTranscribe(_ request: SttTranscriptionRequest) async throws {
-        _ = request
+    nonisolated func startTranscribe(_ command: SttStartCommand) async throws {
+        _ = command
         throw AppError(code: .stt(.capabilityUnavailable))
     }
 
-    nonisolated func endTranscribe(transcriptionID: UUID) async throws {
-        _ = transcriptionID
+    nonisolated func endTranscribe() async {
+    }
+
+    nonisolated func pauseTranscribe() async throws {
         throw AppError(code: .stt(.capabilityUnavailable))
     }
 
-    nonisolated func pauseTranscribe(transcriptionID: UUID) async throws {
-        _ = transcriptionID
-        throw AppError(code: .stt(.capabilityUnavailable))
-    }
-
-    nonisolated func resumeTranscribe(transcriptionID: UUID) async throws {
-        _ = transcriptionID
+    nonisolated func resumeTranscribe() async throws {
         throw AppError(code: .stt(.capabilityUnavailable))
     }
 
@@ -538,10 +534,10 @@ final actor InventoryReportingSttCapability: SttCapability, @unchecked Sendable 
 }
 
 struct PauseResumeCalls: Equatable, Sendable {
-    var startIDs: [UUID]
-    var endIDs: [UUID]
-    var pauseIDs: [UUID]
-    var resumeIDs: [UUID]
+    var startCount: Int
+    var endCount: Int
+    var pauseCount: Int
+    var resumeCount: Int
 }
 
 final actor PauseResumeTrackingSttCapability: SttCapability, @unchecked Sendable {
@@ -552,10 +548,10 @@ final actor PauseResumeTrackingSttCapability: SttCapability, @unchecked Sendable
     private var continuation: AsyncStream<SttSessionEvent>.Continuation?
     private var pending: [SttSessionEvent] = []
 
-    private var startIDs: [UUID] = []
-    private var endIDs: [UUID] = []
-    private var pauseIDs: [UUID] = []
-    private var resumeIDs: [UUID] = []
+    private var startCount = 0
+    private var endCount = 0
+    private var pauseCount = 0
+    private var resumeCount = 0
 
     init(support: STTModelSupport, bufferLimit: Int = 8) {
         self.support = support
@@ -566,20 +562,20 @@ final actor PauseResumeTrackingSttCapability: SttCapability, @unchecked Sendable
         await recordListModels(request)
     }
 
-    nonisolated func startTranscribe(_ request: SttTranscriptionRequest) async throws {
-        await recordStart(id: request.transcriptionID)
+    nonisolated func startTranscribe(_ command: SttStartCommand) async throws {
+        await recordStart(command)
     }
 
-    nonisolated func endTranscribe(transcriptionID: UUID) async throws {
-        await recordEnd(id: transcriptionID)
+    nonisolated func endTranscribe() async {
+        await recordEnd()
     }
 
-    nonisolated func pauseTranscribe(transcriptionID: UUID) async throws {
-        await recordPause(id: transcriptionID)
+    nonisolated func pauseTranscribe() async throws {
+        await recordPause()
     }
 
-    nonisolated func resumeTranscribe(transcriptionID: UUID) async throws {
-        await recordResume(id: transcriptionID)
+    nonisolated func resumeTranscribe() async throws {
+        await recordResume()
     }
 
     nonisolated func events() -> AsyncStream<SttSessionEvent> {
@@ -594,20 +590,28 @@ final actor PauseResumeTrackingSttCapability: SttCapability, @unchecked Sendable
         await emit(.modelSupportResponse(response))
     }
 
-    private func recordStart(id: UUID) {
-        startIDs.append(id)
+    private func recordStart(_ command: SttStartCommand) async {
+        startCount += 1
+        await emit(
+            .transcription(
+                .init(
+                    generation: command.generation,
+                    payload: .started
+                )
+            )
+        )
     }
 
-    private func recordEnd(id: UUID) {
-        endIDs.append(id)
+    private func recordEnd() {
+        endCount += 1
     }
 
-    private func recordPause(id: UUID) {
-        pauseIDs.append(id)
+    private func recordPause() {
+        pauseCount += 1
     }
 
-    private func recordResume(id: UUID) {
-        resumeIDs.append(id)
+    private func recordResume() {
+        resumeCount += 1
     }
 
     private func install(continuation: AsyncStream<SttSessionEvent>.Continuation) {
@@ -641,10 +645,10 @@ final actor PauseResumeTrackingSttCapability: SttCapability, @unchecked Sendable
 
     func calls() -> PauseResumeCalls {
         PauseResumeCalls(
-            startIDs: startIDs,
-            endIDs: endIDs,
-            pauseIDs: pauseIDs,
-            resumeIDs: resumeIDs
+            startCount: startCount,
+            endCount: endCount,
+            pauseCount: pauseCount,
+            resumeCount: resumeCount
         )
     }
 }
@@ -783,10 +787,12 @@ struct CapabilityRegistryTestSttCapability: SttCapability {
     var modelProvisioning: ModelProvisioning? { nil }
 
     func listModels(_ request: SttModelListRequest) async throws {}
-    func startTranscribe(_ request: SttTranscriptionRequest) async throws {}
-    func endTranscribe(transcriptionID: UUID) async throws {}
-    func pauseTranscribe(transcriptionID: UUID) async throws {}
-    func resumeTranscribe(transcriptionID: UUID) async throws {}
+    func startTranscribe(_ command: SttStartCommand) async throws {
+        _ = command
+    }
+    func endTranscribe() async {}
+    func pauseTranscribe() async throws {}
+    func resumeTranscribe() async throws {}
     func events() -> AsyncStream<SttSessionEvent> {
         AsyncStream { continuation in
             continuation.finish()

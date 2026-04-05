@@ -70,17 +70,19 @@ extension CapabilitySessionRegistryTests {
         }
         XCTAssertTrue(connected)
 
-        let transcriptionID = UUID()
         let sessionIdentifier = try await registry.withSttSession { session, _ in
+            let events = await session.transcriptionEvents()
             try await session.startTranscribe(
                 SttTranscriptionRequest(
-                    transcriptionID: transcriptionID,
                     modelID: "preferred",
                     params: STTParams()
                 )
             )
-            try await session.pauseTranscribe(transcriptionID: transcriptionID)
-            try await session.resumeTranscribe(transcriptionID: transcriptionID)
+            var iterator = events.makeAsyncIterator()
+            let started = await iterator.next()
+            XCTAssertEqual(started, .started)
+            try await session.pauseTranscribe()
+            try await session.resumeTranscribe()
             return ObjectIdentifier(session)
         }
 
@@ -90,9 +92,9 @@ extension CapabilitySessionRegistryTests {
         XCTAssertEqual(secondIdentifier, sessionIdentifier)
 
         let calls = await capability.calls()
-        XCTAssertEqual(calls.startIDs, [transcriptionID])
-        XCTAssertEqual(calls.pauseIDs, [transcriptionID])
-        XCTAssertEqual(calls.resumeIDs, [transcriptionID])
+        XCTAssertEqual(calls.startCount, 1)
+        XCTAssertEqual(calls.pauseCount, 1)
+        XCTAssertEqual(calls.resumeCount, 1)
         await assertRecorderCount(sttRecorder, equals: 1)
 
         let state = await sessionRegistry.currentState(for: .stt)

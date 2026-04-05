@@ -7,6 +7,25 @@ This Markdown file is the canonical source of our style guidance. Keep `docs/cod
 ### Entity reuse (clarification)
 - “Do not create new entities if you can reuse the old ones” means **avoid duplicating types or behaviors** (reducers, models, clients) when an existing construct can be extended. It is not a requirement to preserve legacy defaults, stored values, or backwards-compatible migrations—break schema/data when the task needs it, just don’t fork the architecture out of convenience.
 
+### State machine ownership over event patching
+- When a flow is modeled as a state machine, keep one explicit owner for lifecycle decisions. Events may confirm or terminate the current state, but they must not become a second source of truth that silently re-selects the active run/session.
+- Do not fix review comments by adding ad hoc event-driven branches unless the branch strengthens the existing owner's invariant. If the fix causes an event stream to choose the active run, re-open a stopped lifecycle, or reinterpret stale callbacks after the fact, it is almost certainly the wrong layer.
+- Before applying a lifecycle fix, write down the invariant in plain language:
+  - who owns the transition;
+  - which command selects the active run;
+  - which events are only confirmations or terminal signals.
+- Prefer boundary-level stale-event guards only at the edge of external asynchronous systems (for example, a transcriber runtime that may finish late). Do not spread those guards upward through reducers, sessions, and UI state just to satisfy one review comment.
+- A good fix tightens ownership. A bad fix teaches another layer to "figure out" state from reordered events.
+
+### Review comments on lifecycle code
+- Treat review feedback as a possible invariant violation, not as a mandate to patch the nearest symptom.
+- For every lifecycle-related comment, answer these questions before editing code:
+  1. Which layer is the owner of this transition?
+  2. Is the event proposing to change state, or only confirm state already chosen by the owner?
+  3. Does the proposed fix add a new "if a late event arrives, reinterpret the lifecycle" branch?
+- If the answer to (3) is yes, stop and look for a stricter owner-driven fix first.
+- We optimize for a consistent state machine, not for quickly silencing the reviewer with local guards. A review fix that spreads ownership across multiple layers is a regression even if it makes the comment disappear.
+
 ## Language standards
 
 ### Swift 6 as the baseline

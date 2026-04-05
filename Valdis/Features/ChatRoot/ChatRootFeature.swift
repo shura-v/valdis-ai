@@ -5,6 +5,7 @@ import Logging
 @Reducer
 struct ChatRootFeature {
     static let logger = Logger(label: "Chat.RootFeature")
+    let audioRuntimeOwnership = ChatAudioRuntime.Ownership()
     struct PendingAudioAutosubmit: Equatable {
         var text: String
         var conversationId: UUID?

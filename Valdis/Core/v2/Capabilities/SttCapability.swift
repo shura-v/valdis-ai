@@ -9,21 +9,31 @@ struct SttModelListRequest: Equatable, Sendable {
 }
 
 struct SttTranscriptionRequest: Equatable, Sendable {
-    var transcriptionID: UUID
     var modelID: String
     var params: STTParams
     var languageCode: String?
 
     init(
-        transcriptionID: UUID,
         modelID: String,
         params: STTParams = STTParams(),
         languageCode: String? = nil
     ) {
-        self.transcriptionID = transcriptionID
         self.modelID = modelID
         self.params = params
         self.languageCode = languageCode
+    }
+}
+
+struct SttStartCommand: Equatable, Sendable {
+    var request: SttTranscriptionRequest
+    var generation: UInt64
+
+    init(
+        request: SttTranscriptionRequest,
+        generation: UInt64
+    ) {
+        self.request = request
+        self.generation = generation
     }
 }
 
@@ -32,17 +42,17 @@ protocol SttCapability: Sendable {
     var supportedLanguages: [String]? { get }
 
     func listModels(_ request: SttModelListRequest) async throws
-    func startTranscribe(_ request: SttTranscriptionRequest) async throws
-    func endTranscribe(transcriptionID: UUID) async throws
-    func pauseTranscribe(transcriptionID: UUID) async throws
-    func resumeTranscribe(transcriptionID: UUID) async throws
+    func startTranscribe(_ command: SttStartCommand) async throws
+    func endTranscribe() async
+    func pauseTranscribe() async throws
+    func resumeTranscribe() async throws
     func setInputSuppressed(_ isSuppressed: Bool) async
     func events() -> AsyncStream<SttSessionEvent>
 }
 
 extension SttCapability {
     var supportedLanguages: [String]? { nil }
-    func pauseTranscribe(transcriptionID _: UUID) async throws {}
-    func resumeTranscribe(transcriptionID _: UUID) async throws {}
+    func pauseTranscribe() async throws {}
+    func resumeTranscribe() async throws {}
     func setInputSuppressed(_ isSuppressed: Bool) async {}
 }

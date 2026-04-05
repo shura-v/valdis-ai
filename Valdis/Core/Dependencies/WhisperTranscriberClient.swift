@@ -8,8 +8,13 @@ import XCTestDynamicOverlay
 typealias AppLogger = Logger
 
 struct WhisperTranscriberClient: Sendable {
-    var startRecording: @Sendable (_ configuration: Configuration) async throws -> AsyncStream<TranscriptionEvent>
-    var stopRecording: @Sendable () async -> Void
+    struct RecordingSession: Sendable {
+        var token: UUID
+        var events: AsyncStream<TranscriptionEvent>
+    }
+
+    var startRecording: @Sendable (_ configuration: Configuration) async throws -> RecordingSession
+    var stopRecording: @Sendable (_ token: UUID?) async -> Void
     var pauseRecording: @Sendable () async -> Void
     var resumeRecording: @Sendable () async throws -> Void
     var setInputSuppressed: @Sendable (_ isSuppressed: Bool) async -> Void
@@ -32,8 +37,8 @@ extension WhisperTranscriberClient {
             startRecording: { configuration in
                 try await runtime.startRecording(configuration: configuration)
             },
-            stopRecording: {
-                await runtime.stopRecording()
+            stopRecording: { token in
+                await runtime.stopRecording(ifCurrent: token)
             },
             pauseRecording: {
                 await runtime.pauseRecording()
@@ -49,13 +54,16 @@ extension WhisperTranscriberClient {
 
     static func test(
         startRecording:
-            @escaping @Sendable (_ configuration: Configuration) async throws -> AsyncStream<TranscriptionEvent> = {
+            @escaping @Sendable (_ configuration: Configuration) async throws -> RecordingSession = {
                 _ in
-                AsyncStream { continuation in
-                    continuation.finish()
-                }
+                RecordingSession(
+                    token: UUID(),
+                    events: AsyncStream { continuation in
+                        continuation.finish()
+                    }
+                )
             },
-        stopRecording: @escaping @Sendable () async -> Void = {},
+        stopRecording: @escaping @Sendable (_ token: UUID?) async -> Void = { _ in },
         pauseRecording: @escaping @Sendable () async -> Void = {},
         resumeRecording: @escaping @Sendable () async throws -> Void = {},
         setInputSuppressed: @escaping @Sendable (_ isSuppressed: Bool) async -> Void = { _ in }
@@ -72,9 +80,12 @@ extension WhisperTranscriberClient {
     static let unimplemented = Self(
         startRecording: { _ in
             XCTFail("WhisperTranscriberClient.startRecording is unimplemented")
-            return AsyncStream { $0.finish() }
+            return RecordingSession(
+                token: UUID(),
+                events: AsyncStream { $0.finish() }
+            )
         },
-        stopRecording: {
+        stopRecording: { _ in
             XCTFail("WhisperTranscriberClient.stopRecording is unimplemented")
         },
         pauseRecording: {
@@ -91,6 +102,7 @@ extension WhisperTranscriberClient {
 
 private final actor WhisperTranscriberRuntime {
     private let logger: AppLogger
+    fileprivate typealias RecordingGeneration = UUID
 
     private var languageCode: String?
     private var activeTranscriber: LiveAudioStreamTranscriber?
@@ -98,6 +110,7 @@ private final actor WhisperTranscriberRuntime {
     private var activeAudioProcessor: AudioProcessor?
     private var isInputSuppressed = false
     private struct RecordingContext {
+        let generation: RecordingGeneration
         let continuation: AsyncStream<TranscriptionEvent>.Continuation
         var task: Task<Void, Never>
     }
@@ -110,11 +123,10 @@ private final actor WhisperTranscriberRuntime {
     deinit {
     }
 
-    func startRecording(configuration: WhisperTranscriberClient.Configuration) async throws -> AsyncStream<
-        TranscriptionEvent
-    > {
+    func startRecording(configuration: WhisperTranscriberClient.Configuration) async throws -> WhisperTranscriberClient.RecordingSession {
         try Task.checkCancellation()
-        await stopRecording()
+        await stopRecording(ifCurrent: nil)
+        let generation = RecordingGeneration()
         let modelID = configuration.modelID
         let modelFolder = configuration.modelFolder
         languageCode = configuration.languageCode
@@ -152,20 +164,21 @@ private final actor WhisperTranscriberRuntime {
             eventHandler: { [weak self] event in
                 guard let self else { return }
                 Task {
-                    await self.handleTranscriberEvent(event: event)
+                    await self.handleTranscriberEvent(event: event, generation: generation)
                 }
             }
         )
         self.activeTranscriber = transcriber
 
-        return AsyncStream<TranscriptionEvent> { continuation in
+        let events = AsyncStream<TranscriptionEvent> { continuation in
             continuation.onTermination = { [weak self] _ in
                 Task {
-                    await self?.stopRecording()
+                    await self?.stopRecording(ifCurrent: generation)
                 }
             }
             self.hasStarted = false
             self.activeContext = RecordingContext(
+                generation: generation,
                 continuation: continuation,
                 task: Task { [weak self] in
                     guard let self else { return }
@@ -176,13 +189,17 @@ private final actor WhisperTranscriberRuntime {
                             AppError(code: .stt(.transcriptionFailed))
                         )
                     }
-                    await self.stopRecording()
+                    await self.stopRecording(ifCurrent: generation)
                 },
             )
         }
+        return WhisperTranscriberClient.RecordingSession(token: generation, events: events)
     }
 
-    func stopRecording() async {
+    fileprivate func stopRecording(ifCurrent token: RecordingGeneration?) async {
+        if let token, activeContext?.generation != token {
+            return
+        }
         if let context = activeContext {
             context.task.cancel()
             context.continuation.yield(.finished)
@@ -273,13 +290,21 @@ extension WhisperTranscriberRuntime {
     fileprivate func emitError(_ error: AppError) async {
         guard let context = activeContext else { return }
         context.continuation.yield(.error(error))
-        await stopRecording()
+        await stopRecording(ifCurrent: context.generation)
     }
 
-    fileprivate func handleTranscriberEvent(
-        event: LiveAudioStreamEvent
+    private func handleTranscriberEvent(
+        event: LiveAudioStreamEvent,
+        generation: RecordingGeneration
     ) async {
         guard let context = activeContext else { return }
+        guard context.generation == generation else {
+            logger.debug(
+                "Dropping stale live transcription event",
+                metadata: ["generation": .string(generation.uuidString)]
+            )
+            return
+        }
 
         switch event {
         case .started:
@@ -298,12 +323,12 @@ extension WhisperTranscriberRuntime {
             context.continuation.yield(.transcriptedSegments(snapshot))
 
         case .finished:
-            await stopRecording()
+            await stopRecording(ifCurrent: generation)
 
         case .error(let liveError):
             let appError = AppError.from(liveError)
             context.continuation.yield(.error(appError))
-            await stopRecording()
+            await stopRecording(ifCurrent: generation)
         }
     }
 }

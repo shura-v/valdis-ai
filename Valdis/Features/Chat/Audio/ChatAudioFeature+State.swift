@@ -46,25 +46,15 @@ extension ChatAudioFeature {
             }
         }
 
-        var sttSnapshot = SetupAggregator.Snapshot(channels: [:])
-        var sessionState: SessionState?
-
-        var recordingIntentID: UUID?
-        var recordingKey: RecordingKey?
+        var hasActiveRecording = false
         var microphoneStatus: MicrophoneStatus = .ok
-        var isObserving = false
         var lifecycle: Lifecycle = .idle
-        var activeTranscriptionID: UUID?
-        var pendingStartID: UUID?
-        var pendingMicReconnect = false
-        var activeConversationId: UUID?
-        var languageCode: String? = AppSettingsFeature.defaultLanguageCode()
+        var activeConversationID: UUID?
         var isSuppressed = false
         var lastTranscriptMessage: String?
-        var resumeRecordingAfterLifecycle = false
 
         var isRecording: Bool {
-            recordingIntentID != nil
+            hasActiveRecording
         }
 
         var error: String? {
@@ -87,47 +77,17 @@ extension ChatAudioFeature {
             guard lifecycle != .idle else { return nil }
             return microphoneStatus.message
         }
+
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            lhs.hasActiveRecording == rhs.hasActiveRecording &&
+            lhs.microphoneStatus == rhs.microphoneStatus &&
+            lhs.lifecycle == rhs.lifecycle &&
+            lhs.activeConversationID == rhs.activeConversationID &&
+            lhs.isSuppressed == rhs.isSuppressed &&
+            lhs.lastTranscriptMessage == rhs.lastTranscriptMessage
+        }
     }
 }
 
 extension ChatAudioFeature.State {
-    private static let setupLoadingMessage = "Speech setup is still loading."
-
-    private func statusCountsAsIssue(_ status: SetupAggregator.ChannelStatus) -> Bool {
-        switch status {
-        case .missing, .unavailable, .languageMismatch:
-            return true
-        case .notApplicable, .ok:
-            return false
-        }
-    }
-
-    var sttChannel: SetupAggregator.CapabilityChannels? {
-        sttSnapshot.channels[.stt]
-    }
-
-    var ttsChannel: SetupAggregator.CapabilityChannels? {
-        sttSnapshot.channels[.tts]
-    }
-
-    var hasSttSetupIssue: Bool {
-        guard let channel = sttChannel else { return true }
-        return statusCountsAsIssue(channel.resource) || statusCountsAsIssue(channel.params)
-    }
-
-    var hasTtsSetupIssue: Bool {
-        guard let channel = ttsChannel else { return true }
-        return statusCountsAsIssue(channel.resource) || statusCountsAsIssue(channel.params)
-    }
-
-    var hasSetupIssue: Bool {
-        hasSttSetupIssue || hasTtsSetupIssue
-    }
-
-    var setupIssueMessage: String? {
-        guard sttChannel != nil, ttsChannel != nil else {
-            return Self.setupLoadingMessage
-        }
-        return sttChannel?.issueMessage ?? ttsChannel?.issueMessage
-    }
 }
