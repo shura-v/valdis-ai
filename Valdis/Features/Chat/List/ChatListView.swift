@@ -64,7 +64,7 @@ private struct ChatListTCARenderer: View {
 
                 Group {
                     if mergedSnapshots.isEmpty {
-                        loadingView(listStore: listStore)
+                        loadingView()
                     } else {
                         listView(
                             conversations: mergedSnapshots,
@@ -115,11 +115,9 @@ private struct ChatListTCARenderer: View {
     }
 
     @ViewBuilder
-    private func loadingView(
-        listStore: StoreOf<ChatListFeature>
-    ) -> some View {
+    private func loadingView() -> some View {
         VStack(alignment: .center, spacing: 8) {
-            emptyState(listStore: listStore)
+            emptyState()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(.horizontal, 24)
@@ -218,23 +216,27 @@ private struct ChatListTCARenderer: View {
         conversations.map { $0.toSnapshot() }
     }
 
-    private func emptyState(
-        listStore: StoreOf<ChatListFeature>
-    ) -> some View {
+    private func emptyState() -> some View {
         VStack(spacing: 12) {
+            ZStack {
+                Circle()
+                    .fill(Color.accentColor.opacity(0.12))
+                    .frame(width: 84, height: 84)
+
+                Image(systemName: "bubble.left.and.bubble.right.fill")
+                    .font(.system(size: 30, weight: .medium))
+                    .foregroundStyle(Color.accentColor)
+            }
+            .padding(.bottom, 8)
+
             Text("No chats yet")
                 .font(.subheadline)
                 .foregroundStyle(Color.secondary)
 
-            Text("Start a conversation or refresh the list to sync existing chats.")
+            Text("Start a conversation and your chats will appear here.")
                 .multilineTextAlignment(.center)
                 .font(.footnote)
                 .foregroundStyle(Color.secondary.opacity(0.8))
-
-            Button("Refresh") {
-                listStore.send(.reload)
-            }
-            .buttonStyle(.borderedProminent)
         }
     }
 }
