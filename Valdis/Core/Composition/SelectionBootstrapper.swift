@@ -6,13 +6,28 @@
 
 import Foundation
 import Logging
+#if canImport(FoundationModels)
+import FoundationModels
+#endif
 
 actor SelectionBootstrapper {
     private let storage: Storage
+    private let isProductionAppStoreBuild: @Sendable () async -> Bool
+    private let canPreferAppleFoundationDefaultOnMac: @Sendable () async -> Bool
     private let log = Logger(label: "SelectionBootstrapper")
 
-    init(storage: Storage) {
+    init(
+        storage: Storage,
+        isProductionAppStoreBuild: @escaping @Sendable () async -> Bool = {
+            await AppDistribution.isProductionAppStoreBuild()
+        },
+        canPreferAppleFoundationDefaultOnMac: @escaping @Sendable () async -> Bool = {
+            await SelectionBootstrapper.appleFoundationDefaultAvailability()
+        }
+    ) {
         self.storage = storage
+        self.isProductionAppStoreBuild = isProductionAppStoreBuild
+        self.canPreferAppleFoundationDefaultOnMac = canPreferAppleFoundationDefaultOnMac
     }
 
     func bootstrapSelectionsIfNeeded() async {
@@ -28,6 +43,7 @@ actor SelectionBootstrapper {
     private func ensureLLMProviders() async {
         let existing = await storage.providerInstances.list(capability: .llm)
         let existingKinds = Set(existing.map(\.kind))
+        let shouldSeedCloudProviders = await isProductionAppStoreBuild() == false
         var appleInstanceIds = existing.compactMap { snapshot in
             snapshot.kind == .apple ? snapshot.id : nil
         }
@@ -77,16 +93,16 @@ actor SelectionBootstrapper {
         }
 
         #if os(macOS)
-            if hasOpenAISeed == false {
+            if shouldSeedCloudProviders, hasOpenAISeed == false {
                 await createOpenAISeed(storage: storage)
             }
-            if hasOpenRouterSeed == false {
+            if shouldSeedCloudProviders, hasOpenRouterSeed == false {
                 await createOpenRouterSeed(storage: storage)
             }
-            if hasDeepSeekSeed == false {
+            if shouldSeedCloudProviders, hasDeepSeekSeed == false {
                 await createDeepSeekSeed(storage: storage)
             }
-            if hasGrokSeed == false {
+            if shouldSeedCloudProviders, hasGrokSeed == false {
                 await createGrokSeed(storage: storage)
             }
         #endif
@@ -94,7 +110,7 @@ actor SelectionBootstrapper {
             await createLMStudioSeed(storage: storage)
         }
         #if os(macOS)
-            if hasAnthropicSeed == false {
+            if shouldSeedCloudProviders, hasAnthropicSeed == false {
                 await createAnthropicSeed(storage: storage)
             }
         #endif
@@ -146,13 +162,28 @@ actor SelectionBootstrapper {
         guard hasProvider == false else { return }
 
         #if os(macOS)
-            guard let instanceId = await providerInstanceId(capability: .llm, kind: .ollama) else { return }
+            let preferredKind: ProviderKind
+            if await isProductionAppStoreBuild(), await canPreferAppleFoundationDefaultOnMac() {
+                preferredKind = .apple
+            } else {
+                preferredKind = .ollama
+            }
+            guard let instanceId = await providerInstanceId(capability: .llm, kind: preferredKind) else { return }
+            let maxPromptTokens: Int
+            switch preferredKind {
+            case .apple:
+                maxPromptTokens = ProviderDefaults.LLM.Apple.maxPromptTokens
+            case .ollama:
+                maxPromptTokens = ProviderDefaults.LLM.Ollama.maxPromptTokens
+            case .serverBacked, .openAICompatible, .anthropic, .whisper, .ttsKit:
+                maxPromptTokens = ProviderDefaults.LLM.Ollama.maxPromptTokens
+            }
             await storage.applySelection(
                 capability: .llm,
-                providerKind: .ollama,
+                providerKind: preferredKind,
                 instanceId: instanceId,
                 params: LLMParams(
-                    maxPromptTokens: ProviderDefaults.LLM.Ollama.maxPromptTokens,
+                    maxPromptTokens: maxPromptTokens,
                     maxOutputTokens: LLMParams.defaultMaxOutputTokens
                 )
             )
@@ -168,6 +199,15 @@ actor SelectionBootstrapper {
                 )
             )
         #endif
+    }
+
+    private static func appleFoundationDefaultAvailability() async -> Bool {
+        #if os(macOS) && canImport(FoundationModels)
+            if #available(macOS 26, *) {
+                return SystemLanguageModel.default.availability == .available
+            }
+        #endif
+        return false
     }
 
     private func ensureSTTSelection() async {
