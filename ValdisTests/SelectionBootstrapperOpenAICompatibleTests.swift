@@ -36,6 +36,32 @@ final class SelectionBootstrapperOpenAICompatibleTests: XCTestCase {
         XCTAssertEqual(lmStudio?.authKind, .bearer)
     }
 
+    func testProductionAppStoreBuildSeedsOnlyLMStudio() async throws {
+        let storage = try Storage.makeInMemoryTestStorage()
+        let bootstrapper = SelectionBootstrapper(
+            storage: storage,
+            isProductionAppStoreBuild: { true }
+        )
+
+        await bootstrapper.bootstrapSelectionsIfNeeded()
+
+        let openAICompatible = await storage.providerInstances.list(
+            capability: .llm,
+            providerKind: .openAICompatible
+        )
+        let kinds = Set(
+            openAICompatible.compactMap { $0.params.openAICompatibleKind?.lowercased() }
+        )
+
+        XCTAssertEqual(kinds, ["lmstudio"])
+
+        let anthropicProviders = await storage.providerInstances.list(
+            capability: .llm,
+            providerKind: .anthropic
+        )
+        XCTAssertTrue(anthropicProviders.isEmpty)
+    }
+
     func testParsingOptionsForOpenAICompatibleProviders() {
         XCTAssertEqual(OpenAICompatibleLlmCapability.parsingOptions(for: "openai"), [])
         XCTAssertEqual(OpenAICompatibleLlmCapability.parsingOptions(for: "openrouter"), .relaxed)
@@ -59,5 +85,73 @@ final class SelectionBootstrapperOpenAICompatibleTests: XCTestCase {
         let snapshot = try XCTUnwrap(anthropicProviders.first)
         XCTAssertEqual(snapshot.baseURL, ProviderDefaults.LLM.Anthropic.baseURL)
         XCTAssertEqual(snapshot.authKind, .bearer)
+    }
+
+    func testDefaultsLlmSelectionToOllamaOutsideProductionAppStoreBuild() async throws {
+        let storage = try Storage.makeInMemoryTestStorage()
+        let bootstrapper = SelectionBootstrapper(
+            storage: storage,
+            isProductionAppStoreBuild: { false }
+        )
+
+        await bootstrapper.bootstrapSelectionsIfNeeded()
+
+        let selection = await storage.roleSelection.snapshot(capability: .llm)
+        let instanceID = try XCTUnwrap(selection?.instanceId)
+        let snapshot = await storage.providerInstances.snapshot(id: instanceID)
+        let instance = try XCTUnwrap(snapshot)
+
+        XCTAssertEqual(instance.kind, .ollama)
+        XCTAssertEqual(selection?.capability, .llm)
+        XCTAssertEqual(
+            LLMParams.from(data: selection?.paramsJSON)?.maxPromptTokens,
+            ProviderDefaults.LLM.Ollama.maxPromptTokens
+        )
+    }
+
+    func testDefaultsLlmSelectionToAppleInProductionAppStoreBuild() async throws {
+        let storage = try Storage.makeInMemoryTestStorage()
+        let bootstrapper = SelectionBootstrapper(
+            storage: storage,
+            isProductionAppStoreBuild: { true },
+            canPreferAppleFoundationDefaultOnMac: { true }
+        )
+
+        await bootstrapper.bootstrapSelectionsIfNeeded()
+
+        let selection = await storage.roleSelection.snapshot(capability: .llm)
+        let instanceID = try XCTUnwrap(selection?.instanceId)
+        let snapshot = await storage.providerInstances.snapshot(id: instanceID)
+        let instance = try XCTUnwrap(snapshot)
+
+        XCTAssertEqual(instance.kind, .apple)
+        XCTAssertEqual(selection?.capability, .llm)
+        XCTAssertEqual(
+            LLMParams.from(data: selection?.paramsJSON)?.maxPromptTokens,
+            ProviderDefaults.LLM.Apple.maxPromptTokens
+        )
+    }
+
+    func testProductionAppStoreBuildFallsBackToOllamaWhenAppleFoundationUnavailable() async throws {
+        let storage = try Storage.makeInMemoryTestStorage()
+        let bootstrapper = SelectionBootstrapper(
+            storage: storage,
+            isProductionAppStoreBuild: { true },
+            canPreferAppleFoundationDefaultOnMac: { false }
+        )
+
+        await bootstrapper.bootstrapSelectionsIfNeeded()
+
+        let selection = await storage.roleSelection.snapshot(capability: .llm)
+        let instanceID = try XCTUnwrap(selection?.instanceId)
+        let snapshot = await storage.providerInstances.snapshot(id: instanceID)
+        let instance = try XCTUnwrap(snapshot)
+
+        XCTAssertEqual(instance.kind, .ollama)
+        XCTAssertEqual(selection?.capability, .llm)
+        XCTAssertEqual(
+            LLMParams.from(data: selection?.paramsJSON)?.maxPromptTokens,
+            ProviderDefaults.LLM.Ollama.maxPromptTokens
+        )
     }
 }
