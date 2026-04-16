@@ -38,14 +38,10 @@ import Foundation
         capability: Capability,
         providerKind: ProviderKind
     ) -> URL {
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-            ?? URL(fileURLWithPath: NSTemporaryDirectory())
-        let url = base
-            .appendingPathComponent("providers_data", isDirectory: true)
-            .appendingPathComponent(capability.rawValue, isDirectory: true)
-            .appendingPathComponent(providerKind.rawValue, isDirectory: true)
-        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-        return url
+        AppStoragePaths.installablesRootURL(
+            capability: capability,
+            providerKind: providerKind
+        )
     }
 
     static func modelFolder(
