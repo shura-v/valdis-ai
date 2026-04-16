@@ -229,8 +229,13 @@ final actor TtsKitCapability: TtsCapability {
 extension TtsKitCapability.ModelService {
     static let live = Self(
         download: { variant, useBackgroundSession, progress in
-            try await TTSKit.download(
+            let base = InstallableResource.modelFolder(
+                capability: .tts,
+                providerKind: .ttsKit
+            )
+            return try await TTSKit.download(
                 variant: variant,
+                downloadBase: base,
                 useBackgroundSession: useBackgroundSession
             ) { downloadProgress in
                 progress(downloadProgress.fractionCompleted)

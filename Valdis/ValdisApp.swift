@@ -105,9 +105,16 @@ struct RealValdisApp: App {
 
         do {
             let schema = Schema(versionedSchema: AppSchemaV5.self)
+            let storeURL = try AppStoragePaths.storeURL()
+            try AppStoragePaths.migrateLegacyStoreIfNeeded(
+                destinationStoreURL: storeURL,
+                bundleIdentifier: Bundle.main.bundleIdentifier
+            )
+            let configuration = ModelConfiguration(schema: schema, url: storeURL)
             let container = try ModelContainer(
                 for: schema,
-                migrationPlan: AppMigrationPlan.self
+                migrationPlan: AppMigrationPlan.self,
+                configurations: configuration,
             )
             self.modelContainer = container
 

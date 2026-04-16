@@ -1,31 +1,8 @@
 import Foundation
 
 enum AttachmentFileCleanup {
-    private static let rootDirectoryName = "Attachments"
-
     static func attachmentsRootURL(createIfMissing: Bool) -> URL? {
-        guard let appSupport = FileManager.default.urls(
-            for: .applicationSupportDirectory,
-            in: .userDomainMask
-        ).first else {
-            return nil
-        }
-
-        let rootURL = appSupport.appendingPathComponent(
-            rootDirectoryName,
-            isDirectory: true
-        )
-        guard createIfMissing else { return rootURL }
-
-        do {
-            try FileManager.default.createDirectory(
-                at: rootURL,
-                withIntermediateDirectories: true
-            )
-            return rootURL
-        } catch {
-            return nil
-        }
+        AppStoragePaths.attachmentsRootURL(createIfMissing: createIfMissing)
     }
 
     static func removeFiles(for snapshots: [AttachmentSnapshot]) {
