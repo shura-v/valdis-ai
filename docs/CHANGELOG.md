@@ -1,3 +1,8 @@
+## 2026-04-16 21:39 – Move macOS storage root under app support and preserve legacy attachments
+- Moved the macOS storage root under `Application Support/Valdis`, kept iOS on the previous container-local layout, and routed the SwiftData store plus installable model roots through the new macOS-only storage helper.
+- Added a silent macOS migration for legacy attachments from the old sandbox container into the new app-specific root so existing user image payloads are copied forward without deleting the original files.
+- Pointed `TTSKit` downloads at the app-managed TTS installables root and tightened the MCP/Node diagnostics to validate discovered `npx` candidates and prioritize `nvm`, Homebrew default, Homebrew versioned installs, then `fnm`.
+
 ## 2026-04-05 13:02 – Refresh button replaced with chat-list empty-state artwork
 - Replaced the empty chat list `Refresh` button with a lightweight illustrated empty state built from an accented SF Symbol, so the first-run screen reads as welcoming UI instead of a manual recovery action.
 - Simplified the empty-state copy to describe the expected chat-list behavior without suggesting a manual refresh step.

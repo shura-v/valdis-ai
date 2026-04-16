@@ -15,6 +15,7 @@ enum AppStoragePaths {
             throw CocoaError(.fileNoSuchFile)
         }
 
+        #if os(macOS)
         let rootURL = applicationSupportURL.appendingPathComponent(
             AppEnvironment.shared.appName,
             isDirectory: true
@@ -25,17 +26,31 @@ enum AppStoragePaths {
             attributes: nil
         )
         return rootURL
+        #else
+        return applicationSupportURL
+        #endif
     }
 
     static func storeURL(fileManager: FileManager = .default) throws -> URL {
-        try appSupportRoot(fileManager: fileManager)
+        #if os(macOS)
+        return try appSupportRoot(fileManager: fileManager)
             .appendingPathComponent(storeFileName, isDirectory: false)
+        #else
+        guard let applicationSupportURL = fileManager.urls(
+            for: .applicationSupportDirectory,
+            in: .userDomainMask
+        ).first else {
+            throw CocoaError(.fileNoSuchFile)
+        }
+        return applicationSupportURL.appendingPathComponent(storeFileName, isDirectory: false)
+        #endif
     }
 
     static func attachmentsRootURL(
         createIfMissing: Bool,
         fileManager: FileManager = .default
     ) -> URL? {
+        #if os(macOS)
         guard let rootURL = try? appSupportRoot(fileManager: fileManager)
             .appendingPathComponent(attachmentsDirectoryName, isDirectory: true)
         else {
@@ -62,6 +77,26 @@ enum AppStoragePaths {
             )
             return nil
         }
+        #else
+        guard let appSupport = fileManager.urls(
+            for: .applicationSupportDirectory,
+            in: .userDomainMask
+        ).first else {
+            return nil
+        }
+        let rootURL = appSupport.appendingPathComponent(attachmentsDirectoryName, isDirectory: true)
+        guard createIfMissing else { return rootURL }
+        do {
+            try fileManager.createDirectory(
+                at: rootURL,
+                withIntermediateDirectories: true,
+                attributes: nil
+            )
+            return rootURL
+        } catch {
+            return nil
+        }
+        #endif
     }
 
     static func installablesRootURL(
@@ -69,9 +104,14 @@ enum AppStoragePaths {
         providerKind: ProviderKind,
         fileManager: FileManager = .default
     ) -> URL {
+        #if os(macOS)
         let base = (try? appSupportRoot(fileManager: fileManager))
             ?? fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
+        #else
+        let base = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
+        #endif
 
         let url = base
             .appendingPathComponent(providersDataDirectoryName, isDirectory: true)
@@ -90,6 +130,7 @@ enum AppStoragePaths {
         bundleIdentifier: String?,
         fileManager: FileManager = .default
     ) throws {
+        #if os(macOS)
         guard fileManager.fileExists(atPath: destinationStoreURL.path) == false else {
             return
         }
@@ -118,6 +159,11 @@ enum AppStoragePaths {
             to: destinationStoreURL.deletingLastPathComponent(),
             fileManager: fileManager
         )
+        #else
+        _ = destinationStoreURL
+        _ = bundleIdentifier
+        _ = fileManager
+        #endif
     }
 
     private static func migrateLegacyAttachmentsIfNeeded(
