@@ -139,3 +139,165 @@ Node — частый, но не единственный сценарий. По
 - Blocking policy в setup UX.
 
 Эти решения принимаем отдельными инкрементами после согласования слоя и validation boundaries.
+
+## Phased implementation plan
+
+Ниже — рабочий план реализации, разбитый на узкие фазы. Первая фаза должна дать нам живой end-to-end путь `mcp.json -> process -> initialize -> tools/list -> Setup UI`, чтобы на ней обкатать `swift-sdk` без раннего захода в общий tool runtime.
+
+### Phase 1 — Setup inspection flow via `swift-sdk`
+
+Цель фазы:
+- поднять MCP server processes из `mcp.json`;
+- выполнить `initialize` через `swift-sdk`;
+- получить `tools/list`;
+- показать серверы и их tools в `Tools` setup UI как read-only inspection state.
+
+Чеклист:
+- [ ] Добавить typed parsing layer для `mcp.json`:
+  - `MCPServerConfig`
+  - `MCPConfigParser`
+- [ ] Уточнить contract `MCPConfigValidator`:
+  - config-level validation остаётся отдельной от runtime validation;
+  - malformed server entries блокируют reload ещё до запуска процесса.
+- [ ] Реализовать `MCPProcessLauncher`:
+  - принимает launch plan от `MCPCommandResolver`;
+  - запускает `Process` без shell;
+  - подготавливает `stdin` / `stdout` pipes для MCP stdio transport.
+- [ ] Зафиксировать bridge к `swift-sdk`:
+  - использовать `Client.connect(transport:)` как точку автоматического `initialize`;
+  - не писать вручную lifecycle messages `initialize` / `notifications/initialized`;
+  - использовать `Client.listTools()` для tool discovery.
+- [ ] Реализовать `MCPServerSession`:
+  - владеет `Process`;
+  - владеет `Client`;
+  - хранит `Initialize.Result`;
+  - умеет загружать tools snapshot;
+  - умеет корректно disconnect/teardown session.
+- [ ] Ввести статусную модель для UI:
+  - `idle`
+  - `starting`
+  - `initializing`
+  - `connected`
+  - `failed`
+- [ ] Реализовать `MCPServersClient` как facade для setup/UI:
+  - parse config;
+  - resolve command;
+  - launch process;
+  - connect client;
+  - load tools;
+  - вернуть список server snapshots.
+- [ ] Подключить snapshots в `ToolsSettingsFeature`:
+  - `Reload` валидирует файл и затем перечитывает server sessions;
+  - state хранит список MCP server rows и их статус.
+- [ ] Расширить `ToolsSetupView`:
+  - показывать список servers из `mcp.json`;
+  - для каждого server показывать status, command summary и tools count;
+  - disclosure/expand для списка tool names;
+  - пока без toggles и без runtime execution.
+- [ ] Явно не делать в этой фазе:
+  - tool execution;
+  - keep-alive/restart manager;
+  - persistence пользовательских toggles;
+  - интеграцию MCP tools в inference/tool loop.
+
+### Phase 2 — User-facing enable/disable controls
+
+Цель фазы:
+- дать пользователю управление на двух уровнях:
+  - server on/off;
+  - individual tool on/off.
+
+Принципы:
+- `mcp.json` остаётся source of truth только для server definitions;
+- user preferences не должны жить внутри `mcp.json`;
+- effective tool set вычисляется как `server.enabled && tool.enabled`.
+
+Чеклист:
+- [ ] Ввести persistence для MCP user preferences отдельно от `mcp.json`:
+  - server enabled flags;
+  - tool enabled flags.
+- [ ] Зафиксировать stable keys:
+  - `serverName` из `mcpServers`;
+  - `toolName` из `tools/list`.
+- [ ] Добавить state/models для preferences:
+  - `MCPServerPreference`
+  - `MCPToolPreference`
+- [ ] Обновить `MCPServersClient`/session snapshots:
+  - считать effective enabled state для server/tool rows.
+- [ ] Расширить `ToolsSetupView`:
+  - server-level toggle;
+  - per-tool toggles внутри disclosure;
+  - summary вида `3 tools enabled of 5`.
+- [ ] Зафиксировать default policy:
+  - новые tools по умолчанию включены, если server включён.
+- [ ] Пока ещё не подключать эти toggles к общему tool catalog приложения.
+
+### Phase 3 — Runtime integration into app tool system
+
+Цель фазы:
+- превратить discovered MCP tools в реальные user-facing tools приложения.
+
+Чеклист:
+- [ ] Определить runtime model для effective MCP tools:
+  - только enabled servers;
+  - только enabled tools.
+- [ ] Связать `MCPServersClient` с общим client tool catalog/runtime:
+  - строить `ClientToolDefinition`-подобные представления для MCP tools;
+  - не дублировать existing local tool machinery.
+- [ ] Добавить execution path:
+  - `tools/call` через активную `MCPServerSession`;
+  - typed mapping результата в app tool output model.
+- [ ] Продумать error surfacing:
+  - server disconnected;
+  - initialize failed;
+  - tools/list failed;
+  - tools/call failed.
+- [ ] Добавить фильтрацию tool participation:
+  - MCP tools не должны участвовать, если server/tool disabled;
+  - local tools и MCP tools должны сосуществовать без отдельного special UI flow.
+- [ ] Добавить focused tests на:
+  - config parsing;
+  - command resolution;
+  - stdio client session boot;
+  - tools listing;
+  - enable/disable filtering;
+  - runtime tool call path.
+
+### Phase 4 — Optional lifecycle hardening
+
+Эта фаза не обязательна для первого user-facing релиза MCP и должна идти только после working Phase 3.
+
+Чеклист:
+- [ ] Решить, нужны ли keep-alive MCP sessions или on-demand launch.
+- [ ] Решить, нужен ли restart/backoff policy.
+- [ ] Добавить richer readiness diagnostics в Setup UI:
+  - config valid;
+  - runtime reachable;
+  - tools discovered;
+  - tool count / failure reason.
+- [ ] Рассмотреть поддержку не только tools, но и:
+  - `resources`
+  - `prompts`
+- [ ] Отдельно решить, нужно ли использовать sampling/roots/elicitation capabilities из `swift-sdk`.
+
+## Phase 1 concrete UI contract
+
+Чтобы первая фаза не расползлась, фиксируем минимальный UI результат:
+
+- `Reload` должен:
+  - перечитать `mcp.json`;
+  - провалидировать config;
+  - попытаться поднять server sessions;
+  - загрузить tools snapshots.
+- `Tools` setup UI должен показывать:
+  - server name;
+  - current status;
+  - command summary;
+  - tools count;
+  - expandable list of tool names.
+- Если server не стартует или не инициализируется:
+  - UI показывает failure state этого server row;
+  - остальные server rows продолжают загружаться независимо.
+- Если `mcp.json` валиден, но у конкретного server runtime failure:
+  - это не должно притворяться config validation error;
+  - это отдельный runtime status server row.
