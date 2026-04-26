@@ -4,8 +4,10 @@ import Logging
 enum AppStoragePaths {
     private static let logger = Logger(label: "Persistence.AppStoragePaths")
     private static let storeFileName = "default.store"
-    private static let attachmentsDirectoryName = "Attachments"
+    private static let attachmentsDirectoryName = "attachments"
+    private static let legacyAttachmentsDirectoryName = "Attachments"
     private static let providersDataDirectoryName = "providers_data"
+    private static let mcpConfigFileName = "mcp.json"
 
     static func appSupportRoot(fileManager: FileManager = .default) throws -> URL {
         guard let applicationSupportURL = fileManager.urls(
@@ -50,22 +52,29 @@ enum AppStoragePaths {
         createIfMissing: Bool,
         fileManager: FileManager = .default
     ) -> URL? {
-        #if os(macOS)
         guard let rootURL = try? appSupportRoot(fileManager: fileManager)
             .appendingPathComponent(attachmentsDirectoryName, isDirectory: true)
         else {
             return nil
         }
 
+        if createIfMissing == false,
+            fileManager.fileExists(atPath: rootURL.path) == false,
+            let legacyRootURL = firstExistingLegacyAttachmentRoot(fileManager: fileManager)
+        {
+            return legacyRootURL
+        }
+
+        guard createIfMissing || shouldPrepareAttachmentsRoot(rootURL, fileManager: fileManager) else {
+            return rootURL
+        }
         do {
-            if createIfMissing || shouldPrepareAttachmentsRoot(rootURL, fileManager: fileManager) {
-                try fileManager.createDirectory(
-                    at: rootURL,
-                    withIntermediateDirectories: true,
-                    attributes: nil
-                )
-                try migrateLegacyAttachmentsIfNeeded(destinationRootURL: rootURL, fileManager: fileManager)
-            }
+            try fileManager.createDirectory(
+                at: rootURL,
+                withIntermediateDirectories: true,
+                attributes: nil
+            )
+            try migrateLegacyAttachmentsIfNeeded(destinationRootURL: rootURL, fileManager: fileManager)
             return rootURL
         } catch {
             logger.error(
@@ -77,26 +86,6 @@ enum AppStoragePaths {
             )
             return nil
         }
-        #else
-        guard let appSupport = fileManager.urls(
-            for: .applicationSupportDirectory,
-            in: .userDomainMask
-        ).first else {
-            return nil
-        }
-        let rootURL = appSupport.appendingPathComponent(attachmentsDirectoryName, isDirectory: true)
-        guard createIfMissing else { return rootURL }
-        do {
-            try fileManager.createDirectory(
-                at: rootURL,
-                withIntermediateDirectories: true,
-                attributes: nil
-            )
-            return rootURL
-        } catch {
-            return nil
-        }
-        #endif
     }
 
     static func installablesRootURL(
@@ -104,25 +93,42 @@ enum AppStoragePaths {
         providerKind: ProviderKind,
         fileManager: FileManager = .default
     ) -> URL {
-        #if os(macOS)
         let base = (try? appSupportRoot(fileManager: fileManager))
             ?? fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
-        #else
-        let base = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-            ?? URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
-        #endif
 
-        let url = base
-            .appendingPathComponent(providersDataDirectoryName, isDirectory: true)
-            .appendingPathComponent(capability.rawValue, isDirectory: true)
-            .appendingPathComponent(providerKind.rawValue, isDirectory: true)
+        let url: URL = switch providerKind {
+        case .whisper, .ttsKit:
+            // WhisperKit/TTSKit already namespace payloads under `models/...`,
+            // so keep their app-managed base at the app support root.
+            base
+        default:
+            base
+                .appendingPathComponent("models", isDirectory: true)
+                .appendingPathComponent(providerKind.rawValue, isDirectory: true)
+        }
         try? fileManager.createDirectory(
             at: url,
             withIntermediateDirectories: true,
             attributes: nil
         )
+        for legacyRootURL in legacyInstallablesRoots(
+            baseURL: base,
+            capability: capability,
+            providerKind: providerKind
+        ) {
+            try? migrateLegacyInstallablesIfNeeded(
+                destinationRootURL: url,
+                legacyRootURL: legacyRootURL,
+                fileManager: fileManager
+            )
+        }
         return url
+    }
+
+    static func mcpConfigFileURL(fileManager: FileManager = .default) throws -> URL {
+        try appSupportRoot(fileManager: fileManager)
+            .appendingPathComponent(mcpConfigFileName, isDirectory: false)
     }
 
     static func migrateLegacyStoreIfNeeded(
@@ -170,10 +176,6 @@ enum AppStoragePaths {
         destinationRootURL: URL,
         fileManager: FileManager
     ) throws {
-        guard directoryIsEmpty(destinationRootURL, fileManager: fileManager) else {
-            return
-        }
-
         for sourceRootURL in legacyAttachmentRoots(fileManager: fileManager) {
             guard fileManager.fileExists(atPath: sourceRootURL.path) else {
                 continue
@@ -187,8 +189,11 @@ enum AppStoragePaths {
                 ]
             )
 
-            try copyDirectoryContents(from: sourceRootURL, to: destinationRootURL, fileManager: fileManager)
-            return
+            try copyMissingDirectoryContents(
+                from: sourceRootURL,
+                to: destinationRootURL,
+                fileManager: fileManager
+            )
         }
     }
 
@@ -202,17 +207,84 @@ enum AppStoragePaths {
             }
         }
 
-        return directoryIsEmpty(destinationRootURL, fileManager: fileManager)
-            && legacyAttachmentRoots(fileManager: fileManager).contains {
-                fileManager.fileExists(atPath: $0.path)
-            }
+        return legacyAttachmentRoots(fileManager: fileManager).contains {
+            fileManager.fileExists(atPath: $0.path)
+        }
     }
 
     private static func legacyAttachmentRoots(fileManager: FileManager) -> [URL] {
-        if let sandboxRoot = legacySandboxAppSupportURL(bundleIdentifier: Bundle.main.bundleIdentifier) {
-            return [sandboxRoot.appendingPathComponent(attachmentsDirectoryName, isDirectory: true)]
+        var roots: [URL] = []
+
+        if let managedRootURL = try? appSupportRoot(fileManager: fileManager) {
+            roots.append(managedRootURL.appendingPathComponent(legacyAttachmentsDirectoryName, isDirectory: true))
         }
-        return []
+
+        if let sandboxRoot = legacySandboxAppSupportURL(bundleIdentifier: Bundle.main.bundleIdentifier) {
+            let sandboxAttachmentsRoot = sandboxRoot.appendingPathComponent(
+                legacyAttachmentsDirectoryName,
+                isDirectory: true
+            )
+            if roots.contains(where: { $0.path == sandboxAttachmentsRoot.path }) == false {
+                roots.append(sandboxAttachmentsRoot)
+            }
+        }
+
+        return roots
+    }
+
+    private static func firstExistingLegacyAttachmentRoot(fileManager: FileManager) -> URL? {
+        legacyAttachmentRoots(fileManager: fileManager).first {
+            fileManager.fileExists(atPath: $0.path)
+        }
+    }
+
+    private static func legacyInstallablesRoots(
+        baseURL: URL,
+        capability: Capability,
+        providerKind: ProviderKind
+    ) -> [URL] {
+        var roots = [
+            baseURL
+                .appendingPathComponent(providersDataDirectoryName, isDirectory: true)
+                .appendingPathComponent(capability.rawValue, isDirectory: true)
+                .appendingPathComponent(providerKind.rawValue, isDirectory: true)
+        ]
+
+        if let sandboxRoot = legacySandboxAppSupportURL(bundleIdentifier: Bundle.main.bundleIdentifier) {
+            let sandboxLegacyRoot = sandboxRoot
+                .appendingPathComponent(providersDataDirectoryName, isDirectory: true)
+                .appendingPathComponent(capability.rawValue, isDirectory: true)
+                .appendingPathComponent(providerKind.rawValue, isDirectory: true)
+            if roots.contains(where: { $0.path == sandboxLegacyRoot.path }) == false {
+                roots.append(sandboxLegacyRoot)
+            }
+        }
+
+        return roots
+    }
+
+    private static func migrateLegacyInstallablesIfNeeded(
+        destinationRootURL: URL,
+        legacyRootURL: URL,
+        fileManager: FileManager
+    ) throws {
+        guard fileManager.fileExists(atPath: legacyRootURL.path) else {
+            return
+        }
+
+        logger.info(
+            "Migrating legacy installables directory",
+            metadata: [
+                "source": .string(legacyRootURL.path),
+                "destination": .string(destinationRootURL.path)
+            ]
+        )
+
+        try copyMissingDirectoryContents(
+            from: legacyRootURL,
+            to: destinationRootURL,
+            fileManager: fileManager
+        )
     }
 
     private static func legacySandboxAppSupportURL(bundleIdentifier: String?) -> URL? {
@@ -231,17 +303,7 @@ enum AppStoragePaths {
         #endif
     }
 
-    private static func directoryIsEmpty(_ url: URL, fileManager: FileManager) -> Bool {
-        guard let contents = try? fileManager.contentsOfDirectory(
-            at: url,
-            includingPropertiesForKeys: nil
-        ) else {
-            return true
-        }
-        return contents.isEmpty
-    }
-
-    private static func copyDirectoryContents(
+    private static func copyMissingDirectoryContents(
         from sourceRootURL: URL,
         to destinationRootURL: URL,
         fileManager: FileManager

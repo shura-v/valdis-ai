@@ -39,7 +39,6 @@ extension DefaultsKey where Value == UUID {
 extension DefaultsKey where Value == String {
     static let languageCode = DefaultsKey<String>("languageCode")
     static let globalSystemPrompt = DefaultsKey<String>("globalSystemPrompt")
-    static let mcpServersJSON = DefaultsKey<String>("mcpServersJSON")
 }
 
 extension DefaultsKey where Value == [String] {

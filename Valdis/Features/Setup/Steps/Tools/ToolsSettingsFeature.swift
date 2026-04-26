@@ -8,30 +8,10 @@ struct ToolsSettingsFeature {
         var useTools: Bool = true
         var enabledLocalToolIDs: Set<String> = []
         var useServerTools: Bool = false
-        var mcpServersJSONDraft: String = ""
-        var savedMcpServersJSON: String = ""
         var hasLoadedSettings = false
         var locationAuthorizationStatus: LocationAuthorizationStatus = .denied
-
-        var mcpValidationMessage: String? {
-            let trimmed = mcpServersJSONDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard trimmed.isEmpty == false else { return nil }
-
-            guard let data = trimmed.data(using: .utf8) else {
-                return "MCP JSON must be valid UTF-8 text."
-            }
-
-            do {
-                _ = try JSONSerialization.jsonObject(with: data)
-                return nil
-            } catch {
-                return "Invalid JSON format."
-            }
-        }
-
-        var canSaveMcpServersJSON: Bool {
-            mcpValidationMessage == nil && mcpServersJSONDraft != savedMcpServersJSON
-        }
+        var mcpConfigFileURL: URL?
+        var mcpConfigError: AppError?
 
         var locationPermissionWarning: String? {
             guard enabledLocalToolIDs.contains(ClientToolRegistry.nearbyPlaces.id) else { return nil }
@@ -59,7 +39,6 @@ struct ToolsSettingsFeature {
         var useTools: Bool
         var enabledLocalTools: [String]
         var useServerTools: Bool
-        var mcpServersJSON: String
     }
 
     @CasePathable
@@ -69,8 +48,11 @@ struct ToolsSettingsFeature {
         case setUseTools(Bool)
         case setLocalToolEnabled(String, Bool)
         case setUseServerTools(Bool)
-        case setMcpServersJSONDraft(String)
-        case saveMcpServersJSON
+        case reloadMCPConfig
+        case reloadMCPConfigResponse(Result<MCPConfigFileSnapshot, AppError>)
+        case editMCPConfig
+        case editMCPConfigSucceeded
+        case editMCPConfigFailed(AppError)
         case locationAuthorizationStatusChanged(LocationAuthorizationStatus)
     }
 
@@ -78,6 +60,8 @@ struct ToolsSettingsFeature {
     private var appSettingsClient
     @Dependency(\.locationAuthorization)
     private var locationAuthorization
+    @Dependency(\.mcpConfigFileClient)
+    private var mcpConfigFileClient
 
     private enum CancelID: Hashable {
         case locationAuthorizationObservation
@@ -87,23 +71,20 @@ struct ToolsSettingsFeature {
         Reduce { state, action in
             switch action {
             case .task:
-                return .run { [locationAuthorization] send in
-                    for await status in locationAuthorization.observe() {
-                        await send(.locationAuthorizationStatusChanged(status))
+                return .merge(
+                    .run { [locationAuthorization] send in
+                        for await status in locationAuthorization.observe() {
+                            await send(.locationAuthorizationStatusChanged(status))
+                        }
                     }
-                }
-                .cancellable(id: CancelID.locationAuthorizationObservation, cancelInFlight: true)
+                    .cancellable(id: CancelID.locationAuthorizationObservation, cancelInFlight: true),
+                    .send(.reloadMCPConfig)
+                )
 
             case let .appSettingsChanged(snapshot):
                 state.useTools = snapshot.useTools
                 state.enabledLocalToolIDs = Set(snapshot.enabledLocalTools)
                 state.useServerTools = snapshot.useServerTools
-
-                if state.hasLoadedSettings == false || state.mcpServersJSONDraft == state.savedMcpServersJSON {
-                    state.mcpServersJSONDraft = snapshot.mcpServersJSON
-                }
-
-                state.savedMcpServersJSON = snapshot.mcpServersJSON
                 state.hasLoadedSettings = true
                 return .none
 
@@ -151,17 +132,41 @@ struct ToolsSettingsFeature {
                     await appSettingsClient.setUseServerTools(value)
                 }
 
-            case let .setMcpServersJSONDraft(value):
-                state.mcpServersJSONDraft = value
+            case .reloadMCPConfig:
+                return .run { [mcpConfigFileClient] send in
+                    do {
+                        let snapshot = try await mcpConfigFileClient.reload()
+                        await send(.reloadMCPConfigResponse(.success(snapshot)))
+                    } catch {
+                        await send(.reloadMCPConfigResponse(.failure(AppError.from(error))))
+                    }
+                }
+
+            case let .reloadMCPConfigResponse(.success(snapshot)):
+                state.mcpConfigFileURL = snapshot.fileURL
+                state.mcpConfigError = nil
                 return .none
 
-            case .saveMcpServersJSON:
-                guard state.canSaveMcpServersJSON else { return .none }
-                let draft = state.mcpServersJSONDraft
-                state.savedMcpServersJSON = draft
-                return .run { [appSettingsClient] _ in
-                    await appSettingsClient.setMcpServersJSON(draft)
+            case let .reloadMCPConfigResponse(.failure(error)):
+                state.mcpConfigError = error
+                return .none
+
+            case .editMCPConfig:
+                return .run { [mcpConfigFileClient] send in
+                    do {
+                        try await mcpConfigFileClient.openInDefaultEditor()
+                        await send(.editMCPConfigSucceeded)
+                    } catch {
+                        await send(.editMCPConfigFailed(AppError.from(error)))
+                    }
                 }
+
+            case .editMCPConfigSucceeded:
+                return .none
+
+            case let .editMCPConfigFailed(error):
+                state.mcpConfigError = error
+                return .none
             }
         }
     }

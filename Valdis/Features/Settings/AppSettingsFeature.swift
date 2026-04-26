@@ -20,7 +20,6 @@ struct AppSettingsFeature {
         var useTools: Bool
         var enabledLocalTools: [String]
         var useServerTools: Bool
-        var mcpServersJSON: String
 
         init(
             isFirstLaunch: Bool = true,
@@ -36,8 +35,7 @@ struct AppSettingsFeature {
             globalSystemPrompt: String = "",
             useTools: Bool = true,
             enabledLocalTools: [String] = [],
-            useServerTools: Bool = false,
-            mcpServersJSON: String = ""
+            useServerTools: Bool = false
         ) {
             self.isFirstLaunch = isFirstLaunch
             self.isInitialSetupComplete = isInitialSetupComplete
@@ -53,7 +51,6 @@ struct AppSettingsFeature {
             self.useTools = useTools
             self.enabledLocalTools = enabledLocalTools
             self.useServerTools = useServerTools
-            self.mcpServersJSON = mcpServersJSON
         }
 
         static func defaultsSnapshot(from defaults: any DefaultsService) -> Self {
@@ -78,8 +75,7 @@ struct AppSettingsFeature {
                 globalSystemPrompt: defaults.get(String.self, forKey: .globalSystemPrompt) ?? "",
                 useTools: defaults.get(Bool.self, forKey: .useTools) ?? true,
                 enabledLocalTools: defaults.get([String].self, forKey: .enabledLocalTools) ?? [],
-                useServerTools: defaults.get(Bool.self, forKey: .useServerTools) ?? false,
-                mcpServersJSON: defaults.get(String.self, forKey: .mcpServersJSON) ?? ""
+                useServerTools: defaults.get(Bool.self, forKey: .useServerTools) ?? false
             )
         }
     }
@@ -101,7 +97,6 @@ struct AppSettingsFeature {
         case setUseTools(Bool)
         case setEnabledLocalTools([String])
         case setUseServerTools(Bool)
-        case setMcpServersJSON(String)
         case defaultsFirstLaunchChanged(Bool?)
         case defaultsInitialSetupChanged(Bool?)
         case defaultsLocalRealtimeServerEnabledChanged(Bool?)
@@ -115,7 +110,6 @@ struct AppSettingsFeature {
         case defaultsUseToolsChanged(Bool?)
         case defaultsEnabledLocalToolsChanged([String]?)
         case defaultsUseServerToolsChanged(Bool?)
-        case defaultsMcpServersJSONChanged(String?)
     }
 
     private let logger = Logger(label: "Valdis.AppSettingsFeature")
@@ -156,8 +150,7 @@ struct AppSettingsFeature {
                             globalSystemPrompt: defaults.getString(.globalSystemPrompt) ?? "",
                             useTools: defaults.getBool(.useTools) ?? true,
                             enabledLocalTools: defaults.getStringArray(.enabledLocalTools) ?? [],
-                            useServerTools: defaults.getBool(.useServerTools) ?? false,
-                            mcpServersJSON: defaults.getString(.mcpServersJSON) ?? ""
+                            useServerTools: defaults.getBool(.useServerTools) ?? false
                         )
                         await send(.didLoad(snapshot))
                     },
@@ -262,13 +255,6 @@ struct AppSettingsFeature {
                     defaults.setBool(value, .useServerTools)
                 }
 
-            case let .setMcpServersJSON(value):
-                guard state.mcpServersJSON != value else { return .none }
-                state.mcpServersJSON = value
-                return .run { [defaults] _ in
-                    defaults.setString(value, .mcpServersJSON)
-                }
-
             case let .defaultsFirstLaunchChanged(value):
                 let resolved = value ?? true
                 if state.isFirstLaunch != resolved {
@@ -358,13 +344,6 @@ struct AppSettingsFeature {
                     state.useServerTools = resolved
                 }
                 return .none
-
-            case let .defaultsMcpServersJSONChanged(value):
-                let resolved = value ?? ""
-                if state.mcpServersJSON != resolved {
-                    state.mcpServersJSON = resolved
-                }
-                return .none
             }
         }
     }
@@ -385,7 +364,6 @@ extension AppSettingsFeature {
         defaults.remove(.useTools)
         defaults.remove(.enabledLocalTools)
         defaults.remove(.useServerTools)
-        defaults.remove(.mcpServersJSON)
     }
 
     static func defaultLanguageCode() -> String {
@@ -469,11 +447,6 @@ private extension AppSettingsFeature {
             .run { [defaults] send in
                 for await value in defaults.observeBool(.useServerTools) {
                     await send(.defaultsUseServerToolsChanged(value))
-                }
-            },
-            .run { [defaults] send in
-                for await value in defaults.observeString(.mcpServersJSON) {
-                    await send(.defaultsMcpServersJSONChanged(value))
                 }
             }
         )
