@@ -48,10 +48,7 @@ struct WhisperSelectionFeature {
 
         var supportedModels: [String] { modelSupport.supportedModels }
         var recommendedModel: String {
-            WhisperSelectionFeature.recommendedModel(
-                supportedModels: modelSupport.supportedModels,
-                languageCode: sharedLanguageCode ?? selectedLanguageCode.nonEmpty
-            )
+            modelSupport.defaultModel
         }
         var invalidSelection: Bool {
             guard let model = selectedModel, !model.isEmpty else { return false }
