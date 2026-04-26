@@ -1,3 +1,7 @@
+## 2026-04-26 17:31 – Follow WhisperKit default recommendation in STT setup
+- Switched the STT setup “Recommended” Whisper model marker and auto-selection behavior from our local language-based heuristic to the `default` model reported by `WhisperKit`.
+- Removed the now-unused Whisper recommendation helper code from setup and refreshed focused `WhisperSelectionFeature` / `WhisperSttCapability` regression coverage with `xcodebuild`.
+
 ## 2026-04-26 16:40 – Restore direct Ollama model selection on iOS and unfilter Whisper models
 - Removed the iOS-only `Ollama` setup guard that kept the provider from becoming configured after a successful connection, so the LLM model picker now appears on iPhone/iPad the same way it does on macOS.
 - Stopped filtering the WhisperKit-reported remote model list, allowing STT setup to surface the full provider inventory instead of hiding `.en`, `v2`, and non-turbo `large` variants.

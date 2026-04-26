@@ -54,7 +54,7 @@ final class WhisperSelectionFeatureTests: XCTestCase {
                 localURL: { capability, kind, resourceID in
                     XCTAssertEqual(capability, .stt)
                     XCTAssertEqual(kind, provider.kind)
-                    if resourceID == "medium" {
+                    if resourceID == "small" {
                         return modelURL
                     }
                     return nil
@@ -130,7 +130,7 @@ final class WhisperSelectionFeatureTests: XCTestCase {
             state.modelSupport = support
             state.isLoadingSupport = false
             state.errorMessage = nil
-            state.selectedModel = "medium"
+            state.selectedModel = "small"
             state.pendingAutoApplyDefault = false
         }
 
@@ -161,7 +161,7 @@ final class WhisperSelectionFeatureTests: XCTestCase {
         XCTAssertEqual(write.capability, .stt)
         XCTAssertEqual(write.providerKind, provider.kind)
         XCTAssertEqual(write.instanceId, instanceId)
-        XCTAssertEqual(write.resourceID, "medium")
+        XCTAssertEqual(write.resourceID, "small")
         if case let .stt(params) = write.params {
             XCTAssertEqual(params, STTParams())
         } else {
