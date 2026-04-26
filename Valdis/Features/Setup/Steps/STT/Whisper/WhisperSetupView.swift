@@ -238,10 +238,6 @@ struct WhisperSetupView: View {
         ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
     }
 
-    private func isDistilModel(_ model: String) -> Bool {
-        WhisperSelectionFeature.isDistilModel(model)
-    }
-
     #if os(iOS)
     private func updateIdleTimer(isDownloading: Bool) {
         guard let baseline = idleTimerBaseline else { return }
