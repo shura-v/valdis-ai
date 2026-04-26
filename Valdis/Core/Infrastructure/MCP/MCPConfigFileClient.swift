@@ -61,6 +61,7 @@ enum MCPConfigFileStore {
     {
       "mcpServers": {}
     }
+
     """
 
     static func configFileURL(fileManager: FileManager = .default) throws -> URL {
