@@ -112,17 +112,6 @@ enum AppStoragePaths {
             withIntermediateDirectories: true,
             attributes: nil
         )
-        for legacyRootURL in legacyInstallablesRoots(
-            baseURL: base,
-            capability: capability,
-            providerKind: providerKind
-        ) {
-            try? migrateLegacyInstallablesIfNeeded(
-                destinationRootURL: url,
-                legacyRootURL: legacyRootURL,
-                fileManager: fileManager
-            )
-        }
         return url
     }
 
@@ -236,55 +225,6 @@ enum AppStoragePaths {
         legacyAttachmentRoots(fileManager: fileManager).first {
             fileManager.fileExists(atPath: $0.path)
         }
-    }
-
-    private static func legacyInstallablesRoots(
-        baseURL: URL,
-        capability: Capability,
-        providerKind: ProviderKind
-    ) -> [URL] {
-        var roots = [
-            baseURL
-                .appendingPathComponent(providersDataDirectoryName, isDirectory: true)
-                .appendingPathComponent(capability.rawValue, isDirectory: true)
-                .appendingPathComponent(providerKind.rawValue, isDirectory: true)
-        ]
-
-        if let sandboxRoot = legacySandboxAppSupportURL(bundleIdentifier: Bundle.main.bundleIdentifier) {
-            let sandboxLegacyRoot = sandboxRoot
-                .appendingPathComponent(providersDataDirectoryName, isDirectory: true)
-                .appendingPathComponent(capability.rawValue, isDirectory: true)
-                .appendingPathComponent(providerKind.rawValue, isDirectory: true)
-            if roots.contains(where: { $0.path == sandboxLegacyRoot.path }) == false {
-                roots.append(sandboxLegacyRoot)
-            }
-        }
-
-        return roots
-    }
-
-    private static func migrateLegacyInstallablesIfNeeded(
-        destinationRootURL: URL,
-        legacyRootURL: URL,
-        fileManager: FileManager
-    ) throws {
-        guard fileManager.fileExists(atPath: legacyRootURL.path) else {
-            return
-        }
-
-        logger.info(
-            "Migrating legacy installables directory",
-            metadata: [
-                "source": .string(legacyRootURL.path),
-                "destination": .string(destinationRootURL.path)
-            ]
-        )
-
-        try copyMissingDirectoryContents(
-            from: legacyRootURL,
-            to: destinationRootURL,
-            fileManager: fileManager
-        )
     }
 
     private static func legacySandboxAppSupportURL(bundleIdentifier: String?) -> URL? {

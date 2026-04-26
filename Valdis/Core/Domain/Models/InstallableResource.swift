@@ -6,8 +6,8 @@
 //
 
 
-import SwiftData
 import Foundation
+import SwiftData
 
 /// InstallableResource — девайсная запись о скачиваемом артефакте (сейчас: STT-модели Whisper).
 /// Зачем нужна:
@@ -56,7 +56,6 @@ import Foundation
     var capability: Capability { get { .init(rawValue: capabilityRaw) ?? .stt } set { capabilityRaw = newValue.rawValue } }
     var providerKind: ProviderKind { get { .init(rawValue: providerKindRaw) ?? .whisper } set { providerKindRaw = newValue.rawValue } }
 
-
     init() {}
 
     // MARK: - Helpers
@@ -80,31 +79,14 @@ import Foundation
     func touch() { self.updatedAt = .now }
 
 
-    /// Set local path from a URL.
+    /// Stores a path relative to the app-managed provider base.
     /// Calls `touch()` after updating.
     func setLocalPath(url: URL) {
-        let candidateURL = url.standardizedFileURL.resolvingSymlinksInPath()
-        let baseURL = Self.ensureBaseURL(capability: capability, providerKind: providerKind)
-            .standardizedFileURL
-            .resolvingSymlinksInPath()
-        let candidateComponents = candidateURL.pathComponents
-        let baseComponents = baseURL.pathComponents
-
-        if candidateComponents.count >= baseComponents.count,
-            candidateComponents.starts(with: baseComponents)
-        {
-            let remainingComponents = candidateComponents.dropFirst(baseComponents.count)
-            if remainingComponents.isEmpty {
-                // Path points exactly to base; keep absolute to avoid empty relative.
-                self.localPath = candidateURL.path
-            } else {
-                let relativePath = remainingComponents.joined(separator: "/")
-                self.localPath = relativePath
-            }
-        } else {
-            // Fallback for paths outside our base; keep absolute so legacy entries remain accessible.
-            self.localPath = candidateURL.path
-        }
+        self.localPath = Self.relativeLocalPath(
+            for: url,
+            capability: capability,
+            providerKind: providerKind
+        ) ?? ""
         self.touch()
     }
 
@@ -128,14 +110,13 @@ import Foundation
             if FileManager.default.fileExists(atPath: directoryURL.path) {
                 return directoryURL
             }
-            return URL(fileURLWithPath: localPath)
+            let fileURL = URL(fileURLWithPath: localPath)
+            return fileURL
         }
         let base = Self.ensureBaseURL(capability: capability, providerKind: providerKind)
         let directoryURL = base.appendingPathComponent(localPath, isDirectory: true)
-        if FileManager.default.fileExists(atPath: directoryURL.path) {
-            return directoryURL
-        }
-        return base.appendingPathComponent(localPath, isDirectory: false)
+        let fileURL = base.appendingPathComponent(localPath, isDirectory: false)
+        return fileURL
     }
 
     /// Update `sizeBytes` from the current `localPath` and return the new value.
@@ -147,6 +128,58 @@ import Foundation
         self.touch()
         return s
     }
+}
+
+extension InstallableResource {
+    static func relativeLocalPath(
+        for url: URL,
+        capability: Capability,
+        providerKind: ProviderKind
+    ) -> String? {
+        let candidateURL = url.standardizedFileURL.resolvingSymlinksInPath()
+        let baseURL = ensureBaseURL(capability: capability, providerKind: providerKind)
+            .standardizedFileURL
+            .resolvingSymlinksInPath()
+
+        #if os(iOS)
+        if let legacyRelativePath = legacyAppSupportRelativePath(candidateURL) {
+            return legacyRelativePath
+        }
+        #endif
+        return relativePathIfUnderBase(candidateURL, baseURL: baseURL)
+    }
+
+    private static func relativePathIfUnderBase(_ candidateURL: URL, baseURL: URL) -> String? {
+        let candidateComponents = candidateURL.pathComponents
+        let baseComponents = baseURL.pathComponents
+        guard candidateComponents.count >= baseComponents.count,
+              candidateComponents.starts(with: baseComponents)
+        else {
+            return nil
+        }
+
+        let remainingComponents = candidateComponents.dropFirst(baseComponents.count)
+        if remainingComponents.isEmpty {
+            return "."
+        }
+        return remainingComponents.joined(separator: "/")
+    }
+
+    #if os(iOS)
+    /// Accepts an absolute legacy path under `.../Library/Application Support/...`
+    /// and returns the relative suffix after `Application Support`.
+    private static func legacyAppSupportRelativePath(_ candidateURL: URL) -> String? {
+        let components = candidateURL.pathComponents
+        guard let applicationSupportIndex = components.lastIndex(of: "Application Support") else {
+            return nil
+        }
+        let remainingComponents = components.dropFirst(applicationSupportIndex + 1)
+        guard remainingComponents.isEmpty == false else {
+            return "."
+        }
+        return remainingComponents.joined(separator: "/")
+    }
+    #endif
 }
 
 struct InstallableResourceSnapshot: Equatable, Sendable {

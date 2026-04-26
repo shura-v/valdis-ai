@@ -1,3 +1,8 @@
+## 2026-04-27 00:55 – Tighten installable path persistence and preserve iOS legacy reads
+- Stopped writing absolute `InstallableResource.localPath` values and now persist only relative paths under the app-managed installables base for newly downloaded payloads.
+- Added an iOS-only self-heal on installable reads so legacy absolute paths already stored in SwiftData are rewritten to relative `Application Support` suffixes when first accessed after update.
+- Kept macOS installable reads compatible with already persisted absolute paths while leaving legacy files in place, and continued eager macOS attachment-root preparation so sandbox-era attachments are copied into the new app-support location at launch.
+
 ## 2026-04-26 21:25 – Move MCP config to app support and harden local tool/runtime paths
 - Moved MCP setup from an inline JSON preference to a managed `mcp.json` file in app support, replaced the multiline editor with `Edit mcp.json` and `Reload`, and surfaced file-backed validation through typed `AppError` states in the Tools setup flow.
 - Added executable-resolution infrastructure for command-based MCP servers, including a default locator, Node-aware locator routing for `node`/`npx`, and path handling that preserves the user’s active toolchain precedence instead of forcing Homebrew/system bins first.

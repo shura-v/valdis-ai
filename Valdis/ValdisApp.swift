@@ -110,6 +110,7 @@ struct RealValdisApp: App {
                 destinationStoreURL: storeURL,
                 bundleIdentifier: Bundle.main.bundleIdentifier
             )
+            _ = AppStoragePaths.attachmentsRootURL(createIfMissing: true)
             let configuration = ModelConfiguration(schema: schema, url: storeURL)
             let container = try ModelContainer(
                 for: schema,
