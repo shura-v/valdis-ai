@@ -47,11 +47,7 @@ struct CapabilitySetupFeature {
 
                 switch mode {
                 case .ollama(let childState):
-                    #if os(iOS)
-                        return false
-                    #else
-                        return childState.instanceId == selectedInstanceId
-                    #endif
+                    return childState.instanceId == selectedInstanceId
                 case .openAICompatible(let childState):
                     return childState.instanceId == selectedInstanceId
                 case .anthropic(let childState):

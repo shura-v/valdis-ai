@@ -649,7 +649,7 @@ extension WhisperSttCapability.ModelService {
         Self(
             loadSupport: {
                 let modelSupport = await WhisperKit.recommendedRemoteModels()
-                let supported = Self.filter(models: modelSupport.supported)
+                let supported = modelSupport.supported
                 let defaultModel: String
                 if supported.contains(modelSupport.default) {
                     defaultModel = modelSupport.default
@@ -682,15 +682,5 @@ extension WhisperSttCapability.ModelService {
                 return location
             }
         )
-    }
-
-    private static func filter(models: [String]) -> [String] {
-        let filtered = models.filter { model in
-            model.contains(".en") == false
-                && (model.contains("-v2") == false)
-                && (model.contains("-large") == false || model.contains("_turbo"))
-        }
-
-        return filtered
     }
 }
