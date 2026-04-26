@@ -13,7 +13,7 @@ let package = Package(
         .library(name: "Valdis", targets: ["Valdis"])
     ],
     dependencies: [
-        .package(url: "https://github.com/pointfreeco/swift-composable-architecture.git", from: "1.23.0"),
+        .package(url: "https://github.com/pointfreeco/swift-composable-architecture.git", from: "1.25.5"),
         .package(url: "https://github.com/gonzalezreal/MarkdownUI", from: "2.4.1"),
         .package(url: "https://github.com/vapor/vapor.git", from: "4.121.0"),
         .package(url: "https://github.com/shura-v/WhisperKit.git", branch: "add-playback-callback"),
