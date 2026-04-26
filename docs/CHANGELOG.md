@@ -1,3 +1,8 @@
+## 2026-04-26 21:25 – Move MCP config to app support and harden local tool/runtime paths
+- Moved MCP setup from an inline JSON preference to a managed `mcp.json` file in app support, replaced the multiline editor with `Edit mcp.json` and `Reload`, and surfaced file-backed validation through typed `AppError` states in the Tools setup flow.
+- Added executable-resolution infrastructure for command-based MCP servers, including a default locator, Node-aware locator routing for `node`/`npx`, and path handling that preserves the user’s active toolchain precedence instead of forcing Homebrew/system bins first.
+- Simplified the app-managed storage layout under `Application Support/Valdis`, introduced `attachments` and `models` roots with compatibility handling for legacy attachment/installable locations, and tightened MCP config validation so malformed server entries fail before runtime launch.
+
 ## 2026-04-26 16:40 – Restore direct Ollama model selection on iOS and unfilter Whisper models
 - Removed the iOS-only `Ollama` setup guard that kept the provider from becoming configured after a successful connection, so the LLM model picker now appears on iPhone/iPad the same way it does on macOS.
 - Stopped filtering the WhisperKit-reported remote model list, allowing STT setup to surface the full provider inventory instead of hiding `.en`, `v2`, and non-turbo `large` variants.

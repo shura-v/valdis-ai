@@ -2,6 +2,14 @@
 
 Статус: активная задача.
 
+## Зафиксированный текущий инкремент
+
+- `mcp.json` больше не рассматривается как raw string в `UserDefaults`. Source of truth должен быть отдельным managed file в app support location через существующий app-support слой/класс, а не через хардкод пути в MCP/UI коде.
+- Интерфейс `Tools` для MCP меняется: вместо встроенного multiline text field нужен компактный file-oriented UX с кнопками `Edit mcp.json` и `Reload`.
+- `Edit mcp.json` открывает редактирование file-backed конфига; UI не должен владеть собственной runtime semantics MCP и не должен становиться местом хранения source of truth.
+- `Reload` нужен как явное действие перечитывания/переоценки текущего `mcp.json` с диска, чтобы пользователь мог править файл вне приложения и затем вручную синхронизировать состояние.
+- `MCPCommandResolver` становится обязательной границей между parsed config и запуском процесса: он получает typed server config, резолвит executable через locator layer, собирает итоговый `PATH`/env и отдаёт готовый launch plan в `MCPProcessLauncher`.
+
 ## Контекст
 
 - Хотим поддержать command-based MCP servers через пользовательский JSON в настройках `Tools`.
@@ -11,7 +19,7 @@
 
 ## Базовые принципы
 
-- `ToolsSettingsFeature` и экран setup отвечают только за редактирование/сохранение MCP JSON и за отображение validation state.
+- `ToolsSettingsFeature` и экран setup отвечают только за запуск file-oriented edit/reload flow для `mcp.json` и за отображение validation state.
 - Парсинг MCP-конфига, runtime validation, резолв команд и запуск процессов не должны жить в UI/TCA setup слое.
 - MCP runtime должен быть отдельным infrastructure layer.
 - Для Node-based серверов допускаем special handling, но общий launcher должен оставаться language-agnostic и уметь работать с произвольным `command + args + env`.
@@ -21,13 +29,16 @@
 
 ### Setup / settings layer
 
-- Редактирует и сохраняет сырой `mcpServersJSON`.
+- Не хранит raw MCP JSON в `UserDefaults` как source of truth.
+- Даёт пользователю actions уровня файла: `Edit mcp.json` и `Reload`.
+- Может показывать текущее validation/readiness state и путь/статус managed файла, если это полезно для UX.
 - Показывает validation state пользователю.
 - Не должен сам парсить и интерпретировать MCP runtime semantics глубже, чем это нужно для отображения статуса.
 
 ### MCP infrastructure layer
 
 - Является source of truth для:
+  - file-backed loading/saving `mcp.json` через app-support based storage;
   - parsing/config shape validation;
   - runtime readiness validation;
   - command resolution;
@@ -88,7 +99,10 @@
 - `MCPConfigValidator`
   - shape/config validation.
 - `MCPCommandResolver`
-  - резолвит `command`, готовит `PATH`/env.
+  - принимает typed server config;
+  - резолвит `command` через locator/registry layer;
+  - готовит `PATH`/env;
+  - отдаёт готовый launch plan для `MCPProcessLauncher`.
 - `MCPProcessLauncher`
   - запускает локальный процесс.
 - `MCPServersClient`

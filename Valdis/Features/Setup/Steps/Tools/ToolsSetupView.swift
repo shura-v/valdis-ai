@@ -29,7 +29,7 @@ struct ToolsSetupView: View {
                 useToolsSection
                 if store.useTools {
                     localToolsSection
-//                    serverToolsSection
+                    serverToolsSection
                     #if os(macOS)
                     mcpServersSection
                     #endif
@@ -117,34 +117,39 @@ struct ToolsSetupView: View {
 
     private var mcpServersSection: some View {
         Section {
-            SettingsMultilineTextEditor(
-                text: mcpServersJSONDraftBinding,
-                minHeight: 120,
-                maxHeight: 280,
-                textSize: .small
-            )
-            .disabled(usesServerToolsInCurrentContext)
+            HStack(spacing: 12) {
+                Button("Edit mcp.json") {
+                    store.send(.editMCPConfig)
+                }
+                .buttonStyle(.bordered)
 
-            if usesServerToolsInCurrentContext {
-                Text("MCP servers stay visible here, but they do not participate while Use server tools is enabled.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            } else if let validationMessage = store.mcpValidationMessage {
-                Label(validationMessage, systemImage: "exclamationmark.triangle.fill")
+                Button(action: {
+                    store.send(.reloadMCPConfig)
+                }) {
+                    Image(systemName: "arrow.clockwise")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+
+                if let fileURL = store.mcpConfigFileURL {
+                    HelpButton(accessibilityLabel: "mcp.json file location", sheetHeight: 220) {
+                        Text("mcp.json location")
+                        Text(fileURL.path)
+                            .font(.footnote.monospaced())
+                            .textSelection(.enabled)
+                    }
+                }
+            }
+
+            if let appError = store.mcpConfigError {
+                Label(appError.userFacingMessage, systemImage: "exclamationmark.triangle.fill")
                     .font(.footnote)
                     .foregroundStyle(.red)
             }
-
-            Button("Save MCP JSON") {
-                store.send(.saveMcpServersJSON)
-            }
-            .buttonStyle(.bordered)
-            .disabled(usesServerToolsInCurrentContext || store.canSaveMcpServersJSON == false)
         } header: {
             Text("MCP servers")
         } footer: {
-            if usesServerToolsInCurrentContext == false, store.mcpValidationMessage == nil {
+            if store.mcpConfigError == nil {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Valdis supports command-based MCP servers for advanced users.")
                     Text("The required runtime must already be installed on the system.")
@@ -153,24 +158,17 @@ struct ToolsSetupView: View {
                 .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .disabled(usesServerToolsInCurrentContext)
-        .opacity(usesServerToolsInCurrentContext ? 0.303 : 1)
     }
 
     private var isServerToolsToggleEnabled: Bool {
         capabilityStore.state.entry(for: .llm).provider?.kind == .serverBacked
     }
 
-    private var usesServerToolsInCurrentContext: Bool {
-        isServerToolsToggleEnabled ? store.useServerTools : false
-    }
-
     private var appSettingsSnapshot: ToolsSettingsFeature.AppSettingsSnapshot {
         ToolsSettingsFeature.AppSettingsSnapshot(
             useTools: appSettingsStore.useTools,
             enabledLocalTools: appSettingsStore.enabledLocalTools,
-            useServerTools: appSettingsStore.useServerTools,
-            mcpServersJSON: appSettingsStore.mcpServersJSON
+            useServerTools: appSettingsStore.useServerTools
         )
     }
 
@@ -194,7 +192,7 @@ struct ToolsSetupView: View {
 
     private var useServerToolsBinding: Binding<Bool> {
         Binding(
-            get: { usesServerToolsInCurrentContext },
+            get: { store.useServerTools },
             set: { store.send(.setUseServerTools($0)) }
         )
     }
@@ -203,13 +201,6 @@ struct ToolsSetupView: View {
         Binding(
             get: { store.useTools },
             set: { store.send(.setUseTools($0)) }
-        )
-    }
-
-    private var mcpServersJSONDraftBinding: Binding<String> {
-        Binding(
-            get: { store.mcpServersJSONDraft },
-            set: { store.send(.setMcpServersJSONDraft($0)) }
         )
     }
 

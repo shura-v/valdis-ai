@@ -27,13 +27,15 @@ import Foundation
     var capabilityRaw: String = Capability.stt.rawValue
     var providerKindRaw: String = ProviderKind.whisper.rawValue
     var resourceID: String = ""       // канонический id варианта
-    var localPath: String = ""        // "" = нет; относительный путь от App Support
+    var localPath: String = ""        // "" = нет; относительный путь от app-managed base path провайдера
     var sizeBytes: Int64 = 0
     var isComplete: Bool = true
     var metadataJSON: Data = Data()
     var updatedAt: Date = Date.init()
 
-    /// Base directory for installable payloads of a given capability/provider.
+    /// Base directory for installable payloads of a given provider.
+    /// For WhisperKit-backed providers this may be the app support root itself,
+    /// letting the library keep its own `models/...` namespace.
     static func ensureBaseURL(
         capability: Capability,
         providerKind: ProviderKind

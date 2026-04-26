@@ -12,6 +12,7 @@
 		BF0BA93A2E7F0BF500DCC37D /* Vapor in Frameworks */ = {isa = PBXBuildFile; productRef = BF0BA9392E7F0BF500DCC37D /* Vapor */; };
 		BF30B0D82EFD2C4F007C4ABC /* ValdisRealityContent in Frameworks */ = {isa = PBXBuildFile; productRef = BF30B0D72EFD2C4F007C4ABC /* ValdisRealityContent */; };
 		BF3EF8432EDB946F0022B306 /* TikTokenSwift in Frameworks */ = {isa = PBXBuildFile; productRef = BF3EF8422EDB946F0022B306 /* TikTokenSwift */; };
+		BF4E78872F9E633C007720C5 /* MCP in Frameworks */ = {isa = PBXBuildFile; productRef = BF4E78862F9E633C007720C5 /* MCP */; };
 		BF54344E2F6F46990072F16C /* TTSKit in Frameworks */ = {isa = PBXBuildFile; productRef = BF54344D2F6F46990072F16C /* TTSKit */; };
 		BF5434502F6F46990072F16C /* WhisperKit in Frameworks */ = {isa = PBXBuildFile; productRef = BF54344F2F6F46990072F16C /* WhisperKit */; };
 		BF65B3FF2F234AD500F91E7D /* MarkdownUI in Frameworks */ = {isa = PBXBuildFile; productRef = BF65B3FE2F234AD500F91E7D /* MarkdownUI */; };
@@ -77,6 +78,7 @@
 				BF0274542F209D8F00D2F229 /* FoundationModels.framework in Frameworks */,
 				BF3EF8432EDB946F0022B306 /* TikTokenSwift in Frameworks */,
 				BFDF16D42EA3B18100E5B2EB /* ComposableArchitecture in Frameworks */,
+				BF4E78872F9E633C007720C5 /* MCP in Frameworks */,
 				BF0B08C82F0DA1340024FAE0 /* OpenAI in Frameworks */,
 				BF30B0D82EFD2C4F007C4ABC /* ValdisRealityContent in Frameworks */,
 				BF54344E2F6F46990072F16C /* TTSKit in Frameworks */,
@@ -154,6 +156,7 @@
 				BF65B3FE2F234AD500F91E7D /* MarkdownUI */,
 				BF54344D2F6F46990072F16C /* TTSKit */,
 				BF54344F2F6F46990072F16C /* WhisperKit */,
+				BF4E78862F9E633C007720C5 /* MCP */,
 			);
 			productName = Valdis;
 			productReference = BF2078EC2E2BC46200801105 /* Valdis.app */;
@@ -218,6 +221,7 @@
 				BFD4D5432F0EC578009341E9 /* XCRemoteSwiftPackageReference "SwiftAnthropic" */,
 				BF65B3FD2F234AD400F91E7D /* XCRemoteSwiftPackageReference "swift-markdown-ui" */,
 				BF54344C2F6F46990072F16C /* XCRemoteSwiftPackageReference "WhisperKit" */,
+				BF4E78852F9E633C007720C5 /* XCRemoteSwiftPackageReference "swift-sdk" */,
 			);
 			preferredProjectObjectVersion = 90;
 			productRefGroup = BF2078ED2E2BC46200801105 /* Products */;
@@ -448,7 +452,7 @@
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
 				REGISTER_APP_GROUPS = NO;
-				RUNTIME_EXCEPTION_ALLOW_DYLD_ENVIRONMENT_VARIABLES = YES;
+				RUNTIME_EXCEPTION_ALLOW_DYLD_ENVIRONMENT_VARIABLES = NO;
 				RUNTIME_EXCEPTION_ALLOW_JIT = NO;
 				RUNTIME_EXCEPTION_ALLOW_UNSIGNED_EXECUTABLE_MEMORY = NO;
 				RUNTIME_EXCEPTION_DEBUGGING_TOOL = NO;
@@ -521,7 +525,7 @@
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
 				REGISTER_APP_GROUPS = NO;
-				RUNTIME_EXCEPTION_ALLOW_DYLD_ENVIRONMENT_VARIABLES = YES;
+				RUNTIME_EXCEPTION_ALLOW_DYLD_ENVIRONMENT_VARIABLES = NO;
 				RUNTIME_EXCEPTION_ALLOW_JIT = NO;
 				RUNTIME_EXCEPTION_ALLOW_UNSIGNED_EXECUTABLE_MEMORY = NO;
 				RUNTIME_EXCEPTION_DEBUGGING_TOOL = NO;
@@ -647,6 +651,14 @@
 				kind = branch;
 			};
 		};
+		BF4E78852F9E633C007720C5 /* XCRemoteSwiftPackageReference "swift-sdk" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/modelcontextprotocol/swift-sdk.git";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 0.12.0;
+			};
+		};
 		BF54344C2F6F46990072F16C /* XCRemoteSwiftPackageReference "WhisperKit" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/shura-v/WhisperKit";
@@ -710,6 +722,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = BF3EF8412EDB946F0022B306 /* XCRemoteSwiftPackageReference "TikTokenSwift" */;
 			productName = TikTokenSwift;
+		};
+		BF4E78862F9E633C007720C5 /* MCP */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = BF4E78852F9E633C007720C5 /* XCRemoteSwiftPackageReference "swift-sdk" */;
+			productName = MCP;
 		};
 		BF54344D2F6F46990072F16C /* TTSKit */ = {
 			isa = XCSwiftPackageProductDependency;
