@@ -29,9 +29,9 @@ struct ToolsSetupView: View {
                 useToolsSection
                 if store.useTools {
                     localToolsSection
-                    serverToolsSection
+//                    serverToolsSection
                     #if os(macOS)
-                    mcpServersSection
+//                    mcpServersSection
                     #endif
                 }
             }
