@@ -30,38 +30,11 @@ actor InstallableResourceRepo {
         guard let resource = get(cap: cap, kind: kind, resourceID: resourceID) else {
             return nil
         }
-        repairLegacyAbsoluteLocalPathIfNeeded(resource)
-        if modelContext.hasChanges {
-            try? modelContext.save()
-        }
         return resource.getLocalUrl()
     }
 
     func snapshot(cap: Capability = .stt, kind: ProviderKind = .whisper, resourceID: String) -> InstallableResourceSnapshot? {
         return get(cap: cap, kind: kind, resourceID: resourceID)?.toSnapshot()
-    }
-
-    private func repairLegacyAbsoluteLocalPathIfNeeded(_ resource: InstallableResource) {
-        #if os(iOS)
-        guard resource.localPath.hasPrefix("/") else {
-            return
-        }
-        let absoluteURL = URL(fileURLWithPath: resource.localPath, isDirectory: true)
-        guard let relativePath = InstallableResource.relativeLocalPath(
-            for: absoluteURL,
-            capability: resource.capability,
-            providerKind: resource.providerKind
-        ) else {
-            return
-        }
-        guard relativePath != resource.localPath else {
-            return
-        }
-        resource.localPath = relativePath
-        resource.touch()
-        #else
-        _ = resource
-        #endif
     }
 
     /// Update existing installable's path/size; create if it doesn't exist
@@ -143,7 +116,7 @@ actor InstallableResourceRepo {
         resourceID: String
     ) -> Bool {
         guard let x = get(cap: capability, kind: kind, resourceID: resourceID) else { return false }
-        guard let url = x.getLocalUrlForMaintenance() else { return false }
+        guard let url = x.getLocalUrl(allowIncomplete: true) else { return false }
         do {
             try FileManager.default.removeItem(at: url)
             // Recompute size (will become 0) and persist
@@ -168,7 +141,7 @@ actor InstallableResourceRepo {
         removeFiles: Bool = true
     ) -> Bool {
         guard let x = get(cap: capability, kind: kind, resourceID: resourceID) else { return false }
-        if removeFiles, let url = x.getLocalUrlForMaintenance() {
+        if removeFiles, let url = x.getLocalUrl(allowIncomplete: true) {
             _ = try? FileManager.default.removeItem(at: url)
         }
         modelContext.delete(x)
@@ -197,7 +170,7 @@ actor InstallableResourceRepo {
             var touchedCapabilities = Set<Capability>()
             for x in all {
                 touchedCapabilities.insert(x.capability)
-                if removeFiles, let url = x.getLocalUrlForMaintenance() {
+                if removeFiles, let url = x.getLocalUrl(allowIncomplete: true) {
                     _ = try? FileManager.default.removeItem(at: url)
                 }
                 modelContext.delete(x)

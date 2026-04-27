@@ -1,3 +1,8 @@
+## 2026-04-28 11:10 – Simplify storage path handling and attachment migration
+- Simplified installable path handling so new model writes keep only relative `localPath` values under the app-managed installables root, and removed lazy/self-heal compatibility branches from installable reads and cleanup paths.
+- Simplified attachment storage reads to use only the new `attachments` root, and narrowed legacy migration to an explicit `Attachments` -> `attachments` content move with `destination wins` conflict handling.
+- Updated project versioning for the next build and left the current Tools setup view changes as part of this tree.
+
 ## 2026-04-27 00:55 – Tighten installable path persistence and preserve iOS legacy reads
 - Stopped writing absolute `InstallableResource.localPath` values and now persist only relative paths under the app-managed installables base for newly downloaded payloads.
 - Added an iOS-only self-heal on installable reads so legacy absolute paths already stored in SwiftData are rewritten to relative `Application Support` suffixes when first accessed after update.

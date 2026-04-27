@@ -157,9 +157,6 @@ final actor WhisperSttCapability: SttCapability {
             }
         }
 
-        private static func modelFolder(for modelID: String) -> URL {
-            InstallableResource.modelFolder()
-        }
     }
 
     private let snapshot: ProviderSnapshot
@@ -660,7 +657,10 @@ extension WhisperSttCapability.ModelService {
             },
             download: { variant, useBackgroundSession, progress in
                 let logger = Logger(label: "Capabilities.WhisperSttCapability.Download")
-                let base = InstallableResource.modelFolder()
+                let base = AppStoragePaths.installablesRootURL(
+                    capability: .stt,
+                    providerKind: .whisper
+                )
                 let location = try await WhisperKit.download(
                     variant: variant,
                     downloadBase: base,

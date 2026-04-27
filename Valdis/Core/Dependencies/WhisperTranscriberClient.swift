@@ -253,7 +253,10 @@ private final actor WhisperTranscriberRuntime {
     #endif
 
     private static func ensureModelFolder() -> URL {
-        InstallableResource.ensureBaseURL(capability: .stt, providerKind: .whisper)
+        AppStoragePaths.installablesRootURL(
+            capability: .stt,
+            providerKind: .whisper
+        )
     }
 
 }
