@@ -11,6 +11,7 @@ enum AppErrorCode: Equatable, Sendable {
     case tts(Tts)
     case inference(Inference)
     case provider(Provider)
+    case mcp(MCP)
     case storage(Storage)
     case attachment(Attachment)
     case unknown
@@ -146,6 +147,23 @@ enum AppErrorCode: Equatable, Sendable {
         case credentialUnavailable = "credential_unavailable"
     }
 
+    enum MCP: String, Sendable {
+        case unsupportedPlatform = "unsupported_platform"
+        case openFailed = "open_failed"
+        case readFailed = "read_failed"
+        case writeFailed = "write_failed"
+        case invalidEncoding = "invalid_encoding"
+        case invalidJSON = "invalid_json"
+        case invalidRootObject = "invalid_root_object"
+        case missingServers = "missing_servers"
+        case invalidServersValue = "invalid_servers_value"
+        case invalidServerEntry = "invalid_server_entry"
+        case missingCommand = "missing_command"
+        case invalidCommandValue = "invalid_command_value"
+        case invalidArgsValue = "invalid_args_value"
+        case invalidEnvValue = "invalid_env_value"
+    }
+
     enum Storage: String, Sendable {
         case conversationListFailed = "conversation_list_failed"
         case conversationRenameFailed = "conversation_rename_failed"
@@ -240,6 +258,9 @@ extension AppErrorCode {
         case "provider":
             guard let code = Provider(rawValue: rawCode) else { return nil }
             self = .provider(code)
+        case "mcp":
+            guard let code = MCP(rawValue: rawCode) else { return nil }
+            self = .mcp(code)
         case "storage":
             guard let code = Storage(rawValue: rawCode) else { return nil }
             self = .storage(code)
@@ -280,6 +301,8 @@ extension AppErrorCode {
             return "inference.\(code.rawValue)"
         case .provider(let code):
             return "provider.\(code.rawValue)"
+        case .mcp(let code):
+            return "mcp.\(code.rawValue)"
         case .storage(let code):
             return "storage.\(code.rawValue)"
         case .attachment(let code):
@@ -485,6 +508,34 @@ extension AppErrorCode {
             return "Provider request failed."
         case .provider(.credentialUnavailable):
             return "Saved credentials couldn't be read."
+        case .mcp(.unsupportedPlatform):
+            return "MCP config editing isn't supported on this platform."
+        case .mcp(.openFailed):
+            return "Couldn't open mcp.json."
+        case .mcp(.readFailed):
+            return "Couldn't read mcp.json."
+        case .mcp(.writeFailed):
+            return "Couldn't create mcp.json."
+        case .mcp(.invalidEncoding):
+            return "mcp.json must be valid UTF-8 text."
+        case .mcp(.invalidJSON):
+            return "mcp.json contains invalid JSON."
+        case .mcp(.invalidRootObject):
+            return "mcp.json must contain a top-level JSON object."
+        case .mcp(.missingServers):
+            return "mcp.json must contain an mcpServers object."
+        case .mcp(.invalidServersValue):
+            return "mcpServers must be a JSON object."
+        case .mcp(.invalidServerEntry):
+            return "Each MCP server must be a JSON object."
+        case .mcp(.missingCommand):
+            return "Each MCP server must define a command."
+        case .mcp(.invalidCommandValue):
+            return "Each MCP server command must be a non-empty string."
+        case .mcp(.invalidArgsValue):
+            return "Each MCP server args value must be an array of strings."
+        case .mcp(.invalidEnvValue):
+            return "Each MCP server env value must be a JSON object of strings."
         case .storage(.conversationListFailed):
             return "Couldn't load the conversation list."
         case .storage(.conversationRenameFailed):
@@ -592,6 +643,22 @@ extension AppErrorCode {
                 return "Check your account permissions, selected model, or plan, then try again."
             default:
                 return "Check your credentials and try again."
+            }
+        case .mcp:
+            switch self {
+            case .mcp(.unsupportedPlatform):
+                return "Use the desktop app to edit this file."
+            case .mcp(.openFailed):
+                return "Open the file manually from Application Support and try again."
+            case .mcp(.readFailed), .mcp(.writeFailed):
+                return "Check file permissions and try again."
+            case .mcp(.invalidEncoding), .mcp(.invalidJSON), .mcp(.invalidRootObject),
+                 .mcp(.missingServers), .mcp(.invalidServersValue), .mcp(.invalidServerEntry),
+                 .mcp(.missingCommand), .mcp(.invalidCommandValue), .mcp(.invalidArgsValue),
+                 .mcp(.invalidEnvValue):
+                return "Fix the file contents and press Reload."
+            default:
+                return "Try again."
             }
         case .stt:
             switch self {

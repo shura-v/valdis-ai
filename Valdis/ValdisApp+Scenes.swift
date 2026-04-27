@@ -23,6 +23,9 @@ extension RealValdisApp {
         #if os(macOS)
             Window(appName, id: appIdentifier) {
                 applyAppEnvironment { mainContent }
+                    .task {
+                        await ShellPathDiagnostics.shared.runOnce()
+                    }
                     .frame(
                         minWidth: mainWindowSizing.min.width,
                         idealWidth: mainWindowSizing.ideal.width,
@@ -65,6 +68,9 @@ extension RealValdisApp {
                             }
                         }
                         .frame(maxHeight: .infinity)
+                }
+                .task {
+                    await ShellPathDiagnostics.shared.runOnce()
                 }
             }
         #endif

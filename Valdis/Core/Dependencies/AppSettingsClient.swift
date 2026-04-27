@@ -14,7 +14,6 @@ struct AppSettingsClient: Sendable {
     var setUseTools: @Sendable (Bool) async -> Void
     var setEnabledLocalTools: @Sendable ([String]) async -> Void
     var setUseServerTools: @Sendable (Bool) async -> Void
-    var setMcpServersJSON: @Sendable (String) async -> Void
 }
 
 extension AppSettingsClient {
@@ -29,8 +28,7 @@ extension AppSettingsClient {
         setGlobalSystemPrompt: { _ in XCTFail("AppSettingsClient.setGlobalSystemPrompt is unimplemented") },
         setUseTools: { _ in XCTFail("AppSettingsClient.setUseTools is unimplemented") },
         setEnabledLocalTools: { _ in XCTFail("AppSettingsClient.setEnabledLocalTools is unimplemented") },
-        setUseServerTools: { _ in XCTFail("AppSettingsClient.setUseServerTools is unimplemented") },
-        setMcpServersJSON: { _ in XCTFail("AppSettingsClient.setMcpServersJSON is unimplemented") }
+        setUseServerTools: { _ in XCTFail("AppSettingsClient.setUseServerTools is unimplemented") }
     )
 
     static func live(store: StoreOf<AppSettingsFeature>) -> Self {
@@ -67,9 +65,6 @@ extension AppSettingsClient {
             },
             setUseServerTools: { value in
                 await store.send(.setUseServerTools(value))
-            },
-            setMcpServersJSON: { json in
-                await store.send(.setMcpServersJSON(json))
             }
         )
     }
@@ -85,8 +80,7 @@ extension AppSettingsClient {
         setGlobalSystemPrompt: { _ in },
         setUseTools: { _ in },
         setEnabledLocalTools: { _ in },
-        setUseServerTools: { _ in },
-        setMcpServersJSON: { _ in }
+        setUseServerTools: { _ in }
     )
 }
 

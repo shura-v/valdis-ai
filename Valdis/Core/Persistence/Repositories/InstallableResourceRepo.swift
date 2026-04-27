@@ -27,11 +27,41 @@ actor InstallableResourceRepo {
     }
     
     func getLocalUrl(cap: Capability = .stt, kind: ProviderKind = .whisper, resourceID: String) -> URL? {
-        return get(cap: cap, kind: kind, resourceID: resourceID)?.getLocalUrl()
+        guard let resource = get(cap: cap, kind: kind, resourceID: resourceID) else {
+            return nil
+        }
+        repairLegacyAbsoluteLocalPathIfNeeded(resource)
+        if modelContext.hasChanges {
+            try? modelContext.save()
+        }
+        return resource.getLocalUrl()
     }
 
     func snapshot(cap: Capability = .stt, kind: ProviderKind = .whisper, resourceID: String) -> InstallableResourceSnapshot? {
         return get(cap: cap, kind: kind, resourceID: resourceID)?.toSnapshot()
+    }
+
+    private func repairLegacyAbsoluteLocalPathIfNeeded(_ resource: InstallableResource) {
+        #if os(iOS)
+        guard resource.localPath.hasPrefix("/") else {
+            return
+        }
+        let absoluteURL = URL(fileURLWithPath: resource.localPath, isDirectory: true)
+        guard let relativePath = InstallableResource.relativeLocalPath(
+            for: absoluteURL,
+            capability: resource.capability,
+            providerKind: resource.providerKind
+        ) else {
+            return
+        }
+        guard relativePath != resource.localPath else {
+            return
+        }
+        resource.localPath = relativePath
+        resource.touch()
+        #else
+        _ = resource
+        #endif
     }
 
     /// Update existing installable's path/size; create if it doesn't exist

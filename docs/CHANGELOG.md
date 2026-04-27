@@ -1,3 +1,13 @@
+## 2026-04-27 00:55 – Tighten installable path persistence and preserve iOS legacy reads
+- Stopped writing absolute `InstallableResource.localPath` values and now persist only relative paths under the app-managed installables base for newly downloaded payloads.
+- Added an iOS-only self-heal on installable reads so legacy absolute paths already stored in SwiftData are rewritten to relative `Application Support` suffixes when first accessed after update.
+- Kept macOS installable reads compatible with already persisted absolute paths while leaving legacy files in place, and continued eager macOS attachment-root preparation so sandbox-era attachments are copied into the new app-support location at launch.
+
+## 2026-04-26 21:25 – Move MCP config to app support and harden local tool/runtime paths
+- Moved MCP setup from an inline JSON preference to a managed `mcp.json` file in app support, replaced the multiline editor with `Edit mcp.json` and `Reload`, and surfaced file-backed validation through typed `AppError` states in the Tools setup flow.
+- Added executable-resolution infrastructure for command-based MCP servers, including a default locator, Node-aware locator routing for `node`/`npx`, and path handling that preserves the user’s active toolchain precedence instead of forcing Homebrew/system bins first.
+- Simplified the app-managed storage layout under `Application Support/Valdis`, introduced `attachments` and `models` roots with compatibility handling for legacy attachment/installable locations, and tightened MCP config validation so malformed server entries fail before runtime launch.
+
 ## 2026-04-26 17:31 – Follow WhisperKit default recommendation in STT setup
 - Switched the STT setup “Recommended” Whisper model marker and auto-selection behavior from our local language-based heuristic to the `default` model reported by `WhisperKit`.
 - Removed the now-unused Whisper recommendation helper code from setup and refreshed focused `WhisperSelectionFeature` / `WhisperSttCapability` regression coverage with `xcodebuild`.
@@ -6,6 +16,11 @@
 - Removed the iOS-only `Ollama` setup guard that kept the provider from becoming configured after a successful connection, so the LLM model picker now appears on iPhone/iPad the same way it does on macOS.
 - Stopped filtering the WhisperKit-reported remote model list, allowing STT setup to surface the full provider inventory instead of hiding `.en`, `v2`, and non-turbo `large` variants.
 - Refreshed Swift package metadata alongside the setup/provider changes and revalidated focused `CapabilitySetupFeature`, `WhisperSelectionFeature`, and `WhisperSttCapability` coverage with `xcodebuild`.
+
+## 2026-04-16 21:39 – Move macOS storage root under app support and preserve legacy attachments
+- Moved the macOS storage root under `Application Support/Valdis`, kept iOS on the previous container-local layout, and routed the SwiftData store plus installable model roots through the new macOS-only storage helper.
+- Added a silent macOS migration for legacy attachments from the old sandbox container into the new app-specific root so existing user image payloads are copied forward without deleting the original files.
+- Pointed `TTSKit` downloads at the app-managed TTS installables root and tightened the MCP/Node diagnostics to validate discovered `npx` candidates and prioritize `nvm`, Homebrew default, Homebrew versioned installs, then `fnm`.
 
 ## 2026-04-05 13:02 – Refresh button replaced with chat-list empty-state artwork
 - Replaced the empty chat list `Refresh` button with a lightweight illustrated empty state built from an accented SF Symbol, so the first-run screen reads as welcoming UI instead of a manual recovery action.
