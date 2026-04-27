@@ -6,7 +6,6 @@ enum AppStoragePaths {
     private static let storeFileName = "default.store"
     private static let attachmentsDirectoryName = "attachments"
     private static let legacyAttachmentsDirectoryName = "Attachments"
-    private static let providersDataDirectoryName = "providers_data"
     private static let mcpConfigFileName = "mcp.json"
 
     static func appSupportRoot(fileManager: FileManager = .default) throws -> URL {
@@ -58,14 +57,7 @@ enum AppStoragePaths {
             return nil
         }
 
-        if createIfMissing == false,
-            fileManager.fileExists(atPath: rootURL.path) == false,
-            let legacyRootURL = firstExistingLegacyAttachmentRoot(fileManager: fileManager)
-        {
-            return legacyRootURL
-        }
-
-        guard createIfMissing || shouldPrepareAttachmentsRoot(rootURL, fileManager: fileManager) else {
+        guard createIfMissing else {
             return rootURL
         }
         do {
@@ -94,8 +86,7 @@ enum AppStoragePaths {
         fileManager: FileManager = .default
     ) -> URL {
         let base = (try? appSupportRoot(fileManager: fileManager))
-            ?? fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-            ?? URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
+            ?? fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
 
         let url: URL = switch providerKind {
         case .whisper, .ttsKit:
@@ -178,26 +169,11 @@ enum AppStoragePaths {
                 ]
             )
 
-            try copyMissingDirectoryContents(
+            try moveDirectoryContents(
                 from: sourceRootURL,
                 to: destinationRootURL,
                 fileManager: fileManager
             )
-        }
-    }
-
-    private static func shouldPrepareAttachmentsRoot(
-        _ destinationRootURL: URL,
-        fileManager: FileManager
-    ) -> Bool {
-        if fileManager.fileExists(atPath: destinationRootURL.path) == false {
-            return legacyAttachmentRoots(fileManager: fileManager).contains {
-                fileManager.fileExists(atPath: $0.path)
-            }
-        }
-
-        return legacyAttachmentRoots(fileManager: fileManager).contains {
-            fileManager.fileExists(atPath: $0.path)
         }
     }
 
@@ -221,12 +197,6 @@ enum AppStoragePaths {
         return roots
     }
 
-    private static func firstExistingLegacyAttachmentRoot(fileManager: FileManager) -> URL? {
-        legacyAttachmentRoots(fileManager: fileManager).first {
-            fileManager.fileExists(atPath: $0.path)
-        }
-    }
-
     private static func legacySandboxAppSupportURL(bundleIdentifier: String?) -> URL? {
         #if os(macOS)
         guard let bundleIdentifier, bundleIdentifier.isEmpty == false else {
@@ -243,39 +213,77 @@ enum AppStoragePaths {
         #endif
     }
 
-    private static func copyMissingDirectoryContents(
+    private static func moveDirectoryContents(
         from sourceRootURL: URL,
         to destinationRootURL: URL,
         fileManager: FileManager
     ) throws {
-        let enumerator = fileManager.enumerator(
+        let contents = try fileManager.contentsOfDirectory(
             at: sourceRootURL,
             includingPropertiesForKeys: [.isDirectoryKey],
             options: [.skipsHiddenFiles]
         )
 
-        while let entryURL = enumerator?.nextObject() as? URL {
-            let relativePath = String(entryURL.path.dropFirst(sourceRootURL.path.count + 1))
-            let destinationURL = destinationRootURL.appendingPathComponent(relativePath)
-            let values = try entryURL.resourceValues(forKeys: [.isDirectoryKey])
+        for sourceURL in contents {
+            let destinationURL = destinationRootURL.appendingPathComponent(
+                sourceURL.lastPathComponent,
+                isDirectory: false
+            )
+            try moveItem(
+                from: sourceURL,
+                to: destinationURL,
+                fileManager: fileManager
+            )
+        }
+    }
 
-            if values.isDirectory == true {
+    private static func moveItem(
+        from sourceURL: URL,
+        to destinationURL: URL,
+        fileManager: FileManager
+    ) throws {
+        let values = try sourceURL.resourceValues(forKeys: [.isDirectoryKey])
+        if values.isDirectory == true {
+            if fileManager.fileExists(atPath: destinationURL.path) == false {
                 try fileManager.createDirectory(
                     at: destinationURL,
                     withIntermediateDirectories: true,
                     attributes: nil
                 )
-            } else {
-                try fileManager.createDirectory(
-                    at: destinationURL.deletingLastPathComponent(),
-                    withIntermediateDirectories: true,
-                    attributes: nil
-                )
-                if fileManager.fileExists(atPath: destinationURL.path) == false {
-                    try fileManager.copyItem(at: entryURL, to: destinationURL)
-                }
             }
+            let destinationValues = try? destinationURL.resourceValues(forKeys: [.isDirectoryKey])
+            if destinationValues?.isDirectory != true {
+                return
+            }
+            let contents = try fileManager.contentsOfDirectory(
+                at: sourceURL,
+                includingPropertiesForKeys: [.isDirectoryKey],
+                options: [.skipsHiddenFiles]
+            )
+            for childURL in contents {
+                let childDestinationURL = destinationURL.appendingPathComponent(
+                    childURL.lastPathComponent,
+                    isDirectory: false
+                )
+                try moveItem(
+                    from: childURL,
+                    to: childDestinationURL,
+                    fileManager: fileManager
+                )
+            }
+            try? fileManager.removeItem(at: sourceURL)
+            return
         }
+
+        try fileManager.createDirectory(
+            at: destinationURL.deletingLastPathComponent(),
+            withIntermediateDirectories: true,
+            attributes: nil
+        )
+        if fileManager.fileExists(atPath: destinationURL.path) {
+            return
+        }
+        try fileManager.moveItem(at: sourceURL, to: destinationURL)
     }
 
     private static func copyArtifacts(

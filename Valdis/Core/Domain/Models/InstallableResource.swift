@@ -33,26 +33,6 @@ import SwiftData
     var metadataJSON: Data = Data()
     var updatedAt: Date = Date.init()
 
-    /// Base directory for installable payloads of a given provider.
-    /// For WhisperKit-backed providers this may be the app support root itself,
-    /// letting the library keep its own `models/...` namespace.
-    static func ensureBaseURL(
-        capability: Capability,
-        providerKind: ProviderKind
-    ) -> URL {
-        AppStoragePaths.installablesRootURL(
-            capability: capability,
-            providerKind: providerKind
-        )
-    }
-
-    static func modelFolder(
-        capability: Capability = .stt,
-        providerKind: ProviderKind = .whisper
-    ) -> URL {
-        ensureBaseURL(capability: capability, providerKind: providerKind)
-    }
-
     var capability: Capability { get { .init(rawValue: capabilityRaw) ?? .stt } set { capabilityRaw = newValue.rawValue } }
     var providerKind: ProviderKind { get { .init(rawValue: providerKindRaw) ?? .whisper } set { providerKindRaw = newValue.rawValue } }
 
@@ -95,26 +75,15 @@ import SwiftData
         getLocalUrl(allowIncomplete: false)
     }
 
-    /// Returns a URL for cleanup even if the download is incomplete.
-    func getLocalUrlForMaintenance() -> URL? {
-        getLocalUrl(allowIncomplete: true)
-    }
-
-    private func getLocalUrl(allowIncomplete: Bool) -> URL? {
+    func getLocalUrl(allowIncomplete: Bool) -> URL? {
         if allowIncomplete == false, isComplete == false {
             return nil
         }
         guard !localPath.isEmpty else { return nil }
-        if localPath.hasPrefix("/") {
-            let directoryURL = URL(fileURLWithPath: localPath, isDirectory: true)
-            if FileManager.default.fileExists(atPath: directoryURL.path) {
-                return directoryURL
-            }
-            let fileURL = URL(fileURLWithPath: localPath)
-            return fileURL
-        }
-        let base = Self.ensureBaseURL(capability: capability, providerKind: providerKind)
-        let directoryURL = base.appendingPathComponent(localPath, isDirectory: true)
+        let base = AppStoragePaths.installablesRootURL(
+            capability: capability,
+            providerKind: providerKind
+        )
         let fileURL = base.appendingPathComponent(localPath, isDirectory: false)
         return fileURL
     }
@@ -122,7 +91,7 @@ import SwiftData
     /// Update `sizeBytes` from the current `localPath` and return the new value.
     @discardableResult
     func refreshSizeFromDisk(allowIncomplete: Bool = false) -> Int64 {
-        let url = allowIncomplete ? getLocalUrlForMaintenance() : getLocalUrl()
+        let url = getLocalUrl(allowIncomplete: allowIncomplete)
         let s = url?.size() ?? 0
         self.sizeBytes = s
         self.touch()
@@ -137,15 +106,12 @@ extension InstallableResource {
         providerKind: ProviderKind
     ) -> String? {
         let candidateURL = url.standardizedFileURL.resolvingSymlinksInPath()
-        let baseURL = ensureBaseURL(capability: capability, providerKind: providerKind)
+        let baseURL = AppStoragePaths.installablesRootURL(
+            capability: capability,
+            providerKind: providerKind
+        )
             .standardizedFileURL
             .resolvingSymlinksInPath()
-
-        #if os(iOS)
-        if let legacyRelativePath = legacyAppSupportRelativePath(candidateURL) {
-            return legacyRelativePath
-        }
-        #endif
         return relativePathIfUnderBase(candidateURL, baseURL: baseURL)
     }
 
@@ -164,22 +130,6 @@ extension InstallableResource {
         }
         return remainingComponents.joined(separator: "/")
     }
-
-    #if os(iOS)
-    /// Accepts an absolute legacy path under `.../Library/Application Support/...`
-    /// and returns the relative suffix after `Application Support`.
-    private static func legacyAppSupportRelativePath(_ candidateURL: URL) -> String? {
-        let components = candidateURL.pathComponents
-        guard let applicationSupportIndex = components.lastIndex(of: "Application Support") else {
-            return nil
-        }
-        let remainingComponents = components.dropFirst(applicationSupportIndex + 1)
-        guard remainingComponents.isEmpty == false else {
-            return "."
-        }
-        return remainingComponents.joined(separator: "/")
-    }
-    #endif
 }
 
 struct InstallableResourceSnapshot: Equatable, Sendable {

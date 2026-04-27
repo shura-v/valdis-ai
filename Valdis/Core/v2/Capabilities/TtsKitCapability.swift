@@ -229,7 +229,7 @@ final actor TtsKitCapability: TtsCapability {
 extension TtsKitCapability.ModelService {
     static let live = Self(
         download: { variant, useBackgroundSession, progress in
-            let base = InstallableResource.modelFolder(
+            let base = AppStoragePaths.installablesRootURL(
                 capability: .tts,
                 providerKind: .ttsKit
             )

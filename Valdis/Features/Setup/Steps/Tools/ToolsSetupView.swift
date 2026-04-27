@@ -30,9 +30,9 @@ struct ToolsSetupView: View {
                 if store.useTools {
                     localToolsSection
                     #if os(macOS)
-                    mcpServersSection
+//                    mcpServersSection
                     #endif
-                    serverToolsSection
+//                    serverToolsSection
                 }
             }
             .styledForm()
