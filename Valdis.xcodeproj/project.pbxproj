@@ -425,6 +425,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Valdis/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Valdis;
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Valdis uses the camera so you can snap what you see and ask questions about it.";
 				INFOPLIST_KEY_NSLocationAlwaysAndWhenInUseUsageDescription = "Valdis needs location access so you can ask questions like \"What’s interesting nearby?\" Your location is used to answer those requests.";
@@ -498,6 +499,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Valdis/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Valdis;
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Valdis uses the camera so you can snap what you see and ask questions about it.";
 				INFOPLIST_KEY_NSLocationAlwaysAndWhenInUseUsageDescription = "Valdis needs location access so you can ask questions like \"What’s interesting nearby?\" Your location is used to answer those requests.";
