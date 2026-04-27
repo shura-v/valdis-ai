@@ -10,27 +10,6 @@ import ComposableArchitecture
 import WhisperKit
 
 extension WhisperSelectionFeature {
-    static func recommendedModel(supportedModels: [String], languageCode: String?) -> String {
-        guard supportedModels.isEmpty == false else { return "" }
-        let baseLanguage = baseLanguageCode(languageCode)
-        let prefersDistil = baseLanguage == "en"
-        if prefersDistil, let distil = supportedModels.last(where: { isDistilModel($0) }) {
-            return distil
-        }
-        if prefersDistil == false, let nonDistil = supportedModels.last(where: { isDistilModel($0) == false }) {
-            return nonDistil
-        }
-        return supportedModels.last ?? ""
-    }
-
-    static func baseLanguageCode(_ code: String?) -> String {
-        AppLanguage.normalizedSettingsLanguageIdentifier(code) ?? ""
-    }
-
-    static func isDistilModel(_ model: String) -> Bool {
-        model.localizedCaseInsensitiveContains("distil")
-    }
-
     func requestModelSupportRefresh(instanceId: UUID, sessionPhase: SessionPhase?) -> Effect<Action> {
         .run { [instanceId, capabilitySessions] send in
             await send(.response(.progress(instanceId, .init(isActive: true))))
