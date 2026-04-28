@@ -360,7 +360,7 @@ private extension ServerBackedLlmCapability {
     ) async {
         do {
             let envelope = ProviderTagsRequestEvent(request_id: request.requestID.uuidString)
-            logger.info(
+            logger.debug(
                 "server_backed_tags_request_dispatched",
                 metadata: context.metadata(["requestId": .string(request.requestID.uuidString)])
             )

@@ -26,6 +26,11 @@ final class ToolsSettingsFeatureTests: XCTestCase {
         }
 
         await store.send(.task)
+        await store.receive(.reloadMCPConfig)
+        await store.receive(.reloadMCPConfigResponse(.success(.init(fileURL: URL(fileURLWithPath: "/tmp/mcp.json"))))) {
+            $0.mcpConfigFileURL = URL(fileURLWithPath: "/tmp/mcp.json")
+            $0.mcpConfigError = nil
+        }
         await store.receive(.locationAuthorizationStatusChanged(.denied))
 
         await store.send(.setLocalToolEnabled("nearby_places", true)) {

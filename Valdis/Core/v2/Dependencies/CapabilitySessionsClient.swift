@@ -55,6 +55,17 @@ extension CapabilitySessionsClient {
     func observe(_ capability: Capability, replayCurrent: Bool = true) -> AsyncStream<SessionState> {
         observeStream(capability, replayCurrent)
     }
+
+    func withTtsSessionValue<T: Sendable>(
+        _ body: @escaping @Sendable (TtsSession, SessionState) async throws -> T
+    ) async throws -> T {
+        let valueBox = ValueBox<T>()
+        try await withTtsSession { session, state in
+            let value = try await body(session, state)
+            await valueBox.set(value)
+        }
+        return try await valueBox.requireValue()
+    }
 }
 
 extension CapabilitySessionsClient {
@@ -207,6 +218,26 @@ extension DependencyValues {
 }
 
 private extension CapabilitySessionsClient {
+    actor ValueBox<T: Sendable> {
+        private var value: T?
+
+        func set(_ value: T) {
+            self.value = value
+        }
+
+        func requireValue() throws -> T {
+            guard let value else {
+                throw AppError(
+                    code: .provider(.operationFailed),
+                    details: AppErrorDetails([
+                        "session_error": "tts_session_value_missing"
+                    ])
+                )
+            }
+            return value
+        }
+    }
+
     static func makeStateStream(
         for capability: Capability,
         stateRegistry: CapabilitySessionStateRegistry,

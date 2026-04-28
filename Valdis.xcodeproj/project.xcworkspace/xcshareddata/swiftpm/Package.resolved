@@ -501,8 +501,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/shura-v/WhisperKit",
       "state" : {
-        "branch" : "add-playback-callback",
-        "revision" : "e2d336b8352a4cecd7362606e54211c481fa3dc1"
+        "branch" : "reuse-compatible-audio-session",
+        "revision" : "0fa25c8629d1e07d12cb3b8494032fcd64e460c3"
       }
     },
     {

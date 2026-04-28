@@ -27,7 +27,7 @@ import SwiftData
     var capabilityRaw: String = Capability.stt.rawValue
     var providerKindRaw: String = ProviderKind.whisper.rawValue
     var resourceID: String = ""       // канонический id варианта
-    var localPath: String = ""        // "" = нет; относительный путь от app-managed base path провайдера
+    var localPath: String = ""        // "" = нет; относительный путь от app-managed корня Application Support
     var sizeBytes: Int64 = 0
     var isComplete: Bool = true
     var metadataJSON: Data = Data()
@@ -59,7 +59,7 @@ import SwiftData
     func touch() { self.updatedAt = .now }
 
 
-    /// Stores a path relative to the app-managed provider base.
+    /// Stores a path relative to the app-managed Application Support root.
     /// Calls `touch()` after updating.
     func setLocalPath(url: URL) {
         self.localPath = Self.relativeLocalPath(
@@ -80,10 +80,9 @@ import SwiftData
             return nil
         }
         guard !localPath.isEmpty else { return nil }
-        let base = AppStoragePaths.installablesRootURL(
-            capability: capability,
-            providerKind: providerKind
-        )
+        guard let base = try? AppStoragePaths.appSupportRoot() else {
+            return nil
+        }
         let fileURL = base.appendingPathComponent(localPath, isDirectory: false)
         return fileURL
     }
@@ -106,12 +105,11 @@ extension InstallableResource {
         providerKind: ProviderKind
     ) -> String? {
         let candidateURL = url.standardizedFileURL.resolvingSymlinksInPath()
-        let baseURL = AppStoragePaths.installablesRootURL(
-            capability: capability,
-            providerKind: providerKind
-        )
+        guard let baseURL = try? AppStoragePaths.appSupportRoot()
             .standardizedFileURL
-            .resolvingSymlinksInPath()
+            .resolvingSymlinksInPath() else {
+            return nil
+        }
         return relativePathIfUnderBase(candidateURL, baseURL: baseURL)
     }
 

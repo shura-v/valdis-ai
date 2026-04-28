@@ -128,9 +128,6 @@ struct ChatAvatarSurfaceRenderer: View {
         ) { _ in
             updateAvatarForVoice()
         }
-        .onReceive(speechStore.publisher.preparedVoiceID.removeDuplicates()) { _ in
-            updateAvatarForVoice()
-        }
         .onReceive(speechStore.publisher.sessionState.removeDuplicates()) { _ in
             updateAvatarForVoice()
         }
@@ -150,10 +147,9 @@ struct ChatAvatarSurfaceRenderer: View {
 
     private func updateAvatarForVoice() {
         let selection = capabilityStore.state.selection(for: .tts)
-        let preparedVoiceID = speechStore.preparedVoiceID
         let inventory = speechStore.sessionState?.inventory ?? []
         let selectionVoiceID = TTSParams.from(data: selection?.paramsJSON)?.voiceID?.nonEmpty
-        let resolvedVoiceID = selectionVoiceID ?? preparedVoiceID?.nonEmpty
+        let resolvedVoiceID = selectionVoiceID
         let voiceGender = CapabilityInventoryItem.voiceGender(forVoiceID: resolvedVoiceID, in: inventory)
         let resolvedGender = voiceGender?.avatarGender ?? .unknown
         guard resolvedVoiceID != avatarVoiceID || resolvedGender != avatarGender else { return }

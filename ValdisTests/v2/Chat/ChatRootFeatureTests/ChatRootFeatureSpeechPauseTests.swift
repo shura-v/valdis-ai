@@ -11,11 +11,8 @@ final class ChatRootFeatureSpeechPauseTests: XCTestCase {
         )
         store.exhaustivity = .off
 
-        let synthesisID = UUID()
-
-        await store.send(.speech(.ttsEvent(.started(synthesisID)))) {
+        await store.send(.speech(.playbackStateUpdated(.speaking))) {
             $0.speech.status = .speaking
-            $0.speech.activeSynthesisID = synthesisID
             $0.speech.errorMessage = nil
         }
         await store.skipReceivedActions()
@@ -29,10 +26,8 @@ final class ChatRootFeatureSpeechPauseTests: XCTestCase {
         )
         store.exhaustivity = .off
 
-        let synthesisID = UUID()
-        await store.send(.speech(.ttsEvent(.started(synthesisID)))) {
+        await store.send(.speech(.playbackStateUpdated(.speaking))) {
             $0.speech.status = .speaking
-            $0.speech.activeSynthesisID = synthesisID
             $0.speech.errorMessage = nil
         }
         await store.skipReceivedActions()
@@ -46,21 +41,16 @@ final class ChatRootFeatureSpeechPauseTests: XCTestCase {
         )
         store.exhaustivity = .off
 
-        let firstID = UUID()
-        await store.send(.speech(.ttsEvent(.started(firstID)))) {
+        await store.send(.speech(.playbackStateUpdated(.speaking))) {
             $0.speech.status = .speaking
-            $0.speech.activeSynthesisID = firstID
             $0.speech.errorMessage = nil
         }
         await store.skipReceivedActions()
         XCTAssertTrue(store.state.audio.isSuppressed)
 
-        let secondID = UUID()
-        await store.send(.speech(.ttsEvent(.started(secondID)))) {
-            $0.speech.activeSynthesisID = secondID
+        await store.send(.speech(.playbackStateUpdated(.speaking))) {
             $0.speech.errorMessage = nil
         }
-        XCTAssertEqual(store.state.speech.activeSynthesisID, secondID)
         XCTAssertTrue(store.state.audio.isSuppressed)
         await store.finish()
     }

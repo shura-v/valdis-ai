@@ -3,6 +3,11 @@ import Logging
 import TTSKit
 
 final actor TtsKitCapability: TtsCapability {
+    struct CurrentPlaybackContext: Sendable {
+        let executionToken: UUID
+        var task: Task<Void, Never>?
+    }
+
     struct ModelService: Sendable {
         var download:
             @Sendable (
@@ -88,10 +93,8 @@ final actor TtsKitCapability: TtsCapability {
                             )
                         }
                         continuation.yield(.completed(ProvisionedModel(location: localURL)))
-                    } catch is CancellationError {
-                        continuation.yield(.cancelled)
                     } catch {
-                        if Self.isCancellationError(error) {
+                        if TtsKitCapability.isCancellationLikeError(error) {
                             continuation.yield(.cancelled)
                         } else {
                             let appError = AppError.from(error)
@@ -128,17 +131,6 @@ final actor TtsKitCapability: TtsCapability {
             )
         }
 
-        private static func isCancellationError(_ error: Error) -> Bool {
-            if error is CancellationError {
-                return true
-            }
-            if let urlError = error as? URLError, urlError.code == .cancelled {
-                return true
-            }
-            let nsError = error as NSError
-            return nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled
-        }
-
         private static func useBackgroundFlag(from metadata: [String: JSONValue]) -> Bool {
             guard let value = metadata["useBackgroundSession"] else { return false }
             switch value {
@@ -164,13 +156,19 @@ final actor TtsKitCapability: TtsCapability {
     private let eventBufferLimit: Int
     private let installables: StorageInstallablesClient
     private let logger = Logger(label: "Capabilities.TtsKitCapability")
+    private let playbackStrategy: PlaybackStrategy
     private let provisioning: TtsKitModelProvisioning
-    private let playback: TtsKitPlaybackController
 
     private var continuation: AsyncStream<TtsSessionEvent>.Continuation?
     private var continuationToken: UUID?
     private var hasEmittedConnected = false
     private var pendingEvents: [TtsSessionEvent] = []
+    private var tts: TTSKit?
+    private var loadingTask: Task<TTSKit, Error>?
+    private var loadingModelFolder: URL?
+    private var loadingToken: UUID?
+    private var loadingWaiterCount = 0
+    private var currentPlaybackContext: CurrentPlaybackContext?
 
     init(
         snapshot: ProviderSnapshot,
@@ -186,9 +184,7 @@ final actor TtsKitCapability: TtsCapability {
             service: service,
             logger: logger
         )
-        self.playback = TtsKitPlaybackController(
-            playbackStrategy: playbackStrategy
-        )
+        self.playbackStrategy = playbackStrategy
     }
 
     nonisolated var modelProvisioning: ModelProvisioning? { provisioning }
@@ -265,7 +261,8 @@ extension TtsKitCapability {
 
         let modelFolder = try resolveModelFolder(modelURL, modelID: request.modelID)
         do {
-            try await playback.prewarm(modelID: request.modelID, modelFolder: modelFolder)
+            guard currentPlaybackContext == nil else { return }
+            try await loadTtsIfNeeded(modelID: request.modelID, modelFolder: modelFolder)
         } catch {
             throw mapPrewarmError(error, modelID: request.modelID)
         }
@@ -298,23 +295,75 @@ extension TtsKitCapability {
             )
         }
 
-        let eventHandler = makePlaybackEventHandler()
-        let amplitudeHandler = makeAmplitudeHandler()
         let modelFolder = try await requireInstalledModelFolder(modelID: request.modelID.nonEmpty)
+        currentPlaybackContext = CurrentPlaybackContext(
+            executionToken: UUID(),
+            task: nil
+        )
 
         do {
-            try await playback.start(
-                id: request.synthesisID,
-                modelID: request.modelID,
-                modelFolder: modelFolder,
-                text: request.text,
-                speaker: speaker,
-                language: language,
-                onEvent: eventHandler,
-                onAmplitude: amplitudeHandler,
-                onFailure: makeFailureHandler(voiceID: voiceID)
-            )
+            let tts = try await loadTtsIfNeeded(modelID: request.modelID, modelFolder: modelFolder)
+            guard let playbackContext = currentPlaybackContext else {
+                return
+            }
+            tts.audioOutput.setOutputSuppressed(false)
+
+            let playbackStrategy = self.playbackStrategy
+            let synthesisID = request.synthesisID
+            let executionToken = playbackContext.executionToken
+            let playbackTask = Task<Void, Never> { [weak self] in
+                guard let self else { return }
+                await self.emit(.playback(TtsPlaybackStreamEvent(synthesisID: synthesisID, event: .started)))
+
+                do {
+                    try await tts.play(
+                        text: request.text,
+                        speaker: speaker,
+                        language: language,
+                        options: GenerationOptions(),
+                        playbackStrategy: playbackStrategy,
+                        callback: { _ in
+                            return Task.isCancelled == false
+                        },
+                        playbackCallback: { [weak self] samples in
+                            Task { [weak self] in
+                                await self?.emit(.amplitude(Self.normalizedAmplitude(for: samples)))
+                            }
+                        }
+                    )
+                    await self.finishPlaybackIfCurrent(
+                        synthesisID: synthesisID,
+                        executionToken: executionToken,
+                        event: .finished
+                    )
+                } catch {
+                    if Self.isCancellationLikeError(error) {
+                        await self.finishPlaybackIfCurrent(
+                            synthesisID: synthesisID,
+                            executionToken: executionToken,
+                            event: .cancelled
+                        )
+                        return
+                    }
+                    await self.failPlaybackIfCurrent(
+                        synthesisID: synthesisID,
+                        executionToken: executionToken,
+                        error: error,
+                        voiceID: voiceID
+                    )
+                }
+            }
+            if var updatedPlaybackContext = currentPlaybackContext {
+                updatedPlaybackContext.task = playbackTask
+                currentPlaybackContext = updatedPlaybackContext
+            }
         } catch {
+            if currentPlaybackContext != nil {
+                clearCurrentPlaybackContext()
+            }
+            if Self.isCancellationLikeError(error) {
+                throw error
+            }
             logger.error(
                 "Failed to start TTSKit synthesis",
                 metadata: [
@@ -324,18 +373,36 @@ extension TtsKitCapability {
                     "error": .string(String(describing: error))
                 ]
             )
-            throw mapPlaybackError(error, voiceID: voiceID)
+            if let appError = error as? AppError {
+                throw appError
+            }
+            throw AppError.from(error)
         }
     }
 
     fileprivate func performCancelSynthesis(_ cancellation: TtsSynthesisCancellation) async throws {
         try Task.checkCancellation()
-        await playback.cancel(id: cancellation.synthesisID)
+        guard currentPlaybackContext != nil else { return }
+        if currentPlaybackContext?.task == nil {
+            clearCurrentPlaybackContext()
+            emit(.amplitude(0))
+            emit(.playback(TtsPlaybackStreamEvent(synthesisID: cancellation.synthesisID, event: .cancelled)))
+            return
+        }
+        await stopCurrentPlaybackIfNeeded()
+        emit(.amplitude(0))
+        emit(.playback(TtsPlaybackStreamEvent(synthesisID: cancellation.synthesisID, event: .cancelled)))
     }
 
     fileprivate func performSetPaused(_ paused: Bool, synthesisID: UUID) async throws {
         try Task.checkCancellation()
-        await playback.setPaused(paused, synthesisID: synthesisID)
+        guard currentPlaybackContext != nil else { return }
+        if paused {
+            logger.debug(
+                "TTSKit pause requested but not yet supported by underlying playback engine",
+                metadata: ["synthesisID": .string(synthesisID.uuidString)]
+            )
+        }
     }
 
     fileprivate func install(continuation: AsyncStream<TtsSessionEvent>.Continuation) {
@@ -381,69 +448,6 @@ extension TtsKitCapability {
         continuationToken = nil
         hasEmittedConnected = false
         pendingEvents.removeAll(keepingCapacity: true)
-    }
-
-    fileprivate func makePlaybackEventHandler() -> @Sendable (TtsPlaybackStreamEvent) -> Void {
-        { [weak self] event in
-            Task { [weak self] in
-                await self?.emit(.playback(event))
-            }
-        }
-    }
-
-    fileprivate func makeAmplitudeHandler() -> @Sendable (Double) -> Void {
-        { [weak self] level in
-            Task { [weak self] in
-                await self?.emit(.amplitude(level))
-            }
-        }
-    }
-
-    fileprivate func makeFailureHandler(
-        voiceID: String
-    ) -> @Sendable (Error) -> Void {
-        { [weak self] error in
-            Task { [weak self] in
-                guard let self else { return }
-                let appError = await self.mapPlaybackError(error, voiceID: voiceID)
-                await self.emit(
-                    .error(
-                        appError.realtimePayload(
-                            extraDetails: [
-                                "providerKind": self.snapshot.kind.rawValue,
-                                "voiceID": voiceID
-                            ]
-                        )
-                    )
-                )
-            }
-        }
-    }
-
-    fileprivate func mapPlaybackError(_ error: Error, voiceID: String) -> AppError {
-        if let appError = error as? AppError {
-            return appError
-        }
-
-        if error is CancellationError {
-            return AppError(
-                code: .tts(.transportDisconnected),
-                details: AppErrorDetails([
-                    "provider_error": "ttskit_playback_cancelled",
-                    "provider_kind": snapshot.kind.rawValue,
-                    "voice_id": voiceID
-                ])
-            )
-        }
-
-        var appError = AppError.from(error)
-        appError.code = .tts(.transportError)
-        appError.details = AppErrorDetails([
-            "provider_error": "ttskit_playback_failed",
-            "provider_kind": snapshot.kind.rawValue,
-            "voice_id": voiceID
-        ])
-        return appError
     }
 
     fileprivate func mapPrewarmError(_ error: Error, modelID: String) -> AppError {
@@ -503,5 +507,173 @@ extension TtsKitCapability {
         }
 
         return candidateURL
+    }
+
+    fileprivate func loadTtsIfNeeded(modelID: String, modelFolder: URL) async throws -> TTSKit {
+        if let tts, tts.config.modelFolder == modelFolder {
+            return tts
+        }
+
+        if let loadingTask,
+           loadingModelFolder == modelFolder,
+           let loadingToken {
+            loadingWaiterCount += 1
+            do {
+                let loaded = try await loadingTask.value
+                finishLoadingIfCurrent(token: loadingToken, loaded: loaded)
+                return loaded
+            } catch {
+                handleLoadingWaitFinished(token: loadingToken, error: error)
+                throw error
+            }
+        }
+
+        guard let modelVariant = TTSModelVariant(rawValue: modelID) else {
+            throw AppError(
+                code: .tts(.misconfigured),
+                details: AppErrorDetails([
+                    "provider_error": "ttskit_model_variant_invalid",
+                    "model_folder": modelFolder.path,
+                    "model_id": modelID
+                ])
+            )
+        }
+
+        let token = UUID()
+        let task = Task<TTSKit, Error> {
+            let config = TTSKitConfig(
+                model: modelVariant,
+                modelFolder: modelFolder,
+                download: false,
+                load: true
+            )
+            config.verbose = false
+            return try await TTSKit(config)
+        }
+        loadingTask = task
+        loadingModelFolder = modelFolder
+        loadingToken = token
+        loadingWaiterCount = 1
+
+        do {
+            let loaded = try await task.value
+            finishLoadingIfCurrent(token: token, loaded: loaded)
+            return loaded
+        } catch {
+            handleLoadingWaitFinished(token: token, error: error)
+            throw error
+        }
+    }
+
+    fileprivate func finishLoadingIfCurrent(token: UUID, loaded: TTSKit) {
+        guard loadingToken == token else { return }
+        tts = loaded
+        loadingTask = nil
+        loadingModelFolder = nil
+        loadingToken = nil
+        loadingWaiterCount = 0
+    }
+
+    fileprivate func handleLoadingWaitFinished(token: UUID, error: Error) {
+        guard loadingToken == token else { return }
+
+        if Self.isCancellationLikeError(error) {
+            loadingWaiterCount = max(loadingWaiterCount - 1, 0)
+            if loadingWaiterCount == 0 {
+                loadingTask?.cancel()
+                loadingTask = nil
+                loadingModelFolder = nil
+                loadingToken = nil
+            }
+            return
+        }
+
+        loadingTask = nil
+        loadingModelFolder = nil
+        loadingToken = nil
+        loadingWaiterCount = 0
+    }
+
+    fileprivate func stopCurrentPlaybackIfNeeded() async {
+        let playbackTask = currentPlaybackContext?.task
+        clearCurrentPlaybackContext()
+
+        playbackTask?.cancel()
+        if let tts {
+            await tts.audioOutput.stopPlayback(waitForCompletion: false)
+        }
+        await playbackTask?.value
+    }
+
+    fileprivate func finishPlaybackIfCurrent(
+        synthesisID: UUID,
+        executionToken: UUID,
+        event: TtsPlaybackStreamEvent.Event
+    ) async {
+        guard currentPlaybackContext?.executionToken == executionToken else { return }
+        clearCurrentPlaybackContext()
+        emit(.amplitude(0))
+        emit(.playback(TtsPlaybackStreamEvent(synthesisID: synthesisID, event: event)))
+    }
+
+    fileprivate func failPlaybackIfCurrent(
+        synthesisID: UUID,
+        executionToken: UUID,
+        error: Error,
+        voiceID: String
+    ) async {
+        guard currentPlaybackContext?.executionToken == executionToken else { return }
+        logger.error(
+            "TTSKit raw playback failure",
+            metadata: [
+                "providerKind": .string(snapshot.kind.rawValue),
+                "synthesisID": .string(synthesisID.uuidString),
+                "voiceID": .string(voiceID),
+                "errorType": .string(String(reflecting: type(of: error))),
+                "error": .string(String(describing: error))
+            ]
+        )
+        clearCurrentPlaybackContext()
+        let appError = AppError.from(error)
+        emit(.amplitude(0))
+        emit(
+            .error(
+                appError.realtimePayload(
+                    extraDetails: [
+                        "providerKind": snapshot.kind.rawValue,
+                        "synthesisID": synthesisID.uuidString,
+                        "voiceID": voiceID
+                    ]
+                )
+            )
+        )
+    }
+
+    fileprivate func clearCurrentPlaybackContext() {
+        currentPlaybackContext = nil
+    }
+
+    nonisolated static func isCancellationLikeError(_ error: Error) -> Bool {
+        if error is CancellationError {
+            return true
+        }
+        if let urlError = error as? URLError, urlError.code == .cancelled {
+            return true
+        }
+        let nsError = error as NSError
+        return nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled
+    }
+
+    nonisolated static func normalizedAmplitude(for samples: [Float]) -> Double {
+        Double(meanAbsolute(for: samples))
+    }
+
+    nonisolated static func meanAbsolute(for samples: [Float]) -> Float {
+        guard samples.isEmpty == false else { return 0 }
+
+        let sum = samples.reduce(0) { partialResult, sample in
+            partialResult + abs(sample)
+        }
+        return sum / Float(samples.count)
     }
 }

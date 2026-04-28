@@ -607,8 +607,7 @@ final class RealtimeServerFeatureTests: XCTestCase {
                 setGlobalSystemPrompt: { _ in },
                 setUseTools: { _ in },
                 setEnabledLocalTools: { _ in },
-                setUseServerTools: { _ in },
-                setMcpServersJSON: { _ in }
+                setUseServerTools: { _ in }
             )
         }
 

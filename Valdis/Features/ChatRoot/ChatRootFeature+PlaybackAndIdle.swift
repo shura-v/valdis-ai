@@ -73,7 +73,7 @@ extension ChatRootFeature {
                 "conversationId": .string(conversationID.uuidString),
                 "surface": .string("\(state.surface)"),
                 "isRecording": .string("\(state.audio.isRecording)"),
-                "voiceEnabled": .string("\(state.isAvatarSurfaceActive)")
+                "avatarSurfaceActive": .string("\(state.isAvatarSurfaceActive)")
             ]
         )
         return .send(.autoPlayLatestAssistant(conversationID))
@@ -94,7 +94,7 @@ extension ChatRootFeature {
                 "conversationId": .string(conversationID.uuidString),
                 "surface": .string("\(state.surface)"),
                 "isRecording": .string("\(state.audio.isRecording)"),
-                "voiceEnabled": .string("\(state.isAvatarSurfaceActive)")
+                "avatarSurfaceActive": .string("\(state.isAvatarSurfaceActive)")
             ]
         )
         return handleStreamingFinished(conversationID: conversationID, state: &state)

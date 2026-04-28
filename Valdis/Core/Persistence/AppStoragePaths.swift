@@ -161,6 +161,13 @@ enum AppStoragePaths {
                 continue
             }
 
+            if sourceRootURL.path.caseInsensitiveCompare(destinationRootURL.path) == .orderedSame {
+                if sourceRootURL.lastPathComponent != destinationRootURL.lastPathComponent {
+                    try fileManager.moveItem(at: sourceRootURL, to: destinationRootURL)
+                }
+                return
+            }
+
             logger.info(
                 "Migrating legacy attachments directory",
                 metadata: [
