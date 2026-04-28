@@ -576,10 +576,18 @@ extension ChatRootFeature {
                 let baseEffect: Effect<Action> = {
                     guard shouldMuteDuringPlayback else { return .none }
                     switch speechAction {
-                    case .ttsEvent(.started):
+                    case let .setPlaybackKey(key):
+                        let trimmedText = key.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                        guard trimmedText.isEmpty == false else { return .none }
                         guard state.audio.isSuppressed == false else { return .none }
                         return .send(.audio(.pauseForPlayback))
-                    case .ttsEvent(.failed), .playbackFinished, .playbackFailed, .stop:
+                    case .playbackStateUpdated(.speaking):
+                        guard state.audio.isSuppressed == false else { return .none }
+                        return .send(.audio(.pauseForPlayback))
+                    case .playbackErrorOccurred:
+                        guard state.audio.isSuppressed else { return .none }
+                        return .send(.audio(.resumeForPlayback))
+                    case .playbackStateUpdated(.idle), .stop:
                         guard state.audio.isSuppressed else { return .none }
                         return .send(.audio(.resumeForPlayback))
                     default:
@@ -628,7 +636,7 @@ extension ChatRootFeature {
                 let isMuted = state.speech.isPlaybackPaused
                 Self.logger.info(
                     isMuted ? "Resuming TTS playback" : "Pausing TTS playback",
-                    metadata: ["synthesisId": .string(state.speech.activeSynthesisID?.uuidString ?? "nil")]
+                    metadata: ["status": .string(String(describing: state.speech.status))]
                 )
                 return .send(isMuted ? .speech(.resumePlayback) : .speech(.pausePlayback))
 

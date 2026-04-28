@@ -10,15 +10,12 @@ struct ChatSpeechFeature {
             case idle
             case preparing
             case speaking
+            case stopping
         }
 
         var status: Status = .idle
         var sessionState: SessionState?
         var playbackKey = PlaybackKey()
-        var activeSynthesisID: UUID?
-        var preparedProviderID: UUID?
-        var preparedResourceID: String?
-        var preparedVoiceID: String?
         var errorMessage: String?
         var isObservingSession = false
         var currentAmplitude: Double = 0
@@ -29,10 +26,6 @@ struct ChatSpeechFeature {
             status: Status = .idle,
             sessionState: SessionState? = nil,
             playbackKey: PlaybackKey = .init(),
-            activeSynthesisID: UUID? = nil,
-            preparedProviderID: UUID? = nil,
-            preparedResourceID: String? = nil,
-            preparedVoiceID: String? = nil,
             errorMessage: String? = nil,
             isObservingSession: Bool = false,
             currentAmplitude: Double = 0,
@@ -42,10 +35,6 @@ struct ChatSpeechFeature {
             self.status = status
             self.sessionState = sessionState
             self.playbackKey = playbackKey
-            self.activeSynthesisID = activeSynthesisID
-            self.preparedProviderID = preparedProviderID
-            self.preparedResourceID = preparedResourceID
-            self.preparedVoiceID = preparedVoiceID
             self.errorMessage = errorMessage
             self.isObservingSession = isObservingSession
             self.currentAmplitude = currentAmplitude
@@ -61,12 +50,9 @@ struct ChatSpeechFeature {
         case dismissError
         case sessionStateUpdated(SessionState)
         case setPlaybackKey(PlaybackKey)
-        case ttsSelectionUpdated(RoleSelectionRecord?)
         case stop
-        case ttsEvent(TextToSpeechEvent)
-        case playbackFinished(UUID?)
-        case playbackFailed(AppError)
-        case preparedSelection(UUID, String, String?)
+        case playbackStateUpdated(TtsPlaybackState)
+        case playbackErrorOccurred(AppError)
         case amplitudeUpdated(Double)
         case pauseSupportUpdated(Bool)
         case pausePlayback
@@ -75,15 +61,14 @@ struct ChatSpeechFeature {
 
     @Dependency(\.capabilitySessions) private var capabilitySessions
     @Dependency(\.capabilityStoreDependency) private var capabilityStore
-    @Dependency(\.capabilityEvents) private var capabilityEvents
     @Dependency(\.textToSpeech) private var textToSpeech
     private let logger = Logger(label: "Chat.SpeechFeature")
 
     private enum CancelID: Hashable {
         case session
         case playback
+        case playbackState
         case amplitude
-        case selection
     }
 
     var body: some ReducerOf<Self> {
@@ -92,16 +77,16 @@ struct ChatSpeechFeature {
             case .onAppear:
                 guard state.isObservingSession == false else { return .none }
                 state.isObservingSession = true
-                return .merge(
-                    observeSessionState(),
-                    observeTtsSelectionChanges()
-                )
+                return observeSessionState()
 
             case .onDisappear:
                 state.isObservingSession = false
                 return .merge(
-                    .cancel(id: CancelID.session),
-                    .cancel(id: CancelID.selection)
+                    stopPlayback(),
+                    .cancel(id: CancelID.playback),
+                    .cancel(id: CancelID.playbackState),
+                    .cancel(id: CancelID.amplitude),
+                    .cancel(id: CancelID.session)
                 )
 
             case .dismissError:
@@ -112,19 +97,22 @@ struct ChatSpeechFeature {
                 state.sessionState = sessionState
                 if sessionState.phase != .connected {
                     state.status = .idle
-                    state.activeSynthesisID = nil
                     state.playbackKey = PlaybackKey()
                     state.currentAmplitude = 0
                     state.isPlaybackPaused = false
                     state.isPauseSupported = false
                     return .merge(
+                        .cancel(id: CancelID.playbackState),
                         .cancel(id: CancelID.playback),
                         .cancel(id: CancelID.amplitude),
                         stopPlayback(),
                         setPauseState(isPaused: false)
                     )
                 }
-                return refreshPauseSupport()
+                return .merge(
+                    refreshPauseSupport(),
+                    observePlaybackState()
+                )
 
             case let .setPlaybackKey(key):
                 if key == state.playbackKey {
@@ -132,105 +120,67 @@ struct ChatSpeechFeature {
                 }
                 let trimmed = key.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                 let shouldStop = trimmed.isEmpty
+                if state.status == .stopping && shouldStop == false {
+                    return .none
+                }
                 state.playbackKey = key
                 guard shouldStop == false else {
-                    state.status = .idle
-                    state.activeSynthesisID = nil
-                    state.playbackKey = PlaybackKey()
-                    state.currentAmplitude = 0
                     state.isPlaybackPaused = false
                     return .merge(
-                        .cancel(id: CancelID.playback),
                         .cancel(id: CancelID.amplitude),
                         stopPlayback(),
                         setPauseState(isPaused: false)
                     )
                 }
                 guard let conversationID = key.conversationID else { return .none }
-                state.status = .preparing
                 state.errorMessage = nil
                 state.isPlaybackPaused = false
                 return play(text: trimmed, conversationID: conversationID, messageID: key.messageID)
 
-            case let .ttsSelectionUpdated(selection):
-                guard state.status != .idle else { return .none }
-                let providerMatches = selection?.instanceId == state.preparedProviderID
-                let resourceMatches = selection?.resourceID == state.preparedResourceID
-                let voiceMatches = TTSParams.from(data: selection?.paramsJSON)?.voiceID == state.preparedVoiceID
-                guard providerMatches, resourceMatches, voiceMatches else {
-                    state.status = .idle
-                    state.activeSynthesisID = nil
-                    state.playbackKey = PlaybackKey()
-                    state.currentAmplitude = 0
-                    state.isPlaybackPaused = false
-                    return .merge(
-                        .cancel(id: CancelID.playback),
-                        .cancel(id: CancelID.amplitude),
-                        stopPlayback(),
-                        setPauseState(isPaused: false)
-                    )
-                }
-                return .none
-
             case .stop:
-                state.status = .idle
-                state.activeSynthesisID = nil
-                state.playbackKey = PlaybackKey()
-                state.currentAmplitude = 0
                 state.isPlaybackPaused = false
                 return .merge(
-                    .cancel(id: CancelID.playback),
                     .cancel(id: CancelID.amplitude),
                     stopPlayback(),
                     setPauseState(isPaused: false)
                 )
 
-            case let .ttsEvent(.started(synthesisID)):
-                state.activeSynthesisID = synthesisID
-                state.status = .speaking
-                state.errorMessage = nil
-                return observeAmplitude()
-
-            case let .ttsEvent(.failed(synthesisID, error)):
-                if state.activeSynthesisID == synthesisID {
-                    state.activeSynthesisID = nil
+            case let .playbackStateUpdated(playbackState):
+                let previousStatus = state.status
+                switch playbackState {
+                case .idle:
+                    state.status = .idle
+                    state.playbackKey = PlaybackKey()
+                    state.currentAmplitude = 0
+                    state.isPlaybackPaused = false
+                case .preparing:
+                    state.status = .preparing
+                    state.errorMessage = nil
+                    state.isPlaybackPaused = false
+                case .speaking:
+                    state.status = .speaking
+                    state.errorMessage = nil
+                case .stopping:
+                    state.status = .stopping
+                    state.isPlaybackPaused = false
                 }
-                state.playbackKey = PlaybackKey()
-                state.status = .idle
-                state.errorMessage = error.userFacingMessage
-                state.currentAmplitude = 0
-                state.isPlaybackPaused = false
-                return .merge(
-                    .cancel(id: CancelID.amplitude),
-                    setPauseState(isPaused: false)
-                )
-
-            case let .preparedSelection(providerID, resourceID, voiceID):
-                state.preparedProviderID = providerID
-                state.preparedResourceID = resourceID
-                state.preparedVoiceID = voiceID
+                if playbackState == .speaking && previousStatus != .speaking {
+                    return observeAmplitude()
+                }
+                if playbackState == .idle {
+                    return .merge(
+                        .cancel(id: CancelID.amplitude),
+                        setPauseState(isPaused: false)
+                    )
+                }
                 return .none
 
-            case let .playbackFinished(synthesisID):
-                if synthesisID == nil || synthesisID == state.activeSynthesisID {
-                    state.activeSynthesisID = nil
-                    state.status = .idle
-                }
-                state.playbackKey = PlaybackKey()
-                state.currentAmplitude = 0
-                state.isPlaybackPaused = false
-                return .merge(
-                    .cancel(id: CancelID.amplitude),
-                    setPauseState(isPaused: false)
-                )
-
-            case let .playbackFailed(error):
+            case let .playbackErrorOccurred(error):
                 state.status = .idle
-                state.activeSynthesisID = nil
                 state.playbackKey = PlaybackKey()
-                state.errorMessage = error.userFacingMessage
                 state.currentAmplitude = 0
                 state.isPlaybackPaused = false
+                state.errorMessage = error.userFacingMessage
                 return .merge(
                     .cancel(id: CancelID.amplitude),
                     setPauseState(isPaused: false)
@@ -273,25 +223,21 @@ private extension ChatSpeechFeature {
         .cancellable(id: CancelID.session, cancelInFlight: true)
     }
 
-    func observeTtsSelectionChanges() -> Effect<Action> {
-        .run { [capabilityEvents, capabilityStore] send in
-            let stream = capabilityEvents.subscribe()
-            for await event in stream {
-                guard Task.isCancelled == false else { break }
-                guard case .roleSelectionUpdated(.tts) = event else { continue }
-                let selection = await MainActor.run {
-                    capabilityStore().state.entry(for: .tts).selection
-                }
-                await send(.ttsSelectionUpdated(selection))
-            }
-        }
-        .cancellable(id: CancelID.selection, cancelInFlight: true)
-    }
-
     func stopPlayback() -> Effect<Action> {
         .run { [textToSpeech] _ in
             await textToSpeech.stop()
         }
+    }
+
+    func observePlaybackState() -> Effect<Action> {
+        .run { [textToSpeech] send in
+            let stream = textToSpeech.playbackStateStream()
+            for await playbackState in stream {
+                guard Task.isCancelled == false else { break }
+                await send(.playbackStateUpdated(playbackState))
+            }
+        }
+        .cancellable(id: CancelID.playbackState, cancelInFlight: true)
     }
 
     func observeAmplitude() -> Effect<Action> {
@@ -336,42 +282,33 @@ private extension ChatSpeechFeature {
                     ?? (selection.provider?.kind == .ttsKit
                         ? TTSParams()
                         : TTSParams(voiceID: selectionRecord.resourceID))
-                let voiceID = params.voiceID
-                    ?? (selection.provider?.kind == .ttsKit ? nil : selectionRecord.resourceID)
 
                 try await textToSpeech.prepare(providerID, selectionRecord.resourceID, params)
-                await send(.preparedSelection(providerID, selectionRecord.resourceID, voiceID))
 
                 let sanitized = text.sanitizedForTTS()
                 guard sanitized.isEmpty == false else {
                     logger.info("Skipping TTS playback: sanitized text is empty")
-                    await send(.playbackFinished(nil))
+                    await send(.playbackStateUpdated(.idle))
                     return
                 }
 
                 let stream = try await textToSpeech.speak(sanitized)
-                var lastSynthesisID: UUID?
                 for await event in stream {
                     guard Task.isCancelled == false else { break }
                     switch event {
-                    case let .started(id):
-                        lastSynthesisID = id
-                        await send(.ttsEvent(.started(id)))
-                    case let .failed(id, error):
-                        lastSynthesisID = id
-                        await send(.ttsEvent(.failed(id, error)))
+                    case .started:
+                        continue
+                    case let .failed(_, error):
+                        await send(.playbackErrorOccurred(error))
                     }
-                }
-                if Task.isCancelled == false {
-                    await send(.playbackFinished(lastSynthesisID))
                 }
             } catch is CancellationError {
                 logger.debug("TTS playback cancelled")
             } catch let error as AppError {
-                await send(.playbackFailed(error))
+                await send(.playbackErrorOccurred(error))
             } catch {
                 logger.warning("TTS playback failed", metadata: ["error": .string(String(describing: error))])
-                await send(.playbackFailed(AppError.from(error)))
+                await send(.playbackErrorOccurred(AppError.from(error)))
             }
         }
         .cancellable(id: CancelID.playback, cancelInFlight: true)

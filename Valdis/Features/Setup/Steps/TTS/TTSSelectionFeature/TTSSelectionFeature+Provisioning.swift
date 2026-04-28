@@ -204,6 +204,20 @@ extension TTSSelectionFeature {
                             localPath: localURL
                         )
                     )
+                    let storedSnapshot = await storageClient.installables.snapshot(
+                        .tts,
+                        provider.kind,
+                        modelId
+                    )
+                    logger.info(
+                        "TTS installable stored",
+                        metadata: [
+                            "modelId": .string(modelId),
+                            "providerKind": .string(provider.kind.rawValue),
+                            "downloadedURL": .string(localURL.path),
+                            "storedLocalPath": .string(storedSnapshot?.localPath ?? "<missing>")
+                        ]
+                    )
 
                     let size = localURL.size()
                     await send(

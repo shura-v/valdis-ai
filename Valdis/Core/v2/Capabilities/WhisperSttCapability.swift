@@ -330,10 +330,11 @@ extension WhisperSttCapability {
         let request = command.request
         let configuration = try configuration(for: request)
         let modelID = configuration.modelID
+        let installableSnapshot = await installables.snapshot(.stt, .whisper, modelID)
         guard let modelURL = await installables.localURL(.stt, .whisper, modelID) else {
             throw AppError(code: .stt(.modelNotInstalled))
         }
-        let modelFolder = try resolveModelFolder(modelURL, modelID: modelID)
+        let modelFolder = modelURL
         let generation = command.generation
         var transcriberToken: UUID?
         transcriptionGeneration = generation
@@ -343,6 +344,9 @@ extension WhisperSttCapability {
             metadata: [
                 "modelID": .string(modelID),
                 "language": .string(configuration.languageCode ?? "auto"),
+                "localPath": .string(installableSnapshot?.localPath ?? ""),
+                "localURL": .string(modelURL.path),
+                "modelFolder": .string(modelFolder.path),
             ]
         )
 
@@ -481,71 +485,6 @@ extension WhisperSttCapability {
         return StartConfiguration(
             modelID: request.modelID,
             languageCode: AppLanguage.normalizedSettingsLanguageIdentifier(request.languageCode.nonEmpty)
-        )
-    }
-
-    fileprivate func resolveModelFolder(_ url: URL, modelID: String) throws -> URL {
-        let fileManager = FileManager.default
-        logger.info(
-            "Resolving Whisper model folder",
-            metadata: [
-                "savedURL": .string(url.path),
-                "modelID": .string(modelID)
-            ]
-        )
-        if url.lastPathComponent == modelID {
-            var isDirectory: ObjCBool = false
-            if fileManager.fileExists(atPath: url.path, isDirectory: &isDirectory),
-               isDirectory.boolValue {
-                logger.info(
-                    "Using saved model folder",
-                    metadata: ["modelFolder": .string(url.path)]
-                )
-                return url
-            }
-            logger.error(
-                "Saved model path is not a directory",
-                metadata: ["savedURL": .string(url.path)]
-            )
-            throw AppError(
-                code: .stt(.modelNotInstalled),
-                details: AppErrorDetails([
-                    "saved_url": url.path
-                ])
-            )
-        }
-
-        let candidate = url.appendingPathComponent(modelID, isDirectory: true)
-        logger.info(
-            "Looking for model folder",
-            metadata: [
-                "candidate": .string(candidate.path),
-                "savedURL": .string(url.path)
-            ]
-        )
-        var isDirectory: ObjCBool = false
-        if fileManager.fileExists(atPath: candidate.path, isDirectory: &isDirectory),
-           isDirectory.boolValue {
-            logger.info(
-                "Resolved model folder",
-                metadata: ["modelFolder": .string(candidate.path)]
-            )
-            return candidate
-        }
-
-        logger.error(
-            "Model folder missing",
-            metadata: [
-                "candidate": .string(candidate.path),
-                "savedURL": .string(url.path)
-            ]
-        )
-        throw AppError(
-            code: .stt(.modelNotInstalled),
-            details: AppErrorDetails([
-                "saved_url": url.path,
-                "candidate": candidate.path
-            ])
         )
     }
 

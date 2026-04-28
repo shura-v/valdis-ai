@@ -338,7 +338,7 @@ private extension CapabilitySessionRegistry {
                     ])
                 )
 
-            case .amplitude, .connected, .playback:
+            case .amplitude, .connected, .playback, .playbackStateChanged:
                 continue
             }
         }

@@ -78,14 +78,13 @@ final class ServerSetupFeatureTests: XCTestCase {
                 setGlobalSystemPrompt: { _ in },
                 setUseTools: { _ in },
                 setEnabledLocalTools: { _ in },
-                setUseServerTools: { _ in },
-                setMcpServersJSON: { _ in }
+                setUseServerTools: { _ in }
             )
             $0.realtimeServerStore = .live(store: realtimeStore)
         }
 
-        await store.send(.applyChanges)
-        await store.receive(.storedPasswordLoaded("")) {
+        await store.send(ServerSetupFeature.Action.applyChanges)
+        await store.receive(ServerSetupFeature.Action.storedPasswordLoaded("")) {
             $0.hasLoadedPassword = true
             $0.appliedPassword = ""
             $0.localPassword = ""
@@ -131,13 +130,12 @@ final class ServerSetupFeatureTests: XCTestCase {
                 setGlobalSystemPrompt: { _ in },
                 setUseTools: { _ in },
                 setEnabledLocalTools: { _ in },
-                setUseServerTools: { _ in },
-                setMcpServersJSON: { _ in }
+                setUseServerTools: { _ in }
             )
             $0.realtimeServerStore = .live(store: realtimeStore)
         }
 
-        await store.send(.setServerEnabled(true)) {
+        await store.send(ServerSetupFeature.Action.setServerEnabled(true)) {
             $0.isServerEnabled = true
         }
 
@@ -201,13 +199,12 @@ final class ServerSetupFeatureTests: XCTestCase {
                 setGlobalSystemPrompt: { _ in },
                 setUseTools: { _ in },
                 setEnabledLocalTools: { _ in },
-                setUseServerTools: { _ in },
-                setMcpServersJSON: { _ in }
+                setUseServerTools: { _ in }
             )
             $0.realtimeServerStore = .live(store: realtimeStore)
         }
 
-        await store.send(.applyChanges)
+        await store.send(ServerSetupFeature.Action.applyChanges)
 
         XCTAssertEqual(recordedPorts.get(), [])
         XCTAssertEqual(recordedRealtime.get(), [])

@@ -10,56 +10,55 @@ final class ChatRootFeatureSpeechResumeTests: XCTestCase {
         initialState.audio.isSuppressed = true
 
         let store = makeChatRootFeatureTestStore(initialState: initialState)
-        let synthesisID = UUID()
         let error = AppError(code: .provider(.operationFailed))
 
-        await store.send(.speech(.ttsEvent(.failed(synthesisID, error)))) {
+        await store.send(.speech(.playbackErrorOccurred(error))) {
             $0.speech.errorMessage = error.userFacingMessage
             $0.speech.status = .idle
             $0.speech.playbackKey = PlaybackKey()
-            $0.speech.activeSynthesisID = nil
+            $0.speech.currentAmplitude = 0
+            $0.speech.isPlaybackPaused = false
         }
         await store.receive(.audio(.resumeForPlayback)) {
             $0.audio.isSuppressed = false
         }
-
-        await store.send(.speech(.ttsEvent(.failed(synthesisID, error))))
+        await store.send(.speech(.playbackErrorOccurred(error)))
         await store.finish()
     }
 
-    func testPlaybackFinishedResumesOnlyOnce() async {
+    func testPlaybackIdleResumesOnlyOnce() async {
         var initialState = ChatRootFeature.State()
         initialState.audio.isSuppressed = true
 
         let store = makeChatRootFeatureTestStore(initialState: initialState)
 
-        await store.send(.speech(.playbackFinished(nil)))
+        await store.send(.speech(.playbackStateUpdated(.idle)))
         await store.receive(.audio(.resumeForPlayback)) {
             $0.audio.isSuppressed = false
         }
 
-        await store.send(.speech(.playbackFinished(nil)))
+        await store.send(.speech(.playbackStateUpdated(.idle)))
         await store.finish()
     }
 
-    func testPlaybackFailedResumesOnlyWhenPaused() async {
+    func testPlaybackErrorResumesPlayback() async {
         var initialState = ChatRootFeature.State()
         initialState.audio.isSuppressed = true
 
         let store = makeChatRootFeatureTestStore(initialState: initialState)
         let error = AppError(code: .provider(.operationFailed))
 
-        await store.send(.speech(.playbackFailed(error))) {
+        await store.send(.speech(.playbackErrorOccurred(error))) {
             $0.speech.errorMessage = error.userFacingMessage
             $0.speech.status = .idle
-            $0.speech.activeSynthesisID = nil
             $0.speech.playbackKey = PlaybackKey()
+            $0.speech.currentAmplitude = 0
+            $0.speech.isPlaybackPaused = false
         }
         await store.receive(.audio(.resumeForPlayback)) {
             $0.audio.isSuppressed = false
         }
-
-        await store.send(.speech(.playbackFailed(error)))
+        await store.send(.speech(.playbackErrorOccurred(error)))
         await store.finish()
     }
 

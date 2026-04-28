@@ -534,8 +534,13 @@ private extension SetupAggregator {
         providerKind: ProviderKind,
         resourceID: String
     ) async -> Bool {
+        let snapshot = await installables.snapshot(.stt, providerKind, resourceID)
+        guard snapshot?.isComplete == true else {
+            return false
+        }
+        let url = await installables.localURL(.stt, providerKind, resourceID)
         guard
-            let url = await installables.localURL(.stt, providerKind, resourceID),
+            let url,
             url.size() > 0
         else {
             return false
@@ -547,10 +552,13 @@ private extension SetupAggregator {
         installables: StorageInstallablesClient,
         modelID: String
     ) async -> Bool {
+        let snapshot = await installables.snapshot(.tts, .ttsKit, modelID)
+        guard snapshot?.isComplete == true else {
+            return false
+        }
+        let url = await installables.localURL(.tts, .ttsKit, modelID)
         guard
-            let snapshot = await installables.snapshot(.tts, .ttsKit, modelID),
-            snapshot.isComplete,
-            let url = await installables.localURL(.tts, .ttsKit, modelID),
+            let url,
             url.size() > 0
         else {
             return false

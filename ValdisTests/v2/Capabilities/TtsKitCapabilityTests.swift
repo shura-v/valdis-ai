@@ -58,7 +58,8 @@ final class TtsKitCapabilityTests: XCTestCase {
             try await capability.startSynthesis(request)
             XCTFail("Expected playback startup to fail for the fake test model contents")
         } catch let error as AppError {
-            XCTAssertEqual(error.code, .tts(.transportError))
+            XCTAssertEqual(error.code, .unknown)
+            XCTAssertEqual(error.underlying?.domain, "TTSKit.TTSError")
         } catch {
             XCTFail("Unexpected error: \(error)")
         }
@@ -263,7 +264,7 @@ final class TtsKitCapabilityTests: XCTestCase {
             try await capability.startSynthesis(request)
             XCTFail("Expected playback startup to fail for the fake test model contents")
         } catch let error as AppError {
-            XCTAssertEqual(error.code, .tts(.transportError))
+            XCTAssertEqual(error.code, .unknown)
             XCTAssertNotEqual(
                 error.details?.entries["provider_error"],
                 "ttskit_model_variant_invalid"
@@ -277,7 +278,7 @@ final class TtsKitCapabilityTests: XCTestCase {
     func testNormalizedAmplitudeMatchesCurrentTtsKitMultiplier() {
         let samples: [Float] = [0.1, -0.3, 0.5]
 
-        let amplitude = TtsKitPlaybackController.normalizedAmplitude(for: samples)
+        let amplitude = TtsKitCapability.normalizedAmplitude(for: samples)
 
         XCTAssertEqual(amplitude, 0.3, accuracy: 0.0001)
     }

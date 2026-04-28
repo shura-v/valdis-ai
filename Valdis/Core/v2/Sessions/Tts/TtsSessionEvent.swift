@@ -1,5 +1,12 @@
 import Foundation
 
+enum TtsPlaybackState: Equatable, Sendable {
+    case idle
+    case preparing
+    case speaking
+    case stopping
+}
+
 struct TtsVoiceListResponseEvent: Equatable, Sendable {
     var requestID: UUID
     var voices: [TTSVoice]
@@ -31,6 +38,7 @@ enum TtsSessionEvent: Equatable, Sendable {
     case disconnected(RealtimeSessionDisconnection)
     case error(RealtimeErrorPayload)
     case voiceListResponse(TtsVoiceListResponseEvent)
+    case playbackStateChanged(TtsPlaybackState)
     case playback(TtsPlaybackStreamEvent)
     case amplitude(Double)
 }
