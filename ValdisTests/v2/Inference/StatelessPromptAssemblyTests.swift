@@ -431,6 +431,9 @@ final class StatelessPromptAssemblyTests: XCTestCase {
 
         let systemPrompts = await capture.lastRequest?.promptEnvelope?.systemPrompts.map(\.content) ?? []
         XCTAssertTrue(systemPrompts.contains {
+            $0.contains("Tools are optional.")
+        })
+        XCTAssertTrue(systemPrompts.contains {
             $0.contains("For nearby place results")
         })
     }
@@ -514,6 +517,9 @@ final class StatelessPromptAssemblyTests: XCTestCase {
         _ = await LlmResponseResult.collect(from: events)
 
         let systemPrompts = await capture.lastRequest?.promptEnvelope?.systemPrompts.map(\.content) ?? []
+        XCTAssertFalse(systemPrompts.contains {
+            $0.contains("Tools are optional.")
+        })
         XCTAssertFalse(systemPrompts.contains {
             $0.contains("For nearby place results")
         })
