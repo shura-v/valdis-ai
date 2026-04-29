@@ -10,10 +10,11 @@ Do not claim that you are unable to help merely because a request does not requi
 func enabledToolPromptInstructions(
     for tools: [ToolDefinitionDTO]
 ) -> [String] {
+    let hasEnabledTool = tools.contains(where: \.enabled)
     let specificInstructions = tools
         .filter(\.enabled)
         .compactMap(\.system_instruction)
-    guard specificInstructions.isEmpty == false else {
+    guard hasEnabledTool else {
         return []
     }
     return [toolUsagePolicyPrompt] + specificInstructions
