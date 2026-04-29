@@ -213,9 +213,7 @@ private final actor WhisperTranscriberRuntime {
         }
         activeAudioProcessor = nil
 
-        #if os(iOS)
-            await resetAudioSession()
-        #endif
+        await resetAudioSession()
 
         languageCode = nil
     }
@@ -236,21 +234,17 @@ private final actor WhisperTranscriberRuntime {
         activeAudioProcessor.setInputSuppressed(isSuppressed)
     }
 
-    #if os(iOS)
-        private func resetAudioSession() async {
-            let session = AVAudioSession.sharedInstance()
-            do {
-                try session.setActive(false, options: [.notifyOthersOnDeactivation])
-                try session.setCategory(.soloAmbient, mode: .default, options: [])
-                logger.debug("Audio session deactivated after transcription stop")
-            } catch {
-                logger.warning(
-                    "Failed to deactivate audio session after transcription stop",
-                    metadata: ["error": .string(String(describing: error))]
-                )
-            }
+    private func resetAudioSession() async {
+        do {
+            try await AppAudioSession.resetAfterTranscriptionStop()
+            logger.debug("Audio session deactivated after transcription stop")
+        } catch {
+            logger.warning(
+                "Failed to deactivate audio session after transcription stop",
+                metadata: ["error": .string(String(describing: error))]
+            )
         }
-    #endif
+    }
 
     private static func ensureModelFolder() -> URL {
         AppStoragePaths.installablesRootURL(
