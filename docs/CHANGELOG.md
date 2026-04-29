@@ -1,3 +1,8 @@
+## 2026-04-29 04:35 – Fix macOS legacy attachment migration ordering
+- Fixed macOS attachment migration to continue scanning all legacy roots after renaming the app-managed `Attachments` directory, so sandbox-era attachment files are still moved into `Application Support/Valdis/attachments` when both sources exist.
+- Added targeted attachment migration diagnostics for legacy-root discovery, rename/move attempts, destination conflicts, and migration failures to make startup storage issues visible in logs.
+- Updated project versioning for the next build.
+
 ## 2026-04-28 11:10 – Simplify storage path handling and attachment migration
 - Simplified installable path handling so new model writes keep only relative `localPath` values under the app-managed installables root, and removed lazy/self-heal compatibility branches from installable reads and cleanup paths.
 - Simplified attachment storage reads to use only the new `attachments` root, and narrowed legacy migration to an explicit `Attachments` -> `attachments` content move with `destination wins` conflict handling.

@@ -156,31 +156,63 @@ enum AppStoragePaths {
         destinationRootURL: URL,
         fileManager: FileManager
     ) throws {
-        for sourceRootURL in legacyAttachmentRoots(fileManager: fileManager) {
+        let sourceRootURLs = legacyAttachmentRoots(fileManager: fileManager)
+        logger.info(
+            "Checking legacy attachment roots",
+            metadata: [
+                "destination": .string(destinationRootURL.path),
+                "sourceCount": .stringConvertible(sourceRootURLs.count)
+            ]
+        )
+
+        for sourceRootURL in sourceRootURLs {
             guard fileManager.fileExists(atPath: sourceRootURL.path) else {
+                logger.debug(
+                    "Legacy attachments root missing",
+                    metadata: ["source": .string(sourceRootURL.path)]
+                )
                 continue
             }
 
             if sourceRootURL.path.caseInsensitiveCompare(destinationRootURL.path) == .orderedSame {
                 if sourceRootURL.lastPathComponent != destinationRootURL.lastPathComponent {
+                    logger.info(
+                        "Renaming legacy attachments root",
+                        metadata: [
+                            "source": .string(sourceRootURL.path),
+                            "destination": .string(destinationRootURL.path)
+                        ]
+                    )
                     try fileManager.moveItem(at: sourceRootURL, to: destinationRootURL)
                 }
-                return
+                continue
             }
 
-            logger.info(
-                "Migrating legacy attachments directory",
-                metadata: [
-                    "source": .string(sourceRootURL.path),
-                    "destination": .string(destinationRootURL.path)
-                ]
-            )
+            do {
+                logger.info(
+                    "Migrating legacy attachments directory",
+                    metadata: [
+                        "source": .string(sourceRootURL.path),
+                        "destination": .string(destinationRootURL.path)
+                    ]
+                )
 
-            try moveDirectoryContents(
-                from: sourceRootURL,
-                to: destinationRootURL,
-                fileManager: fileManager
-            )
+                try moveDirectoryContents(
+                    from: sourceRootURL,
+                    to: destinationRootURL,
+                    fileManager: fileManager
+                )
+            } catch {
+                logger.error(
+                    "Legacy attachments migration failed",
+                    metadata: [
+                        "source": .string(sourceRootURL.path),
+                        "destination": .string(destinationRootURL.path),
+                        "error": .string(String(describing: error))
+                    ]
+                )
+                throw error
+            }
         }
     }
 
@@ -260,6 +292,13 @@ enum AppStoragePaths {
             }
             let destinationValues = try? destinationURL.resourceValues(forKeys: [.isDirectoryKey])
             if destinationValues?.isDirectory != true {
+                logger.error(
+                    "Skipping legacy attachment directory move because destination is not a directory",
+                    metadata: [
+                        "source": .string(sourceURL.path),
+                        "destination": .string(destinationURL.path)
+                    ]
+                )
                 return
             }
             let contents = try fileManager.contentsOfDirectory(
@@ -288,6 +327,13 @@ enum AppStoragePaths {
             attributes: nil
         )
         if fileManager.fileExists(atPath: destinationURL.path) {
+            logger.info(
+                "Skipping legacy attachment file move because destination already exists",
+                metadata: [
+                    "source": .string(sourceURL.path),
+                    "destination": .string(destinationURL.path)
+                ]
+            )
             return
         }
         try fileManager.moveItem(at: sourceURL, to: destinationURL)
