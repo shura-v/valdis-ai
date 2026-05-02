@@ -4,6 +4,7 @@
 Package.resolved
 WorkspaceData
 xcuserdata
+.swiftpm
 .swiftpm-module-cache
 build
 tmp
