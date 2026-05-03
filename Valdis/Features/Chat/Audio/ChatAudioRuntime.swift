@@ -1,9 +1,6 @@
 import ComposableArchitecture
 import Foundation
 import Logging
-#if os(iOS)
-import AVFoundation
-#endif
 
 actor ChatAudioRuntimeStateOwner {
     private var state = ChatAudioRuntime.EngineState()
@@ -85,6 +82,24 @@ actor ChatAudioRuntimeObservationOwner {
 
     func hasTask(for expectedGeneration: UInt64) -> Bool {
         task != nil && generation == expectedGeneration
+    }
+}
+
+actor ChatAudioSessionLeaseOwner {
+    private var lease: AppAudioSession.Lease?
+
+    func acquireConversationLease() async throws {
+        if lease == nil {
+            lease = try await AppAudioSession.acquire(mode: .conversation)
+        } else {
+            try await AppAudioSession.reacquire(mode: .conversation)
+        }
+    }
+
+    func releaseLease() async {
+        guard let lease else { return }
+        self.lease = nil
+        await AppAudioSession.release(lease)
     }
 }
 
@@ -185,6 +200,7 @@ struct ChatAudioRuntime: Sendable {
     final class Ownership: @unchecked Sendable {
         let stateOwner = ChatAudioRuntimeStateOwner()
         let transcriptionObservationOwner = ChatAudioRuntimeObservationOwner()
+        let audioSessionLeaseOwner = ChatAudioSessionLeaseOwner()
     }
 
     let audioInputAvailability: AudioInputAvailabilityClient
@@ -946,45 +962,24 @@ extension ChatAudioRuntime {
     }
 
     func setAudioSessionActive(_ shouldActivate: Bool) -> Effect<Action> {
-        #if os(iOS)
-            return .run { _ in
-                await runAudioSessionActivation(shouldActivate)
-            }
-        #else
-            .none
-        #endif
+        .run { _ in
+            await runAudioSessionActivation(shouldActivate)
+        }
     }
 
     func runAudioSessionActivation(_ shouldActivate: Bool) async {
-        #if os(iOS)
-            await MainActor.run {
-                let session = AVAudioSession.sharedInstance()
-                do {
-                    if shouldActivate {
-                        try session.setCategory(
-                            .playAndRecord,
-                            mode: .voiceChat,
-                            options: [
-                                .defaultToSpeaker,
-                                .allowBluetoothHFP,
-                                .allowBluetoothA2DP,
-                                .duckOthers
-                            ]
-                        )
-                        try session.setActive(true, options: .notifyOthersOnDeactivation)
-                    } else {
-                        try session.setActive(false, options: .notifyOthersOnDeactivation)
-                    }
-                } catch {
-                    logger.error(
-                        "Audio session update failed",
-                        metadata: ["error": .string(String(describing: error))]
-                    )
-                }
+        do {
+            if shouldActivate {
+                try await ownership.audioSessionLeaseOwner.acquireConversationLease()
+            } else {
+                await ownership.audioSessionLeaseOwner.releaseLease()
             }
-        #else
-            _ = shouldActivate
-        #endif
+        } catch {
+            logger.error(
+                "Audio session update failed",
+                metadata: ["error": .string(String(describing: error))]
+            )
+        }
     }
 
 }

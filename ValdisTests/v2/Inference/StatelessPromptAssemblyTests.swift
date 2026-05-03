@@ -431,6 +431,9 @@ final class StatelessPromptAssemblyTests: XCTestCase {
 
         let systemPrompts = await capture.lastRequest?.promptEnvelope?.systemPrompts.map(\.content) ?? []
         XCTAssertTrue(systemPrompts.contains {
+            $0.contains("Tools are optional.")
+        })
+        XCTAssertTrue(systemPrompts.contains {
             $0.contains("For nearby place results")
         })
     }
@@ -515,7 +518,104 @@ final class StatelessPromptAssemblyTests: XCTestCase {
 
         let systemPrompts = await capture.lastRequest?.promptEnvelope?.systemPrompts.map(\.content) ?? []
         XCTAssertFalse(systemPrompts.contains {
+            $0.contains("Tools are optional.")
+        })
+        XCTAssertFalse(systemPrompts.contains {
             $0.contains("For nearby place results")
+        })
+    }
+
+    func testStatelessPromptIncludesToolPolicyWhenEnabledToolHasNoInstruction() async throws {
+        let promptOrchestrator = PromptOrchestrator(promptTemplates: .testValue)
+        let configResolver: @Sendable (ProviderSnapshot?, LLMParams?) -> PromptOrchestratorConfig? = { provider, _ in
+            guard provider != nil else { return nil }
+            return PromptOrchestratorConfig(
+                maxPromptTokens: 64,
+                tokenizer: .init { _ in 1 }
+            )
+        }
+
+        let capture = CapturingInferenceSessions()
+        let runner = InferenceRunner(
+            conversationRepo: makeConversationRepo(),
+            messageRepo: makeMessageRepo(),
+            runtimeStore: ConversationRuntimeStore(),
+            eventEmitter: NoopEventEmitter(),
+            idGenerator: .deterministic,
+            inferenceSessions: capture.client(),
+            promptOrchestrator: promptOrchestrator,
+            promptConfigResolver: configResolver,
+            languageResolver: { "en" },
+            statefulPromptAssembler: StatefulPromptAssemblerPassthrough()
+        )
+
+        let conversationId = UUID()
+        let responseId = UUID()
+        let inferenceId = UUID()
+        let provider = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .ollama,
+            label: "Ollama",
+            baseURL: ""
+        )
+        let sessionState = SessionState(
+            capability: .llm,
+            provider: provider,
+            phase: .connected
+        )
+
+        await runner.runtimeStore.setActive(
+            conversationId: conversationId,
+            inferenceId: inferenceId
+        )
+
+        let tool = ToolDefinitionDTO(
+            id: "current_date_time",
+            name: "current_date_time",
+            display_name: "Current date and time",
+            description: "Get the current date and time.",
+            input_schema: .object([:]),
+            enabled: true,
+            system_instruction: nil
+        )
+
+        let request = InferenceRequest(
+            session: sessionState,
+            conversationId: conversationId,
+            model: "model",
+            params: nil,
+            requestID: responseId,
+            responseID: responseId,
+            replyToMessageID: responseId,
+            history: [
+                MessageSnapshot(
+                    id: UUID(),
+                    conversationId: conversationId,
+                    seq: 1,
+                    isDeleted: false,
+                    role: .user,
+                    text: "What time is it?",
+                    createdAt: Date(),
+                    updatedAt: Date()
+                )
+            ],
+            tools: [tool]
+        )
+
+        let events = try await runner.runStateless(
+            request: request,
+            requestId: responseId,
+            replyToMessageID: responseId,
+            responseId: responseId,
+            inferenceId: inferenceId,
+            currentState: sessionState
+        )
+        _ = await LlmResponseResult.collect(from: events)
+
+        let systemPrompts = await capture.lastRequest?.promptEnvelope?.systemPrompts.map(\.content) ?? []
+        XCTAssertTrue(systemPrompts.contains {
+            $0.contains("Tools are optional.")
         })
     }
 

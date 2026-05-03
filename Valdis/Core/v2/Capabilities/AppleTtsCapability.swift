@@ -107,6 +107,8 @@ extension AppleTtsCapability {
                 }
             }
             return codes.isEmpty ? [] : Array(codes)
+        } catch is CancellationError {
+            return nil
         } catch {
             logger.warning(
                 "Failed to resolve Apple TTS supported languages",
@@ -125,6 +127,8 @@ extension AppleTtsCapability {
             let voices = try await service.listVoices()
             let event = TtsVoiceListResponseEvent(requestID: request.requestID, voices: voices)
             emit(.voiceListResponse(event))
+        } catch is CancellationError {
+            throw CancellationError()
         } catch {
             logger.error(
                 "Failed to list Apple TTS voices",

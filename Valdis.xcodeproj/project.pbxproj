@@ -665,7 +665,7 @@
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/shura-v/WhisperKit";
 			requirement = {
-				branch = "reuse-compatible-audio-session";
+				branch = "ttskit-fixes";
 				kind = branch;
 			};
 		};

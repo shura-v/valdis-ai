@@ -5,6 +5,27 @@ import XCTest
 
 @MainActor
 final class ChatRootFeatureSpeechPauseTests: XCTestCase {
+    func testPlaybackRequestPausesAudioBeforeOwnerPreparing() async {
+        let key = PlaybackKey(
+            conversationID: UUID(),
+            surface: .messages,
+            messageID: UUID(),
+            text: "Hello"
+        )
+        let store = makeChatRootFeatureTestStore(
+            initialState: ChatRootFeature.State(surface: .messages, isAvatarSurfaceActive: false)
+        )
+        store.exhaustivity = .off
+
+        await store.send(.speech(.setPlaybackKey(key))) {
+            $0.speech.playbackKey = key
+            $0.speech.isPlaybackPaused = false
+        }
+        await store.skipReceivedActions()
+        XCTAssertTrue(store.state.audio.isSuppressed)
+        await store.finish()
+    }
+
     func testTtsStartedPausesAudioInAudioMode() async {
         let store = makeChatRootFeatureTestStore(
             initialState: ChatRootFeature.State(surface: .avatar, isAvatarSurfaceActive: true)

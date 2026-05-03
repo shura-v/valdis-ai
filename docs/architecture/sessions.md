@@ -3,6 +3,8 @@
 This note documents the current session infrastructure (CapabilitySessionRegistry and friends) as of November 2025. It serves as a reference while we transition the rest of Stage D and prepare to retire the monolithic `docs/architecture.md` file.
 
 > **Scope.** Covers registry responsibilities, dependency clients, session state semantics, and disconnect handling. Inference/client specifics live in `./inference.md`.
+>
+> For operation/run lifecycle ownership inside a capability flow (`start / stop / cancel / fail / disconnect` semantics for TTS/STT/LLM work), see [session-ownership.md](./session-ownership.md). This note stays at the connection/session infrastructure level.
 
 ## Core Building Blocks
 
@@ -28,6 +30,8 @@ This note documents the current session infrastructure (CapabilitySessionRegistr
 - `phase` – connection lifecycle (`.connecting`, `.connected`, `.disconnecting`, `.failed`, `.idle`).
 - `requiresConnection` – indicates whether the underlying provider needs an active connection before requests succeed.
 - `metadata` – capability-specific extras (currently used for speech-to-text/audio sessions).
+
+This is intentionally different from operation/run state such as TTS playback phases. `SessionState` answers "is this capability session connected and usable?"; run-specific owners answer "what is the current playback/transcription/inference run doing?".
 
 The state registry streams `SessionState` values via `observe(capability:replayCurrent:)`. Consumers should treat the first emission as the latest cached snapshot (unless `replayCurrent: false`), then respond to subsequent transitions. The default `replayCurrent: true` is what most features use so UI state stays in sync immediately on subscription.
 

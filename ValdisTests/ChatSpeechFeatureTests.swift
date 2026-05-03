@@ -216,6 +216,192 @@ final class ChatSpeechFeatureTests: XCTestCase {
             $0.isPlaybackPaused = false
         }
     }
+
+    func testSetPlaybackKeyWhileStoppingStillStartsPlayback() async throws {
+        let providerID = UUID()
+        let playbackKey = PlaybackKey(
+            conversationID: UUID(),
+            surface: .messages,
+            messageID: UUID(),
+            text: "Hello again"
+        )
+        let recorder = SpeechInvocationRecorder()
+        var textToSpeech = TextToSpeechClient.test()
+        textToSpeech.prepare = { _, _, _ in
+            await recorder.recordPrepare()
+        }
+        textToSpeech.speak = { text in
+            await recorder.recordSpeak(text)
+            return AsyncStream { continuation in
+                continuation.finish()
+            }
+        }
+
+        let store = TestStore(
+            initialState: ChatSpeechFeature.State(
+                status: .stopping,
+                playbackKey: playbackKey
+            )
+        ) {
+            ChatSpeechFeature()
+        } withDependencies: { dependencies in
+            dependencies.textToSpeech = textToSpeech
+            dependencies.capabilitySessions = .noop
+            dependencies.capabilityStoreDependency = CapabilityStoreDependency(
+                resolve: {
+                    @MainActor in
+                    Store(
+                        initialState: CapabilityStore.State(
+                            entries: [
+                                .tts: .init(
+                                    selection: RoleSelectionRecord(
+                                        capability: .tts,
+                                        instanceId: providerID,
+                                        resourceID: "voice-1",
+                                        paramsJSON: try! XCTUnwrap(TTSParams(voiceID: "voice-1").toData()),
+                                        updatedAt: .now
+                                    )
+                                )
+                            ]
+                        )
+                    ) {
+                        Reduce { _, _ in .none }
+                    }
+                }
+            )
+        }
+
+        await store.send(.setPlaybackKey(playbackKey))
+        await store.finish()
+
+        let counts = await recorder.snapshot()
+        XCTAssertEqual(counts.prepareCount, 1)
+        XCTAssertEqual(counts.spokenTexts, ["Hello again"])
+    }
+
+    func testSanitizedEmptyPlaybackReturnsToIdle() async {
+        let providerID = UUID()
+        let playbackKey = PlaybackKey(
+            conversationID: UUID(),
+            surface: .messages,
+            messageID: UUID(),
+            text: "🙂🙂🙂"
+        )
+        var textToSpeech = TextToSpeechClient.test()
+        textToSpeech.prepare = { _, _, _ in }
+        textToSpeech.speak = { _ in
+            XCTFail("speak should not be called when sanitized text is empty")
+            return AsyncStream { continuation in
+                continuation.finish()
+            }
+        }
+
+        let store = TestStore(
+            initialState: ChatSpeechFeature.State()
+        ) {
+            ChatSpeechFeature()
+        } withDependencies: { dependencies in
+            dependencies.textToSpeech = textToSpeech
+            dependencies.capabilitySessions = .noop
+            dependencies.capabilityStoreDependency = CapabilityStoreDependency(
+                resolve: {
+                    @MainActor in
+                    Store(
+                        initialState: CapabilityStore.State(
+                            entries: [
+                                .tts: .init(
+                                    selection: RoleSelectionRecord(
+                                        capability: .tts,
+                                        instanceId: providerID,
+                                        resourceID: "voice-1",
+                                        paramsJSON: try! XCTUnwrap(TTSParams(voiceID: "voice-1").toData()),
+                                        updatedAt: .now
+                                    )
+                                )
+                            ]
+                        )
+                    ) {
+                        Reduce { _, _ in .none }
+                    }
+                }
+            )
+        }
+
+        await store.send(.setPlaybackKey(playbackKey)) {
+            $0.playbackKey = playbackKey
+            $0.isPlaybackPaused = false
+        }
+        await store.receive(.playbackStateUpdated(.idle)) {
+            $0.status = .idle
+            $0.playbackKey = PlaybackKey()
+            $0.currentAmplitude = 0
+            $0.isPlaybackPaused = false
+        }
+        await store.finish()
+    }
+
+    func testDuplicatePlaybackKeyWhileIdleDoesNotRestartPlayback() async throws {
+        let providerID = UUID()
+        let playbackKey = PlaybackKey(
+            conversationID: UUID(),
+            surface: .messages,
+            messageID: UUID(),
+            text: "Hello again"
+        )
+        let recorder = SpeechInvocationRecorder()
+        var textToSpeech = TextToSpeechClient.test()
+        textToSpeech.prepare = { _, _, _ in
+            await recorder.recordPrepare()
+        }
+        textToSpeech.speak = { text in
+            await recorder.recordSpeak(text)
+            return AsyncStream { continuation in
+                continuation.finish()
+            }
+        }
+
+        let store = TestStore(
+            initialState: ChatSpeechFeature.State()
+        ) {
+            ChatSpeechFeature()
+        } withDependencies: { dependencies in
+            dependencies.textToSpeech = textToSpeech
+            dependencies.capabilitySessions = .noop
+            dependencies.capabilityStoreDependency = CapabilityStoreDependency(
+                resolve: {
+                    @MainActor in
+                    Store(
+                        initialState: CapabilityStore.State(
+                            entries: [
+                                .tts: .init(
+                                    selection: RoleSelectionRecord(
+                                        capability: .tts,
+                                        instanceId: providerID,
+                                        resourceID: "voice-1",
+                                        paramsJSON: try! XCTUnwrap(TTSParams(voiceID: "voice-1").toData()),
+                                        updatedAt: .now
+                                    )
+                                )
+                            ]
+                        )
+                    ) {
+                        Reduce { _, _ in .none }
+                    }
+                }
+            )
+        }
+
+        await store.send(.setPlaybackKey(playbackKey)) {
+            $0.playbackKey = playbackKey
+            $0.isPlaybackPaused = false
+        }
+        await store.send(.setPlaybackKey(playbackKey))
+        await store.finish()
+
+        let counts = await recorder.snapshot()
+        XCTAssertEqual(counts.prepareCount, 1)
+        XCTAssertEqual(counts.spokenTexts, ["Hello again"])
+    }
 }
 
 private actor StopFlag {
@@ -227,5 +413,22 @@ private actor StopFlag {
 
     func read() -> Bool {
         value
+    }
+}
+
+private actor SpeechInvocationRecorder {
+    private var prepareCount = 0
+    private var spokenTexts: [String] = []
+
+    func recordPrepare() {
+        prepareCount += 1
+    }
+
+    func recordSpeak(_ text: String) {
+        spokenTexts.append(text)
+    }
+
+    func snapshot() -> (prepareCount: Int, spokenTexts: [String]) {
+        (prepareCount, spokenTexts)
     }
 }

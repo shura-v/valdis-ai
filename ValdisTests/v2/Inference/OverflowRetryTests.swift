@@ -143,6 +143,62 @@ final class OverflowRetryTests: XCTestCase {
         XCTAssertNil(systemPrompts)
     }
 
+    func testMakeSystemPromptsAddsGeneralToolPolicyWhenToolsEnabled() async {
+        let runner = InferenceRunner(
+            conversationRepo: makeConversationRepo(),
+            messageRepo: makeMessageRepo(),
+            runtimeStore: ConversationRuntimeStore(),
+            eventEmitter: NoopEventEmitter(),
+            idGenerator: .deterministic,
+            inferenceSessions: .noop,
+            promptOrchestrator: PromptOrchestrator(promptTemplates: .testValue),
+            promptConfigResolver: { provider, _ in
+                guard provider != nil else { return nil }
+                return PromptOrchestratorConfig(
+                    maxPromptTokens: 8,
+                    tokenizer: .init { _ in 1 }
+                )
+            },
+            languageResolver: { "en" },
+            statefulPromptAssembler: StatefulPromptAssemblerPassthrough()
+        )
+
+        let provider = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .ollama,
+            label: "Ollama",
+            baseURL: ""
+        )
+        let sessionState = SessionState(
+            capability: .llm,
+            provider: provider,
+            phase: .connected,
+            failure: nil
+        )
+        let request = InferenceRequest(
+            session: sessionState,
+            conversationId: UUID(),
+            model: "model",
+            params: nil,
+            tools: [ClientToolRegistry.nearbyPlaces.definition(enabled: true)]
+        )
+
+        let systemPrompts = await runner.makeSystemPrompts(
+            request: request,
+            provider: provider,
+            mode: .text,
+            params: nil
+        )
+
+        XCTAssertTrue(systemPrompts?.contains(where: {
+            $0.content.contains("Tools are optional.")
+        }) == true)
+        XCTAssertTrue(systemPrompts?.contains(where: {
+            $0.content.contains("For nearby place results")
+        }) == true)
+    }
+
     func testPersistSummaryCheckpointStoresAndEmits() async throws {
         let storage = try Storage.makeInMemoryTestStorage()
         let conversationRepo = storage.conversations
