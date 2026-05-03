@@ -230,6 +230,42 @@ final class TtsSessionTests: XCTestCase {
         XCTAssertNil(firstEvent)
     }
 
+    func testCancelledPlaybackCompletesWithoutFailure() async throws {
+        let capability = TestTtsCapability()
+        let snapshot = ProviderSnapshot(
+            id: UUID(),
+            capability: .tts,
+            kind: .apple,
+            label: "Apple TTS",
+            baseURL: ""
+        )
+        let session = TtsSession(
+            snapshot: snapshot,
+            capability: capability,
+            policy: SessionPolicy(eventBufferLimit: 4)
+        )
+
+        try await session.prepareSelection(
+            providerID: snapshot.id,
+            resourceID: "voice",
+            params: TTSParams(voiceID: "voice")
+        )
+        let stream = try await session.startPlayback(text: "Hello", languageCode: nil)
+        var iterator = stream.makeAsyncIterator()
+        let synthesisID = try await waitForSynthesisRequestCount(1, in: capability)
+
+        capability.send(.playback(.init(synthesisID: synthesisID, event: .started)))
+        guard case let .started(startedID)? = await iterator.next() else {
+            XCTFail("Expected started event")
+            return
+        }
+        XCTAssertEqual(startedID, synthesisID)
+
+        capability.send(.playback(.init(synthesisID: synthesisID, event: .cancelled)))
+        let terminalEvent = await iterator.next()
+        XCTAssertNil(terminalEvent)
+    }
+
     func testSessionRemainsUsableAfterPlaybackError() async throws {
         let capability = TestTtsCapability()
         let snapshot = ProviderSnapshot(
@@ -281,6 +317,146 @@ final class TtsSessionTests: XCTestCase {
         XCTAssertEqual(startedSynthesisID, secondSynthesisID)
         let secondTerminalEvent = await secondIterator.next()
         XCTAssertNil(secondTerminalEvent)
+    }
+
+    func testStartPlaybackWhileStoppingTransitionsToNextPreparingState() async throws {
+        let capability = TestTtsCapability()
+        let snapshot = ProviderSnapshot(
+            id: UUID(),
+            capability: .tts,
+            kind: .apple,
+            label: "Apple TTS",
+            baseURL: ""
+        )
+        let session = TtsSession(
+            snapshot: snapshot,
+            capability: capability,
+            policy: SessionPolicy(eventBufferLimit: 4)
+        )
+
+        try await session.prepareSelection(
+            providerID: snapshot.id,
+            resourceID: "voice",
+            params: TTSParams(voiceID: "voice")
+        )
+
+        let firstPlayback = try await session.startPlayback(text: "First", languageCode: nil)
+        var firstIterator = firstPlayback.makeAsyncIterator()
+        let firstSynthesisID = try await waitForSynthesisRequestCount(1, in: capability)
+
+        capability.send(.playback(.init(synthesisID: firstSynthesisID, event: .started)))
+        guard case let .started(startedFirstID)? = await firstIterator.next() else {
+            XCTFail("Expected first playback start")
+            return
+        }
+        XCTAssertEqual(startedFirstID, firstSynthesisID)
+
+        try await session.stopPlayback()
+        let stoppingState = await session.playbackState()
+        XCTAssertEqual(stoppingState, .stopping)
+
+        let secondPlayback = try await session.startPlayback(text: "Second", languageCode: nil)
+        var secondIterator = secondPlayback.makeAsyncIterator()
+        let secondSynthesisID = try await waitForSynthesisRequestCount(2, in: capability)
+
+        let preparingStateAfterRestart = await session.playbackState()
+        XCTAssertEqual(preparingStateAfterRestart, .preparing)
+
+        capability.send(.playback(.init(synthesisID: firstSynthesisID, event: .cancelled)))
+        await Task.yield()
+        let preparingStateAfterStaleCancel = await session.playbackState()
+        XCTAssertEqual(preparingStateAfterStaleCancel, .preparing)
+
+        capability.send(.playback(.init(synthesisID: secondSynthesisID, event: .started)))
+        guard case let .started(startedSecondID)? = await secondIterator.next() else {
+            XCTFail("Expected second playback start")
+            return
+        }
+        XCTAssertEqual(startedSecondID, secondSynthesisID)
+    }
+
+    func testDisconnectedWithoutAppErrorMapsToSessionUnavailableFailure() async throws {
+        let capability = TestTtsCapability()
+        let snapshot = ProviderSnapshot(
+            id: UUID(),
+            capability: .tts,
+            kind: .apple,
+            label: "Apple TTS",
+            baseURL: ""
+        )
+        let session = TtsSession(
+            snapshot: snapshot,
+            capability: capability,
+            policy: SessionPolicy(eventBufferLimit: 4)
+        )
+
+        try await session.prepareSelection(
+            providerID: snapshot.id,
+            resourceID: "voice",
+            params: TTSParams(voiceID: "voice")
+        )
+        let stream = try await session.startPlayback(text: "Hello", languageCode: nil)
+        var iterator = stream.makeAsyncIterator()
+        let synthesisID = try await waitForSynthesisRequestCount(1, in: capability)
+
+        capability.send(
+            .disconnected(
+                RealtimeSessionDisconnection(
+                    reason: "socket dropped",
+                    willRetry: false
+                )
+            )
+        )
+
+        guard case let .failed(failedSynthesisID, appError)? = await iterator.next() else {
+            XCTFail("Expected failure event")
+            return
+        }
+        XCTAssertEqual(failedSynthesisID, synthesisID)
+        XCTAssertEqual(appError.code, .session(.unavailable(.tts)))
+    }
+
+    func testPlaybackEndedEarlyMapsToScopedPlaybackError() async throws {
+        let capability = TestTtsCapability()
+        let snapshot = ProviderSnapshot(
+            id: UUID(),
+            capability: .tts,
+            kind: .apple,
+            label: "Apple TTS",
+            baseURL: ""
+        )
+        let session = TtsSession(
+            snapshot: snapshot,
+            capability: capability,
+            policy: SessionPolicy(eventBufferLimit: 4)
+        )
+
+        try await session.prepareSelection(
+            providerID: snapshot.id,
+            resourceID: "voice",
+            params: TTSParams(voiceID: "voice")
+        )
+        let stream = try await session.startPlayback(text: "Hello", languageCode: nil)
+        var iterator = stream.makeAsyncIterator()
+        let synthesisID = try await waitForSynthesisRequestCount(1, in: capability)
+
+        capability.send(.playback(.init(synthesisID: synthesisID, event: .started)))
+        guard case let .started(startedID)? = await iterator.next() else {
+            XCTFail("Expected started event")
+            return
+        }
+        XCTAssertEqual(startedID, synthesisID)
+
+        capability.finishEvents()
+
+        guard case let .failed(failedSynthesisID, appError)? = await iterator.next() else {
+            XCTFail("Expected failure event")
+            return
+        }
+        XCTAssertEqual(failedSynthesisID, synthesisID)
+        XCTAssertEqual(appError.code, .tts(.playbackEndedEarly))
+        let terminalEvent = await iterator.next()
+        XCTAssertNil(terminalEvent)
     }
 }
 
@@ -364,6 +540,10 @@ final class TestTtsCapability: TtsCapability {
 
     func send(_ event: TtsSessionEvent) {
         continuation.yield(event)
+    }
+
+    func finishEvents() {
+        continuation.finish()
     }
 
     var listModelRequests: [TtsModelListRequest] { get async { (await state.snapshot()).list } }
