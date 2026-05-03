@@ -6,6 +6,29 @@ final actor TtsKitCapability: TtsCapability {
     struct CurrentPlaybackContext: Sendable {
         let executionToken: UUID
         var task: Task<Void, Never>?
+        var audioSessionLease: AppAudioSession.Lease?
+    }
+
+    private actor PlaybackStartGate {
+        private var isOpen = false
+        private var waiters: [CheckedContinuation<Void, Never>] = []
+
+        func wait() async {
+            guard isOpen == false else { return }
+            await withCheckedContinuation { continuation in
+                waiters.append(continuation)
+            }
+        }
+
+        func open() {
+            guard isOpen == false else { return }
+            isOpen = true
+            let pending = waiters
+            waiters.removeAll(keepingCapacity: false)
+            for waiter in pending {
+                waiter.resume()
+            }
+        }
     }
 
     struct ModelService: Sendable {
@@ -262,7 +285,7 @@ extension TtsKitCapability {
         let modelFolder = try resolveModelFolder(modelURL, modelID: request.modelID)
         do {
             guard currentPlaybackContext == nil else { return }
-            try await loadTtsIfNeeded(modelID: request.modelID, modelFolder: modelFolder)
+            _ = try await loadTtsIfNeeded(modelID: request.modelID, modelFolder: modelFolder)
         } catch {
             throw mapPrewarmError(error, modelID: request.modelID)
         }
@@ -298,7 +321,8 @@ extension TtsKitCapability {
         let modelFolder = try await requireInstalledModelFolder(modelID: request.modelID.nonEmpty)
         currentPlaybackContext = CurrentPlaybackContext(
             executionToken: UUID(),
-            task: nil
+            task: nil,
+            audioSessionLease: nil
         )
 
         do {
@@ -307,16 +331,24 @@ extension TtsKitCapability {
                 return
             }
             tts.audioOutput.setOutputSuppressed(false)
+            let executionToken = playbackContext.executionToken
+            let audioSessionLease = try await self.preparePlaybackAudioSessionIfNeeded()
+            guard currentPlaybackContext?.executionToken == executionToken else {
+                await AppAudioSession.release(audioSessionLease)
+                return
+            }
 
             let playbackStrategy = self.playbackStrategy
             let synthesisID = request.synthesisID
-            let executionToken = playbackContext.executionToken
+            let startGate = PlaybackStartGate()
             let playbackTask = Task<Void, Never> { [weak self] in
                 guard let self else { return }
+                await startGate.wait()
+                guard Task.isCancelled == false else { return }
                 await self.emit(.playback(TtsPlaybackStreamEvent(synthesisID: synthesisID, event: .started)))
 
                 do {
-                    try await tts.play(
+                    _ = try await tts.play(
                         text: request.text,
                         speaker: speaker,
                         language: language,
@@ -353,13 +385,24 @@ extension TtsKitCapability {
                     )
                 }
             }
-            if var updatedPlaybackContext = currentPlaybackContext {
-                updatedPlaybackContext.task = playbackTask
-                currentPlaybackContext = updatedPlaybackContext
+            guard var updatedPlaybackContext = currentPlaybackContext,
+                  updatedPlaybackContext.executionToken == executionToken else {
+                playbackTask.cancel()
+                await AppAudioSession.release(audioSessionLease)
+                await startGate.open()
+                await playbackTask.value
+                return
             }
+            updatedPlaybackContext.task = playbackTask
+            updatedPlaybackContext.audioSessionLease = audioSessionLease
+            currentPlaybackContext = updatedPlaybackContext
+            await startGate.open()
         } catch {
             if currentPlaybackContext != nil {
-                clearCurrentPlaybackContext()
+                let context = clearCurrentPlaybackContext()
+                if let lease = context?.audioSessionLease {
+                    await AppAudioSession.release(lease)
+                }
             }
             if Self.isCancellationLikeError(error) {
                 throw error
@@ -380,11 +423,18 @@ extension TtsKitCapability {
         }
     }
 
+    fileprivate func preparePlaybackAudioSessionIfNeeded() async throws -> AppAudioSession.Lease {
+        try await AppAudioSession.acquire(mode: .playback)
+    }
+
     fileprivate func performCancelSynthesis(_ cancellation: TtsSynthesisCancellation) async throws {
         try Task.checkCancellation()
         guard currentPlaybackContext != nil else { return }
         if currentPlaybackContext?.task == nil {
-            clearCurrentPlaybackContext()
+            let context = clearCurrentPlaybackContext()
+            if let lease = context?.audioSessionLease {
+                await AppAudioSession.release(lease)
+            }
             emit(.amplitude(0))
             emit(.playback(TtsPlaybackStreamEvent(synthesisID: cancellation.synthesisID, event: .cancelled)))
             return
@@ -548,6 +598,7 @@ extension TtsKitCapability {
                 load: true
             )
             config.verbose = false
+            config.preserveExistingAudioSession = true
             return try await TTSKit(config)
         }
         loadingTask = task
@@ -595,8 +646,11 @@ extension TtsKitCapability {
     }
 
     fileprivate func stopCurrentPlaybackIfNeeded() async {
-        let playbackTask = currentPlaybackContext?.task
-        clearCurrentPlaybackContext()
+        let playbackContext = clearCurrentPlaybackContext()
+        let playbackTask = playbackContext?.task
+        if let lease = playbackContext?.audioSessionLease {
+            await AppAudioSession.release(lease)
+        }
 
         playbackTask?.cancel()
         if let tts {
@@ -611,7 +665,10 @@ extension TtsKitCapability {
         event: TtsPlaybackStreamEvent.Event
     ) async {
         guard currentPlaybackContext?.executionToken == executionToken else { return }
-        clearCurrentPlaybackContext()
+        let context = clearCurrentPlaybackContext()
+        if let lease = context?.audioSessionLease {
+            await AppAudioSession.release(lease)
+        }
         emit(.amplitude(0))
         emit(.playback(TtsPlaybackStreamEvent(synthesisID: synthesisID, event: event)))
     }
@@ -633,7 +690,10 @@ extension TtsKitCapability {
                 "error": .string(String(describing: error))
             ]
         )
-        clearCurrentPlaybackContext()
+        let context = clearCurrentPlaybackContext()
+        if let lease = context?.audioSessionLease {
+            await AppAudioSession.release(lease)
+        }
         let appError = AppError.from(error)
         emit(.amplitude(0))
         emit(
@@ -649,8 +709,11 @@ extension TtsKitCapability {
         )
     }
 
-    fileprivate func clearCurrentPlaybackContext() {
+    @discardableResult
+    fileprivate func clearCurrentPlaybackContext() -> CurrentPlaybackContext? {
+        let context = currentPlaybackContext
         currentPlaybackContext = nil
+        return context
     }
 
     nonisolated static func isCancellationLikeError(_ error: Error) -> Bool {

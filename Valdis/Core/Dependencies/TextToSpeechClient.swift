@@ -48,6 +48,7 @@ extension TextToSpeechClient {
                     try await capabilitySessions.withTtsSession { session, _ in
                         try await session.stopPlayback()
                     }
+                } catch is CancellationError {
                 } catch {
                     logger.debug(
                         "TTS stop failed",
@@ -72,6 +73,7 @@ extension TextToSpeechClient {
                     try await capabilitySessions.withTtsSession { session, _ in
                         try await session.setOutputPaused(isPaused)
                     }
+                } catch is CancellationError {
                 } catch {
                     logger.debug(
                         "Failed to update TTS pause state",
@@ -185,6 +187,7 @@ private func makeAmplitudeStream(
                         continuation.yield(level)
                     }
                 }
+            } catch is CancellationError {
             } catch {
                 logger.debug(
                     "Amplitude stream ended with error",
@@ -224,6 +227,7 @@ private func makePlaybackStateStream(
                         continuation.yield(playbackState)
                     }
                 }
+            } catch is CancellationError {
             } catch {
                 logger.debug(
                     "Playback state stream ended with error",

@@ -92,6 +92,38 @@ final class AppleTtsCapabilityTests: XCTestCase {
         }
     }
 
+    func testListModelsPropagatesCancellationError() async {
+        let service = AppleTtsCapability.SpeechService(
+            listVoices: {
+                throw CancellationError()
+            },
+            startSynthesis: { _ in
+                XCTFail("Synthesis should not be started")
+            },
+            cancelSynthesis: { _ in }
+        )
+
+        let capability = AppleTtsCapability(
+            snapshot: ProviderSnapshot(
+                id: UUID(),
+                capability: .tts,
+                kind: .apple,
+                label: "Apple TTS",
+                baseURL: ""
+            ),
+            eventBufferLimit: 4,
+            service: service
+        )
+
+        do {
+            try await capability.listModels(TtsModelListRequest(requestID: UUID()))
+            XCTFail("Expected listModels to throw CancellationError")
+        } catch is CancellationError {
+        } catch {
+            XCTFail("Expected CancellationError, got \(error)")
+        }
+    }
+
     func testStartAndCancelSynthesisDelegatesToService() async throws {
         let startExpectation = XCTestExpectation(description: "start synthesis")
         let cancelExpectation = XCTestExpectation(description: "cancel synthesis")

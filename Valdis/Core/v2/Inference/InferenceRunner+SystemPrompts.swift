@@ -1,11 +1,23 @@
 import Foundation
 
+private let toolUsagePolicyPrompt = """
+Tools are optional. Use a tool only when it is genuinely needed to answer accurately, access current/external data, or perform a requested action.
+If no tool is needed, answer directly in natural language.
+You can still help with ordinary conversation, explanations, brainstorming, and creative writing without using tools.
+Do not claim that you are unable to help merely because a request does not require a tool.
+"""
+
 func enabledToolPromptInstructions(
     for tools: [ToolDefinitionDTO]
 ) -> [String] {
-    tools
+    let hasEnabledTool = tools.contains(where: \.enabled)
+    let specificInstructions = tools
         .filter(\.enabled)
         .compactMap(\.system_instruction)
+    guard hasEnabledTool else {
+        return []
+    }
+    return [toolUsagePolicyPrompt] + specificInstructions
 }
 
 extension InferenceRunner {
