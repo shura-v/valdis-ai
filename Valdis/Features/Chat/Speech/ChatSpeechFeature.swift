@@ -115,12 +115,11 @@ struct ChatSpeechFeature {
                 )
 
             case let .setPlaybackKey(key):
-                if key == state.playbackKey {
-                    return .none
-                }
                 let trimmed = key.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                 let shouldStop = trimmed.isEmpty
-                if state.status == .stopping && shouldStop == false {
+                if shouldStop == false,
+                   key == state.playbackKey,
+                   state.status != .stopping {
                     return .none
                 }
                 state.playbackKey = key

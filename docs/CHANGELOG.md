@@ -1,3 +1,7 @@
+## 2026-05-03 03:01 – Finish TTS session ownership cleanup
+- Completed the `tts-owner` task by moving TTS playback ownership fully under `TtsSession`, keeping cancellation as normal control flow, and aligning restart-during-stopping behavior with the session-owned lifecycle.
+- Kept the upper-layer speech/audio orchestration intentionally conservative: preserved the useful UI/STT coordination guards, documented the remaining UI-derived speech fields, and closed the owner-cleanup task after focused UI verification.
+
 ## 2026-04-29 04:35 – Fix macOS legacy attachment migration ordering
 - Fixed macOS attachment migration to continue scanning all legacy roots after renaming the app-managed `Attachments` directory, so sandbox-era attachment files are still moved into `Application Support/Valdis/attachments` when both sources exist.
 - Added targeted attachment migration diagnostics for legacy-root discovery, rename/move attempts, destination conflicts, and migration failures to make startup storage issues visible in logs.

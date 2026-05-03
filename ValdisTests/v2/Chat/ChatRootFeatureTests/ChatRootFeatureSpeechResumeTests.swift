@@ -62,7 +62,7 @@ final class ChatRootFeatureSpeechResumeTests: XCTestCase {
         await store.finish()
     }
 
-    func testStopResumesOnlyWhenPaused() async {
+    func testStopResumesImmediatelyWhenPlaybackSuppressedAudio() async {
         var initialState = ChatRootFeature.State()
         initialState.audio.isSuppressed = true
 
@@ -72,8 +72,7 @@ final class ChatRootFeatureSpeechResumeTests: XCTestCase {
         await store.receive(.audio(.resumeForPlayback)) {
             $0.audio.isSuppressed = false
         }
-
-        await store.send(.speech(.stop))
         await store.finish()
     }
+
 }

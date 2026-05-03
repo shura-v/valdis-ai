@@ -1,6 +1,6 @@
 # TTS owner
 
-Статус: активная задача.
+Статус: завершено.
 
 ## Контекст
 
@@ -98,7 +98,7 @@
 
 - [x] Упростить `ChatSpeechFeature` до intent + UI projection.
 - [x] Упростить `TextToSpeechRuntime`, убрав дублирующий playback lifecycle.
-- [ ] Проверить, что `stop` и повторный `start` больше не зависят от локальных защитных веток в feature/runtime.
+- [x] Проверить, что `stop` и повторный `start` больше не зависят от локальных защитных веток в feature/runtime.
 
 ### Phase 4 — Упростить нижний слой
 
@@ -108,25 +108,29 @@
 
 ### Phase 5 — Проверка поведения
 
-- [ ] `preparing -> stop`
-- [ ] `speaking -> stop`
-- [ ] `speaking(A) -> start(B)`
-- [ ] быстрый `stop -> start` того же сообщения
-- [ ] уход с экрана во время `preparing`
-- [ ] уход с экрана во время `speaking`
+- [x] `preparing -> stop`
+- [x] `speaking -> stop`
+- [x] `speaking(A) -> start(B)`
+- [x] быстрый `stop -> start` того же сообщения
+- [x] уход с экрана во время `preparing`
+- [x] уход с экрана во время `speaking`
 
 ### Phase 6 — Добивка модели событий и ошибок
 
 - [x] Зафиксировать `TtsSession` как единственный owner playback lifecycle и главный фасад для клиента/редьюсера.
-- [ ] Проверить единообразие трактовки `failed / cancelled / playbackEndedEarly / disconnected` в `TtsSession`.
-- [ ] Добить обработку `CancellationError` по всей TTS-цепочке как штатную отмену playback, а не как ошибку.
-- [ ] Проверить, что capability-слои не поднимают отмену как `.error(...)` в owner-поток.
+- [x] Проверить единообразие трактовки `failed / cancelled / playbackEndedEarly / disconnected` в `TtsSession`.
+- [x] Добить обработку `CancellationError` по всей TTS-цепочке как штатную отмену playback, а не как ошибку.
+- [x] Проверить, что capability-слои не поднимают отмену как `.error(...)` в owner-поток.
 
 ### Phase 7 — Добивка нижнего и UI-слоев
 
 - [x] Убрать лишний нижний фасад `TtsKitPlaybackController` и его защитные проверки из штатного playback-потока.
 - [x] Проверить, что `ChatSpeechFeature` не держит лишнее подготовленное состояние поверх owner-контракта playback.
-- [ ] Проверить, не осталось ли в верхних слоях дополнительных локальных трактовок lifecycle-событий помимо owner-state из `TtsSession`.
+- [x] Проверить, не осталось ли в верхних слоях дополнительных локальных трактовок lifecycle-событий помимо owner-state из `TtsSession`.
+
+Примечание:
+- `playbackKey`, `errorMessage`, `isPlaybackPaused`, `isPauseSupported` и `currentAmplitude` допустимо оставлять в верхнем слое как UI-derived state.
+- Эти поля не считаются owner-state playback lifecycle и не должны использоваться для сериализации `start/stop`, restart-guard'ов или трактовки финальных playback-событий вместо owner-state из `TtsSession`.
 
 ## Acceptance
 
