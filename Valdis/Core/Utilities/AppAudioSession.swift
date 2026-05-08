@@ -47,38 +47,33 @@ enum AppAudioSession {
     }
 
     #if os(iOS)
-    actor Coordinator {
+    @MainActor
+    final class Coordinator {
         private var activeLeases: [UUID: Lease] = [:]
         private var nextSequence: UInt64 = 0
 
-        func acquire(mode: Mode) async throws -> Lease {
-            try await MainActor.run {
-                try apply(mode: mode)
-
-                nextSequence &+= 1
-                let lease = Lease(
-                    id: UUID(),
-                    mode: mode,
-                    sequence: nextSequence
-                )
-                activeLeases[lease.id] = lease
-                return lease
-            }
+        func acquire(mode: Mode) throws -> Lease {
+            try Self.apply(mode: mode)
+            nextSequence &+= 1
+            let lease = Lease(id: UUID(), mode: mode, sequence: nextSequence)
+            activeLeases[lease.id] = lease
+            return lease
         }
 
-        func release(_ lease: Lease) async {
+        func release(_ lease: Lease) {
             guard activeLeases.removeValue(forKey: lease.id) != nil else { return }
-            await MainActor.run {
-                if let survivingLease = activeLeases.values.max(by: { $0.sequence < $1.sequence }) {
-                    try? apply(mode: survivingLease.mode)
-                } else {
-                    let session = AVAudioSession.sharedInstance()
-                    try? session.setActive(false, options: [.notifyOthersOnDeactivation])
-                }
+            if let survivingMode = latestLeaseMode() {
+                try? Self.apply(mode: survivingMode)
+            } else {
+                try? Self.deactivate()
             }
         }
 
-        private func apply(mode: Mode) throws {
+        private func latestLeaseMode() -> Mode? {
+            activeLeases.values.max(by: { $0.sequence < $1.sequence })?.mode
+        }
+
+        private static func apply(mode: Mode) throws {
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(
                 mode.category,
@@ -88,32 +83,31 @@ enum AppAudioSession {
             try session.setActive(true, options: .notifyOthersOnDeactivation)
         }
 
-        func reacquire(mode: Mode) async throws {
-            try await MainActor.run {
-                try apply(mode: mode)
-            }
+        private static func deactivate() throws {
+            let session = AVAudioSession.sharedInstance()
+            try session.setActive(false, options: [.notifyOthersOnDeactivation])
         }
 
-        func deactivateSession() async throws {
-            try await MainActor.run {
+        func reacquire(mode: Mode) throws {
+            try Self.apply(mode: mode)
+        }
+
+        func deactivateSession() throws {
+            try Self.deactivate()
+        }
+
+        func resetAfterTranscriptionStop() throws {
+            if let survivingMode = latestLeaseMode() {
+                try Self.apply(mode: survivingMode)
+            } else {
+                try Self.deactivate()
                 let session = AVAudioSession.sharedInstance()
-                try session.setActive(false, options: [.notifyOthersOnDeactivation])
-            }
-        }
-
-        func resetAfterTranscriptionStop() async throws {
-            try await MainActor.run {
-                if let survivingLease = activeLeases.values.max(by: { $0.sequence < $1.sequence }) {
-                    try apply(mode: survivingLease.mode)
-                } else {
-                    let session = AVAudioSession.sharedInstance()
-                    try session.setActive(false, options: [.notifyOthersOnDeactivation])
-                    try session.setCategory(.soloAmbient, mode: .default, options: [])
-                }
+                try session.setCategory(.soloAmbient, mode: .default, options: [])
             }
         }
     }
 
+    @MainActor
     private static let coordinator = Coordinator()
 
     static func acquire(mode: Mode) async throws -> Lease {

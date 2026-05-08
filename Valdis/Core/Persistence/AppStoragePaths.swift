@@ -176,14 +176,30 @@ enum AppStoragePaths {
 
             if sourceRootURL.path.caseInsensitiveCompare(destinationRootURL.path) == .orderedSame {
                 if sourceRootURL.lastPathComponent != destinationRootURL.lastPathComponent {
-                    logger.info(
-                        "Renaming legacy attachments root",
-                        metadata: [
-                            "source": .string(sourceRootURL.path),
-                            "destination": .string(destinationRootURL.path)
-                        ]
-                    )
-                    try fileManager.moveItem(at: sourceRootURL, to: destinationRootURL)
+                    if fileManager.fileExists(atPath: destinationRootURL.path) {
+                        logger.info(
+                            "Merging legacy attachments root into prepared destination",
+                            metadata: [
+                                "source": .string(sourceRootURL.path),
+                                "destination": .string(destinationRootURL.path)
+                            ]
+                        )
+                        try moveDirectoryContents(
+                            from: sourceRootURL,
+                            to: destinationRootURL,
+                            fileManager: fileManager
+                        )
+                        try? fileManager.removeItem(at: sourceRootURL)
+                    } else {
+                        logger.info(
+                            "Renaming legacy attachments root",
+                            metadata: [
+                                "source": .string(sourceRootURL.path),
+                                "destination": .string(destinationRootURL.path)
+                            ]
+                        )
+                        try fileManager.moveItem(at: sourceRootURL, to: destinationRootURL)
+                    }
                 }
                 continue
             }
