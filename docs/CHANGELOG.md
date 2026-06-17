@@ -1,3 +1,8 @@
+## 2026-06-17 10:22 – Move chat markdown rendering to Textual
+- Replaced the legacy MarkdownUI chat renderer with Textual, removed the stale MarkdownUI package wiring, and updated Textual to the newer package version used by the app target.
+- Added a code-block language toolbar with the copy control hidden behind a local feature flag while waiting for Textual selection-overlay support to make embedded buttons clickable.
+- Changed long user messages to render an automatic preview with manual expand/collapse state scoped to the active conversation, avoiding live height measurement during chat scrolling.
+
 ## 2026-05-03 03:01 – Finish TTS session ownership cleanup
 - Completed the `tts-owner` task by moving TTS playback ownership fully under `TtsSession`, keeping cancellation as normal control flow, and aligning restart-during-stopping behavior with the session-owned lifecycle.
 - Kept the upper-layer speech/audio orchestration intentionally conservative: preserved the useful UI/STT coordination guards, documented the remaining UI-derived speech fields, and closed the owner-cleanup task after focused UI verification.
