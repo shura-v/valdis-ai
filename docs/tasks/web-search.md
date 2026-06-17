@@ -30,7 +30,8 @@
   - API key;
 - SearXNG:
   - Base URL;
-  - optional key.
+  - Auth: `None` or `Bearer token`;
+  - token field only for the selected auth mode.
 
 ## Architecture
 
@@ -41,27 +42,73 @@
 - Web Search provider settings — app-level settings, not capability/provider selection.
 - Хранить non-secret settings в defaults:
   - selected provider kind;
-  - SearXNG base URL.
+  - SearXNG base URL;
+  - SearXNG auth mode.
 - Хранить secrets только в Keychain через `SecretRepo`.
 - Keychain refs не хранить в reducer state и не хардкодить в UI.
 - Ввести computed refs, например:
   - `WebSearchKeychainRef.apiKey(for: .brave)`;
-  - `WebSearchKeychainRef.apiKey(for: .searxng)`.
+  - `WebSearchKeychainRef.searxngBearerToken`.
 
 Secret policy:
 
 - Brave key отправлять как `X-Subscription-Token`.
-- SearXNG optional key отправлять как `Authorization: Bearer <key>`.
+- SearXNG auth modes:
+  - `None`: no auth headers;
+  - `Bearer token`: `Authorization: Bearer <token>`.
 - Brave без ключа — явный `AppError.provider(.apiKeyMissing)`.
-- SearXNG без ключа разрешён, если задан Base URL.
+- SearXNG без auth разрешён, если задан Base URL and auth mode is `None`.
+- SearXNG `Bearer token` без token — явный `AppError.provider(.apiKeyMissing)`.
 - Не делать fallback между Brave и SearXNG.
+
+Recommended Caddy shape for self-hosted SearXNG where normal HTML search stays behind Basic auth and JSON API requests use Bearer:
+
+```caddyfile
+searxng.example.com {
+    encode zstd gzip
+
+    @json query format=json
+    @jsonBearer {
+        query format=json
+        header Authorization "Bearer {$SEARXNG_BEARER_TOKEN}"
+    }
+
+    handle @jsonBearer {
+        reverse_proxy 127.0.0.1:8080
+    }
+
+    handle @json {
+        header WWW-Authenticate "Bearer realm=\"searxng\""
+        respond "Unauthorized" 401
+    }
+
+    handle {
+        basic_auth {
+            user {$SEARXNG_BASIC_PASSWORD_HASH}
+        }
+
+        reverse_proxy 127.0.0.1:8080
+    }
+}
+```
+
+The app should use the same SearXNG Base URL as the browser UI and call `/search?q=...&format=json` with the Bearer token.
+
+SearXNG must allow JSON responses for tool use. In `settings.yml`:
+
+```yaml
+search:
+  formats:
+    - html
+    - json
+```
 
 ### Runtime
 
 - Добавить `WebSearchClient` dependency.
 - Live client dispatches by selected provider:
   - Brave uses fixed Brave Search API endpoint;
-  - SearXNG uses configured Base URL.
+  - SearXNG uses configured Base URL and selected auth mode.
 - Добавить `WebSearchTool` в общий tool runtime.
 - Stable persistence/runtime identity: `web_search`.
 - Tool output нормализовать в app model:
@@ -85,6 +132,7 @@ Secret policy:
 - [ ] Расширить `ToolsSettingsFeature` state/actions:
   - selected provider;
   - SearXNG Base URL;
+  - SearXNG auth mode;
   - transient API key field state;
   - `hasStoredSecret` flags;
   - save/clear secret actions.
@@ -120,6 +168,7 @@ Secret policy:
 - [ ] `WebSearchClient`: SearXNG request uses configured Base URL.
 - [ ] `WebSearchClient`: SearXNG Bearer header appears only when key exists.
 - [ ] `WebSearchClient`: missing Brave key maps to `AppError.provider(.apiKeyMissing)`.
+- [ ] `WebSearchClient`: missing SearXNG selected-auth secret maps to `AppError.provider(.apiKeyMissing)`.
 - [ ] `WebSearchTool`: catalog/schema wiring.
 - [ ] `WebSearchTool`: live dispatch through `ToolExecutorClient`.
 - [ ] End-to-end tool-loop test: provider emits `web_search`, runtime executes, appends result, response completes.
@@ -130,6 +179,6 @@ Secret policy:
 - `Local tools` remains device-local only.
 - `Use server tools` remains server-runtime-only.
 - Brave key is stored only in Keychain and is never persisted in defaults.
-- SearXNG key is optional and stored only in Keychain when provided.
+- SearXNG Bearer token is stored only in Keychain when provided.
 - Missing/misconfigured provider state is explicit, with `AppError`, and never silently falls back to another provider.
 - `web_search` executes through the existing V2 tool runtime path.

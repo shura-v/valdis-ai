@@ -1,3 +1,6 @@
+## 2026-06-17 19:50 – Clarify SearXNG Bearer setup for Web Search
+- Updated the Web Search task to use SearXNG `None`/`Bearer token` auth modes, document the Caddy split between Basic-protected HTML search and Bearer-protected JSON requests, and require `search.formats` to include `json`.
+
 ## 2026-06-17 19:07 – Plan Web Search and keep WhisperKit storage app-managed
 - Added the Web Search implementation task covering the separate Tools UI section, Brave Search API and SearXNG settings, Keychain-backed secrets, runtime wiring, and focused tests.
 - Pointed WhisperKit model discovery and tokenizer loading at the app-managed installables location so provider metadata and local transcription do not fall back to `Documents/huggingface`.
