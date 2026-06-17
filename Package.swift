@@ -14,11 +14,10 @@ let package = Package(
     ],
     dependencies: [
         .package(url: "https://github.com/pointfreeco/swift-composable-architecture.git", from: "1.25.5"),
-        .package(url: "https://github.com/gonzalezreal/MarkdownUI", from: "2.4.1"),
         .package(url: "https://github.com/vapor/vapor.git", from: "4.121.0"),
         .package(url: "https://github.com/shura-v/WhisperKit.git", branch: "ttskit-fixes"),
         .package(url: "https://github.com/lawallet/TikTokenSwift", branch: "main"),
-        .package(url: "https://github.com/gonzalezreal/textual", from: "0.1.1"),
+        .package(url: "https://github.com/gonzalezreal/textual", from: "0.5.0"),
         .package(url: "https://github.com/MacPaw/OpenAI.git", from: "0.4.7"),
         .package(url: "https://github.com/jamesrochabrun/SwiftAnthropic", from: "1.4.0"),
         .package(url: "https://github.com/modelcontextprotocol/swift-sdk.git", from: "0.12.0")
@@ -28,7 +27,6 @@ let package = Package(
             name: "Valdis",
             dependencies: [
                 .product(name: "ComposableArchitecture", package: "swift-composable-architecture"),
-                .product(name: "MarkdownUI", package: "MarkdownUI"),
                 .product(name: "Vapor", package: "vapor"),
                 .product(name: "TTSKit", package: "whisperkit"),
                 .product(name: "WhisperKit", package: "whisperkit"),

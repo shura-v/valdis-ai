@@ -12,11 +12,26 @@ struct CopyToClipboardButton: View {
         case plain
     }
 
-    var text: String
+    private var text: String?
+    private var customCopy: (() -> Void)?
     var help: String
     var buttonStyle: Style = .bordered
 
     @State private var showCheckmark = false
+
+    init(text: String, help: String, buttonStyle: Style = .bordered) {
+        self.text = text
+        self.customCopy = nil
+        self.help = help
+        self.buttonStyle = buttonStyle
+    }
+
+    init(help: String, buttonStyle: Style = .bordered, copy: @escaping () -> Void) {
+        self.text = nil
+        self.customCopy = copy
+        self.help = help
+        self.buttonStyle = buttonStyle
+    }
 
     var body: some View {
         styledButton
@@ -55,15 +70,19 @@ struct CopyToClipboardButton: View {
 
 extension CopyToClipboardButton {
     fileprivate func copy() {
-        #if os(macOS)
-            let pasteboard = NSPasteboard.general
-            pasteboard.clearContents()
-            pasteboard.setString(text, forType: .string)
-        #elseif os(iOS)
-            UIPasteboard.general.string = text
-            let generator = UINotificationFeedbackGenerator()
-            generator.notificationOccurred(.success)
-        #endif
+        if let customCopy {
+            customCopy()
+        } else if let text {
+            #if os(macOS)
+                let pasteboard = NSPasteboard.general
+                pasteboard.clearContents()
+                pasteboard.setString(text, forType: .string)
+            #elseif os(iOS)
+                UIPasteboard.general.string = text
+                let generator = UINotificationFeedbackGenerator()
+                generator.notificationOccurred(.success)
+            #endif
+        }
 
         withAnimation(.spring(response: 0.35, dampingFraction: 0.9)) {
             showCheckmark = true
