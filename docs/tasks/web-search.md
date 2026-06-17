@@ -1,0 +1,135 @@
+# Web Search tool
+
+Статус: активная задача.
+
+## Scope and intent
+
+- Добавить `Web Search` как отдельную секцию в `Tools`, не внутри `Local tools`.
+- Первый инкремент: только built-in network-backed search через:
+  - Brave Search API;
+  - SearXNG HTTP endpoint.
+- Не добавлять local/npx/Docker flow для Web Search.
+- Не использовать MCP SDK для built-in Web Search.
+- Brave MCP server остаётся обычным generic MCP-сценарием, не special case этой задачи.
+
+## Product shape
+
+`Tools` должен показывать:
+
+- top-level `Use tools` как общий gate для всего tool runtime;
+- `Local tools` для device-local tools (`current_date_time`, `nearby_places`);
+- отдельную секцию `Web Search`;
+- `Use server tools` в текущем server-runtime-only смысле.
+
+`Web Search` UI:
+
+- provider picker:
+  - `Brave Search API`;
+  - `SearXNG`;
+- Brave:
+  - API key;
+- SearXNG:
+  - Base URL;
+  - optional key.
+
+## Architecture
+
+### Settings and secrets
+
+- Не использовать `RoleSelection`.
+- Не использовать `ProviderInstance`.
+- Web Search provider settings — app-level settings, not capability/provider selection.
+- Хранить non-secret settings в defaults:
+  - selected provider kind;
+  - SearXNG base URL.
+- Хранить secrets только в Keychain через `SecretRepo`.
+- Keychain refs не хранить в reducer state и не хардкодить в UI.
+- Ввести computed refs, например:
+  - `WebSearchKeychainRef.apiKey(for: .brave)`;
+  - `WebSearchKeychainRef.apiKey(for: .searxng)`.
+
+Secret policy:
+
+- Brave key отправлять как `X-Subscription-Token`.
+- SearXNG optional key отправлять как `Authorization: Bearer <key>`.
+- Brave без ключа — явный `AppError.provider(.apiKeyMissing)`.
+- SearXNG без ключа разрешён, если задан Base URL.
+- Не делать fallback между Brave и SearXNG.
+
+### Runtime
+
+- Добавить `WebSearchClient` dependency.
+- Live client dispatches by selected provider:
+  - Brave uses fixed Brave Search API endpoint;
+  - SearXNG uses configured Base URL.
+- Добавить `WebSearchTool` в общий tool runtime.
+- Stable persistence/runtime identity: `web_search`.
+- Tool output нормализовать в app model:
+  - title;
+  - URL;
+  - snippet/description;
+  - source/date when available.
+- Tool participates only when:
+  - global `Use tools` is enabled;
+  - `web_search` is enabled;
+  - selected provider is configured enough to execute.
+
+## Implementation plan
+
+### Phase 1 — Settings and UI
+
+- [ ] Добавить `WebSearchProviderKind`.
+- [ ] Добавить `WebSearchSettings` and defaults key.
+- [ ] Добавить `WebSearchKeychainRef` with computed refs.
+- [ ] Расширить secrets dependency для set/delete/hasSecret, чтобы feature не дергала `SecretRepo.shared` напрямую.
+- [ ] Расширить `ToolsSettingsFeature` state/actions:
+  - selected provider;
+  - SearXNG Base URL;
+  - transient API key field state;
+  - `hasStoredSecret` flags;
+  - save/clear secret actions.
+- [ ] Добавить отдельную `Web Search` секцию в `ToolsSetupView`.
+- [ ] Не менять смысл `Use server tools`.
+
+### Phase 2 — Search client
+
+- [ ] Добавить request/result models for normalized web search.
+- [ ] Реализовать Brave client:
+  - fixed endpoint;
+  - `X-Subscription-Token`;
+  - response mapping into normalized results.
+- [ ] Реализовать SearXNG client:
+  - configured Base URL;
+  - optional Bearer auth;
+  - response mapping into normalized results.
+- [ ] Map all failures to `AppError`.
+
+### Phase 3 — Tool runtime
+
+- [ ] Добавить `WebSearchTool`.
+- [ ] Подключить tool в `ClientToolRegistry`.
+- [ ] Добавить availability check based on selected provider configuration.
+- [ ] Подключить live execution через `WebSearchClient`.
+- [ ] Preserve existing skip/cancel semantics through the normal tool runtime path.
+
+### Phase 4 — Tests
+
+- [ ] `ToolsSettingsFeature`: provider/base URL persistence.
+- [ ] `ToolsSettingsFeature`: set/delete/hasSecret flows.
+- [ ] `WebSearchClient`: Brave request uses fixed endpoint and `X-Subscription-Token`.
+- [ ] `WebSearchClient`: SearXNG request uses configured Base URL.
+- [ ] `WebSearchClient`: SearXNG Bearer header appears only when key exists.
+- [ ] `WebSearchClient`: missing Brave key maps to `AppError.provider(.apiKeyMissing)`.
+- [ ] `WebSearchTool`: catalog/schema wiring.
+- [ ] `WebSearchTool`: live dispatch through `ToolExecutorClient`.
+- [ ] End-to-end tool-loop test: provider emits `web_search`, runtime executes, appends result, response completes.
+
+## Acceptance
+
+- `Web Search` is visible as its own section in `Tools`.
+- `Local tools` remains device-local only.
+- `Use server tools` remains server-runtime-only.
+- Brave key is stored only in Keychain and is never persisted in defaults.
+- SearXNG key is optional and stored only in Keychain when provided.
+- Missing/misconfigured provider state is explicit, with `AppError`, and never silently falls back to another provider.
+- `web_search` executes through the existing V2 tool runtime path.

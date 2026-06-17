@@ -1,3 +1,7 @@
+## 2026-06-17 19:07 – Plan Web Search and keep WhisperKit storage app-managed
+- Added the Web Search implementation task covering the separate Tools UI section, Brave Search API and SearXNG settings, Keychain-backed secrets, runtime wiring, and focused tests.
+- Pointed WhisperKit model discovery and tokenizer loading at the app-managed installables location so provider metadata and local transcription do not fall back to `Documents/huggingface`.
+
 ## 2026-06-17 10:22 – Move chat markdown rendering to Textual
 - Replaced the legacy MarkdownUI chat renderer with Textual, removed the stale MarkdownUI package wiring, and updated Textual to the newer package version used by the app target.
 - Added a code-block language toolbar with the copy control hidden behind a local feature flag while waiting for Textual selection-overlay support to make embedded buttons clickable.
