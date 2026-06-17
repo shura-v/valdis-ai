@@ -44,6 +44,7 @@ struct ChatConversationView: View {
     @State private var autoScrollWhenHistorySyncFinished: Bool = true
     @State private var wasStreaming: Bool = false
     @State private var isPreparingLong: Bool = false
+    @State private var expandedUserMessageIds: Set<UUID> = []
     @State private var latestMetrics: ScrollMetrics = .init(
         isAtBottom: false,
         contentOffsetY: 0,
@@ -64,6 +65,9 @@ struct ChatConversationView: View {
             wasStreaming = isStreaming
             autoScrollWhenHistorySyncFinished = true
             resetScrollMetrics()
+        }
+        .onChange(of: conversationId) {
+            expandedUserMessageIds.removeAll()
         }
         .id(conversationId)
         .onScrollGeometryChange(for: ScrollMetrics.self) { geo in
@@ -122,7 +126,11 @@ struct ChatConversationView: View {
                     onToggleSpeech: { onSpeechToggle(message) },
                     onEdit: { onEdit(message) },
                     isEditEnabled: isEditEnabled,
-                    isLast: message.id == messages.last?.id
+                    isLast: message.id == messages.last?.id,
+                    isUserMessageExpanded: expandedUserMessageIds.contains(message.id),
+                    onToggleUserMessageExpansion: {
+                        toggleUserMessageExpansion(message.id)
+                    }
                 )
                 .frame(maxWidth: maxWidth)
                 .opacity(message.id == editingMessageId ? 0.3 : 1)
@@ -255,6 +263,14 @@ struct ChatConversationView: View {
             containerHeight: 0,
             scrollbarWidth: 0
         )
+    }
+
+    private func toggleUserMessageExpansion(_ messageId: UUID) {
+        if expandedUserMessageIds.contains(messageId) {
+            expandedUserMessageIds.remove(messageId)
+        } else {
+            expandedUserMessageIds.insert(messageId)
+        }
     }
 
     private func scrollToLastMessage(

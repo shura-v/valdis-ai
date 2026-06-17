@@ -1,4 +1,3 @@
-import MarkdownUI
 import SwiftUI
 
 struct ChatMessageRowView: View {
@@ -9,16 +8,16 @@ struct ChatMessageRowView: View {
     let onEdit: (() -> Void)?
     let isEditEnabled: Bool
     let isLast: Bool
+    let isUserMessageExpanded: Bool
+    let onToggleUserMessageExpansion: () -> Void
 
-    private let userMessageMaxHeight: CGFloat = 400
+    private let collapsedUserMessageCharacterLimit = 1024
+    private let collapsedUserMessageLineLimit = 20
+    private let userHeightToggleReservedHeight: CGFloat = 34
 
     @State private var isHovering = false
 
     @Environment(\.colorScheme) private var colorScheme
-
-    @State private var isUserHeightLimited = false
-    @State private var shouldShowUserHeightToggle = false
-    @State private var hasEvaluatedUserHeight = false
 
     var body: some View {
         let isAssistant = message.role == .assistant
@@ -41,9 +40,6 @@ struct ChatMessageRowView: View {
                 self.isHovering = isHovering
             }
         #endif
-        .onChange(of: message.text) { _, _ in
-            resetUserHeightStateForUserMessage()
-        }
     }
 
     private var showsToolbar: Bool {
@@ -96,7 +92,6 @@ struct ChatMessageRowView: View {
             if message.text.isEmpty == false {
                 MarkdownText(message.text)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .fixedSize(horizontal: false, vertical: true)
             }
         case .user:
             if attachmentPreviewItems.isEmpty == false {
@@ -126,90 +121,73 @@ struct ChatMessageRowView: View {
     private var userMessageText: some View {
         let maxWidth = AppStyles.mainContainerMaxWidth * 2 / 3
 
-        VStack {
-            MarkdownText(message.text)
-                .padding(.vertical, 10)
-                .padding(.horizontal, 16)
-                .background(heightCalculator)
-                .modifier(
-                    UserHeightLimitModifier(isLimited: isUserHeightLimited, maxHeight: userMessageMaxHeight)
-                )
-                .onPreferenceChange(UserMessageSizePreferenceKey.self) { size in
-                    guard !hasEvaluatedUserHeight else { return }
-                    guard size.width.isFinite, size.height.isFinite, size.width >= 80 else { return }
-                    hasEvaluatedUserHeight = true
-                    let exceedsLimit = size.height > userMessageMaxHeight
-                    isUserHeightLimited = exceedsLimit
-                    shouldShowUserHeightToggle = exceedsLimit
-                }
-                #if os(iOS)
-                    .contextMenu {
-                        Button {
-                            copyUserMessage()
-                        } label: {
-                            Label("Copy", systemImage: "doc.on.doc")
-                        }
-
-                        if isEditEnabled, let onEdit {
+        ZStack(alignment: .bottom) {
+            VStack(spacing: 0) {
+                userMessageMarkdown
+                    #if os(iOS)
+                        .contextMenu {
                             Button {
-                                onEdit()
+                                copyUserMessage()
                             } label: {
-                                Label("Edit", systemImage: "pencil")
+                                Label("Copy", systemImage: "doc.on.doc")
+                            }
+
+                            if isEditEnabled, let onEdit {
+                                Button {
+                                    onEdit()
+                                } label: {
+                                    Label("Edit", systemImage: "pencil")
+                                }
                             }
                         }
-                    }
-                #endif
-            if shouldShowUserHeightToggle {
+                    #endif
+
+                if shouldOfferUserHeightToggle {
+                    Spacer(minLength: userHeightToggleReservedHeight)
+                }
+            }
+            if shouldOfferUserHeightToggle {
                 userHeightToggleButton
-                    .frame(maxWidth: .infinity)
             }
         }
         .fixedSize(horizontal: false, vertical: true)
-        .background(Color.accentColor.opacity(colorScheme == .dark ? 0.3 : 0.125))
+        .background(userMessageBackgroundColor)
         .cornerRadius(16)
         .frame(maxWidth: maxWidth, alignment: .trailing)
     }
 
-    // MARK: - User Height Limit Modifier and Toggle Button
-    private struct UserMessageSizePreferenceKey: PreferenceKey {
-        static var defaultValue: CGSize { .zero }
-
-        static func reduce(value: inout CGSize, nextValue: () -> CGSize) {
-            let next = nextValue()
-            value.width = max(value.width, next.width)
-            value.height = max(value.height, next.height)
-        }
-    }
-    
-    private var heightCalculator: some View {
-        GeometryReader { proxy in
-            Color.clear
-                .preference(key: UserMessageSizePreferenceKey.self, value: proxy.size)
-        }
+    @ViewBuilder
+    private var userMessageMarkdown: some View {
+        MarkdownText(displayedUserMessageText)
+            .padding(.vertical, 10)
+            .padding(.horizontal, 16)
     }
 
-    private struct UserHeightLimitModifier: ViewModifier {
-        let isLimited: Bool
-        let maxHeight: CGFloat
+    private var shouldOfferUserHeightToggle: Bool {
+        message.text.count > collapsedUserMessageCharacterLimit
+            || message.text.split(separator: "\n", omittingEmptySubsequences: false).count > collapsedUserMessageLineLimit
+    }
 
-        func body(content: Content) -> some View {
-            if isLimited {
-                content
-                    .frame(maxHeight: maxHeight, alignment: .top)
-                    .clipped()
-            } else {
-                content
-            }
-        }
+    private var displayedUserMessageText: String {
+        guard shouldOfferUserHeightToggle else { return message.text }
+        guard isUserHeightLimited else { return message.text }
+
+        let characterLimitedText = String(message.text.prefix(collapsedUserMessageCharacterLimit))
+        let lines = characterLimitedText.split(separator: "\n", omittingEmptySubsequences: false)
+        let lineLimitedText = lines
+            .prefix(collapsedUserMessageLineLimit)
+            .joined(separator: "\n")
+        return "\(lineLimitedText)…"
     }
 
     private var userHeightToggleButton: some View {
-        Button(action: { isUserHeightLimited.toggle() }) {
+        Button(action: onToggleUserMessageExpansion) {
             HStack {
                 Spacer()
                 Image(systemName: isUserHeightLimited ? "arrow.down" : "arrow.up")
-                    .font(.system(size: 10, weight: .bold))
+                    .font(.system(size: 14, weight: .bold))
                     .foregroundStyle(.secondary)
+                    .padding(.vertical, 4)
                 Spacer()
             }
         }
@@ -217,11 +195,12 @@ struct ChatMessageRowView: View {
         .frame(maxWidth: .infinity)
     }
 
-    private func resetUserHeightStateForUserMessage() {
-        guard message.role == .user else { return }
-        hasEvaluatedUserHeight = false
-        isUserHeightLimited = false
-        shouldShowUserHeightToggle = false
+    private var isUserHeightLimited: Bool {
+        shouldOfferUserHeightToggle && !isUserMessageExpanded
+    }
+
+    private var userMessageBackgroundColor: Color {
+        Color.accentColor.opacity(colorScheme == .dark ? 0.3 : 0.125)
     }
 }
 
