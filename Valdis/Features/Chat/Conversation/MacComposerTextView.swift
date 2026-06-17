@@ -93,14 +93,7 @@ struct MacComposerTextView: NSViewRepresentable {
                 self.contentHeight = newHeight
             }
         }
-        if isEnabled == false {
-            textView.requestedFocus = false
-            if let window = textView.window, window.firstResponder === textView {
-                window.makeFirstResponder(nil)
-            }
-        } else {
-            textView.requestedFocus = focusBinding?.wrappedValue ?? false
-        }
+        textView.requestedFocus = focusBinding?.wrappedValue ?? false
         textView.applyRequestedFocusIfNeeded()
         textView.recalculateHeight()
     }
@@ -150,14 +143,6 @@ private final class ComposerNSTextView: NSTextView {
 
     override var acceptsFirstResponder: Bool { true }
 
-    override var isEditable: Bool {
-        didSet {
-            if isEditable == false, window?.firstResponder === self {
-                window?.makeFirstResponder(nil)
-            }
-        }
-    }
-
     override func layout() {
         super.layout()
         recalculateHeight()
@@ -175,6 +160,10 @@ private final class ComposerNSTextView: NSTextView {
     }
 
     override func doCommand(by selector: Selector) {
+        guard isEditable else {
+            super.doCommand(by: selector)
+            return
+        }
         switch selector {
         case #selector(insertNewline(_:)):
             let isShiftPressed = NSApp.currentEvent?.modifierFlags.contains(.shift) == true
@@ -195,6 +184,10 @@ private final class ComposerNSTextView: NSTextView {
     }
 
     override func paste(_ sender: Any?) {
+        guard isEditable else {
+            super.paste(sender)
+            return
+        }
         let providers = attachmentProvidersFromPasteboard()
         if providers.isEmpty == false,
            let onPasteAttachments {
