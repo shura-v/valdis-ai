@@ -5,10 +5,19 @@ import XCTestDynamicOverlay
 struct WebSearchRequest: Equatable, Sendable {
     let query: String
     let resultLimit: Int
+    let settingsOverride: WebSearchSettings?
+    let secretOverrides: [String: String]
 
-    init(query: String, resultLimit: Int = 5) {
+    init(
+        query: String,
+        resultLimit: Int = 5,
+        settingsOverride: WebSearchSettings? = nil,
+        secretOverrides: [String: String] = [:]
+    ) {
         self.query = query
         self.resultLimit = resultLimit
+        self.settingsOverride = settingsOverride
+        self.secretOverrides = secretOverrides
     }
 }
 
@@ -39,14 +48,7 @@ extension WebSearchClient {
     ) -> Self {
         Self(
             search: { request in
-                let providerKind = defaults.getString(.webSearchProviderKind)
-                    .flatMap(WebSearchProviderKind.init(rawValue:)) ?? .brave
-                let settings = WebSearchSettings(
-                    providerKind: providerKind,
-                    searxngBaseURL: defaults.getString(.webSearchSearXNGBaseURL) ?? "",
-                    searxngAuthMode: defaults.getString(.webSearchSearXNGAuthMode)
-                        .flatMap(SearXNGAuthMode.init(rawValue:)) ?? .none
-                )
+                let settings = request.settingsOverride ?? currentSettings(defaults: defaults)
 
                 do {
                     switch settings.providerKind {
@@ -54,6 +56,7 @@ extension WebSearchClient {
                         let token = try await requiredSecret(
                             WebSearchKeychainRef.apiKey(for: .brave),
                             provider: settings.providerKind,
+                            request: request,
                             secrets: secrets
                         )
                         return try await braveSearch(request, token: token, session: session)
@@ -66,6 +69,7 @@ extension WebSearchClient {
                             token = try await requiredSecret(
                                 WebSearchKeychainRef.searxngBearerToken,
                                 provider: settings.providerKind,
+                                request: request,
                                 secrets: secrets
                             )
                         }
@@ -181,14 +185,31 @@ private extension WebSearchClient {
         min(max(limit, 1), 10)
     }
 
+    static func currentSettings(defaults: DefaultsClient) -> WebSearchSettings {
+        let providerKind = defaults.getString(.webSearchProviderKind)
+            .flatMap(WebSearchProviderKind.init(rawValue:)) ?? .brave
+        return WebSearchSettings(
+            providerKind: providerKind,
+            searxngBaseURL: defaults.getString(.webSearchSearXNGBaseURL) ?? "",
+            searxngAuthMode: defaults.getString(.webSearchSearXNGAuthMode)
+                .flatMap(SearXNGAuthMode.init(rawValue:)) ?? .none
+        )
+    }
+
     static func requiredSecret(
         _ keychainRef: String,
         provider: WebSearchProviderKind,
+        request: WebSearchRequest,
         secrets: SecretsClient
     ) async throws -> String {
-        let secret = try await secrets.getSecret(keychainRef)?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let secret, secret.isEmpty == false else {
+        let secret: String?
+        if let override = request.secretOverrides[keychainRef] {
+            secret = override
+        } else {
+            secret = try await secrets.getSecret(keychainRef)
+        }
+        let trimmed = secret?.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let trimmed, trimmed.isEmpty == false else {
             throw AppError(
                 code: .provider(.apiKeyMissing),
                 details: AppErrorDetails([
@@ -197,7 +218,7 @@ private extension WebSearchClient {
                 ])
             )
         }
-        return secret
+        return trimmed
     }
 
     static func decodingAppError(_ error: Error, provider: WebSearchProviderKind) -> AppError {

@@ -1,3 +1,6 @@
+## 2026-06-17 23:17 – Add Web Search setup test action
+- Added a `Test` action to the Web Search setup UI that validates the current Brave Search API or SearXNG configuration, including unsaved secret fields and current form settings, and cancels stale in-flight tests when settings change.
+
 ## 2026-06-17 22:47 – Add Web Search client
 - Added the normalized Web Search client for Brave Search API and SearXNG with Keychain-backed secret resolution, AppError failure mapping, and focused request/auth tests.
 

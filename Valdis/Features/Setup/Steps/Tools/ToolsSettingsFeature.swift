@@ -20,6 +20,29 @@ struct ToolsSettingsFeature {
         var hasStoredBraveAPIKey = false
         var hasStoredSearXNGBearerToken = false
         var webSearchSecretError: AppError?
+        var webSearchTestStatus: WebSearchTestStatus = .idle
+
+        var canTestWebSearch: Bool {
+            switch webSearchProviderKind {
+            case .brave:
+                return hasStoredBraveAPIKey || webSearchBraveAPIKey
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                    .isEmpty == false
+            case .searxng:
+                let hasBaseURL = webSearchSearXNGBaseURL
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                    .isEmpty == false
+                guard hasBaseURL else { return false }
+                switch webSearchSearXNGAuthMode {
+                case .none:
+                    return true
+                case .bearer:
+                    return hasStoredSearXNGBearerToken || webSearchSearXNGBearerToken
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                        .isEmpty == false
+                }
+            }
+        }
 
         var locationPermissionWarning: String? {
             guard enabledLocalToolIDs.contains(ClientToolRegistry.nearbyPlaces.id) else { return nil }
@@ -68,6 +91,8 @@ struct ToolsSettingsFeature {
         case saveWebSearchSearXNGBearerToken
         case clearWebSearchSearXNGBearerToken
         case webSearchSecretOperationResponse(WebSearchSecretOperation, Result<Bool, AppError>)
+        case testWebSearch
+        case webSearchTestResponse(Result<Int, AppError>)
         case reloadMCPConfig
         case reloadMCPConfigResponse(Result<MCPConfigFileSnapshot, AppError>)
         case editMCPConfig
@@ -86,9 +111,12 @@ struct ToolsSettingsFeature {
     private var locationAuthorization
     @Dependency(\.mcpConfigFileClient)
     private var mcpConfigFileClient
+    @Dependency(\.webSearchClient)
+    private var webSearchClient
 
     private enum CancelID: Hashable {
         case locationAuthorizationObservation
+        case webSearchTest
     }
 
     var body: some ReducerOf<Self> {
@@ -186,71 +214,103 @@ struct ToolsSettingsFeature {
                 state.hasStoredBraveAPIKey = payload.hasStoredBraveAPIKey
                 state.hasStoredSearXNGBearerToken = payload.hasStoredSearXNGBearerToken
                 state.webSearchSecretError = nil
+                state.webSearchTestStatus = .idle
                 return .none
 
             case let .setWebSearchProviderKind(kind):
                 guard state.webSearchProviderKind != kind else { return .none }
                 state.webSearchProviderKind = kind
-                return .run { [defaults] _ in
-                    defaults.setString(kind.rawValue, .webSearchProviderKind)
-                }
+                state.webSearchTestStatus = .idle
+                return .merge(
+                    .cancel(id: CancelID.webSearchTest),
+                    .run { [defaults] _ in
+                        defaults.setString(kind.rawValue, .webSearchProviderKind)
+                    }
+                )
 
             case let .setWebSearchSearXNGBaseURL(value):
                 state.webSearchSearXNGBaseURL = value
+                state.webSearchTestStatus = .idle
                 let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-                return .run { [defaults] _ in
-                    defaults.setString(trimmed.isEmpty ? nil : trimmed, .webSearchSearXNGBaseURL)
-                }
+                return .merge(
+                    .cancel(id: CancelID.webSearchTest),
+                    .run { [defaults] _ in
+                        defaults.setString(trimmed.isEmpty ? nil : trimmed, .webSearchSearXNGBaseURL)
+                    }
+                )
 
             case let .setWebSearchSearXNGAuthMode(mode):
                 guard state.webSearchSearXNGAuthMode != mode else { return .none }
                 state.webSearchSearXNGAuthMode = mode
-                return .run { [defaults] _ in
-                    defaults.setString(mode.rawValue, .webSearchSearXNGAuthMode)
-                }
+                state.webSearchTestStatus = .idle
+                return .merge(
+                    .cancel(id: CancelID.webSearchTest),
+                    .run { [defaults] _ in
+                        defaults.setString(mode.rawValue, .webSearchSearXNGAuthMode)
+                    }
+                )
 
             case let .setWebSearchBraveAPIKey(value):
                 state.webSearchBraveAPIKey = value
                 state.webSearchSecretError = nil
-                return .none
+                state.webSearchTestStatus = .idle
+                return .cancel(id: CancelID.webSearchTest)
 
             case .saveWebSearchBraveAPIKey:
                 let secret = state.webSearchBraveAPIKey.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard secret.isEmpty == false else { return .none }
-                return saveWebSearchSecret(
-                    secret,
-                    ref: WebSearchKeychainRef.apiKey(for: .brave),
-                    operation: .saveBraveAPIKey
+                state.webSearchTestStatus = .idle
+                return .merge(
+                    .cancel(id: CancelID.webSearchTest),
+                    saveWebSearchSecret(
+                        secret,
+                        ref: WebSearchKeychainRef.apiKey(for: .brave),
+                        operation: .saveBraveAPIKey
+                    )
                 )
 
             case .clearWebSearchBraveAPIKey:
-                return clearWebSearchSecret(
-                    ref: WebSearchKeychainRef.apiKey(for: .brave),
-                    operation: .clearBraveAPIKey
+                state.webSearchTestStatus = .idle
+                return .merge(
+                    .cancel(id: CancelID.webSearchTest),
+                    clearWebSearchSecret(
+                        ref: WebSearchKeychainRef.apiKey(for: .brave),
+                        operation: .clearBraveAPIKey
+                    )
                 )
 
             case let .setWebSearchSearXNGBearerToken(value):
                 state.webSearchSearXNGBearerToken = value
                 state.webSearchSecretError = nil
-                return .none
+                state.webSearchTestStatus = .idle
+                return .cancel(id: CancelID.webSearchTest)
 
             case .saveWebSearchSearXNGBearerToken:
                 let secret = state.webSearchSearXNGBearerToken.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard secret.isEmpty == false else { return .none }
-                return saveWebSearchSecret(
-                    secret,
-                    ref: WebSearchKeychainRef.searxngBearerToken,
-                    operation: .saveSearXNGBearerToken
+                state.webSearchTestStatus = .idle
+                return .merge(
+                    .cancel(id: CancelID.webSearchTest),
+                    saveWebSearchSecret(
+                        secret,
+                        ref: WebSearchKeychainRef.searxngBearerToken,
+                        operation: .saveSearXNGBearerToken
+                    )
                 )
 
             case .clearWebSearchSearXNGBearerToken:
-                return clearWebSearchSecret(
-                    ref: WebSearchKeychainRef.searxngBearerToken,
-                    operation: .clearSearXNGBearerToken
+                state.webSearchTestStatus = .idle
+                return .merge(
+                    .cancel(id: CancelID.webSearchTest),
+                    clearWebSearchSecret(
+                        ref: WebSearchKeychainRef.searxngBearerToken,
+                        operation: .clearSearXNGBearerToken
+                    )
                 )
 
             case let .webSearchSecretOperationResponse(operation, .success(hasSecret)):
                 state.webSearchSecretError = nil
+                state.webSearchTestStatus = .idle
                 switch operation {
                 case .saveBraveAPIKey, .clearBraveAPIKey:
                     state.hasStoredBraveAPIKey = hasSecret
@@ -259,10 +319,38 @@ struct ToolsSettingsFeature {
                     state.hasStoredSearXNGBearerToken = hasSecret
                     state.webSearchSearXNGBearerToken = ""
                 }
-                return .none
+                return .cancel(id: CancelID.webSearchTest)
 
             case let .webSearchSecretOperationResponse(_, .failure(error)):
                 state.webSearchSecretError = error
+                return .none
+
+            case .testWebSearch:
+                guard state.canTestWebSearch else { return .none }
+                let request = WebSearchRequest(
+                    query: "Valdis",
+                    resultLimit: 1,
+                    settingsOverride: state.webSearchTestSettings,
+                    secretOverrides: state.webSearchTestSecretOverrides
+                )
+                state.webSearchSecretError = nil
+                state.webSearchTestStatus = .running
+                return .run { [webSearchClient] send in
+                    do {
+                        let results = try await webSearchClient.search(request)
+                        await send(.webSearchTestResponse(.success(results.count)))
+                    } catch {
+                        await send(.webSearchTestResponse(.failure(AppError.from(error))))
+                    }
+                }
+                .cancellable(id: CancelID.webSearchTest, cancelInFlight: true)
+
+            case let .webSearchTestResponse(.success(resultCount)):
+                state.webSearchTestStatus = .success(resultCount: resultCount)
+                return .none
+
+            case let .webSearchTestResponse(.failure(error)):
+                state.webSearchTestStatus = .failure(error)
                 return .none
 
             case .reloadMCPConfig:
@@ -306,6 +394,13 @@ struct ToolsSettingsFeature {
 }
 
 extension ToolsSettingsFeature {
+    enum WebSearchTestStatus: Equatable, Sendable {
+        case idle
+        case running
+        case success(resultCount: Int)
+        case failure(AppError)
+    }
+
     struct WebSearchSettingsPayload: Equatable, Sendable {
         var providerKind: WebSearchProviderKind
         var searxngBaseURL: String
@@ -347,6 +442,30 @@ extension ToolsSettingsFeature {
             } catch {
                 await send(.webSearchSecretOperationResponse(operation, .failure(AppError.from(error))))
             }
+        }
+    }
+}
+
+private extension ToolsSettingsFeature.State {
+    var webSearchTestSettings: WebSearchSettings {
+        WebSearchSettings(
+            providerKind: webSearchProviderKind,
+            searxngBaseURL: webSearchSearXNGBaseURL.trimmingCharacters(in: .whitespacesAndNewlines),
+            searxngAuthMode: webSearchSearXNGAuthMode
+        )
+    }
+
+    var webSearchTestSecretOverrides: [String: String] {
+        switch webSearchProviderKind {
+        case .brave:
+            let secret = webSearchBraveAPIKey.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard secret.isEmpty == false else { return [:] }
+            return [WebSearchKeychainRef.apiKey(for: .brave): secret]
+        case .searxng:
+            guard webSearchSearXNGAuthMode == .bearer else { return [:] }
+            let token = webSearchSearXNGBearerToken.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard token.isEmpty == false else { return [:] }
+            return [WebSearchKeychainRef.searxngBearerToken: token]
         }
     }
 }
