@@ -11,6 +11,8 @@ final class ToolsSettingsFeatureTests: XCTestCase {
             ToolsSettingsFeature()
         } withDependencies: {
             $0.appSettingsClient = .testValue
+            $0.defaults = .testValue
+            $0.secretsClient = SecretsClient(hasSecret: { _ in false })
             $0.locationAuthorization = LocationAuthorizationClient(
                 current: { .denied },
                 observe: {
@@ -26,6 +28,18 @@ final class ToolsSettingsFeatureTests: XCTestCase {
         }
 
         await store.send(.task)
+        await store.receive(.loadWebSearchSettings)
+        await store.receive(
+            .webSearchSettingsLoaded(
+                .init(
+                    providerKind: .brave,
+                    searxngBaseURL: "",
+                    searxngAuthMode: .none,
+                    hasStoredBraveAPIKey: false,
+                    hasStoredSearXNGBearerToken: false
+                )
+            )
+        )
         await store.receive(.reloadMCPConfig)
         await store.receive(.reloadMCPConfigResponse(.success(.init(fileURL: URL(fileURLWithPath: "/tmp/mcp.json"))))) {
             $0.mcpConfigFileURL = URL(fileURLWithPath: "/tmp/mcp.json")

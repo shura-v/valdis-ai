@@ -125,19 +125,19 @@ search:
 
 ### Phase 1 — Settings and UI
 
-- [ ] Добавить `WebSearchProviderKind`.
-- [ ] Добавить `WebSearchSettings` and defaults key.
-- [ ] Добавить `WebSearchKeychainRef` with computed refs.
-- [ ] Расширить secrets dependency для set/delete/hasSecret, чтобы feature не дергала `SecretRepo.shared` напрямую.
-- [ ] Расширить `ToolsSettingsFeature` state/actions:
+- [x] Добавить `WebSearchProviderKind`.
+- [x] Добавить `WebSearchSettings` and defaults key.
+- [x] Добавить `WebSearchKeychainRef` with computed refs.
+- [x] Расширить secrets dependency для set/delete/hasSecret, чтобы feature не дергала `SecretRepo.shared` напрямую.
+- [x] Расширить `ToolsSettingsFeature` state/actions:
   - selected provider;
   - SearXNG Base URL;
   - SearXNG auth mode;
   - transient API key field state;
   - `hasStoredSecret` flags;
   - save/clear secret actions.
-- [ ] Добавить отдельную `Web Search` секцию в `ToolsSetupView`.
-- [ ] Не менять смысл `Use server tools`.
+- [x] Добавить отдельную `Web Search` секцию в `ToolsSetupView`.
+- [x] Не менять смысл `Use server tools`.
 
 ### Phase 2 — Search client
 
