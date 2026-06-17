@@ -222,12 +222,12 @@ struct ToolsSetupView: View {
         case .idle:
             EmptyView()
         case .running:
-            Label("Testing web search connection…", systemImage: "clock")
+            Label("Checking if llama has internet…", systemImage: "clock")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         case let .success(resultCount):
             Label(
-                resultCount == 0 ? "Connection works. No results returned." : "Connection works.",
+                resultCount == 0 ? "Llama has internet. No results returned." : "Llama has internet.",
                 systemImage: "checkmark.circle.fill"
             )
             .font(.footnote)
