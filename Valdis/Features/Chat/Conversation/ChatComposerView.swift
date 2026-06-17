@@ -72,6 +72,10 @@ struct ChatComposerView: View {
         onSend()
     }
 
+    private func sendFromKeyboard() {
+        onSend()
+    }
+
     private func escapeTapped() -> Bool {
         guard isStopInferenceEnabled else { return false }
         onStopInference()
@@ -99,7 +103,7 @@ struct ChatComposerView: View {
                 MultilineTextInput(
                     text: $text,
                     focusBinding: $isFocused,
-                    onSend: sendTapped,
+                    onSend: sendFromKeyboard,
                     onEscape: escapeTapped,
                     onPasteAttachments: onPasteAttachments
                 )

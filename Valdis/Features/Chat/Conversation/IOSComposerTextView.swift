@@ -97,6 +97,9 @@ final class ComposerUITextView: UITextView {
     private var lastReportedHeight: CGFloat = 0
 
     override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        guard isEditable else {
+            return super.canPerformAction(action, withSender: sender)
+        }
         if action == #selector(paste(_:)),
            onPasteAttachments != nil,
            attachmentProvidersFromPasteboard().isEmpty == false {
@@ -106,6 +109,10 @@ final class ComposerUITextView: UITextView {
     }
 
     override func paste(_ sender: Any?) {
+        guard isEditable else {
+            super.paste(sender)
+            return
+        }
         let providers = attachmentProvidersFromPasteboard()
         if providers.isEmpty == false,
            let onPasteAttachments {

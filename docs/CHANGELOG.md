@@ -1,3 +1,6 @@
+## 2026-06-17 22:24 – Preserve macOS composer focus after Enter
+- Kept the macOS chat composer focused after sending with Enter while preserving disabled-state guards for Return and paste handling, and kept iOS dismiss behavior when the composer becomes disabled.
+
 ## 2026-06-17 20:37 – Add Web Search settings UI
 - Added the first Web Search settings increment in Tools with Brave Search API and SearXNG provider controls, Keychain-backed secret save/clear flows, SearXNG Bearer auth settings, and focused Tools settings test coverage.
 
