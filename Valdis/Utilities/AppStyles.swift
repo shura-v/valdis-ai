@@ -89,11 +89,7 @@ enum AppFonts {
 #else
     static let conversation = 16.0
 #endif
-#if os(iOS)
-    static let code = 16.0
-#else
-    static let code = 15.0
-#endif
+    static let code = 14.0
 }
 
 // MARK: - View helpers
