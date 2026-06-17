@@ -1,3 +1,6 @@
+## 2026-06-17 22:47 – Add Web Search client
+- Added the normalized Web Search client for Brave Search API and SearXNG with Keychain-backed secret resolution, AppError failure mapping, and focused request/auth tests.
+
 ## 2026-06-17 22:24 – Preserve macOS composer focus after Enter
 - Kept the macOS chat composer focused after sending with Enter while preserving disabled-state guards for Return and paste handling, and kept iOS dismiss behavior when the composer becomes disabled.
 
