@@ -121,6 +121,86 @@ search:
   - `web_search` is enabled;
   - selected provider is configured enough to execute.
 
+### Tool advertising contract
+
+- Advertise `web_search` through the existing `ToolDefinitionDTO` snapshot path and `client.tools.updated`; do not add a new transport/event contract.
+- Do not store `web_search` in `enabledLocalTools`: that setting remains only for device-local tools (`current_date_time`, `nearby_places`).
+- Add a separate persisted user intent for Web Search, e.g. `webSearchEnabled`.
+- `Use tools` remains the global gate for all tools.
+- The advertised `web_search` definition should use:
+  - `id: "web_search"` for persistence;
+  - `name: "web_search"` for runtime merge/execution;
+  - `enabled: useTools && webSearchEnabled && selected provider is configured enough`;
+  - `is_device_only: false`.
+- `ClientToolCatalogClient.snapshot` / `ClientToolDefinitionCatalog.snapshot` should assemble both local tools and Web Search without changing the transport-level DTO.
+- Availability ownership stays inside `WebSearchTool` or a thin availability context/adapter:
+  - Brave is available only when the stored Brave API key exists;
+  - SearXNG is available when Base URL is non-empty;
+  - SearXNG Bearer auth additionally requires the stored bearer token;
+  - no fallback between providers.
+
+### LLM-facing tool contract
+
+Native tool/function definition should expose:
+
+- `name`: `web_search`;
+- `description`: short usage description, e.g. `Searches the web for current or external information and returns normalized search results.`;
+- `input_schema`:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "query": {
+      "type": "string",
+      "description": "Search query to run on the configured web search provider."
+    },
+    "result_limit": {
+      "type": "number",
+      "description": "Optional maximum number of results to return. Defaults to 5."
+    }
+  },
+  "required": ["query"],
+  "additionalProperties": false
+}
+```
+
+`system_instruction` should explain when and how to use the tool. Draft:
+
+```text
+Use web_search when the user asks for current facts, external web information, recent events, prices, schedules, product availability, or source-backed lookup. Do not use it for stable knowledge, local app state, private user data, or ordinary conversation. Write search queries in the language most likely to find authoritative results. After using web_search, answer from the returned results and do not invent details not present in them.
+```
+
+Tool result output should have a stable JSON shape:
+
+```json
+{
+  "status": "ok | no_results | error",
+  "query": "string",
+  "results": [
+    {
+      "title": "string",
+      "url": "string",
+      "snippet": "string",
+      "source": "string",
+      "date": "string"
+    }
+  ],
+  "error": {
+    "code": "string",
+    "message": "string"
+  }
+}
+```
+
+Rules:
+
+- `results` is present for `ok` and `no_results`; for `no_results` it is an empty array.
+- `error` is present only for `error`.
+- Optional provider fields (`source`, `date`) should be omitted when unavailable rather than filled with placeholder values.
+- Recoverable tool failures return `status: "error"` plus the `AppError` stable code and user-facing message.
+- Fatal failures still use the runtime `.failure(AppError)` path.
+
 ## Implementation plan
 
 ### Phase 1 — Settings and UI
@@ -164,8 +244,12 @@ search:
 ### Phase 3 — Tool runtime
 
 - [ ] Добавить `WebSearchTool`.
+- [ ] Добавить отдельный persisted intent для Web Search (`webSearchEnabled` or equivalent), не используя `enabledLocalTools`.
 - [ ] Подключить tool в `ClientToolRegistry`.
+- [ ] Advertise `web_search` через existing `ToolDefinitionDTO` snapshot / `client.tools.updated` path.
 - [ ] Добавить availability check based on selected provider configuration.
+- [ ] Добавить LLM-facing description, input schema, and system instruction.
+- [ ] Зафиксировать stable tool output JSON contract (`ok` / `no_results` / `error`).
 - [ ] Подключить live execution через `WebSearchClient`.
 - [ ] Preserve existing skip/cancel semantics through the normal tool runtime path.
 
@@ -179,6 +263,8 @@ search:
 - [x] `WebSearchClient`: missing Brave key maps to `AppError.provider(.apiKeyMissing)`.
 - [x] `WebSearchClient`: missing SearXNG selected-auth secret maps to `AppError.provider(.apiKeyMissing)`.
 - [ ] `WebSearchTool`: catalog/schema wiring.
+- [ ] `WebSearchTool`: advertised only when `Use tools`, Web Search intent, and provider configuration allow it.
+- [ ] `WebSearchTool`: output contract maps results, empty results, and recoverable errors.
 - [ ] `WebSearchTool`: live dispatch through `ToolExecutorClient`.
 - [ ] End-to-end tool-loop test: provider emits `web_search`, runtime executes, appends result, response completes.
 
