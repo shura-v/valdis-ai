@@ -141,16 +141,16 @@ search:
 
 ### Phase 2 — Search client
 
-- [ ] Добавить request/result models for normalized web search.
-- [ ] Реализовать Brave client:
+- [x] Добавить request/result models for normalized web search.
+- [x] Реализовать Brave client:
   - fixed endpoint;
   - `X-Subscription-Token`;
   - response mapping into normalized results.
-- [ ] Реализовать SearXNG client:
+- [x] Реализовать SearXNG client:
   - configured Base URL;
   - optional Bearer auth;
   - response mapping into normalized results.
-- [ ] Map all failures to `AppError`.
+- [x] Map all failures to `AppError`.
 
 ### Phase 2.5 — Settings test action
 
@@ -173,11 +173,11 @@ search:
 
 - [ ] `ToolsSettingsFeature`: provider/base URL persistence.
 - [ ] `ToolsSettingsFeature`: set/delete/hasSecret flows.
-- [ ] `WebSearchClient`: Brave request uses fixed endpoint and `X-Subscription-Token`.
-- [ ] `WebSearchClient`: SearXNG request uses configured Base URL.
-- [ ] `WebSearchClient`: SearXNG Bearer header appears only when key exists.
-- [ ] `WebSearchClient`: missing Brave key maps to `AppError.provider(.apiKeyMissing)`.
-- [ ] `WebSearchClient`: missing SearXNG selected-auth secret maps to `AppError.provider(.apiKeyMissing)`.
+- [x] `WebSearchClient`: Brave request uses fixed endpoint and `X-Subscription-Token`.
+- [x] `WebSearchClient`: SearXNG request uses configured Base URL.
+- [x] `WebSearchClient`: SearXNG Bearer header appears only when key exists.
+- [x] `WebSearchClient`: missing Brave key maps to `AppError.provider(.apiKeyMissing)`.
+- [x] `WebSearchClient`: missing SearXNG selected-auth secret maps to `AppError.provider(.apiKeyMissing)`.
 - [ ] `WebSearchTool`: catalog/schema wiring.
 - [ ] `WebSearchTool`: live dispatch through `ToolExecutorClient`.
 - [ ] End-to-end tool-loop test: provider emits `web_search`, runtime executes, appends result, response completes.
