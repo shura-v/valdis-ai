@@ -117,6 +117,8 @@ struct ToolsSetupView: View {
                     .font(.footnote)
                     .foregroundStyle(.red)
             }
+
+            webSearchTestStatus
         } header: {
             HStack(spacing: 6) {
                 Text("Web Search")
@@ -170,6 +172,8 @@ struct ToolsSetupView: View {
                 saveAction: .saveWebSearchSearXNGBearerToken,
                 clearAction: .clearWebSearchSearXNGBearerToken
             )
+        } else {
+            webSearchTestControls
         }
     }
 
@@ -192,11 +196,46 @@ struct ToolsSetupView: View {
             .buttonStyle(.bordered)
             .disabled(hasStoredSecret == false && hasDraftSecret == false)
 
+            webSearchTestControls
+
             if hasStoredSecret {
                 Label("Stored in Keychain", systemImage: "checkmark.circle.fill")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
+        }
+    }
+
+    private var webSearchTestControls: some View {
+        Button {
+            store.send(.testWebSearch)
+        } label: {
+            Label("Test", systemImage: "network")
+        }
+        .buttonStyle(.bordered)
+        .disabled(store.canTestWebSearch == false || store.webSearchTestStatus == .running)
+    }
+
+    @ViewBuilder
+    private var webSearchTestStatus: some View {
+        switch store.webSearchTestStatus {
+        case .idle:
+            EmptyView()
+        case .running:
+            Label("Checking if llama has internet…", systemImage: "clock")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        case let .success(resultCount):
+            Label(
+                resultCount == 0 ? "Llama has internet. No results returned." : "Llama has internet.",
+                systemImage: "checkmark.circle.fill"
+            )
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+        case let .failure(appError):
+            Label(appError.userFacingMessage, systemImage: "exclamationmark.triangle.fill")
+                .font(.footnote)
+                .foregroundStyle(.red)
         }
     }
 
