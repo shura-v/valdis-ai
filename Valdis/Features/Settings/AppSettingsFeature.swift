@@ -364,6 +364,9 @@ extension AppSettingsFeature {
         defaults.remove(.useTools)
         defaults.remove(.enabledLocalTools)
         defaults.remove(.useServerTools)
+        defaults.remove(.webSearchProviderKind)
+        defaults.remove(.webSearchSearXNGBaseURL)
+        defaults.remove(.webSearchSearXNGAuthMode)
     }
 
     static func defaultLanguageCode() -> String {

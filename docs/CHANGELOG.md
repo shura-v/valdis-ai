@@ -1,3 +1,6 @@
+## 2026-06-17 20:37 – Add Web Search settings UI
+- Added the first Web Search settings increment in Tools with Brave Search API and SearXNG provider controls, Keychain-backed secret save/clear flows, SearXNG Bearer auth settings, and focused Tools settings test coverage.
+
 ## 2026-06-17 19:50 – Clarify SearXNG Bearer setup for Web Search
 - Updated the Web Search task to use SearXNG `None`/`Bearer token` auth modes, document the Caddy split between Basic-protected HTML search and Bearer-protected JSON requests, and require `search.formats` to include `json`.
 

@@ -29,6 +29,7 @@ struct ToolsSetupView: View {
                 useToolsSection
                 if store.useTools {
                     localToolsSection
+                    webSearchSection
                     #if os(macOS)
 //                    mcpServersSection
                     #endif
@@ -91,6 +92,110 @@ struct ToolsSetupView: View {
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private var webSearchSection: some View {
+        Section {
+            Picker("Provider", selection: webSearchProviderBinding) {
+                ForEach(WebSearchProviderKind.allCases) { provider in
+                    Text(provider.displayName).tag(provider)
+                }
+            }
+            .pickerStyle(.segmented)
+
+            switch store.webSearchProviderKind {
+            case .brave:
+                braveSearchSettings
+            case .searxng:
+                searxngSettings
+            }
+
+            if let appError = store.webSearchSecretError {
+                Label(appError.userFacingMessage, systemImage: "exclamationmark.triangle.fill")
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+            }
+        } header: {
+            HStack(spacing: 6) {
+                Text("Web Search")
+                HelpButton(accessibilityLabel: "Web Search help", sheetHeight: 180) {
+                    Text("Configure Brave Search API or a SearXNG endpoint for web search tools.")
+                    Link("Web Search setup", destination: URL(string: "https://valdis.app/web-search")!)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var braveSearchSettings: some View {
+        SecureField("API key", text: webSearchBraveAPIKeyBinding)
+            .textContentType(.password)
+
+        secretControls(
+            hasStoredSecret: store.hasStoredBraveAPIKey,
+            hasDraftSecret: store.webSearchBraveAPIKey.trimmingCharacters(in: .whitespacesAndNewlines)
+                .isEmpty == false,
+            saveAction: .saveWebSearchBraveAPIKey,
+            clearAction: .clearWebSearchBraveAPIKey
+        )
+    }
+
+    @ViewBuilder
+    private var searxngSettings: some View {
+        TextField("Base URL", text: webSearchSearXNGBaseURLBinding)
+            #if os(iOS)
+            .keyboardType(.URL)
+            .textInputAutocapitalization(.never)
+            #endif
+            .textContentType(.URL)
+
+        Picker("Auth", selection: webSearchSearXNGAuthModeBinding) {
+            ForEach(SearXNGAuthMode.allCases) { mode in
+                Text(mode.displayName).tag(mode)
+            }
+        }
+        .pickerStyle(.segmented)
+
+        if store.webSearchSearXNGAuthMode == .bearer {
+            SecureField("Bearer token", text: webSearchSearXNGBearerTokenBinding)
+                .textContentType(.password)
+
+            secretControls(
+                hasStoredSecret: store.hasStoredSearXNGBearerToken,
+                hasDraftSecret: store.webSearchSearXNGBearerToken
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                    .isEmpty == false,
+                saveAction: .saveWebSearchSearXNGBearerToken,
+                clearAction: .clearWebSearchSearXNGBearerToken
+            )
+        }
+    }
+
+    private func secretControls(
+        hasStoredSecret: Bool,
+        hasDraftSecret: Bool,
+        saveAction: ToolsSettingsFeature.Action,
+        clearAction: ToolsSettingsFeature.Action
+    ) -> some View {
+        HStack(spacing: 10) {
+            Button("Save") {
+                store.send(saveAction)
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(hasDraftSecret == false)
+
+            Button("Clear") {
+                store.send(clearAction)
+            }
+            .buttonStyle(.bordered)
+            .disabled(hasStoredSecret == false && hasDraftSecret == false)
+
+            if hasStoredSecret {
+                Label("Stored in Keychain", systemImage: "checkmark.circle.fill")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
             }
         }
     }
@@ -201,6 +306,41 @@ struct ToolsSetupView: View {
         Binding(
             get: { store.useTools },
             set: { store.send(.setUseTools($0)) }
+        )
+    }
+
+    private var webSearchProviderBinding: Binding<WebSearchProviderKind> {
+        Binding(
+            get: { store.webSearchProviderKind },
+            set: { store.send(.setWebSearchProviderKind($0)) }
+        )
+    }
+
+    private var webSearchSearXNGBaseURLBinding: Binding<String> {
+        Binding(
+            get: { store.webSearchSearXNGBaseURL },
+            set: { store.send(.setWebSearchSearXNGBaseURL($0)) }
+        )
+    }
+
+    private var webSearchSearXNGAuthModeBinding: Binding<SearXNGAuthMode> {
+        Binding(
+            get: { store.webSearchSearXNGAuthMode },
+            set: { store.send(.setWebSearchSearXNGAuthMode($0)) }
+        )
+    }
+
+    private var webSearchBraveAPIKeyBinding: Binding<String> {
+        Binding(
+            get: { store.webSearchBraveAPIKey },
+            set: { store.send(.setWebSearchBraveAPIKey($0)) }
+        )
+    }
+
+    private var webSearchSearXNGBearerTokenBinding: Binding<String> {
+        Binding(
+            get: { store.webSearchSearXNGBearerToken },
+            set: { store.send(.setWebSearchSearXNGBearerToken($0)) }
         )
     }
 
