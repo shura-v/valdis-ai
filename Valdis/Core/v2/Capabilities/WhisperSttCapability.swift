@@ -584,7 +584,11 @@ extension WhisperSttCapability.ModelService {
     static var live: Self {
         Self(
             loadSupport: {
-                let modelSupport = await WhisperKit.recommendedRemoteModels()
+                let base = AppStoragePaths.installablesRootURL(
+                    capability: .stt,
+                    providerKind: .whisper
+                )
+                let modelSupport = await WhisperKit.recommendedRemoteModels(downloadBase: base)
                 let supported = modelSupport.supported
                 let defaultModel: String
                 if supported.contains(modelSupport.default) {
