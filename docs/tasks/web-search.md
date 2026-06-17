@@ -152,6 +152,15 @@ search:
   - response mapping into normalized results.
 - [ ] Map all failures to `AppError`.
 
+### Phase 2.5 — Settings test action
+
+- [ ] Добавить кнопку `Test` в `Web Search` setup UI справа от `Clear`.
+- [ ] Enable `Test` only when the selected provider has the minimum required fields:
+  - Brave Search API: stored or draft API key;
+  - SearXNG: non-empty Base URL.
+- [ ] Test action should call the selected provider through `WebSearchClient` with a small fixed query and show success/failure in the setup section.
+- [ ] For SearXNG with `Bearer token` auth, require stored or draft token before enabling the test action.
+
 ### Phase 3 — Tool runtime
 
 - [ ] Добавить `WebSearchTool`.
