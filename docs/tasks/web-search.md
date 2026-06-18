@@ -250,14 +250,14 @@ Rules:
 
 ### Phase 4 — Catalog, availability, and advertising
 
-- [ ] Подключить `web_search` в shared/client tool catalog without changing transport DTOs.
-- [ ] Advertise `web_search` через existing `ToolDefinitionDTO` snapshot / `client.tools.updated` path.
-- [ ] Добавить availability check based on selected provider configuration:
+- [x] Подключить `web_search` в shared/client tool catalog without changing transport DTOs.
+- [x] Advertise `web_search` через existing `ToolDefinitionDTO` snapshot / `client.tools.updated` path.
+- [x] Добавить availability check based on selected provider configuration:
   - Brave requires stored API key;
   - SearXNG requires non-empty Base URL;
   - SearXNG Bearer auth additionally requires stored bearer token.
-- [ ] Ensure advertised `enabled` is `useTools && webSearchEnabled && selected provider is configured enough`.
-- [ ] Ensure Web Search does not participate in `enabledLocalTools` and is not shown as a device-local tool.
+- [x] Ensure advertised `enabled` is `useTools && webSearchEnabled && selected provider is configured enough`.
+- [x] Ensure Web Search does not participate in `enabledLocalTools` and is not shown as a device-local tool.
 
 ### Phase 5 — Live execution and runtime semantics
 
@@ -282,8 +282,8 @@ Rules:
 - [x] `WebSearchClient`: missing Brave key maps to `AppError.provider(.apiKeyMissing)`.
 - [x] `WebSearchClient`: missing SearXNG selected-auth secret maps to `AppError.provider(.apiKeyMissing)`.
 - [ ] Phase 3: `WebSearchTool` definition/schema/system instruction wiring.
-- [ ] Phase 4: `WebSearchTool` advertised only when `Use tools`, Web Search intent, and provider configuration allow it.
-- [ ] Phase 4: Web Search remains separate from `enabledLocalTools` / device-local tools.
+- [x] Phase 4: `WebSearchTool` advertised only when `Use tools`, Web Search intent, and provider configuration allow it.
+- [x] Phase 4: Web Search remains separate from `enabledLocalTools` / device-local tools.
 - [ ] Phase 5: output contract maps results, empty results, and recoverable errors.
 - [ ] Phase 5: live dispatch through `ToolExecutorClient`.
 - [ ] End-to-end tool-loop test: provider emits `web_search`, runtime executes, appends result, response completes.
