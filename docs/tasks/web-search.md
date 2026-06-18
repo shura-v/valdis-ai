@@ -261,11 +261,11 @@ Rules:
 
 ### Phase 5 — Live execution and runtime semantics
 
-- [ ] Подключить live execution через `WebSearchClient`.
-- [ ] Map successful results and empty result sets to stable tool JSON (`ok` / `no_results`).
-- [ ] Map recoverable tool failures to `status: "error"` with stable `AppError` code and user-facing message.
-- [ ] Keep fatal runtime failures on the existing `.failure(AppError)` path.
-- [ ] Preserve existing skip/cancel semantics through the normal tool runtime path.
+- [x] Подключить live execution через `WebSearchClient`.
+- [x] Map successful results and empty result sets to stable tool JSON (`ok` / `no_results`).
+- [x] Map recoverable tool failures to `status: "error"` with stable `AppError` code and user-facing message.
+- [x] Keep fatal runtime failures on the existing `.failure(AppError)` path.
+- [x] Preserve existing skip/cancel semantics through the normal tool runtime path.
 
 ### Phase 6 — End-to-end tool loop
 
@@ -284,8 +284,8 @@ Rules:
 - [ ] Phase 3: `WebSearchTool` definition/schema/system instruction wiring.
 - [x] Phase 4: `WebSearchTool` advertised only when `Use tools`, Web Search intent, and provider configuration allow it.
 - [x] Phase 4: Web Search remains separate from `enabledLocalTools` / device-local tools.
-- [ ] Phase 5: output contract maps results, empty results, and recoverable errors.
-- [ ] Phase 5: live dispatch through `ToolExecutorClient`.
+- [x] Phase 5: output contract maps results, empty results, and recoverable errors.
+- [x] Phase 5: live dispatch through `ToolExecutorClient`.
 - [ ] End-to-end tool-loop test: provider emits `web_search`, runtime executes, appends result, response completes.
 
 ## Acceptance
