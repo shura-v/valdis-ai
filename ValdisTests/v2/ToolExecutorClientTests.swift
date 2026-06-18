@@ -31,6 +31,60 @@ final class ToolExecutorClientTests: XCTestCase {
         XCTAssertTrue(hasErrorVariant)
     }
 
+    func testWebSearchDefinitionSchemaAndInstructionWiring() {
+        let definition = ClientToolRegistry.webSearch.definition(
+            enabled: true,
+            systemInstructionContext: ToolSystemInstructionContext(systemLanguageIdentifier: "ru-RU")
+        )
+
+        XCTAssertEqual(definition.id, "web_search")
+        XCTAssertEqual(definition.name, "web_search")
+        XCTAssertEqual(definition.display_name, "Web Search")
+        XCTAssertTrue(definition.enabled)
+        XCTAssertFalse(definition.is_device_only)
+        XCTAssertEqual(definition.execution_policy.timeout_seconds, 20)
+        XCTAssertTrue(definition.description.contains("Searches the web"))
+        XCTAssertTrue(definition.system_instruction?.contains("Use web_search when the user asks for current facts") == true)
+        XCTAssertTrue(definition.system_instruction?.contains("After using web_search, answer from the returned results") == true)
+
+        guard
+            case let .object(inputSchema) = definition.input_schema,
+            case let .object(properties)? = inputSchema["properties"],
+            case let .array(required)? = inputSchema["required"],
+            case let .object(querySchema)? = properties["query"],
+            case let .object(resultLimitSchema)? = properties["result_limit"]
+        else {
+            return XCTFail("Expected web_search input schema to expose query and result_limit")
+        }
+
+        XCTAssertEqual(querySchema["type"], .string("string"))
+        XCTAssertEqual(resultLimitSchema["type"], .string("number"))
+        XCTAssertEqual(required, [.string("query")])
+        XCTAssertEqual(inputSchema["additionalProperties"], .bool(false))
+
+        guard
+            case let .object(outputSchema) = WebSearchTool.outputSchema,
+            case let .array(variants)? = outputSchema["oneOf"]
+        else {
+            return XCTFail("Expected web_search output schema to use oneOf variants")
+        }
+
+        let statusValues = variants.compactMap { variant -> [JSONValue]? in
+            guard
+                case let .object(schema) = variant,
+                case let .object(properties)? = schema["properties"],
+                case let .object(status)? = properties["status"],
+                case let .array(enumValues)? = status["enum"]
+            else {
+                return nil
+            }
+            return enumValues
+        }
+
+        XCTAssertTrue(statusValues.contains([.string("ok"), .string("no_results")]))
+        XCTAssertTrue(statusValues.contains([.string("error")]))
+    }
+
     func testNearbyPlacesDefinitionUsesFifteenSecondTimeout() {
         XCTAssertEqual(
             ClientToolRegistry.nearbyPlaces.executionPolicy.timeout_seconds,

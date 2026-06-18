@@ -274,14 +274,14 @@ Rules:
 
 ### Phase 7 — Tests
 
-- [ ] `ToolsSettingsFeature`: provider/base URL persistence.
-- [ ] `ToolsSettingsFeature`: set/delete/hasSecret flows.
+- [x] `ToolsSettingsFeature`: provider/base URL persistence.
+- [x] `ToolsSettingsFeature`: set/delete/hasSecret flows.
 - [x] `WebSearchClient`: Brave request uses fixed endpoint and `X-Subscription-Token`.
 - [x] `WebSearchClient`: SearXNG request uses configured Base URL.
 - [x] `WebSearchClient`: SearXNG Bearer header appears only when key exists.
 - [x] `WebSearchClient`: missing Brave key maps to `AppError.provider(.apiKeyMissing)`.
 - [x] `WebSearchClient`: missing SearXNG selected-auth secret maps to `AppError.provider(.apiKeyMissing)`.
-- [ ] Phase 3: `WebSearchTool` definition/schema/system instruction wiring.
+- [x] Phase 3: `WebSearchTool` definition/schema/system instruction wiring.
 - [x] Phase 4: `WebSearchTool` advertised only when `Use tools`, Web Search intent, and provider configuration allow it.
 - [x] Phase 4: Web Search remains separate from `enabledLocalTools` / device-local tools.
 - [x] Phase 5: output contract maps results, empty results, and recoverable errors.
