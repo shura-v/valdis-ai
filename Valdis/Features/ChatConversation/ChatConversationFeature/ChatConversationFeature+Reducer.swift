@@ -112,10 +112,10 @@ extension ChatConversationFeature {
 
             return .merge(effects)
 
-        case let .sendText(text):
+        case let .sendText(text, attachmentIDs):
             guard state.isEditing == false else { return .none }
             let normalized = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard normalized.isEmpty == false else { return .none }
+            guard normalized.isEmpty == false || attachmentIDs.isEmpty == false else { return .none }
             state.presentedError = nil
             state.presentedAppError = nil
             state.sendValidationState = .validating
@@ -206,7 +206,7 @@ extension ChatConversationFeature {
             guard state.isEditing else { return .none }
             guard state.editSubmissionPhase == .idle else { return .none }
             let normalized = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard normalized.isEmpty == false else { return .none }
+            guard normalized.isEmpty == false || attachmentIDs.isEmpty == false else { return .none }
             state.presentedError = nil
             state.presentedAppError = nil
             state.editSubmissionPhase = .validating

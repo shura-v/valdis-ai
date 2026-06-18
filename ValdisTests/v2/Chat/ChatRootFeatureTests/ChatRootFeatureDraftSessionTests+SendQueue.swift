@@ -6,6 +6,47 @@ import XCTest
 
 @MainActor
 extension ChatRootFeatureDraftSessionTests {
+    func testAttachmentOnlySendStartsValidation() async {
+        let attachmentID = UUID()
+        let provider = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .serverBacked,
+            label: "Server",
+            baseURL: ""
+        )
+        let sessionState = SessionState(
+            capability: .llm,
+            provider: provider,
+            phase: .idle,
+            failure: nil
+        )
+        var initialState = ChatRootFeature.State()
+        initialState.conversation.sessionState = sessionState
+        initialState.draftSession.drafts[.newConversation] = .init(
+            text: "",
+            attachments: [.init(id: attachmentID)]
+        )
+
+        let store = makeChatRootFeatureTestStore(initialState: initialState)
+
+        await store.send(
+            .conversation(.sendText("", attachmentIDs: [attachmentID]))
+        ) {
+            $0.conversation.sendValidationState = .validating
+            $0.draftSession.shouldClearNewDraftOnAccept = true
+        }
+
+        await store.receive(
+            .conversation(._sendTextValidationFailed("Endpoint is not configured. Add a Base URL and try again."))
+        ) {
+            $0.conversation.sendValidationState = .rejected
+            $0.conversation.pendingSendAttachmentIDs = []
+            $0.conversation.presentedError = "Endpoint is not configured. Add a Base URL and try again."
+            $0.draftSession.shouldClearNewDraftOnAccept = false
+        }
+    }
+
     func testRejectedSendDoesNotClearDraftOrAttachments() async {
         let attachmentID = UUID()
         let provider = ProviderSnapshot(
