@@ -201,4 +201,35 @@ final class ToolsSettingsFeatureTests: XCTestCase {
         await Task.yield()
         XCTAssertTrue(didCancel.value)
     }
+
+    func testWebSearchSecretSaveAndClearInvalidateToolCatalog() async {
+        let invalidationCount = LockIsolated(0)
+        let store = TestStore(initialState: ToolsSettingsFeature.State()) {
+            ToolsSettingsFeature()
+        } withDependencies: {
+            $0.clientToolCatalogInvalidation = ClientToolCatalogInvalidationClient(
+                invalidate: {
+                    invalidationCount.withValue { $0 += 1 }
+                },
+                observe: {
+                    AsyncStream { continuation in
+                        continuation.finish()
+                    }
+                }
+            )
+        }
+
+        await store.send(.webSearchSecretOperationResponse(.saveBraveAPIKey, .success(true))) {
+            $0.hasStoredBraveAPIKey = true
+            $0.webSearchBraveAPIKey = ""
+        }
+        await store.send(.webSearchSecretOperationResponse(.clearBraveAPIKey, .success(false))) {
+            $0.hasStoredBraveAPIKey = false
+            $0.webSearchBraveAPIKey = ""
+        }
+
+        await store.finish()
+
+        XCTAssertEqual(invalidationCount.value, 2)
+    }
 }

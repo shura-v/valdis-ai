@@ -43,8 +43,9 @@ extension ClientToolsAdvertisedSnapshotDriver {
                         let useTools = defaults.getBool(.useTools) ?? true
                         let enabledLocalTools = defaults.getStringArray(.enabledLocalTools) ?? []
                         let useServerTools = defaults.getBool(.useServerTools) ?? false
+                        let webSearchEnabled = defaults.getBool(.webSearchEnabled) ?? false
                         let tools = useTools
-                            ? await toolCatalog.snapshot(enabledLocalTools)
+                            ? await toolCatalog.snapshot(enabledLocalTools, webSearchEnabled)
                             : []
 
                         return ClientToolsAdvertisedSnapshot(
@@ -88,6 +89,15 @@ extension ClientToolsAdvertisedSnapshotDriver {
                         },
                         Task<Void, Never> {
                             let values = defaults.observeBool(.useServerTools)
+                            for await _ in values {
+                                guard Task.isCancelled == false else { break }
+                                if let snapshot = await currentSnapshot() {
+                                    continuation.yield(.snapshot(snapshot))
+                                }
+                            }
+                        },
+                        Task<Void, Never> {
+                            let values = defaults.observeBool(.webSearchEnabled)
                             for await _ in values {
                                 guard Task.isCancelled == false else { break }
                                 if let snapshot = await currentSnapshot() {

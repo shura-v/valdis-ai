@@ -1,3 +1,6 @@
+## 2026-06-18 22:06 – Advertise Web Search availability
+- Wired `web_search` into the client tool catalog and existing `client.tools.updated` snapshot path with separate Web Search intent, provider availability checks, and catalog invalidation after Web Search secret changes.
+
 ## 2026-06-18 21:36 – Add Web Search tool intent
 - Added the persisted Web Search enablement intent, surfaced it in Tools settings, and introduced the initial `web_search` tool definition with LLM-facing schema, system instruction, and stable output contract for the next runtime wiring phase.
 

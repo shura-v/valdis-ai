@@ -35,9 +35,23 @@ enum WebSearchTool: ClientTool {
     }
 
     static func isAvailable(
-        in _: ToolAvailabilityContext
+        in context: ToolAvailabilityContext
     ) -> Bool {
-        false
+        switch context.webSearch.providerKind {
+        case .brave:
+            return context.webSearch.hasBraveAPIKey
+        case .searxng:
+            let hasBaseURL = context.webSearch.searxngBaseURL
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .isEmpty == false
+            guard hasBaseURL else { return false }
+            switch context.webSearch.searxngAuthMode {
+            case .none:
+                return true
+            case .bearer:
+                return context.webSearch.hasSearXNGBearerToken
+            }
+        }
     }
 
     static func execute(

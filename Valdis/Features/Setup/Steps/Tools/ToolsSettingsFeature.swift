@@ -116,6 +116,8 @@ struct ToolsSettingsFeature {
     private var mcpConfigFileClient
     @Dependency(\.webSearchClient)
     private var webSearchClient
+    @Dependency(\.clientToolCatalogInvalidation)
+    private var clientToolCatalogInvalidation
 
     private enum CancelID: Hashable {
         case locationAuthorizationObservation
@@ -330,7 +332,12 @@ struct ToolsSettingsFeature {
                     state.hasStoredSearXNGBearerToken = hasSecret
                     state.webSearchSearXNGBearerToken = ""
                 }
-                return .cancel(id: CancelID.webSearchTest)
+                return .merge(
+                    .cancel(id: CancelID.webSearchTest),
+                    .run { [clientToolCatalogInvalidation] _ in
+                        await clientToolCatalogInvalidation.invalidate()
+                    }
+                )
 
             case let .webSearchSecretOperationResponse(_, .failure(error)):
                 state.webSearchSecretError = error
