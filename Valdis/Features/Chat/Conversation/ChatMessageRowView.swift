@@ -51,13 +51,14 @@ struct ChatMessageRowView: View {
     }
 
     // Определяем, нужно ли показывать тулбар
-    private var shouldShowToolbar: Bool {
+    var shouldShowToolbar: Bool {
         #if os(iOS)
             if message.role == .user {
                 return false
             }
         #endif
-        return !message.text.isEmpty
+        return message.text.isEmpty == false
+            || (message.role == .user && attachmentPreviewItems.isEmpty == false)
     }
 
     // Мини-тулбар с кнопками
@@ -70,7 +71,9 @@ struct ChatMessageRowView: View {
                 Spacer()
             } else {
                 Spacer()
-                copyButton
+                if message.text.isEmpty == false {
+                    copyButton
+                }
                 editButton
             }
         }
@@ -103,6 +106,17 @@ struct ChatMessageRowView: View {
                         layout: .wrapped
                     )
                     .frame(alignment: .trailing)
+                    #if os(iOS)
+                        .contextMenu {
+                            if isEditEnabled, let onEdit {
+                                Button {
+                                    onEdit()
+                                } label: {
+                                    Label("Edit", systemImage: "pencil")
+                                }
+                            }
+                        }
+                    #endif
                 }
                 .padding(.bottom, message.text.isEmpty == false ? 4 : 0)
             }

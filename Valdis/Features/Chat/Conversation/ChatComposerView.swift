@@ -31,6 +31,7 @@ struct ChatComposerView: View {
     var onStopAudio: () -> Void
     var speechStatus: ChatSpeechFeature.State.Status
     var isSpeechPaused: Bool
+    var hasAttachments: Bool = false
     var attachmentPreviewItems: [AttachmentPreviewItem] = []
     var remainingAttachmentSlots: Int = ComposerDraft.maxAttachmentCount
     var isAttachmentIntakeInFlight: Bool = false
@@ -191,7 +192,8 @@ struct ChatComposerView: View {
     }
 
     private var shouldShowSend: Bool {
-        isAudioRecording && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+        isAudioRecording
+            && (text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false || hasAttachments)
     }
 
     private static var supportedDropTypeIdentifiers: [String] {
@@ -255,7 +257,7 @@ extension ChatComposerView {
         if isEditing {
             return .send
         }
-        if text.isEmpty == false {
+        if text.isEmpty == false || hasAttachments {
             return .send
         }
         return .audioStart
@@ -337,7 +339,7 @@ extension ChatComposerView {
     }
 
     var isMainButtonDisabled: Bool {
-        (isEditing && text.isEmpty) || isAudioStarting || isAudioStopping
+        (isEditing && text.isEmpty && hasAttachments == false) || isAudioStarting || isAudioStopping
             || (isAttachmentIntakeInFlight && mainButtonMode == .send)
             || (isDraftMutationLocked && mainButtonMode == .send)
     }

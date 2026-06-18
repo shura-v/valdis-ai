@@ -124,6 +124,7 @@ struct ChatComposerTCARenderer: View {
             onStopAudio: stopAudioRecording,
             speechStatus: speechStore.status,
             isSpeechPaused: speechStore.isPlaybackPaused,
+            hasAttachments: draftStore.currentComposerDraft.attachments.isEmpty == false,
             attachmentPreviewItems: composerAttachmentPreviewItems,
             remainingAttachmentSlots: remainingAttachmentSlots,
             isAttachmentIntakeInFlight: isAttachmentIntakeInFlight,
@@ -256,12 +257,13 @@ struct ChatComposerTCARenderer: View {
         let isEditing = conversationStore.isEditing
         if isEditing {
             let normalized = message.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard normalized.isEmpty == false else { return }
             let attachmentIDs = draftStore.currentComposerDraft.attachments.map(\.id)
+            guard normalized.isEmpty == false || attachmentIDs.isEmpty == false else { return }
             conversationStore.send(.submitEdit(text: message, attachmentIDs: attachmentIDs))
             return
         }
-        conversationStore.send(.sendText(message))
+        let attachmentIDs = draftStore.currentComposerDraft.attachments.map(\.id)
+        conversationStore.send(.sendText(message, attachmentIDs: attachmentIDs))
     }
 
     private func cancelEdit() {

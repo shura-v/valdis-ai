@@ -1,3 +1,6 @@
+## 2026-06-18 21:36 – Support attachment-only composer submissions
+- Allowed chat composer send/edit flows to submit attachment-only messages while preserving empty-draft guards and covering the send queue behavior with focused tests.
+
 ## 2026-06-17 23:17 – Add Web Search setup test action
 - Added a `Test` action to the Web Search setup UI that validates the current Brave Search API or SearXNG configuration, including unsaved secret fields and current form settings, and cancels stale in-flight tests when settings change.
 
