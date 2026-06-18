@@ -184,7 +184,7 @@ struct ChatMessageRowView: View {
         Button(action: onToggleUserMessageExpansion) {
             HStack {
                 Spacer()
-                Image(systemName: isUserHeightLimited ? "arrow.down" : "arrow.up")
+                Image(systemName: isUserHeightLimited ? "chevron.down" : "chevron.up")
                     .font(.system(size: 14, weight: .bold))
                     .foregroundStyle(.secondary)
                     .padding(.vertical, 4)
