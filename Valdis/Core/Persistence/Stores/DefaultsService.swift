@@ -26,6 +26,7 @@ extension DefaultsKey where Value == Bool {
     static let useMacInferenceSettingsForServerBacked = DefaultsKey<Bool>("useMacInferenceSettingsForServerBacked")
     static let useTools = DefaultsKey<Bool>("useTools")
     static let useServerTools = DefaultsKey<Bool>("useServerTools")
+    static let webSearchEnabled = DefaultsKey<Bool>("webSearchEnabled")
 }
 
 extension DefaultsKey where Value == Int {

@@ -98,6 +98,8 @@ struct ToolsSetupView: View {
 
     private var webSearchSection: some View {
         Section {
+            Toggle("Use Web Search", isOn: webSearchEnabledBinding)
+
             Picker("Provider", selection: webSearchProviderBinding) {
                 ForEach(WebSearchProviderKind.allCases) { provider in
                     Text(provider.displayName).tag(provider)
@@ -312,7 +314,8 @@ struct ToolsSetupView: View {
         ToolsSettingsFeature.AppSettingsSnapshot(
             useTools: appSettingsStore.useTools,
             enabledLocalTools: appSettingsStore.enabledLocalTools,
-            useServerTools: appSettingsStore.useServerTools
+            useServerTools: appSettingsStore.useServerTools,
+            webSearchEnabled: appSettingsStore.webSearchEnabled
         )
     }
 
@@ -352,6 +355,13 @@ struct ToolsSetupView: View {
         Binding(
             get: { store.webSearchProviderKind },
             set: { store.send(.setWebSearchProviderKind($0)) }
+        )
+    }
+
+    private var webSearchEnabledBinding: Binding<Bool> {
+        Binding(
+            get: { store.webSearchEnabled },
+            set: { store.send(.setWebSearchEnabled($0)) }
         )
     }
 
