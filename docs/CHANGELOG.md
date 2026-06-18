@@ -1,3 +1,6 @@
+## 2026-06-18 22:41 – Execute Web Search tool calls
+- Routed live `web_search` execution through `WebSearchClient`, added stable `ok` / `no_results` / recoverable `error` tool outputs, and preserved cancellation plus fatal failure semantics with focused runtime tests.
+
 ## 2026-06-18 22:06 – Advertise Web Search availability
 - Wired `web_search` into the client tool catalog and existing `client.tools.updated` snapshot path with separate Web Search intent, provider availability checks, and catalog invalidation after Web Search secret changes.
 

@@ -1083,6 +1083,317 @@ final class ToolExecutorClientTests: XCTestCase {
             ])
         )
     }
+
+    func testLiveWebSearchDispatchesThroughWebSearchClientAndMapsResults() async throws {
+        let capturedRequest = LockIsolated<WebSearchRequest?>(nil)
+        let request = ToolExecutionRequest(
+            toolCallID: UUID(uuidString: "00000000-0000-0000-0000-000000000155")!,
+            toolName: WebSearchTool.name,
+            arguments: .object([
+                "query": .string("  valdis search  "),
+                "result_limit": .number(3)
+            ])
+        )
+
+        let result = try await withDependencies {
+            $0.webSearchClient = WebSearchClient(
+                search: { request in
+                    capturedRequest.setValue(request)
+                    return [
+                        WebSearchResult(
+                            title: "Valdis",
+                            url: "https://example.com/valdis",
+                            snippet: "A useful result",
+                            source: "Example",
+                            date: "2026-06-18"
+                        )
+                    ]
+                }
+            )
+        } operation: {
+            try await ToolExecutorClient.live().execute(request)
+        }
+
+        XCTAssertEqual(
+            capturedRequest.value,
+            WebSearchRequest(query: "valdis search", resultLimit: 3)
+        )
+        XCTAssertEqual(
+            result,
+            .success(
+                ToolExecutionResult(
+                    toolCallID: request.toolCallID,
+                    toolName: request.toolName,
+                    output: .object([
+                        "status": .string("ok"),
+                        "query": .string("valdis search"),
+                        "results": .array([
+                            .object([
+                                "title": .string("Valdis"),
+                                "url": .string("https://example.com/valdis"),
+                                "snippet": .string("A useful result"),
+                                "source": .string("Example"),
+                                "date": .string("2026-06-18")
+                            ])
+                        ])
+                    ])
+                )
+            )
+        )
+    }
+
+    func testLiveWebSearchMapsEmptyResultsToNoResults() async throws {
+        let request = ToolExecutionRequest(
+            toolCallID: UUID(uuidString: "00000000-0000-0000-0000-000000000156")!,
+            toolName: WebSearchTool.name,
+            arguments: .object([
+                "query": .string("nothing to find")
+            ])
+        )
+
+        let result = try await withDependencies {
+            $0.webSearchClient = WebSearchClient(
+                search: { request in
+                    XCTAssertEqual(request, WebSearchRequest(query: "nothing to find", resultLimit: 5))
+                    return []
+                }
+            )
+        } operation: {
+            try await ToolExecutorClient.live().execute(request)
+        }
+
+        XCTAssertEqual(
+            result,
+            .success(
+                ToolExecutionResult(
+                    toolCallID: request.toolCallID,
+                    toolName: request.toolName,
+                    output: .object([
+                        "status": .string("no_results"),
+                        "query": .string("nothing to find"),
+                        "results": .array([])
+                    ])
+                )
+            )
+        )
+    }
+
+    func testLiveWebSearchReturnsRecoverableProviderFailure() async throws {
+        let request = ToolExecutionRequest(
+            toolCallID: UUID(uuidString: "00000000-0000-0000-0000-000000000157")!,
+            toolName: WebSearchTool.name,
+            arguments: .object([
+                "query": .string("configured search")
+            ])
+        )
+        let appError = AppError(
+            code: .provider(.apiKeyMissing),
+            context: nil,
+            details: AppErrorDetails(["provider": WebSearchProviderKind.brave.rawValue]),
+            underlying: nil
+        )
+
+        let result = try await withDependencies {
+            $0.webSearchClient = WebSearchClient(
+                search: { _ in
+                    throw appError
+                }
+            )
+        } operation: {
+            try await ToolExecutorClient.live().execute(request)
+        }
+
+        guard case let .recoverable(output, error) = result else {
+            return XCTFail("Expected web_search provider failure to stay recoverable")
+        }
+
+        XCTAssertEqual(error.code, .provider(.apiKeyMissing))
+        XCTAssertEqual(error.details?.entries["tool_call_id"], request.toolCallID.uuidString)
+        XCTAssertEqual(error.details?.entries["tool_name"], request.toolName)
+        XCTAssertEqual(error.details?.entries["query"], "configured search")
+        XCTAssertEqual(
+            output.output,
+            .object([
+                "status": .string("error"),
+                "query": .string("configured search"),
+                "error": .object([
+                    "code": .string(AppErrorCode.provider(.apiKeyMissing).stableCode),
+                    "message": .string(appError.userFacingMessage)
+                ])
+            ])
+        )
+    }
+
+    func testLiveWebSearchMapsRateLimitToRecoverableToolError() async throws {
+        let request = ToolExecutionRequest(
+            toolCallID: UUID(uuidString: "00000000-0000-0000-0000-000000000160")!,
+            toolName: WebSearchTool.name,
+            arguments: .object([
+                "query": .string("rate limited search")
+            ])
+        )
+
+        let result = try await withDependencies {
+            $0.webSearchClient = WebSearchClient(
+                search: { _ in
+                    throw AppError.fromStatusCode(429)
+                }
+            )
+        } operation: {
+            try await ToolExecutorClient.live().execute(request)
+        }
+
+        guard case let .recoverable(output, error) = result else {
+            return XCTFail("Expected web_search rate limit to stay recoverable")
+        }
+
+        let expectedError = AppError(code: .inference(.toolExecutionRateLimited))
+        XCTAssertEqual(error.code, .inference(.toolExecutionRateLimited))
+        XCTAssertEqual(error.details?.entries["tool_call_id"], request.toolCallID.uuidString)
+        XCTAssertEqual(error.details?.entries["tool_name"], request.toolName)
+        XCTAssertEqual(error.details?.entries["query"], "rate limited search")
+        XCTAssertEqual(
+            error.details?.entries["upstream_app_error_code"],
+            AppErrorCode.inference(.rateLimited).stableCode
+        )
+        XCTAssertEqual(
+            output.output,
+            .object([
+                "status": .string("error"),
+                "query": .string("rate limited search"),
+                "error": .object([
+                    "code": .string(AppErrorCode.inference(.toolExecutionRateLimited).stableCode),
+                    "message": .string(expectedError.userFacingMessage)
+                ])
+            ])
+        )
+    }
+
+    func testLiveWebSearchMapsProviderBadRequestToRecoverableToolError() async throws {
+        let request = ToolExecutionRequest(
+            toolCallID: UUID(uuidString: "00000000-0000-0000-0000-000000000162")!,
+            toolName: WebSearchTool.name,
+            arguments: .object([
+                "query": .string("provider rejected search")
+            ])
+        )
+
+        let result = try await withDependencies {
+            $0.webSearchClient = WebSearchClient(
+                search: { _ in
+                    throw AppError.fromStatusCode(400)
+                }
+            )
+        } operation: {
+            try await ToolExecutorClient.live().execute(request)
+        }
+
+        guard case let .recoverable(output, error) = result else {
+            return XCTFail("Expected web_search provider bad request to stay recoverable")
+        }
+
+        let expectedError = AppError(code: .inference(.invalidRequest))
+        XCTAssertEqual(error.code, .inference(.invalidRequest))
+        XCTAssertEqual(
+            output.output,
+            .object([
+                "status": .string("error"),
+                "query": .string("provider rejected search"),
+                "error": .object([
+                    "code": .string(AppErrorCode.inference(.invalidRequest).stableCode),
+                    "message": .string(expectedError.userFacingMessage)
+                ])
+            ])
+        )
+    }
+
+    func testWebSearchClassifyFailurePreservesRequestQueryForExternalTimeout() {
+        let request = ToolExecutionRequest(
+            toolCallID: UUID(uuidString: "00000000-0000-0000-0000-000000000161")!,
+            toolName: WebSearchTool.name,
+            arguments: .object([
+                "query": .string("  slow web search  ")
+            ])
+        )
+        let appError = AppError(code: .inference(.toolExecutionTimedOut))
+
+        let result = WebSearchTool.classifyFailure(
+            request: request,
+            appError: appError
+        )
+
+        guard case let .recoverable(output, error) = result else {
+            return XCTFail("Expected external web_search timeout to stay recoverable")
+        }
+
+        XCTAssertEqual(error.code, .inference(.toolExecutionTimedOut))
+        XCTAssertEqual(
+            output.output,
+            .object([
+                "status": .string("error"),
+                "query": .string("slow web search"),
+                "error": .object([
+                    "code": .string(AppErrorCode.inference(.toolExecutionTimedOut).stableCode),
+                    "message": .string(appError.userFacingMessage)
+                ])
+            ])
+        )
+    }
+
+    func testLiveWebSearchKeepsFatalFailurePath() async throws {
+        let request = ToolExecutionRequest(
+            toolCallID: UUID(uuidString: "00000000-0000-0000-0000-000000000159")!,
+            toolName: WebSearchTool.name,
+            arguments: .object([
+                "query": .string("unavailable provider")
+            ])
+        )
+
+        let result = try await withDependencies {
+            $0.webSearchClient = WebSearchClient(
+                search: { _ in
+                    throw AppError(code: .provider(.unavailable))
+                }
+            )
+        } operation: {
+            try await ToolExecutorClient.live().execute(request)
+        }
+
+        guard case let .failure(error) = result else {
+            return XCTFail("Expected fatal web_search failure to stay on failure path")
+        }
+
+        XCTAssertEqual(error.code, .provider(.unavailable))
+        XCTAssertEqual(error.details?.entries["tool_call_id"], request.toolCallID.uuidString)
+        XCTAssertEqual(error.details?.entries["tool_name"], request.toolName)
+        XCTAssertEqual(error.details?.entries["query"], "unavailable provider")
+    }
+
+    func testLiveWebSearchPropagatesCancellation() async {
+        let request = ToolExecutionRequest(
+            toolCallID: UUID(uuidString: "00000000-0000-0000-0000-000000000158")!,
+            toolName: WebSearchTool.name,
+            arguments: .object([
+                "query": .string("cancelled search")
+            ])
+        )
+
+        do {
+            _ = try await withDependencies {
+                $0.webSearchClient = WebSearchClient(
+                    search: { _ in
+                        throw CancellationError()
+                    }
+                )
+            } operation: {
+                try await ToolExecutorClient.live().execute(request)
+            }
+            XCTFail("Expected web_search cancellation to propagate")
+        } catch is CancellationError {
+        } catch {
+            XCTFail("Expected CancellationError, got \(error)")
+        }
+    }
 }
 
 private struct ToolExecutorProbe {

@@ -116,6 +116,7 @@ enum AppErrorCode: Equatable, Sendable {
         case toolExecutionEncodingFailed = "tool_execution_encoding_failed"
         case toolExecutionInvalidInput = "tool_execution_invalid_input"
         case toolExecutionTimedOut = "tool_execution_timed_out"
+        case toolExecutionRateLimited = "tool_execution_rate_limited"
         case streamEndedEarly = "stream_ended_early"
         case unsupportedLanguage = "unsupported_language"
         case guardrailViolation = "guardrail_violation"
@@ -472,6 +473,8 @@ extension AppErrorCode {
             return "Tool input is invalid."
         case .inference(.toolExecutionTimedOut):
             return "Tool execution timed out."
+        case .inference(.toolExecutionRateLimited):
+            return "Tool execution was rate limited."
         case .inference(.streamEndedEarly):
             return "Inference ended unexpectedly."
         case .inference(.unsupportedLanguage):
@@ -748,6 +751,8 @@ extension AppErrorCode {
             return "Review the tool arguments and try again."
         case .inference(.toolExecutionTimedOut):
             return "Try again."
+        case .inference(.toolExecutionRateLimited):
+            return "Wait a moment, then try again."
         case .inference(.streamEndedEarly):
             return "Try the request again."
         case .inference(.unsupportedLanguage):
