@@ -607,7 +607,8 @@ final class RealtimeServerFeatureTests: XCTestCase {
                 setGlobalSystemPrompt: { _ in },
                 setUseTools: { _ in },
                 setEnabledLocalTools: { _ in },
-                setUseServerTools: { _ in }
+                setUseServerTools: { _ in },
+                setWebSearchEnabled: { _ in }
             )
         }
 

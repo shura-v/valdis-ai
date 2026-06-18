@@ -241,19 +241,38 @@ Rules:
 - [x] Test action should call the selected provider through `WebSearchClient` with a small fixed query and show success/failure in the setup section.
 - [x] For SearXNG with `Bearer token` auth, require stored or draft token before enabling the test action.
 
-### Phase 3 — Tool runtime
+### Phase 3 — Tool definition and persisted intent
 
-- [ ] Добавить `WebSearchTool`.
-- [ ] Добавить отдельный persisted intent для Web Search (`webSearchEnabled` or equivalent), не используя `enabledLocalTools`.
-- [ ] Подключить tool в `ClientToolRegistry`.
+- [x] Добавить separate persisted user intent for Web Search (`webSearchEnabled` or equivalent), не используя `enabledLocalTools`.
+- [x] Добавить `WebSearchTool` definition with stable `id: "web_search"` and runtime `name: "web_search"`.
+- [x] Добавить LLM-facing description, input schema, and system instruction.
+- [x] Зафиксировать stable tool output JSON contract (`ok` / `no_results` / `error`) near the tool boundary.
+
+### Phase 4 — Catalog, availability, and advertising
+
+- [ ] Подключить `web_search` в shared/client tool catalog without changing transport DTOs.
 - [ ] Advertise `web_search` через existing `ToolDefinitionDTO` snapshot / `client.tools.updated` path.
-- [ ] Добавить availability check based on selected provider configuration.
-- [ ] Добавить LLM-facing description, input schema, and system instruction.
-- [ ] Зафиксировать stable tool output JSON contract (`ok` / `no_results` / `error`).
+- [ ] Добавить availability check based on selected provider configuration:
+  - Brave requires stored API key;
+  - SearXNG requires non-empty Base URL;
+  - SearXNG Bearer auth additionally requires stored bearer token.
+- [ ] Ensure advertised `enabled` is `useTools && webSearchEnabled && selected provider is configured enough`.
+- [ ] Ensure Web Search does not participate in `enabledLocalTools` and is not shown as a device-local tool.
+
+### Phase 5 — Live execution and runtime semantics
+
 - [ ] Подключить live execution через `WebSearchClient`.
+- [ ] Map successful results and empty result sets to stable tool JSON (`ok` / `no_results`).
+- [ ] Map recoverable tool failures to `status: "error"` with stable `AppError` code and user-facing message.
+- [ ] Keep fatal runtime failures on the existing `.failure(AppError)` path.
 - [ ] Preserve existing skip/cancel semantics through the normal tool runtime path.
 
-### Phase 4 — Tests
+### Phase 6 — End-to-end tool loop
+
+- [ ] Ensure provider `toolCall` for `web_search` is executed by runtime, appended back, and the same response continues/completes.
+- [ ] Ensure no host-side surrogate execution is introduced for client-advertised tools.
+
+### Phase 7 — Tests
 
 - [ ] `ToolsSettingsFeature`: provider/base URL persistence.
 - [ ] `ToolsSettingsFeature`: set/delete/hasSecret flows.
@@ -262,10 +281,11 @@ Rules:
 - [x] `WebSearchClient`: SearXNG Bearer header appears only when key exists.
 - [x] `WebSearchClient`: missing Brave key maps to `AppError.provider(.apiKeyMissing)`.
 - [x] `WebSearchClient`: missing SearXNG selected-auth secret maps to `AppError.provider(.apiKeyMissing)`.
-- [ ] `WebSearchTool`: catalog/schema wiring.
-- [ ] `WebSearchTool`: advertised only when `Use tools`, Web Search intent, and provider configuration allow it.
-- [ ] `WebSearchTool`: output contract maps results, empty results, and recoverable errors.
-- [ ] `WebSearchTool`: live dispatch through `ToolExecutorClient`.
+- [ ] Phase 3: `WebSearchTool` definition/schema/system instruction wiring.
+- [ ] Phase 4: `WebSearchTool` advertised only when `Use tools`, Web Search intent, and provider configuration allow it.
+- [ ] Phase 4: Web Search remains separate from `enabledLocalTools` / device-local tools.
+- [ ] Phase 5: output contract maps results, empty results, and recoverable errors.
+- [ ] Phase 5: live dispatch through `ToolExecutorClient`.
 - [ ] End-to-end tool-loop test: provider emits `web_search`, runtime executes, appends result, response completes.
 
 ## Acceptance

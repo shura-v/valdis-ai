@@ -1,3 +1,6 @@
+## 2026-06-18 21:36 – Add Web Search tool intent
+- Added the persisted Web Search enablement intent, surfaced it in Tools settings, and introduced the initial `web_search` tool definition with LLM-facing schema, system instruction, and stable output contract for the next runtime wiring phase.
+
 ## 2026-06-18 21:36 – Support attachment-only composer submissions
 - Allowed chat composer send/edit flows to submit attachment-only messages while preserving empty-draft guards and covering the send queue behavior with focused tests.
 
